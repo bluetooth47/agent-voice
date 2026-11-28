@@ -109,8 +109,52 @@ def voice_id(stem: str) -> str:
     return stem.removeprefix("en_US-")
 
 
+#: The second speech engine: Supertonic 3, run by sherpa-onnx. One archive
+#: holds ten voices, so a voice here is a speaker number inside one model
+#: rather than a file of its own. Named like a Piper voice on purpose
+#: ("supertonic_m1-high"): every place a voice name is checked for shape --
+#: the settings, the installer, the launcher -- already accepts it.
+SUPERTONIC_MODEL = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
+
+#: Every file the engine opens. Present means all of them (see sherpa_model).
+SUPERTONIC_FILES = ("duration_predictor.int8.onnx", "text_encoder.int8.onnx",
+                    "vector_estimator.int8.onnx", "vocoder.int8.onnx",
+                    "tts.json", "unicode_indexer.bin", "voice.bin")
+
+#: Voice name -> speaker number. voice.bin is built from the upstream style
+#: files in sorted order (scripts/supertonic/generate_voices_bin.py), which
+#: is F1..F5 then M1..M5; the pitch of each one agrees (FINDINGS §59).
+SUPERTONIC_VOICES = {f"supertonic_{g}{n}-high": i * 5 + n - 1
+                     for i, g in enumerate("fm") for n in range(1, 6)}
+
+
+def is_supertonic(voice: str) -> bool:
+    return voice in SUPERTONIC_VOICES
+
+
+def supertonic_dir() -> Path:
+    return models_dir() / SUPERTONIC_MODEL
+
+
+def supertonic_model() -> Path | None:
+    """The Supertonic model directory, or None unless every file is there."""
+    d = supertonic_dir()
+    return d if all((d / n).is_file() for n in SUPERTONIC_FILES) else None
+
+
 def voice_file(voice: str) -> Path:
+    """The file whose presence means `voice` is on disk."""
+    if is_supertonic(voice):
+        return supertonic_dir() / "voice.bin"
     return piper_voices() / f"{voice_stem(voice)}.onnx"
+
+
+def voice_on_disk(voice: str) -> bool:
+    """Whether `voice` can be loaded: its file for a Piper voice, every file
+    of the shared model for a Supertonic one."""
+    if is_supertonic(voice):
+        return supertonic_model() is not None
+    return voice_file(voice).exists()
 
 
 def vocab_file() -> Path:

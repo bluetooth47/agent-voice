@@ -12,7 +12,7 @@
 # nothing arrives unverified. The list is every voice the settings page offers
 # plus the ones the verifier trainer fetches for contrast.
 #
-# To refresh:  ./bench/pin-models.sh [--vosk] [--sherpa] > models.lock
+# To refresh:  ./bench/pin-models.sh [--vosk] [--sherpa] [--supertonic] > models.lock
 
 # The piper-voices revision every voice below is fetched from.
 revision piper c10ece1aade47bb51c153c893d14e5bf8e5b7117
@@ -88,3 +88,8 @@ sha256 vosk-model-small-en-us-0.15.zip 30f26242c4eb449f948e42cb302dd7a686cb29a34
 # --sherpa. Hashed by downloading it, like Vosk; it matched the checksum.txt
 # the release publishes beside it.
 sha256 sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2 68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6
+
+# The Supertonic speech model is a GitHub release asset too: ten voices in
+# one archive, fetched when a Supertonic voice is chosen. Hashed by
+# downloading it with --supertonic; it matched the release's checksum.txt.
+sha256 sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2 82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427

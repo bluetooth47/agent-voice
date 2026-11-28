@@ -2401,3 +2401,103 @@ Sora on Claude Code, Hazel on Codex). The installed daemon was running.
   the automatic rule, four added by the user during the live check).
 
 No claim about the pages' own drawing time: not measured.
+
+## 59. A second speech engine: four tried, Supertonic kept
+
+Measured 2026-11-28 on the i7-1185G7 (four cores, eight threads), with the
+installed daemon running, through the sherpa-onnx 2.0.1 already in the venv.
+Why: Piper's pinned catalogue has one male voice at high quality
+(`ryan-high`), and two agents wearing it cannot be told apart by ear. The
+only other English `high` model upstream, `libritts-high`, is 904 numbered
+speakers in one file and was ruled out by the user.
+
+Speed is seconds of audio per second of rendering, on the same three
+sentences (16, 93 and 172 characters), best of three, model warm:
+
+| engine | short | medium | long | says unknown words |
+|---|---|---|---|---|
+| Piper `ryan-high` | 2.0x | 2.2x | 2.0x | yes |
+| Supertonic 3 int8, 2 threads, 5 steps | 1.8x | 2.7x | n/m | yes |
+| Supertonic 3 int8, 4 threads, 5 steps | 1.3x | 2.1x | 2.4x | yes |
+| Kokoro v1.0 fp32, 4 threads | 0.9x | 1.1x | 1.1x | **no** |
+| Kokoro v1.0 fp32, 8 threads | 0.7x | 0.8x | 0.8x | no |
+| Kokoro v1.0 int8, 4 threads | 0.2x | 0.3x | 0.3x | no |
+| Pocket TTS fp32, 4 threads | 0.9x | 1.0x | n/m | yes |
+| Kitten nano v0.8 fp32, 4 threads | n/m | n/m | 4.5x | **no** |
+
+(n/m: not measured. The Supertonic rows use two slightly different short
+sentences, 1.7 s of audio; the others 0.9 to 1.4 s.)
+
+- **Kokoro and Kitten skip words.** This sherpa-onnx build will not run
+  either without a pronunciation list ("No lexicon available"), and with
+  Kokoro's own 178,401-word list it logs `OOV word skipped` and says
+  nothing for the word: "Still just Ryan. Juno asked Theo about Omarchy."
+  came back from Whisper base.en as "Still just Juneau asked about." Kitten
+  was only made to run by borrowing Kokoro's list, and dropped phonemes it
+  has no token for as well. An assistant that silently leaves out the names
+  in a sentence is not usable, however good it sounds.
+- **Pocket** said every word but renders at the speed it plays, so a reply
+  would start a sentence late and never get ahead; it also needs a
+  recording to copy, and was only run with its bundled female one.
+- **Supertonic** reads characters, so no word is skipped: the same sentence
+  came back with "Ryan", "Theo" and "Omarchy" from all five male voices
+  ("Omarchi"/"Omakshi" in three, which is Whisper spelling a word it does
+  not know).
+
+**Threads and steps** (Supertonic, short 1.7 s / medium 6.6 s sentence,
+seconds to render, best of two):
+
+| threads | 2 steps | 3 steps | 5 steps (default) | 8 steps |
+|---|---|---|---|---|
+| 1 | 0.65 / 2.00 | 0.89 / 2.75 | 1.40 / 4.22 | 2.18 / 6.38 |
+| 2 | 0.48 / 1.22 | 0.64 / 1.67 | **0.97 / 2.45** | 1.54 / 3.72 |
+| 4 | 0.55 / 1.52 | 1.03 / 2.87 | 1.31 / 3.03 | 1.91 / 4.43 |
+
+Two threads is fastest at every step count, so `supertonic.THREADS = 2`.
+Time is linear in steps, but 2 and 3 steps garbled a sentence of numbers
+badly ("112 tests passed on November 28th, 2026" came back as "one of the 12
+tests has done another 1-8, 2-0-0-6" at 2 steps and "1010 tests passed on
+November 20th, 2020" at 3), so `STEPS` stays at the model's default of 5.
+The cost against Piper is the first short sentence: 0.97 s here, 0.58 s for
+`ryan-high`.
+
+**Digits are where it goes wrong, and words are not.** Eight sentences,
+each rendered by Piper `ryan-high` and by Supertonic (M2 at 5 and 8 steps,
+M1 at 5), transcribed by Whisper base.en. Piper came back right on all
+eight. Supertonic, given digits:
+
+| text | heard (M2, 5 steps) |
+|---|---|
+| Open runtime.py at line 1716. | Open run time, PI at line 716. |
+| It cost $3.50, which is 15% less than before. | It costs $3, which is 15% less than before. |
+| All 4,920 tests passed in 5 minutes and 46 seconds. | All full-houser 920 tests passed… |
+| The file is 128.7 megabytes, and version 2.0.1 is installed. | The file is 128, 7 megabytes… |
+| Commit 9e2f94c is on the dev branch. | Commit 9-2F94C is on the dev branch. |
+
+Small whole numbers were right ("10 voices, 5 male and 5 female"). The same
+first sentence with its numbers written out ("runtime dot py at line one
+thousand seven hundred sixteen") came back as "Open runtime.py at line
+1716." from all three, and "three dollars and fifty cents, which is fifteen
+percent" as "$3.50, which is 15%". So `supertonic.spoken()` writes money, percentages,
+decimals, versions, grouped and plain numbers, ordinals, clock times, and
+the dots, slashes and underscores of file names as words before the model
+sees them. Through the real path afterwards (`voices.fetch` into an empty
+folder, `Speaker("supertonic_m2-high")`, `_render`, speed 115%), all five
+came back right, the commit as "92 if 94C", at 2.1 to 2.5x realtime:
+
+    1.80s for 4.04s | Open runtime.py at line 1716.
+    2.20s for 4.84s | It costs $3.50, which is 15% less than before.
+    2.26s for 5.45s | All 4,920 tests passed in 5 minutes and 46 seconds.
+    1.50s for 3.17s | Commit 92 if 94C is on the dev branch.
+    2.59s for 6.41s | The file is 128.7 MB and version 2.0.1 is installed.
+
+**The download**: 128,774,318 bytes, sha256 `82fa96f9…432c427`, equal to the
+release's own `checksum.txt`; 67 s through `voices.fetch` including the
+unpack, 145MB on disk for the seven files kept. Loading the model took 1.3 s.
+The speaker numbers are F1 to F5 then M1 to M5 (`generate_voices_bin.py`
+sorts the style files); the median pitch of a sample from each agrees: 160
+to 193 Hz for 0 to 4, 85 to 131 Hz for 5 to 9 (`ryan-high`: 131 Hz).
+
+Not measured: how it sounds. Every figure above is speed or a transcript;
+nobody has yet listened to it inside a live turn, and memory held by the
+loaded model was not read.

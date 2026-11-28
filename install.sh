@@ -544,7 +544,25 @@ if [[ -z $WANT_SHERPA ]] && have jq; then
 fi
 WANT_SHERPA="${WANT_SHERPA:-0}"
 
-if [[ $WANT_SHERPA == 1 ]]; then
+# A Supertonic voice is spoken by sherpa-onnx as well, whatever the wake
+# engine is, so one named with --voice or already chosen for any agent needs
+# the package (and its own model, fetched with the others below). Without
+# this a reinstall would leave a voice the settings ask for with nothing to
+# run it, and the daemon speaking in a substitute.
+WANT_SUPERTONIC=0
+[[ ${WANT_VOICE_ARG:-} == supertonic_* ]] && WANT_SUPERTONIC=1
+SHELL_JSON_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
+if [[ $WANT_SUPERTONIC == 0 && -f $SHELL_JSON_FILE ]] && have jq; then
+  if jq -e '[.bar.layout[]?[]? | select(.id=="duaneoca.agentvoice")][0]
+            | [.voice, (.voiceAgents[]?.voice)]
+            | any(type == "string" and startswith("supertonic_"))' \
+       "$SHELL_JSON_FILE" >/dev/null 2>&1; then
+    say "Settings already use a Supertonic voice; installing sherpa-onnx for it."
+    WANT_SUPERTONIC=1
+  fi
+fi
+
+if [[ $WANT_SHERPA == 1 || $WANT_SUPERTONIC == 1 ]]; then
   say "Installing sherpa-onnx…"
   VIRTUAL_ENV="$VENV" uv pip install --quiet -r "$ROOT/requirements-sherpa.txt"
 fi
@@ -639,6 +657,34 @@ fetch_sherpa() {
   rm -rf "$tmp" "$MODELS/.sherpa.tar.bz2"
 }
 
+# Ten voices in one 129MB archive; only the seven files the daemon opens are
+# kept. The same shape as fetch_sherpa: verified, unpacked into a temporary
+# directory and moved into place whole, so paths.supertonic_model(), which
+# checks every file, never sees half of one.
+SUPERTONIC_MODEL=sherpa-onnx-supertonic-3-tts-int8-2026-05-11
+fetch_supertonic() {
+  local dir="$MODELS/$SUPERTONIC_MODEL" tmp
+  [[ -f "$dir/voice.bin" && -f "$dir/vocoder.int8.onnx" ]] && return 0
+  say "Downloading the Supertonic voices (129MB)…"
+  download "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$SUPERTONIC_MODEL.tar.bz2" \
+    "$MODELS/.supertonic.tar.bz2" "$SUPERTONIC_MODEL.tar.bz2" || return 1
+  tmp="$(mktemp -d "$MODELS/.supertonic.XXXXXX")"
+  if bsdtar -xf "$MODELS/.supertonic.tar.bz2" -C "$tmp" \
+       "$SUPERTONIC_MODEL/duration_predictor.int8.onnx" \
+       "$SUPERTONIC_MODEL/text_encoder.int8.onnx" \
+       "$SUPERTONIC_MODEL/vector_estimator.int8.onnx" \
+       "$SUPERTONIC_MODEL/vocoder.int8.onnx" \
+       "$SUPERTONIC_MODEL/tts.json" \
+       "$SUPERTONIC_MODEL/unicode_indexer.bin" \
+       "$SUPERTONIC_MODEL/voice.bin"; then
+    rm -rf "$dir"
+    mv "$tmp/$SUPERTONIC_MODEL" "$dir"
+  else
+    warn "Could not unpack the Supertonic voices; another voice will speak."
+  fi
+  rm -rf "$tmp" "$MODELS/.supertonic.tar.bz2"
+}
+
 # Takes a voice as the settings spell it: "ryan-medium" is American, and any
 # other locale is written in ("en_GB-alan-medium").
 fetch_voice() {
@@ -681,6 +727,9 @@ fetch_voice lessac-medium
 if [[ $WANT_SHERPA == 1 ]]; then
   fetch_sherpa || warn "The sherpa-onnx model was not installed; the daemon will use Vosk."
 fi
+if [[ $WANT_SUPERTONIC == 1 ]]; then
+  fetch_supertonic || warn "The Supertonic voices were not installed; another voice will speak."
+fi
 
 # Whatever was asked for on the command line, then whatever the settings ask
 # for. Both, because a --voice run is also an install and the configured voice
@@ -708,6 +757,8 @@ for v in "$WANT_VOICE_ARG" "$(configured voice)"; do
   fi
   [[ " $fetched " == *" $v "* ]] && continue
   fetched="$fetched $v"
+  # A Supertonic voice is not a Piper file: all ten arrived together above.
+  [[ $v == supertonic_* ]] && continue
   fetch_voice "$v"
 done
 

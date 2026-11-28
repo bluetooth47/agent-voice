@@ -866,9 +866,9 @@ Column {
           label: "Voice"
           // "" (same as the main agent) is never missing: the main voice is
           // what it would download, and that row says so on its own agent.
-          hint: blk.voice !== "" && blk.s.voiceMissing(blk.voice) ? "Not on this machine yet — choosing it downloads it (about 60MB)."
+          hint: blk.voice !== "" && blk.s.voiceMissing(blk.voice) ? "Not on this machine yet — choosing it downloads it (about " + blk.s.voiceMb(blk.voice) + "MB)."
                 : !blk.isMain && blk.voice === "" ? "Follows the main agent (" + blk.s.voiceName(blk.pg.mainVoice) + ")."
-                : "Which Piper voice it speaks in."
+                : "Which voice it speaks in."
           disabledReason: blk.pg.mainSpeaks ? "" : "Replies are not spoken."
           changed: blk.isMain ? blk.s.changed("voice") : blk.voice !== ""
           foreground: blk.s.foreground

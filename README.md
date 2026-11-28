@@ -1289,6 +1289,12 @@ the term list; project names and tool names go in it.
 is 22x realtime. espeak-ng is the fallback for machines that cannot
 manage even that; it is robotic and costs 6ms.
 
+A second engine, Supertonic 3, is offered beside it on the Voice page: five
+male and five female voices in one 129MB model, run by sherpa-onnx, at
+44.1kHz. It was added for a second high quality male voice (Piper has one),
+renders about 2.3x realtime on an i7-1185G7, and has its numbers written as
+words before it sees them, because it misreads digits (FINDINGS §59).
+
 **Wake word** three engines, chosen in settings, because they fail
 differently.
 
@@ -1667,7 +1673,8 @@ same thing: Omarchy reads the manifest, GitHub reads the file, and a
 manifest claiming a licence the repo does not carry grants nothing.
 
 The models are not covered by it. Nothing here redistributes them --
-`install.sh` downloads Whisper, Piper, Vosk, openWakeWord and sherpa-onnx from their
-own projects at install time, and each carries its own terms. A trained
+`install.sh` downloads Whisper, Piper, Vosk, openWakeWord, sherpa-onnx and
+(when one of its voices is chosen) Supertonic from their own projects, and
+each carries its own terms. A trained
 verifier is yours and stays on your machine; it is a pickle, so it must
 never be one you downloaded.

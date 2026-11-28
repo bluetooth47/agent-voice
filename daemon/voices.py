@@ -1,4 +1,4 @@
-"""The voice library behind the Voice page: fetch, hear and remove Piper voices.
+"""The voice library behind the Voice page: fetch, hear and remove a voice.
 
     agentvoice voice fetch <voice>          download it, checked against models.lock
     agentvoice voice sample <voice> [speed] read about a minute of text in it
@@ -12,6 +12,10 @@ the sha256 come from models.lock, a voice with no recorded hash is refused,
 nothing but https is followed, and the file is written under a temporary name
 and renamed only once its hash matches -- so an interrupted download never
 leaves a file that looks installed.
+
+A Supertonic voice is one of ten inside a single archive, so fetching any of
+them fetches all ten and removing any removes all ten. The archive is held to
+the same hash rule, and only the files the engine opens are taken out of it.
 """
 from __future__ import annotations
 
@@ -22,9 +26,16 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from paths import ROOT, VOICE_ID, piper_voices, voice_stem
+from paths import (ROOT, SUPERTONIC_FILES, SUPERTONIC_MODEL, VOICE_ID, is_supertonic,
+                   piper_voices, supertonic_dir, voice_stem)
 
 REPO = "rhasspy/piper-voices"
+
+#: A GitHub release asset: a name, not a version, so the hash in models.lock
+#: is what makes it the file that was measured.
+SUPERTONIC_ARCHIVE = f"{SUPERTONIC_MODEL}.tar.bz2"
+SUPERTONIC_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+                  + SUPERTONIC_ARCHIVE)
 
 #: The voice every install has. Removing it would leave nothing to fall back
 #: on when another voice is missing, so it stays.
@@ -125,10 +136,88 @@ def download(url: str, dest: Path, want: str, progress=None,
         tmp.unlink(missing_ok=True)
 
 
+def supertonic_present(dest: Path) -> bool:
+    return all((dest / n).is_file() for n in SUPERTONIC_FILES)
+
+
+def unpack_supertonic(archive: Path, dest: Path) -> None:
+    """Take the engine's files out of `archive` and put them at `dest`.
+
+    Each one is looked up by its exact name and copied out as bytes into a
+    name chosen here, so nothing the archive says about paths, links or
+    modes is acted on. Built in a temporary folder beside `dest` and moved
+    into place whole: an unpack cut short leaves nothing that looks
+    installed, the same rule the sherpa-onnx wake model follows.
+    """
+    import shutil
+    import tarfile
+    import tempfile
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=".supertonic.", dir=dest.parent))
+    try:
+        with tarfile.open(archive, "r:bz2") as tar:
+            for name in SUPERTONIC_FILES:
+                try:
+                    member = tar.getmember(f"{SUPERTONIC_MODEL}/{name}")
+                except KeyError:
+                    raise ValueError(f"the archive has no {name}") from None
+                if not member.isfile():
+                    raise ValueError(f"{name} in the archive is not a plain file")
+                with tar.extractfile(member) as src, open(tmp / name, "wb") as out:
+                    shutil.copyfileobj(src, out)
+        if dest.exists():
+            shutil.rmtree(dest)
+        os.replace(tmp, dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def fetch_supertonic(dest: Path | None = None, lock_path: Path | None = None,
+                     opener=None) -> int:
+    """Download the Supertonic model, which is every Supertonic voice."""
+    dest = dest or supertonic_dir()
+    if supertonic_present(dest):
+        say("progress 100")
+        say("done")
+        return 0
+    import supertonic
+    if not supertonic.runnable():
+        # 145MB that nothing here could play, and a row that then says
+        # "downloaded" over a voice that still falls back to another.
+        return fail("Supertonic voices are spoken by sherpa-onnx, which is not "
+                    "installed. Run ./install.sh --sherpa, then try again")
+    _, hashes = lock(lock_path)
+    if SUPERTONIC_ARCHIVE not in hashes:
+        return fail("the Supertonic model is not in models.lock, so it cannot be installed")
+    last = [-1]
+
+    def progress(got, total):
+        pct = min(99, got * 100 // total)
+        if pct != last[0]:
+            last[0] = pct
+            say(f"progress {pct}")
+
+    archive = dest.parent / f".{SUPERTONIC_ARCHIVE}"
+    try:
+        download(SUPERTONIC_URL, archive, hashes[SUPERTONIC_ARCHIVE], progress,
+                 opener=opener)
+        unpack_supertonic(archive, dest)
+    except Exception as e:  # noqa: BLE001 -- reported, not raised
+        return fail(str(e) or type(e).__name__)
+    finally:
+        archive.unlink(missing_ok=True)
+    say("progress 100")
+    say("done")
+    return 0
+
+
 def fetch(voice: str, folder: Path | None = None, lock_path: Path | None = None,
           opener=None) -> int:
     if not check_name(voice):
         return fail("that is not the name of a Piper voice")
+    if is_supertonic(voice):
+        return fetch_supertonic(folder / SUPERTONIC_MODEL if folder else None,
+                                lock_path, opener)
     folder = folder or piper_voices()
     stem = voice_stem(voice)
     if (folder / f"{stem}.onnx").exists() and (folder / f"{stem}.onnx.json").exists():
@@ -166,6 +255,13 @@ def remove(voice: str, folder: Path | None = None) -> int:
         return fail("that is not the name of a Piper voice")
     if voice == DEFAULT_VOICE:
         return fail("the default voice stays, so there is always one to fall back on")
+    if is_supertonic(voice):
+        # One model for all ten: there is no removing one of them.
+        import shutil
+        shutil.rmtree(folder / SUPERTONIC_MODEL if folder else supertonic_dir(),
+                      ignore_errors=True)
+        say("done")
+        return 0
     folder = folder or piper_voices()
     stem = voice_stem(voice)
     for name in (f"{stem}.onnx", f"{stem}.onnx.json"):
@@ -179,7 +275,13 @@ def sample(voice: str, speed: int = 100) -> int:
     than the one asked about would be a preview that lies."""
     if not check_name(voice):
         return fail("that is not the name of a Piper voice")
-    if not (piper_voices() / f"{voice_stem(voice)}.onnx").exists():
+    if is_supertonic(voice):
+        import supertonic
+        if not supertonic_present(supertonic_dir()):
+            return fail(f"{voice} is not downloaded")
+        if not supertonic.runnable():
+            return fail("sherpa-onnx is not installed, so this voice cannot play")
+    elif not (piper_voices() / f"{voice_stem(voice)}.onnx").exists():
         return fail(f"{voice} is not downloaded")
     from runtime import Speaker, speed_pct
     sp = Speaker(voice)

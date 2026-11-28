@@ -18,8 +18,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from paths import (RUNTIME_DIR, SHELL_JSON, VOICE_ID, config_toml, piper_voices,
-                   voice_id, voice_stem)
+from paths import (RUNTIME_DIR, SHELL_JSON, VOICE_ID, config_toml, is_supertonic,
+                   piper_voices, voice_id, voice_stem)
 from speech_text import command_mode
 
 PLUGIN_ID = "duaneoca.agentvoice"
@@ -1711,12 +1711,20 @@ class Speaker:
     #: The voice's own pace. Some voices ship a length_scale other than 1,
     #: so a speed is applied on top of it rather than instead of it.
     _base_scale: float = 1.0
+    #: True when the voice is a Supertonic one, which takes its speed as a
+    #: number of its own rather than as Piper's length_scale.
+    _supertonic: bool = False
 
     def __init__(self, voice: str = "lessac-medium") -> None:
-        from piper import PiperVoice
         voice, substituted = self._resolve(voice)
-        path = (piper_voices() / f"{voice_stem(voice)}.onnx")
-        self._voice = PiperVoice.load(str(path))
+        if is_supertonic(voice):
+            from supertonic import SupertonicVoice
+            self._voice = SupertonicVoice(voice)
+            self._supertonic = True
+        else:
+            from piper import PiperVoice
+            path = (piper_voices() / f"{voice_stem(voice)}.onnx")
+            self._voice = PiperVoice.load(str(path))
         self._rate = getattr(self._voice.config, "sample_rate", 22050)
         self._base_scale = float(getattr(self._voice.config, "length_scale", 1.0) or 1.0)
         self.name = voice
@@ -1740,7 +1748,20 @@ class Speaker:
         """
         if not self.substituted_for:
             return False
-        return (piper_voices() / f"{voice_stem(self.substituted_for)}.onnx").exists()
+        return self._loadable(self.substituted_for)
+
+    @staticmethod
+    def _loadable(voice: str) -> bool:
+        """`voice` is on disk and something here can run it.
+
+        A Piper voice is its file. A Supertonic voice also needs sherpa-onnx,
+        which is an optional package: with the model on disk and no package,
+        constructing it would raise on every poll instead of falling back.
+        """
+        if is_supertonic(voice):
+            import supertonic
+            return supertonic.usable()
+        return (piper_voices() / f"{voice_stem(voice)}.onnx").exists()
 
     @staticmethod
     def _resolve(voice: str) -> tuple[str, str]:
@@ -1754,7 +1775,7 @@ class Speaker:
         substitution; being wrong out loud beats being silent.
         """
         here = piper_voices()
-        if (piper_voices() / f"{voice_stem(voice)}.onnx").exists():
+        if Speaker._loadable(voice):
             return voice, ""
         available = sorted(voice_id(p.stem) for p in here.glob("*.onnx")
                            if VOICE_ID.fullmatch(voice_id(p.stem)))
@@ -1898,6 +1919,10 @@ class Speaker:
                 self._submit(piece, urgent=False)
 
     def _opts(self) -> dict:
+        if self._supertonic:
+            # Always present, so a sentence rendered ahead at one speed is
+            # not played after the speed changed.
+            return {"speed": speed_pct(self.speed) / 100.0}
         syn = self.synthesis_config()
         # Only handed over when it says something, so normal speed calls
         # Piper exactly as it always has.

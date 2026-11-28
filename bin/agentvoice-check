@@ -292,9 +292,24 @@ for name, path in sources.items():
 # Every voice the settings page offers has to be installable, which now means
 # it has to be in the lock.
 hashed = set(re.findall(r"^sha256 (\S+)", text, re.M))
-offered = re.findall(r'value: "((?:[a-z]{2}_[A-Z]{2}-)?[a-z_]+-(?:x_low|low|medium|high))"',
+offered = re.findall(r'value: "((?:[a-z]{2}_[A-Z]{2}-)?[a-z][a-z0-9_]*-(?:x_low|low|medium|high))"',
                      (root / "Settings.qml").read_text())
-for voice in sorted(set(offered)):
+# A Supertonic voice is one of ten in a single archive, so what has to be in
+# the lock for it is that archive, named in daemon/paths.py.
+paths_py = (root / "daemon" / "paths.py").read_text()
+archive = re.search(r'^SUPERTONIC_MODEL = "([^"]+)"$', paths_py, re.M)
+supertonic = [v for v in offered if v.startswith("supertonic_")]
+if supertonic:
+    if not archive:
+        bad.append("Supertonic voices are offered but daemon/paths.py names no SUPERTONIC_MODEL")
+    elif f"{archive.group(1)}.tar.bz2" not in hashed:
+        bad.append(f"Supertonic voices are offered in the UI but {archive.group(1)}.tar.bz2 "
+                   f"is not in models.lock, so choosing one cannot install it")
+    for name, path in (("install.sh", root / "install.sh"),
+                       ("bench/pin-models.sh", root / "bench" / "pin-models.sh")):
+        if archive and archive.group(1) not in path.read_text():
+            bad.append(f"{name} does not name the Supertonic archive daemon/paths.py does")
+for voice in sorted(set(offered) - set(supertonic)):
     stem = voice if re.match(r"[a-z]{2}_[A-Z]{2}-", voice) else f"en_US-{voice}"
     for suffix in ("", ".json"):
         wanted = f"{stem}.onnx{suffix}"

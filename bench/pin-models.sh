@@ -17,6 +17,7 @@ set -euo pipefail
 REPO=rhasspy/piper-voices
 VOSK_URL=https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
 SHERPA_URL=https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2
+SUPERTONIC_URL=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
 
 # Every voice the settings page offers, plus the ones the verifier trainer
 # fetches to contrast against. A voice absent from the lock is not installed,
@@ -43,10 +44,11 @@ voice_parts() {
   printf '%s %s %s %s\n' "$loc" "${v%-*}" "${v##*-}" "$loc-$v"
 }
 
-WANT_VOSK=0 WANT_SHERPA=0
+WANT_VOSK=0 WANT_SHERPA=0 WANT_SUPERTONIC=0
 for a in "$@"; do
   [[ $a == --vosk ]] && WANT_VOSK=1
   [[ $a == --sherpa ]] && WANT_SHERPA=1
+  [[ $a == --supertonic ]] && WANT_SUPERTONIC=1
 done
 
 note() { printf '%s\n' "$*" >&2; }
@@ -73,7 +75,7 @@ cat <<HEADER
 # nothing arrives unverified. The list is every voice the settings page offers
 # plus the ones the verifier trainer fetches for contrast.
 #
-# To refresh:  ./bench/pin-models.sh [--vosk] [--sherpa] > models.lock
+# To refresh:  ./bench/pin-models.sh [--vosk] [--sherpa] [--supertonic] > models.lock
 
 # The piper-voices revision every voice below is fetched from.
 revision piper $REV
@@ -143,5 +145,19 @@ if (( WANT_SHERPA )); then
     "$(sha256sum "$tmp/sherpa.tar.bz2" | cut -d' ' -f1)"
 else
   note "keeping the existing sherpa-onnx hash; pass --sherpa to re-download it"
-  grep '^sha256 sherpa-' "$(dirname "$(readlink -f "$0")")/../models.lock"
+  grep '^sha256 sherpa-onnx-kws-' "$(dirname "$(readlink -f "$0")")/../models.lock"
+fi
+
+echo
+echo "# The Supertonic speech model is a GitHub release asset too: ten voices in"
+echo "# one archive, fetched when a Supertonic voice is chosen. Hashed by"
+echo "# downloading it with --supertonic; it matched the release's checksum.txt."
+if (( WANT_SUPERTONIC )); then
+  note "downloading the Supertonic model to hash it (129MB)"
+  curl -sfL --proto '=https' -o "$tmp/supertonic.tar.bz2" "$SUPERTONIC_URL"
+  printf 'sha256 %s %s\n' "${SUPERTONIC_URL##*/}" \
+    "$(sha256sum "$tmp/supertonic.tar.bz2" | cut -d' ' -f1)"
+else
+  note "keeping the existing Supertonic hash; pass --supertonic to re-download it"
+  grep '^sha256 sherpa-onnx-supertonic-' "$(dirname "$(readlink -f "$0")")/../models.lock"
 fi

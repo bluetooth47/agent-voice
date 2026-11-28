@@ -403,6 +403,10 @@ def test_found_is_installed_and_only_a_record_is_answered():
     assert by["gemini"]["status"] == "not found"
     assert all(r["where"] == "cloud" for r in b["backends"])
     assert [x["how"] for x in b["local"]] == ["sherpa-onnx", "Whisper base.en", "Piper"]
+    # The second speech engine is named once some agent speaks with it.
+    cfg = _Cfg({"mainProgram": "claude", "engine": "sherpa", "model": "base.en",
+                "_agents": [{"agent": "codex", "label": "Hazel", "voice": "supertonic_m1-high"}]})
+    assert diagnostics.backends(cfg, {}, which=lambda x: None)["local"][2]["how"] == "Piper and Supertonic"
     # Stats off: nothing is claimed either way.
     b = diagnostics.backends(_Cfg({}, keep=False), which=lambda x: "/usr/bin/" + x)
     assert b["stats"] is False and all(r["answered"] is None for r in b["backends"])

@@ -225,9 +225,11 @@ Column {
     Text {
       width: parent.width
       wrapMode: Text.WordWrap
-      text: "Every voice comes from the same pinned piper-voices revision as the installer and " +
+      text: "Every Piper voice comes from the same pinned piper-voices revision as the installer and " +
             "is checked against its hash in models.lock before it is kept. low and medium are " +
-            "about 63MB, high about 118MB. The default voice cannot be removed: it is what " +
+            "about 63MB, high about 118MB. The ten Supertonic voices are a second engine and " +
+            "one 129MB download between them, so fetching one fetches all ten and removing one " +
+            "removes all ten. The default voice cannot be removed: it is what " +
             "speaks when another voice is missing."
       color: page.s.foreground
       opacity: 0.45

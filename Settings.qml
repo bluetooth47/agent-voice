@@ -235,7 +235,13 @@ Item {
     command: ["bash", "-c",
       "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/agentvoice/models/piper\"; " +
       "[ -d \"$d\" ] && for f in \"$d\"/*.onnx; do " +
-      "[ -e \"$f\" ] && basename \"$f\" .onnx | sed 's/^en_US-//'; done || true"]
+      "[ -e \"$f\" ] && basename \"$f\" .onnx | sed 's/^en_US-//'; done || true; " +
+      // The ten Supertonic voices are one model: all of them are here when
+      // every file of it is, and none when one is missing.
+      "s=\"${XDG_DATA_HOME:-$HOME/.local/share}/agentvoice/models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11\"; " +
+      "ok=1; for f in duration_predictor.int8.onnx text_encoder.int8.onnx vector_estimator.int8.onnx " +
+      "vocoder.int8.onnx tts.json unicode_indexer.bin voice.bin; do [ -f \"$s/$f\" ] || ok=0; done; " +
+      "[ $ok = 1 ] && for g in f m; do for n in 1 2 3 4 5; do echo \"supertonic_$g$n-high\"; done; done; true"]
     stdout: StdioCollector {
       onStreamFinished: {
         var out = []
@@ -258,6 +264,8 @@ Item {
   // Every single-speaker English voice in the pinned piper-voices revision.
   // American voices are named without their locale, as they always were;
   // British ones carry it ("en_GB-alan-medium"). Each one is in models.lock.
+  // The last ten are Supertonic's, a second engine: one 129MB model holding
+  // all of them, pinned in models.lock as its archive.
   readonly property var rawVoiceOptions: [
     { label: "Lessac — female, medium", value: "lessac-medium", gender: "female", accent: "US", quality: "medium", mb: 63 },
     { label: "Lessac — female, low", value: "lessac-low", gender: "female", accent: "US", quality: "low", mb: 63 },
@@ -289,7 +297,17 @@ Item {
     { label: "Cori — female, British, medium", value: "en_GB-cori-medium", gender: "female", accent: "GB", quality: "medium", mb: 63 },
     { label: "Cori — female, British, high", value: "en_GB-cori-high", gender: "female", accent: "GB", quality: "high", mb: 118 },
     { label: "Jenny — female, British, medium", value: "en_GB-jenny_dioco-medium", gender: "female", accent: "GB", quality: "medium", mb: 63 },
-    { label: "Southern English — female, British, low", value: "en_GB-southern_english_female-low", gender: "female", accent: "GB", quality: "low", mb: 63 }
+    { label: "Southern English — female, British, low", value: "en_GB-southern_english_female-low", gender: "female", accent: "GB", quality: "low", mb: 63 },
+    { label: "Supertonic M1 — male, high", value: "supertonic_m1-high", gender: "male", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic M2 — male, high", value: "supertonic_m2-high", gender: "male", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic M3 — male, high", value: "supertonic_m3-high", gender: "male", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic M4 — male, high", value: "supertonic_m4-high", gender: "male", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic M5 — male, high", value: "supertonic_m5-high", gender: "male", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic F1 — female, high", value: "supertonic_f1-high", gender: "female", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic F2 — female, high", value: "supertonic_f2-high", gender: "female", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic F3 — female, high", value: "supertonic_f3-high", gender: "female", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic F4 — female, high", value: "supertonic_f4-high", gender: "female", accent: "US", quality: "high", mb: 129 },
+    { label: "Supertonic F5 — female, high", value: "supertonic_f5-high", gender: "female", accent: "US", quality: "high", mb: 129 }
   ]
 
   readonly property var voiceOptions: {
@@ -305,6 +323,13 @@ Item {
       if (root.rawVoiceOptions[i].value === value)
         return root.rawVoiceOptions[i].label.split(" — ")[0]
     return value
+  }
+  // How much choosing a voice that is not here downloads, in MB.
+  function voiceMb(value) {
+    for (var i = 0; i < root.rawVoiceOptions.length; i++)
+      if (root.rawVoiceOptions[i].value === value)
+        return root.rawVoiceOptions[i].mb
+    return 63
   }
 
   // --- the daemon's state -----------------------------------------------------

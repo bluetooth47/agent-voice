@@ -669,11 +669,15 @@ def backends(cfg=None, answered: dict | None = None, which=shutil.which) -> dict
                      "local" if _private(hostname) else "cloud", "found": True, "answered": n,
                      "status": "answered" if n else "configured", "used_by": [who]})
     engine = cfg.get_str("engine") or "vosk"
+    # Both engines run here; the second is named only when a voice uses it.
+    from paths import is_supertonic
+    voices_used = [cfg.get_str("voice")] + [spec.get("voice") or "" for spec in cfg.all_agents()]
+    supertonic_used = any(is_supertonic(v or "") for v in voices_used)
     local = [
         {"what": "Wake word", "how": {"oww": "openWakeWord", "openwakeword": "openWakeWord",
                                       "sherpa": "sherpa-onnx"}.get(engine, "Vosk")},
         {"what": "Transcription", "how": "Whisper " + (cfg.get_str("model") or "base.en")},
-        {"what": "Voices", "how": "Piper"},
+        {"what": "Voices", "how": "Piper and Supertonic" if supertonic_used else "Piper"},
     ]
     return {"local": local, "backends": rows, "stats": answered is not None}
 

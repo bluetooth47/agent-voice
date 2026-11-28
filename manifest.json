@@ -335,10 +335,20 @@
           "en_GB-cori-medium",
           "en_GB-cori-high",
           "en_GB-jenny_dioco-medium",
-          "en_GB-southern_english_female-low"
+          "en_GB-southern_english_female-low",
+          "supertonic_m1-high",
+          "supertonic_m2-high",
+          "supertonic_m3-high",
+          "supertonic_m4-high",
+          "supertonic_m5-high",
+          "supertonic_f1-high",
+          "supertonic_f2-high",
+          "supertonic_f3-high",
+          "supertonic_f4-high",
+          "supertonic_f5-high"
         ],
         "defaultValue": "lessac-medium",
-        "description": "Piper voices: every single-speaker English voice in the pinned revision, American ones by name and British ones prefixed en_GB-. low is faster and thinner than medium, high is fuller and about twice the size. The Voice page lists them with a button to hear each one."
+        "description": "Piper voices: every single-speaker English voice in the pinned revision, American ones by name and British ones prefixed en_GB-. low is faster and thinner than medium, high is fuller and about twice the size. The supertonic_ ones are a second engine, Supertonic, run by sherpa-onnx: five male and five female voices in one 129MB download. The Voice page lists them with a button to hear each one."
       },
       {
         "key": "voiceSpeed",

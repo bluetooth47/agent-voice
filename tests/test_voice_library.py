@@ -131,10 +131,14 @@ def test_every_offered_voice_can_be_fetched():
     """Each voice the screen offers resolves to a URL and two hashes."""
     rev, hashes = voices.lock()
     assert re.fullmatch(r"[0-9a-f]{40}", rev)
-    offered = re.findall(r'value: "((?:[a-z]{2}_[A-Z]{2}-)?[a-z_]+-(?:x_low|low|medium|high))"',
+    offered = re.findall(r'value: "((?:[a-z]{2}_[A-Z]{2}-)?[a-z][a-z0-9_]*-(?:x_low|low|medium|high))"',
                          (ROOT / "Settings.qml").read_text())
-    assert len(offered) >= 30
+    assert len(offered) >= 40
     for v in offered:
+        if voices.is_supertonic(v):
+            # One of ten in a single archive: that is what has to be pinned.
+            assert voices.SUPERTONIC_ARCHIVE in hashes, v
+            continue
         stem = voices.voice_stem(v)
         assert f"{stem}.onnx" in hashes and f"{stem}.onnx.json" in hashes, v
 
