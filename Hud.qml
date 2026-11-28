@@ -103,6 +103,22 @@ PanelWindow {
 
   property bool showing: false
 
+  // Unfolded by the "more" in its header: the question and the answer in
+  // full, wrapped, rather than the two lines of their newest words --
+  // reported from use as "just the last two lines of it". Folds again when
+  // the readout goes, so the next turn starts as the small corner it is.
+  property bool expanded: false
+  onShowingChanged: if (!showing) expanded = false
+  // Locked and not unfolded: the two fixed lines. Everything else draws the
+  // full texts below.
+  readonly property bool folded: locked && !expanded
+  onExpandedChanged: {
+    // Unfolding is for reading it from the start: the question, then the
+    // answer. Folding goes back to following the newest words.
+    scroller.following = !expanded
+    scroller.contentY = 0
+  }
+
   onBusyChanged: {
     if (busy) {
       linger.stop()
@@ -129,8 +145,9 @@ PanelWindow {
   // of the exchange must not be. Hovering does not hold it either.
   onVStateChanged: if (vState === "locked") { linger.stop(); showing = false }
 
-  // A new question starts at the top, following whatever is said next.
-  onTranscriptChanged: scroller.following = true
+  // A new question starts at the top, following whatever is said next --
+  // unless it is unfolded to be read from the start.
+  onTranscriptChanged: if (!expanded) scroller.following = true
 
   Timer {
     id: linger
@@ -187,6 +204,7 @@ PanelWindow {
   visible: showing
   implicitWidth: textWidth + pad * 2
   // Locked: everything in the body is a fixed height, so this is a constant.
+  // Unfolded, it grows up to the same bound and scrolls past it.
   implicitHeight: Math.min(maxHeight, body.implicitHeight + pad * 2)
 
   color: "transparent"
@@ -283,8 +301,8 @@ PanelWindow {
             id: headerLabel
             anchors.left: headerIcon.right
             anchors.leftMargin: Style.space(6)
-            anchors.right: clickHint.visible ? clickHint.left : parent.right
-            anchors.rightMargin: clickHint.visible ? Style.space(6) : 0
+            anchors.right: clickHint.visible ? clickHint.left : moreToggle.visible ? moreToggle.left : parent.right
+            anchors.rightMargin: clickHint.visible || moreToggle.visible ? Style.space(6) : 0
             anchors.verticalCenter: parent.verticalCenter
             text: hud.headerText
             // Agents' names and the collaboration line are text somebody
@@ -301,7 +319,8 @@ PanelWindow {
           // readout that is mostly glanced at.
           Text {
             id: clickHint
-            anchors.right: parent.right
+            anchors.right: moreToggle.visible ? moreToggle.left : parent.right
+            anchors.rightMargin: moreToggle.visible ? Style.space(8) : 0
             anchors.verticalCenter: parent.verticalCenter
             visible: hover.hovered
             text: "click for the conversation"
@@ -310,12 +329,38 @@ PanelWindow {
             font.family: hud.fontFamily
             font.pixelSize: hud.captionSize
           }
+
+          // The drop-down: the latest question and answer in full. Only in
+          // the locked size, where the two lines cut them; the dynamic one
+          // already wraps everything. Pointer-only like the rest of this
+          // surface, which never takes the keyboard. A MouseArea, so the
+          // press stops here and does not also open the conversation.
+          Text {
+            id: moreToggle
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: hud.locked && (hud.transcript !== "" || hud.reply !== "" || hud.keptReply !== "")
+            text: hud.expanded ? "less ▴" : "more ▾"
+            color: moreArea.containsMouse ? Commons.Color.tooltip.text
+                   : Qt.rgba(Commons.Color.tooltip.text.r, Commons.Color.tooltip.text.g,
+                             Commons.Color.tooltip.text.b, 0.6)
+            font.family: hud.fontFamily
+            font.pixelSize: hud.captionSize
+            MouseArea {
+              id: moreArea
+              anchors.fill: parent
+              anchors.margins: -Style.space(6)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: hud.expanded = !hud.expanded
+            }
+          }
         }
 
         // Locked: the two fixed lines.
         ReadoutLines {
           width: parent.width
-          visible: hud.locked
+          visible: hud.folded
           reply: hud.reply !== "" ? hud.reply : hud.keptReply
           transcript: hud.transcript
           pixelSize: hud.bodySize
@@ -325,7 +370,8 @@ PanelWindow {
           nowAccent: hud.accent
         }
 
-        // Dynamic from here down: the lines come and go and wrap in full.
+        // Dynamic, or unfolded, from here down: the lines come and go and
+        // wrap in full. Locked already has the collaboration in its header.
         Text {
           width: parent.width
           visible: !hud.locked && hud.collab !== ""
@@ -342,7 +388,7 @@ PanelWindow {
         // what is being said now, so it sits above it.
         Text {
           width: parent.width
-          visible: !hud.locked && hud.reply === "" && hud.keptReply !== ""
+          visible: !hud.folded && hud.reply === "" && hud.keptReply !== ""
           wrapMode: Text.WordWrap
           text: "→ " + hud.keptReply
           textFormat: Text.PlainText
@@ -354,7 +400,7 @@ PanelWindow {
 
         Text {
           width: parent.width
-          visible: !hud.locked && hud.transcript !== ""
+          visible: !hud.folded && hud.transcript !== ""
           wrapMode: Text.WordWrap
           text: "“" + hud.transcript + "”"
           // Whatever was said out loud, and whatever a model answered, are
@@ -372,7 +418,7 @@ PanelWindow {
         // than by reading them.
         Text {
           width: parent.width
-          visible: !hud.locked && hud.reply !== ""
+          visible: !hud.folded && hud.reply !== ""
           wrapMode: Text.WordWrap
           text: "→ " + hud.reply
           textFormat: Text.PlainText

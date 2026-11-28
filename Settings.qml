@@ -2092,8 +2092,12 @@ Item {
       width: Math.min(Style.space(root.mode === "permission" ? 560 : root.mode === "setup" ? 880
                                   : root.page === "chats" ? 980 : 880),
                       parent.width - Style.gapsOut * 2)
+      // The prompt is as tall as what it says, up to the screen: it was a
+      // fixed 300, and a long command with a note pushed the buttons off
+      // the bottom of the card. The command box gives way first (below).
       height: root.mode === "permission"
-              ? Math.min(Style.space(300), parent.height - Style.gapsOut * 2)
+              ? Math.min(body.implicitHeight + Style.spacing.panelPadding * 2,
+                         parent.height - Style.gapsOut * 2)
               : Math.min(Style.space(700), parent.height - Style.gapsOut * 2)
       radius: Style.cornerRadius
       color: root.background
@@ -2212,7 +2216,13 @@ Item {
           // bottom edge with nothing to say it had been.
           BorderSurface {
             width: parent.width
+            // Capped by the screen as well, leaving room for everything else
+            // on the card, so on a short screen the box scrolls sooner
+            // rather than the buttons leaving the card.
             height: Math.min(Style.space(160),
+                             Math.max(Style.space(44),
+                                      (card.parent ? card.parent.height : 0) - Style.gapsOut * 2
+                                      - Style.space(300)),
                              Math.max(Style.space(44),
                                       cmd.implicitHeight + Style.space(16)))
             radius: Style.cornerRadius
@@ -2266,7 +2276,9 @@ Item {
             font.pixelSize: Style.font.caption
           }
 
-          Row {
+          // A Flow, not a Row: on a narrow screen the third button wraps to
+          // a second line instead of running off the card's right edge.
+          Flow {
             width: parent.width
             spacing: Style.spacing.md
             // Deny is reached by Tab (master plan M29); the two allows stay
@@ -2303,6 +2315,24 @@ Item {
               opacity: enabled ? 1 : 0.45
               onClicked: root.answer("allow-session")
             }
+          }
+
+          // A control missing has to say why (it read as "the option is
+          // gone"). The hook offers the chat-wide grant only with a
+          // conversation to scope it to, and never for a question asked at
+          // every level -- the agents' orders, the approval cards, a
+          // purchase -- which a grant would not cover anyway.
+          Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: root.request.id !== undefined && root.request.sessionWide !== true
+            text: (root.request.note || "") !== ""
+                  ? "\"Allow all in this chat\" is not offered: this kind of request is asked about every time, at every level."
+                  : "\"Allow all in this chat\" is not offered: there is no conversation to scope it to."
+            textFormat: Text.PlainText
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
 
           // Why Allow is greyed out, when the daemon did not hand this card

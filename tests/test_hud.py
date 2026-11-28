@@ -301,15 +301,19 @@ def test_locked_draws_the_two_fixed_lines_and_dynamic_the_old_ones():
     assert "ReadoutLines {" in HUD
     block = HUD[HUD.index("ReadoutLines {"):]
     block = block[:block.index("\n        }")]
-    assert "visible: hud.locked" in block
+    # Locked and not unfolded by "more": the two fixed lines.
+    assert "visible: hud.folded" in block
+    assert "readonly property bool folded: locked && !expanded" in HUD
     assert 'reply: hud.reply !== "" ? hud.reply : hud.keptReply' in block
-    # The dynamic texts are hidden in locked mode, so nothing comes and goes.
+    # The dynamic texts are hidden while folded, so nothing comes and goes;
+    # the collaboration line stays dynamic-only (locked has it in the header).
     after = HUD[HUD.index("ReadoutLines {"):]
     after = after[after.index("\n        }") + 1:]
     found = re.findall(r"visible: ([^\n]+)", after)
     assert len(found) == 4, found
-    for line in found:
-        assert line.startswith("!hud.locked"), line
+    assert found[0].startswith("!hud.locked"), found[0]
+    for line in found[1:]:
+        assert line.startswith("!hud.folded"), line
     # One width in locked mode, never the measured text.
     assert "textWidth: locked ? lockedWidth - pad * 2" in HUD
 
@@ -361,3 +365,14 @@ def test_the_hud_is_handed_the_new_settings():
     for wired in ("keptReply:", "locked:", "position:", "textScale:"):
         assert wired in block, wired
     assert 'keptReply: voice.keepReply ? voice.lastKept : ""' in block
+
+
+def test_more_unfolds_the_locked_readout_and_folds_when_it_goes():
+    """The drop-down: "more" shows the question and answer in full, only in
+    the locked size, and the next readout starts folded again."""
+    assert "property bool expanded: false" in HUD
+    assert "onShowingChanged: if (!showing) expanded = false" in HUD
+    toggle = HUD[HUD.index("id: moreToggle"):]
+    toggle = toggle[:toggle.index("\n          }\n")]
+    assert "visible: hud.locked &&" in toggle
+    assert "onClicked: hud.expanded = !hud.expanded" in toggle

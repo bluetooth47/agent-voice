@@ -42,6 +42,16 @@ ShellRoot {
                 note: "", truncated: 0, length: 45, input: {}, sessionWide: true,
                 announce: false, asked_at: 0, timeout: 45,
                 digest: "5f2b9c0e7a1d4c3b8e6f0a9d2c7b4e1f3a8d6c0b9e2f7a4d1c8b3e6f0a9d2c7b" }
+      if (scenario === "long" || scenario === "orders") {
+        // The longest card the hook sends: 400 characters, then the count
+        // of what was cut, and a note -- the buttons must stay on the card.
+        var cmdText = "for f in $(git ls-files '*.py'); do python3 -m py_compile \"$f\" && echo ok; done; "
+        while (cmdText.length < 400) cmdText += cmdText
+        c.summary = cmdText.slice(0, 400) + "… (+2311 more characters, 38 lines)"
+        c.length = 2711; c.truncated = 2311
+        c.note = "this command touches what the agents are told (/.config/omarchy/shell.json)"
+        if (scenario === "orders") c.sessionWide = false
+      }
       if (scenario === "unverified") {
         c.verified = false
         c.why = "it was started by a shell that is not running /usr/share/omarchy/shell"
