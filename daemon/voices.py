@@ -1,7 +1,9 @@
 """The voice library behind the Voice page: fetch, hear and remove a voice.
 
     agentvoice voice fetch <voice>          download it, checked against models.lock
-    agentvoice voice sample <voice> [speed] read about a minute of text in it
+    agentvoice voice sample <voice> [speed] read about a minute of text in it,
+                                            or, for a voice not downloaded, play
+                                            the short recording of it in samples/
     agentvoice voice remove <voice>         delete it from disk
 
 Run by the settings screen, which reads stdout line by line: `progress <pct>`
@@ -16,6 +18,11 @@ leaves a file that looks installed.
 A Supertonic voice is one of ten inside a single archive, so fetching any of
 them fetches all ten and removing any removes all ten. The archive is held to
 the same hash rule, and only the files the engine opens are taken out of it.
+
+A voice can be heard before it is downloaded: samples/ holds a few seconds of
+every voice the page offers, recorded from the pinned models by
+bench/render-samples.py. A recording is only ever played for the voice it is
+named after, and never once that voice is on disk.
 """
 from __future__ import annotations
 
@@ -64,6 +71,25 @@ SAMPLE = (
     "time, so you hear the start while the rest is still being written. "
     "That is the end of the preview. Thanks for listening."
 )
+
+
+#: What every recording in samples/ says: about nine seconds, the same words in
+#: every voice so two of them can be told apart by ear. Numbers are written as
+#: words because that is how a reply reaches the voice (supertonic.spoken).
+PREVIEW = (
+    "Hello. This is how I sound. The build finished in forty two seconds, and "
+    "all one hundred and twelve tests passed. Would you like me to commit the "
+    "changes now, or look them over first?"
+)
+
+#: The recordings: <voice>.ogg, Opus, one per voice the Voice page offers.
+CLIPS = ROOT / "samples"
+
+#: Opus is 48kHz whatever was put into it.
+CLIP_RATE = 48000
+
+#: No recording is near this; a file that is cannot be one of them.
+CLIP_MAX_BYTES = 1 << 20
 
 
 def say(line: str) -> None:
@@ -270,19 +296,78 @@ def remove(voice: str, folder: Path | None = None) -> int:
     return 0
 
 
-def sample(voice: str, speed: int = 100) -> int:
-    """Read SAMPLE in `voice`. Never a substitute: hearing a different voice
-    than the one asked about would be a preview that lies."""
+def clip_for(voice: str, clips: Path | None = None) -> Path | None:
+    """The recording of `voice`, or None when there is none to play."""
+    if not check_name(voice):
+        return None
+    path = (clips or CLIPS) / f"{voice}.ogg"
+    try:
+        ok = path.is_file() and 0 < path.stat().st_size <= CLIP_MAX_BYTES
+    except OSError:
+        return None
+    return path if ok else None
+
+
+def decode_clip(path: Path) -> bytes:
+    """`path` as 16-bit mono PCM at CLIP_RATE.
+
+    PyAV reads it, which every install has: faster-whisper needs it to read
+    audio at all. Imported here, as every heavy import in the daemon is.
+    """
+    import av
+    pcm = bytearray()
+    with av.open(str(path)) as box:
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=CLIP_RATE)
+        for frame in box.decode(audio=0):
+            for out in resampler.resample(frame):
+                pcm += bytes(out.planes[0])[:out.samples * 2]
+        for out in resampler.resample(None):
+            pcm += bytes(out.planes[0])[:out.samples * 2]
+    return bytes(pcm)
+
+
+def play_clip(path: Path) -> None:
+    """Play a recording through the default output, as Speaker does."""
+    pcm = decode_clip(path)
+    import sounddevice as sd
+    # A twentieth of a second at a time: a blocking write of the whole clip
+    # could not be interrupted.
+    step = CLIP_RATE // 20 * 2
+    with sd.RawOutputStream(samplerate=CLIP_RATE, channels=1, dtype="int16") as out:
+        for at in range(0, len(pcm), step):
+            out.write(pcm[at:at + step])
+
+
+def sample(voice: str, speed: int = 100, clips: Path | None = None,
+           play=None) -> int:
+    """Read SAMPLE in `voice`, or play its recording when it is not on disk.
+
+    Never a substitute: hearing a different voice than the one asked about
+    would be a preview that lies. The recording is `voice` itself, a few
+    seconds of it at its normal speed, so `speed` does not apply to it.
+    """
     if not check_name(voice):
         return fail("that is not the name of a Piper voice")
     if is_supertonic(voice):
-        import supertonic
-        if not supertonic_present(supertonic_dir()):
+        here = supertonic_present(supertonic_dir())
+    else:
+        here = (piper_voices() / f"{voice_stem(voice)}.onnx").exists()
+    if not here:
+        clip = clip_for(voice, clips)
+        if clip is None:
             return fail(f"{voice} is not downloaded")
+        say("recording")
+        try:
+            (play or play_clip)(clip)
+        except Exception as e:  # noqa: BLE001 -- reported, not raised
+            return fail(f"the recording of {voice} could not be played: "
+                        f"{str(e) or type(e).__name__}")
+        say("done")
+        return 0
+    if is_supertonic(voice):
+        import supertonic
         if not supertonic.runnable():
             return fail("sherpa-onnx is not installed, so this voice cannot play")
-    elif not (piper_voices() / f"{voice_stem(voice)}.onnx").exists():
-        return fail(f"{voice} is not downloaded")
     from runtime import Speaker, speed_pct
     sp = Speaker(voice)
     sp.speed = speed_pct(speed)

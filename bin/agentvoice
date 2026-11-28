@@ -351,7 +351,8 @@ case "${1:-status}" in
   voice)
     # The Voice page's library: fetch, hear or remove one Piper voice.
     #   agentvoice voice fetch <voice>          download, checked against models.lock
-    #   agentvoice voice sample <voice> [speed] about a minute of speech in it
+    #   agentvoice voice sample <voice> [speed] about a minute of speech in it, or
+    #                                           its short recording if not downloaded
     #   agentvoice voice remove <voice>         delete it (not the default)
     shift
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"

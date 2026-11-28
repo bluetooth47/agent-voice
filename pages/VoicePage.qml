@@ -189,7 +189,8 @@ Column {
       width: parent.width
       wrapMode: Text.WordWrap
       text: page.s.voicesOnDisk.length + " of " + page.s.rawVoiceOptions.length +
-            " on this machine. Test plays about a minute at the main agent's speed."
+            " on this machine. Test plays about a minute at the main agent's speed. " +
+            "▶ beside Download plays a few seconds of a voice before you fetch it."
       color: page.s.foreground
       opacity: 0.6
       font.family: page.s.fontFamily
@@ -243,6 +244,18 @@ Column {
       width: parent.width
       wrapMode: Text.Wrap
       text: "Download failed — " + page.s.fetchError
+      color: Commons.Color.urgent
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      textFormat: Text.PlainText
+    }
+
+    Text {
+      objectName: "sampleError"
+      visible: page.s.sampleError !== ""
+      width: parent.width
+      wrapMode: Text.Wrap
+      text: "Could not play — " + page.s.sampleError
       color: Commons.Color.urgent
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.bodySmall

@@ -141,12 +141,15 @@ def test_every_column_but_the_name_has_a_fixed_width():
 
 
 def test_a_missing_voice_and_an_installed_one_share_the_test_column():
-    """Download and Test are in the same cell, both as wide as it is, so the
-    column does not depend on which one a row shows."""
+    """Download and Test are in the same cell, so the column does not depend
+    on which one a row shows. Test is as wide as the cell; Download is too,
+    less the ▶ that plays the voice's recording while that is showing."""
     text = scan(LIBRARY_ROW).nocomment
     test = cell(text, "testCell")
-    assert test.count("width: parent.width") == 2
-    assert "visible: row.onDisk" in test and "visible: !row.onDisk" in test
+    assert test.count("width: parent.width\n") == 1
+    assert "width: parent.width - (hearButton.visible ? hearButton.width + Style.space(4) : 0)" in test
+    assert "visible: row.onDisk" in test and "visible: !row.onDisk\n" in test
+    assert "width: row.hearWidth" in test
 
 
 def test_the_agent_rows_use_fixed_cells_too():

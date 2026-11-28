@@ -1866,6 +1866,10 @@ Item {
   // The pace of the sample playing: two agents can share a voice at
   // different speeds, and each card's Test is its own (Codex review, M5).
   property int samplePace: 0
+  // Why the last one did not play, in the command's own words. A voice that
+  // is not downloaded plays its recording (samples/), and a ▶ that made no
+  // sound and said nothing could not be told from a broken install.
+  property string sampleError: ""
   // `speed` (optional, 50-200): an agent's own pace, from its card's ▶ Test.
   function playSample(v, speed) {
     if (!/^([a-z]{2}_[A-Z]{2}-)?[a-z][a-z0-9_]*-(x_low|low|medium|high)$/.test(String(v))) return
@@ -1879,12 +1883,19 @@ Item {
     }
     root.samplePlaying = v
     root.samplePace = pace
+    root.sampleError = ""
     sampler.command = ["agentvoice", "voice", "sample", v, String(pace)]
     sampler.running = true
   }
   function stopSample() { root.sampleNext = ""; sampler.running = false }
   Process {
     id: sampler
+    stdout: SplitParser {
+      onRead: function(line) {
+        var l = String(line)
+        if (l.indexOf("error ") === 0) root.sampleError = root.voiceName(root.samplePlaying) + ": " + l.substring(6)
+      }
+    }
     onRunningChanged: {
       if (running) return
       root.samplePlaying = ""

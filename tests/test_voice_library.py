@@ -162,7 +162,8 @@ def test_the_default_voice_cannot_be_removed(tmp_path, capsys):
 def test_a_sample_never_plays_a_substitute(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(voices, "piper_voices", lambda: tmp_path)
     (tmp_path / "en_US-lessac-medium.onnx").write_bytes(b"x")
-    assert voices.sample("ryan-medium") == 1
+    # No recording of it either (tests/test_voice_samples.py has that side).
+    assert voices.sample("ryan-medium", clips=tmp_path / "none") == 1
     assert "not downloaded" in capsys.readouterr().out
 
 

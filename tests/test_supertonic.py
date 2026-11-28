@@ -493,9 +493,10 @@ def test_removing_one_removes_the_model_and_leaves_piper_alone(tmp_path, capsys)
 
 def test_a_sample_never_plays_a_substitute(models, capsys, monkeypatch):
     monkeypatch.setattr(supertonic, "runnable", lambda: True)
-    assert voices.sample("supertonic_m1-high") == 1
+    none = models / "no-recordings"
+    assert voices.sample("supertonic_m1-high", clips=none) == 1
     assert "not downloaded" in capsys.readouterr().out
     _install(models)
     monkeypatch.setattr(supertonic, "runnable", lambda: False)
-    assert voices.sample("supertonic_m1-high") == 1
+    assert voices.sample("supertonic_m1-high", clips=none) == 1
     assert "sherpa-onnx" in capsys.readouterr().out

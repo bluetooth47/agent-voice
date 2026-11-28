@@ -224,6 +224,20 @@ ShellRoot {
           var missing = overlay.libRow("Ryan", "high")
           overlay.check(missing !== null && !missing.onDisk && overlay.buttonIn(missing, function(i) { return i.text === "Download" }) !== null,
                         "a missing voice offers Download in the same column")
+          // Its recording, heard before anything is fetched: ▶ shares the
+          // cell with Download, and the click asks for that voice's sample
+          // (<out>.writes: "agentvoice voice sample ryan-high 100").
+          var hear = missing ? overlay.findAny(missing, function(i) { return i.objectName === "hearButton" }) : null
+          var fetch = missing ? overlay.buttonIn(missing, function(i) { return i.text === "Download" }) : null
+          overlay.check(hear !== null && hear.visible && fetch !== null && hear.x + hear.width <= fetch.x
+                        && fetch.x + fetch.width <= missing.testWidth + 0.5,
+                        "a missing voice has ▶ beside Download, both inside the Test column (" +
+                        (hear ? Math.round(hear.x) + "+" + Math.round(hear.width) : "none") + ", " +
+                        (fetch ? Math.round(fetch.x) + "+" + Math.round(fetch.width) : "none") + " of " + (missing ? missing.testWidth : 0) + ")")
+          var here = overlay.libRow("Lessac", "medium")
+          overlay.check(here !== null && here.onDisk && overlay.find(here, function(i) { return i.objectName === "hearButton" }) === null,
+                        "a voice on disk has Test and no ▶")
+          overlay.click(hear, "Ryan high: hear the recording")
           overlay.search("british female")
           break
         case 8:

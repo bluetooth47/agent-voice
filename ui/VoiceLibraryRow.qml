@@ -13,7 +13,8 @@ import qs.Ui
 // row can be removed: a voice that is not on disk or is in use shows a quiet
 // dash there, never a gap that moves the name.
 //
-//   test()      play or stop its minute-long sample (only when on disk)
+//   test()      play or stop its sample: about a minute when it is on disk,
+//               the few seconds recorded in samples/ when it is not
 //   download()  fetch it
 //   remove()    delete it from disk
 //   use(who)    make it the voice of "" (the main agent) or a named agent
@@ -42,6 +43,7 @@ Item {
   width: parent ? parent.width : 400
   readonly property int trashWidth: Style.space(34)
   readonly property int testWidth: Style.space(124)
+  readonly property int hearWidth: Style.space(30)
   readonly property int useWidth: Style.space(120)
 
   implicitHeight: Math.max(info.implicitHeight, Style.space(30)) + Style.space(12)
@@ -165,8 +167,29 @@ Item {
       fontFamily: row.fontFamily
       onClicked: row.test()
     }
+    // Not here yet: its recording can be heard before anything is fetched.
+    // The button gives way while a download runs or waits, because
+    // "Downloading 57%" needs the whole cell; the cell itself never moves.
     ActionButton {
-      width: parent.width
+      id: hearButton
+      objectName: "hearButton"
+      anchors.left: parent.left
+      width: row.hearWidth
+      visible: !row.onDisk && !row.downloading && !row.queued
+      text: row.playing ? "■" : "▶"
+      accessibleName: row.playing ? "Stop the recording of " + row.label
+                                  : "Hear a recording of " + row.label
+      tooltipText: row.playing ? "Stop the recording"
+                               : "Hear a few seconds of this voice. Nothing is downloaded."
+      bordered: true
+      selected: row.playing
+      foreground: row.foreground
+      fontFamily: row.fontFamily
+      onClicked: row.test()
+    }
+    ActionButton {
+      anchors.right: parent.right
+      width: parent.width - (hearButton.visible ? hearButton.width + Style.space(4) : 0)
       visible: !row.onDisk
       enabled: !row.downloading && !row.queued
       text: row.downloading ? ("Downloading " + row.percent + "%")

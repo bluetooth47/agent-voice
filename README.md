@@ -1295,6 +1295,11 @@ male and five female voices in one 129MB model, run by sherpa-onnx, at
 renders about 2.3x realtime on an i7-1185G7, and has its numbers written as
 words before it sees them, because it misreads digits (FINDINGS §59).
 
+Every voice on the Voice page can be heard before it is downloaded: ▶ beside
+Download plays about ten seconds of it, recorded from the pinned model and
+shipped in `samples/` (41 Opus files, under 3MB between them). Once a voice
+is on the machine, Test reads a minute in the voice itself instead.
+
 **Wake word** three engines, chosen in settings, because they fail
 differently.
 
@@ -1659,6 +1664,7 @@ agent-voice/              <- also the plugin directory once installed
   desktop/
     agentvoice.service.in systemd user unit template
   tests/                  pytest suite, run by bin/agentvoice-check
+  samples/                ten seconds of every offered voice, played before a download
   bench/                  hardware benchmark and findings
   bench/preview/          render one QML surface beside the live shell
 ```
