@@ -24,7 +24,7 @@
 #   3. refuses a plugin folder that is not its own checkout of this plugin
 #      (a subfolder of some other repository, the clone itself), that has
 #      edits to tracked files, or that has untracked files where install.sh
-#      copies whole folders (daemon/, bin/, desktop/): they would be installed
+#      copies whole folders (daemon/, bin/, desktop/, samples/): they would be installed
 #      though no commit has them;
 #   4. runs ./bin/agentvoice-check on exactly that commit, in a fresh worktree
 #      outside the plugins folder (and with TMPDIR outside it), strict (no
@@ -122,10 +122,11 @@ target_dirty() {
     printf '%s\n' "$s" | sed 's/^/    /' >&2
     echo "the plugin folder has local edits to tracked files"; return
   fi
-  # install.sh copies daemon/, bin/ and desktop/ whole (install.sh:745), so a
-  # stray module there would be installed though no checked commit has it.
+  # install.sh copies daemon/, bin/, desktop/ and samples/ whole (the cp -r
+  # under "the daemon itself"), so a stray module or recording there would be
+  # installed though no checked commit has it.
   # Ignored files count too; bytecode does not (Python rebuilds stale bytecode).
-  s="$(git -C "$target" ls-files --others -- daemon bin desktop)" || die "git ls-files failed in $target"
+  s="$(git -C "$target" ls-files --others -- daemon bin desktop samples)" || die "git ls-files failed in $target"
   s="$(grep -v -e '/__pycache__/' <<<"$s" || true)"
   if [[ -n $s ]]; then
     printf '%s\n' "$s" | sed 's/^/    /' >&2

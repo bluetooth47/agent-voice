@@ -233,14 +233,68 @@ def test_a_bad_name_reaches_neither_the_voice_nor_a_recording(lib, capsys):
     assert lib.played == []
 
 
-def test_the_command_line_plays_from_the_plugins_own_folder(monkeypatch, lib):
+def test_the_command_line_plays_from_the_folder_beside_the_daemon(monkeypatch, lib):
     """`agentvoice voice sample <voice>` is all the page sends: the folder is
-    this checkout's samples/, which is where the deploy puts them."""
+    samples/ beside daemon/, which on an installed machine is the app copy
+    (the test below is that install.sh puts them there)."""
     assert voices.CLIPS == ROOT / "samples"
     played = []
     monkeypatch.setattr(voices, "play_clip", played.append)
     assert voices.main(["sample", "supertonic_f2-high", "120"]) == 0
     assert played == [ROOT / "samples" / "supertonic_f2-high.ogg"]
+
+
+# --- the installed copy ----------------------------------------------------------
+
+def _plugin(tmp_path: Path, with_samples: bool) -> Path:
+    import shutil
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    for d in ("daemon", "bin", "desktop") + (("samples",) if with_samples else ()):
+        shutil.copytree(ROOT / d, plugin / d, ignore=shutil.ignore_patterns("__pycache__"))
+    for f in ("install.sh", "requirements.txt", "requirements-openwakeword.txt",
+              "requirements-sherpa.txt", "models.lock"):
+        shutil.copy(ROOT / f, plugin / f)
+    return plugin
+
+
+def test_an_install_carries_the_recordings_to_where_the_command_looks(tmp_path):
+    """The installed `agentvoice` runs from the app copy, not the plugin
+    folder, so recordings left behind in the plugin folder are recordings
+    nothing plays: every ▶ would answer "not downloaded". Run for real: the
+    installer's own copy step, then the installed voices.py asked for one."""
+    import subprocess
+    from test_uninstall import _install_tree, _run_section
+    app = _install_tree(tmp_path)
+    assert not (app / "samples").exists()
+    done = _run_section(_plugin(tmp_path, with_samples=True), app)
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in (app / "samples").iterdir()) == sorted(f"{v}.ogg" for v in OFFERED)
+    asked = subprocess.run(
+        [sys.executable, "-B", "-c",
+         "import sys; sys.path.insert(0, sys.argv[1]); import voices; "
+         "print(voices.clip_for('supertonic_m1-high'))", str(app / "daemon")],
+        capture_output=True, text=True, timeout=60)
+    assert asked.stdout.strip() == str(app / "samples" / "supertonic_m1-high.ogg"), asked.stderr
+
+
+def test_a_tree_without_recordings_still_installs(tmp_path):
+    from test_uninstall import _install_tree, _run_section
+    app = _install_tree(tmp_path)
+    (app / "samples").mkdir()
+    (app / "samples" / "old.ogg").write_bytes(b"from the previous build")
+    done = _run_section(_plugin(tmp_path, with_samples=False), app)
+    assert done.returncode == 0, done.stderr
+    assert (app / "daemon").is_dir() and not (app / "samples").exists()
+
+
+def test_a_deploy_refuses_a_stray_recording_as_it_does_a_stray_module():
+    """What install.sh copies whole is what agentvoice-deploy must find
+    clean, or a file no checked commit has is installed."""
+    deploy = (ROOT / "bin" / "agentvoice-deploy").read_text()
+    assert 'ls-files --others -- daemon bin desktop samples)' in deploy
+    install = (ROOT / "install.sh").read_text()
+    assert 'if [[ -d "$ROOT/samples" ]]; then cp -r "$ROOT/samples" "$APP/"; fi' in install
 
 
 # --- playing ----------------------------------------------------------------------

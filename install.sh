@@ -794,6 +794,11 @@ else
   rm -rf "$APP"
   mkdir -p "$APP"
   cp -r "$ROOT/daemon" "$ROOT/bin" "$ROOT/desktop" "$APP/"
+  # The recording of each voice, which the Voice page plays for one that is
+  # not downloaded yet. `agentvoice voice sample` runs from $APP, so that is
+  # where it looks (voices.CLIPS). A tree without them still installs: the
+  # button then says the voice is not downloaded, which is true.
+  if [[ -d "$ROOT/samples" ]]; then cp -r "$ROOT/samples" "$APP/"; fi
   cp "$ROOT/install.sh" "$ROOT/requirements.txt" \
      "$ROOT/requirements-openwakeword.txt" "$ROOT/requirements-sherpa.txt" \
      "$ROOT/models.lock" "$APP/"
