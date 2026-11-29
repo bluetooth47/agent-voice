@@ -129,6 +129,8 @@ stages, each holding only its own settings:
 4. **Decision**: when a wake counts (below), Vosk's confidence bar, and
    today's wakes and turn-downs.
 
+![The Listening page: four numbered stages down the page, the microphone with its live level and gate, the first listener with its engine, the second check greyed with the reason on Vosk, and the decision](screenshots/listening.png)
+
 Fine-tuning is folded under each stage's own Advanced, and each setting has
 a reset. **Test my wake word** sits underneath: it runs the whole pipeline.
 
@@ -197,9 +199,10 @@ beside the margin.
 2. **Agent agnostic.** Follows `omarchy default agent`, so switching
    agents at the desktop switches the voice too. The voice layer never
    cares who is answering -- though the guarantees are not yet even:
-   Claude Code, Codex, Gemini and Antigravity have answered live turns,
-   the nine sharing the CLI adapter have not, and only Claude Code can
-   raise a permission prompt.
+   Claude Code, Codex, Gemini, Antigravity and Copilot have answered
+   live turns, and so have four OpenAI-compatible endpoints; nothing that
+   has not is offered, and only Claude Code can raise a permission
+   prompt.
 3. **You own the mic.** Nothing listens unless you've enabled it, and
    the state is always visible. Linux has no OS level mic gate, so
    that guarantee is ours to build. That consent is per session: the
@@ -245,6 +248,18 @@ is untouched; agentvoice listens for a phrase instead. Both want the same
 microphone, which is a real constraint rather than a theoretical one:
 running a wake word and holding F9 at the same time is asking one device
 for two things.
+
+So agentvoice steps aside. **Step aside when another app records** (Other
+settings, on by default) asks PipeWire who else is recording, and while a
+dictation tool, a call or a recorder has the microphone it stops listening
+and stops any reply under way. The panel reads ANOTHER APP IS RECORDING,
+and it listens again by itself when the other app stops; there is nothing
+to click. Without it, saying the wake phrase while dictating makes the
+agent answer out loud into whatever you are dictating. It never changes
+what you asked for: a mute stays a mute, and a lock outranks both. It is
+a courtesy and not arbitration, since PipeWire lets both streams run side
+by side. When PipeWire cannot be asked, the daemon says so once in its log
+and steps aside for nothing.
 
 ## Input modes
 
@@ -316,7 +331,12 @@ last-heard lines move while you talk. **Dynamic** sizes it to what it is
 showing: it widens to fit, up to 40% of the screen; grows taller, up to 60%;
 and past that it scrolls, pinned to the newest sentence as it is spoken
 unless you scroll back to reread. Either way, hovering keeps it open and
-clicking it opens the whole conversation.
+clicking it opens the whole conversation. In the locked size, **more** in
+its header unfolds the latest question and answer in full, from the start,
+and **less** folds them again; it folds by itself when the readout goes, so
+the next turn starts as the two lines it was.
+
+![The readout unfolded by "more": the question in full, then the whole answer under it, with "less" in the header](screenshots/readout-more.png)
 
 The last answer stays on screen while you reply to it (**Keep the last
 answer on screen while I talk**). It clears, together with what you said,
@@ -363,6 +383,8 @@ two words), `after:2026-11-01` and `before:2026-11` (also `today`,
 `yesterday`, `7d`, `2w`); a filter it cannot read is named under the box
 rather than quietly dropped. Chips keep one agent's chats, or those more
 than one agent spoke in.
+
+![The Chats page: the saving and privacy card, the search box and agent chips, this session and the saved chats grouped as Pinned, Today and This week, and one chat open with its buttons and its exchanges drawn as a messaging app draws them](screenshots/chats.png)
 
 **Names and summaries** (on by default; Chats → Saving and privacy). Two
 minutes after a saved chat goes quiet, the agent that had the conversation
@@ -505,6 +527,8 @@ with a link that opens that control. "Three different stops" says what turning
 off the open mic, stopping a reply and stopping the service each end, and
 leave running.
 
+![The Conversation page: the pace at the top, then the follow-ups card with its window, and the open mic card saying it is off, with a Turn on button and how long it stays open](screenshots/conversation.png)
+
 **Move this to a terminal.** Say "Theo, move this to a terminal" and the
 conversation opens in a terminal, in the agent's project folder, with
 `claude --resume <session>` (Codex: `codex resume`), so typing carries it
@@ -571,6 +595,8 @@ notes, and Agent, plus Endpoint for an agent that runs on one.
 Each is woken by its own name and has its own program, model, effort,
 voice, permission level and folder, and its own conversation. Say
 "computer" for the main agent and "jarvis" for the one called jarvis.
+
+![The Agents page with one agent open: its line with voice, effort, program and level, and under it the Identity, Permissions, Voice and Tools cards](screenshots/agents.png)
 
 Settings → **Agent details** holds what each agent is told, one tab per
 agent: its role (what the other agents are told about it), its personality
@@ -661,6 +687,8 @@ a confirm that says what it loses) and out again to release it. Boxes stay
 where you put them; that is kept on this computer only and means nothing to
 the daemon. **Table** shows the same list as rows. Either way, nothing is
 saved until the daemon's own rules have checked it.
+
+![The Crew map: three agents as boxes, a line each way between every pair labelled with what it carries, one marked as asking first, and the red quarantine zone underneath](screenshots/crew-map.png)
 
 The daemon enforces all of this, reading the list fresh for every call and
 again before queued work starts and before an answer is handed back. A list
@@ -832,6 +860,8 @@ Below them are **its own skills**: the ones in its folder and the ones its
 program finds by itself, each with a switch. Unfold a card for its
 description, where it lives, its size, any problem, and any other copy of
 the same name it has.
+
+![Agent details, Tools & skills, for one agent: three skills from communal, each with Exclude, and below them the agent's own skills, each with a switch](screenshots/skills.png)
 
 Claude Code and Codex find skills by themselves -- Claude Code in
 `~/.claude/skills`, your claude.ai account's synced skills and enabled
@@ -1076,17 +1106,21 @@ a fact about this laptop, not about their code.
 Owns the microphone and everything done to what comes off it: wake word,
 endpointing, transcription, conversation state, speech. Publishes what it
 is doing to a state file the bar widget watches, and takes commands
-through the `agentvoice` CLI (`start|stop|toggle|mic|status`), which
-signals it rather than opening a socket -- the same shape Voxtype uses.
+through the `agentvoice` CLI (`start|stop|toggle|mic|status` and some
+thirty more verbs), which signals it or leaves it a one-line command file
+-- the same shape Voxtype uses. It listens on two sockets and both are
+private to you: one for permission cards, where who is asking has to be
+checked, and one for the calls agents make to each other.
 
 **Audio path**
 100ms frames from PipeWire. Every frame is measured and dropped below the
 gate, so nothing quieter than the room reaches the wake word. After the
 wake word fires, the same frames feed both an endpointer and a buffer;
 when a pause ends the turn, the buffer goes to Whisper in one piece.
-While the machine is speaking the microphone is deaf, and the queue is
-drained afterwards, because one microphone beside one speaker cannot
-win -- see *Known risks*.
+While the machine is speaking through speakers the microphone is deaf,
+and the queue is drained afterwards, because one microphone beside one
+speaker cannot win -- see *Known risks*. On a headset it keeps listening,
+and talking over the reply stops it.
 
 **Backend adapters**
 One contract: take text plus a session ID, stream text back. Which agent
@@ -1098,7 +1132,8 @@ exactly like a broken setting -- so the panel names what is being
 overridden (`endpoint · … · instead of claude`) and clearing both
 endpoint boxes hands control back.
 
-Eight have answered a live turn. The columns that decide how it feels to
+Nine have answered a live turn, five programs and four endpoints. The
+columns that decide how it feels to
 talk to are not the ones that decide how capable it is:
 
 | backend | reached by | remembers | tools | a two-sentence answer |
@@ -1113,8 +1148,9 @@ talk to are not the ones that decide how capable it is:
 | **Gemini** | CLI | **no** | yes | — |
 | Copilot | CLI, piped stdin | **no** | yes | — |
 
-**Two of these act here, and one acts somewhere else.** Claude Code,
-Codex, Antigravity and Gemini are started by this daemon, in a directory
+**The programs act here, and an endpoint acts somewhere else.** Claude
+Code, Codex, Antigravity, Gemini and Copilot are started by this daemon,
+in a directory
 it chooses, under flags it passes -- so the project and permission
 settings mean something, and what they protect is this machine. An
 endpoint is a URL. agentvoice gives it no flags, no hook and no sandbox,
@@ -1222,8 +1258,23 @@ A spoken sentence should not be able to edit files unchallenged. For
 Claude Code, a PreToolUse hook passed through `--settings` receives each
 tool call, hands it to the daemon, which summons the overlay, and waits.
 The overlay shows the tool and the command verbatim with Deny,
-Allow once, and a countdown; silence denies. Read-only tools are never
-asked about, because a prompt on every Read would train you to say yes.
+Allow once, Allow all in this chat, and a countdown; silence denies.
+Read-only tools are never asked about, because a prompt on every Read
+would train you to say yes.
+
+The card is as tall as what it says, up to the screen: a long command
+scrolls inside its own box before the buttons can leave the card, and on a
+narrow screen the buttons wrap to a second line. **Allow all in this chat**
+is a grant for that one agent in that one conversation, and it ends when the
+service restarts or the agent's level changes. It is withheld for a question
+that is asked at every level (a purchase in the browser, the agents'
+orders, an approval card), which a grant would not cover anyway, and when
+there is no
+conversation to scope it to. At Trusted those are the only cards there are,
+so the card says why the button is not offered rather than leaving it
+looking as if the option had gone.
+
+![A permission card: which agent wants to run which tool, why it is being asked about, a long command in its own scrolling box with how much is not shown, a countdown, and Deny, Allow once and Allow all in this chat](screenshots/permission-card.png)
 
 The answer goes back to the daemon over its socket, and since M7 only
 the overlay can say yes. The daemon checks with the kernel which process
@@ -1300,6 +1351,8 @@ Download plays about ten seconds of it, recorded from the pinned model and
 shipped in `samples/` (41 Opus files, under 3MB between them). Once a voice
 is on the machine, Test reads a minute in the voice itself instead.
 
+![The Voice page: quick settings, each agent's voice and speed with a Test button, and the voice library with its search box](screenshots/voice.png)
+
 **Wake word** three engines, chosen in settings, because they fail
 differently.
 
@@ -1337,9 +1390,9 @@ every frame, not gated, and its threshold is a slider. Changing the
 threshold or adding an agent opens a new stream without reloading the
 model. Optional, and installed with `--sherpa`.
 
-**Personal verifier** the only layer that knows *who* is speaking. Both
-engines above are speaker independent by design, which is why a podcast
-wakes them. `agentvoice-train-verifier` fits a logistic regression over
+**Personal verifier** the only layer that knows *who* is speaking. All
+three engines above are speaker independent by design, which is why a
+podcast wakes them. `agentvoice-train-verifier` fits a logistic regression over
 openWakeWord's embeddings from a couple of dozen clips of your voice,
 against other speech and against other voices saying your phrase. It runs
 only after the wake word has already fired and replaces that score.
@@ -1350,9 +1403,10 @@ scores both on the same audio if you want to check your own.
 **Echo cancel** not implemented. The plan is PipeWire
 `module-echo-cancel`, capturing from the cancelled source node rather
 than raw ALSA. Until then the microphone goes deaf while the machine
-speaks, and for a configurable tail afterwards, which works but makes
-barge in impossible. On the dev machine the module is not even loaded --
-the only filter present is a speaker EQ.
+speaks through speakers, and for a configurable tail afterwards, which
+works but makes barge in impossible there; a headset needs no canceller
+and has it. On the dev machine the module is not even loaded -- the only
+filter present is a speaker EQ.
 
 ## Open questions
 
@@ -1377,9 +1431,11 @@ the only filter present is a speaker EQ.
 3. **Moonshine and Parakeet.** Both are built for low-latency short
    utterances and both appear in Voxtype's ONNX build. Either could beat
    `tiny.en` on the metric that matters -- time after you stop talking.
-4. **Microphone contention.** agentvoice holds the microphone
-   continuously in wake word mode. What that does to Voxtype's F9, and
-   to any other recorder, is untested.
+4. **Microphone contention.** Answered by stepping aside: agentvoice
+   holds the microphone continuously in wake word mode, and gives it up
+   while anything else records (see *Where Voxtype fits*). What is still
+   open is the gap before it notices: another recorder is found by a
+   two second poll and not by an event.
 
 ## What it costs to run
 
@@ -1391,7 +1447,8 @@ Only the models actually in use are
 loaded, and switching engines releases the other one.
 
 On disk it is about 750MB installed, or 900MB with openWakeWord as well;
-sherpa-onnx adds about 60MB.
+sherpa-onnx adds about 60MB, and Supertonic about 145MB once one of its
+voices is chosen.
 
 That is comfortable on the 2014 laptop this was built on, which has 16GB.
 It is not nothing on a 4GB machine, and principle 5 says that matters.
@@ -1415,8 +1472,8 @@ It is not nothing on a 4GB machine, and principle 5 says that matters.
    for it. Antigravity has a hook with a richer vocabulary and it cannot
    grant: in headless mode `allow` is ignored, so a hook there can
    restrict and never permit.
-6. **Not every backend remembers the last thing you said.** Gemini and
-   Copilot on the shared CLI adapter starts from nothing on every turn,
+6. **Not every backend remembers the last thing you said.** Gemini, and
+   Copilot on the plain CLI adapter, start from nothing on every turn,
    and conversation mode gives no sign of it -- see *Backend adapters*.
 7. **Cold stubs look installed.** Omarchy puts a mise stub on PATH for
    every agent it knows, so `command -v` finds every one of them on a machine
@@ -1501,46 +1558,90 @@ Done:
     tool-activity chunks passed through the parser, speech started
     before the tool finished and resumed after it, and the follow-up
     window carried the second command without a wake word.
+11. A third wake engine, sherpa-onnx, and a second check behind it, with
+    a choice of which stages have to agree. A gate that follows the
+    room, and a wake-word test that counts instead of answering.
+12. Up to eight agents, each woken by its own name, with its own
+    program, voice, permission level, folder and conversation, working
+    at the same time and speaking one at a time.
+13. Agents working together along the links of a Crew map, with
+    quarantine, and a line said out loud when background work finishes.
+14. Saved chats: browse, search, continue, pass to another agent, move
+    to a terminal, and names and summaries written in a side turn.
+15. Tools and skills as switches per agent and for everyone: desktop
+    tools, the browser, the MCP servers and command-line tools found on
+    the machine, notes, and communal rules with history and import.
+16. Open mic, spoken commands inside a sentence, talking while it
+    works, and interrupting by voice on a headset.
+17. Settings as eleven pages with search, a first-run setup, an
+    Overview of how it has been going, and every control reachable from
+    the keyboard.
+18. A second speech engine, Supertonic, and a recording of every voice
+    to hear before downloading it.
+
+The milestones behind 11 to 18 are in `CHANGELOG.md`, newest first, and
+each has its own `phase*notes.md` saying what was measured and what was
+not.
 
 Next, roughly in order of how much they matter:
 
-9. Run the remaining adapters against live agents. The ten sharing the
-   CLI adapter never have, and every one is an Omarchy mise stub here,
-   so each needs a real install first. Their `remembers = False` is an
-   inference from our own adapter yielding no session id, not a
-   measurement of the CLI -- if one is ever installed, check whether it
-   hands back a handle we are throwing away.
+1. Add a backend back only with a real turn behind it. Nine that shared
+   the CLI adapter were removed rather than shipped untested; Copilot
+   stayed because it was run. A returning one needs its template and one
+   recorded turn showing where its prompt goes, and a check of whether it
+   hands back a session handle we would be throwing away.
 
    The rate of wrong guesses so far: three in Gemini's adapter, none in
    Codex's, one security claim withdrawn from Antigravity's, and one
    Cloudflare block that made every Groq model unreachable. Flags read
    off `--help` are a hypothesis.
-10. Antigravity is in Omarchy's default branch (`quattro`) but not in
-    any release: `gemini` and `gemini-cli` alias to `agy` there, which
-    is the name this already registers. Until that ships, selecting it
-    means writing `~/.config/omarchy/defaults/agent` directly.
-11. Widen the tests. `bin/agentvoice-check` runs 230, covering the
-    speakable-text rules, the permission hook and its levels, config
-    precedence, key resolution and scope, the adapter contract,
-    process-tree teardown, and the recorded envelopes of the backends
-    that have answered. The wake loop and the QML are still exercised
-    only by hand.
-12. A stranger at the microphone. The verifier's 0/12 against other
-    speakers was synthetic, and a second voice in the room is the one
-    failure mode that cannot be tested alone.
-13. Conversation mode on a backend that forgets. The warning is
-    verified; the behaviour behind it is not, because the only forgetful
-    backend installed here is 503ing.
+2. Antigravity is in Omarchy's default branch (`quattro`) but not in
+   any release: `gemini` and `gemini-cli` alias to `agy` there, which
+   is the name this already registers. Until that ships, selecting it
+   means writing `~/.config/omarchy/defaults/agent` directly.
+3. What the tests still cannot reach. `bin/agentvoice-check` runs 5,539,
+   and the wake loop is now among them, driven through a fake
+   `sounddevice` on a scripted microphone. The QML's property references
+   are linted. What the QML does when clicked, and anything that needs a
+   real microphone, are still exercised by hand.
+4. A stranger at the microphone. The verifier's 0/12 against other
+   speakers was synthetic, and a second voice in the room is the one
+   failure mode that cannot be tested alone.
+5. Conversation mode on a backend that forgets. The warning is
+   verified; the behaviour behind it is not, because the only forgetful
+   backend installed here is 503ing.
+6. Pinned Python dependencies. The models are pinned and hashed in
+   `models.lock`; the wheels are ranges, on purpose, until there is a
+   routine for refreshing a lockfile.
 
 ## Development
 
 ```bash
 VIRTUAL_ENV=~/.local/share/agentvoice/venv uv pip install -r requirements-dev.txt
-./bin/agentvoice-check          # static checks + tests, about two seconds
+./bin/agentvoice-check          # fourteen static checks, then the tests
 ```
 
+The checks take about two seconds and the 5,539 tests several minutes. The
+run writes nothing in the tree, and its last line proves it.
+
+Work in a clone, never in the plugin folder. Omarchy's shell watches that
+folder and reloads every panel on the desktop when anything in it is
+written, a note or a test cache included. So the plugin path is a link to a
+separate deploy checkout, and that checkout changes only through
+`bin/agentvoice-deploy`, run from the clone: it refuses a dirty clone or a
+failing check, checks the commit out, offers to run the installer once the
+service is idle, and tells you to restart the shell when QML changed. The
+same command with an older commit is the way back.
+
 `CLAUDE.md` has the working rules: what earns a test, why a setting is three
-things rather than one, and how model reloading is reconciled.
+things rather than one, how model reloading is reconciled, and the ways this
+has failed open.
+
+The pictures in this file are made by `bench/preview/preview.sh`, which draws
+one surface in a throwaway Quickshell beside the live shell, from a synthetic
+config, a scratch data folder and a stub service. So every agent, chat, folder
+and skill in them is made up, and nothing real is written to make one.
+They live in `screenshots/`.
 
 ### Diagnosing a turn
 
@@ -1642,31 +1743,51 @@ agent-voice/              <- also the plugin directory once installed
   Setup.qml               first-run setup, drawn by the overlay
   Chats.qml               the chats browser: the Chats page, and filtered on
                           Agent details and Communal
+  AgentFolders.qml        adding, removing and restoring an agent's folder
   pages/                  one file per settings page, Overview to About
   ui/                     the controls the pages are built from
   install.sh
+  models.lock             the revision and sha256 of every model downloaded
   requirements.txt                   core: vosk, whisper, piper
   requirements-openwakeword.txt      optional second wake engine
+  requirements-sherpa.txt            optional third, and Supertonic's runtime
   bin/
-    agentvoice                       start|stop|toggle|mic|status
+    agentvoice                       start|stop|toggle|mic|status, and the rest
     agentvoice-train-verifier        guided personal-verifier training
+    agentvoice-check                 static checks and the tests
+    agentvoice-deploy                put a commit of the clone on the desktop
   daemon/
     paths.py              one place that resolves every path
     wake_listen.py        the loop: wake -> capture -> agent -> speech
     runtime.py            config, state file, speech
     speech_text.py        markdown -> speakable prose, sentence chunking
+    voice_commands.py     the spoken commands, one table
+    permission_hook.py    the guard on each Claude Code tool call
+    cards.py              permission cards, and who may answer one
     crew.py               more than one agent: who is talking to whom
+    crew_links.py         the Crew map's links, and quarantine
+    collab.py             one agent asking, tasking or passing to another
+    chats.py              saved chats; chat_search.py and chat_names.py beside it
+    notes.py              each agent's notes, and the communal ones
+    tooldetect.py         MCP servers and command-line tools found here
+    skillscan.py          skills found here, and switching one off
+    desktop_mcp.py        the desktop tools; crew_mcp.py the crew's
+    voices.py             the voices offered; supertonic.py the second engine
     agents_panel.py       each agent as a section in Omarchy's Agents panel
     verifier.py           train and load a personal verifier
-    adapters/             base contract + claude_code, codex, gemini, ...
+    adapters/             base contract + claude_code, codex, gemini,
+                          antigravity, cli_agent (Copilot), openai_compat
     agentvoice.toml       fallback config for non-Omarchy machines
     vocab.txt             default custom vocabulary
   desktop/
     agentvoice.service.in systemd user unit template
   tests/                  pytest suite, run by bin/agentvoice-check
   samples/                ten seconds of every offered voice, played before a download
+  screenshots/            the pictures in this file
   bench/                  hardware benchmark and findings
   bench/preview/          render one QML surface beside the live shell
+  CHANGELOG.md            what each milestone changed, newest first
+  CLAUDE.md               the working rules, for people and agents alike
 ```
 
 Everything the installer downloads -- interpreter, wheels, models, trained
