@@ -6,6 +6,86 @@ Newest first. The version in `manifest.json` has been 0.2.0 throughout the
 redesign round; builds are told apart by commit (About shows both the
 settings' and the service's).
 
+## After M31 · Voices, the readout and the permission card (2026-11-28)
+
+Not a milestone and with no phase notes of its own: the commits say what
+was checked, and `bench/FINDINGS.md` §59 and §60 hold the measurements.
+
+- **A second speech engine, Supertonic 3**, beside Piper on the Voice page:
+  five male and five female voices in one 129MB model at 44.1kHz, run by the
+  sherpa-onnx already used for the wake word. Added for a second high
+  quality male voice, so two agents can be told apart by ear. It renders
+  about 2.3x realtime on an i7-1185G7. Numbers and symbols are written as
+  words before it sees them, because it misread digits ("line 1716" as "line
+  716"). When the model or sherpa-onnx is missing it falls back to a Piper
+  voice and says so out loud. Of four engines tried it was the only one that
+  kept pace and said every word (FINDINGS §59).
+- **Hear a voice before downloading it.** ▶ beside Download plays about ten
+  seconds of the voice, recorded from the pinned model and shipped in
+  `samples/`: 41 Opus files, 2.7MB between them, the same three sentences in
+  each. Once a voice is on the machine, Test reads a minute in the voice
+  itself instead. The installer copies `samples/` into the app copy, which
+  is where the installed command looks.
+- **The readout unfolds.** In the locked size, **more** in its header shows
+  the latest question and answer in full, from the start; **less** folds
+  them, and it folds by itself when the readout goes.
+- **A permission card that fits.** It was a fixed height, so a long command
+  with a note pushed the buttons off the bottom. It is now as tall as what
+  it says, up to the screen; the command box scrolls first, and the buttons
+  wrap on a narrow screen.
+- **The card says why "Allow all in this chat" is not offered.** It is
+  withheld on purpose for a question asked at every level (the agents'
+  orders, the approval cards, a purchase) and when there is no conversation
+  to scope it to. At Trusted those are the only cards, so it read as the
+  option having gone.
+- Fixed: Supertonic failed once Vosk was loaded ("agent error: unknown",
+  then "random_device could not be read", or a core dump). libvosk exports
+  its own older libstdc++ into the global symbol scope; the system library
+  is now opened first, and that is the daemon's only way to import Vosk
+  (FINDINGS §60).
+- The README was brought up to date with all of the above, and with what
+  had gone stale in it: which backends have answered a turn, the test count
+  (5,539), the build order, working in a clone and deploying from it, the
+  file layout, and **Step aside when another app records**, which it had
+  never described.
+- Nine more pictures in the README, in `screenshots/`: the Listening,
+  Chats, Conversation, Agents, Crew map, Tools & skills and Voice pages, a
+  permission card and the readout unfolded. All drawn by
+  `bench/preview/preview.sh` from synthetic data.
+
+## M31 · Skills redesign (2026-11-28)
+
+The release blocker M30 found. Both skills screens rebuilt.
+
+- **Agent details → Tools & skills shows one agent.** Its skills are in two
+  parts: **From communal**, each with **Exclude** (and **Include again**),
+  and **its own skills**, each with a switch. No other agents' lanes.
+- **Communal → Skills chooses which skills are communal.** The communal ones
+  are at the top, each with **Remove…**; below is every skill any agent has,
+  with a search field and a switch. Adding and removing both ask first.
+- **A skill every agent already has is communal by itself**, once there are
+  at least two agents whose program takes skills and that take Communal.
+  Removing one puts it back under each agent's own skills, still on, and
+  keeps it out of Communal until it is added back.
+- **Communal is a grouping, not a copy.** An agent whose program does not
+  have a skill does not get it, and each skill says who that is and why.
+  Which skills are communal is the `communalSkills` setting.
+- Dragging, **Move to…**, **Undo** and **Give a copy** are gone from the
+  pages. `agentvoice skills import`, `move`, `copy`, `undo` and `history`
+  are unchanged in a terminal, and `agentvoice skills communal` prints the
+  grouping.
+- **One line per tool** on Tools & skills: its name with its three buttons
+  on the right, and under it only a reason it cannot be used, a change since
+  it was turned on, or a warning. The rest folds behind the row's "?".
+- The built-in Omarchy and Agent Voice skills stay under Tools, one control
+  each, and are not in the skill lists.
+
+## M30 · Release candidate, paused (2026-11-27)
+
+Built nothing. The live checks found the skills screens unusable, so the
+release candidate was paused and the fix became M31. It reruns on top of
+M31, and the hand-off to Phase 17 waits for that.
+
 ## M29 · Consistency audit, keyboard and light theme (2026-11-23)
 
 - **Every page is built the same way.** The Overview, Voice, Other settings
