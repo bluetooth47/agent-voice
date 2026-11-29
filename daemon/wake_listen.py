@@ -500,7 +500,8 @@ def wanted_names(cfg) -> list[str]:
 
 class Pipeline:
     def __init__(self, cfg: Config, whisper_override: str | None = None):
-        import vosk
+        from native_libs import import_vosk
+        vosk = import_vosk()    # never a bare import: see native_libs.py
         vosk.SetLogLevel(-1)
 
         self._vosk = vosk

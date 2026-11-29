@@ -2501,3 +2501,32 @@ to 193 Hz for 0 to 4, 85 to 131 Hz for 5 to 9 (`ryan-high`: 131 Hz).
 Not measured: how it sounds. Every figure above is speed or a transcript;
 nobody has yet listened to it inside a live turn, and memory held by the
 loaded model was not read.
+
+## 60. Supertonic broke once Vosk was loaded: libvosk answers for libstdc++
+
+Found 2026-11-28 from the journal: Juno (the only agent on a Supertonic
+voice) ended three turns that day with `agent error: unknown`, and the spoken
+apology then failed with `RuntimeError: random_device could not be read`,
+once with `Bad file descriptor` and twice with `Resource temporarily
+unavailable`. Nothing was wrong with the agent: the speaker raised mid-reply.
+
+Traced with gdb, since strace was not installed. sherpa-onnx builds a
+`std::random_device("default")` on the stack for every sentence. Alone, that
+resolves to the system libstdc++ (gcc-libs 16.2.1), which picks `rdseed`
+and never touches a file. But `libvosk.so` statically carries an older
+libstdc++ and *exports* it (`nm -D` shows `_M_init`, `_M_getval`, `_M_fini`),
+and vosk's cffi loads it into the global symbol scope. The system library is
+not in that scope, so its old-ABI `_M_init` forwarded to the new-ABI one
+through the PLT and landed in libvosk's copy, which initialises the object
+the older way. The system `_M_getval` then read fields that were never set:
+a stray descriptor (EBADF, or EAGAIN when the number was a non-blocking
+socket) or a stray function pointer.
+
+Reproduced outside the daemon with the installed venv: `import vosk` then
+eight Supertonic sentences dumped core; without vosk all eight spoke. With
+the system libstdc++ opened `RTLD_GLOBAL` before vosk, three runs of eight
+spoke clean. `daemon/native_libs.py` does that, and `import_vosk()` is now
+the daemon's only way in (`tests/test_native_libs.py`).
+
+Not checked: why Piper voices never hit it. The bench scripts still import
+vosk bare; none of them loads sherpa-onnx.
