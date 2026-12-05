@@ -22,6 +22,11 @@
 //     chat keeping its own name; `agent:sora after:3d` answered by the
 //     search with the filters on stdin; a filter it cannot read said under
 //     the box; the Names and summaries switch writing off and back.
+//   UI plan, one state each of the open chat: menu, add, ready (Continue
+//     reaches ready and focuses the composer), resumefail (with
+//     PREVIEW_CONTINUE=refuse), sent, sendfail (PREVIEW_TYPE=refuse), new,
+//     find, rail (the sidebar folded). PREVIEW_NARROW=1 draws any of them
+//     with the card 560px wide.
 //   grep PREVIEW /tmp/c.log; cat /tmp/c.writes /tmp/c.chats
 import QtQuick
 import QtTest
@@ -69,6 +74,15 @@ ShellRoot {
       return out
     }
     function pageRoot() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
+    // A member of the overlay, set by name: qmllint cannot see them from here.
+    function poke(name, value) { overlay[name] = value }
+    function named(name) { return find(pageRoot(), function(i) { return i.objectName === name }) }
+    // PREVIEW_NARROW=1: the card 560px wide, as on a narrow screen.
+    readonly property bool narrow: Quickshell.env("PREVIEW_NARROW") === "1"
+    function setNarrow() {
+      for (var i = overlay.pageScroll; i; i = i.parent)
+        if (i.objectName === "settingsCard") { i.width = 560; return }
+    }
     function browser() { return find(pageRoot(), function(i) { return i.followSummon !== undefined && i.scope !== undefined }) }
     function button(text) {
       return find(pageRoot(), function(i) { return i.clicked !== undefined && i.text === text })
@@ -143,7 +157,7 @@ ShellRoot {
         function() {
           overlay.check(overlay.textItem("named by Theo") !== null, "the open chat says its name was written by its agent")
           overlay.check(overlay.textItem("Sora took over the watering plan") !== null, "and shows the summary under it")
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
           overlay.check(field !== null && String(field.placeholderText).indexOf("agent:") >= 0, "the search box hints at its filters")
           if (field) field.forceActiveFocus()
           overlay.type("agent:sora after:3d")
@@ -160,7 +174,7 @@ ShellRoot {
                         && titles.indexOf("Translate “good morning” into Japanese and Greek 🌅") < 0,
                         "after:3d keeps today's and drops Sora's five-day-old chat")
           overlay.check(overlay.argvLog.indexOf("agent:sora") < 0, "the filters are not in any argv")
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
           if (field) { field.forceActiveFocus(); overlay.key(Qt.Key_Escape); overlay.type("garden before:someday"); overlay.key(Qt.Key_Return) }
         },
         function() {},
@@ -205,7 +219,7 @@ ShellRoot {
           overlay.check(overlay.textItem("Hazel") !== null, "a renamed agent's chat shows its current name")
           overlay.check(overlay.textItem("Scout") !== null, "a removed agent's chat shows the name it was saved under")
           // The search box, from the keyboard.
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
           if (field) field.forceActiveFocus()
           overlay.check(field !== null && field.activeFocus, "the search box takes the focus")
           overlay.type("WATERING")
@@ -238,15 +252,17 @@ ShellRoot {
           var theo = theirs.filter(function(x) { return x.who === "Theo" })[0]
           overlay.check(sora && theo && String(sora.stripe) !== String(theo.stripe), "Sora's replies and Theo's in different colours")
           overlay.check(overlay.textItem("Sora asked Hazel") !== null, "a question between agents folded to one line")
-          var cont = overlay.button("Continue")
+          var cont = overlay.named("continueChat")
           if (cont) cont.forceActiveFocus()
           overlay.key(Qt.Key_Space)
         },
         function() { overlay.reread() },
         function() {
           overlay.check(/agentvoice chats continue [0-9a-f]{16}\n/.test(overlay.writesLog), "Space on Continue runs `chats continue ID` (logged, not sent)")
-          overlay.click(overlay.button("Rename"), "Rename")
+          // Rename is in the chat actions menu since the UI plan.
+          overlay.click(overlay.named("chatActions"), "Chat actions")
         },
+        function() { overlay.click(overlay.button("Rename"), "Rename") },
         function() {
           var f = overlay.find(overlay.pageRoot(), function(i) { return i.begin !== undefined && i.activeFocus })
           overlay.check(f !== null, "Rename opens a focused field")
@@ -259,7 +275,7 @@ ShellRoot {
           overlay.check(overlay.chatTitled("garden plan") !== null, "the rename landed in the chat")
           overlay.check(overlay.argvLog.toLowerCase().indexOf("garden plan") < 0, "the new title was not in argv")
           // The chips: Hazel's chats only, then all again.
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
           if (field) { field.forceActiveFocus(); overlay.key(Qt.Key_Escape) }
         },
         function() {
@@ -309,12 +325,77 @@ ShellRoot {
       return [
         function() { overlay.put("saveChats", want !== "empty"); overlay.reread() },
         function() {
+          if (overlay.narrow) overlay.setNarrow()
+          if (want === "rail") overlay.poke("navCompact", true)
           var c = want === "html" ? overlay.chatTitled("bold?") : overlay.chatTitled("synthetic garden")
           if (want === "details") overlay.goTo("agentdetails", "sora", "chats")
           else if (want === "communal") overlay.goTo("communal", "", "chats")
           else if (want === "session") overlay.goTo("chats", "")
           else if (c) overlay.showChat(c.id)
           console.warn("PREVIEW showing " + want + " on page " + overlay.page)
+        },
+        // UI plan: one state of the open chat each.
+        function() {
+          var b = overlay.browser()
+          if (!b) return
+          if (want === "menu") overlay.click(overlay.named("chatActions"), "Chat actions")
+          else if (want === "add") overlay.click(overlay.named("addAgent"), "Add agent")
+          else if (want === "ready" || want === "resumefail") overlay.click(overlay.named("continueChat"), "Continue")
+          else if (want === "sent" || want === "sendfail" || want === "new") {
+            if (want === "new") overlay.click(overlay.named("newChat"), "New chat")
+            var f = overlay.named("composerField")
+            if (f) { f.forceActiveFocus(); overlay.type("WATER THE FERNS TOO") }
+            if (want !== "new") overlay.click(overlay.named("sendMessage"), "Send")
+          } else if (want === "find") {
+            var g = overlay.named("findInChat")
+            if (g) { g.forceActiveFocus(); overlay.type("SUNNY") }
+          }
+        },
+        function() { overlay.reread() },
+        function() {
+          var b = overlay.browser()
+          if (!b) return
+          if (want === "ready") {
+            overlay.check(b.resumeState === "ready", "Continue reaches ready once the index says so (" + b.resumeState + ")")
+            var f = overlay.named("composerField")
+            overlay.check(f !== null && f.activeFocus, "and the composer has the keyboard")
+            overlay.check(/agentvoice chats continue [0-9a-f]{16}\n/.test(overlay.writesLog), "it ran `chats continue ID`")
+          }
+          if (want === "resumefail") {
+            overlay.check(b.resumeState === "failed", "a refused Continue is a failure (" + b.resumeState + ")")
+            overlay.check(overlay.textItem("quarantined") !== null, "with the refusal's own words")
+            overlay.check(overlay.named("continueChat") !== null && overlay.named("continueChat").text === "Try again", "and a Try again")
+          }
+          if (want === "sent" || want === "sendfail") {
+            var typed = /agentvoice type (\S+) --line --chat ([0-9a-f]{16})/.exec(overlay.writesLog)
+            overlay.check(typed !== null && typed[2] === b.chat.id, "Send ran `type AGENT --line --chat` with the open chat's id")
+            overlay.check(overlay.writesLog.toLowerCase().indexOf("ferns") < 0, "the words are not in argv")
+            var field = overlay.named("composerField")
+            if (want === "sent") {
+              overlay.check(b.sendState === "sent" && field && field.draft() === "", "sent: the draft is cleared and the line waits for its reply")
+              overlay.check(overlay.named("pendingMessage") !== null, "the message shows until the reply lands")
+            } else {
+              overlay.check(b.sendState === "failed" && field && field.draft().toLowerCase() === "water the ferns too",
+                            "a failed send keeps the draft (" + b.sendState + ")")
+              overlay.check(overlay.textItem("press Send to try again") !== null, "and says how to retry")
+            }
+          }
+          if (want === "menu") {
+            var m = overlay.named("chatActionsMenu")
+            overlay.check(m !== null, "the chat actions menu is open")
+            overlay.check(overlay.button("Rename") !== null && overlay.buttonStarting("⚠ Delete chat") !== null,
+                          "with Rename and a Delete that confirms")
+          }
+          if (want === "add") {
+            var panel = overlay.named("addAgentPanel")
+            overlay.check(panel !== null, "Add agent opens its panel")
+            overlay.check(overlay.button("Add Hazel") !== null && overlay.button("Stop sharing with Sora") !== null,
+                          "it offers who is not in the chat yet, and taking Sora's share back")
+            var comp = overlay.named("composer")
+            overlay.check(comp !== null && comp.visible, "the composer stays in place under it")
+          }
+          if (want === "find") overlay.check(b.find === "sunny" && b.findHits === 1, "Find in conversation keeps the one exchange that matches (" + b.findHits + ")")
+          console.warn("PREVIEW done: " + overlay.passed + " passed, " + overlay.failed + " failed")
         }
       ]
     }

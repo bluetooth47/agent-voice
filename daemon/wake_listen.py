@@ -3059,8 +3059,11 @@ class Daemon:
         except OSError:
             return None
 
-    def take_typed(self) -> tuple[str, str] | None:
-        """The oldest message from `agentvoice type`, as (agent id, text).
+    def take_typed(self) -> tuple[str, str, str] | None:
+        """The oldest message from `agentvoice type`, as (agent id, text,
+        chat id). The chat id is "" unless the message was sent into a saved
+        chat (`--chat`, the Chats page's composer): then it follows the agent
+        id on the first line.
 
         A folder of files rather than the command file: a message can be any
         length and hold anything, and a command read by the lock poll in the
@@ -3087,16 +3090,21 @@ class Daemon:
             except OSError:
                 continue
             head, _, body = raw.decode("utf-8", "replace").partition("\n")
-            agent_id = head.strip()
+            agent_id, _, chat_id = head.strip().partition(" ")
             if agent_id and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", agent_id):
+                continue
+            if chat_id and not re.fullmatch(r"[0-9a-f]{16}", chat_id):
                 continue
             text = " ".join(body.split())[:TYPED_MAX]
             if text:
-                return agent_id, text
+                return agent_id, text, chat_id
         return None
 
-    def handle_typed(self, agent_id: str, text: str, crew: bool) -> None:
-        """A typed message, sent the way a transcript would be."""
+    def handle_typed(self, agent_id: str, text: str, crew: bool,
+                     chat_id: str = "") -> None:
+        """A typed message, sent the way a transcript would be. With
+        `chat_id`, into that saved chat: continued first if it is not the
+        agent's current one, or the message is refused and nothing is sent."""
         if self.locked or self.yielded:
             print(f"  {DIM}(typed message dropped: the microphone is "
                   f"{'locked' if self.locked else 'lent out'}){OFF}", flush=True)
@@ -3114,6 +3122,8 @@ class Daemon:
         if p is None:
             print(f"  {YEL}typed message for an agent that is not here{OFF}",
                   flush=True)
+            return
+        if chat_id and p.chat_id != chat_id and not self.typed_into_chat(p, chat_id):
             return
         if speech_is_logged(self.cfg.get_bool("logSpeech")):
             print(f"  {GRN}⌨ typed{OFF}  {BLD}{safe_for_terminal(text)}{OFF}",
@@ -5404,6 +5414,56 @@ class Daemon:
         except (OSError, ValueError) as e:
             print(f"  {YEL}chat not saved: {type(e).__name__}{OFF}", flush=True)
 
+    def typed_into_chat(self, p: Persona, chat_id: str) -> bool:
+        """Make `chat_id` p's current chat for a message typed into it on the
+        Chats page. False, said on the readout, when it cannot be: no such
+        chat, p may not carry it on, or p is mid-turn in another one."""
+        chat = self.chats.load(chat_id)
+        who = collab.external(p.id)
+        why = ""
+        if chat is None:
+            why = "That chat is not saved any more, so the message was not sent."
+        elif not chat_schema.may_continue(chat, who):
+            why = chat_schema.refusal(chat, who)
+        elif p.busy:
+            why = (f"{p.label or 'The agent'} is answering something else. "
+                   f"The message was not sent; send it again when it has finished.")
+        elif self.continue_chat(p, chat) == "refused":
+            why = "That chat could not be continued, so the message was not sent."
+        if why:
+            print(f"  {YEL}typed message not sent: {why}{OFF}", flush=True)
+            # On the readout, where a typed turn's answer would have come.
+            self._publish(**{**_empty_turn(), "reply": why})
+            return False
+        self.forget_readout(p, clear=True)
+        self._recompose()
+        return True
+
+    #: How long an agent listens without its wake word after Continue: long
+    #: enough to turn from the screen and start talking.
+    READY_AFTER_CONTINUE_S = 10.0
+
+    def invite(self, p: Persona) -> None:
+        """After Continue on the Chats page: `p` listens without the wake word
+        for a few seconds, as it would after a reply (the person has just
+        asked for this agent). Opens only while the microphone listens."""
+        self._invite = (p, time.time() + self.READY_AFTER_CONTINUE_S)
+
+    def invite_due(self, crew: bool) -> Persona | None:
+        """The agent whose post-Continue window should open now, if any."""
+        inv = getattr(self, "_invite", None)
+        if inv is None:
+            return None
+        p, until = inv
+        if not self.listening or time.time() >= until or self.open_mic is not None \
+                or (p is not self._main and self.crew.get(p.id) is not p):
+            self._invite = None
+            return None
+        if p.busy or self._speaking or self._hold_speech or self._due_follow_up_blocked():
+            return None
+        self._invite = None
+        return p
+
     def continue_chat(self, p: Persona, chat: dict) -> str:
         """Make `chat` the one `p`'s next turn goes into. Returns how:
         "resumed" when its backend takes the session back natively, else
@@ -5538,6 +5598,8 @@ class Daemon:
                 # follows to replace the old chat's words on screen.
                 self.forget_readout(p, clear=True)
                 self._recompose()
+                # UI plan: and it is ready to be spoken to, no wake word.
+                self.invite(p)
             return True
         if verb == "task-cancel":
             # collab: Cancel on the Collaboration list, `agentvoice tasks cancel`.
@@ -7267,7 +7329,8 @@ class Daemon:
                     # is talking waits for them to finish.
                     typed = self.take_typed()
                     if typed is not None:
-                        self.handle_typed(*typed, crew)
+                        agent_id, text, chat_id = typed
+                        self.handle_typed(agent_id, text, crew, chat_id)
                         continue
                     # phase M6: Agent details' Try it, between captures too.
                     trial = self.take_try()
@@ -7451,6 +7514,29 @@ class Daemon:
                         shown_partial = ""
                         self.state.publish("followup", window=capture_kind, **last)
                         # No `continue`: this frame is the capture's first.
+
+                invited = self.invite_due(crew) if phase == "wake" else None
+                if invited is not None:
+                    # UI plan: Continue on the Chats page leaves its agent
+                    # listening for a few seconds without the wake word.
+                    capture_for = invited if crew else None
+                    capture_kind = "followup"
+                    if crew:
+                        self._capture_for, self._recent = invited, None
+                    phase, buf, cap = "capture", b"", self.pipe.new_capture()
+                    utt = self.pipe.new_utterance()
+                    with self._as(capture_for):
+                        self._interrupt.clear()     # see the wake branch
+                        self.prime_agent()
+                    woke_at = last_voice = spoke_at = time.time()
+                    heard = False
+                    active_lead_in = int(self.READY_AFTER_CONTINUE_S * 1000)
+                    last = _empty_turn()
+                    shown_partial = ""
+                    print(f"  {CYA}● listening{OFF}  {DIM}({active_lead_in / 1000:.0f}s for "
+                          f"{invited.label or 'it'}, after Continue){OFF}", flush=True)
+                    self.state.publish("followup", window=capture_kind, **last)
+                    # No `continue`: this frame is the capture's first.
 
                 if phase == "wake" and self.open_mic is None and self.undo_due() > 0:
                     # Phase M4: the seconds after "…, stop listening" in

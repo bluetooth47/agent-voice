@@ -305,12 +305,34 @@ Item {
   Component.onCompleted: if (view.followSummon && view.s.openChat !== "") view.open(view.s.openChat)
 
   function open(id) {
+    // The draft stays with the chat it was written in (UI plan): opening
+    // another and coming back finds it, and so does a search.
+    var kept = Object.assign({}, view.drafts)
+    kept[view.selected] = composerField.draft()
+    view.drafts = kept
     view.selected = id
     view.renaming = false
+    view.menuOpen = false
+    view.addOpen = false
     deleteButton.disarm()
     view.note = ""
+    view.find = ""
+    findField.clearFind()
+    view.resumeState = ""
+    view.resumeNote = ""
+    resumeWatch.stop()
+    if (!sender.running) { view.sendState = ""; view.sendNote = ""; view.pendingText = "" }
     if (view.followSummon && view.validId(id)) view.s.openChat = id
     if (view.validId(id)) chatFile.reload()
+    composerField.setDraft(String(view.drafts[id] || ""))
+    view.pickRecipient()
+  }
+
+  // A new conversation, from the list's New chat (UI plan): the composer
+  // with nobody's chat open; the first message starts it.
+  function startNew() {
+    view.open("new")
+    Qt.callLater(composerField.focusDraft)
   }
 
   // --- search -----------------------------------------------------------------
@@ -427,6 +449,7 @@ Item {
           stopped: e.stopped === true
         })
       }
+      view.replyArrived(chatModel.count)
     }
     onLoadFailed: {
       view.chat = ({})
@@ -440,7 +463,7 @@ Item {
     id: action
     property string input: ""
     stdinEnabled: true
-    onStarted: if (input !== "") { write(input); input = "" }
+    onStarted: { launched = true; if (input !== "") { write(input); input = "" } }
     stdout: StdioCollector {
       onStreamFinished: {
         if (view.pendingVerb === "export" && text.trim() !== "")
@@ -448,9 +471,25 @@ Item {
       }
     }
     stderr: StdioCollector {
-      onStreamFinished: if (text.trim() !== "") view.note = text.trim()
+      onStreamFinished: if (text.trim() !== "") {
+        if (view.pendingVerb === "continue") view.resumeFailed(text.trim())
+        else view.note = text.trim()
+      }
     }
-    onRunningChanged: if (!running) { indexFile.reload(); chatFile.reload() }
+    property bool launched: false
+    onExited: function(code, status) {
+      if (code !== 0 && view.pendingVerb === "continue" && view.resumeState === "resuming")
+        Qt.callLater(function() {
+          if (view.resumeState === "resuming") view.resumeFailed("It could not be continued.")
+        })
+    }
+    onRunningChanged: if (!running) {
+      if (!launched && view.pendingVerb === "continue")
+        view.resumeFailed("agentvoice could not be started, so nothing was continued.")
+      launched = false
+      indexFile.reload()
+      chatFile.reload()
+    }
   }
   function run(verb, args, input) {
     if (action.running) return false
@@ -467,15 +506,240 @@ Item {
     return view.run("rename", [id], String(title).replace(/[\r\n]+/g, " ") + "\n")
   }
 
+  // --- talking from here (UI plan) -------------------------------------------
+  // The composer sends with `agentvoice type`, the text on stdin. Into a
+  // saved chat it adds --chat, so the message lands in the chat on screen
+  // whatever the agent's current one is: the daemon continues it first, by
+  // the rules Continue follows, or refuses and says why on the readout.
+
+  // Who the composer sends to: an external id ("main" for the main agent).
+  property string to: ""
+  // Unsent text per open item ("session", "new", a chat id).
+  property var drafts: ({})
+  // "", "sending", "sent" (waiting for the reply) or "failed".
+  property string sendState: ""
+  property string sendNote: ""
+  property string pendingText: ""
+  property string pendingTo: ""
+  property int pendingBase: -1
+  // After a new chat's first message: whose new chat to open once saved.
+  property string newFor: ""
+  property string newBefore: ""
+  // Continue: "", "resuming", "ready" or "failed".
+  property string resumeState: ""
+  property string resumeNote: ""
+  property string resumeFor: ""
+  property bool menuOpen: false
+  property bool addOpen: false
+  // Find in conversation: the words, matched against the open chat only.
+  property string find: ""
+
+  readonly property bool newOpen: view.selected === "new"
+  // What an overlay inside the page is filled with: the theme's background
+  // without its transparency, so nothing behind reads through it.
+  readonly property color solid: Qt.rgba(view.s.background.r, view.s.background.g, view.s.background.b, 1)
+  function matchesFind(text) {
+    return view.find === "" || String(text || "").toLowerCase().indexOf(view.find) >= 0
+  }
+  readonly property int findHits: {
+    if (view.find === "") return chatModel.count
+    var n = 0
+    for (var i = 0; i < chatModel.count; i++) {
+      var e = chatModel.get(i)
+      if (view.matchesFind(e.transcript + " " + e.reply)) n++
+    }
+    return n
+  }
+  readonly property bool micListening: view.s.vState !== "off" && view.s.vState !== "locked"
+
+  // Who can be written to from here. A saved chat: its owner and whoever it
+  // was shared or passed to (the index's `agents`, the same list Continue
+  // with offered), each only while it still exists. Anywhere else: everyone.
+  readonly property var recipients: {
+    if (view.savedChatOpen) {
+      var ids = [view.ownerId].concat(view.continueAgents)
+      var out = []
+      for (var i = 0; i < ids.length; i++) {
+        var name = view.currentAgentName(ids[i])
+        if (name !== "" && !out.some(function(o) { return o.value === ids[i] }))
+          out.push({ value: ids[i], label: name })
+      }
+      return out
+    }
+    return view.agents
+  }
+  readonly property string toName: view.currentAgentName(view.to) || "the agent"
+  onRecipientsChanged: if (!view.recipients.some(function(r) { return r.value === view.to })) view.pickRecipient()
+
+  function pickRecipient() {
+    var list = view.recipients
+    var want = view.savedChatOpen ? view.lastSpeaker()
+             : view.sessionOpen ? view.sessionSpeaker()
+             : view.scope === "agent" && view.scopeAgent !== "" ? view.scopeAgent : "main"
+    for (var i = 0; i < list.length; i++) if (list[i].value === want) { view.to = want; return }
+    view.to = list.length > 0 ? list[0].value : ""
+  }
+
+  // Everyone in the open chat, owner first, then who spoke, then who it is
+  // shared with: [{ id, name, shared }].
+  readonly property var members: {
+    if (!view.savedChatOpen) return []
+    var ids = [view.ownerId]
+    var said = view.chat.participants || []
+    for (var i = 0; i < said.length; i++) if (!view.has(ids, said[i])) ids.push(String(said[i]))
+    for (var j = 0; j < view.sharedAgents.length; j++)
+      if (!view.has(ids, view.sharedAgents[j])) ids.push(String(view.sharedAgents[j]))
+    return ids.map(function(id, n) {
+      return { id: id, name: n === 0 ? view.agentName(view.chat) : (view.currentAgentName(id) || id),
+               shared: view.has(view.sharedAgents, id) }
+    })
+  }
+
+  // Why the composer cannot send right now, or "".
+  readonly property string sendBlocked:
+    !view.s.serviceActive ? "The voice service is off. Turn it on (Overview) to send."
+    : view.to === "" ? (view.savedChatOpen ? "Nobody who can carry this chat on is still set up."
+                                           : "There is no agent to send to.")
+    : ""
+
+  function send() {
+    var t = composerField.draft().trim()
+    if (t === "" || sender.running || view.sendBlocked !== "") return
+    view.sendState = "sending"
+    view.sendNote = ""
+    view.pendingText = t
+    view.pendingTo = view.to
+    if (view.newOpen) {
+      view.newFor = view.to
+      view.newBefore = view.currentOf(view.to)
+      sender.queue([["agentvoice", "chats", "new", view.to],
+                    ["agentvoice", "type", view.to, "--line"]])
+    } else if (view.savedChatOpen) {
+      sender.queue([["agentvoice", "type", view.to, "--line", "--chat", view.chat.id]])
+    } else {
+      sender.queue([["agentvoice", "type", view.to, "--line"]])
+    }
+  }
+  function sent() {
+    view.pendingBase = view.savedChatOpen ? chatModel.count : view.s.historyRows.count
+    view.sendState = "sent"
+    view.sendNote = "Sent to " + (view.currentAgentName(view.pendingTo) || "the agent")
+                    + ". The reply appears here when it is done."
+    composerField.setDraft("")
+    var kept = Object.assign({}, view.drafts)
+    kept[view.selected] = ""
+    view.drafts = kept
+  }
+  function sendFailed(why) {
+    view.sendState = "failed"
+    view.pendingText = ""
+    view.newFor = ""
+    view.sendNote = why + " Your message is still here: press Send to try again."
+  }
+  // The reply has landed: the pending line gives way to the real exchange.
+  function replyArrived(count) {
+    if (view.sendState === "sent" && view.pendingBase >= 0 && count > view.pendingBase) {
+      view.sendState = ""
+      view.sendNote = ""
+      view.pendingText = ""
+      view.pendingBase = -1
+    }
+  }
+  Connections {
+    target: view.s.historyRows
+    function onCountChanged() { if (view.sessionOpen) view.replyArrived(view.s.historyRows.count) }
+  }
+  // A new chat is saved when its first turn ends: open it then.
+  onIndexChanged: {
+    if (view.newOpen && view.newFor !== "") {
+      var id = view.currentOf(view.newFor)
+      if (id !== "" && id !== view.newBefore) {
+        var who = view.newFor
+        view.newFor = ""
+        view.sendState = ""
+        view.sendNote = ""
+        view.pendingText = ""
+        view.open(id)
+        view.to = who
+      }
+    }
+  }
+
+  Process {
+    id: sender
+    property var steps: []
+    property string pending: ""
+    property bool launched: false
+    property string err: ""
+    stdinEnabled: true
+    function queue(list) { sender.steps = list; sender.next() }
+    function next() {
+      var step = sender.steps[0]
+      sender.steps = sender.steps.slice(1)
+      sender.launched = false
+      sender.err = ""
+      sender.pending = step[1] === "type" ? view.pendingText.replace(/[\r\n]+/g, " ") + "\n" : ""
+      sender.command = step
+      sender.running = true
+    }
+    onStarted: { launched = true; if (pending !== "") { write(pending); pending = "" } }
+    stderr: StdioCollector { onStreamFinished: sender.err = text.trim() }
+    // Decided a moment later, so stderr has been read by then.
+    onExited: function(code, status) { Qt.callLater(sender.settle, code) }
+    function settle(code) {
+      if (code !== 0) view.sendFailed(sender.err !== "" ? "Not sent: " + sender.err + "." : "It was not sent.")
+      else if (sender.steps.length > 0) sender.next()
+      else view.sent()
+    }
+    onRunningChanged: if (!running && !launched) view.sendFailed("agentvoice could not be started, so nothing was sent.")
+  }
+
+  // Continue: the chosen agent takes this chat up. "Resuming…" until the
+  // index says it is that agent's current chat -- the daemon's own word --
+  // and only then "ready"; anything else is a failure with a way to retry.
   function continueChat() {
     var c = view.chat
-    if (!run("continue", [c.id])) return
-    var program = String(c.backend || "")
-    view.note = program === "claude"
-                ? "Your next request to " + view.agentName(c) + " picks this conversation up where it left off."
-                : "Your next request to " + view.agentName(c) + " continues this chat. " +
-                  (program !== "" ? s.programLabel(program) : "This program") + " cannot resume a " +
-                  "conversation, so the chat's words go with that request, which costs tokens."
+    var who = view.to !== "" ? view.to : view.ownerId
+    if (!view.run("continue", who === view.ownerId ? [c.id] : [c.id, who])) return
+    view.resumeFor = who
+    view.resumeState = "resuming"
+    view.resumeNote = ""
+    resumeWatch.ticks = 0
+    resumeWatch.restart()
+  }
+  function resumeFailed(why) {
+    resumeWatch.stop()
+    view.resumeState = "failed"
+    view.resumeNote = why
+  }
+  Timer {
+    id: resumeWatch
+    property int ticks: 0
+    interval: 250
+    repeat: true
+    onTriggered: {
+      ticks++
+      indexFile.reload()
+      if (action.running) return
+      if (view.currentOf(view.resumeFor) === view.chat.id) {
+        stop()
+        view.resumeState = "ready"
+        composerField.focusDraft()
+      } else if (ticks > 32) {
+        view.resumeFailed((view.currentAgentName(view.resumeFor) || "The agent") + " did not pick this chat up. "
+                          + "If it is answering something, try again when it has finished.")
+      }
+    }
+  }
+  readonly property string resumeText: {
+    var name = view.currentAgentName(view.resumeFor) || "The agent"
+    if (view.resumeState === "resuming") return "Resuming…"
+    if (view.resumeState === "failed") return view.resumeNote
+    if (view.resumeState === "ready")
+      return view.micListening
+        ? name + " is ready: speak now, no wake phrase needed for a few seconds, or type below."
+        : name + " is ready: type below. (The microphone is " + (view.s.vState === "locked" ? "closed while locked" : "muted") + ".)"
+    return ""
   }
 
   component SendButton: ActionButton {
@@ -494,15 +758,48 @@ Item {
     id: side
     // Narrow: the list alone until a chat is opened, then the chat alone
     // with a way back, rather than two columns too thin to read.
-    visible: !view.narrow || !(view.sessionOpen || view.savedChatOpen)
+    visible: !view.narrow || !(view.sessionOpen || view.savedChatOpen || view.newOpen)
     width: view.narrow ? view.width : Math.min(Style.space(280), view.width * 0.34)
     height: parent.height
     spacing: Style.space(8)
 
+    // New chat beside the list it adds to (UI plan).
+    Item {
+      width: parent.width
+      height: newChatButton.implicitHeight
+      Text {
+        anchors.left: parent.left
+        anchors.right: newChatButton.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
+        text: view.scope === "agent" ? "Chats with " + (view.currentAgentName(view.scopeAgent) || "this agent")
+              : view.scope === "multi" ? "Agent conversations" : "Saved chats"
+        color: view.s.foreground
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
+      }
+      ActionButton {
+        id: newChatButton
+        objectName: "newChat"
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: "New chat"
+        bordered: true
+        tooltipText: "Start a new conversation; every saved chat stays here"
+        fontFamily: view.s.fontFamily
+        foreground: view.s.foreground
+        onClicked: view.startNew()
+      }
+    }
+
     SearchField {
       id: searchBox
       width: parent.width
-      placeholder: view.scope === "agent" ? "Search these chats" : "Search chats, or agent:Theo after:7d"
+      // Two searches, said apart (UI plan): this one looks through every
+      // chat; "Find in this conversation" looks inside the open one.
+      placeholder: view.scope === "agent" ? "Search these chats" : "Search all chats (agent:Theo after:7d)"
       filters: view.filterChips
       active: [view.agentFilter]
       foreground: view.s.foreground
@@ -694,7 +991,7 @@ Item {
   // --- the open chat ----------------------------------------------------------
   Item {
     id: main
-    visible: !view.narrow || view.sessionOpen || view.savedChatOpen
+    visible: !view.narrow || view.sessionOpen || view.savedChatOpen || view.newOpen
     anchors.left: view.narrow ? parent.left : side.right
     anchors.leftMargin: view.narrow ? 0 : Style.space(16)
     anchors.right: parent.right
@@ -712,7 +1009,7 @@ Item {
     }
 
     Text {
-      visible: !view.sessionOpen && !view.savedChatOpen
+      visible: !view.sessionOpen && !view.savedChatOpen && !view.newOpen
       anchors.centerIn: parent
       width: Math.min(parent.width, Style.space(320))
       horizontalAlignment: Text.AlignHCenter
@@ -794,7 +1091,8 @@ Item {
       visible: view.sessionOpen
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.bottom: parent.bottom
+      anchors.bottom: composer.top
+      anchors.bottomMargin: Style.spacing.md
       spacing: Style.space(6)
       Text {
         width: parent.width
@@ -827,6 +1125,34 @@ Item {
       }
     }
 
+    // A new chat, before its first message (UI plan).
+    Column {
+      id: newHead
+      visible: view.newOpen
+      anchors.top: view.narrow ? back.bottom : parent.top
+      anchors.topMargin: view.narrow ? Style.spacing.md : 0
+      width: parent.width
+      spacing: Style.space(6)
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: "New chat"
+        color: view.s.foreground
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: "Pick who to talk to and write the first message. It starts a fresh conversation for that agent; "
+              + "its current chat stays saved in the list."
+        color: view.s.dim
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+
     // A saved chat.
     Column {
       id: chatHead
@@ -834,21 +1160,71 @@ Item {
       anchors.top: view.narrow ? back.bottom : parent.top
       anchors.topMargin: view.narrow ? Style.spacing.md : 0
       width: parent.width
-      spacing: Style.space(6)
+      spacing: Style.space(8)
 
-      Text {
-        visible: !view.renaming
+      // The title, and one menu for what is done to the chat itself.
+      Item {
         width: parent.width
-        wrapMode: Text.WordWrap
-        text: view.openTitle
-        textFormat: Text.PlainText
-        color: view.s.foreground
-        font.family: view.s.fontFamily
-        font.pixelSize: Style.font.subtitle
-        font.bold: true
+        height: Math.max(view.renaming ? renameField.implicitHeight : titleText.implicitHeight,
+                         actionsButton.implicitHeight)
+        Text {
+          id: titleText
+          visible: !view.renaming
+          anchors.left: parent.left
+          anchors.right: actionsButton.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          wrapMode: Text.WordWrap
+          text: view.openTitle
+          textFormat: Text.PlainText
+          color: view.s.foreground
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.subtitle
+          font.bold: true
+        }
+        TextField {
+          id: renameField
+          visible: view.renaming
+          anchors.left: parent.left
+          anchors.right: actionsButton.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          foreground: view.s.foreground
+          font.family: view.s.fontFamily
+          Accessible.name: "New name for this chat"
+          onAccepted: {
+            var t = text.trim()
+            if (t !== "" && t !== view.openTitle) view.rename(view.chat.id, t)
+            view.renaming = false
+          }
+          Keys.onEscapePressed: view.renaming = false
+          // Inside the field: qmllint cannot see the base type's `text` from
+          // outside it (Omarchy's TextField wraps QtQuick.Controls').
+          function begin(title) {
+            text = title
+            forceActiveFocus()
+            selectAll()
+          }
+        }
+        ActionButton {
+          id: actionsButton
+          objectName: "chatActions"
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Chat actions ▾"
+          accessibleName: "Chat actions: rename, pin, export or delete"
+          bordered: true
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          onClicked: {
+            view.addOpen = false
+            view.menuOpen = !view.menuOpen
+            if (view.menuOpen) Qt.callLater(renameAction.forceActiveFocus)
+          }
+        }
       }
-      // Phase M19: the one-line summary its agent wrote, and whose words
-      // the name is -- written by the agent, not typed by you.
+
+      // Phase M19: the one-line summary its agent wrote.
       Text {
         visible: !view.renaming && text !== ""
         width: parent.width
@@ -859,30 +1235,10 @@ Item {
         font.family: view.s.fontFamily
         font.pixelSize: Style.font.caption
       }
-      TextField {
-        id: renameField
-        visible: view.renaming
-        width: parent.width
-        foreground: view.s.foreground
-        font.family: view.s.fontFamily
-        onAccepted: {
-          var t = text.trim()
-          if (t !== "" && t !== view.openTitle) view.rename(view.chat.id, t)
-          view.renaming = false
-        }
-        Keys.onEscapePressed: view.renaming = false
-        // Inside the field: qmllint cannot see the base type's `text` from
-        // outside it (Omarchy's TextField wraps QtQuick.Controls').
-        function begin(title) {
-          text = title
-          forceActiveFocus()
-          selectAll()
-        }
-      }
       Text {
         width: parent.width
         wrapMode: Text.WordWrap
-        text: view.peopleOf(view.chat) + " · " + (view.chat.backend ? view.s.programLabel(view.chat.backend) : "agent")
+        text: (view.chat.backend ? view.s.programLabel(view.chat.backend) : "agent")
               + " · started " + view.whenOf(view.chat.started)
               + " · " + view.turnsOf({ count: (view.chat.exchanges || []).length })
               + (view.durationOf(view.chat) !== "" ? " · " + view.durationOf(view.chat) : "")
@@ -896,141 +1252,127 @@ Item {
         font.family: view.s.fontFamily
         font.pixelSize: Style.font.caption
       }
-      // What to do with it, in three rows: carrying it on, passing it on,
-      // then the smaller things done to the chat itself.
-      Flow {
+
+      // Continue and what became of it, with Find in conversation beside
+      // them when there is room and under them when not.
+      Item {
+        id: continueRow
         width: parent.width
-        spacing: Style.space(6)
-        ActionButton {
-          text: "Continue"
-          iconText: "\u{f040a}"
-          bordered: true
-          focusable: true
-          enabled: view.s.serviceActive && !view.inUse(view.chat)
-          tooltipText: view.s.serviceActive ? "Make this " + view.agentName(view.chat) + "'s current chat"
-                                            : "The service is not running"
-          fontFamily: view.s.fontFamily
-          onClicked: view.continueChat()
-        }
-        Repeater {
-          model: view.continueAgents
+        readonly property bool beside: width >= Style.space(560)
+        height: beside ? Math.max(continueFlow.height, findBox.height)
+                       : continueFlow.height + Style.space(8) + findBox.height
+        Flow {
+          id: continueFlow
+          width: continueRow.beside ? continueRow.width - findBox.width - Style.space(12) : continueRow.width
+          spacing: Style.space(8)
           ActionButton {
-            required property string modelData
-            readonly property string agentName: view.currentAgentName(modelData) || modelData
-            text: "Continue with " + agentName
-            width: Math.min(implicitWidth, parent.width)
+            id: continueButton
+            objectName: "continueChat"
+            text: view.resumeState === "failed" ? "Try again" : "Continue with " + view.toName
+            iconText: "\u{f040a}"
             bordered: true
-            focusable: true
-            enabled: view.s.serviceActive
-            tooltipText: view.s.serviceActive ? "Make this " + agentName + "'s current chat"
-                                              : "The service is not running"
+            enabled: view.s.serviceActive && view.to !== "" && view.resumeState !== "resuming"
+            tooltipText: !view.s.serviceActive ? "The voice service is off"
+                         : "Make this " + view.toName + "'s current chat, ready to talk"
             fontFamily: view.s.fontFamily
             foreground: enabled ? view.s.foreground : view.s.dim
-            onClicked: view.run("continue", [view.chat.id, modelData])
+            width: Math.min(implicitWidth, parent.width)
+            onClicked: view.continueChat()
+          }
+          Text {
+            objectName: "resumeStatus"
+            visible: text !== ""
+            width: Math.min(implicitWidth, parent.width)
+            height: Math.max(implicitHeight, continueButton.height)
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.WordWrap
+            text: view.resumeText
+            textFormat: Text.PlainText
+            color: view.resumeState === "failed" ? view.s.urgent
+                   : view.resumeState === "ready" ? view.s.accent : view.s.dim
+            font.family: view.s.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
-        ActionButton {
-          text: "New chat"
-          bordered: true
-          focusable: true
-          enabled: view.s.serviceActive
-          tooltipText: view.s.serviceActive ? view.agentName(view.chat) + "'s next request begins a new conversation; this one stays here"
-                                            : "The service is not running"
-          fontFamily: view.s.fontFamily
-          foreground: enabled ? view.s.foreground : view.s.dim
-          onClicked: view.run("new", [view.ownerId])
-        }
-      }
-      Flow {
-        width: parent.width
-        spacing: Style.space(6)
-        SendButton {
-          onClicked: view.s.openSendSheet(view.lastSpeaker(), view.chat.id)
-        }
-        Dropdown {
-          visible: view.shareOptions.length > 0
-          width: Math.min(Style.space(150), parent.width)
-          showLabel: false
-          fontFamily: view.s.fontFamily
-          foreground: view.s.foreground
-          options: view.shareOptions
-          value: "Share with…"
-          onChanged: function(agentId) {
-            value = "Share with…"
-            view.run("share", [view.chat.id, agentId])
+        // Find in conversation: inside this chat only, said apart from the
+        // list's search over every chat (UI plan).
+        Item {
+          id: findBox
+          x: continueRow.beside ? continueRow.width - width : 0
+          y: continueRow.beside ? 0 : continueFlow.height + Style.space(8)
+          width: continueRow.beside ? Style.space(260) : continueRow.width
+          height: findField.implicitHeight
+          TextField {
+            id: findField
+            objectName: "findInChat"
+            anchors.left: parent.left
+            anchors.right: findCount.left
+            anchors.rightMargin: findCount.text !== "" ? Style.space(8) : 0
+            placeholderText: "Find in this conversation"
+            foreground: view.s.foreground
+            font.family: view.s.fontFamily
+            Accessible.name: "Find in this conversation"
+            onTextChanged: view.find = text.trim().toLowerCase()
+            Keys.onEscapePressed: function(e) {
+              if (text !== "") { text = ""; e.accepted = true } else e.accepted = false
+            }
+            function clearFind() { text = "" }
           }
-        }
-      }
-      Flow {
-        width: parent.width
-        spacing: Style.space(6)
-        ActionButton {
-          text: "Rename"
-          bordered: true
-          focusable: true
-          fontFamily: view.s.fontFamily
-          onClicked: {
-            view.renaming = true
-            renameField.begin(view.openTitle)
-          }
-        }
-        ActionButton {
-          text: view.chat.pinned === true ? "Unpin" : "Pin"
-          bordered: true
-          focusable: true
-          fontFamily: view.s.fontFamily
-          onClicked: view.run(view.chat.pinned === true ? "unpin" : "pin", [view.chat.id])
-        }
-        ActionButton {
-          text: "Export"
-          tooltipText: "Write it as Markdown into Documents"
-          bordered: true
-          focusable: true
-          fontFamily: view.s.fontFamily
-          onClicked: view.run("export", [view.chat.id])
-        }
-        DangerButton {
-          id: deleteButton
-          text: "Delete"
-          question: "Really delete this chat?"
-          confirmText: "Delete"
-          foreground: view.s.foreground
-          urgent: view.s.urgent
-          fontFamily: view.s.fontFamily
-          onConfirmed: {
-            view.run("delete", [view.chat.id])
-            view.open(view.showSession ? "session" : "")
+          Text {
+            id: findCount
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: view.find === "" ? "" : view.findHits + " of " + chatModel.count
+            color: view.findHits === 0 && view.find !== "" ? view.s.urgent : view.s.dim
+            font.family: view.s.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }
+
+      // Who is in it (UI plan), one line, and the way to add someone.
       Flow {
-        visible: view.sharedAgents.length > 0
+        id: membersRow
+        objectName: "chatMembers"
         width: parent.width
         spacing: Style.space(6)
         Text {
-          width: Math.min(implicitWidth, parent.width)
-          wrapMode: Text.Wrap
-          text: "Shared with: " + view.sharedAgents.map(function(id) {
-            return view.currentAgentName(id) || id
-          }).join(", ")
-          textFormat: Text.PlainText
+          height: addAgentButton.height
+          verticalAlignment: Text.AlignVCenter
+          text: "Agents in this conversation:"
           color: view.s.dim
           font.family: view.s.fontFamily
           font.pixelSize: Style.font.caption
         }
-        Dropdown {
-          width: Math.min(implicitWidth, parent.width)
-          showLabel: false
+        Repeater {
+          model: view.members
+          Pill {
+            required property var modelData
+            anchors.verticalCenter: undefined
+            text: modelData.name + (modelData.shared ? " · shared" : "")
+            tooltip: modelData.shared ? modelData.name + " can read this chat and carry it on"
+                     : modelData.id === view.ownerId ? "The chat is " + modelData.name + "'s"
+                     : modelData.name + " has spoken in it"
+            foreground: view.s.foreground
+            accent: view.s.accent
+            fontFamily: view.s.fontFamily
+          }
+        }
+        ActionButton {
+          id: addAgentButton
+          objectName: "addAgent"
+          text: view.addOpen ? "Done" : "Add agent"
+          accessibleName: view.addOpen ? "Close adding agents" : "Add an agent to this conversation"
+          bordered: true
           fontFamily: view.s.fontFamily
           foreground: view.s.foreground
-          options: view.unshareOptions
-          value: "Stop sharing with…"
-          onChanged: function(agentId) {
-            value = "Stop sharing with…"
-            view.run("unshare", [view.chat.id, agentId])
+          onClicked: {
+            view.addOpen = !view.addOpen
+            view.menuOpen = false
           }
         }
       }
+
       Text {
         visible: view.note !== ""
         width: parent.width
@@ -1040,6 +1382,181 @@ Item {
         color: view.s.dim
         font.family: view.s.fontFamily
         font.pixelSize: Style.font.caption
+      }
+
+    }
+
+    // Adding someone, and what it does: the existing share and handoff,
+    // with their access rules (`chats share`, the send sheet).
+    Rectangle {
+      objectName: "addAgentPanel"
+      visible: view.addOpen && view.savedChatOpen
+      z: 20
+      // Under the row it was opened from, over the thread, as the chat
+      // actions are: opened in the header, it pushed the composer away.
+      y: chatHead.y + chatHead.height + Style.space(4)
+      width: parent.width
+      height: addColumn.implicitHeight + Style.space(20)
+      radius: Style.cornerRadius
+      color: view.solid
+      Keys.onEscapePressed: { view.addOpen = false; addAgentButton.forceActiveFocus() }
+      border.width: 1
+      border.color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.25)
+      Column {
+        id: addColumn
+        x: Style.space(10)
+        y: Style.space(10)
+        width: parent.width - Style.space(20)
+        spacing: Style.space(8)
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: view.shareOptions.length > 0
+                ? "Adding an agent shares this chat with it: it can read it, and carry it on when you send to it here or press Continue. Nothing is sent to it until you do."
+                : "Every agent already has this chat."
+          color: view.s.foreground
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flow {
+          width: parent.width
+          spacing: Style.space(6)
+          Repeater {
+            model: view.shareOptions
+            ActionButton {
+              required property var modelData
+              text: "Add " + modelData.label
+              accessibleName: "Share this chat with " + modelData.label
+              bordered: true
+              fontFamily: view.s.fontFamily
+              foreground: view.s.foreground
+              onClicked: view.run("share", [view.chat.id, modelData.value])
+            }
+          }
+        }
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: "Or hand the conversation over: another agent gets a summary and takes the next turn."
+          color: view.s.dim
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        SendButton {
+          text: "Pass to another agent…"
+          onClicked: view.s.openSendSheet(view.lastSpeaker(), view.chat.id)
+        }
+        // Managing access: whoever it is shared with can be taken off.
+        Text {
+          visible: view.sharedAgents.length > 0
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: "Shared with " + view.sharedAgents.map(function(id) {
+            return view.currentAgentName(id) || id
+          }).join(", ") + ". Stopping a share takes the chat back; what it already read stays with it."
+          textFormat: Text.PlainText
+          color: view.s.dim
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flow {
+          visible: view.sharedAgents.length > 0
+          width: parent.width
+          spacing: Style.space(6)
+          Repeater {
+            model: view.unshareOptions
+            ActionButton {
+              required property var modelData
+              text: modelData.label
+              bordered: true
+              fontFamily: view.s.fontFamily
+              foreground: view.s.foreground
+              onClicked: view.run("unshare", [view.chat.id, modelData.value])
+            }
+          }
+        }
+      }
+    }
+
+    // The chat actions, over the thread under their button.
+    Rectangle {
+      id: actionsMenu
+      objectName: "chatActionsMenu"
+      visible: view.menuOpen && view.savedChatOpen
+      z: 20
+      anchors.right: parent.right
+      y: chatHead.y + actionsButton.height + Style.space(4)
+      width: Math.min(parent.width, Math.max(Style.space(220), deleteButton.implicitWidth + Style.space(20)))
+      height: actionsColumn.implicitHeight + Style.space(16)
+      radius: Style.cornerRadius
+      // The page's own background made opaque: the theme's colours can be
+      // translucent, and the thread showed through the menu.
+      color: view.solid
+      border.width: 1
+      border.color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.3)
+      Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+      Column {
+        id: actionsColumn
+        x: Style.space(8)
+        y: Style.space(8)
+        width: parent.width - Style.space(16)
+        spacing: Style.space(4)
+        ActionButton {
+          id: renameAction
+          width: parent.width
+          text: "Rename"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.renaming = true
+            renameField.begin(view.openTitle)
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: view.chat.pinned === true ? "Unpin" : "Pin to the top"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.run(view.chat.pinned === true ? "unpin" : "pin", [view.chat.id])
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: "Export as Markdown"
+          tooltipText: "Write it into Documents"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.run("export", [view.chat.id])
+          }
+        }
+        Rectangle {
+          width: parent.width
+          height: 1
+          color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.2)
+        }
+        DangerButton {
+          id: deleteButton
+          text: "Delete chat"
+          question: "Really delete this chat?"
+          confirmText: "Delete"
+          maxWidth: actionsColumn.width
+          foreground: view.s.foreground
+          urgent: view.s.urgent
+          fontFamily: view.s.fontFamily
+          onConfirmed: {
+            view.menuOpen = false
+            view.run("delete", [view.chat.id])
+            view.open(view.showSession ? "session" : "")
+          }
+        }
       }
     }
 
@@ -1051,13 +1568,24 @@ Item {
       anchors.topMargin: Style.spacing.md
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.bottom: parent.bottom
+      anchors.bottom: composer.top
+      anchors.bottomMargin: Style.spacing.md
       clip: true
-      spacing: Style.spacing.xl
+      spacing: 0
       model: chatModel
       boundsBehavior: Flickable.StopAtBounds
       QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
-      delegate: ExchangeItem {
+      // At the end while you are at the end, as the session view does, so a
+      // reply to something sent from here appears without scrolling.
+      property bool following: true
+      onMovementEnded: following = atYEnd
+      onCountChanged: if (following) Qt.callLater(chatList.positionViewAtEnd)
+      // The composer grows while a message waits: keep the end in sight.
+      onHeightChanged: if (following) Qt.callLater(chatList.positionViewAtEnd)
+      // Find in conversation hides what does not match; a wrapper rather
+      // than the item, so a hidden exchange takes no room.
+      delegate: Item {
+        id: exchangeRow
         required property real at
         required property string speakerId
         required property string speakerLabel
@@ -1071,27 +1599,170 @@ Item {
         required property string failed
         required property bool stopped
         readonly property string speaker: speakerId || view.ownerId
+        readonly property bool shown: view.matchesFind(transcript + " " + reply)
         width: ListView.view ? ListView.view.width - Style.space(10) : 0
-        when: view.whenOf(at)
-        who: view.exchangeSpeaker(speakerId, speakerLabel, kind, passedFrom)
-        tint: view.s.agentTint(speaker)
-        // A question one agent asked another (Phase 16): folded to one line.
-        aside: kind === "aside"
-               ? view.exchangeSpeaker(speakerId, speakerLabel, "", "") + " asked "
-                 + (askedLabel || view.currentAgentName(asked) || asked || "another agent")
-               : ""
-        askedName: askedLabel || view.currentAgentName(asked) || asked
-        askedTint: view.s.agentTint(asked)
-        heard: transcript
-        answer: reply
-        thinking: thought
-        failure: failed
-        wasStopped: stopped
-        foreground: view.s.foreground
-        background: view.s.background
-        accent: view.s.accent
-        urgent: view.s.urgent
-        fontFamily: view.s.fontFamily
+        height: shown ? exchange.implicitHeight + Style.spacing.xl : 0
+        visible: shown
+        ExchangeItem {
+          id: exchange
+          width: parent.width
+          when: view.whenOf(exchangeRow.at)
+          who: view.exchangeSpeaker(exchangeRow.speakerId, exchangeRow.speakerLabel, exchangeRow.kind, exchangeRow.passedFrom)
+          tint: view.s.agentTint(exchangeRow.speaker)
+          // A question one agent asked another (Phase 16): folded to one line.
+          aside: exchangeRow.kind === "aside"
+                 ? view.exchangeSpeaker(exchangeRow.speakerId, exchangeRow.speakerLabel, "", "") + " asked "
+                   + (exchangeRow.askedLabel || view.currentAgentName(exchangeRow.asked) || exchangeRow.asked || "another agent")
+                 : ""
+          askedName: exchangeRow.askedLabel || view.currentAgentName(exchangeRow.asked) || exchangeRow.asked
+          askedTint: view.s.agentTint(exchangeRow.asked)
+          heard: exchangeRow.transcript
+          answer: exchangeRow.reply
+          thinking: exchangeRow.thought
+          failure: exchangeRow.failed
+          wasStopped: exchangeRow.stopped
+          foreground: view.s.foreground
+          background: view.s.background
+          accent: view.s.accent
+          urgent: view.s.urgent
+          fontFamily: view.s.fontFamily
+        }
+      }
+    }
+    Text {
+      visible: view.savedChatOpen && view.find !== "" && view.findHits === 0
+      anchors.centerIn: chatList
+      width: Math.min(parent.width, Style.space(380))
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.WordWrap
+      text: "Nothing in this conversation matches “" + view.find + "”. "
+            + "To look through every chat, use Search all chats."
+      textFormat: Text.PlainText
+      color: view.s.dim
+      font.family: view.s.fontFamily
+      font.pixelSize: Style.font.body
+    }
+
+    // --- the composer (UI plan) -------------------------------------------
+    // At the foot of whatever is open: a saved chat, this session or a new
+    // chat. Who it goes to is in sight before Send.
+    Column {
+      id: composer
+      objectName: "composer"
+      visible: view.sessionOpen || view.savedChatOpen || view.newOpen
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      spacing: Style.space(6)
+
+      // What was just sent, until its reply is in the thread.
+      Rectangle {
+        objectName: "pendingMessage"
+        visible: view.pendingText !== ""
+        width: parent.width
+        height: pendingColumn.implicitHeight + Style.space(12)
+        radius: Style.cornerRadius
+        color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.06)
+        Column {
+          id: pendingColumn
+          x: Style.space(10)
+          y: Style.space(6)
+          width: parent.width - Style.space(20)
+          Text {
+            width: parent.width
+            text: "You → " + (view.currentAgentName(view.pendingTo) || "the agent")
+                  + (view.sendState === "sending" ? " · sending…" : " · waiting for the reply")
+            color: view.s.dim
+            font.family: view.s.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            text: view.pendingText
+            textFormat: Text.PlainText
+            color: view.s.foreground
+            font.family: view.s.fontFamily
+            font.pixelSize: Style.font.body
+          }
+        }
+      }
+
+      Text {
+        objectName: "sendNote"
+        visible: text !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: view.sendBlocked !== "" ? view.sendBlocked
+              : view.sendState === "sent" ? "" : view.sendNote
+        textFormat: Text.PlainText
+        color: view.sendState === "failed" || view.sendBlocked !== "" ? view.s.urgent : view.s.dim
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      Rectangle {
+        width: parent.width
+        height: composerRow.height + Style.space(12)
+        radius: Style.cornerRadius
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.3)
+        Flow {
+          id: composerRow
+          x: Style.space(6)
+          y: Style.space(6)
+          width: parent.width - Style.space(12)
+          spacing: Style.space(6)
+          readonly property bool stacked: width < Style.space(420)
+
+          CompactSelector {
+            id: toPicker
+            // Alone on its line when narrow: a Flow puts the field after it.
+            width: composerRow.stacked ? composerRow.width : implicitWidth
+            objectName: "composerTo"
+            label: "To"
+            accessibleName: "Send to"
+            value: view.to
+            options: view.recipients
+            holdMs: 0
+            disabledReason: view.recipients.length === 0 ? view.sendBlocked : ""
+            foreground: view.s.foreground
+            accent: view.s.accent
+            fontFamily: view.s.fontFamily
+            onCommitted: function(v) { view.to = v }
+          }
+          TextField {
+            id: composerField
+            objectName: "composerField"
+            // Narrow: the picker on its own line, the field and Send under it.
+            width: composerRow.width - sendButton.width - composerRow.spacing
+                   - (composerRow.stacked ? 0 : toPicker.width + composerRow.spacing)
+            placeholderText: "Message " + view.toName
+            foreground: view.s.foreground
+            font.family: view.s.fontFamily
+            Accessible.name: "Message to " + view.toName
+            onAccepted: view.send()
+            // Inside the field, as renameField's: qmllint cannot see `text`.
+            function draft() { return text }
+            function setDraft(t) { text = t }
+            function focusDraft() { forceActiveFocus() }
+          }
+          ActionButton {
+            id: sendButton
+            objectName: "sendMessage"
+            text: view.sendState === "sending" ? "Sending…" : "Send"
+            accessibleName: "Send to " + view.toName
+            bordered: true
+            enabled: view.sendBlocked === "" && view.sendState !== "sending"
+            tooltipText: view.sendBlocked
+            fontFamily: view.s.fontFamily
+            foreground: enabled ? view.s.foreground : view.s.dim
+            onClicked: view.send()
+          }
+        }
       }
     }
   }

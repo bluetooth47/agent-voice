@@ -855,4 +855,11 @@ def test_the_preview_tab_draws_the_real_builders_pieces():
 def test_the_preview_stub_routes_chats_new_away_from_the_real_daemon():
     stub = (ROOT / "bench" / "preview" / "preview.sh").read_text()
     # Since M18 with `continue`, which reaches the real daemon the same way.
-    assert 'case "\\${2:-}" in new|continue) printf' in stub
+    assert 'case "\\${2:-}" in new) printf' in stub
+    # Since the UI plan `continue` has its own branch -- logged, and at most
+    # marking the chat current in the scratch index -- which always exits
+    # before the real CLI could be reached.
+    block = stub[stub.index('if [ "\\${2:-}" = continue ]; then'):]
+    block = block[:block.index("\n    fi\n    case")]
+    assert ">> '$out.writes'" in block and block.rstrip().endswith("exit 0")
+    assert "$repo/bin/agentvoice" not in block and "XDG_DATA_HOME='$tmp/data'" in block

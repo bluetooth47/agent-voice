@@ -45,14 +45,14 @@ def test_a_message_goes_from_stdin_to_the_daemon(daemon, monkeypatch, tmp_path):
     (msg,) = folder.iterdir()
     # Private: it holds what somebody typed to their agent.
     assert stat.S_IMODE(msg.stat().st_mode) == 0o600
-    assert _take(daemon, monkeypatch, tmp_path) == ("sora", "what is on my calendar tomorrow")
+    assert _take(daemon, monkeypatch, tmp_path) == ("sora", "what is on my calendar tomorrow", "")
     assert list(folder.iterdir()) == [], "a message read is a message gone"
 
 
 def test_the_panel_sends_one_line(daemon, monkeypatch, tmp_path):
     out = _cli(tmp_path, "main", "--line", stdin="hello there\nnot this\n")
     assert out.returncode == 0, out.stderr
-    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello there")
+    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello there", "")
 
 
 def test_nothing_and_a_bad_agent_are_refused(tmp_path):
@@ -67,7 +67,7 @@ def test_a_file_naming_an_odd_agent_is_skipped(daemon, monkeypatch, tmp_path):
     folder.mkdir(parents=True)
     (folder / "1.msg").write_text("../../etc\nhello")
     (folder / "2.msg").write_text("main\nhello")
-    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello")
+    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello", "")
 
 
 def test_a_typed_turn_is_answered_with_the_microphone_off(daemon):
@@ -226,3 +226,18 @@ def test_nothing_of_it_is_shown_over_a_lock(daemon, monkeypatch):
         daemon.locked = False
     assert state == "locked"
     assert "secret" not in str(extra)
+
+
+def test_the_composer_names_its_chat(daemon, monkeypatch, tmp_path):
+    """--chat (the Chats page): the chat id rides on the first line, after
+    the agent id, and only a chat id's shape is accepted."""
+    out = _cli(tmp_path, "sora", "--line", "--chat", "0123456789abcdef", stdin="and taller\n")
+    assert out.returncode == 0, out.stderr
+    assert _take(daemon, monkeypatch, tmp_path) == ("sora", "and taller", "0123456789abcdef")
+    for bad in (["--chat", "../x"], ["--chat"], ["--bogus"]):
+        assert _cli(tmp_path, "sora", "--line", *bad, stdin="hi\n").returncode == 2, bad
+    folder = tmp_path / "agentvoice/typed"
+    assert list(folder.iterdir()) == []
+    (folder / "1.msg").write_text("main nothex\nhello")
+    (folder / "2.msg").write_text("main\nhello")
+    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello", "")

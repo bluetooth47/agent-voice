@@ -346,7 +346,11 @@ def test_what_was_said_is_selectable_and_never_rendered_as_markup():
     and a saved chat alike (both in Chats.qml, the Chats page since M18), as
     two ui/ChatBubbles: that is where both halves are checked."""
     assert "id: historyPage" not in SETTINGS, "one conversation view, not two"
-    assert _code(ROOT / "Chats.qml").count("delegate: ExchangeItem {") == 2
+    # The saved chat's sits in a wrapper since the UI plan (Find in
+    # conversation hides an exchange without leaving its room behind).
+    chats = _code(ROOT / "Chats.qml")
+    assert chats.count("delegate: ExchangeItem {") == 1
+    assert chats.count("ExchangeItem {") == 2
     item = _code(ROOT / "ui/ExchangeItem.qml")
     bubbles = _blocks(item, "ChatBubble {")
     assert len(bubbles) == 2

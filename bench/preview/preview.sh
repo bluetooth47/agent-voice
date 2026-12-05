@@ -362,7 +362,26 @@ case "\${1:-}" in
     # Start fresh (M15) and Continue end or change a real agent's
     # conversation through the real daemon's socket, whatever the data
     # folder: a preview only logs them.
-    case "\${2:-}" in new|continue) printf 'agentvoice %s\n' "\$*" >> '$out.writes'; exit 0 ;; esac
+    # Under --scratch-data a Continue the stub "accepts" marks the chat
+    # current in the scratch index, as the daemon would, so the Chats page
+    # can show it ready; PREVIEW_CONTINUE=refuse answers as a refusal does.
+    if [ "\${2:-}" = continue ]; then
+      printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+      sleep "\${PREVIEW_CONTINUE_DELAY:-0}"
+      if [ "\${PREVIEW_CONTINUE:-}" = refuse ]; then echo "agent “Sora” is quarantined: it carries on only its own chats" >&2; exit 1; fi
+      if [ '$scratch' = 1 ] && [ "\${PREVIEW_CONTINUE:-}" != ignore ]; then
+        PYTHONPATH='$repo/daemon' XDG_DATA_HOME='$tmp/data' '$real_python' -c 'import sys
+from pathlib import Path
+import os
+from chats import ChatStore, owner_of
+store = ChatStore(Path(os.environ["XDG_DATA_HOME"]) / "agentvoice/chats")
+chat = store.load(sys.argv[1])
+who = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else owner_of(chat)
+store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}"
+      fi
+      exit 0
+    fi
+    case "\${2:-}" in new) printf 'agentvoice %s\n' "\$*" >> '$out.writes'; exit 0 ;; esac
     # Saved chats: from the scratch data folder under --scratch-data, so
     # sharing a chat in a preview touches no real one; else as before.
     if [ '$scratch' = 1 ]; then XDG_DATA_HOME='$tmp/data' exec '$repo/bin/agentvoice' "\$@"; fi
@@ -454,7 +473,17 @@ case "\${1:-}" in
       echo '[{"id": "ollama", "label": "Ollama", "port": 11434, "status": "answering", "models": 3}, {"id": "llamacpp", "label": "llama.cpp server", "port": 8080, "status": "nothing", "models": 0}]'
       exit 0
     fi ;;
-  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|lock|unlock|type|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview)
+  type)
+    # Typing to a real agent (the popup, the Chats composer): logged with
+    # the line it was handed in <out>.typed -- the words never in argv --
+    # and answered as sent, or refused under PREVIEW_TYPE=refuse.
+    IFS= read -r line || true
+    printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+    printf '%s\n' "\$line" >> '$out.typed'
+    sleep "\${PREVIEW_TYPE_DELAY:-0}"
+    if [ "\${PREVIEW_TYPE:-}" = refuse ]; then echo "agentvoice is not running" >&2; exit 1; fi
+    exit 0 ;;
+  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|lock|unlock|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview)
     printf 'agentvoice %s\n' "\$*" >> '$out.writes'; exit 0 ;;
 esac
 exec '$tmp/bin/agentvoice.rest' "\$@"

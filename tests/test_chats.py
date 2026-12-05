@@ -16,6 +16,7 @@ What has to hold:
 from __future__ import annotations
 
 import json
+import time
 import stat
 import threading
 
@@ -386,6 +387,88 @@ class TestDaemon:
         assert d.apply_chat_command(f"chat-continue {chat['id']}")
         assert p.chat_id == chat["id"]
 
+    # --- the Chats page's composer and Continue (UI plan) ----------------------
+
+    def test_a_message_typed_into_a_chat_goes_into_that_chat(self, d):
+        """Whatever the agent's current chat is: the composer sends with
+        --chat, and the daemon continues that chat before the turn."""
+        turn(d, "Make the HUD wider")
+        old = d._main.chat_id
+        d.new_chat(d._main)
+        turn(d, "Something else entirely")
+        assert d._main.chat_id != old
+        d.handle_typed("main", "And taller", crew=False, chat_id=old)
+        assert d._main.chat_id == old
+        ex = d.chats.load(old)["exchanges"]
+        assert [e["transcript"] for e in ex] == ["Make the HUD wider", "And taller"]
+
+    def test_a_message_into_the_current_chat_continues_nothing(self, d, monkeypatch):
+        turn(d, "Make the HUD wider")
+        cid = d._main.chat_id
+        monkeypatch.setattr(d, "continue_chat", lambda *a: pytest.fail("continued"))
+        d.handle_typed("main", "And taller", crew=False, chat_id=cid)
+        assert [e["transcript"] for e in d.chats.load(cid)["exchanges"]][-1] == "And taller"
+
+    def test_a_message_into_a_chat_it_cannot_take_is_refused_and_said(self, d, monkeypatch):
+        shown = []
+        monkeypatch.setattr(d, "_publish", lambda **kw: shown.append(kw))
+        turn(d, "Make the HUD wider")
+        cid = d._main.chat_id
+        d.new_chat(d._main)
+        sent = len(d.agent.sent)
+        # Mid-turn in another chat: switching under it is refused.
+        release = threading.Event()
+        d._main.thread = threading.Thread(target=release.wait, daemon=True)
+        d._main.thread.start()
+        try:
+            d.handle_typed("main", "And taller", crew=False, chat_id=cid)
+        finally:
+            release.set()
+            d._main.thread.join()
+            d._main.thread = None
+        # A chat that is not there any more.
+        d.handle_typed("main", "And taller", crew=False, chat_id="0123456789abcdef")
+        assert len(d.agent.sent) == sent, "nothing was sent"
+        assert d._main.chat_id is None
+        said = [kw.get("reply", "") for kw in shown]
+        assert any("answering something else" in r for r in said)
+        assert any("not saved any more" in r for r in said)
+
+    def test_continue_leaves_the_agent_ready_without_its_wake_word(self, d):
+        """The user's report: after Continue they still had to say the wake
+        phrase. The agent now listens for a few seconds, as after a reply."""
+        turn(d, "Make the HUD wider")
+        cid = d._main.chat_id
+        d.new_chat(d._main)
+        d.enabled, d.locked, d.yielded = True, False, False
+        assert d.apply_chat_command(f"chat-continue {cid}")
+        assert d.invite_due(False) is d._main
+        assert d.invite_due(False) is None, "once"
+
+    def test_the_ready_window_never_opens_locked_muted_or_late(self, d):
+        turn(d, "Make the HUD wider")
+        cid = d._main.chat_id
+        d.enabled, d.locked, d.yielded = True, False, False
+        for close in ("locked", "muted", "late"):
+            d.new_chat(d._main)
+            assert d.apply_chat_command(f"chat-continue {cid}")
+            if close == "locked":
+                d.locked = True
+            elif close == "muted":
+                d.enabled = False
+            else:
+                p, until = d._invite
+                assert until - time.time() <= d.READY_AFTER_CONTINUE_S
+                d._invite = (p, time.time() - 0.1)
+            assert d.invite_due(False) is None, close
+            assert getattr(d, "_invite", None) is None, f"{close}: dropped, not kept"
+            d.enabled, d.locked = True, False
+
+    def test_a_refused_continue_leaves_nothing_ready(self, d):
+        d.enabled, d.locked, d.yielded = True, False, False
+        assert d.apply_chat_command("chat-continue 0123456789abcdef")
+        assert d.invite_due(False) is None
+
     def test_a_disk_that_refuses_costs_the_record_not_the_turn(self, d, monkeypatch):
         def boom(**kw):
             raise OSError("read-only")
@@ -421,3 +504,45 @@ def test_the_listing_cannot_drive_the_terminal(tmp_path, monkeypatch, capsys):
     rec(store, transcript="hi \x1b]0;owned\x07 there")
     assert chats.main(["list"]) == 0
     assert "\x1b" not in capsys.readouterr().out
+
+
+def test_the_frame_loop_listens_after_continue_without_a_wake_word(d, monkeypatch):
+    """Driven, not read: Continue arrives as the command file between two
+    frames, the window opens within one frame, and what is said in it goes
+    to the agent with no wake word ever scored."""
+    import frame_loop
+
+    turn(d, "Make the HUD wider")
+    cid = d._main.chat_id
+    d.new_chat(d._main)
+    monkeypatch.setattr(d, "publish_agent", lambda: None)
+    monkeypatch.setattr(d, "deafen", lambda tail_ms: None)
+    sent = []
+    monkeypatch.setattr(d, "answer", lambda text, last, clock=None, command=None:
+                        sent.append(text))
+    pipe = frame_loop.Pipe(said="And make it taller", feed_wake=lambda pcm, level: 0.0)
+    items = [frame_loop.QUIET] * 3 + [frame_loop.command(f"chat-continue {cid}")]
+    items += [frame_loop.QUIET] * 2 + [frame_loop.LOUD] * 3 + [frame_loop.QUIET] * 8
+    items += [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=pipe)
+    assert d._main.chat_id == cid
+    windows = [p for _t, p in payloads if p.get("state") == "followup"]
+    assert windows, "a listening window opened after Continue"
+    assert sent == ["And make it taller"]
+
+
+def test_without_continue_the_same_words_go_nowhere(d, monkeypatch):
+    """The control: the identical script minus the command sends nothing,
+    so the test above is measuring Continue and not a stray window."""
+    import frame_loop
+
+    monkeypatch.setattr(d, "publish_agent", lambda: None)
+    monkeypatch.setattr(d, "deafen", lambda tail_ms: None)
+    sent = []
+    monkeypatch.setattr(d, "answer", lambda text, last, clock=None, command=None:
+                        sent.append(text))
+    pipe = frame_loop.Pipe(said="And make it taller", feed_wake=lambda pcm, level: 0.0)
+    items = [frame_loop.QUIET] * 6 + [frame_loop.LOUD] * 3 + [frame_loop.QUIET] * 8
+    items += [frame_loop.stop()]
+    frame_loop.drive(d, monkeypatch, items, pipe=pipe)
+    assert sent == []

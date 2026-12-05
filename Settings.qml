@@ -1370,6 +1370,9 @@ Item {
   // somebody has opened or folded it; until then the page decides (open
   // while nothing is saved, so the switch that saves is in plain sight).
   property var chatsSettingsOpen: undefined
+  // UI plan: the page list folded to a rail of icons, for a page that wants
+  // the width (the Chats thread). Kept for the session, like the above.
+  property bool navCompact: false
   readonly property bool chatsShown: opened && mode === "settings" && page === "chats"
   // Open saved chat `id` on the Chats page; "" opens the page as it was.
   function showChat(id) {
@@ -2167,6 +2170,8 @@ Item {
         if (root.mode !== "settings" || !(e.modifiers & Qt.ControlModifier)) return
         // Master plan M28: Ctrl+F is the search box at the top of the sidebar.
         if (e.key === Qt.Key_F) {
+          // The search box lives in the full sidebar: unfold it first.
+          root.navCompact = false
           settingsSearch.focusField()
           e.accepted = true
           return
@@ -2215,6 +2220,19 @@ Item {
             // No "Conversation" button here since phase M18: the chats
             // are a page in the sidebar, and the button's name collided
             // with the Conversation settings page's.
+            // UI plan: fold the page list to icons and back.
+            ActionButton {
+              objectName: "sidebarToggle"
+              visible: root.mode === "settings"
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.navCompact ? "» Expand sidebar" : "« Collapse sidebar"
+              accessibleName: root.navCompact ? "Expand the settings sidebar" : "Collapse the settings sidebar to icons"
+              bordered: true
+              focusable: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.navCompact = !root.navCompact
+            }
             Text {
               id: hint
               anchors.verticalCenter: parent.verticalCenter
@@ -2437,6 +2455,7 @@ Item {
           // Master plan M28: search every page, above the page list.
           SettingsSearch {
             id: settingsSearch
+            visible: !root.navCompact
             anchors.left: parent.left
             anchors.top: parent.top
             width: sidebar.width
@@ -2454,10 +2473,14 @@ Item {
 
           SidebarNav {
             id: sidebar
+            objectName: "sidebar"
             anchors.left: parent.left
-            anchors.top: settingsSearch.bottom
-            anchors.topMargin: Style.space(8)
-            width: Style.space(170)
+            anchors.top: root.navCompact ? parent.top : settingsSearch.bottom
+            anchors.topMargin: root.navCompact ? 0 : Style.space(8)
+            width: root.navCompact ? Style.space(40) : Style.space(170)
+            // Above the page, so a compact entry's name can show beside it.
+            z: 2
+            compact: root.navCompact
             pages: root.pages
             current: root.page
             foreground: root.foreground
@@ -2465,10 +2488,28 @@ Item {
             onPicked: function(id) { root.goTo(id, "") }
           }
 
+          // Folded, what went wrong still shows: a mark at the foot of the
+          // rail that unfolds the sidebar, where it is said in full.
+          ActionButton {
+            objectName: "railProblem"
+            visible: root.navCompact && (store.error !== "" || root.note !== "")
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            text: "!"
+            bordered: true
+            focusable: true
+            accessibleName: "Show what went wrong"
+            tooltipText: store.error !== "" ? store.error : root.note
+            foreground: root.urgent
+            fontFamily: root.fontFamily
+            onClicked: root.navCompact = false
+          }
+
           // Things that are not a page: what failed to save, and why a
           // switch did nothing. Under the sidebar so they never push the
           // page about.
           Column {
+            visible: !root.navCompact
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             width: sidebar.width

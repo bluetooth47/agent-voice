@@ -10,11 +10,16 @@ import qs.Commons as Commons
 //
 // Keyboard: Up/Down (or k/j) move and pick, so the page follows the cursor
 // the way a list of tabs does; Tab leaves.
+//
+// `compact` (UI plan): icons only, a rail beside a page that wants the
+// width (Chats). Each entry still says its name, as a tooltip-sized label
+// on hover and to a screen reader through the list's description.
 FocusScope {
   id: nav
 
   property var pages: []
   property string current: ""
+  property bool compact: false
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -67,8 +72,9 @@ FocusScope {
         width: list.width
         // Grows for a label that wraps ("Microphone and wake phrase" is
         // wider than the sidebar), rather than running into the page.
-        height: Math.max(Math.round(Style.spacing.controlHeight * 0.85),
-                         entryLabel.implicitHeight + Style.space(8))
+        height: nav.compact ? Math.round(Style.spacing.controlHeight * 0.95)
+                : Math.max(Math.round(Style.spacing.controlHeight * 0.85),
+                           entryLabel.implicitHeight + Style.space(8))
         radius: Style.cornerRadius
         color: selected ? Style.selectedFillFor(nav.foreground, nav.accent)
                : hover.containsMouse ? Qt.rgba(nav.foreground.r, nav.foreground.g, nav.foreground.b, 0.06)
@@ -79,9 +85,9 @@ FocusScope {
         Row {
           id: entryRow
           anchors.left: parent.left
-          anchors.leftMargin: Style.space(10)
+          anchors.leftMargin: nav.compact ? (parent.width - Style.space(16)) / 2 : Style.space(10)
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(8)
+          anchors.rightMargin: nav.compact ? 0 : Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(10)
 
@@ -96,6 +102,7 @@ FocusScope {
           }
           Text {
             id: entryLabel
+            visible: !nav.compact
             anchors.verticalCenter: parent.verticalCenter
             width: entryRow.width - Style.space(16) - entryRow.spacing
                    - (entryBadge.visible ? entryBadge.implicitWidth + entryRow.spacing : 0)
@@ -109,12 +116,41 @@ FocusScope {
           Text {
             id: entryBadge
             anchors.verticalCenter: parent.verticalCenter
-            visible: !!entry.modelData.badge
+            visible: !!entry.modelData.badge && !nav.compact
             text: entry.modelData.badge || ""
             color: nav.urgent
             font.family: nav.fontFamily
             font.pixelSize: Style.font.caption
             font.bold: true
+          }
+        }
+
+        // Compact: a badge is a dot on the icon, and the name shows on hover.
+        Rectangle {
+          visible: nav.compact && !!entry.modelData.badge
+          x: parent.width / 2 + Style.space(6)
+          y: Style.space(5)
+          width: Style.space(6); height: width; radius: width / 2
+          color: nav.urgent
+        }
+        Rectangle {
+          visible: nav.compact && hover.containsMouse
+          x: parent.width + Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          z: 10
+          width: tipText.implicitWidth + Style.space(12)
+          height: tipText.implicitHeight + Style.space(6)
+          radius: Style.cornerRadius
+          color: Commons.Color.tooltip.background
+          border.width: 1
+          border.color: Commons.Color.tooltip.border
+          Text {
+            id: tipText
+            anchors.centerIn: parent
+            text: entry.modelData.label
+            color: Commons.Color.tooltip.text
+            font.family: nav.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
 
