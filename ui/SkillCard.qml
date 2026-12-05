@@ -37,6 +37,9 @@ Rectangle {
   // One line under the title when it is not given, or why it is off.
   property string status: ""
   property bool statusUrgent: false
+  // The next step for a problem the status reports (Settings.skillFix), on
+  // its own line under it: what to change, not only what is wrong.
+  property string fix: ""
   // [{label, value}], shown when unfolded.
   property var details: []
   property bool switchable: false
@@ -230,6 +233,17 @@ Rectangle {
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       color: card.statusUrgent ? card.urgent : card.dim
+      font.family: card.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Text {
+      objectName: "skillFix"
+      width: parent.width
+      visible: text !== ""
+      text: card.fix !== "" ? "To fix: " + card.fix : ""
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: card.foreground
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }

@@ -8,7 +8,7 @@ read is replaced by Whisper's text. What has to hold:
   read (the flicker the plan warned about), even when a short piece is
   thrown away to be heard again as part of a longer one;
 - "on" and "auto" show what they always showed;
-- "accurate" loads Vosk like "on", and is offered on the Voice page.
+- "accurate" loads Vosk like "on", and is offered on Microphone and wake phrase.
 
 The daemon's own `hear()` is driven, with a Vosk-shaped fake and the real
 Utterance, on an executor that runs only when told to.
@@ -169,7 +169,7 @@ def test_accurate_loads_vosk_and_is_offered():
     man = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
     opts = next(e for e in man["schema"] if e["key"] == "livePartials")["options"]
     assert "accurate" in opts
-    assert '{ value: "accurate"' in page("Voice")
+    assert '{ value: "accurate"' in page("Listening")
 
 
 def test_the_run_loop_shows_what_hear_returns():

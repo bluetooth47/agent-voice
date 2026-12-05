@@ -18,8 +18,8 @@ import "../ui"
 //      that belong to one engine alone, shown only for that engine:
 //      openWakeWord's "your voice" (the verifier, and training a phrase),
 //      sherpa-onnx's short-name boost and "also sounds like".
-//   3. Second check -- who votes, and its window. Greyed with the reason on
-//      an engine that has none.
+//   3. Second check -- who votes, and its window. On an engine that has
+//      none, a sentence saying so instead of greyed controls.
 //   4. Decision -- when a wake counts (master plan M22), Vosk's confidence
 //      bar, and today's wakes and turn-downs.
 //
@@ -152,6 +152,16 @@ Column {
       return "Off: “When a wake counts” below is First only."
     return ""
   }
+  // Whether the engine listening has a second check at all. Only
+  // sherpa-onnx does; on Vosk and openWakeWord the check and the decision
+  // between stages are not choices, so they are said rather than drawn
+  // greyed out (UI plan). The second check switched off is a choice, and
+  // keeps its controls.
+  readonly property bool engineHasCheck: s.sherpaLive
+  // What decides instead, in a sentence, for stage 4 on those engines.
+  readonly property string soleDecider: s.owwLive
+    ? "openWakeWord decides alone: a wake counts as soon as it hears the phrase above its sensitivity (stage 2)."
+    : "Vosk decides alone: a wake counts when its grammar is at least as sure as the confidence below."
   readonly property string votesLabel: ccEngines === "whisper" ? "Whisper" : ccEngines === "vosk" ? "Vosk"
                                        : "Vosk and Whisper"
 
@@ -315,8 +325,8 @@ Column {
 
   PageHeader {
     width: parent.width
-    title: "Listening"
-    subtitle: "How a wake word gets through, top to bottom: the microphone, the first listener, the second check, and the decision."
+    title: "Microphone and wake phrase"
+    subtitle: "How what you say gets in, top to bottom: the microphone, the first listener, the second check and the decision, then testing it and turning speech into text."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -558,6 +568,10 @@ Column {
           objectName: "engineChoice"
           options: page.s.engineOptions
           value: page.s.engine
+          // Three long chips ("sherpa-onnx (not installed)"): wrapped at a
+          // narrow width rather than cut off at the card's edge.
+          wrap: true
+          width: parent.width
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
           onCommitted: function(v) {
@@ -895,9 +909,22 @@ Column {
       foreground: page.s.foreground
       fontFamily: page.s.fontFamily
 
+      Text {
+        objectName: "noSecondCheck"
+        width: parent.width
+        visible: !page.engineHasCheck
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: page.secondCheckReason + " Only sherpa-onnx (stage 2) listens a second time."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+
       SettingRow {
         objectName: "secondCheckVotes"
         width: parent.width
+        visible: page.engineHasCheck
         stacked: true
         label: "Who votes"
         hint: page.ccEngines === "whisper" ? "Whisper alone decides, on every short burst: about a second of CPU each."
@@ -1007,9 +1034,24 @@ Column {
       foreground: page.s.foreground
       fontFamily: page.s.fontFamily
 
+      Text {
+        objectName: "soleDecider"
+        width: parent.width
+        visible: !page.engineHasCheck && page.decision !== "both"
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: page.soleDecider
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      // Drawn for the engine that has two stages to weigh, and wherever
+      // "Both must agree" is chosen, so wakes held closed can be undone here.
       SettingRow {
         objectName: "set-wakeDecision"
         width: parent.width
+        visible: page.engineHasCheck || page.decision === "both"
         stacked: true
         label: "When a wake counts"
         hint: page.decisionHint
@@ -1278,6 +1320,84 @@ Column {
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
+  // --- after the wake ----------------------------------------------------------
+  // Transcription, moved here from the Voice page (UI plan): this page is
+  // everything about your voice coming in, Voice and sounds everything
+  // going out. Folded, as it was: two settings few people change.
+  AdvancedSection {
+    objectName: "hearingAdvanced"
+    width: parent.width
+    title: "Turning speech into text"
+    count: 2
+    summary: "what you say, after the wake phrase"
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+
+    Text {
+      width: parent.width
+      wrapMode: Text.WordWrap
+      text: "Transcription turns what you say into text on this machine, before anything is sent to an agent."
+      color: page.s.foreground
+      opacity: 0.6
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      textFormat: Text.PlainText
+    }
+
+    SettingRow {
+      objectName: "set-model"
+      width: parent.width
+      stacked: true
+      label: "Transcription model"
+      hint: "Larger is more accurate and slower to answer. tiny.en is right for most voices."
+      changed: page.s.changed("model")
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onReset: page.s.resetKey("model")
+      SegmentedChoice {
+        options: [
+          { value: "tiny.en", label: "tiny.en", tooltip: "Fastest. The default." },
+          { value: "base.en", label: "base.en", tooltip: "More accurate, a little slower." },
+          { value: "small.en", label: "small.en", tooltip: "Most accurate, noticeably slower on a laptop." }
+        ]
+        value: page.s.setting("model", "tiny.en")
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onCommitted: function(v) { page.s.put("model", v) }
+      }
+    }
+
+    SettingRow {
+      objectName: "set-livePartials"
+      width: parent.width
+      stacked: true
+      label: "Live transcript while you speak"
+      hint: "Rough text shown as you talk, before Whisper returns."
+      help: "It needs the Vosk model resident. On the Vosk wake engine that model is " +
+            "already loaded, so it is free; on openWakeWord or sherpa-onnx it is an extra 114MB. " +
+            "\"Auto\" shows it only when it is free.\n\n\"Accurate\" shows Vosk's rough text " +
+            "first, then replaces each part with Whisper's at every pause you leave, so what " +
+            "you see becomes what will be sent. It costs what \"On\" costs: Whisper is " +
+            "already reading those parts as you talk."
+      changed: page.s.changed("livePartials")
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onReset: page.s.resetKey("livePartials")
+      SegmentedChoice {
+        options: [
+          { value: "auto", label: "Auto", tooltip: "Only when it costs nothing" },
+          { value: "on", label: "On", tooltip: "Always; costs 114MB on the other engines" },
+          { value: "accurate", label: "Accurate", tooltip: "Vosk's text, replaced by Whisper's at every pause" },
+          { value: "off", label: "Off" }
+        ]
+        value: page.s.setting("livePartials", "auto")
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onCommitted: function(v) { page.s.put("livePartials", v) }
       }
     }
   }

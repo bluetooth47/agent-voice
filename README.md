@@ -112,8 +112,8 @@ rhymes with it, and put the threshold between the two peaks.
 
 ### Tuning a wake word that misses
 
-The Listening page is drawn the way a wake word travels, as four numbered
-stages, each holding only its own settings:
+The **Microphone and wake phrase** page is drawn the way a wake word
+travels, as four numbered stages, each holding only its own settings:
 
 1. **Microphone**: the live level with the gate drawn on it; the gate fixed
    or following the room, and how fast it follows (below).
@@ -125,18 +125,22 @@ stages, each holding only its own settings:
    (`TH IY1 AH0`). The wake phrase is set on the Agents card, linked here.
 3. **Second check**: who votes, and under its Advanced the burst window (300
    to 2600ms), the words allowed after the name and the Whisper hint. On an
-   engine with no second check it is greyed, with the reason.
-4. **Decision**: when a wake counts (below), Vosk's confidence bar, and
-   today's wakes and turn-downs.
+   engine with no second check (Vosk, openWakeWord) a sentence says so
+   instead of controls that could do nothing.
+4. **Decision**: when a wake counts (below; sherpa-onnx only, since the
+   others decide alone), Vosk's confidence bar, and today's wakes and
+   turn-downs.
 
-![The Listening page: four numbered stages down the page, the microphone with its live level and gate, the first listener with its engine, the second check greyed with the reason on Vosk, and the decision](screenshots/listening.png)
+![The Microphone and wake phrase page (then called Listening): four numbered stages down the page, the microphone with its live level and gate, the first listener with its engine, the second check greyed with the reason on Vosk, and the decision](screenshots/listening.png)
 
 Fine-tuning is folded under each stage's own Advanced, and each setting has
 a reset. **Test my wake word** sits underneath: it runs the whole pipeline.
+Below it, folded, **Turning speech into text**: the transcription model and
+the live transcript.
 
 ### When a wake counts
 
-Listening → **When a wake counts** decides which stages have to agree. With
+Microphone and wake phrase → **When a wake counts** decides which stages have to agree. With
 sherpa-onnx there are two: the spotter, which hears every frame, and the
 second check, Vosk and Whisper listening again to a short burst of speech.
 
@@ -171,7 +175,7 @@ The microphone gate decides which frames are you talking, which is what ends
 your turn. A fixed number suits one room: a fan coming on puts the noise above
 it and a turn never ends until its 30-second ceiling, while a quiet evening
 leaves it far above the floor and a soft word is cut off. **Gate follows the
-room** (Listening → Microphone, off by default) makes the gate the room's
+room** (Microphone and wake phrase → Microphone, off by default) makes the gate the room's
 noise floor plus a margin, and shows both live.
 
 It learns only from frames that cannot be you talking to it: the wake phase,
@@ -454,7 +458,7 @@ own tools or a shell command. The page says so.
 "Allow all in this chat" still ends when the service restarts, including
 for a chat continued afterwards.
 
-While you talk, Voice → **Live transcript** can show what is heard so far.
+While you talk, Microphone and wake phrase → **Live transcript** can show what is heard so far.
 **Accurate** shows Vosk's rough text first and replaces each part with
 Whisper's at every pause you leave, so by the time you stop, what is on
 screen is what will be sent. Whisper's text never falls back to Vosk's for
@@ -1340,18 +1344,18 @@ the term list; project names and tool names go in it.
 is 22x realtime. espeak-ng is the fallback for machines that cannot
 manage even that; it is robotic and costs 6ms.
 
-A second engine, Supertonic 3, is offered beside it on the Voice page: five
+A second engine, Supertonic 3, is offered beside it on the Voice and sounds page: five
 male and five female voices in one 129MB model, run by sherpa-onnx, at
 44.1kHz. It was added for a second high quality male voice (Piper has one),
 renders about 2.3x realtime on an i7-1185G7, and has its numbers written as
 words before it sees them, because it misreads digits (FINDINGS §59).
 
-Every voice on the Voice page can be heard before it is downloaded: ▶ beside
+Every voice on the Voice and sounds page can be heard before it is downloaded: ▶ beside
 Download plays about ten seconds of it, recorded from the pinned model and
 shipped in `samples/` (41 Opus files, under 3MB between them). Once a voice
 is on the machine, Test reads a minute in the voice itself instead.
 
-![The Voice page: quick settings, each agent's voice and speed with a Test button, and the voice library with its search box](screenshots/voice.png)
+![The Voice and sounds page (then called Voice): quick settings, each agent's voice and speed with a Test button, and the voice library with its search box](screenshots/voice.png)
 
 **Wake word** three engines, chosen in settings, because they fail
 differently.

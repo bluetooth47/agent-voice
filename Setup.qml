@@ -477,7 +477,7 @@ Item {
                     (setup.testDone && setup.hits < setup.tries && peak > -99 && peak < gate
                      ? " You never reached the gate: lower it on step 1, or speak up."
                      : setup.testDone && setup.hits < setup.tries
-                       ? " Try again, try a longer phrase, or tune it later on the Listening page." : "")
+                       ? " Try again, try a longer phrase, or tune it later on Microphone and wake phrase." : "")
               color: setup.s.foreground
               font.family: setup.s.fontFamily
               font.pixelSize: Style.font.body

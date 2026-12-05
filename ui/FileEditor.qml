@@ -437,11 +437,13 @@ Column {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: fe.exists
-              ? "Changed outside Settings: the agent is already told what is below. Keep it, or put " +
+              ? "Changed outside Settings: the agent is already told what is below. Accept file " +
+                "change makes this the version Settings knows, so this notice goes; Revert puts " +
                 "back the last version saved here."
               : "Deleted outside Settings" +
                 (fe.fallback.trim() !== "" ? ", so the agent is told the old setting shown below. " : ". ") +
-                "Keep it deleted, or put back the last version saved here."
+                "Accept file change leaves it deleted and clears this notice; Revert puts back the " +
+                "last version saved here."
         color: fe.foreground
         font.family: fe.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -449,7 +451,8 @@ Column {
       Row {
         spacing: Style.space(8)
         ActionButton {
-          text: "Keep"
+          // "Keep" read as "keep mine"; this acknowledges their change (UI plan).
+          text: "Accept file change"
           bordered: true
           enabled: !fe.busy
           focusable: true

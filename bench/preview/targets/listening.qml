@@ -17,7 +17,7 @@
 //             second check is greyed (openWakeWord has none); switching to
 //             sherpa-onnx swaps the blocks
 //   vosk      Vosk: no engine block, its confidence bar in the Decision stage,
-//             the second check greyed
+//             the second check and the decision a sentence each, no controls
 //   missing   sherpa-onnx chosen and not installed: the banner, Vosk standing
 //             in, no sherpa-onnx block, the second check greyed with why
 //   MODE-shot the page with that engine and the gate following the room,
@@ -82,6 +82,12 @@ ShellRoot {
       return within(name, function(i) { return i.text !== undefined && String(i.text).indexOf(text) >= 0 }) !== null
     }
     function reason() { var r = named("secondCheckVotes"); return r ? String(r.disabledReason) : "missing" }
+    // On an engine with no second check (UI plan): a sentence, and no
+    // controls at all. "" while the controls are drawn.
+    function explained() {
+      var t = named("noSecondCheck")
+      return named("secondCheckVotes") === null && t ? String(t.text) : ""
+    }
     function summary(name) { var b = named(name); return b ? String(b.summary) : "missing" }
     // An AdvancedSection's header is its first child.
     function openAdvanced(name) {
@@ -223,8 +229,8 @@ ShellRoot {
                         "your voice is inside openWakeWord's block")
           overlay.check(overlay.named("sherpaBlock") === null && !overlay.said("Short-name boost"),
                         "sherpa-onnx's block does not show")
-          overlay.check(overlay.reason().indexOf("openWakeWord has no second check") === 0,
-                        "the second check is greyed with the reason (" + overlay.reason() + ")")
+          overlay.check(overlay.explained().indexOf("openWakeWord has no second check") === 0,
+                        "the second check is a sentence, not controls (" + overlay.explained() + ")")
           overlay.check(overlay.named("checkAdvanced") === null, "with no Advanced")
           overlay.check(!overlay.said("Grammar confidence"), "Vosk's bar is not offered")
           overlay.check(overlay.summary("stageDecision") === "the spotter alone", "stage 4 says the spotter decides alone")
@@ -234,7 +240,7 @@ ShellRoot {
           overlay.check(overlay.setting("engine", "") === "sherpa", "the engine choice writes the engine")
           overlay.check(overlay.named("owwBlock") === null && overlay.named("sherpaBlock") !== null,
                         "switching engines swaps the blocks")
-          overlay.check(overlay.reason() === "", "and the second check comes back")
+          overlay.check(overlay.explained() === "" && overlay.reason() === "", "and the second check's controls come back")
           overlay.done()
           break
         // --- Vosk ---
@@ -242,8 +248,10 @@ ShellRoot {
           overlay.check(overlay.named("owwBlock") === null && overlay.named("sherpaBlock") === null,
                         "no engine block on Vosk")
           overlay.check(overlay.said("Grammar confidence"), "its confidence bar is drawn")
-          overlay.check(overlay.reason().indexOf("Vosk has no second check") === 0,
-                        "the second check is greyed with the reason")
+          overlay.check(overlay.explained().indexOf("Vosk has no second check") === 0,
+                        "the second check is a sentence, not controls (" + overlay.explained() + ")")
+          overlay.check(overlay.named("set-wakeDecision") === null && overlay.said("Vosk decides alone"),
+                        "stage 4 says Vosk decides alone instead of offering a choice")
           overlay.check(overlay.summary("stageDecision") === "confidence 70%",
                         "stage 4 says the bar (" + overlay.summary("stageDecision") + ")")
           overlay.check(!overlay.said("Detection threshold"), "no other engine's threshold")
@@ -256,8 +264,8 @@ ShellRoot {
                         "stage 2 says Vosk is standing in (" + overlay.summary("stageListener") + ")")
           overlay.check(overlay.named("stageListener").tone === "alert", "and is marked")
           overlay.check(overlay.named("sherpaBlock") === null, "no sherpa-onnx block for an engine not running")
-          overlay.check(overlay.reason().indexOf("sherpa-onnx is not installed") === 0,
-                        "the second check is greyed with why (" + overlay.reason() + ")")
+          overlay.check(overlay.explained().indexOf("sherpa-onnx is not installed") === 0,
+                        "the second check says why there is none (" + overlay.explained() + ")")
           overlay.check(overlay.said("Grammar confidence"), "Vosk's bar is offered, since Vosk is what listens")
           overlay.done()
           break

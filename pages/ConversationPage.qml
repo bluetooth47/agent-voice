@@ -154,6 +154,11 @@ Column {
   }
   readonly property int openMicLeftS: openMicOn
       ? Math.max(0, Math.round(Number(s.vOpenMic.until) - nowMs / 1000)) : 0
+  // The follow-up window as a person reads it: "7 seconds", "7.5 seconds".
+  readonly property string followUpSeconds: {
+    var sec = Math.round(page.num("followUpMs", 7000) / 100) / 10
+    return sec + (sec === 1 ? " second" : " seconds")
+  }
   readonly property string openMicLine: {
     if (!s.serviceActive) return "The service is not running."
     if (!openMicOn) return "Off. It needs the wake word."
@@ -345,8 +350,10 @@ Column {
       ToggleRow {
         objectName: "set-conversationMode"
         width: parent.width
-        label: "Keep listening after a reply"
-        hint: "Carry on without the wake word. Say the stop command, or stay quiet, to end it."
+        // Named apart from the open mic (UI plan): both listen without the
+        // wake word, and this one is a few seconds after each reply.
+        label: "Brief follow-up after replies"
+        hint: "Listens for " + page.followUpSeconds + " after each reply, so you can carry on without the wake word."
         checked: page.s.setting("conversationMode", true) === true
         changed: page.s.changed("conversationMode")
         foreground: page.s.foreground
@@ -381,6 +388,9 @@ Column {
         foreground: page.s.foreground; fontFamily: page.s.fontFamily
         label: "Follow-up window"
         hint: "How long it keeps listening after speaking before it needs the wake word again."
+        unit: " s"
+        displayDivisor: 1000
+        decimals: 1
         value: page.num("followUpMs", 7000)
         defaultValue: page.dflt("followUpMs")
         changed: page.s.changed("followUpMs")
@@ -425,7 +435,9 @@ Column {
             width: parent.width - Style.space(15)
             text: page.openMicLine
             textFormat: Text.PlainText
-            elide: Text.ElideRight
+            // Wrapped, not elided: beside "Turn on open mic" at a narrow
+            // width it was cut to "Off. It needs the wak…".
+            wrapMode: Text.WordWrap
             color: page.openMicOn ? page.s.foreground : page.s.dim
             font.family: page.s.fontFamily
             font.pixelSize: Style.font.body
@@ -436,7 +448,7 @@ Column {
           objectName: "openMicButton"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          text: page.openMicOn ? "Turn off" : "Turn on"
+          text: page.openMicOn ? "Turn off open mic" : "Turn on open mic"
           bordered: true
           enabled: page.s.serviceActive && !openMicProc.running
           foreground: page.s.foreground

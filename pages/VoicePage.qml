@@ -90,8 +90,8 @@ Column {
 
   PageHeader {
     width: parent.width
-    title: "Voice"
-    subtitle: "How replies sound, and how what you say becomes text."
+    title: "Voice and sounds"
+    subtitle: "Spoken replies, each agent's voice, the voice library and the chimes."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -181,7 +181,7 @@ Column {
   Card {
     objectName: "voiceLibrary"
     width: parent.width
-    title: "Voices"
+    title: "Voice library"
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
@@ -295,7 +295,8 @@ Column {
       width: parent.width
       wrapMode: Text.WordWrap
       text: page.query !== "" ? "No voice matches “" + page.query + "”." +
-                                (page.filter === "here" ? " Show All voices to search the ones not downloaded yet." : "")
+                                (page.filter === "here" ? " Browse voices to search the ones not downloaded yet." : "")
+                              : page.filter === "here" ? "No voices downloaded yet. Browse the library to preview and download one."
                               : "Nothing here. Show All voices to download one."
       color: page.s.foreground
       opacity: 0.6
@@ -303,79 +304,20 @@ Column {
       font.pixelSize: Style.font.bodySmall
       textFormat: Text.PlainText
     }
-  }
 
-  AdvancedSection {
-    objectName: "hearingAdvanced"
-    width: parent.width
-    title: "Advanced: hearing you"
-    count: 2
-    summary: "how your speech becomes text"
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      text: "Transcription turns what you say into text on this machine, before anything is sent to an agent."
-      color: page.s.foreground
-      opacity: 0.6
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      textFormat: Text.PlainText
-    }
-
-    SettingRow {
-      objectName: "set-model"
-      width: parent.width
-      stacked: true
-      label: "Transcription model"
-      hint: "Larger is more accurate and slower to answer. tiny.en is right for most voices."
-      changed: page.s.changed("model")
+    // The way to more voices, from the default view of the ones already
+    // here: the Show selector does it too, but reads as a filter, not as
+    // "get more" (UI plan).
+    ActionButton {
+      objectName: "browseVoices"
+      visible: page.filter === "here"
+      text: "Browse voices"
+      iconText: "\u{f0349}"
+      bordered: true
       foreground: page.s.foreground
       fontFamily: page.s.fontFamily
-      onReset: page.s.resetKey("model")
-      SegmentedChoice {
-        options: [
-          { value: "tiny.en", label: "tiny.en", tooltip: "Fastest. The default." },
-          { value: "base.en", label: "base.en", tooltip: "More accurate, a little slower." },
-          { value: "small.en", label: "small.en", tooltip: "Most accurate, noticeably slower on a laptop." }
-        ]
-        value: page.s.setting("model", "tiny.en")
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onCommitted: function(v) { page.s.put("model", v) }
-      }
-    }
-
-    SettingRow {
-      objectName: "set-livePartials"
-      width: parent.width
-      stacked: true
-      label: "Live transcript while you speak"
-      hint: "Rough text shown as you talk, before Whisper returns."
-      help: "It needs the Vosk model resident. On the Vosk wake engine that model is " +
-            "already loaded, so it is free; on openWakeWord or sherpa-onnx it is an extra 114MB. " +
-            "\"Auto\" shows it only when it is free.\n\n\"Accurate\" shows Vosk's rough text " +
-            "first, then replaces each part with Whisper's at every pause you leave, so what " +
-            "you see becomes what will be sent. It costs what \"On\" costs: Whisper is " +
-            "already reading those parts as you talk."
-      changed: page.s.changed("livePartials")
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      onReset: page.s.resetKey("livePartials")
-      SegmentedChoice {
-        options: [
-          { value: "auto", label: "Auto", tooltip: "Only when it costs nothing" },
-          { value: "on", label: "On", tooltip: "Always; costs 114MB on the other engines" },
-          { value: "accurate", label: "Accurate", tooltip: "Vosk's text, replaced by Whisper's at every pause" },
-          { value: "off", label: "Off" }
-        ]
-        value: page.s.setting("livePartials", "auto")
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onCommitted: function(v) { page.s.put("livePartials", v) }
-      }
+      tooltipText: "Show every voice in the library, downloaded or not"
+      onClicked: page.filter = "all"
     }
   }
 }

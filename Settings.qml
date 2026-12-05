@@ -111,9 +111,9 @@ Item {
     { id: "communal",     label: "Communal",     icon: "\u{f0849}", badge: changedOutside("communal") > 0 ? "!" : "" },
     { id: "crew",         label: "Crew map",     icon: "\u{f0b58}", badge: crewUnreadable || crewOutsideAt !== "" ? "!" : "" },
     { id: "chats",        label: "Chats",        icon: "\u{f0822}" },
-    { id: "listening",    label: "Listening",    icon: "\u{f036c}" },
+    { id: "listening",    label: "Microphone and wake phrase",    icon: "\u{f036c}" },
     { id: "conversation", label: "Conversation", icon: "\u{f0b79}" },
-    { id: "voice",        label: "Voice",        icon: "\u{f057e}" },
+    { id: "voice",        label: "Voice and sounds",        icon: "\u{f057e}" },
     { id: "other",        label: "Other settings", icon: "\u{f0493}" },
     { id: "about",        label: "About",        icon: "\u{f02fd}" }
   ]
@@ -686,6 +686,26 @@ Item {
     return "use " + what + " from " + m[1]
   }
 
+  // The prompt's title: who, and what, as a question (UI plan). The
+  // common tools get the object they act on ("this shell command"); the
+  // rest fall back to toolWords, which already reads as a verb phrase.
+  function permissionTitle() {
+    var who = root.askerName() !== "" ? root.askerName() : "the agent"
+    var t = String(root.request.tool || "")
+    var what = ({
+      "Bash": "run this shell command",
+      "Edit": "change this file",
+      "MultiEdit": "change this file",
+      "Write": "write this file",
+      "NotebookEdit": "change this notebook",
+      "Read": "read this file",
+      "Grep": "search these files",
+      "WebFetch": "fetch this page",
+      "WebSearch": "search the web"
+    })[t] || root.toolWords(t)
+    return "Allow " + who + " to " + what + "?"
+  }
+
   function programLabel(value) {
     for (var i = 0; i < programOptions.length; i++)
       if (programOptions[i].value === value) return programOptions[i].label
@@ -803,6 +823,38 @@ Item {
       out.push({ value: e, label: root.effortNames[e] || e })
     }
     return out
+  }
+
+  // What to do about a skill's problem, from the reason the validator gave
+  // (agentfs.parse_skill, skillscan): the reason says what is wrong, this
+  // says what to change. "" for a reason with no step to take here.
+  function skillFix(problem) {
+    var p = String(problem || "")
+    if (p === "") return ""
+    if (p.indexOf("no description") >= 0)
+      return "Add a description: line near the top of SKILL.md, between the two --- lines, " +
+             "saying what the skill is for."
+    if (p.indexOf("has no name") >= 0)
+      return "Add a name: line near the top of SKILL.md, between the two --- lines, matching its folder's name."
+    if (p.indexOf("has no front matter") >= 0 || p.indexOf("not closed with a line of ---") >= 0)
+      return "Start SKILL.md with a line of ---, then name: and description: lines, then another ---."
+    if (p.indexOf("they must match") >= 0)
+      return "Change the name: line in SKILL.md, or rename the folder, so the two are the same."
+    if (p.indexOf("description is longer") >= 0)
+      return "Shorten the description: line in SKILL.md; the details belong in the body below it."
+    if (p.indexOf("SKILL.md is longer") >= 0)
+      return "Move some of SKILL.md into other files in the skill's folder and point to them."
+    if (p.indexOf("SKILL.md is empty") >= 0 || p.indexOf("no SKILL.md") >= 0)
+      return "Put a SKILL.md in the skill's folder, starting with name: and description: between two --- lines."
+    if (p.indexOf("folder name must be") >= 0)
+      return "Rename the folder to lower-case letters, digits and hyphens."
+    if (p.indexOf("built-in skills") >= 0)
+      return "Rename the folder and the name: line to something else."
+    if (p.indexOf("declares hooks") >= 0)
+      return "Remove the hooks: entry from SKILL.md's front matter."
+    if (p.indexOf("link to nothing") >= 0)
+      return "Point the link at a folder that exists, or remove it."
+    return ""
   }
 
   function levelLabel(value, levels) {
@@ -2137,11 +2189,17 @@ Item {
           width: parent.width
           height: Math.max(titleText.implicitHeight, headerButtons.implicitHeight)
 
+          // A permission title can be long (an agent's name, an MCP tool), so
+          // it wraps beside the countdown rather than running under it.
           Text {
             id: titleText
+            objectName: "promptTitle"
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            text: root.mode === "permission" ? "Allow this?" : root.mode === "setup" ? "Set up Agent Voice" : "Agent Voice"
+            width: parent.width - headerButtons.width - Style.space(12)
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: root.mode === "permission" ? root.permissionTitle() : root.mode === "setup" ? "Set up Agent Voice" : "Agent Voice"
             color: root.mode === "permission" ? root.urgent : root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.title
@@ -2181,6 +2239,22 @@ Item {
           spacing: Style.spacing.md
           visible: root.mode === "permission"
 
+          // Why this one is being asked about, first and in body text (UI
+          // plan): it is the thing to weigh, and a Read that prompts at all
+          // has a reason worth reading before the command does.
+          Text {
+            objectName: "promptReason"
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: (root.request.note || "") !== ""
+            text: "⚠ " + (root.request.note || "")
+            textFormat: Text.PlainText
+            color: root.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            font.bold: true
+          }
+
           Text {
             width: parent.width
             wrapMode: Text.WordWrap
@@ -2193,20 +2267,6 @@ Item {
             color: root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.body
-          }
-
-          // Why this one is being asked about, when the tool and the path do
-          // not say it on their own -- a Read is usually free, so a Read that
-          // prompts has a reason worth putting on screen.
-          Text {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            visible: (root.request.note || "") !== ""
-            text: root.request.note || ""
-            textFormat: Text.PlainText
-            color: root.urgent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
           }
 
           // The command itself, verbatim. Paraphrasing what is about to run

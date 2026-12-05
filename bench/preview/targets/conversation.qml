@@ -181,7 +181,7 @@ ShellRoot {
           overlay.check(overlay.textOf("openMicLine") === "On with Theo · 9 min left"
                         || overlay.textOf("openMicLine") === "On with Theo · 8 min left",
                         "the open mic says it is on, with the time left (" + overlay.textOf("openMicLine") + ")")
-          overlay.check(overlay.named("openMicButton") !== null && overlay.named("openMicButton").text === "Turn off"
+          overlay.check(overlay.named("openMicButton") !== null && overlay.named("openMicButton").text === "Turn off open mic"
                         && overlay.named("openMicButton").enabled === true, "its button says Turn off")
           overlay.check(overlay.said("3 turns today hit the limit, the last at "), "the limit note counts today's turns")
           overlay.check(overlay.named("timingsAdvanced") !== null && overlay.named("timingsAdvanced").expanded === false
@@ -252,16 +252,16 @@ ShellRoot {
           // is closed (the preview's state has no open mic), so it is put
           // back, the way the daemon would say it.
           overlay.poke("vOpenMic", { who: "Theo", until: now + 5 * 60 })
-          overlay.check(overlay.named("openMicButton").text === "Turn off", "open again, the button says Turn off")
-          overlay.click(overlay.named("openMicButton"), "Turn off")
+          overlay.check(overlay.named("openMicButton").text === "Turn off open mic", "open again, the button says Turn off")
+          overlay.click(overlay.named("openMicButton"), "Turn off open mic")
           break
         case 10:
           overlay.poke("vOpenMic", ({}))
           break
         case 11:
           overlay.check(overlay.textOf("openMicLine") === "Off. It needs the wake word.", "closed, the line says so (" + overlay.textOf("openMicLine") + ")")
-          overlay.check(overlay.named("openMicButton").text === "Turn on", "and the button says Turn on")
-          overlay.click(overlay.named("openMicButton"), "Turn on")
+          overlay.check(overlay.named("openMicButton").text === "Turn on open mic", "and the button says Turn on")
+          overlay.click(overlay.named("openMicButton"), "Turn on open mic")
           break
         case 12:
           // The service stops: the button cannot work, and says why.

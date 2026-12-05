@@ -123,10 +123,43 @@ Column {
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
+  // Jump links (UI plan): a long scrolling page of four unrelated groups.
+  // Each goes through the overlay's own reveal, the one search uses, so it
+  // scrolls the group into view, outlines it and puts the keyboard on its
+  // first control. A Flow, so they wrap on a narrow overlay.
+  Flow {
+    objectName: "otherJumps"
+    width: parent.width
+    spacing: Style.space(14)
+    Repeater {
+      model: [
+        { label: "Readout", anchor: "readoutGroup", heading: "On-screen readout" },
+        { label: "Privacy", anchor: "privacyGroup", heading: "Privacy" },
+        { label: "Keys", anchor: "keysGroup", heading: "Keys" },
+        { label: "Maintenance", anchor: "maintenanceGroup", heading: "Maintenance" }
+      ]
+      TextLink {
+        required property var modelData
+        text: modelData.label
+        accessibleName: "Jump to " + modelData.heading
+        foreground: page.s.foreground
+        accent: page.s.accent
+        dim: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        // Always underlined: on a page of settings a bare word does not
+        // read as something to follow.
+        font.underline: true
+        onActivated: page.s.reveal({ page: "other", anchor: modelData.anchor, label: modelData.heading })
+      }
+    }
+  }
+
 
   // The switch and its duration together, because the two are one setting
   // described twice: how long it stays governs nothing when it is not shown.
   Card {
+    objectName: "readoutGroup"
     width: parent.width
     title: "On-screen readout"
     foreground: page.s.foreground
@@ -311,6 +344,7 @@ Column {
   }
 
   Card {
+    objectName: "privacyGroup"
     width: parent.width
     title: "Privacy"
     foreground: page.s.foreground
@@ -586,6 +620,7 @@ Column {
   }
 
   Card {
+    objectName: "maintenanceGroup"
     width: parent.width
     title: "Maintenance"
     foreground: page.s.foreground

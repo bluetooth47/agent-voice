@@ -371,7 +371,7 @@ Column {
     wrapMode: Text.WordWrap
     visible: page.s.usingOww && page.s.voiceAgents.length > 0
     text: "⚠  openWakeWord hears only its own phrase, so the agents below the first " +
-          "cannot be woken. Switch the wake engine to Vosk on the Listening page."
+          "cannot be woken. Switch the wake engine to Vosk on Microphone and wake phrase."
     textFormat: Text.PlainText
     color: page.s.urgent
     font.family: page.s.fontFamily
@@ -1143,7 +1143,7 @@ Column {
           visible: blk.isMain && blk.s.owwLive
           stacked: true
           label: "Wake model"
-          hint: "Only these ship pretrained. Another phrase means training your own model, on Listening."
+          hint: "Only these ship pretrained. Another phrase means training your own model, on Microphone and wake phrase."
           changed: blk.s.changed("owwModel")
           foreground: blk.s.foreground
           fontFamily: blk.s.fontFamily

@@ -88,7 +88,7 @@ Column {
     help: "Up to 1500 characters, such as “Never send a message or buy anything without asking " +
           "first.” An agent is asked to follow them, and a well-behaved one will, but nothing " +
           "stops one that does not. An agent at “Trust everything” can even change this file " +
-          "itself; if anything changes it outside Settings, it shows here with Keep and Revert."
+          "itself; if anything changes it outside Settings, it shows here with Accept file change and Revert."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
     // One column: a SettingRow lays out a single child (M15 found the
@@ -1130,6 +1130,7 @@ Column {
             badge: modelData.added === true ? "added" : "every agent has it"
             status: page.rowStatus(modelData)
             statusUrgent: modelData.problem !== ""
+            fix: page.s.skillFix(modelData.problem)
             details: [{ label: "Found in", value: (modelData.sources || []).join(", ") || "nowhere now" }]
                      .concat(modelData.path ? [{ label: "Where", value: modelData.path }] : [])
             foreground: page.s.foreground
@@ -1145,17 +1146,18 @@ Column {
               tooltipText: "Take it out of Communal, after asking. Each agent keeps it as its own."
               onClicked: page.askCommunal(modelData, false, "communal")
             }
-            // Made or edited by hand (a skill always is): Keep saves this
+            // Made or edited by hand (a skill always is): accepting saves this
             // version, so the outside-change notice goes (Phase 13).
             ActionButton {
               visible: modelData.folder === true && modelData.changed_outside === true
-              text: "Keep"
+              text: "Accept file change"
               focusable: true
               enabled: !skillKeeper.running
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
               fontSize: Style.font.caption
-              tooltipText: "It applies already. Keep saves this version, so the notice goes."
+              tooltipText: "Changed outside Settings. It applies already; accepting saves this " +
+                           "version as the one Settings knows, so the notice goes."
               onClicked: page.keepSkill(modelData.name, modelData.stamp)
             }
           }
@@ -1216,6 +1218,7 @@ Column {
                                                          : (modelData.sources || []).join("")
             status: page.rowStatus(modelData)
             statusUrgent: modelData.problem !== ""
+            fix: page.s.skillFix(modelData.problem)
             details: [{ label: "Found in", value: (modelData.sources || []).join(", ") || "nowhere now" }]
                      .concat(modelData.path ? [{ label: "Where", value: modelData.path }] : [])
             switchable: page.skillsReadable

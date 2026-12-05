@@ -112,7 +112,7 @@ ShellRoot {
           break
         case 2: overlay.pace("Snappy", "snappy"); break
         case 3: if (overlay.pending) overlay.paceChoose("snappy"); break
-        case 4: overlay.toggleFor(["Keep listening after a reply"]); break
+        case 4: overlay.toggleFor(["Brief follow-up after replies"]); break
         case 5: overlay.knobFor("Follow-up window", 9000); break
         case 6: overlay.knobFor("Closes after", 20); break
         case 7: overlay.toggleFor(["Only answer if it's meant for you"]); break

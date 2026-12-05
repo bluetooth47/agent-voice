@@ -10,9 +10,9 @@
 //   sherpa    sherpa-onnx listening: Either stage is shown (the default);
 //             Both must agree writes wakeCrossCheck and wakeBothAgree, First
 //             only writes both off, Either stage puts it back
-//   refused   openWakeWord listening: Both must agree is refused with the
-//             reason and writes nothing; a second click is not swallowed;
-//             switching to sherpa-onnx clears the reason, and Both is taken
+//   refused   openWakeWord listening: no choice is drawn, a sentence says the
+//             engine decides alone; switching to sherpa-onnx draws it, and
+//             Both is taken (a refusal is exercised by novosk)
 //   novosk    sherpa-onnx with the second check voting with Vosk alone and
 //             the daemon saying the Vosk model is missing: refused, with the
 //             daemon's reason
@@ -151,25 +151,18 @@ ShellRoot {
           overlay.done()
           break
         case "refused:2":
-          overlay.check(overlay.shown() === "either", "Either stage, as set")
-          overlay.check(overlay.said("openWakeWord has no second check, so it decides alone"),
-                        "the hint says the engine decides alone")
-          overlay.click(overlay.chip("Both must agree"), "Both must agree")
-          break
-        case "refused:3":
-          overlay.check(overlay.refusedText().indexOf("Not chosen: openWakeWord has no second check") === 0,
-                        "refused, with the reason (" + overlay.refusedText() + ")")
-          overlay.check(overlay.setting("wakeBothAgree", false) !== true, "and nothing written")
-          overlay.check(overlay.shown() === "either", "the chip goes back to what is set (" + overlay.shown() + ")")
-          // Cleared by hand, so the next click has to say it again.
-          overlay.lp().decisionRefused = ""
-          overlay.click(overlay.chip("Both must agree"), "Both must agree, again")
-          break
-        case "refused:4":
-          overlay.check(overlay.refusedText() !== "", "a second click is not swallowed")
-          overlay.check(overlay.setting("wakeBothAgree", false) !== true, "still nothing written")
+          // UI plan: an engine with no second check has nothing to choose
+          // between, so the selector is not drawn and a sentence says why.
+          overlay.check(overlay.named("set-wakeDecision") === null, "no choice is offered on openWakeWord")
+          overlay.check(overlay.said("openWakeWord decides alone"), "a sentence says the engine decides alone")
           overlay.put("engine", "sherpa")
           overlay.poke("vWakeDecision", { mode: "either", closed: false, blocked: "", why: "" })
+          break
+        case "refused:3":
+          overlay.check(overlay.named("set-wakeDecision") !== null && overlay.shown() === "either",
+                        "on sherpa-onnx the choice is drawn, Either stage as set (" + overlay.shown() + ")")
+          break
+        case "refused:4":
           break
         case "refused:5":
           overlay.check(overlay.refusedText() === "", "the reason goes with its cause")

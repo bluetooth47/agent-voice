@@ -151,35 +151,85 @@ Column {
     return out
   }
 
-  PageHeader {
+  // The header, with the service switch beside it (UI plan): a compact,
+  // labelled On/Off where a full-width card used to sit above everything.
+  // The switch stops the service, which unloads ~600MB and takes seconds to
+  // come back; the microphone card below has the mute, which releases the
+  // mic and keeps everything warm. Beside the title while there is room for
+  // both, under it on a narrow overlay.
+  Item {
+    id: head
     width: parent.width
-    title: "Overview"
-    subtitle: "What Agent Voice is doing, how it has been going, and anything that needs fixing."
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-  }
+    readonly property bool side: width >= serviceRow.width + Style.space(320)
+    height: side ? Math.max(headPage.implicitHeight, serviceRow.height)
+                 : headPage.implicitHeight + Style.space(10) + serviceRow.height
 
-  // The service: the switch stops it, which unloads ~600MB and takes
-  // seconds to come back. The microphone card below has the other control,
-  // the mute, which releases the mic and keeps everything warm.
-  StatusCard {
-    objectName: "serviceSwitch"
-    width: parent.width
-    icon: !page.s.serviceActive || page.s.vState === "off" ? "\u{f036d}" : "\u{f036c}"
-    title: "Voice service"
-    subtitle: page.s.stateLabel
-    tone: page.s.stateTone
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-
-    FocusSwitch {
-      anchors.verticalCenter: parent.verticalCenter
-      accessibleName: "Voice service"
-      visible: page.s.engineInstalled
-      checked: page.s.serviceActive
-      busy: page.s.serviceBusy
+    PageHeader {
+      id: headPage
+      anchors.left: parent.left
+      anchors.top: parent.top
+      width: head.side ? parent.width - serviceRow.width - Style.space(16) : parent.width
+      title: "Overview"
+      subtitle: "What Agent Voice is doing, how it has been going, and anything that needs fixing."
       foreground: page.s.foreground
-      onToggled: page.s.toggleService()
+      fontFamily: page.s.fontFamily
+    }
+
+    Row {
+      id: serviceRow
+      objectName: "serviceSwitch"
+      x: head.side ? parent.width - width : 0
+      y: head.side ? 0 : headPage.implicitHeight + Style.space(10)
+      spacing: Style.space(10)
+
+      Column {
+        id: serviceWords
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(serviceName.implicitWidth, serviceState.visible ? serviceState.implicitWidth : 0)
+        spacing: Style.space(1)
+        Text {
+          id: serviceName
+          width: parent.width
+          horizontalAlignment: head.side ? Text.AlignRight : Text.AlignLeft
+          text: "Voice service"
+          color: page.s.foreground
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+        // What it is doing, as the card's subtitle said.
+        Text {
+          id: serviceState
+          objectName: "serviceState"
+          // Off is said once, beside the switch.
+          visible: page.s.serviceActive
+          width: parent.width
+          horizontalAlignment: head.side ? Text.AlignRight : Text.AlignLeft
+          text: page.s.stateLabel
+          textFormat: Text.PlainText
+          color: page.s.stateTone === "alert" ? page.s.urgent : page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: page.s.engineInstalled
+        text: page.s.serviceBusy ? (page.s.serviceActive ? "Stopping…" : "Starting…")
+              : page.s.serviceActive ? "On" : "Off"
+        color: page.s.serviceActive ? page.s.foreground : page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      FocusSwitch {
+        anchors.verticalCenter: parent.verticalCenter
+        accessibleName: "Voice service"
+        visible: page.s.engineInstalled
+        checked: page.s.serviceActive
+        busy: page.s.serviceBusy
+        foreground: page.s.foreground
+        onToggled: page.s.toggleService()
+      }
     }
   }
 
@@ -369,7 +419,7 @@ Column {
                  "turned it down -- exactly that, not every wake that did not happen. \"Unsure\" " +
                  "is the grammar engine hearing the phrase below the confidence bar. \"Held\" " +
                  "is a name one stage heard and the other did not confirm, with both stages made " +
-                 "to agree (Listening)." +
+                 "to agree (Microphone and wake phrase)." +
                  (page.part && page.part.wakes_by && page.part.wakes_by.confirmed
                   ? " " + page.part.wakes_by.confirmed + " confirmed by the second check." : "") +
                  (page.part && page.part.limit_hits ? " " + page.part.limit_hits +
@@ -454,7 +504,7 @@ Column {
         id: gateLink
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        text: "Listening settings ›"
+        text: "Microphone and wake phrase ›"
         foreground: page.s.foreground
         accent: page.s.accent
         dim: page.s.dim

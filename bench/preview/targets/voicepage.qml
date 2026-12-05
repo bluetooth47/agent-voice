@@ -1,7 +1,8 @@
 // The Voice page (master plan M25): quick settings, each agent's voice with a
 // link to its card, the library opening on Downloaded with a search box and
 // one filter, the trash first in a column every row keeps (bug F), and
-// transcription under Advanced.
+// a Browse voices action from the Downloaded view (transcription moved to
+// Microphone and wake phrase).
 //
 //   preview.sh --config bench/preview/configs/voice.json --state \
 //     bench/preview/states/showcase.json --scratch-data --size 1100x760 \
@@ -14,8 +15,9 @@
 //
 // --arg:
 //   walk   (default) the page, clicked and measured
-//   shot   the page with the library on All and the Advanced open, scrolled
+//   shot   the page with the library on All, scrolled
 //          half a screenful per tick (for --shots)
+//   shothere  the same, left on Downloaded, where Browse voices is
 import QtQuick
 import QtTest
 import Quickshell
@@ -31,7 +33,7 @@ ShellRoot {
     TestEvent { id: input }
 
     readonly property string arg: Quickshell.env("PREVIEW_ARG") || "walk"
-    readonly property bool shot: arg === "shot"
+    readonly property bool shot: arg === "shot" || arg === "shothere"
     property int passed: 0
     property int failed: 0
     function check(ok, what) {
@@ -153,8 +155,8 @@ ShellRoot {
           return
         }
         if (overlay.shot) {
-          if (overlay.step === 3) overlay.chooseFilter("all")
-          else if (overlay.step === 4) { overlay.fold("hearingAdvanced", true); overlay.pageScroll.contentY = 0 }
+          if (overlay.step === 3 && overlay.arg === "shot") overlay.chooseFilter("all")
+          else if (overlay.step === 4) overlay.pageScroll.contentY = 0
           else if (overlay.step > 5 && overlay.pageScroll) {
             var f = overlay.pageScroll
             f.contentY = Math.min(f.contentY + f.height * 0.5, Math.max(0, f.contentHeight - f.height))
@@ -167,8 +169,8 @@ ShellRoot {
           overlay.check(rows.length === 3, "the library opens on Downloaded: 3 rows (" + rows.length + ")")
           overlay.check(overlay.named("voiceFilter").shown === "here", "and the filter says so (" + overlay.named("voiceFilter").shown + ")")
           overlay.check(overlay.agentRows().length === 4, "one row for the main agent and one per extra agent (" + overlay.agentRows().length + ")")
-          overlay.check(overlay.named("hearingAdvanced") !== null && overlay.named("hearingAdvanced").expanded === false
-                        && overlay.named("hearingAdvanced").count === 2, "transcription is folded under Advanced")
+          overlay.check(overlay.named("hearingAdvanced") === null, "transcription is on Microphone and wake phrase now")
+          overlay.check(overlay.named("browseVoices") !== null && overlay.named("browseVoices").visible, "Browse voices is offered from Downloaded")
           // Bug F, measured: on disk and removable, on disk and in use,
           // on disk and the default.
           overlay.check(overlay.xs(rows, "trashCell") !== "" && overlay.xs(rows, "trashCell").indexOf(",") < 0,
@@ -259,17 +261,20 @@ ShellRoot {
           overlay.assignVoice("", "lessac-medium")
           break
         case 12:
-          overlay.fold("hearingAdvanced", true)
+          // Transcription moved to Microphone and wake phrase (UI plan); the
+          // listening target exercises it there.
+          overlay.check(!overlay.textIn(overlay.content(), "Transcription model"), "no transcription controls here")
           break
         case 13:
-          overlay.check(overlay.textIn(overlay.content(), "turns what you say into text on this machine"), "one line says what transcription does")
-          overlay.click(overlay.find(overlay.named("hearingAdvanced"), function(i) { return i.text === "base.en" && i.clicked !== undefined }), "model base.en")
+          overlay.chooseFilter("here")
           break
         case 14:
-          overlay.check(overlay.setting("model", "") === "base.en", "the model chip writes `model`")
+          overlay.check(overlay.named("browseVoices") !== null, "Downloaded offers Browse voices")
+          overlay.click(overlay.named("browseVoices"), "Browse voices")
           overlay.put("speakReplies", false)
           break
         case 15:
+          overlay.check(overlay.named("voiceFilter").shown === "all", "Browse voices shows all of them (" + overlay.named("voiceFilter").shown + ")")
           overlay.check(overlay.agentRow("Sora").canTest === false, "with replies off the agent rows' Test is disabled")
           overlay.check(overlay.textIn(overlay.content(), "Replies are not spoken, so these voices are not heard"), "and the page says why")
           overlay.put("speakReplies", true)

@@ -54,7 +54,7 @@ var ENTRIES = [
 {"key": "maxUtteranceMs", "label": "Longest a turn can be", "page": "conversation", "anchor": "maxKnob", "advanced": true, "words": "longest turn hard ceiling limit maximum cut off long 30 seconds 90"},
 {"key": "echoTailMs", "label": "Deaf period after speaking", "page": "conversation", "anchor": "echoKnob", "advanced": true, "words": "echo tail deaf after reply"},
 {"action": "pace", "label": "Pace", "page": "conversation", "anchor": "set-pace", "words": "patient balanced snappy timings preset speed"},
-{"key": "conversationMode", "label": "Keep listening after a reply", "page": "conversation", "anchor": "set-conversationMode", "words": "follow up followup conversation without wake word"},
+{"key": "conversationMode", "label": "Brief follow-up after replies", "page": "conversation", "anchor": "set-conversationMode", "words": "follow up followup conversation without wake word"},
 {"key": "followUpMs", "label": "Follow-up window", "page": "conversation", "anchor": "set-followUpMs", "words": "follow up followup window how long listening after"},
 {"key": "openMicIdleMin", "label": "Open mic closes after", "page": "conversation", "anchor": "set-openMicIdleMin", "words": "open mic idle minutes timeout"},
 {"key": "openMicAddressedOnly", "label": "Only answer if it's meant for you", "page": "conversation", "anchor": "set-openMicAddressedOnly", "words": "open mic addressed meant for you ignore other people"},
@@ -70,8 +70,8 @@ var ENTRIES = [
 
 {"key": "speakReplies", "label": "Speak replies aloud", "page": "voice", "anchor": "set-speakReplies", "words": "speak voice silent text only tts mute replies"},
 {"key": "chimes", "label": "Sounds for listening, heard and done", "page": "voice", "anchor": "set-chimes", "words": "chime chimes beep sound effects ding"},
-{"key": "model", "label": "Transcription model", "page": "voice", "anchor": "set-model", "advanced": true, "words": "whisper speech to text stt accuracy tiny base small"},
-{"key": "livePartials", "label": "Live transcript while you speak", "page": "voice", "anchor": "set-livePartials", "advanced": true, "words": "partial live transcript words as you speak"},
+{"key": "model", "label": "Transcription model", "page": "listening", "anchor": "set-model", "advanced": true, "words": "whisper speech to text stt accuracy tiny base small"},
+{"key": "livePartials", "label": "Live transcript while you speak", "page": "listening", "anchor": "set-livePartials", "advanced": true, "words": "partial live transcript words as you speak"},
 {"action": "voiceLibrary", "label": "Voice library", "page": "voice", "anchor": "voiceLibrary", "words": "voices download piper remove sample listen"},
 
 {"key": "saveChats", "label": "Save conversations", "page": "chats", "anchor": "set-saveChats", "words": "save chats history keep conversations disk"},

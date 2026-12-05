@@ -34,8 +34,9 @@ PAGE = ROOT / "pages" / "VoicePage.qml"
 LIBRARY_ROW = ROOT / "ui" / "VoiceLibraryRow.qml"
 AGENT_ROW = ROOT / "ui" / "VoiceAgentRow.qml"
 
-#: The four settings the Voice page has always held.
-KEYS = {"speakReplies", "chimes", "model", "livePartials"}
+#: The settings Voice and sounds holds. "model" and "livePartials" moved to
+#: Microphone and wake phrase with the UI plan (transcription is input).
+KEYS = {"speakReplies", "chimes"}
 
 
 def src() -> str:
@@ -55,7 +56,7 @@ def element(text: str, header: str) -> str:
 
 # --- what the page writes -----------------------------------------------------------------
 
-def test_the_page_changes_the_same_four_settings_it_always_did():
+def test_the_page_changes_the_settings_it_holds_and_no_others():
     assert set(written()) == KEYS
 
 
@@ -175,8 +176,7 @@ def test_a_voice_being_fetched_stays_in_the_downloaded_list():
 def test_one_search_box_and_one_filter_replace_the_row_of_buttons():
     page = src()
     assert page.count("SearchField {") == 1 and page.count("CompactSelector {") == 1
-    assert "SegmentedChoice" in page            # still used for the Advanced controls
-    lib = page[page.index('title: "Voices"'):page.index("Advanced: hearing you")]
+    lib = page[page.index('title: "Voice library"'):]
     assert "SegmentedChoice" not in lib
     opts = re.findall(r'value: "([A-Za-z]+)", label: "([^"]+)"', page[:page.index("function matches")])
     assert [v for v, _ in opts] == ["here", "all", "female", "male", "US", "GB"]
@@ -209,6 +209,18 @@ def test_a_voice_is_found_by_any_word_of_its_description():
 def test_the_library_says_what_an_empty_list_means():
     page = src()
     assert "No voice matches" in page and "Show All voices" in page
+    assert "No voices downloaded yet" in page
+
+
+def test_the_library_offers_browse_voices_from_the_downloaded_view():
+    """UI plan: a clear way to more voices when the list holds only what is
+    on disk, which is where it opens."""
+    page = src()
+    btn = page[page.index('objectName: "browseVoices"'):]
+    btn = btn[:btn.index("\n    }")]
+    assert 'visible: page.filter === "here"' in btn
+    assert 'text: "Browse voices"' in btn
+    assert 'onClicked: page.filter = "all"' in btn
 
 
 def test_used_for_is_the_agents_display_names():
@@ -235,9 +247,12 @@ def test_every_text_on_the_page_and_the_rows_is_plain():
 # --- hearing you -----------------------------------------------------------------------------------
 
 def test_transcription_is_folded_under_advanced_with_one_line_on_what_it_does():
-    page = src()
-    sec = page[page.index("AdvancedSection {"):]
-    assert 'title: "Advanced: hearing you"' in sec and "count: 2" in sec
+    """Moved to the input page by the UI plan: Microphone and wake phrase is
+    everything coming in, Voice and sounds everything going out."""
+    assert "hearingAdvanced" not in src()
+    page = (ROOT / "pages" / "ListeningPage.qml").read_text()
+    sec = page[page.index('objectName: "hearingAdvanced"'):]
+    assert 'title: "Turning speech into text"' in sec and "count: 2" in sec
     assert re.findall(r'\bput\("([A-Za-z]+)"', sec) == ["model", "livePartials"]
     assert "into text on this machine, before anything is sent to an agent" in sec
 
@@ -245,7 +260,7 @@ def test_transcription_is_folded_under_advanced_with_one_line_on_what_it_does():
 def test_the_models_offered_are_the_ones_the_manifest_declares():
     """Whisper is fetched by name with no hash, so no model is added until it
     is pinned (open question 10 of the plan); the page lists what it did."""
-    page = src()
+    page = (ROOT / "pages" / "ListeningPage.qml").read_text()
     sec = page[page.index('label: "Transcription model"'):page.index('label: "Live transcript')]
     offered = re.findall(r'\{ value: "([a-z.]+)", label:', sec)
     manifest = json.loads((ROOT / "manifest.json").read_text())

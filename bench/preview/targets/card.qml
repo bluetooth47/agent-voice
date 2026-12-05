@@ -9,6 +9,9 @@
 //   bench/preview/preview.sh --wait 2.5 --gap 2.5 --shots 2 --arg allow card
 //   bench/preview/preview.sh --wait 2.5 --gap 2.5 --shots 2 --arg next card
 //
+// PREVIEW_NARROW=1 draws the card 360px wide, as on a narrow screen (the
+// overlay itself is full screen, so --size alone does not narrow it).
+//
 // `next`: a second card is waiting when the first is answered, and comes up
 // next (Codex review of M7, pass 2), rather than being left to time out.
 //
@@ -68,6 +71,13 @@ ShellRoot {
       onExited: overlay.open('{"mode":"permission","id":"a1b2c3d4e5f6"}')
     }
     Component.onCompleted: cardWriter.running = true
+    Timer {
+      interval: 300; running: Quickshell.env("PREVIEW_NARROW") === "1"
+      onTriggered: {
+        for (var i = overlay.pageScroll; i; i = i.parent)
+          if (i.objectName === "settingsCard") { i.width = 360; return }
+      }
+    }
 
     function find(item, test) {
       if (!item || item.visible === false || item.opacity === 0) return null

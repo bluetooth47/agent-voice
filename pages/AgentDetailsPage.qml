@@ -1427,6 +1427,7 @@ Column {
           badge: page.skillWhere(modelData)
           status: page.communalStatus(modelData)
           statusUrgent: modelData.problem !== ""
+          fix: page.s.skillFix(modelData.problem)
           dimmed: !modelData.delivered
           details: page.skillDetails(modelData)
           foreground: page.s.foreground
@@ -1446,14 +1447,14 @@ Column {
           }
           ActionButton {
             visible: modelData.changed_outside === true
-            text: "Keep"
+            text: "Accept file change"
             focusable: true
             enabled: !skillKeeper.running
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
             fontSize: Style.font.caption
-            tooltipText: "Added or changed outside Settings. It applies already; Keep saves this " +
-                         "version, so the notice goes."
+            tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
+                         "this version as the one Settings knows, so the notice goes."
             onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
           }
         }
@@ -1491,6 +1492,7 @@ Column {
           badge: page.skillWhere(modelData)
           status: page.skillStatus(modelData)
           statusUrgent: modelData.problem !== ""
+          fix: page.s.skillFix(modelData.problem)
           dimmed: !modelData.delivered
           details: page.skillDetails(modelData)
           switchable: toolsTab.canSwitch(modelData)
@@ -1500,14 +1502,14 @@ Column {
           onToggled: function(on) { page.switchSkill(modelData.name, on) }
           ActionButton {
             visible: modelData.changed_outside === true
-            text: "Keep"
+            text: "Accept file change"
             focusable: true
             enabled: !skillKeeper.running
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
             fontSize: Style.font.caption
-            tooltipText: "Added or changed outside Settings. It applies already; Keep saves this " +
-                         "version, so the notice goes."
+            tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
+                         "this version as the one Settings knows, so the notice goes."
             onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
           }
         }

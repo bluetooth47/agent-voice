@@ -287,7 +287,7 @@ def test_a_forbidden_setting_description_is_refused_not_written(tmp_path):
     settings = [{"key": "x", "label": "X", "type": "bool", "defaultValue": False,
                  "description": "Set it with omarchy bar set duaneoca.agentvoice x true."}]
     with pytest.raises(av.SkillRefused):
-        av.build(tmp_path / "root", table=table(), wake=WAKE, settings=settings, pages={"x": "Voice"})
+        av.build(tmp_path / "root", table=table(), wake=WAKE, settings=settings, pages={"x": "Voice and sounds"})
 
 
 def test_a_refused_build_keeps_the_earlier_skill(tmp_path):
@@ -317,7 +317,7 @@ def test_eight_agents_with_long_names_still_fit():
 def test_the_notes_on_settings_are_cut_before_anything_is_refused():
     big = [{"key": f"k{i}", "label": f"Setting {i}", "type": "string", "defaultValue": "",
             "description": "A sentence that runs on " + "and on " * 60 + "."} for i in range(120)]
-    pages = {s["key"]: "Voice" for s in big}
+    pages = {s["key"]: "Voice and sounds" for s in big}
     got = av.build_text(None, table=table(), wake=WAKE, settings=big, pages=pages)
     assert 5000 < len(got) <= av.SKILL_MAX         # settings are there, shortened to fit
     assert "`k0`" in got
@@ -326,7 +326,7 @@ def test_the_notes_on_settings_are_cut_before_anything_is_refused():
 def test_a_text_over_the_limit_is_refused(tmp_path):
     big = [{"key": f"k{i}", "label": "L" * 60, "type": "string", "defaultValue": "x" * 40,
             "description": "d"} for i in range(400)]
-    pages = {s["key"]: "Voice" for s in big}
+    pages = {s["key"]: "Voice and sounds" for s in big}
     with pytest.raises(av.SkillRefused, match="characters"):
         av.build(tmp_path / "r", table=table(), wake=WAKE, settings=big, pages=pages)
     assert not (tmp_path / "r").exists()

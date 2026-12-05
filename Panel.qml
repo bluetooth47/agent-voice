@@ -699,7 +699,7 @@ Panel {
   // overlay; these write the same keys through the same store.
   readonly property var quickToggles: [
     { key: "speakReplies",     label: "Speak replies",  icon: "\u{f057e}", fallback: true },
-    { key: "conversationMode", label: "Keep listening", icon: "\u{f0b79}", fallback: true },
+    { key: "conversationMode", label: "Brief follow-up", icon: "\u{f0b79}", fallback: true },
     { key: "hud",              label: "Readout",        icon: "\u{f0379}", fallback: true },
     { key: "chimes",           label: "Chimes",         icon: "\u{f009a}", fallback: true },
     { key: "bargeOnHeadset",   label: "Headset interrupt", icon: "\u{f02cb}", fallback: true }

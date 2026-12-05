@@ -65,7 +65,10 @@ FocusScope {
         required property var modelData
         readonly property bool selected: modelData.id === nav.current
         width: list.width
-        height: Math.round(Style.spacing.controlHeight * 0.85)
+        // Grows for a label that wraps ("Microphone and wake phrase" is
+        // wider than the sidebar), rather than running into the page.
+        height: Math.max(Math.round(Style.spacing.controlHeight * 0.85),
+                         entryLabel.implicitHeight + Style.space(8))
         radius: Style.cornerRadius
         color: selected ? Style.selectedFillFor(nav.foreground, nav.accent)
                : hover.containsMouse ? Qt.rgba(nav.foreground.r, nav.foreground.g, nav.foreground.b, 0.06)
@@ -74,6 +77,7 @@ FocusScope {
         border.color: nav.accent
 
         Row {
+          id: entryRow
           anchors.left: parent.left
           anchors.leftMargin: Style.space(10)
           anchors.right: parent.right
@@ -82,6 +86,7 @@ FocusScope {
           spacing: Style.space(10)
 
           Text {
+            anchors.verticalCenter: parent.verticalCenter
             width: Style.space(16)
             horizontalAlignment: Text.AlignHCenter
             text: entry.modelData.icon || ""
@@ -90,6 +95,11 @@ FocusScope {
             font.pixelSize: Style.font.body
           }
           Text {
+            id: entryLabel
+            anchors.verticalCenter: parent.verticalCenter
+            width: entryRow.width - Style.space(16) - entryRow.spacing
+                   - (entryBadge.visible ? entryBadge.implicitWidth + entryRow.spacing : 0)
+            wrapMode: Text.WordWrap
             text: entry.modelData.label
             color: entry.selected ? nav.foreground : nav.dim
             font.family: nav.fontFamily
@@ -97,6 +107,8 @@ FocusScope {
             font.bold: entry.selected
           }
           Text {
+            id: entryBadge
+            anchors.verticalCenter: parent.verticalCenter
             visible: !!entry.modelData.badge
             text: entry.modelData.badge || ""
             color: nav.urgent
