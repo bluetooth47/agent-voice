@@ -386,12 +386,23 @@ ShellRoot {
             overlay.click(overlay.named("findToggle"), "Find")
             var g = overlay.named("findInChat")
             if (g) { g.forceActiveFocus(); overlay.type("SUNNY") }
+          } else if (want === "session") {
+            // The window settles shorter after the page first lays out (seen
+            // live: the overlay opens on This session, and its last two
+            // exchanges were under the composer). Here, the same by hand.
+            var sl = overlay.named("sessionList")
+            overlay.check(sl !== null && sl.count > 3 && sl.atYEnd, "This session opens at its latest exchange")
+            b.height = b.height - 150
           }
         },
         function() { overlay.reread() },
         function() {
           var b = overlay.browser()
           if (!b) return
+          if (want === "session") {
+            var sl = overlay.named("sessionList")
+            overlay.check(sl !== null && sl.atYEnd, "and stays there when the page gets shorter")
+          }
           if (want === "ready") {
             overlay.check(b.resumeState === "ready", "Continue reaches ready once the index says so (" + b.resumeState + ")")
             var f = overlay.named("composerField")

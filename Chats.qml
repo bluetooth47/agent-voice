@@ -1185,6 +1185,7 @@ Item {
     // This session: the same rows the plain view shows.
     ListView {
       id: sessionList
+      objectName: "sessionList"
       visible: view.sessionOpen
       anchors.top: sessionHead.bottom
       anchors.topMargin: Style.spacing.md
@@ -1204,6 +1205,9 @@ Item {
       onMovementEnded: following = atYEnd
       onCountChanged: if (following) Qt.callLater(sessionList.positionViewAtEnd)
       onVisibleChanged: if (visible) { following = true; Qt.callLater(sessionList.positionViewAtEnd) }
+      // The page opens on this view and settles shorter a moment later: the
+      // end stays in sight then too, as the saved chat's does.
+      onHeightChanged: if (following) Qt.callLater(sessionList.positionViewAtEnd)
       delegate: ExchangeItem {
         required property int index
         required property real at

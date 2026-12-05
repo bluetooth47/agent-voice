@@ -221,6 +221,17 @@ def test_this_session_keeps_its_actions_beside_its_title():
     assert "sessionFooter" not in CHATS
 
 
+def test_both_conversations_keep_their_end_in_sight_when_their_room_changes():
+    """Seen live on the first deploy of the roomier page: the overlay opens on
+    This session, settles shorter, and the last two exchanges were under the
+    composer. The saved chat's list already re-pinned on a height change."""
+    for name in ("sessionList", "chatList"):
+        body = CHATS[CHATS.index(f"      id: {name}\n"):]
+        body = body[:body.index("delegate:")]
+        assert f"onHeightChanged: if (following) Qt.callLater({name}.positionViewAtEnd)" in body, name
+        assert f"onCountChanged: if (following) Qt.callLater({name}.positionViewAtEnd)" in body, name
+
+
 def test_the_sidebar_folds_to_a_rail_and_comes_back():
     s = (ROOT / "Settings.qml").read_text()
     toggle = s[s.index('objectName: "sidebarToggle"'):]
