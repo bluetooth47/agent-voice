@@ -325,7 +325,7 @@ Column {
 
   PageHeader {
     width: parent.width
-    title: "Microphone and wake phrase"
+    title: "Listening"
     subtitle: "How what you say gets in, top to bottom: the microphone, the first listener, the second check and the decision, then testing it and turning speech into text."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily

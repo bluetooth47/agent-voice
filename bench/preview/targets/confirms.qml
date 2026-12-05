@@ -2,7 +2,7 @@
 // what each one wrote: armed → cancelled must write nothing, armed →
 // confirmed must run the command (M1, feedback item 14).
 //
-//   preview.sh --live-config --scratch-data --wait 40 --out /tmp/c confirms
+//   preview.sh --live-config --scratch-data --wait 55 --out /tmp/c confirms
 //   grep PREVIEW /tmp/c.log; cat /tmp/c.writes
 //
 // Nothing real is touched: `omarchy bar set` goes to a scratch shell.json
@@ -150,21 +150,25 @@ ShellRoot {
         console.warn("PREVIEW synthetic chat: " + (overlay.chatId || "none") + " of " + overlay.chatCount)
         if (overlay.chatId !== "") overlay.showChat(overlay.chatId)
       },
-      // "⚠ Delete" exactly: since M18 the Chats page also has "⚠ Delete
-      // all saved chats", and a prefix would arm that one.
-      function() { overlay.armExact("⚠ Delete", "chat Delete") },
+      // Since the UI plan a chat's Delete is "Delete chat", in its menu:
+      // opened first. Exactly that text: the page also has "⚠ Delete all
+      // saved chats", and a prefix would arm that one.
+      function() {
+        overlay.click(overlay.find(overlay.pageScroll, function(i) { return i.objectName === "chatActions" }), "Chat actions")
+      },
+      function() { overlay.armExact("⚠ Delete chat", "chat Delete") },
       function() { overlay.click(overlay.button("Cancel"), "chat Delete: Cancel") },
       function() { overlay.report("chat Delete cancelled"); chatIndex.reload() },
       function() { console.warn("PREVIEW saved chats after Cancel: " + overlay.chatCount) },
-      function() { overlay.armExact("⚠ Delete", "chat Delete") },
+      function() { overlay.armExact("⚠ Delete chat", "chat Delete") },
       function() { overlay.click(overlay.exact("Delete"), "chat Delete: Delete (confirm)") },
       function() { overlay.report("chat Delete confirmed"); chatIndex.reload() },
       function() { console.warn("PREVIEW saved chats after Delete: " + overlay.chatCount) },
-      // Delete all saved chats (M18), on the Chats page's settings card,
-      // which is folded while chats are saved: opened first.
+      // Delete all saved chats (M18), in the Chats page's Saving and privacy,
+      // which opens from its line under the chat list: opened first.
       function() {
-        var card = overlay.find(overlay.pageScroll, function(i) { return i.foldable === true && i.title === "Saving and privacy" })
-        if (card && !card.expanded) card.flip()
+        var door = overlay.find(overlay.pageScroll, function(i) { return i.objectName === "savingDoor" })
+        if (door) overlay.click(door, "Saving and privacy")
       },
       function() { overlay.arm("⚠ Delete all saved chats", "Delete all") },
       function() { overlay.click(overlay.button("Cancel"), "Delete all: Cancel") },

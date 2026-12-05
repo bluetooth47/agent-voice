@@ -2,7 +2,7 @@
 // link to its card, the library opening on Downloaded with a search box and
 // one filter, the trash first in a column every row keeps (bug F), and
 // a Browse voices action from the Downloaded view (transcription moved to
-// Microphone and wake phrase).
+// Listening).
 //
 //   preview.sh --config bench/preview/configs/voice.json --state \
 //     bench/preview/states/showcase.json --scratch-data --size 1100x760 \
@@ -169,7 +169,7 @@ ShellRoot {
           overlay.check(rows.length === 3, "the library opens on Downloaded: 3 rows (" + rows.length + ")")
           overlay.check(overlay.named("voiceFilter").shown === "here", "and the filter says so (" + overlay.named("voiceFilter").shown + ")")
           overlay.check(overlay.agentRows().length === 4, "one row for the main agent and one per extra agent (" + overlay.agentRows().length + ")")
-          overlay.check(overlay.named("hearingAdvanced") === null, "transcription is on Microphone and wake phrase now")
+          overlay.check(overlay.named("hearingAdvanced") === null, "transcription is on Listening now")
           overlay.check(overlay.named("browseVoices") !== null && overlay.named("browseVoices").visible, "Browse voices is offered from Downloaded")
           // Bug F, measured: on disk and removable, on disk and in use,
           // on disk and the default.
@@ -261,7 +261,7 @@ ShellRoot {
           overlay.assignVoice("", "lessac-medium")
           break
         case 12:
-          // Transcription moved to Microphone and wake phrase (UI plan); the
+          // Transcription moved to Listening (UI plan); the
           // listening target exercises it there.
           overlay.check(!overlay.textIn(overlay.content(), "Transcription model"), "no transcription controls here")
           break

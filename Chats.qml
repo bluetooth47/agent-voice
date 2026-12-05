@@ -302,7 +302,10 @@ Item {
       if (view.s.openChat !== "" && view.s.openChat !== view.selected) view.open(view.s.openChat)
     }
   }
-  Component.onCompleted: if (view.followSummon && view.s.openChat !== "") view.open(view.s.openChat)
+  Component.onCompleted: {
+    view.adoptPane()
+    if (view.followSummon && view.s.openChat !== "") view.open(view.s.openChat)
+  }
 
   function open(id) {
     // The draft stays with the chat it was written in (UI plan): opening
@@ -311,6 +314,8 @@ Item {
     kept[view.selected] = composerField.draft()
     view.drafts = kept
     view.selected = id
+    view.settingsOpen = false
+    view.findOpen = false
     view.renaming = false
     view.menuOpen = false
     view.addOpen = false
@@ -531,6 +536,38 @@ Item {
   property string resumeFor: ""
   property bool menuOpen: false
   property bool addOpen: false
+  // Find in conversation is behind its button in the title row, and its
+  // box under that row only while it is open.
+  property bool findOpen: false
+  // The Chats page's Saving and privacy. It was a card above the list and
+  // the chat, and with the page's title took a quarter of the window from
+  // them (half, opened). Now `settingsLabel` says its state in one line
+  // under the list, and that line opens `settingsPane` -- the page's own
+  // rows, handed over -- where the chat is. `settingsDetail` is what is
+  // saved, for the pane's heading. Empty label: no line, no pane (Agent
+  // details and Communal, whose lists have no settings of their own).
+  property string settingsLabel: ""
+  property string settingsDetail: ""
+  property Item settingsPane: null
+  property bool settingsOpen: false
+  // The height the pane wants. A page gives the browser at least this, so
+  // a pane taller than the window scrolls with the page, where a search
+  // result can be scrolled to, rather than inside a box of its own.
+  readonly property real settingsNeeded: view.settingsOpen && view.settingsPane
+                                         ? settingsHost.y + view.settingsPane.height : 0
+  // The page writes the setting: a setting is written by a page, and this
+  // list is drawn on three of them.
+  signal saveChatsWanted()
+  function adoptPane() {
+    if (!view.settingsPane) return
+    view.settingsPane.parent = settingsHost
+    view.settingsPane.visible = true
+  }
+  onSettingsPaneChanged: view.adoptPane()
+  function closeSettings() {
+    view.settingsOpen = false
+    if (savingDoor.visible) savingDoor.forceActiveFocus()
+  }
   // Find in conversation: the words, matched against the open chat only.
   property string find: ""
 
@@ -758,7 +795,7 @@ Item {
     id: side
     // Narrow: the list alone until a chat is opened, then the chat alone
     // with a way back, rather than two columns too thin to read.
-    visible: !view.narrow || !(view.sessionOpen || view.savedChatOpen || view.newOpen)
+    visible: !view.narrow || !(view.sessionOpen || view.savedChatOpen || view.newOpen || view.settingsOpen)
     width: view.narrow ? view.width : Math.min(Style.space(280), view.width * 0.34)
     height: parent.height
     spacing: Style.space(8)
@@ -774,10 +811,11 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         text: view.scope === "agent" ? "Chats with " + (view.currentAgentName(view.scopeAgent) || "this agent")
-              : view.scope === "multi" ? "Agent conversations" : "Saved chats"
+              : view.scope === "multi" ? "Agent conversations" : "Chats"
         color: view.s.foreground
         font.family: view.s.fontFamily
-        font.pixelSize: Style.font.body
+        // The page's title on the Chats page, which has no header above it.
+        font.pixelSize: view.scope === "all" ? Style.font.title : Style.font.body
         font.bold: true
       }
       ActionButton {
@@ -794,19 +832,42 @@ Item {
       }
     }
 
-    SearchField {
-      id: searchBox
+    // The search, and whose chats are listed, on one line: the agent filter
+    // was a row or two of chips under the box.
+    Item {
       width: parent.width
-      // Two searches, said apart (UI plan): this one looks through every
-      // chat; "Find in this conversation" looks inside the open one.
-      placeholder: view.scope === "agent" ? "Search these chats" : "Search all chats (agent:Theo after:7d)"
-      filters: view.filterChips
-      active: [view.agentFilter]
-      foreground: view.s.foreground
-      accent: view.s.accent
-      fontFamily: view.s.fontFamily
-      onSearched: function(t) { view.search(t) }
-      onFilterToggled: function(id, on) { view.agentFilter = on ? id : "all" }
+      height: searchBox.height
+      SearchField {
+        id: searchBox
+        width: parent.width - (agentPicker.visible ? agentPicker.width + Style.space(6) : 0)
+        // Two searches, said apart (UI plan): this one looks through every
+        // chat; "Find in this conversation" looks inside the open one.
+        placeholder: view.scope === "agent" ? "Search these chats" : "Search chats"
+        tooltip: "Words from any chat. Narrow it with agent:Theo, after:7d or before:2026-11-30."
+        foreground: view.s.foreground
+        accent: view.s.accent
+        fontFamily: view.s.fontFamily
+        onSearched: function(t) { view.search(t) }
+      }
+      CompactSelector {
+        id: agentPicker
+        objectName: "chatFilter"
+        visible: view.scope === "all"
+        anchors.right: parent.right
+        width: Math.min(implicitWidth, parent.width * 0.45)
+        height: searchBox.height
+        accessibleName: "Whose chats are listed"
+        tooltip: "List every chat, one agent's, or those more than one agent spoke in"
+        value: view.agentFilter
+        options: [{ value: "all", label: "All chats" }].concat(view.filterChips.map(function(c) {
+          return { value: c.id, label: c.label }
+        }))
+        holdMs: 0
+        foreground: view.s.foreground
+        accent: view.s.accent
+        fontFamily: view.s.fontFamily
+        onCommitted: function(v) { view.agentFilter = v }
+      }
     }
     Text {
       visible: view.searchNote !== ""
@@ -822,7 +883,7 @@ Item {
     Rectangle {
       visible: view.showSession
       width: parent.width
-      height: sessionRow.implicitHeight + Style.space(12)
+      height: sessionName.implicitHeight + Style.space(12)
       radius: Style.cornerRadius
       color: view.sessionOpen ? Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.12)
                               : "transparent"
@@ -835,24 +896,26 @@ Item {
       Accessible.onPressAction: view.open("session")
       Keys.onReturnPressed: view.open("session")
       Keys.onSpacePressed: view.open("session")
-      Column {
-        id: sessionRow
-        anchors.verticalCenter: parent.verticalCenter
+      Text {
+        id: sessionName
         x: Style.space(8)
-        width: parent.width - Style.space(16)
-        Text {
-          text: "This session"
-          color: view.s.foreground
-          font.family: view.s.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: true
-        }
-        Text {
-          text: view.s.historyRows.count + (view.s.historyRows.count === 1 ? " exchange" : " exchanges") + " · in memory"
-          color: view.s.dim
-          font.family: view.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
+        anchors.verticalCenter: parent.verticalCenter
+        text: "This session"
+        color: view.s.foreground
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
+      }
+      Text {
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(8)
+        anchors.baseline: sessionName.baseline
+        width: Math.min(implicitWidth, parent.width - sessionName.width - Style.space(24))
+        elide: Text.ElideRight
+        text: view.s.historyRows.count + (view.s.historyRows.count === 1 ? " exchange" : " exchanges")
+        color: view.s.dim
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: view.open("session") }
     }
@@ -861,7 +924,7 @@ Item {
       id: list
       visible: view.rows.length > 0
       width: parent.width
-      height: parent.height - y
+      height: parent.height - y - (savingDoor.visible ? savingDoor.height + Style.space(8) : 0)
       clip: true
       spacing: Style.space(2)
       model: view.rows
@@ -986,12 +1049,111 @@ Item {
       font.family: view.s.fontFamily
       font.pixelSize: Style.font.caption
     }
+    ActionButton {
+      objectName: "turnOnSaving"
+      // Only where the page can switch it on (the Chats page).
+      visible: view.settingsLabel !== "" && view.rows.length === 0
+               && !view.s.saveChats && (view.index.chats || []).length === 0
+      text: "Turn on saving"
+      tooltipText: "Keep chats on disk so they can be browsed and continued later. Readable by you alone."
+      bordered: true
+      fontFamily: view.s.fontFamily
+      foreground: view.s.foreground
+      onClicked: view.saveChatsWanted()
+    }
+  }
+
+  // Saving and privacy: its state in one line under the list, and the way in.
+  ActionButton {
+    id: savingDoor
+    objectName: "savingDoor"
+    visible: side.visible && view.settingsLabel !== ""
+    x: side.x
+    y: side.y + side.height - height
+    width: side.width
+    leftAlign: true
+    iconText: "\u{f0493}"
+    text: view.settingsLabel
+    fontSize: Style.font.caption
+    selected: view.settingsOpen
+    tooltipText: "Saving and privacy: what is kept, for how long, and Delete all"
+    accessibleName: "Saving and privacy. " + view.settingsLabel
+    fontFamily: view.s.fontFamily
+    foreground: view.s.foreground
+    onClicked: view.settingsOpen = !view.settingsOpen
+  }
+  Item {
+    id: settingsMain
+    objectName: "savingPane"
+    visible: view.settingsOpen
+    anchors.left: view.narrow ? parent.left : side.right
+    anchors.leftMargin: view.narrow ? 0 : Style.space(16)
+    anchors.right: parent.right
+    height: parent.height
+    // What settings search unfolds on its way to a control (Settings.qml's
+    // revealStep): a result inside the pane opens it.
+    readonly property bool expanded: view.settingsOpen
+    function flip() { view.settingsOpen = !view.settingsOpen }
+    Keys.onEscapePressed: view.closeSettings()
+    Item {
+      id: settingsHead
+      width: parent.width
+      height: Math.max(settingsTitle.implicitHeight, settingsDone.implicitHeight)
+      Text {
+        id: settingsTitle
+        anchors.left: parent.left
+        anchors.right: settingsDone.left
+        anchors.rightMargin: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
+        text: "Saving and privacy"
+        color: view.s.foreground
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      ActionButton {
+        id: settingsDone
+        objectName: "savingDone"
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: view.narrow ? "← All chats" : "Done"
+        accessibleName: "Close Saving and privacy"
+        bordered: true
+        fontFamily: view.s.fontFamily
+        foreground: view.s.foreground
+        onClicked: view.closeSettings()
+      }
+    }
+    Text {
+      id: settingsSub
+      anchors.top: settingsHead.bottom
+      anchors.topMargin: Style.space(4)
+      width: parent.width
+      wrapMode: Text.WordWrap
+      text: view.settingsLabel + (view.settingsDetail !== "" ? " · " + view.settingsDetail : "")
+      textFormat: Text.PlainText
+      color: view.s.dim
+      font.family: view.s.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    // The page's rows (adoptPane): as tall as they are, the page scrolling
+    // when that is more than the window (settingsNeeded).
+    Item {
+      id: settingsHost
+      anchors.top: settingsSub.bottom
+      anchors.topMargin: Style.space(12)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      height: view.settingsPane ? view.settingsPane.height : 0
+    }
   }
 
   // --- the open chat ----------------------------------------------------------
   Item {
     id: main
-    visible: !view.narrow || view.sessionOpen || view.savedChatOpen || view.newOpen
+    visible: (!view.narrow || view.sessionOpen || view.savedChatOpen || view.newOpen) && !view.settingsOpen
     anchors.left: view.narrow ? parent.left : side.right
     anchors.leftMargin: view.narrow ? 0 : Style.space(16)
     anchors.right: parent.right
@@ -1024,11 +1186,11 @@ Item {
     ListView {
       id: sessionList
       visible: view.sessionOpen
-      anchors.top: view.narrow ? back.bottom : parent.top
-      anchors.topMargin: view.narrow ? Style.spacing.md : 0
+      anchors.top: sessionHead.bottom
+      anchors.topMargin: Style.spacing.md
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.bottom: sessionFooter.top
+      anchors.bottom: composer.top
       anchors.bottomMargin: Style.spacing.md
       clip: true
       spacing: Style.spacing.xl
@@ -1081,47 +1243,68 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.WordWrap
       text: view.s.keepHistory ? "Nothing yet this session. Each exchange appears here as it ends."
-                               : "Keeping this session's conversation is off (above, on this page)."
+                               : "Keeping this session's conversation is off (Saving and privacy, under the chat list)."
       color: view.s.dim
       font.family: view.s.fontFamily
       font.pixelSize: Style.font.body
     }
+    // What it is and what is done to it, in one row above it: this was two
+    // lines of text and a row of buttons under the conversation.
     Column {
-      id: sessionFooter
+      id: sessionHead
       visible: view.sessionOpen
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: composer.top
-      anchors.bottomMargin: Style.spacing.md
-      spacing: Style.space(6)
+      anchors.top: view.narrow ? back.bottom : parent.top
+      anchors.topMargin: view.narrow ? Style.spacing.md : 0
+      width: parent.width
+      spacing: Style.space(4)
+      Item {
+        width: parent.width
+        height: Math.max(sessionTitle.implicitHeight, sessionActions.height, newChatButton.height)
+        Text {
+          id: sessionTitle
+          anchors.left: parent.left
+          anchors.right: sessionActions.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          text: "This session"
+          color: view.s.foreground
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.subtitle
+          font.bold: true
+        }
+        Row {
+          id: sessionActions
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(6)
+          SendButton {
+            visible: view.s.historyRows.count > 0
+            width: implicitWidth
+            // The chat the daemon would pass (the source's current one), so
+            // the sheet previews what goes, not this session's memory.
+            onClicked: view.s.openSendSheet(view.sessionSpeaker(), view.currentOf(view.sessionSpeaker()))
+          }
+          DangerButton {
+            visible: view.s.historyRows.count > 0
+            text: "Clear"
+            question: "Clear this session's conversation?"
+            confirmText: "Clear"
+            maxWidth: sessionHead.width * 0.6
+            foreground: view.s.foreground
+            urgent: view.s.urgent
+            fontFamily: view.s.fontFamily
+            onConfirmed: view.s.clearSession()
+          }
+        }
+      }
       Text {
         width: parent.width
-        wrapMode: Text.WordWrap
-        text: "In memory only, gone at logout. Saved chats are kept separately. Drag across text to copy it."
+        elide: Text.ElideRight
+        text: "In memory only, gone at logout. Saved chats are kept separately."
         color: view.s.dim
         font.family: view.s.fontFamily
         font.pixelSize: Style.font.caption
-      }
-      Flow {
-        width: parent.width
-        layoutDirection: Qt.RightToLeft
-        spacing: Style.space(6)
-        DangerButton {
-          visible: view.s.historyRows.count > 0
-          text: "Clear"
-          question: "Clear this session's conversation?"
-          confirmText: "Clear"
-          foreground: view.s.foreground
-          urgent: view.s.urgent
-          fontFamily: view.s.fontFamily
-          onConfirmed: view.s.clearSession()
-        }
-        SendButton {
-          visible: view.s.historyRows.count > 0
-          // The chat the daemon would pass (the source's current one), so
-          // the sheet previews what goes, not this session's memory.
-          onClicked: view.s.openSendSheet(view.sessionSpeaker(), view.currentOf(view.sessionSpeaker()))
-        }
       }
     }
 
@@ -1136,6 +1319,8 @@ Item {
       Text {
         width: parent.width
         wrapMode: Text.WordWrap
+        height: Math.max(implicitHeight, newChatButton.height)
+        verticalAlignment: Text.AlignVCenter
         text: "New chat"
         color: view.s.foreground
         font.family: view.s.fontFamily
@@ -1171,22 +1356,30 @@ Item {
           id: titleText
           visible: !view.renaming
           anchors.left: parent.left
-          anchors.right: actionsButton.left
+          anchors.right: findButton.left
           anchors.rightMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
-          wrapMode: Text.WordWrap
+          // One line: the whole title is in the list, and under the pointer.
+          elide: Text.ElideRight
           text: view.openTitle
           textFormat: Text.PlainText
           color: view.s.foreground
           font.family: view.s.fontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true
+          MouseArea {
+            id: titleHover
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+          }
+          Tip { tipText: view.openTitle; shown: titleHover.containsMouse && titleText.truncated; fontFamily: view.s.fontFamily }
         }
         TextField {
           id: renameField
           visible: view.renaming
           anchors.left: parent.left
-          anchors.right: actionsButton.left
+          anchors.right: findButton.left
           anchors.rightMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           foreground: view.s.foreground
@@ -1206,14 +1399,35 @@ Item {
             selectAll()
           }
         }
+        // Find in conversation: one button here, the box under the row
+        // only while it is in use.
+        ActionButton {
+          id: findButton
+          objectName: "findToggle"
+          anchors.right: actionsButton.left
+          anchors.rightMargin: Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          iconText: "\u{f0349}"
+          tooltipText: "Find in this conversation"
+          bordered: true
+          selected: view.findOpen
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          onClicked: {
+            view.findOpen = !view.findOpen
+            if (view.findOpen) Qt.callLater(findField.forceActiveFocus)
+            else findField.clearFind()
+          }
+        }
         ActionButton {
           id: actionsButton
           objectName: "chatActions"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          text: "Chat actions ▾"
-          accessibleName: "Chat actions: rename, pin, export or delete"
+          iconText: "\u{f01d8}"
+          tooltipText: "Chat actions: rename, pin, export or delete"
           bordered: true
+          selected: view.menuOpen
           fontFamily: view.s.fontFamily
           foreground: view.s.foreground
           onClicked: {
@@ -1224,138 +1438,56 @@ Item {
         }
       }
 
-      // Phase M19: the one-line summary its agent wrote.
-      Text {
-        visible: !view.renaming && text !== ""
-        width: parent.width
-        wrapMode: Text.WordWrap
-        text: view.openSummary
-        textFormat: Text.PlainText
-        color: view.s.foreground
-        font.family: view.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Text {
-        width: parent.width
-        wrapMode: Text.WordWrap
-        text: (view.chat.backend ? view.s.programLabel(view.chat.backend) : "agent")
-              + " · started " + view.whenOf(view.chat.started)
-              + " · " + view.turnsOf({ count: (view.chat.exchanges || []).length })
-              + (view.durationOf(view.chat) !== "" ? " · " + view.durationOf(view.chat) : "")
-              + (view.openMeta.auto === true ? " · named by " + view.agentName(view.chat) : "")
-              + (view.inUseByAnyone(view.chat) ? " · in use now" : "")
-              // What was typed there is in the agent's own session, not here.
-              + (Number(view.chat.terminal || 0) > 0
-                 ? " · went on in a terminal " + view.whenOf(view.chat.terminal) : "")
-        textFormat: Text.PlainText
-        color: view.s.dim
-        font.family: view.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-
-      // Continue and what became of it, with Find in conversation beside
-      // them when there is room and under them when not.
-      Item {
-        id: continueRow
-        width: parent.width
-        readonly property bool beside: width >= Style.space(560)
-        height: beside ? Math.max(continueFlow.height, findBox.height)
-                       : continueFlow.height + Style.space(8) + findBox.height
-        Flow {
-          id: continueFlow
-          width: continueRow.beside ? continueRow.width - findBox.width - Style.space(12) : continueRow.width
-          spacing: Style.space(8)
-          ActionButton {
-            id: continueButton
-            objectName: "continueChat"
-            text: view.resumeState === "failed" ? "Try again" : "Continue with " + view.toName
-            iconText: "\u{f040a}"
-            bordered: true
-            enabled: view.s.serviceActive && view.to !== "" && view.resumeState !== "resuming"
-            tooltipText: !view.s.serviceActive ? "The voice service is off"
-                         : "Make this " + view.toName + "'s current chat, ready to talk"
-            fontFamily: view.s.fontFamily
-            foreground: enabled ? view.s.foreground : view.s.dim
-            width: Math.min(implicitWidth, parent.width)
-            onClicked: view.continueChat()
-          }
-          Text {
-            objectName: "resumeStatus"
-            visible: text !== ""
-            width: Math.min(implicitWidth, parent.width)
-            height: Math.max(implicitHeight, continueButton.height)
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.WordWrap
-            text: view.resumeText
-            textFormat: Text.PlainText
-            color: view.resumeState === "failed" ? view.s.urgent
-                   : view.resumeState === "ready" ? view.s.accent : view.s.dim
-            font.family: view.s.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-        // Find in conversation: inside this chat only, said apart from the
-        // list's search over every chat (UI plan).
-        Item {
-          id: findBox
-          x: continueRow.beside ? continueRow.width - width : 0
-          y: continueRow.beside ? 0 : continueFlow.height + Style.space(8)
-          width: continueRow.beside ? Style.space(260) : continueRow.width
-          height: findField.implicitHeight
-          TextField {
-            id: findField
-            objectName: "findInChat"
-            anchors.left: parent.left
-            anchors.right: findCount.left
-            anchors.rightMargin: findCount.text !== "" ? Style.space(8) : 0
-            placeholderText: "Find in this conversation"
-            foreground: view.s.foreground
-            font.family: view.s.fontFamily
-            Accessible.name: "Find in this conversation"
-            onTextChanged: view.find = text.trim().toLowerCase()
-            Keys.onEscapePressed: function(e) {
-              if (text !== "") { text = ""; e.accepted = true } else e.accepted = false
-            }
-            function clearFind() { text = "" }
-          }
-          Text {
-            id: findCount
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: view.find === "" ? "" : view.findHits + " of " + chatModel.count
-            color: view.findHits === 0 && view.find !== "" ? view.s.urgent : view.s.dim
-            font.family: view.s.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-      }
-
-      // Who is in it (UI plan), one line, and the way to add someone.
+      // Continue, who is in the chat, and the way to add someone, on one
+      // line (it wraps when there is no room): these were three rows.
       Flow {
         id: membersRow
         objectName: "chatMembers"
         width: parent.width
         spacing: Style.space(6)
+        ActionButton {
+          id: continueButton
+          objectName: "continueChat"
+          text: view.resumeState === "failed" ? "Try again" : "Continue with " + view.toName
+          iconText: "\u{f040a}"
+          bordered: true
+          enabled: view.s.serviceActive && view.to !== "" && view.resumeState !== "resuming"
+          tooltipText: !view.s.serviceActive ? "The voice service is off"
+                       : "Make this " + view.toName + "'s current chat, ready to talk"
+          fontFamily: view.s.fontFamily
+          foreground: enabled ? view.s.foreground : view.s.dim
+          width: Math.min(implicitWidth, parent.width)
+          onClicked: view.continueChat()
+        }
         Text {
+          leftPadding: Style.space(6)
           height: addAgentButton.height
           verticalAlignment: Text.AlignVCenter
-          text: "Agents in this conversation:"
+          text: "\u{f0849}"
           color: view.s.dim
           font.family: view.s.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.font.body
+          Accessible.role: Accessible.StaticText
+          Accessible.name: "Agents in this conversation"
         }
         Repeater {
           model: view.members
-          Pill {
+          Item {
+            id: member
             required property var modelData
-            anchors.verticalCenter: undefined
-            text: modelData.name + (modelData.shared ? " · shared" : "")
-            tooltip: modelData.shared ? modelData.name + " can read this chat and carry it on"
-                     : modelData.id === view.ownerId ? "The chat is " + modelData.name + "'s"
-                     : modelData.name + " has spoken in it"
-            foreground: view.s.foreground
-            accent: view.s.accent
-            fontFamily: view.s.fontFamily
+            width: memberPill.implicitWidth
+            height: addAgentButton.height
+            Pill {
+              id: memberPill
+              anchors.verticalCenter: parent.verticalCenter
+              text: member.modelData.name + (member.modelData.shared ? " · shared" : "")
+              tooltip: member.modelData.shared ? member.modelData.name + " can read this chat and carry it on"
+                       : member.modelData.id === view.ownerId ? "The chat is " + member.modelData.name + "'s"
+                       : member.modelData.name + " has spoken in it"
+              foreground: view.s.foreground
+              accent: view.s.accent
+              fontFamily: view.s.fontFamily
+            }
           }
         }
         ActionButton {
@@ -1371,6 +1503,56 @@ Item {
             view.menuOpen = false
           }
         }
+      }
+
+      // Find in conversation: inside this chat only, said apart from the
+      // list's search over every chat (UI plan).
+      Item {
+        id: findBox
+        visible: view.findOpen
+        width: parent.width
+        height: findField.implicitHeight
+        TextField {
+          id: findField
+          objectName: "findInChat"
+          anchors.left: parent.left
+          anchors.right: findCount.left
+          anchors.rightMargin: findCount.text !== "" ? Style.space(8) : 0
+          placeholderText: "Find in this conversation"
+          foreground: view.s.foreground
+          font.family: view.s.fontFamily
+          Accessible.name: "Find in this conversation"
+          onTextChanged: view.find = text.trim().toLowerCase()
+          Keys.onEscapePressed: function(e) {
+            if (text !== "") text = ""
+            else { view.findOpen = false; findButton.forceActiveFocus() }
+            e.accepted = true
+          }
+          function clearFind() { text = "" }
+        }
+        Text {
+          id: findCount
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: view.find === "" ? "" : view.findHits + " of " + chatModel.count
+          color: view.findHits === 0 && view.find !== "" ? view.s.urgent : view.s.dim
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+
+      // What became of Continue: only while there is something to say.
+      Text {
+        objectName: "resumeStatus"
+        visible: text !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: view.resumeText
+        textFormat: Text.PlainText
+        color: view.resumeState === "failed" ? view.s.urgent
+               : view.resumeState === "ready" ? view.s.accent : view.s.dim
+        font.family: view.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
 
       Text {
@@ -1582,6 +1764,40 @@ Item {
       onCountChanged: if (following) Qt.callLater(chatList.positionViewAtEnd)
       // The composer grows while a message waits: keep the end in sight.
       onHeightChanged: if (following) Qt.callLater(chatList.positionViewAtEnd)
+      // What the chat is about and the facts of it, at the head of the
+      // conversation: they scroll with it instead of standing over it.
+      header: Column {
+        width: chatList.width - Style.space(10)
+        spacing: Style.space(3)
+        bottomPadding: Style.spacing.xl
+        Text {
+          visible: text !== ""
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: view.openSummary
+          textFormat: Text.PlainText
+          color: view.s.foreground
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: (view.chat.backend ? view.s.programLabel(view.chat.backend) : "agent")
+                + " · started " + view.whenOf(view.chat.started)
+                + " · " + view.turnsOf({ count: (view.chat.exchanges || []).length })
+                + (view.durationOf(view.chat) !== "" ? " · " + view.durationOf(view.chat) : "")
+                + (view.openMeta.auto === true ? " · named by " + view.agentName(view.chat) : "")
+                + (view.inUseByAnyone(view.chat) ? " · in use now" : "")
+                // What was typed there is in the agent's own session, not here.
+                + (Number(view.chat.terminal || 0) > 0
+                   ? " · went on in a terminal " + view.whenOf(view.chat.terminal) : "")
+          textFormat: Text.PlainText
+          color: view.s.dim
+          font.family: view.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
       // Find in conversation hides what does not match; a wrapper rather
       // than the item, so a hidden exchange takes no room.
       delegate: Item {

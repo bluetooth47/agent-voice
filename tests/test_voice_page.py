@@ -35,7 +35,7 @@ LIBRARY_ROW = ROOT / "ui" / "VoiceLibraryRow.qml"
 AGENT_ROW = ROOT / "ui" / "VoiceAgentRow.qml"
 
 #: The settings Voice and sounds holds. "model" and "livePartials" moved to
-#: Microphone and wake phrase with the UI plan (transcription is input).
+#: Listening with the UI plan (transcription is input).
 KEYS = {"speakReplies", "chimes"}
 
 
@@ -247,7 +247,7 @@ def test_every_text_on_the_page_and_the_rows_is_plain():
 # --- hearing you -----------------------------------------------------------------------------------
 
 def test_transcription_is_folded_under_advanced_with_one_line_on_what_it_does():
-    """Moved to the input page by the UI plan: Microphone and wake phrase is
+    """Moved to the input page by the UI plan: Listening is
     everything coming in, Voice and sounds everything going out."""
     assert "hearingAdvanced" not in src()
     page = (ROOT / "pages" / "ListeningPage.qml").read_text()

@@ -25,8 +25,12 @@
 //   UI plan, one state each of the open chat: menu, add, ready (Continue
 //     reaches ready and focuses the composer), resumefail (with
 //     PREVIEW_CONTINUE=refuse), sent, sendfail (PREVIEW_TYPE=refuse), new,
-//     find, rail (the sidebar folded). PREVIEW_NARROW=1 draws any of them
-//     with the card 560px wide.
+//     find (behind its button), rail (the sidebar folded). PREVIEW_NARROW=1
+//     draws any of them with the card 560px wide.
+//   Saving and privacy, which opens in the chat's place: saving (from its
+//     line under the list, and back with Done), reveal (a settings search
+//     result inside it opens it), turnon (nothing saved and saving off:
+//     Turn on saving writes saveChats).
 //   grep PREVIEW /tmp/c.log; cat /tmp/c.writes /tmp/c.chats
 import QtQuick
 import QtTest
@@ -84,6 +88,21 @@ ShellRoot {
         if (i.objectName === "settingsCard") { i.width = 560; return }
     }
     function browser() { return find(pageRoot(), function(i) { return i.followSummon !== undefined && i.scope !== undefined }) }
+    // A CompactSelector's MenuList is a Popup: in `data`, not `children`.
+    function menuOf(sel) {
+      var d = sel ? sel.data : []
+      for (var i = 0; i < d.length; i++) if (d[i] && d[i].entries !== undefined && d[i].choose !== undefined) return d[i]
+      return null
+    }
+    // Whose chats are listed, by the real menu beside the search box.
+    function chooseFilter(value) {
+      var m = menuOf(named("chatFilter"))
+      check(m !== null && m.opened, "the chat filter's menu opened")
+      if (!m) return
+      for (var i = 0; i < m.entries.length; i++)
+        if (String(m.entries[i].value) === value) { m.choose(i); return }
+      check(false, value + " is offered")
+    }
     function button(text) {
       return find(pageRoot(), function(i) { return i.clicked !== undefined && i.text === text })
     }
@@ -156,9 +175,10 @@ ShellRoot {
         },
         function() {
           overlay.check(overlay.textItem("named by Theo") !== null, "the open chat says its name was written by its agent")
-          overlay.check(overlay.textItem("Sora took over the watering plan") !== null, "and shows the summary under it")
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
-          overlay.check(field !== null && String(field.placeholderText).indexOf("agent:") >= 0, "the search box hints at its filters")
+          overlay.check(overlay.textItem("Sora took over the watering plan") !== null, "and shows the summary at its head")
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
+          var box = overlay.find(overlay.pageRoot(), function(i) { return i.searched !== undefined && i.tooltip !== undefined })
+          overlay.check(field !== null && box !== null && String(box.tooltip).indexOf("agent:") >= 0, "the search box says its filters under the pointer")
           if (field) field.forceActiveFocus()
           overlay.type("agent:sora after:3d")
           overlay.key(Qt.Key_Return)
@@ -174,14 +194,13 @@ ShellRoot {
                         && titles.indexOf("Translate “good morning” into Japanese and Greek 🌅") < 0,
                         "after:3d keeps today's and drops Sora's five-day-old chat")
           overlay.check(overlay.argvLog.indexOf("agent:sora") < 0, "the filters are not in any argv")
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
           if (field) { field.forceActiveFocus(); overlay.key(Qt.Key_Escape); overlay.type("garden before:someday"); overlay.key(Qt.Key_Return) }
         },
         function() {},
         function() {
           overlay.check(overlay.textItem("Left out: before:") !== null, "a filter it cannot read is said, not swallowed")
-          var card = overlay.find(overlay.pageRoot(), function(i) { return i.foldable === true && i.title === "Saving and privacy" })
-          if (card && !card.expanded) card.flip()
+          overlay.click(overlay.named("savingDoor"), "Saving and privacy")
         },
         function() {
           var row = overlay.find(overlay.pageRoot(), function(i) { return i.label === "Names and summaries" })
@@ -219,7 +238,7 @@ ShellRoot {
           overlay.check(overlay.textItem("Hazel") !== null, "a renamed agent's chat shows its current name")
           overlay.check(overlay.textItem("Scout") !== null, "a removed agent's chat shows the name it was saved under")
           // The search box, from the keyboard.
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
           if (field) field.forceActiveFocus()
           overlay.check(field !== null && field.activeFocus, "the search box takes the focus")
           overlay.type("WATERING")
@@ -274,31 +293,38 @@ ShellRoot {
         function() {
           overlay.check(overlay.chatTitled("garden plan") !== null, "the rename landed in the chat")
           overlay.check(overlay.argvLog.toLowerCase().indexOf("garden plan") < 0, "the new title was not in argv")
-          // The chips: Hazel's chats only, then all again.
-          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search all chats") === 0 })
+          // The filter beside the search box: Hazel's chats only, then all again.
+          var field = overlay.find(overlay.pageRoot(), function(i) { return String(i.placeholderText).indexOf("Search chats") === 0 })
           if (field) { field.forceActiveFocus(); overlay.key(Qt.Key_Escape) }
         },
         function() {
-          overlay.click(overlay.button("Hazel"), "the Hazel chip")
+          var sel = overlay.named("chatFilter")
+          overlay.check(sel !== null && sel.shown === "all", "the filter says All chats")
+          overlay.click(sel, "the chat filter")
         },
+        function() { overlay.chooseFilter("hazel") },
         function() {
           var b = overlay.browser()
           // One: she spoke in the forecast chat; being asked a question in the
           // garden chat (an aside) does not make her one of its speakers.
-          overlay.check(b && b.agentFilter === "hazel" && b.chatRowCount === 1, "the Hazel chip keeps the chat she spoke in (" + (b ? b.chatRowCount : "") + ")")
-          overlay.click(overlay.button("Hazel"), "the Hazel chip again")
+          overlay.check(b && b.agentFilter === "hazel" && b.chatRowCount === 1, "Hazel keeps the chat she spoke in (" + (b ? b.chatRowCount : "") + ")")
+          overlay.click(overlay.named("chatFilter"), "the chat filter again")
         },
+        function() { overlay.chooseFilter("all") },
         function() {
           var b = overlay.browser()
-          overlay.check(b && b.agentFilter === "all" && b.chatRowCount === 7, "a second click shows every chat again")
-          // The card is folded once there are chats: open it from the keyboard.
-          var card = overlay.find(overlay.pageRoot(), function(i) { return i.foldable === true && i.title === "Saving and privacy" })
-          overlay.check(card !== null && card.expanded === false, "the settings card starts folded when chats are saved")
-          if (card) card.flip()
+          overlay.check(b && b.agentFilter === "all" && b.chatRowCount === 7, "All chats shows every chat again")
+          // Saving and privacy is one line under the list: open it from the keyboard.
+          var door = overlay.named("savingDoor")
+          overlay.check(door !== null && door.text === "Saving on · kept forever", "under the list, saving's state in one line (" + (door ? door.text : "") + ")")
+          overlay.check(overlay.named("savingPane") === null && overlay.named("set-saveChats") === null, "its settings are not drawn until asked for")
+          if (door) door.forceActiveFocus()
+          overlay.key(Qt.Key_Space)
         },
         function() {
           var t = overlay.find(overlay.pageRoot(), function(i) { return i.label === "Save conversations" })
-          overlay.check(t !== null, "opened, it shows Save conversations")
+          overlay.check(overlay.named("savingPane") !== null && t !== null, "Space on it opens Saving and privacy, with Save conversations")
+          overlay.check(overlay.named("composer") === null, "in the chat's place: no composer under it")
           overlay.click(overlay.buttonStarting("⚠ Delete all saved chats"), "Delete all: arm")
         },
         function() {
@@ -323,7 +349,7 @@ ShellRoot {
         function() { console.warn("PREVIEW done: " + overlay.passed + " passed, " + overlay.failed + " failed") }
       ]
       return [
-        function() { overlay.put("saveChats", want !== "empty"); overlay.reread() },
+        function() { overlay.put("saveChats", want !== "empty" && want !== "turnon"); overlay.reread() },
         function() {
           if (overlay.narrow) overlay.setNarrow()
           if (want === "rail") overlay.poke("navCompact", true)
@@ -346,7 +372,18 @@ ShellRoot {
             var f = overlay.named("composerField")
             if (f) { f.forceActiveFocus(); overlay.type("WATER THE FERNS TOO") }
             if (want !== "new") overlay.click(overlay.named("sendMessage"), "Send")
+          } else if (want === "saving") {
+            overlay.click(overlay.named("savingDoor"), "Saving and privacy")
+          } else if (want === "reveal") {
+            // What settings search hands over for "Keep saved chats".
+            overlay.reveal({ kind: "setting", page: "chats", anchor: "set-chatRetention", label: "Keep saved chats" })
+          } else if (want === "turnon") {
+            overlay.check(overlay.named("savingDoor") !== null && overlay.named("savingDoor").text === "Saving off · nothing is kept",
+                          "saving off is said under the list")
+            overlay.click(overlay.named("turnOnSaving"), "Turn on saving")
           } else if (want === "find") {
+            overlay.check(overlay.named("findInChat") === null, "Find in conversation is not drawn until asked for")
+            overlay.click(overlay.named("findToggle"), "Find")
             var g = overlay.named("findInChat")
             if (g) { g.forceActiveFocus(); overlay.type("SUNNY") }
           }
@@ -395,6 +432,30 @@ ShellRoot {
             overlay.check(comp !== null && comp.visible, "the composer stays in place under it")
           }
           if (want === "find") overlay.check(b.find === "sunny" && b.findHits === 1, "Find in conversation keeps the one exchange that matches (" + b.findHits + ")")
+          if (want === "saving" || want === "reveal") {
+            var pane = overlay.named("savingPane")
+            overlay.check(pane !== null && overlay.named("set-saveChats") !== null && overlay.named("deleteAllChats") !== null,
+                          "Saving and privacy is open, with its settings and Delete all")
+            overlay.check(overlay.named("composer") === null && overlay.named("chatMembers") === null, "in the chat's place")
+            overlay.check(overlay.browser().savedChatOpen, "and the chat is still the one open behind it")
+          }
+          if (want === "reveal") {
+            var row = overlay.named("set-chatRetention")
+            overlay.check(row !== null && overlay.searchNote === "", "a search result inside it opened it and found its row (" + overlay.searchNote + ")")
+          }
+          if (want === "saving") overlay.click(overlay.named("savingDone"), "Done")
+          if (want === "turnon") {
+            overlay.check(overlay.setting("saveChats", false) === true, "Turn on saving writes saveChats")
+            overlay.check(overlay.named("turnOnSaving") === null, "and the button goes")
+            overlay.check(overlay.named("savingDoor").text.indexOf("Saving on") === 0, "the line under the list says saving is on")
+          }
+        },
+        function() {
+          if (want === "saving") {
+            overlay.check(overlay.named("savingPane") === null && overlay.named("composer") !== null, "Done goes back to the chat")
+            var door = overlay.named("savingDoor")
+            overlay.check(door !== null && door.activeFocus, "and the keyboard is back on the line that opened it")
+          }
           console.warn("PREVIEW done: " + overlay.passed + " passed, " + overlay.failed + " failed")
         }
       ]

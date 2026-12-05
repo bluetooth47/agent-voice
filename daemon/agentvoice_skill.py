@@ -57,7 +57,7 @@ SETTING_NOTE = 90
 PAGE_LABELS = {
     "OverviewPage": "Overview", "AgentsPage": "Agents",
     "AgentDetailsPage": "Agent details", "CommunalPage": "Communal",
-    "CrewMapPage": "Crew map", "ChatsPage": "Chats", "ListeningPage": "Microphone and wake phrase",
+    "CrewMapPage": "Crew map", "ChatsPage": "Chats", "ListeningPage": "Listening",
     "ConversationPage": "Conversation", "VoicePage": "Voice and sounds",
     "OtherSettingsPage": "Other settings", "AboutPage": "About",
 }

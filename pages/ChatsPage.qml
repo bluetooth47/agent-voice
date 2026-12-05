@@ -12,17 +12,22 @@ import "../ui"
 // the overlay behind a lone "Conversation" button on its top row -- a name
 // the Conversation settings page already had.
 //
-// At the top, what is kept and for how long: the three privacy settings
+// The page is the browser (Chats.qml), the same one Agent details and
+// Communal show filtered, given the whole window: a title, an intro line
+// and a card above it left the open chat room for three messages.
+//
+// What is kept and for how long is still here: the three privacy settings
 // that used to be on Display (`saveChats`, `chatRetention`, `keepHistory`,
-// same names and values), where the chats are and what they take up, and
-// Delete all saved chats. Under it the browser (Chats.qml), the same one
-// Agent details and Communal show filtered.
+// same names and values), names and summaries, where the chats are and
+// what they take up, and Delete all saved chats. They are the `saving`
+// rows below, which the browser shows in the chat's place when its
+// "Saving on · kept forever" line under the list is pressed.
 Column {
   id: page
 
   required property var s
 
-  spacing: Style.space(14)
+  spacing: 0
 
   readonly property bool saving: page.s.setting("saveChats", false) === true
   // What one name-and-summary side turn takes, measured on Claude Code
@@ -108,29 +113,16 @@ Column {
     purger.running = true
   }
 
-  PageHeader {
-    width: parent.width
-    title: "Chats"
-    subtitle: "Every saved conversation, and this session's. Search them, read them, and pick one up again."
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-  }
-
-  Card {
+  // Saving and privacy, in one line: what the browser writes under its list.
+  readonly property string savingStatus: page.saving ? "Saving on · " + page.retentionText
+                                                     : "Saving off · nothing is kept"
+  // The rows the browser shows in the chat's place (its settingsPane). Not
+  // drawn here: it takes them as its own child.
+  Column {
     id: saving
-    width: parent.width
-    title: "Saving and privacy"
-    subtitle: (page.saving ? "Saving on · " + page.retentionText : "Saving off: nothing is kept once a conversation ends")
-              + (page.statsRead && page.chatCount > 0
-                 ? " · " + page.chatCount + (page.chatCount === 1 ? " chat, " : " chats, ") + page.sizeText(page.stats.bytes)
-                 : "")
-    foldable: true
-    expanded: page.s.chatsSettingsOpen !== undefined ? page.s.chatsSettingsOpen
-              : !(page.saving && page.chatCount > 0)
-    onToggled: function(open) { page.s.chatsSettingsOpen = open }
-    foreground: page.s.foreground
-    accent: page.s.accent
-    fontFamily: page.s.fontFamily
+    visible: false
+    width: parent ? parent.width : 0
+    spacing: Style.space(12)
 
     ToggleRow {
       objectName: "set-saveChats"
@@ -214,7 +206,7 @@ Column {
       objectName: "set-keepHistory"
       width: parent.width
       label: "Keep this session's conversation"
-      hint: "“This session” below. In memory only, readable by you alone, gone at logout."
+      hint: "“This session”, first in the chat list. In memory only, readable by you alone, gone at logout."
       help: "Off deletes what is already kept. Separate from saving: keeping this session's " +
             "view writes nothing to disk, and saving chats does not need it."
       checked: page.s.setting("keepHistory", true) === true
@@ -226,56 +218,44 @@ Column {
     }
 
     // Where they are, what they take up, and the one way to remove them all.
-    Item {
+    Column {
       width: parent.width
-      height: Math.max(storeText.implicitHeight, purgeButton.implicitHeight)
-
-      Column {
-        id: storeText
-        anchors.left: parent.left
-        anchors.right: purgeButton.left
-        anchors.rightMargin: Style.space(12)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(2)
-        Text {
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: !page.statsRead ? "Reading what is saved…"
-                : !page.stats.exists || page.chatCount === 0 ? "No saved chats in " + page.where
-                : page.chatCount + (page.chatCount === 1 ? " saved chat" : " saved chats")
-                  + (Number(page.stats.pinned) > 0 ? " (" + page.stats.pinned + " pinned)" : "")
-                  + " · " + page.sizeText(page.stats.bytes) + " · " + page.where
-          textFormat: Text.PlainText
-          color: page.s.foreground
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Text {
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: "Delete all removes every agent's saved chats, pinned ones too, and cannot be undone. " +
-                "This session's view, and what each agent's own program keeps of its conversations, are not touched."
-          color: page.s.dim
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Text {
-          width: parent.width
-          visible: page.purgeNote !== ""
-          wrapMode: Text.Wrap
-          text: page.purgeNote
-          textFormat: Text.PlainText
-          color: page.s.dim
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
+      spacing: Style.space(8)
+      Text {
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: !page.statsRead ? "Reading what is saved…"
+              : !page.stats.exists || page.chatCount === 0 ? "No saved chats in " + page.where
+              : page.chatCount + (page.chatCount === 1 ? " saved chat" : " saved chats")
+                + (Number(page.stats.pinned) > 0 ? " (" + page.stats.pinned + " pinned)" : "")
+                + " · " + page.sizeText(page.stats.bytes) + " · " + page.where
+        textFormat: Text.PlainText
+        color: page.s.foreground
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
-
+      Text {
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: "Delete all removes every agent's saved chats, pinned ones too, and cannot be undone. " +
+              "This session's view, and what each agent's own program keeps of its conversations, are not touched."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        visible: page.purgeNote !== ""
+        wrapMode: Text.Wrap
+        text: page.purgeNote
+        textFormat: Text.PlainText
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
       DangerButton {
         objectName: "deleteAllChats"
         id: purgeButton
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
         text: "Delete all saved chats"
         enabled: page.chatCount > 0
         busy: purger.running
@@ -283,7 +263,7 @@ Column {
         question: "Delete all " + page.chatCount + (page.chatCount === 1 ? " saved chat" : " saved chats")
                   + ", every agent's, pinned too?"
         confirmText: "Delete all"
-        maxWidth: Math.max(Style.space(260), parent.width * 0.6)
+        maxWidth: parent.width
         foreground: page.s.foreground
         urgent: page.s.urgent
         fontFamily: page.s.fontFamily
@@ -295,11 +275,17 @@ Column {
   Chats {
     id: browser
     width: parent.width
-    // The rest of the page's window, so the list and the open chat scroll
-    // inside it and the page itself does not.
-    height: Math.max(Style.space(420), (page.s.pageScroll ? page.s.pageScroll.height : Style.space(600))
-                                       - y - Style.space(20))
+    // The page's window, so the list and the open chat scroll inside it and
+    // the page itself does not -- unless Saving and privacy is open and
+    // taller than that, when the page scrolls to the rest of it.
+    height: Math.max(Style.space(420), settingsNeeded,
+                     (page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) - y - Style.space(20))
     s: page.s
     followSummon: true
+    settingsLabel: page.savingStatus
+    settingsDetail: page.statsRead && page.chatCount > 0
+                    ? page.chatCount + (page.chatCount === 1 ? " chat, " : " chats, ") + page.sizeText(page.stats.bytes) : ""
+    settingsPane: saving
+    onSaveChatsWanted: page.s.put("saveChats", true)
   }
 }

@@ -15,7 +15,7 @@ through the real ChatStore into PREVIEW_DATA:
   forecast chat's, a summary on the pinned chat, which keeps its own
   (renamed) title.
 
-PREVIEW_ARG=empty writes nothing: the empty page. PREVIEW_ARG=names adds
+PREVIEW_ARG=empty (or turnon) writes nothing: the empty page. PREVIEW_ARG=names adds
 two chats that open with the same words and are about different things,
 each with the name its agent wrote."""
 import os
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-if os.environ.get("PREVIEW_ARG", "") == "empty":
+if os.environ.get("PREVIEW_ARG", "") in ("empty", "turnon"):
     raise SystemExit(0)
 
 sys.path.insert(0, sys.argv[1])

@@ -70,8 +70,8 @@ FocusScope {
         required property var modelData
         readonly property bool selected: modelData.id === nav.current
         width: list.width
-        // Grows for a label that wraps ("Microphone and wake phrase" is
-        // wider than the sidebar), rather than running into the page.
+        // Grows for a label that wraps (a page name wider than the
+        // sidebar), rather than running into the page.
         height: nav.compact ? Math.round(Style.spacing.controlHeight * 0.95)
                 : Math.max(Math.round(Style.spacing.controlHeight * 0.85),
                            entryLabel.implicitHeight + Style.space(8))

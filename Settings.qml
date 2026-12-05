@@ -111,7 +111,7 @@ Item {
     { id: "communal",     label: "Communal",     icon: "\u{f0849}", badge: changedOutside("communal") > 0 ? "!" : "" },
     { id: "crew",         label: "Crew map",     icon: "\u{f0b58}", badge: crewUnreadable || crewOutsideAt !== "" ? "!" : "" },
     { id: "chats",        label: "Chats",        icon: "\u{f0822}" },
-    { id: "listening",    label: "Microphone and wake phrase",    icon: "\u{f036c}" },
+    { id: "listening",    label: "Listening",    icon: "\u{f036c}" },
     { id: "conversation", label: "Conversation", icon: "\u{f0b79}" },
     { id: "voice",        label: "Voice and sounds",        icon: "\u{f057e}" },
     { id: "other",        label: "Other settings", icon: "\u{f0493}" },
@@ -1366,10 +1366,6 @@ Item {
   // The saved chat open on the Chats page, kept for the session so leaving
   // the page and coming back finds it open; set to open one from elsewhere.
   property string openChat: ""
-  // The Chats page's "Saving and privacy" card, open or folded, once
-  // somebody has opened or folded it; until then the page decides (open
-  // while nothing is saved, so the switch that saves is in plain sight).
-  property var chatsSettingsOpen: undefined
   // UI plan: the page list folded to a rail of icons, for a page that wants
   // the width (the Chats thread). Kept for the session, like the above.
   property bool navCompact: false

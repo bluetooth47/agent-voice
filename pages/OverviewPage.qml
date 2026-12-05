@@ -419,7 +419,7 @@ Column {
                  "turned it down -- exactly that, not every wake that did not happen. \"Unsure\" " +
                  "is the grammar engine hearing the phrase below the confidence bar. \"Held\" " +
                  "is a name one stage heard and the other did not confirm, with both stages made " +
-                 "to agree (Microphone and wake phrase)." +
+                 "to agree (Listening)." +
                  (page.part && page.part.wakes_by && page.part.wakes_by.confirmed
                   ? " " + page.part.wakes_by.confirmed + " confirmed by the second check." : "") +
                  (page.part && page.part.limit_hits ? " " + page.part.limit_hits +
@@ -504,7 +504,7 @@ Column {
         id: gateLink
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        text: "Microphone and wake phrase ›"
+        text: "Listening settings ›"
         foreground: page.s.foreground
         accent: page.s.accent
         dim: page.s.dim

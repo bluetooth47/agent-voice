@@ -112,7 +112,7 @@ rhymes with it, and put the threshold between the two peaks.
 
 ### Tuning a wake word that misses
 
-The **Microphone and wake phrase** page is drawn the way a wake word
+The **Listening** page is drawn the way a wake word
 travels, as four numbered stages, each holding only its own settings:
 
 1. **Microphone**: the live level with the gate drawn on it; the gate fixed
@@ -131,7 +131,7 @@ travels, as four numbered stages, each holding only its own settings:
    others decide alone), Vosk's confidence bar, and today's wakes and
    turn-downs.
 
-![The Microphone and wake phrase page (then called Listening): four numbered stages down the page, the microphone with its live level and gate, the first listener with its engine, the second check greyed with the reason on Vosk, and the decision](screenshots/listening.png)
+![The Listening page: four numbered stages down the page, the microphone with its live level and gate, the first listener with its engine, the second check greyed with the reason on Vosk, and the decision](screenshots/listening.png)
 
 Fine-tuning is folded under each stage's own Advanced, and each setting has
 a reset. **Test my wake word** sits underneath: it runs the whole pipeline.
@@ -140,7 +140,7 @@ the live transcript.
 
 ### When a wake counts
 
-Microphone and wake phrase → **When a wake counts** decides which stages have to agree. With
+Listening → **When a wake counts** decides which stages have to agree. With
 sherpa-onnx there are two: the spotter, which hears every frame, and the
 second check, Vosk and Whisper listening again to a short burst of speech.
 
@@ -175,7 +175,7 @@ The microphone gate decides which frames are you talking, which is what ends
 your turn. A fixed number suits one room: a fan coming on puts the noise above
 it and a turn never ends until its 30-second ceiling, while a quiet evening
 leaves it far above the floor and a soft word is cut off. **Gate follows the
-room** (Microphone and wake phrase → Microphone, off by default) makes the gate the room's
+room** (Listening → Microphone, off by default) makes the gate the room's
 noise floor plus a margin, and shows both live.
 
 It learns only from frames that cannot be you talking to it: the wake phase,
@@ -385,10 +385,10 @@ summary (the words go to `agentvoice chats search` on stdin, never on a
 command line). It takes filters too: `agent:Sora` (an id or a name; quote
 two words), `after:2026-11-01` and `before:2026-11` (also `today`,
 `yesterday`, `7d`, `2w`); a filter it cannot read is named under the box
-rather than quietly dropped. Chips keep one agent's chats, or those more
-than one agent spoke in.
+rather than quietly dropped. The menu beside the box (**All chats**) keeps
+one agent's chats, or those more than one agent spoke in.
 
-![The Chats page: the saving and privacy card, the search box and agent chips, this session and the saved chats grouped as Pinned, Today and This week, and one chat open with its buttons and its exchanges drawn as a messaging app draws them](screenshots/chats.png)
+![The Chats page in an earlier layout: the saving and privacy card, the search box and agent chips, this session and the saved chats grouped as Pinned, Today and This week, and one chat open with its buttons and its exchanges drawn as a messaging app draws them](screenshots/chats.png)
 
 **Names and summaries** (on by default; Chats → Saving and privacy). Two
 minutes after a saved chat goes quiet, the agent that had the conversation
@@ -407,7 +407,8 @@ agent**, **Share with…**, **Rename**, **Pin**, **Export** (Markdown, into
 right now. Agent details → Chats shows the same list for one agent, and
 Communal → Chats the conversations between agents.
 
-The card at the top of the page (**Saving and privacy**) holds the three
+**Saving and privacy** opens from the line under the chat list, which says
+whether saving is on, and takes the chat's place until **Done**. It holds the
 settings, says where the chats are and how much room they take, and has
 **Delete all saved chats**, which asks first, says how many will go, and
 cannot be undone. It removes every agent's saved chats, pinned ones too,
@@ -458,7 +459,7 @@ own tools or a shell command. The page says so.
 "Allow all in this chat" still ends when the service restarts, including
 for a chat continued afterwards.
 
-While you talk, Microphone and wake phrase → **Live transcript** can show what is heard so far.
+While you talk, Listening → **Live transcript** can show what is heard so far.
 **Accurate** shows Vosk's rough text first and replaces each part with
 Whisper's at every pause you leave, so by the time you stop, what is on
 screen is what will be sent. Whisper's text never falls back to Vosk's for

@@ -1,9 +1,13 @@
 """The settings pages after the UI plan (ui-implementation-plan.md).
 
-Listening became "Microphone and wake phrase" and holds everything about
-your voice coming in, transcription included; Voice became "Voice and
-sounds" and holds everything going out. Page ids and setting keys are
-unchanged, so links, search and shell.json keep working.
+Listening holds everything about your voice coming in, transcription
+included; Voice became "Voice and sounds" and holds everything going out.
+Page ids and setting keys are unchanged, so links, search and shell.json
+keep working.
+
+Listening was "Microphone and wake phrase" for one commit of the plan. The
+name was wider than the sidebar, wrapped to two lines there, and was taken
+back at the user's word (2026-12-04): the page is Listening everywhere.
 """
 from __future__ import annotations
 
@@ -21,11 +25,11 @@ def _labels() -> dict[str, str]:
     return dict(re.findall(r'\{ id: "(\w+)",\s+label: "([^"]+)"', text))
 
 
-def test_the_two_pages_are_renamed_and_keep_their_ids():
+def test_the_pages_names_and_ids():
     labels = _labels()
-    assert labels["listening"] == "Microphone and wake phrase"
+    assert labels["listening"] == "Listening"
     assert labels["voice"] == "Voice and sounds"
-    assert 'title: "Microphone and wake phrase"' in page("Listening")
+    assert 'title: "Listening"' in page("Listening")
     assert 'title: "Voice and sounds"' in page("Voice")
 
 
@@ -37,12 +41,16 @@ def test_search_sends_transcription_to_the_input_page():
     assert where["speakReplies"] == "voice" and where["chimes"] == "voice"
 
 
-def test_no_visible_text_names_the_old_pages():
-    """Navigation, titles, search and help move together (the plan)."""
-    for path in [ROOT / "Setup.qml", *sorted((ROOT / "pages").glob("*.qml"))]:
+def test_no_visible_text_names_a_page_by_a_name_it_does_not_have():
+    """Navigation, titles, search and help move together (the plan): nothing
+    drawn, generated or documented still says the name Listening had for one
+    commit, or calls Voice and sounds the Voice page."""
+    sources = [ROOT / "Setup.qml", ROOT / "Settings.qml", ROOT / "README.md",
+               ROOT / "daemon" / "agentvoice_skill.py",
+               *sorted((ROOT / "pages").glob("*.qml")), *sorted((ROOT / "ui").glob("*.qml"))]
+    for path in sources:
         text = path.read_text()
-        for stale in ("on the Listening page", "Listening settings ›", "on Listening.\"",
-                      "(Listening).", "on the Voice page"):
+        for stale in ("Microphone and wake phrase", "on the Voice page"):
             visible = [ln for ln in text.splitlines()
                        if stale in ln and not ln.strip().startswith("//")]
             assert visible == [], f"{path.name}: {visible}"

@@ -29,6 +29,9 @@ Column {
   property var filters: []
   property var active: []
   property int debounceMs: 250
+  // Said under the pointer and to a screen reader: what the box understands
+  // beyond plain words, when the placeholder has no room for it.
+  property string tooltip: ""
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -64,6 +67,7 @@ Column {
       foreground: search.foreground
       accent: search.accent
       font.family: search.fontFamily
+      Accessible.description: search.tooltip
       leftPadding: horizontalPadding + Style.space(18)
       rightPadding: horizontalPadding + (text !== "" ? Style.space(22) : 0)
       onTextEdited: debounce.restart()
@@ -85,6 +89,16 @@ Column {
       font.family: search.fontFamily
       font.pixelSize: Style.font.body
     }
+    // Over the field for the pointer's position only: clicks, the caret and
+    // the I-beam stay the field's.
+    MouseArea {
+      id: fieldHover
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.NoButton
+      cursorShape: Qt.IBeamCursor
+    }
+    Tip { tipText: search.tooltip; shown: fieldHover.containsMouse && !field.activeFocus; fontFamily: search.fontFamily }
     Text {
       visible: field.text !== ""
       anchors.right: parent.right

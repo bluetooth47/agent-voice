@@ -8,7 +8,7 @@ read is replaced by Whisper's text. What has to hold:
   read (the flicker the plan warned about), even when a short piece is
   thrown away to be heard again as part of a longer one;
 - "on" and "auto" show what they always showed;
-- "accurate" loads Vosk like "on", and is offered on Microphone and wake phrase.
+- "accurate" loads Vosk like "on", and is offered on Listening.
 
 The daemon's own `hear()` is driven, with a Vosk-shaped fake and the real
 Utterance, on an executor that runs only when told to.
