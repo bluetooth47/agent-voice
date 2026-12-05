@@ -286,11 +286,12 @@ def test_a_spawn_that_never_started_is_said_out_loud():
 def test_the_switch_is_hidden_until_there_is_an_engine_to_switch():
     """The install offer in the same panel says a switch that cannot turn
     anything on should not be shown. The hero is never hidden, so it was
-    shown anyway -- directly above that offer."""
+    shown anyway -- directly above that offer. Since the UI plan the switch
+    has its own labelled row at the foot, and the whole row hides."""
     panel = (ROOT / "Panel.qml").read_text()
-    block = panel[panel.index("trailingControl: Component {"):]
-    block = block[:block.index("\n        }")]
-    assert "visible: voice.engineInstalled" in block
+    row = panel[panel.index("      // --- the service ---"):]
+    row = row[:row.index("ToggleSwitch {")]
+    assert row.count("visible: voice.engineInstalled") == 2   # separator and row
 
 
 def test_every_way_of_toggling_is_guarded_not_just_the_switch():
@@ -1162,3 +1163,22 @@ def test_the_limit_line_is_worked_out_again_after_midnight():
         assert "minuteTick" in page[page.index(prop):page.index(prop) + 200]
     count = page[page.index("readonly property int limitToday"):]
     assert count.index("minuteTick") < count.index("formatDate")
+
+
+def test_the_popup_says_what_the_microphone_open_mic_and_service_are_doing():
+    """UI plan (popup): the microphone's state beside its button, open mic
+    with its own On/Off and an action, the service switch on a labelled row
+    of its own, the main agent's level in its settings' words, and no voice
+    picker (voices are chosen in Settings)."""
+    panel = (ROOT / "Panel.qml").read_text()
+    assert 'text: voice.micOff ? "Unmute mic" : "Mute mic"' in panel
+    assert "text: voice.micStatusText" in panel
+    assert '"On · " + voice.openMicMinutes + " min left" : "Off"' in panel
+    assert 'text: voice.openMicOn ? "Turn off" : "Turn on"' in panel
+    assert 'text: "Voice service"' in panel
+    assert 'Accessible.name: "Voice service"' in panel
+    assert "trailingControl" not in panel
+    for words in ('"Trust everything"', '"Edits are fine"', '"Ask first"', '"Read-only"'):
+        assert words in panel, words
+    assert "text: voice.mainLevelLabel" in panel and "tooltip: voice.mainPosture" in panel
+    assert "Dropdown {" not in panel and "voiceOptions" not in panel

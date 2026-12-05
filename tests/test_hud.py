@@ -376,3 +376,47 @@ def test_more_unfolds_the_locked_readout_and_folds_when_it_goes():
     toggle = toggle[:toggle.index("\n          }\n")]
     assert "visible: hud.locked &&" in toggle
     assert "onClicked: hud.expanded = !hud.expanded" in toggle
+
+
+def test_one_readout_on_one_screen_not_one_per_bar():
+    """There is a widget, and so a Hud, on every bar. Unpinned, all of them
+    opened on the focused output in the same corner, and unfolding the top
+    one left the folded ones showing through its translucent background
+    ("More still shows the smaller one behind it"; four agentvoice-hud
+    surfaces at one spot in `hyprctl layers`). Each is pinned to its bar's
+    screen, and only the one the widget's chooser names is drawn, decided
+    when a readout starts. bench/preview's hudstack target shows it."""
+    assert "visible: showing && here" in HUD
+    claim = HUD[HUD.index("function claim()"):]
+    claim = claim[:claim.index("\n  }")]
+    assert 'target === "" || target === hud.screenName' in claim
+    busy = HUD[HUD.index("onBusyChanged: {"):]
+    busy = busy[:busy.index("} else if")]
+    # A new readout picks; one already up stays where it is.
+    assert "if (!showing) claim()" in busy
+    panel = _code(ROOT / "Panel.qml")
+    block = panel[panel.index("  Hud {"):]
+    block = block[:block.index("\n  }") + 4]
+    assert "screen: voice.ownWindow ? voice.ownWindow.screen : null" in block
+    assert "chooseScreen: voice.readoutScreen" in block
+    chooser = panel[panel.index("function readoutScreen()"):]
+    chooser = chooser[:chooser.index("\n  }")]
+    # Every widget has to pick the same one: the focused output when a bar
+    # is on it, else the first by name; nothing to choose with one bar.
+    assert "moduleWidgets(voice.moduleName)" in chooser
+    assert 'if (names.length < 2) return ""' in chooser
+    assert "names.indexOf(focused) >= 0 ? focused : names.sort()[0]" in chooser
+
+
+def test_the_popup_more_is_one_control_the_keyboard_reaches():
+    panel = _code(ROOT / "Panel.qml")
+    more = panel[panel.index('objectName: "lastHeardMore"'):]
+    more = more[:more.index("\n          }\n        }")]
+    # Label and arrow in one Text, inside the one clickable area.
+    assert 'text: lastExchange.expanded ? "less ▴" : "more ▾"' in more
+    assert more.count("onClicked:") == 1
+    assert "Accessible.role: Accessible.Button" in more
+    targets = panel[panel.index("readonly property var targets:"):]
+    targets = targets[:targets.index("return out")]
+    assert 'out.push("more")' in targets
+    assert 'name === "more"' in panel

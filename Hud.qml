@@ -103,6 +103,24 @@ PanelWindow {
 
   property bool showing: false
 
+  // One readout on one screen. There is a bar, and so a widget and a HUD,
+  // on every monitor; unpinned, all four of them opened on the focused
+  // output in the same corner, one on top of the other. Unfolding one with
+  // "more" left the three folded ones showing through its translucent
+  // background -- reported as "opening More still shows the smaller one
+  // behind it". So each HUD is pinned to its own bar's screen (`screen`, set
+  // by the widget) and only the one `chooseScreen()` names is drawn: the
+  // focused output, decided when a readout starts and kept until it closes,
+  // the way Omarchy's notifications pick theirs. "" from it, or no chooser
+  // at all, means this one: a single bar, or a preview with no bar.
+  property var chooseScreen: null
+  readonly property string screenName: hud.screen ? String(hud.screen.name || "") : ""
+  property bool here: true
+  function claim() {
+    var target = typeof hud.chooseScreen === "function" ? String(hud.chooseScreen() || "") : ""
+    hud.here = target === "" || target === hud.screenName
+  }
+
   // Unfolded by the "more" in its header: the question and the answer in
   // full, wrapped, rather than the two lines of their newest words --
   // reported from use as "just the last two lines of it". Folds again when
@@ -122,6 +140,8 @@ PanelWindow {
   onBusyChanged: {
     if (busy) {
       linger.stop()
+      // A new readout picks its screen; one already up stays where it is.
+      if (!showing) claim()
       showing = true
       wasPreview = preview
     } else if (showing && wasPreview) {
@@ -201,7 +221,7 @@ PanelWindow {
                                                          Math.max(minWidth - pad * 2,
                                                                   wanted + Style.space(2))))
 
-  visible: showing
+  visible: showing && here
   implicitWidth: textWidth + pad * 2
   // Locked: everything in the body is a fixed height, so this is a constant.
   // Unfolded, it grows up to the same bound and scrolls past it.

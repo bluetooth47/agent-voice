@@ -369,6 +369,27 @@ Panel {
     if (home !== "" && d.indexOf(home) === 0) return "~" + d.slice(home.length)
     return d
   }
+  // The microphone in words, beside the button that mutes it: the state
+  // label, which the hero used to carry in capitals, as a sentence.
+  readonly property string micStatusText: {
+    if (vState === "off") return "Microphone muted"
+    var said = String(voice.stateLabel).toLowerCase()
+    said = said.charAt(0).toUpperCase() + said.slice(1)
+    // An agent answering a typed turn, or a reply still playing (M2).
+    return voice.micMuted ? "Microphone paused · " + said : said
+  }
+  // What the running backend offers, from the daemon (Settings.levelLabel
+  // reads the same list: without "edits", the lowest level is Read-only).
+  property var vLevels: []
+  // The main agent's level in the words of its settings page.
+  readonly property string mainLevelLabel: {
+    var v = voice.permissionLevel
+    if (v === "trusted") return "Trust everything"
+    if (v === "edits") return "Edits are fine"
+    var levels = voice.vLevels
+    return !levels || levels.length === 0 || levels.indexOf("edits") >= 0 ? "Ask first" : "Read-only"
+  }
+
   // What the main agent may do, and where, in words: its chip's tooltip
   // (phase M3). The popup's own level picker is gone -- permissions are per
   // agent, set on the Agents page -- but what is in force stays one hover
@@ -487,6 +508,7 @@ Panel {
         if (d.agent !== undefined) voice.vAgent = String(d.agent)
         if (d.level !== undefined) voice.permissionLevel = String(d.level)
         if (d.posture !== undefined) voice.vPosture = String(d.posture)
+        if (Array.isArray(d.levels)) voice.vLevels = d.levels.map(function(l) { return String(l) })
         if (d.remembers !== undefined) voice.vRemembers = (d.remembers === true)
         if (d.overriding !== undefined) voice.vOverriding = String(d.overriding)
         voice.openMic = (d.open_mic && typeof d.open_mic === "object") ? d.open_mic : ({})
@@ -526,8 +548,33 @@ Panel {
   // below: that one is a KeyboardPanel and takes keyboard focus on every open,
   // which for a hands-free interface would mean roughly 25 seconds of typing
   // going to a status display after every utterance.
+  // This widget's own screen: the bar it sits in has one per monitor.
+  // `var`: QsWindow.window is typed QObject, and qmllint cannot see a
+  // screen on that.
+  readonly property var ownWindow: voice.QsWindow.window
+  readonly property string screenName: voice.ownWindow && voice.ownWindow.screen
+                                       ? String(voice.ownWindow.screen.name || "") : ""
+  // Which bar's HUD shows a readout (Hud.chooseScreen): the focused output
+  // when a bar is there, else the first, by name, so every widget picks the
+  // same one. "" with a single bar: there is nothing to choose between.
+  function readoutScreen() {
+    var peers = voice.bar && typeof voice.bar.moduleWidgets === "function"
+                ? voice.bar.moduleWidgets(voice.moduleName) : [voice]
+    var names = []
+    for (var i = 0; i < peers.length; i++) {
+      var n = peers[i] && peers[i].screenName !== undefined ? String(peers[i].screenName) : ""
+      if (n !== "" && names.indexOf(n) < 0) names.push(n)
+    }
+    if (names.length < 2) return ""
+    var focused = voice.bar && typeof voice.bar.focusedScreenName === "function"
+                  ? String(voice.bar.focusedScreenName() || "") : ""
+    return names.indexOf(focused) >= 0 ? focused : names.sort()[0]
+  }
+
   Hud {
     bar: voice.bar
+    screen: voice.ownWindow ? voice.ownWindow.screen : null
+    chooseScreen: voice.readoutScreen
     fontFamily: voice.fontFamily
     enabled: voice.serviceActive && voice.setting("hud", true) === true
     lingerMs: voice.setting("hudLingerMs", 2000)
@@ -648,15 +695,6 @@ Panel {
     return "idle"
   }
 
-  readonly property var voiceOptions: [
-    { label: "Lessac — female", value: "lessac-medium" },
-    { label: "Lessac — female, low", value: "lessac-low" },
-    { label: "Amy — female", value: "amy-medium" },
-    { label: "Ryan — male", value: "ryan-medium" },
-    { label: "Joe — male", value: "joe-medium" },
-    { label: "HFC — male", value: "hfc_male-medium" }
-  ]
-
   // The five switches flipped day to day. Each is also on its page in the
   // overlay; these write the same keys through the same store.
   readonly property var quickToggles: [
@@ -674,15 +712,17 @@ Panel {
   property int cursor: 0
   readonly property var targets: {
     var out = []
-    if (voice.engineInstalled) out.push("service")
     if (voice.serviceActive) out.push("mic")
     if (voice.vTurnRunning) out.push("stop")
+    if (voice.serviceActive) out.push("openmic")
     out.push("agent:")
     for (var c = 0; c < voice.crew.length; c++) out.push("agent:" + voice.agentId(voice.crew[c]))
     for (var i = 0; i < voice.quickToggles.length; i++) out.push("toggle:" + voice.quickToggles[i].key)
-    if (voice.serviceActive) out.push("openmic")
+    if (voice.engineInstalled && voice.lastHasText) out.push("more")
     out.push("conversation")
     out.push("settings")
+    // Last, as it is drawn: the switch for the whole service, at the foot.
+    if (voice.engineInstalled) out.push("service")
     return out
   }
   function cursorOn(name) { return voice.cursorActive && voice.targets[voice.cursor] === name }
@@ -695,6 +735,7 @@ Panel {
     else if (name === "mic") voice.toggleMic()
     else if (name === "stop") voice.stopTurn()
     else if (name === "openmic") voice.toggleOpenMic()
+    else if (name === "more") voice.lastExpanded = !voice.lastExpanded
     else if (name === "conversation") { conversation.running = true; voice.close() }
     else if (name === "settings") voice.summon({})
     else if (name.indexOf("agent:") === 0)
@@ -727,6 +768,61 @@ Panel {
     fontFamily: voice.fontFamily
   }
 
+  // An agent's chip: its name and what it is doing. agentKey "" is the main
+  // agent.
+  component AgentChip: Button {
+    id: chip
+    property string agentKey: ""
+    readonly property var entry: voice.crewEntry(agentKey)
+    readonly property string st: voice.agentState(agentKey)
+    readonly property bool busyNow: st === "thinking" || st === "speaking" || st === "transcribing"
+    readonly property string name: agentKey === "" ? voice.mainLabel : voice.agentLabel(entry)
+    text: name + "  ·  " + st
+    // Locked readout (phase M3): as wide as its longest state, so
+    // "idle" turning into "transcribing" never rewraps the row of
+    // chips onto another line. Elided past the popup's width; the
+    // full name is in the tooltip.
+    // Measured bold, as a busy chip draws, with a fixed allowance
+    // for the icon, the same in every state (Codex review: a
+    // proportional font near the wrap could still add a row).
+    TextMetrics {
+      id: chipNow
+      font.family: voice.fontFamily
+      font.pixelSize: Style.font.caption
+      font.bold: chip.selected
+      text: chip.text
+    }
+    TextMetrics {
+      id: chipWidest
+      font.family: voice.fontFamily
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      text: chip.name + "  ·  transcribing"
+    }
+    width: voice.readoutLocked
+           ? Math.min(chips.width, implicitWidth - chipNow.width + chipWidest.width
+                                   + Style.space(4))
+           : Math.min(chips.width, implicitWidth)
+    iconText: busyNow ? "\u{f0e4e}" : "\u{f06a9}"
+    bordered: true
+    selected: busyNow
+    hasCursor: voice.cursorOn("agent:" + agentKey)
+    foreground: voice.fg
+    fontFamily: voice.fontFamily
+    fontSize: Style.font.caption
+    tooltipText: agentKey === ""
+                 ? voice.mainLabel + " answers to “" + voice.activePhrase + "” · " + (voice.usingEndpoint ? "endpoint" : (voice.programLabel(voice.mainAgent) || "no agent"))
+                   + (voice.serviceActive && voice.mainAgent !== "" ? " · " + voice.mainPosture : "")
+                 : name + " answers to “" + String(entry.name || "") + "” · " + voice.programLabel(String(entry.agent || "claude"))
+    onClicked: voice.summon({ page: "agents", agent: agentKey === "" ? "main" : agentKey })
+  }
+
+  // The popup's loaded contents, for bench/preview to find a control in.
+  function popupContent() { return panel.loadedContent }
+
+  // Whether Last heard has anything to unfold.
+  readonly property bool lastHasText: voice.lastTranscript !== "" || voice.readoutReply !== ""
+
   KeyboardPanel {
     id: panel
     anchorItem: button
@@ -756,13 +852,19 @@ Panel {
       width: parent.width
       spacing: Style.spacing.md
 
-      // The switch lives in the hero because turning the thing on is the first
-      // question anyone has when they open this panel.
+      // The service switch used to sit here, in the hero, and the mute beside
+      // it was the icon: two controls that look like one and do very
+      // different things (one unloads ~600MB, the other releases the
+      // microphone). The microphone now has its own row below, saying what
+      // it is doing beside the button that changes it, and the service has
+      // its own labelled row at the foot of the popup.
       PanelHero {
         id: hero
         width: parent.width
         title: "Agent Voice"
-        meta: voice.stateLabel
+        // The microphone row says what it is doing while it runs; this says
+        // so only when nothing is running to say it.
+        meta: voice.serviceActive ? "" : voice.stateLabel
         foreground: voice.fg
         fontFamily: voice.fontFamily
         iconOpacity: voice.serviceActive ? 1.0 : 0.5
@@ -787,7 +889,7 @@ Panel {
             MouseArea {
               anchors.fill: parent
               // Only while something is listening. With the service down the
-              // switch beside it is the control, and a second one that looks
+              // switch below is the control, and a second one that looks
               // identical and does nothing is worse than none.
               enabled: voice.serviceActive
               cursorShape: Qt.PointingHandCursor
@@ -795,21 +897,7 @@ Panel {
             }
           }
         }
-
-        trailingControl: Component {
-          ToggleSwitch {
-            // The offer below says the engine is a separate install and that
-            // a switch which cannot turn anything on should not be shown.
-            visible: voice.engineInstalled
-            checked: voice.serviceActive
-            busy: voice.busy
-            hasCursor: voice.cursorOn("service")
-            foreground: voice.fg
-            onToggled: voice.toggleService()
-          }
-        }
       }
-
       // Why a switch did nothing, when it did nothing. Takes no space at all
       // the rest of the time, which is almost always: `note` is set only by
       // toggleService refusing, or by a spawn that never started.
@@ -867,43 +955,60 @@ Panel {
       }
 
       // --- the live strip ---
-      // The microphone as a level, a mute that says what it does, and while
-      // a turn runs, the stop button.
+      // What the microphone is doing, said beside the button that changes
+      // it, then its level, and while a turn runs, the stop button.
       Column {
         width: parent.width
         spacing: Style.space(8)
         visible: voice.serviceActive
 
-        Row {
+        Item {
           width: parent.width
-          spacing: Style.space(10)
+          height: Math.max(micStatus.implicitHeight, micButton.implicitHeight)
 
-          LevelMeter {
+          Text {
+            id: micStatus
+            anchors.left: parent.left
+            anchors.right: micButton.left
+            anchors.rightMargin: Style.space(10)
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - micButton.width - parent.spacing
-            levelDb: voice.levelDb
-            gateDb: voice.pref("adaptiveGate", false) === true && !isNaN(voice.gateDb)
-                    ? voice.gateDb : voice.pref("micThresholdDb", -38)
-            idleText: voice.vState === "yielded" ? "lent to another app — back when it stops"
-                      : voice.vState === "locked" ? "closed while the screen is locked"
-                      : voice.vState === "off" ? "microphone off" : ""
-            foreground: voice.fg
-            fontFamily: voice.fontFamily
+            text: voice.micStatusText
+            // The wake phrase is a setting somebody typed.
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            color: voice.micOff ? voice.dim : voice.fg
+            font.family: voice.fontFamily
+            font.pixelSize: Style.font.body
           }
           Button {
             id: micButton
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: voice.micOff ? "Unmute" : "Mute"
+            text: voice.micOff ? "Unmute mic" : "Mute mic"
             iconText: voice.micOff ? "\u{f036d}" : "\u{f036c}"
             bordered: true
             hasCursor: voice.cursorOn("mic")
             foreground: voice.fg
             fontFamily: voice.fontFamily
-            tooltipText: "Release the microphone and keep the service warm (m)"
+            tooltipText: voice.micOff ? "Start listening again (m)"
+                                      : "Release the microphone and keep the service warm (m)"
             onClicked: voice.toggleMic()
           }
         }
 
+        LevelMeter {
+          width: parent.width
+          levelDb: voice.levelDb
+          gateDb: voice.pref("adaptiveGate", false) === true && !isNaN(voice.gateDb)
+                  ? voice.gateDb : voice.pref("micThresholdDb", -38)
+          idleText: voice.vState === "yielded" ? "lent to another app — back when it stops"
+                    : voice.vState === "locked" ? "closed while the screen is locked"
+                    : voice.vState === "off" ? "microphone off" : ""
+          foreground: voice.fg
+          fontFamily: voice.fontFamily
+        }
         // Said where somebody who has just muted it will be looking. Only
         // then: a hint that is always on screen stops being read. Lent to
         // another app is different: nothing here is waiting for a click.
@@ -913,7 +1018,7 @@ Panel {
           visible: voice.micOff || voice.vState === "yielded"
           text: voice.vState === "yielded"
                 ? "Listening again as soon as it stops."
-                : "Unmute, or click the microphone above, to start listening again."
+                : "Unmute mic, or click the microphone above, to start listening again."
           textFormat: Text.PlainText
           color: voice.dim
           font.family: voice.fontFamily
@@ -953,67 +1058,87 @@ Panel {
         }
       }
 
+      // --- open mic ---
+      // Not a setting: the daemon's state. On means listening without the
+      // wake word right now, for the agent spoken to last. Its own row with
+      // its state in words, where it used to be a tile among the settings
+      // that looked like one of them.
+      Item {
+        width: parent.width
+        visible: voice.serviceActive
+        height: Math.max(openMicText.implicitHeight, openMicButton.implicitHeight)
+
+        Row {
+          id: openMicText
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(8)
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Open mic"
+            color: voice.fg
+            font.family: voice.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Pill {
+            anchors.verticalCenter: parent.verticalCenter
+            text: voice.openMicOn ? "On · " + voice.openMicMinutes + " min left" : "Off"
+            tone: voice.openMicOn ? "busy" : "idle"
+            foreground: voice.fg
+            fontFamily: voice.fontFamily
+          }
+        }
+        Button {
+          id: openMicButton
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: voice.openMicOn ? "Turn off" : "Turn on"
+          iconText: "\u{f036c}"
+          bordered: true
+          hasCursor: voice.cursorOn("openmic")
+          foreground: voice.fg
+          fontFamily: voice.fontFamily
+          tooltipText: voice.openMicOn ? "Go back to waiting for the wake phrase."
+                                       : "Talk without the wake phrase until you stop or go quiet."
+          onClicked: voice.toggleOpenMic()
+        }
+      }
+
       // --- agents ---
       // One chip per agent: who, and what it is doing. A click opens that
-      // agent's card in the overlay.
+      // agent's card in the overlay. The main agent's chip carries what it
+      // may do beside it, in the words its settings use, as the running
+      // backend reports it.
       Flow {
         id: chips
         width: parent.width
         spacing: Style.space(6)
         visible: voice.engineInstalled
 
+        AgentChip { id: mainChip; agentKey: "" }
+        Pill {
+          // Read-only: the level is set per agent, on the Agents page (bug
+          // D). Only from the daemon: what a level means depends on what the
+          // running backend can honour. The tooltip keeps the explanation
+          // the chip's own tooltip has always had.
+          visible: voice.serviceActive && voice.mainAgent !== "" && text !== ""
+          height: mainChip.height
+          text: voice.mainLevelLabel
+          tone: voice.permissionLevel === "trusted" ? "alert" : "active"
+          tooltip: voice.mainPosture
+          foreground: voice.fg
+          fontFamily: voice.fontFamily
+          Accessible.role: Accessible.StaticText
+          Accessible.name: "Permission: " + text
+        }
         Repeater {
-          // Ids; "" is the main agent.
-          model: [""].concat(voice.crew.map(function(a) { return voice.agentId(a) }))
-          Button {
-            id: chip
+          model: voice.crew.map(function(a) { return voice.agentId(a) })
+          AgentChip {
             required property string modelData
-            readonly property var entry: voice.crewEntry(modelData)
-            readonly property string st: voice.agentState(modelData)
-            readonly property bool busyNow: st === "thinking" || st === "speaking" || st === "transcribing"
-            readonly property string name: modelData === "" ? voice.mainLabel : voice.agentLabel(entry)
-            text: name + "  ·  " + st
-            // Locked readout (phase M3): as wide as its longest state, so
-            // "idle" turning into "transcribing" never rewraps the row of
-            // chips onto another line. Elided past the popup's width; the
-            // full name is in the tooltip.
-            // Measured bold, as a busy chip draws, with a fixed allowance
-            // for the icon, the same in every state (Codex review: a
-            // proportional font near the wrap could still add a row).
-            TextMetrics {
-              id: chipNow
-              font.family: voice.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: chip.selected
-              text: chip.text
-            }
-            TextMetrics {
-              id: chipWidest
-              font.family: voice.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-              text: chip.name + "  ·  transcribing"
-            }
-            width: voice.readoutLocked
-                   ? Math.min(chips.width, implicitWidth - chipNow.width + chipWidest.width
-                                           + Style.space(4))
-                   : Math.min(chips.width, implicitWidth)
-            iconText: busyNow ? "\u{f0e4e}" : "\u{f06a9}"
-            bordered: true
-            selected: busyNow
-            hasCursor: voice.cursorOn("agent:" + modelData)
-            foreground: voice.fg
-            fontFamily: voice.fontFamily
-            fontSize: Style.font.caption
-            tooltipText: modelData === ""
-                         ? voice.mainLabel + " answers to “" + voice.activePhrase + "” · " + (voice.usingEndpoint ? "endpoint" : (voice.programLabel(voice.mainAgent) || "no agent"))
-                           + (voice.serviceActive && voice.mainAgent !== "" ? " · " + voice.mainPosture : "")
-                         : name + " answers to “" + String(entry.name || "") + "” · " + voice.programLabel(String(entry.agent || "claude"))
-            onClicked: voice.summon({ page: "agents", agent: modelData === "" ? "main" : modelData })
+            agentKey: modelData
           }
         }
       }
-
       // --- typing ---
       // For when talking is not an option: no microphone, a wake word that
       // will not fire, a room where you would rather not. Sent the way a
@@ -1056,70 +1181,28 @@ Panel {
       PanelSeparator { width: parent.width; foreground: voice.fg }
 
       // --- quick toggles ---
-      Grid {
+      // A Flow, not a Grid: a Grid makes every cell in a column as wide as
+      // its widest, so the odd one out spanning the row pushed the second
+      // column off the popup.
+      Flow {
         id: toggles
         width: parent.width
-        columns: 2
-        columnSpacing: Style.space(6)
-        rowSpacing: Style.space(6)
+        spacing: Style.space(6)
 
         Repeater {
           model: voice.quickToggles
           QuickToggle {
             required property var modelData
-            width: (toggles.width - toggles.columnSpacing) / 2
+            required property int index
+            // An odd one out takes the whole row rather than leaving a hole.
+            width: index === voice.quickToggles.length - 1 && voice.quickToggles.length % 2 === 1
+                   ? toggles.width : (toggles.width - toggles.spacing) / 2
             key: modelData.key
             on: voice.pref(modelData.key, modelData.fallback) === true
             text: modelData.label
             iconText: modelData.icon
             hasCursor: voice.cursorOn("toggle:" + modelData.key)
             onClicked: store.set(key, !on)
-          }
-        }
-
-        // Not a setting: the daemon's state. On is "listening without the
-        // wake word right now", for the agent spoken to last.
-        QuickToggle {
-          visible: voice.serviceActive
-          width: (toggles.width - toggles.columnSpacing) / 2
-          on: voice.openMicOn
-          text: voice.openMicOn ? "Open mic · " + voice.openMicMinutes + " min" : "Open mic"
-          iconText: "\u{f036c}"
-          tooltipText: voice.openMicOn ? "Listening without the wake word. Click to close it."
-                                       : "Talk without the wake word until you stop or go quiet."
-          hasCursor: voice.cursorOn("openmic")
-          onClicked: voice.toggleOpenMic()
-        }
-      }
-
-      // --- quick pickers ---
-      Column {
-        width: parent.width
-        spacing: Style.space(8)
-
-        Item {
-          width: parent.width
-          height: voicePicker.height
-          Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: "Voice"
-            color: voice.pref("speakReplies", true) === true ? voice.fg : voice.dim
-            font.family: voice.fontFamily
-            font.pixelSize: Style.font.body
-          }
-          Dropdown {
-            id: voicePicker
-            anchors.right: parent.right
-            width: Style.space(220)
-            showLabel: false
-            enabled: voice.pref("speakReplies", true) === true
-            fontFamily: voice.fontFamily
-            foreground: voice.fg
-            options: voice.voiceOptions
-            value: voice.pref("voice", "lessac-medium")
-            // A voice not on disk is fetched by the overlay, which knows
-            // what is there and can say so; the popup only picks.
-            onChanged: function(v) { if (v !== voice.pref("voice", "lessac-medium")) store.set("voice", v) }
           }
         }
       }
@@ -1153,19 +1236,38 @@ Panel {
             foreground: voice.dim
             fontFamily: voice.fontFamily
           }
-          Text {
+          // Label and arrow are one control, as the readout's is: a click
+          // anywhere on it, or Enter on it from the keyboard cursor.
+          Rectangle {
+            id: lastMore
+            objectName: "lastHeardMore"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             // In a row of fixed height, so coming and going moves nothing.
-            visible: voice.lastTranscript !== "" || voice.readoutReply !== ""
-            text: lastExchange.expanded ? "less" : "more"
-            color: moreHover.containsMouse ? voice.fg : voice.dim
-            font.family: voice.fontFamily
-            font.pixelSize: Style.font.caption
+            visible: voice.lastHasText
+            implicitWidth: moreLabel.implicitWidth + Style.space(12)
+            implicitHeight: moreLabel.implicitHeight + Style.space(4)
+            radius: Style.cornerRadius
+            color: "transparent"
+            border.width: voice.cursorOn("more") ? 1 : 0
+            border.color: Commons.Color.accent
+            Accessible.role: Accessible.Button
+            Accessible.name: lastExchange.expanded ? "Show less of the last exchange"
+                                                   : "Show all of the last exchange"
+            Accessible.onPressAction: voice.lastExpanded = !voice.lastExpanded
+            Text {
+              id: moreLabel
+              anchors.centerIn: parent
+              text: lastExchange.expanded ? "less ▴" : "more ▾"
+              color: moreHover.containsMouse || voice.cursorOn("more") ? voice.fg : voice.dim
+              font.family: voice.fontFamily
+              font.pixelSize: Style.font.caption
+              font.underline: moreHover.containsMouse
+            }
             MouseArea {
               id: moreHover
               anchors.fill: parent
-              anchors.margins: -Style.space(6)
+              anchors.margins: -Style.space(4)
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: voice.lastExpanded = !voice.lastExpanded
@@ -1277,6 +1379,66 @@ Panel {
           foreground: voice.fg
           fontFamily: voice.fontFamily
           onClicked: voice.summon({})
+        }
+      }
+
+      // --- the service ---
+      // The whole of Agent Voice, not the microphone: off unloads the
+      // speech models (~600MB) and takes three or four seconds to come back.
+      // Labelled as that, so it is not used as a mute. The offer above
+      // replaces it while the engine is not installed: a switch that cannot
+      // turn anything on is not shown.
+      PanelSeparator { width: parent.width; foreground: voice.fg; visible: voice.engineInstalled }
+      Item {
+        width: parent.width
+        visible: voice.engineInstalled
+        height: Math.max(serviceText.implicitHeight, serviceSwitch.implicitHeight)
+
+        Column {
+          id: serviceText
+          anchors.left: parent.left
+          anchors.right: serviceState.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(2)
+          Text {
+            text: "Voice service"
+            color: voice.fg
+            font.family: voice.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: voice.serviceActive ? "Turning it off stops all listening and unloads the models."
+                                      : "Off. Nothing is listening or loaded."
+            color: voice.dim
+            font.family: voice.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+        Text {
+          id: serviceState
+          anchors.right: serviceSwitch.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: voice.busy ? (voice.serviceActive ? "Stopping…" : "Starting…")
+                : voice.serviceActive ? "On" : "Off"
+          color: voice.serviceActive ? voice.fg : voice.dim
+          font.family: voice.fontFamily
+          font.pixelSize: Style.font.body
+        }
+        ToggleSwitch {
+          id: serviceSwitch
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          checked: voice.serviceActive
+          busy: voice.busy
+          hasCursor: voice.cursorOn("service")
+          foreground: voice.fg
+          Accessible.role: Accessible.CheckBox
+          Accessible.name: "Voice service"
+          onToggled: voice.toggleService()
         }
       }
     }
