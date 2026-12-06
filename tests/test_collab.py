@@ -2591,6 +2591,9 @@ class TestServer:
     def test_off_or_alone_lists_no_collaboration_tools(self, monkeypatch):
         notes = {"notes_list", "notes_read", "notes_write", "notes_append"}
         monkeypatch.setattr(crew_mcp, "others", lambda: True)
+        # Chat search is its own switch (M20): pinned off, or this passes or
+        # fails by whatever an earlier test left in the settings.
+        monkeypatch.setattr(crew_mcp, "chat_scope", lambda: "off")
         monkeypatch.setattr(crew_mcp, "collaboration", lambda: "off")
         assert {t["name"] for t in crew_mcp.listed_tools()} == notes
         monkeypatch.setattr(crew_mcp, "collaboration", lambda: "announce")
