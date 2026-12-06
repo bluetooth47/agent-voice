@@ -124,17 +124,17 @@ tests/               pytest suite: 89 files, about 1840 test functions (about 27
                      tests/fixtures/{agents,collab,preamble}
 bench/               benchmarks, FINDINGS.md (measured claims, through §53), baselines/phase8.json,
                      preview/ (QML renderer), latency/preamble/roster benches, install-in-a-box
-merged-plan.md       the round just built: Phases 8–16 (+ 17, the user's), sections 3.x are the spec
-merge-decisions.md   how agents-plan.md and the other plan were merged
-plan.md              earlier round (items 1–12, phases A–G)
+planning/merged-plan.md       the round just built: Phases 8–16 (+ 17, the user's), sections 3.x are the spec
+planning/merge-decisions.md   how planning/agents-plan.md and the other plan were merged
+planning/plan.md              earlier round (items 1–12, phases A–G)
 phase1notes.md … phase16notes.md   per-phase write-ups of what was built, measured, found
-testplan.md / testresults.md      manual and automated test plan and its results
-latencyplan.md       latency work notes
+planning/testplan.md / planning/testresults.md      manual and automated test plan and its results
+planning/latencyplan.md       latency work notes
 ```
 
 Untracked in the working tree (do not commit blindly): `CODEBASE.md`,
-`agents-plan.md` (superseded by merged-plan.md), `bugs-notes.md`,
-`voice-commands-notes.md`; `testresults.md` is modified.
+`planning/agents-plan.md` (superseded by planning/merged-plan.md), `bugs-notes.md`,
+`voice-commands-notes.md`; `planning/testresults.md` is modified.
 
 ---
 
@@ -741,7 +741,7 @@ Commands that are not signals are written atomically to `$RUNDIR/command`.
 
 ## 9. Security model (do not weaken)
 
-Summarized from CLAUDE.md and merged-plan.md section 3; read the full text.
+Summarized from CLAUDE.md and planning/merged-plan.md section 3; read the full text.
 
 - The permission hook **fails closed**: every exit path emits a decision,
   its command is `shlex.quote`d, and Claude's hook entry has
@@ -850,7 +850,7 @@ Summarized from CLAUDE.md and merged-plan.md section 3; read the full text.
 
 ## 11. Current state and what's next (as of 2026-11-21)
 
-- **Built:** every `plan.md` item (phases A–G) and merged-plan Phases 8–16:
+- **Built:** every `planning/plan.md` item (phases A–G) and merged-plan Phases 8–16:
   - 8: spec, baselines, backend matrix, agent fixtures;
   - 9: `agentfs.py` storage, hook rules, Codex session fix;
   - 10: migration of instructions into folders, folder-backed Agents page;

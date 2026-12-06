@@ -592,7 +592,7 @@ class Narrator:
     Times are seconds on whatever clock the caller uses; the replay tool
     feeds recorded ones.
 
-    The rules, from plan.md, plus two the recorded turns asked for:
+    The rules, from docs/planning/plan.md, plus two the recorded turns asked for:
 
     - nothing until `silence_s` has passed with nothing said, by the agent or
       by this;

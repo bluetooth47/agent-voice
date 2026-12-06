@@ -27,7 +27,7 @@ without either having to read it first.
 call) and a per-note lock (set by the person, in `.meta.json`) are checked
 here, inside the lock, before anything else about the write, and they beat
 every permission level -- *through these tools*. An agent with a shell and
-no hook (Trusted) can still change the files themselves; merged-plan.md
+no hook (Trusted) can still change the files themselves; docs/planning/merged-plan.md
 section 3.5 says so, and the Notes tab says it too. The person's own edits
 from Settings are not subject to either: a lock is theirs.
 

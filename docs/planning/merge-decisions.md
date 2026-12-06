@@ -111,7 +111,7 @@ audiences; B's browser UI workstream.
    for anything in scope.
 3. **A possible browser-hosted settings UI.** The UI is QML in Quickshell.
 
-**In `CODEBASE.md`**
+**In `../CODEBASE.md`**
 
 - "The main agent's id is `"main"`" is true only at the edges (see A2).
 - "Feature branches `phase-b` … `phase-g` exist too" is true, but they hold
