@@ -41,11 +41,11 @@ Item {
     // Leaving the wake step stops a test still counting.
     if (step !== "wake") stopTest()
     if (step === "agent") backends.look()
-    Qt.callLater(function() { primary.forceActiveFocus() })
+    Qt.callLater(function() { (setup.step === "done" ? tourChoice : primary).forceActiveFocus() })
   }
   Component.onCompleted: {
     if (step === "agent") backends.look()
-    Qt.callLater(function() { primary.forceActiveFocus() })
+    Qt.callLater(function() { (setup.step === "done" ? tourChoice : primary).forceActiveFocus() })
   }
 
   // --- the wake test, three tries --------------------------------------------------
@@ -646,14 +646,132 @@ Item {
             foreground: setup.s.foreground
             fontFamily: setup.s.fontFamily
           }
+          // What next (walkthrough plan): the choices, and nothing
+          // started by itself. Setup is left as done either way.
+          Text {
+            width: parent.width
+            topPadding: Style.space(10)
+            text: "What next"
+            textFormat: Text.PlainText
+            color: setup.s.dim
+            font.family: setup.s.fontFamily
+            font.pixelSize: Style.font.caption
+            font.capitalization: Font.AllUppercase
+          }
+          Row {
+            id: choices
+            objectName: "setupWhatNext"
+            width: parent.width
+            spacing: Style.space(10)
+            readonly property real cell: (width - spacing) / 2
+            readonly property real tallest: Math.max(tourCard.implicitHeight, exploreCard.implicitHeight)
+
+            Card {
+              id: tourCard
+              width: choices.cell
+              height: choices.tallest
+              highlighted: true
+              foreground: setup.s.foreground
+              accent: setup.s.accent
+              fontFamily: setup.s.fontFamily
+              Text {
+                text: "\u{f01be}"
+                color: setup.s.accent
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.title
+              }
+              Text {
+                width: parent.width
+                text: "Show me around"
+                textFormat: Text.PlainText
+                color: setup.s.foreground
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Eighteen short stops: the bar icon, the controls, the readout, the permission card " +
+                      "and the pages you will use most."
+                textFormat: Text.PlainText
+                color: setup.s.dim
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "about four minutes · no agent needed"
+                textFormat: Text.PlainText
+                color: setup.s.accent
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              ActionButton {
+                id: tourChoice
+                objectName: "setupTour"
+                width: parent.width
+                text: "Start the tour"
+                bordered: true
+                selected: true
+                foreground: setup.s.foreground
+                fontFamily: setup.s.fontFamily
+                onClicked: {
+                  setup.s.leaveSetup("done")
+                  setup.s.startTour("welcome")
+                }
+              }
+            }
+
+            Card {
+              id: exploreCard
+              width: choices.cell
+              height: choices.tallest
+              foreground: setup.s.foreground
+              accent: setup.s.accent
+              fontFamily: setup.s.fontFamily
+              Text {
+                text: "\u{f024b}"
+                color: setup.s.dim
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.title
+              }
+              Text {
+                width: parent.width
+                text: "I'll explore"
+                textFormat: Text.PlainText
+                color: setup.s.foreground
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Go straight to the settings. The tour stays on the About page for later."
+                textFormat: Text.PlainText
+                color: setup.s.dim
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              ActionButton {
+                objectName: "setupExplore"
+                width: parent.width
+                text: "Open the settings"
+                bordered: true
+                foreground: setup.s.foreground
+                fontFamily: setup.s.fontFamily
+                onClicked: setup.s.leaveSetup("done")
+              }
+            }
+          }
           Text {
             width: parent.width
             topPadding: Style.space(6)
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
-            text: "Say “" + setup.s.activePhrase + "”, then what you want. Everything here can be changed in the " +
-                  "settings: Ctrl+F finds any of them. More agents, their voices and what each may do are on " +
-                  "the Agents page."
+            text: "Say “" + setup.s.activePhrase + "”, then what you want. Ctrl+F finds any setting."
             color: setup.s.dim
             font.family: setup.s.fontFamily
             font.pixelSize: Style.font.body
@@ -696,16 +814,18 @@ Item {
           fontFamily: setup.s.fontFamily
           onClicked: setup.back()
         }
+        // On Done the choices above are the way on.
         ActionButton {
           id: primary
           objectName: "setupNext"
-          text: setup.step === "done" ? "Open the settings" : "Next"
+          visible: setup.step !== "done"
+          text: "Next"
           bordered: true
           focusable: true
           selected: true
           foreground: setup.s.foreground
           fontFamily: setup.s.fontFamily
-          onClicked: setup.step === "done" ? setup.s.leaveSetup("done") : setup.next()
+          onClicked: setup.next()
         }
       }
     }

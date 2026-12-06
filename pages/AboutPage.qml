@@ -383,6 +383,39 @@ Column {
         onClicked: page.s.runSetup("mic")
       }
     }
+
+    // The walkthrough plan's tour: started here or from setup's Done page,
+    // never by itself. Resume picks up where Esc or End tour left it.
+    SettingRow {
+      width: parent.width
+      label: "Take the tour"
+      hint: page.s.tourResumable
+            ? "You left it at stop " + (page.s.tourIndexOf(page.s.tourMarker.step) + 1) + " of " + page.s.tourTotal +
+              ". Resume picks up there; Take the tour starts again."
+            : "Eighteen short stops: where everything is, and what it is for. It changes nothing."
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      Row {
+        spacing: Style.space(8)
+        ActionButton {
+          objectName: "resumeTour"
+          visible: page.s.tourResumable
+          text: "Resume tour"
+          bordered: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onClicked: page.s.startTour(page.s.tourMarker.step)
+        }
+        ActionButton {
+          objectName: "takeTour"
+          text: "Take the tour"
+          bordered: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onClicked: page.s.startTour("welcome")
+        }
+      }
+    }
   }
 
   Card {

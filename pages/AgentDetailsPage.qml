@@ -229,6 +229,8 @@ Column {
   }
 
   TabStrip {
+    // Lit by the tour (ui/TourSteps.js).
+    objectName: "detailsTabs"
     width: parent.width
     options: page.tabs
     current: page.tab

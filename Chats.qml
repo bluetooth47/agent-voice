@@ -793,6 +793,8 @@ Item {
   // --- the list ---------------------------------------------------------------
   Column {
     id: side
+    // Lit by the tour (ui/TourSteps.js).
+    objectName: "chatsList"
     // Narrow: the list alone until a chat is opened, then the chat alone
     // with a way back, rather than two columns too thin to read.
     visible: !view.narrow || !(view.sessionOpen || view.savedChatOpen || view.newOpen || view.settingsOpen)

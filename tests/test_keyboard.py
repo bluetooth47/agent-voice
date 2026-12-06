@@ -189,6 +189,8 @@ KEYBOARD_ELSEWHERE = {
     ("ui/SidebarNav.qml", "nav.picked(entry.modelData.id)"): "Up/Down/j/k on the list",
     ("ui/SearchField.qml", "search.clear()"): "Escape clears the box",
     ("ui/CompactSelector.qml", "sel.open()"): "Enter, Space or Down on the selector",
+    ("ui/TourMark.qml", "mark.passThrough(mouse)"): "it only swallows a press beside the lit control; "
+                                                    "the tour card takes Enter, Left and Escape",
 }
 
 

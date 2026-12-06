@@ -68,6 +68,8 @@ FocusScope {
       Rectangle {
         id: entry
         required property var modelData
+        // "nav-communal": the tour (ui/TourSteps.js) lights entries by it.
+        objectName: "nav-" + modelData.id
         readonly property bool selected: modelData.id === nav.current
         width: list.width
         // Grows for a label that wraps (a page name wider than the

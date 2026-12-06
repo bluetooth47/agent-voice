@@ -566,6 +566,8 @@ fi
 [ "$live" -eq 1 ] && cp "$tmp/config/omarchy/shell.json" "$out.shell.json.after"
 # First-run setup's marker (M28), if a preview wrote one.
 if [ -f "$tmp/xdgstate/agentvoice/setup.json" ]; then cp "$tmp/xdgstate/agentvoice/setup.json" "$out.setup.json"; else rm -f "$out.setup.json"; fi
+# The tour's marker (walkthrough plan), if a preview wrote one.
+if [ -f "$tmp/xdgstate/agentvoice/tour.json" ]; then cp "$tmp/xdgstate/agentvoice/tour.json" "$out.tour.json"; else rm -f "$out.tour.json"; fi
 # The Crew map's layout, if a preview saved one.
 if [ -f "$tmp/xdgstate/agentvoice/crew-layout.json" ]; then cp "$tmp/xdgstate/agentvoice/crew-layout.json" "$out.layout.json"; else rm -f "$out.layout.json"; fi
 

@@ -97,6 +97,9 @@ Column {
   Connections {
     target: page.s
     function onFocusAgentChanged() { page.openLinked() }
+    // The tour's Add one now (walkthrough plan, stop 11): this page's own
+    // button, pressed for the person, who then names the agent.
+    function onTourAddAgent() { page.addAgent() }
   }
   // Which agent starts open: the one linked to, else the main one when it is
   // the only one. Decided once the settings have loaded, not at creation --
@@ -514,6 +517,8 @@ Column {
 
       // --- Identity --------------------------------------------------------------
       Card {
+        // Lit by the tour (ui/TourSteps.js), as are the next two.
+        objectName: "agentIdentity"
         title: "Identity"
         foreground: blk.s.foreground
         fontFamily: blk.s.fontFamily
@@ -753,6 +758,7 @@ Column {
       // The directory and what is allowed in it are one decision, not two: a
       // permission level with no root to apply to means nothing.
       Card {
+        objectName: "agentPermissions"
         visible: !blk.endpoint
         title: "Permissions"
         foreground: blk.s.foreground
@@ -1211,6 +1217,7 @@ Column {
   }
 
   Row {
+    objectName: "addAgentRow"
     spacing: Style.space(12)
     ActionButton {
       objectName: "addAgent"

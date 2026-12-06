@@ -1,0 +1,15 @@
+{
+  "bar": {
+    "layout": {
+      "left": [],
+      "center": [],
+      "right": [
+        {
+          "id": "duaneoca.agentvoice",
+          "mainName": "Claude",
+          "phrase": "hey claude"
+        }
+      ]
+    }
+  }
+}

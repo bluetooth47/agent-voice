@@ -132,6 +132,8 @@ Column {
   }
 
   Card {
+    // Lit by the tour (ui/TourSteps.js).
+    objectName: "voiceEachAgent"
     width: parent.width
     title: "Each agent"
     foreground: page.s.foreground

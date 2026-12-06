@@ -316,7 +316,7 @@ ShellRoot {
         check(setupStep === "done", "Next goes to done")
         check(textHas("Ada, on Codex") !== null || textHas("ada, on Codex") !== null, "done says who answers and on what")
         check(textHas("the gate follows the room") !== null, "and the gate")
-        click(byName("setupNext"), "Open the settings")
+        click(byName("setupExplore"), "Open the settings")
         break
       case 19:
         check(mode === "settings" && page === "overview", "Open the settings leaves setup for the Overview")

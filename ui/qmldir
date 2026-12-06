@@ -28,6 +28,7 @@ NoteMover 1.0 NoteMover.qml
 NotesPanel 1.0 NotesPanel.qml
 PageHeader 1.0 PageHeader.qml
 Pill 1.0 Pill.qml
+PracticeCard 1.0 PracticeCard.qml
 PromptPreview 1.0 PromptPreview.qml
 ReadoutLines 1.0 ReadoutLines.qml
 SearchField 1.0 SearchField.qml
@@ -50,6 +51,7 @@ ToggleChips 1.0 ToggleChips.qml
 ToggleRow 1.0 ToggleRow.qml
 ToolConfirm 1.0 ToolConfirm.qml
 ToolSwitches 1.0 ToolSwitches.qml
+TourMark 1.0 TourMark.qml
 TurnTimeline 1.0 TurnTimeline.qml
 UndoToast 1.0 UndoToast.qml
 VoiceAgentRow 1.0 VoiceAgentRow.qml

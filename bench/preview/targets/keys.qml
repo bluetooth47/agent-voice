@@ -20,7 +20,9 @@
 //
 // --arg: a page id (or "page/tab") to walk only that one; "shot" stops on
 // the third focus stop of the Conversation page for a screenshot of what
-// focus looks like.
+// focus looks like; "tour" walks the tour's stops on this overlay instead
+// (walkthrough plan): at each, Tab must reach every button on its card with
+// a name, and Enter moves on, until Finish.
 import QtQuick
 import QtTest
 import Quickshell
@@ -41,6 +43,7 @@ ShellRoot {
                  ["communal", "", "rules"], ["communal", "", "who"], ["communal", "", "preview"], ["communal", "", "tools"],
                  ["communal", "", "skills"], ["communal", "", "notes"], ["communal", "", "chats"],
                  ["crew"], ["chats"], ["listening"], ["conversation"], ["voice"], ["other"], ["about"]]
+      if (want === "tour") return []
       if (want === "" || want === "shot") return want === "shot" ? [["conversation"]] : all
       var out = []
       for (var i = 0; i < all.length; i++) {
@@ -169,11 +172,85 @@ ShellRoot {
         return overlay.inside(s, overlay.byName("settingsSearchField")) }), overlay.label + ": the search box is in the Tab order")
     }
 
+    // --- the tour ------------------------------------------------------------
+    property int tourWarm: 0
+    property int tourStops: 0
+    property var tourSeenButtons: []
+    property int tourTabs: 0
+    property int tourStrays: 0
+    property string tourStray: ""
+    function inCard(item) { return overlay.inside(item, overlay.byName("tourCard")) }
+    function onStop(item) {
+      if (overlay.inCard(item) || overlay.inside(item, overlay.byName("practiceCard"))) return true
+      return overlay.tourItems.some(function(t) { return overlay.inside(item, t) })
+    }
+    Timer {
+      interval: 60
+      repeat: true
+      running: overlay.want === "tour"
+      onTriggered: {
+        if (!overlay.store.loaded || overlay.done) return
+        if (!overlay.tourActive && overlay.tourStops === 0) {
+          if (++overlay.tourWarm < 30) return
+          overlay.startTour("welcome")
+          overlay.tourWarm = 0
+          return
+        }
+        if (!overlay.tourActive) {
+          overlay.check(overlay.page === "overview", "tour: Enter on the last stop finishes it")
+          overlay.done = true
+          writesReader.running = true
+          final.start()
+          return
+        }
+        // Let the stop find what it lights before tabbing.
+        if (++overlay.tourWarm < 8) return
+        var f = overlay.focused()
+        if (overlay.tourTabs === 0) {
+          overlay.check(f && f.objectName === "tourCard", "tour " + overlay.tourIndex + ": the card has the keyboard")
+          overlay.tourSeenButtons = []
+          overlay.tourStrays = 0
+          overlay.tourStray = ""
+        } else if (f) {
+          if (overlay.inCard(f) && f.objectName !== "tourCard" && overlay.tourSeenButtons.indexOf(f) < 0)
+            overlay.tourSeenButtons.push(f)
+          // Wherever Tab goes, it stays on the stop (a tick later, once the
+          // card has taken back a focus that wandered).
+          if (!overlay.onStop(f)) { overlay.tourStrays++; overlay.tourStray = overlay.describe(f) }
+          else overlay.tourStrays = 0
+          if (overlay.tourStrays > 1) {
+            overlay.check(false, "tour " + overlay.tourIndex + ": Tab stays on the stop (went to " + overlay.tourStray + ")")
+            overlay.tourStrays = -1000
+          }
+        }
+        // Six presses reach the card's buttons; thirty more go round the lit
+        // controls and back.
+        if (overlay.tourTabs < 36) {
+          overlay.tourTabs++
+          // Every other press waits a tick, for keepFocus().
+          if (overlay.tourTabs % 2 === 0 || overlay.tourTabs <= 6) overlay.key(Qt.Key_Tab)
+          return
+        }
+        var want = overlay.candidates(overlay.byName("tourCard"), [])
+        var missing = want.filter(function(b) { return overlay.tourSeenButtons.indexOf(b) < 0 })
+        var unnamed = overlay.tourSeenButtons.filter(function(b) { return overlay.nameOf(b) === "" })
+        overlay.check(missing.length === 0, "tour " + overlay.tourIndex + ": Tab reaches all " + want.length
+                      + " buttons on the card" + (missing.length ? " (missed " + missing.map(overlay.describe).join("; ") + ")" : ""))
+        overlay.check(unnamed.length === 0, "tour " + overlay.tourIndex + ": each has a name")
+        overlay.check(overlay.tourStrays >= 0, "tour " + overlay.tourIndex + ": and Tab never left the stop")
+        overlay.tourStops++
+        overlay.tourTabs = 0
+        overlay.tourWarm = 0
+        overlay.byName("tourCard").forceActiveFocus()
+        overlay.key(Qt.Key_Return)
+      }
+    }
+
     Timer {
       id: tick
       interval: 30
       repeat: true
-      running: true
+      running: overlay.want !== "tour"
       onTriggered: {
         if (overlay.done || !overlay.store.loaded) return
         if (overlay.idx < 0) { overlay.idx = 0; overlay.startPage(); return }

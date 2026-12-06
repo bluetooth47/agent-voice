@@ -10,6 +10,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "ui"
+import "ui/TourSteps.js" as TourSteps
 import "pages"
 
 // Agent Voice settings, as a themed overlay.
@@ -1236,6 +1237,217 @@ Item {
   function dismissSetup() { saveSetup("dismissed", String(setupMarker.step || "mic")) }
   readonly property bool setupUnfinished: setupMarker.status === "open" || setupMarker.status === "skipped"
 
+  // --- the tour (walkthrough plan, part 1) ----------------------------------------
+  // Eighteen stops, listed in ui/TourSteps.js, each drawn by the surface
+  // that owns it with ui/TourMark.qml. This overlay draws its own (the
+  // welcome, the practice permission card, the settings pages, the end);
+  // a stop owned by a surface that does not draw stops yet is passed over.
+  //
+  // Started only by a click (setup's Done page, About), never by itself.
+  // Nothing on it writes a setting: the one thing it does on the person's
+  // behalf, Add one now, is the Agents page's own addAgent(), and the
+  // person names the agent. Where it got to is UI state beside setup's:
+  // $XDG_STATE_HOME/agentvoice/tour.json, {"status": open | ended | done,
+  // "step": a stop's id}. Esc, End tour or the overlay closing ends it
+  // there, and About's Resume tour picks up at that stop.
+  readonly property string tourPath: stateHome + "/agentvoice/tour.json"
+  readonly property var tourDrawn: ["overlay"]
+  readonly property int tourTotal: TourSteps.count()
+  property var tourMarker: TourSteps.parseMarker("")
+  property bool tourActive: false
+  property int tourIndex: 0
+  // The stops shown this time round, for the last card's recap.
+  property var tourSeen: ({})
+  // Stop 6 heard a real wake (drawn by the readout).
+  property bool tourHeard: false
+  // Add one now: the agent it added, while the person names it.
+  property string tourNewAgent: ""
+  property bool tourNaming: false
+  property var tourItems: []
+  property string tourNote: ""
+  property int tourTries: 0
+  readonly property var tourVars: ({ name: mainLabel, phrase: activePhrase })
+  // The stop on screen with its text filled in; the naming half of Add an
+  // agent replaces its words and its targets.
+  readonly property var tourView: {
+    if (!tourActive) return null
+    var st = TourSteps.STEPS[tourIndex]
+    var v = {}
+    for (var k in st) v[k] = st[k]
+    if (st.id === "add-agent" && !tourCanAdd)
+      v.more = "There are already " + maxAgents + " agents, the most there can be, so the tour cannot add another."
+    if (tourNaming && st.naming) {
+      for (var n in st.naming) v[n] = st.naming[n]
+      v.naming = true
+    } else v.naming = false
+    var vars = { name: mainLabel, phrase: activePhrase,
+                 agent: tourNaming && tourNewAgent !== "" ? tourNewAgent : String(st.agent || "main") }
+    var fields = ["kicker", "title", "body", "more", "scope"]
+    for (var f = 0; f < fields.length; f++) if (v[fields[f]] !== undefined) v[fields[f]] = TourSteps.fill(v[fields[f]], vars)
+    if (st.practice) {
+      var p = {}
+      for (var q in st.practice) p[q] = typeof st.practice[q] === "string" ? TourSteps.fill(st.practice[q], vars) : st.practice[q]
+      v.practice = p
+    }
+    return v
+  }
+  readonly property var tourRecap: tourActive && TourSteps.STEPS[tourIndex].advance === "finish"
+                                   ? TourSteps.recap(tourSeen, tourHeard, tourVars) : []
+  readonly property bool tourResumable: TourSteps.resumable(tourMarker)
+  FileView {
+    id: tourFile
+    path: root.tourPath
+    printErrors: false
+    watchChanges: true
+    property bool retried: false
+    onFileChanged: reload()
+    onLoaded: root.tourMarker = TourSteps.parseMarker(text())
+    onLoadFailed: root.tourMarker = TourSteps.parseMarker("")
+    onSaveFailed: if (!retried) { retried = true; tourDir.running = true }
+  }
+  property string tourPending: ""
+  Process {
+    id: tourDir
+    command: ["mkdir", "-p", root.tourPath.replace(/\/[^\/]*$/, "")]
+    onExited: if (root.tourPending !== "") tourFile.setText(root.tourPending)
+  }
+  function saveTour(status, step) {
+    var text = TourSteps.marker(status, step, new Date().toISOString())
+    tourPending = text
+    tourMarker = { status: status, step: step }
+    tourFile.setText(text)
+  }
+  // From setup's Done page and About: the first stop, or where it was left.
+  function startTour(stepId) {
+    var i = Math.max(0, TourSteps.indexOf(String(stepId || "")))
+    if (tourDrawn.indexOf(TourSteps.STEPS[i].surface) < 0) i = TourSteps.step(i, 1, tourDrawn)
+    if (i < 0) i = 0
+    tourSeen = ({})
+    tourHeard = false
+    tourNewAgent = ""
+    mode = "settings"
+    tourActive = true
+    tourShow(i)
+  }
+  function tourShow(i) {
+    var st = TourSteps.STEPS[i]
+    tourIndex = i
+    tourNaming = false
+    tourItems = []
+    tourNote = ""
+    var seen = {}
+    for (var k in tourSeen) seen[k] = tourSeen[k]
+    seen[st.id] = true
+    tourSeen = seen
+    saveTour("open", st.id)
+    if (st.page) goTo(st.page, String(st.agent || ""), String(st.tab || ""))
+    tourLook()
+  }
+  function tourNext() {
+    if (!tourActive) return
+    if (TourSteps.STEPS[tourIndex].advance === "finish") { tourFinish(); return }
+    var j = TourSteps.step(tourIndex, 1, tourDrawn)
+    if (j < 0) tourFinish()
+    else tourShow(j)
+  }
+  function tourBack() {
+    if (!tourActive) return
+    if (tourNaming) { tourNaming = false; tourLook(); return }
+    var j = TourSteps.step(tourIndex, -1, tourDrawn)
+    if (j >= 0) tourShow(j)
+  }
+  function tourEnd() {
+    if (!tourActive) return
+    saveTour("ended", TourSteps.STEPS[tourIndex].id)
+    tourActive = false
+    tourNaming = false
+    tourItems = []
+  }
+  function tourFinish() {
+    saveTour("done", TourSteps.STEPS[tourCount() - 1].id)
+    tourActive = false
+    tourItems = []
+    goTo("overview", "")
+  }
+  function tourCount() { return TourSteps.count() }
+  function tourIndexOf(id) { return TourSteps.indexOf(String(id || "")) }
+  // Stop 11's Add one now: the Agents page adds the agent, exactly as its
+  // own button does, and the tour lights the new one's name and phrase.
+  readonly property bool tourCanAdd: voiceAgents.length < maxAgents
+  // Answered by the Agents page (pages/AgentsPage.qml) with its own addAgent().
+  signal tourAddAgent()
+  function tourAddOne() {
+    if (!tourActive || page !== "agents" || !tourCanAdd) return
+    tourAddAgent()
+    // The page answers at once, and opens the agent it added.
+    if (focusAgent === "" || focusAgent === "main") return
+    tourNewAgent = focusAgent
+    tourNaming = true
+    tourLook()
+  }
+  // Find what the stop lights, the way search's reveal() does: a page is
+  // built a moment after goTo(), and an agent's cards after its strip
+  // opens, so it is looked for again for about two seconds; a fold that
+  // hides it is opened, and the page scrolled to it.
+  function tourLook() {
+    tourTries = 0
+    tourTimer.restart()
+  }
+  Timer {
+    id: tourTimer
+    interval: 120
+    onTriggered: root.tourFind()
+  }
+  function tourFind() {
+    var v = tourView
+    if (!v || !opened || mode !== "settings") return
+    var lists = v.targets || []
+    if (v.practice || lists.length === 0) { tourItems = []; tourNote = ""; return }
+    var where = v.scope ? findNamed(pageLoader.item, String(v.scope)) : card
+    var found = []
+    for (var i = 0; where && i < lists.length; i++) {
+      var hit = null
+      for (var a = 0; a < lists[i].length && !hit; a++) {
+        var it = findNamed(where, String(lists[i][a]))
+        if (it && it.visible !== false) hit = it
+      }
+      if (hit) found.push(hit)
+    }
+    if (found.length < lists.length) {
+      if (++tourTries < 16) { tourTimer.restart(); return }
+    }
+    var unfolded = false
+    for (var f = 0; f < found.length; f++)
+      for (var up = found[f].parent; up && up !== pageLoader; up = up.parent)
+        if (up.expanded === false && typeof up.flip === "function") { up.flip(); unfolded = true }
+    if (unfolded && ++tourTries < 16) { tourTimer.restart(); return }
+    var shown = found.filter(function(it) { return shownOnScreen(it) })
+    tourNote = shown.length === lists.length ? ""
+               : shown.length === 0 ? "This part is not on screen right now, so there is nothing to light."
+               : "Part of this is not on screen right now."
+    // Into view, if it is not: the first lit control a little below the
+    // top, or as much of it as fits.
+    if (shown.length > 0 && formScroll.interactive) {
+      var inPage = false
+      for (var p = shown[0]; p; p = p.parent) if (p === formScroll.contentItem) inPage = true
+      if (inPage) {
+        var y = shown[0].mapToItem(formScroll.contentItem, 0, 0).y
+        var bottom = y + shown[0].height
+        if (y < formScroll.contentY || bottom > formScroll.contentY + formScroll.height)
+          formScroll.contentY = Math.max(0, Math.min(y - Style.space(60), formScroll.contentHeight - formScroll.height))
+      }
+    }
+    tourItems = shown
+  }
+  onOpenedChanged: if (!opened) tourEnd()
+  // A page reached some other way (Ctrl+PgDn from a lit control, a lit
+  // sidebar entry clicked, a summons naming a page) is the person leaving
+  // the tour: it ends there, rather than describing a page no longer shown.
+  onPageChanged: if (tourActive && mode === "settings") {
+    var want = String(TourSteps.STEPS[tourIndex].page || "")
+    if (want !== "" && page !== want) tourEnd()
+  }
+
   // --- settings search (master plan M28) ----------------------------------------
   // A result from ui/SettingsSearch: open its page (and agent, and tab), then
   // find its control by objectName, unfold whatever folds it away (an
@@ -1344,6 +1556,7 @@ Item {
   function showPage(m) {
     mode = m
     store.reload()
+    tourFile.reload()
     stateFile.reload()
     historyFile.reload()
     folders.refresh()
@@ -1636,9 +1849,24 @@ Item {
       answer("deny")
       return
     }
+    // Esc during the tour ends the tour, not the overlay: the page it was
+    // on stays open.
+    if (mode === "settings" && tourActive) {
+      tourEnd()
+      return
+    }
     hideCard()
   }
   function hideCard() {
+    // A real permission card that came up during the tour: the tour waited
+    // behind it, and comes back at the same stop once it is answered. Not
+    // on a locked screen, where the overlay closes and the tour ends there.
+    if (mode === "permission" && tourActive && opened && vState !== "locked") {
+      mode = "settings"
+      showPage("settings")
+      tourShow(tourIndex)
+      return
+    }
     if (shell && typeof shell.hide === "function")
       shell.hide((manifest && manifest.id) || "duaneoca.agentvoice")
     else close()
@@ -2163,6 +2391,12 @@ Item {
       // step to the page above or below, so a page past the tenth -- About,
       // since Chats made eleven (M18) -- is still reachable from the keyboard.
       Keys.onPressed: function(e) {
+        // During the tour, Tab from a lit control stays on the stop (TourMark).
+        if (root.tourActive && root.mode === "settings" && (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab)) {
+          tourMark.tab(e.key === Qt.Key_Backtab || (e.modifiers & Qt.ShiftModifier) ? -1 : 1)
+          e.accepted = true
+          return
+        }
         if (root.mode !== "settings" || !(e.modifiers & Qt.ControlModifier)) return
         // Master plan M28: Ctrl+F is the search box at the top of the sidebar.
         if (e.key === Qt.Key_F) {
@@ -2693,6 +2927,40 @@ Item {
         function onPageChanged() { sendSheet.close() }
         function onOpenedChanged() { if (!root.opened) sendSheet.close() }
       }
+    }
+
+    // The tour's stops on this overlay, over the whole of it. Not over a
+    // permission card: a real card arriving takes the overlay, and the tour
+    // waits behind it (it ends there if the overlay then closes).
+    TourMark {
+      id: tourMark
+      objectName: "tourMark"
+      anchors.fill: parent
+      z: 50
+      visible: root.opened && root.tourActive && root.mode === "settings"
+      view: root.tourView
+      stopKey: root.tourActive ? root.tourIndex + (root.tourNaming ? ":naming" : "") : ""
+      // Hidden (the tour ended, or a real card took the overlay): the
+      // keyboard goes back to the overlay's own card, or nothing has it.
+      onVisibleChanged: if (!visible && root.opened) card.forceActiveFocus()
+      targets: root.tourItems
+      lane: card
+      index: root.tourIndex
+      total: root.tourTotal
+      canAddOne: root.tourCanAdd
+      recapLines: root.tourRecap
+      note: root.tourNote
+      foreground: root.foreground
+      background: root.background
+      accent: root.accent
+      urgent: root.urgent
+      borderSpec: root.borderSpec
+      fontFamily: root.fontFamily
+      onNext: root.tourNext()
+      onBack: root.tourBack()
+      onEnd: root.tourEnd()
+      onAddOne: root.tourAddOne()
+      onLost: if (!tourTimer.running) root.tourLook()
     }
   }
 }

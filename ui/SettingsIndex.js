@@ -143,7 +143,8 @@ var ENTRIES = [
 
 {"action": "diagnostics", "label": "Copy diagnostics", "page": "about", "anchor": "copyDiagnostics", "words": "diagnostics bug report help logs support"},
 {"action": "updates", "label": "Check for updates", "page": "about", "anchor": "checkUpdates", "words": "update upgrade version new release"},
-{"action": "setup", "label": "Run setup again", "page": "about", "anchor": "runSetup", "words": "setup first run wizard onboarding walk through start again"}
+{"action": "setup", "label": "Run setup again", "page": "about", "anchor": "runSetup", "words": "setup first run wizard onboarding walk through start again"},
+{"action": "tour", "label": "Take the tour", "page": "about", "anchor": "takeTour", "words": "tour walkthrough show me around guide help where is introduction"}
 ];
 // END ENTRIES
 
