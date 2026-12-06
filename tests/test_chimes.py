@@ -277,7 +277,7 @@ def test_a_wake_inside_the_open_mic_is_silent(daemon, monkeypatch, capsys,
 
 
 @pytest.mark.parametrize("open_mic, played", [
-    (True, ["heard"]),
+    (True, []),
     (False, ["wake", "heard", "wake"]),
 ])
 def test_the_rearm_after_a_wake_stopped_the_reply(daemon, monkeypatch, open_mic, played):

@@ -7840,7 +7840,12 @@ class Daemon:
                     # Got it. Before the wait for Whisper, not after, so it
                     # marks the moment the turn ended -- the thing you could
                     # not tell before without looking at the bar.
-                    self.chime("heard", "end of what was said")
+                    # Not in the open microphone: there a pen tap ends a
+                    # "capture" too, so the chime sounded for noise (cut off
+                    # half-way when nothing was heard) and over the person's
+                    # own talking. Nobody there is waiting to be told.
+                    if self.open_mic is None:
+                        self.chime("heard", "end of what was said")
                     # Its own state. This phase and the agent's turn both
                     # published "thinking", and the panel labelled that
                     # "TRANSCRIBING" -- so the label was right here and wrong
