@@ -393,7 +393,11 @@ def deliver(d):
     """The run loop's quiet moment, and the announcing thread let finish."""
     d.announce_poll()
     d.deliver_announcements()
-    assert _until(lambda: d._announcing is None)
+    # The thread, not the flag: _announcing clears in the thread's finally,
+    # before _announce_done records the line in the chat and the history, so
+    # a test reading those as soon as the flag fell raced it (seen under -n).
+    assert _until(lambda: d._announcing is None and not any(
+        t.name.startswith("announce-") for t in threading.enumerate()))
 
 
 def history(d):

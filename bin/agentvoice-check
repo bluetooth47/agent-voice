@@ -457,7 +457,16 @@ fi
 
 # 13. the behavioural tests, when pytest is available
 if [[ -x $PY ]] && "$PY" -c "import pytest" 2>/dev/null; then
-  if out=$("$PY" -m pytest -p no:cacheprovider "$ROOT/tests" -q 2>&1); then
+  # Spread over every core when pytest-xdist is there (the installed venv has
+  # it): 3 min 21 s on one process, about 45 s on eight. Each worker loads
+  # conftest itself and so gets a sandbox of its own. The bare runner has no
+  # xdist and runs on one, as before; AGENTVOICE_JOBS=1 forces that here,
+  # for a failure that might be about order rather than about the code.
+  par=()
+  if [[ ${AGENTVOICE_JOBS:-auto} != 1 ]] && "$PY" -c "import xdist" 2>/dev/null; then
+    par=(-n "${AGENTVOICE_JOBS:-auto}")
+  fi
+  if out=$("$PY" -m pytest -p no:cacheprovider "${par[@]}" "$ROOT/tests" -q 2>&1); then
     summary="$(tail -1 <<<"$out")"
     # On a runner that installed the whole stack, a skip means a test that
     # was meant to run did not. Opt-in rather than part of AGENTVOICE_STRICT,
