@@ -9,6 +9,7 @@ the real plugin folder or needs anything beyond git, bash and flock.
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,11 @@ def world(tmp_path):
                        ("omarchy-restart-shell", RESTART_STUB)):
         (stubs / name).write_text(body)
         (stubs / name).chmod(0o755)
+    # The script reads manifests with python3. Under this temporary HOME a
+    # version manager's shim (mise) loses its trust list but still finds the
+    # real ~/.config/mise from the working directory, and refuses to start:
+    # every deploy then reads an empty plugin id. Use the suite's own Python.
+    (stubs / "python3").symlink_to(sys.executable)
     env = {
         "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}",
         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",

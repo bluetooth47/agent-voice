@@ -405,6 +405,15 @@ QMLLINT="${AGENTVOICE_QMLLINT:-/usr/lib/qt6/bin/qmllint}"
 # clean sources, so CI does not need Omarchy installed to run this honestly.
 QMLARGS=()
 [[ -d /usr/share/omarchy/shell ]] && QMLARGS=(-I /usr/share/omarchy/shell)
+# Since qt6-declarative 6.12.1 (2026-12-04) qmllint also reports members of
+# things whose type it never worked out, which is every file here: `qs.Commons`
+# is a Quickshell path it cannot resolve, so `Commons.Color` is a member of
+# "undefined" (pointing -I at a qs/ root resolves it and is worse: Omarchy's
+# Style is typed QObject, 633 complaints). What is dropped is only that shape:
+# a member of "undefined", of a type left blank (an id of a component it could
+# not load), of what createObject returned, and the attached Window. A wrong
+# property on a type it does know -- `unit` for `suffix` -- is still caught.
+QMLNOISE='on type "undefined"|not found on type \[|on type call to method createObject|Member "Window" not found'
 
 if [[ -x $QMLLINT ]]; then
   out=""
@@ -412,7 +421,7 @@ if [[ -x $QMLLINT ]]; then
     while IFS= read -r line; do
       out="$out\n    $line"
     done < <("$QMLLINT" "${QMLARGS[@]+"${QMLARGS[@]}"}" "$ROOT/$f" 2>&1 |
-             grep "\[missing-property\]")
+             grep "\[missing-property\]" | grep -Ev "$QMLNOISE")
   done
   if [[ -n ${out//[$'\n' ]} ]]; then
     say "QML references a property that does not exist" "FAIL"

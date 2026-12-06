@@ -16,6 +16,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 _SANDBOX = Path(tempfile.mkdtemp(prefix="agentvoice-tests-"))
 
+# A version manager's shim (mise) keeps the list of config files the person
+# trusted under XDG_STATE_HOME. Redirected below, that list vanishes while the
+# shim still finds ~/.config/mise from the working directory -- so `node` and
+# `python3` refuse to start and every test that runs one fails. Keep mise
+# reading the person's own trust list; nothing of agentvoice's lives there.
+os.environ.setdefault("MISE_STATE_DIR", str(
+    Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "mise"))
+
 for var in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"):
     d = _SANDBOX / var.lower()
     d.mkdir(parents=True, exist_ok=True)
