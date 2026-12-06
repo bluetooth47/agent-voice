@@ -1049,7 +1049,9 @@ Panel {
           gateDb: quiet ? NaN
                   : voice.pref("adaptiveGate", false) === true && !isNaN(voice.gateDb)
                     ? voice.gateDb : voice.pref("micThresholdDb", -38)
-          idleText: voice.vState === "yielded" ? "Lent to another app"
+          // Lent to another app, there is nothing to click: say it comes back
+          // on its own (the headline already says who has it).
+          idleText: voice.vState === "yielded" ? "Listening again as soon as it stops."
                     : voice.vState === "locked" ? "Closed while the screen is locked"
                     : voice.micOff ? "Microphone muted" : ""
           urgent: voice.dim
