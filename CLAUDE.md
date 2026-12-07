@@ -215,8 +215,8 @@ moves. `--arg '{"page":"agents","agent":"main"}'` opens a page, `popup`
 draws the bar widget's popup with no bar behind it, and `clicks` drives
 real controls and logs what each one wrote. `--state FILE` draws it as if
 the service were running with that state file (`bench/preview/states/
-showcase.json` is the one `preview.png` was made from): the file goes into a
-scratch runtime directory and `agentvoice` becomes a stub that only answers
+showcase.json` is the one the README's `docs/images/hero.png` was made
+from): the file goes into a scratch runtime directory and `agentvoice` becomes a stub that only answers
 `is-active`. It never takes the keyboard (Exclusive focus is rewritten to None in
 its copies) and never writes shell.json (`omarchy bar set` is stubbed to a
 log). Two things it found out the hard way: a directory under `qs -p` needs a

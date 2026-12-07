@@ -8,7 +8,7 @@ something, and the agent on your machine (Claude Code, Codex, Gemini,
 Antigravity, Copilot, or a model behind an OpenAI-compatible endpoint) does
 it and answers out loud.
 
-![The bar popup beside the settings' Overview: the service switch, the microphone level, the agents, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](preview.png)
+![The bar popup beside the settings' Overview: the service switch, the microphone level, the agents, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero.png)
 
 - **Local first.** The wake word, transcription and speech all run on your
   machine, CPU only. Only the agent's own call leaves it, if your agent does.
@@ -81,9 +81,9 @@ three times to see how many woke it), and which of the agents on your
 machine answers. Each step changes only what you change, and **Skip setup**
 changes nothing.
 
-![Setup's last page: a summary of the microphone, wake word, agent and service, and two choices, Show me around or I'll explore](screenshots/setup.png)
+![Setup's last page: a summary of the microphone, wake word, agent and service, and three choices: Show me around, Talk me through it, or I'll explore](docs/images/setup.png)
 
-Its last page offers two ways to learn the rest. Neither starts by itself.
+Its last page offers two ways to learn the rest, or to skip straight to the settings. Neither starts by itself.
 
 **The tour** is eighteen short stops you click through, about four minutes.
 Each stop dims the screen, leaves the real control lit and usable, and
@@ -93,7 +93,7 @@ pages you can leave for later. Enter moves on, Left goes back, and Esc ends
 it. It changes nothing. Start it again from the About page, or by saying
 "show me around".
 
-![A tour stop: the Agents page dimmed, the Permissions card lit, and the tour's card beside it explaining Ask first, Edits are fine and Trust everything, with Back and Next](screenshots/tour.png)
+![A tour stop: the Agents page dimmed, the Permissions card lit, and the tour's card beside it explaining Ask first, Edits are fine and Trust everything, with Back and Next](docs/images/tour.png)
 
 **The guide** is the same route, talked through. It is a temporary agent
 that runs on your main agent's program (Claude Code or Codex), listens
@@ -104,7 +104,7 @@ more. It can suggest a preference such as a voice or the speaking speed,
 but nothing is written until you press **Apply**. Say "that's all" or press
 **End guide** to finish, and a summary shows what it covered.
 
-![The guide pointing: the Conversation page dimmed, the "Closes after" control lit, and the guide's note beside it explaining open mic](screenshots/guide.png)
+![The guide pointing: the Conversation page dimmed, the "Closes after" control lit, and the guide's note beside it explaining open mic](docs/images/guide.png)
 
 In the settings, **Ctrl+F** searches every page. Type "pause" or "voice",
 press Enter, and it opens the page and puts the keyboard on the control.
@@ -134,7 +134,7 @@ chime when a long task is done. While it works, the readout in the corner
 shows what you said and what it is answering. Click **more** to read both in
 full, or click the readout to open the whole conversation.
 
-![The readout unfolded: the question in full, then the whole answer, with "less" in its header](screenshots/readout-more.png)
+![The readout unfolded: the question in full, then the whole answer, with "less" in its header](docs/images/readout-more.png)
 
 **Mute or switch off?** Mute releases the microphone and keeps everything
 loaded, so it is back the moment you unmute. The service switch unloads
@@ -151,7 +151,7 @@ another, or start a sentence with a name ("Sora, check the build") to reach
 that agent from anywhere. They can work at the same time and take turns to
 speak.
 
-![The Agents page with the main agent open: its Identity, Permissions, Voice and Tools cards](screenshots/agents.png)
+![The Agents page with the main agent open: its Identity, Permissions, Voice and Tools cards](docs/images/agents.png)
 
 These have answered real turns here, and nothing else is offered:
 
@@ -174,7 +174,7 @@ message, but only along a link you draw on the **Crew map**. A link goes one
 way, can ask you first, and can be deleted while work is under way.
 Quarantine holds an agent apart from the rest.
 
-![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](screenshots/crew-map.png)
+![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](docs/images/crew-map.png)
 
 **Tools and skills.** On **Agent details**, each agent has switches for
 desktop tools (windows, workspaces, media, clipboard), the browser, the MCP
@@ -182,7 +182,7 @@ servers and command-line tools found on your machine, and skills.
 Everything found on the machine starts switched off. **Communal** sets rules,
 skills and notes that every agent shares.
 
-![Agent details, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](screenshots/skills.png)
+![Agent details, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](docs/images/skills.png)
 
 Agent Voice also gives its agents two references of its own: the exact
 Omarchy commands and key bindings on your machine, and how Agent Voice
@@ -199,7 +199,7 @@ treated as **Ask first**.
 | Edits are fine | It may edit files inside its project folder. Commands, web fetches and anything outside the folder still ask. |
 | Trust everything | Nothing is asked. |
 
-![A permission card: which agent wants to run which command, the command in full, a countdown, and Deny, Allow once and Allow all in this chat](screenshots/permission-card.png)
+![A permission card: which agent wants to run which command, the command in full, a countdown, and Deny, Allow once and Allow all in this chat](docs/images/permission-card.png)
 
 A card shows the exact command, counts down, and denies if you do nothing.
 Reading files is never asked about, because a card on every read would teach
@@ -229,24 +229,24 @@ not. Three engines are offered because they fail differently: Vosk takes any
 phrase and is the default, openWakeWord separates near-misses better, and
 sherpa-onnx catches short names with the fewest false wakes.
 
-![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](screenshots/listening.png)
+![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](docs/images/listening.png)
 
 **Conversation** sets the pace (Patient, Balanced or Snappy), the follow-up
 window, open mic, talking while it works, and talking over an answer.
 
-![The Conversation page: the pace, follow-ups and open mic](screenshots/conversation.png)
+![The Conversation page: the pace, follow-ups and open mic](docs/images/conversation.png)
 
 **Voice and sounds** gives each agent its own voice and speed. Every voice
 can be heard before you download it, and **Test** plays one you have.
 
-![The Voice and sounds page: quick switches, each agent's voice with a Test button, and the voice library](screenshots/voice.png)
+![The Voice and sounds page: quick switches, each agent's voice with a Test button, and the voice library](docs/images/voice.png)
 
 **Chats** keeps this session's conversation in memory. With saving switched
 on, it also keeps past chats you can search, continue, rename, pin, export
 or pass to another agent. "Theo, continue the chat about the garden" works
 by voice too.
 
-![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](screenshots/chats.png)
+![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats.png)
 
 The rest: **Overview** (what it is doing and how it has been going),
 **Agents**, **Agent details**, **Communal**, **Crew map**, **Other
