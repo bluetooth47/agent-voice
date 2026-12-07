@@ -72,3 +72,16 @@ class TestBuildId:
 
         (tmp_path / "VERSION").write_text("\n\n")
         assert paths.build_id(tmp_path) == "unrecorded"
+
+
+def test_the_installer_copies_every_file_the_guide_reads_from_beside_the_daemon():
+    """guide_points reads the tour's stops, the settings index and the
+    manifest from the tree above daemon/. The installed app held daemon/ and
+    not those, so the Guide's every Start ended in FileNotFoundError, printed
+    as one yellow word in the journal and nothing on screen (2026-12-06)."""
+    import guide_points
+
+    sh = (ROOT / "install.sh").read_text()
+    for path in (guide_points.STEPS_JS, guide_points.INDEX_JS, guide_points.MANIFEST):
+        rel = path.relative_to(guide_points.ROOT).as_posix()
+        assert f'"$ROOT/{rel}"' in sh, f"install.sh never copies {rel} into the app"

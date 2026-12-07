@@ -253,7 +253,8 @@ def _plugin(tmp_path: Path, with_samples: bool) -> Path:
     for d in ("daemon", "bin", "desktop") + (("samples",) if with_samples else ()):
         shutil.copytree(ROOT / d, plugin / d, ignore=shutil.ignore_patterns("__pycache__"))
     for f in ("install.sh", "requirements.txt", "requirements-openwakeword.txt",
-              "requirements-sherpa.txt", "models.lock"):
+              "requirements-sherpa.txt", "models.lock", "manifest.json", "ui/TourSteps.js", "ui/SettingsIndex.js"):
+        (plugin / f).parent.mkdir(exist_ok=True)
         shutil.copy(ROOT / f, plugin / f)
     return plugin
 

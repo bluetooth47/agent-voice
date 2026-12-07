@@ -529,3 +529,20 @@ def test_an_offer_card_is_named_though_it_draws_no_title():
     mark = (ROOT / "ui" / "TourMark.qml").read_text()
     name = mark[mark.index("Accessible.name: !mark.view"):mark.index("Accessible.description: mark.spoken")]
     assert '"Set it for me: " + mark.view.offer.label' in name
+
+
+def test_a_start_that_cannot_start_says_why(started, monkeypatch):
+    """The consent card's Start used to drop start_guide's reason, so a
+    Guide that failed to build (FileNotFoundError on an install missing
+    ui/TourSteps.js, 2026-12-06) left nothing on screen and nothing said."""
+    d = started
+    said = []
+    monkeypatch.setattr(d, "_say_for", lambda p, line, beside=False: said.append((p, line)) or True)
+    monkeypatch.setattr(guide, "build_adapter", lambda *a, **k: None)
+    assert d.apply_guide_command("guide start")
+    assert d.guide_persona() is None
+    assert said and said[0][0] is d._main and "could not be started" in said[0][1]
+    said.clear()
+    d.locked = True
+    d.apply_guide_command("guide start")
+    assert said == [(d._main, "The screen is locked.")]

@@ -5806,7 +5806,11 @@ class Daemon:
             return False
         verb = cmd.split()[1] if len(cmd.split()) > 1 else ""
         if verb == "start":
-            self.start_guide()
+            # A Start that does nothing has to say why: the reason was
+            # returned and dropped here, so a failed build was silent.
+            why = self.start_guide()
+            if why:
+                self._say_for(self._main, why)
         elif verb == "end":
             self.end_guide("you ended it")
         elif verb == "dismiss":

@@ -799,6 +799,13 @@ else
   # where it looks (voices.CLIPS). A tree without them still installs: the
   # button then says the voice is not downloaded, which is true.
   if [[ -d "$ROOT/samples" ]]; then cp -r "$ROOT/samples" "$APP/"; fi
+  # The Guide's route and what it may point at come from the overlay's own
+  # files (guide_points.STEPS_JS, INDEX_JS, MANIFEST), read from beside the
+  # daemon so the tour and the Guide cannot drift apart. Without them every
+  # Start ended in FileNotFoundError and nothing on screen.
+  mkdir -p "$APP/ui"
+  cp "$ROOT/ui/TourSteps.js" "$ROOT/ui/SettingsIndex.js" "$APP/ui/"
+  cp "$ROOT/manifest.json" "$APP/"
   cp "$ROOT/install.sh" "$ROOT/requirements.txt" \
      "$ROOT/requirements-openwakeword.txt" "$ROOT/requirements-sherpa.txt" \
      "$ROOT/models.lock" "$APP/"
