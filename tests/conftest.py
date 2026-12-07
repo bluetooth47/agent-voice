@@ -8,13 +8,20 @@ instead of the developer's real one. A test that writes to
 """
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 _SANDBOX = Path(tempfile.mkdtemp(prefix="agentvoice-tests-"))
+# Removed when this process ends. Without it every run left one per xdist
+# worker behind, about 226MB each with the shared fixtures, and 670 of them
+# filled /tmp's per-user quota until the suite failed on "Disk quota
+# exceeded" (2026-12-06).
+atexit.register(shutil.rmtree, _SANDBOX, ignore_errors=True)
 
 # A version manager's shim (mise) keeps the list of config files the person
 # trusted under XDG_STATE_HOME. Redirected below, that list vanishes while the
