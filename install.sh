@@ -896,7 +896,7 @@ ok "Done."
 cat <<NEXT
 
   Add the bar widget, if you have not already:
-    omarchy plugin add https://github.com/duaneoca/agent-voice.git --enable
+    omarchy plugin add https://github.com/bluetooth47/agent-voice.git --enable
 
   Start listening:
     agentvoice start

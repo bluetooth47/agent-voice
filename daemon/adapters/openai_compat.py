@@ -70,7 +70,7 @@ MAX_STREAM_BYTES = 8 * 1024 * 1024
 MAX_ERROR_BYTES = 8 * 1024
 
 #: Sent on every request. Not decoration: see the header block in send().
-USER_AGENT = "agentvoice/0.2 (+https://github.com/duaneoca/agent-voice)"
+USER_AGENT = "agentvoice/0.2 (+https://github.com/bluetooth47/agent-voice)"
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):

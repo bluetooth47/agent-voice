@@ -6,7 +6,7 @@
 # loader calls Path.cwd() -- so no new voice could ever load after an upgrade.
 [Unit]
 Description=Agent Voice — wake word, transcription, spoken replies
-Documentation=https://github.com/duaneoca/agent-voice
+Documentation=https://github.com/bluetooth47/agent-voice
 PartOf=graphical-session.target
 After=graphical-session.target
 

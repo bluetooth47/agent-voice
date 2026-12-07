@@ -1,6 +1,6 @@
 # Agent Voice
 
-[![check](https://github.com/duaneoca/agent-voice/actions/workflows/check.yml/badge.svg)](https://github.com/duaneoca/agent-voice/actions/workflows/check.yml)
+[![check](https://github.com/bluetooth47/agent-voice/actions/workflows/check.yml/badge.svg)](https://github.com/bluetooth47/agent-voice/actions/workflows/check.yml)
 
 **Talk to your coding agent, and hear it answer.** Agent Voice is a voice
 extension for [Omarchy](https://omarchy.org). Say a wake phrase, ask for
@@ -46,7 +46,7 @@ listening while Voxtype, a call or a recorder has the microphone.
 Two steps. The first adds the bar icon and the settings:
 
 ```bash
-omarchy plugin add https://github.com/duaneoca/agent-voice.git --enable
+omarchy plugin add https://github.com/bluetooth47/agent-voice.git --enable
 ```
 
 The second installs the part that listens, a Python service with a few

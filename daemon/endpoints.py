@@ -60,7 +60,7 @@ _TAILS = ("/chat/completions", "/completions", "/models", "/responses")
 MAX_BODY = 2 * 1024 * 1024
 TEST_TIMEOUT_S = 20.0
 
-USER_AGENT = "agentvoice/0.2 (+https://github.com/duaneoca/agent-voice)"
+USER_AGENT = "agentvoice/0.2 (+https://github.com/bluetooth47/agent-voice)"
 
 
 # --- the URL ---------------------------------------------------------------
