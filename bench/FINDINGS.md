@@ -2530,3 +2530,64 @@ the daemon's only way in (`tests/test_native_libs.py`).
 
 Not checked: why Piper voices never hit it. The bench scripts still import
 vosk bare; none of them loads sherpa-onnx.
+
+## 61. Whether the main agent's wake phrase may follow its program's name
+
+Measured 2026-12-06 on the i7-1185G7 for the walkthrough plan (W3), which
+names a fresh install's main agent after its program ("Claude", "Codex",
+"Gemini", "Copilot", "Antigravity") and lets the wake phrase follow ("hey
+claude") only for a name measured here. `bench/wake_names.py` does it:
+§23's recipe, so every installed Piper voice (alan, cori, amy, lessac
+medium and high, ryan medium and high), at -20 and -28 dBFS over -60 dBFS
+noise with a 0.6 s lead and 1.2 s tail, 770 clips. Each name has 42 clips of
+its own ("Hey N", "Hey N, what time is it", "Hey N, open the browser").
+There are 560 negatives: sound-alikes of every candidate, said alone and
+after "hey" ("Hey Kodak", "Hey Germany", "Hey copy that"), plus twelve
+ordinary lines. Each candidate was scored as the only phrase, through the daemon's own
+`feed_wake`: Vosk at the shipped defaults (gate -38 dBFS, confidence 0.70,
+vosk-model-small-en-us-0.15) and sherpa-onnx 2.0.1 at the shipped 0.15
+(kws-zipformer-zh-en-3M). Whisper's second check (§24) was not in the path.
+
+The rule was written into the script before the first run. A name passes on
+an engine when it is detected in at least as many of its own clips as "hey
+computer" is in its own, less two, and false-wakes on no more negatives
+than "hey computer", plus two. It keeps its own phrase when it passes on Vosk,
+which a fresh install uses, and on sherpa-onnx wherever sherpa's lexicon has
+the word.
+
+| name     | Vosk detected | Vosk false | sherpa detected | sherpa false | default phrase |
+|----------|---------------|------------|-----------------|--------------|----------------|
+| computer | 40/42         | 89/560     | 38/42           | 0/560        | (the baseline) |
+| claude   | 42/42         | 94/560     | 28/42           | 4/560        | hey computer |
+| codex    | 40/42         | 93/560     | not in lexicon  | --           | hey computer |
+| gemini   | 42/42         | 46/560     | 33/42           | 0/560        | hey computer |
+| copilot  | 39/42         | 96/560     | 14/42           | 0/560        | hey computer |
+| antigravity | in neither lexicon | --  | --              | --           | hey computer |
+
+**No name passes, so every program keeps "hey computer"** and only the name
+follows (`ui/DefaultName.js`, `PHRASE_FOLLOWS` empty;
+`tests/test_default_name.py` holds the two equal).
+
+What fails, and by how much:
+
+- **Claude** fails on both engines: on Vosk by five false wakes (all of them
+  on "Hey cloud", "Hey Claudia" and the like), and on sherpa by ten misses
+  and four false wakes on "Hey Claudia".
+- **Codex** misses nothing on Vosk but has four more false wakes than the
+  baseline. sherpa's lexicon has no "codex", so on that engine it would fall
+  back to Vosk anyway.
+- **Gemini** is the best of all on Vosk, with half the baseline's false
+  wakes, but sherpa missed five more of its clips than the baseline (33
+  against 38), three past the slack.
+- **Copilot** fails on both engines. sherpa heard 14 of 42.
+- **Antigravity** cannot be a phrase at all: neither lexicon has the word.
+
+Vosk's false wakes are nearly all "hey" followed by any two-syllable word.
+Its closed grammar maps the word onto the phrase, and each of those lines
+false-woke every candidate 10 to 14 times in 14. That is why all five
+candidates sit within a few of 89. A slack of two wakes in 560 is tight against that much noise, and Claude's
+and Codex's Vosk failures are only three and two past it. The rule was
+fixed before the run, so it stands as written. Loosening it now would be
+choosing the answer after seeing it.
+Synthesized speech is not a person in a room: like §22-24, these numbers
+compare phrases with each other and are not detection rates.

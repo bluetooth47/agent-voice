@@ -112,6 +112,17 @@ def _no_desktop_notifications(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def tour_summons(monkeypatch):
+    """"show me around" opens the real overlay through omarchy-shell
+    (walkthrough plan W3). A suite that said it would open the tour on the
+    desktop of whoever runs it: the summonses are kept here instead."""
+    import wake_listen
+    seen = []
+    monkeypatch.setattr(wake_listen, "summon_tour", lambda: seen.append("tour"))
+    return seen
+
+
+@pytest.fixture(autouse=True)
 def card_desk(monkeypatch):
     """A fresh in-process desk for approval cards (phase M7), as the daemon
     installs one: `permission_hook.ask_card` posts to it instead of a socket.

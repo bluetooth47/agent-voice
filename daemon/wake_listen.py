@@ -64,7 +64,7 @@ import headset  # noqa: E402
 from speech_text import (  # noqa: E402
     UNDO_S, Found, as_prompt, chat_command, command, find_command, heard_back,
     is_full_stop, is_goodbye, is_handoff, is_stop_command, is_take_over,
-    is_undo, open_mic_command, pass_command, safe_for_terminal,
+    is_tour, is_undo, open_mic_command, pass_command, safe_for_terminal,
 )
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
@@ -1737,6 +1737,18 @@ def _limit_hits_from(state) -> dict:
 #: own turn, where its chat is (`Daemon.chat_in_sentence`). The others
 #: switch the open microphone, which is the run loop's.
 _IN_TURN_COMMANDS = ("new_chat", "continue_chat")
+
+
+def summon_tour() -> None:
+    """Open the settings overlay on the tour's first stop. The overlay
+    starts it ({"tour": "welcome"}, Settings.tourTakeBack); the payload is
+    fixed text, never anything said."""
+    try:
+        subprocess.run(["omarchy-shell", "shell", "summon", "duaneoca.agentvoice",
+                        json.dumps({"page": "overview", "tour": "welcome"})],
+                       timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"  {YEL}could not open the tour: {type(e).__name__}{OFF}", flush=True)
 
 
 def _empty_turn() -> dict:
@@ -6146,10 +6158,31 @@ class Daemon:
         if is_handoff(text):
             self.hand_off(p)
             return True
+        if is_tour(text):
+            self.show_tour(p)
+            return True
         # collab: "pass this to Sora", "Sora, take over" (Phase 15).
         if self.pass_command(p, text):
             return True
         return False
+
+    def show_tour(self, p: Persona) -> None:
+        """"show me around" (walkthrough plan W3): the settings open on the
+        tour's first stop, as About's Take the tour does. Not over a
+        permission card: summoning the overlay would put the settings where
+        the card is, and the card is the one thing that must stay up."""
+        desk = getattr(self, "cards", None)
+        try:
+            waiting = bool(desk.pending()) if desk is not None else False
+        except Exception:
+            waiting = False
+        if waiting:
+            print(f"  {DIM}(tour: not over a permission card){OFF}", flush=True)
+            self._say_for(p, "A permission card is waiting. Answer it first, then ask again.")
+            return
+        print(f"  {DIM}(tour){OFF}", flush=True)
+        threading.Thread(target=summon_tour, name="tour-summon", daemon=True).start()
+        self._say_for(p, "Opening the tour.")
 
     def command_names(self) -> dict[str, str]:
         """Every name an agent may be called by, lower case, and the agent:

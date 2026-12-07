@@ -150,7 +150,7 @@ var STEPS = [
 ];
 // END STEPS
 
-var STATUSES = ["open", "ended", "done"];
+var STATUSES = ["open", "ended", "done", "dismissed"];
 
 function count() { return STEPS.length }
 
@@ -213,11 +213,24 @@ function fresh(m, nowMs) {
 }
 
 // Where a tour left off can be picked up: one ended or left open past its
-// first stop, and not at its last.
+// first stop, and not at its last. The Overview's "Not now" (dismissed)
+// stops the reminding, not the resuming: About still offers it.
 function resumable(m) {
-  if (!m || (m.status !== "open" && m.status !== "ended")) return false
+  if (!m || (m.status !== "open" && m.status !== "ended" && m.status !== "dismissed")) return false
   var i = indexOf(m.step)
   return i > 0 && i < STEPS.length - 1
+}
+
+// The Overview's reminder (walkthrough plan W3, the same rule as setup's):
+// "start" for a tour never taken, "resume" for one left part way, and
+// nothing once it is finished, while a stop is being handed to the widget,
+// or after "Not now". It is a card to click; nothing starts by itself.
+function reminder(m, nowMs) {
+  if (!m) return "start"
+  if (m.status === "done" || m.status === "dismissed") return ""
+  if (fresh(m, nowMs)) return ""
+  if (m.status === "") return "start"
+  return resumable(m) ? "resume" : "start"
 }
 
 // The next stop from `i` in direction `dir` (+1 or -1) that a surface in

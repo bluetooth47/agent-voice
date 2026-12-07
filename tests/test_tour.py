@@ -346,7 +346,11 @@ def _qml_files():
 
 def test_the_tour_starts_only_from_a_click():
     """Setup's Done page offers it and starts nothing (decided 2026-12-06);
-    About offers it and Resume. No timer, no load, no state change does."""
+    About offers it and Resume; so does the Overview's reminder (W3), one
+    card that either starts or resumes. No timer, no load, no state change does.
+    Saying "show me around" (W3) is the one other way in, and it comes
+    through tourTakeBack as a summons, not through startTour
+    (test_tour_command.py)."""
     callers = []
     for p in _qml_files():
         sc = scan(p)
@@ -363,6 +367,7 @@ def test_the_tour_starts_only_from_a_click():
             handler = handler or line.strip()
             callers.append((p.name, handler.split(":")[0].strip()))
     assert sorted(callers) == [("AboutPage.qml", "onClicked"), ("AboutPage.qml", "onClicked"),
+                               ("OverviewPage.qml", "onClicked"), ("OverviewPage.qml", "onClicked"),
                                ("Setup.qml", "onClicked")], callers
 
 

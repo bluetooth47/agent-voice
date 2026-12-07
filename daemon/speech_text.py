@@ -400,6 +400,29 @@ def open_mic_command(text: str) -> str:
     return ""
 
 
+#: "show me around" (walkthrough plan W3): opens the settings on the tour's
+#: first stop. Whole transcript only, so "can you show me around the code"
+#: is an ordinary request. The guide is deliberately not here: it runs an
+#: agent, which costs tokens, so it starts from a click.
+_TOUR = frozenset({
+    "show me around", "give me the tour", "give me a tour", "take the tour",
+    "start the tour", "show me the tour", "take me on the tour",
+    "take me on a tour", "give me the tour of agent voice",
+    "show me around agent voice", "show me how it works",
+})
+
+
+def is_tour(text: str) -> bool:
+    """True for "show me around" and the ways it is said, whole."""
+    norm = _normalize(text)
+    for lead in ("please ", "okay ", "ok ", "can you ", "could you "):
+        if norm.startswith(lead):
+            norm = norm[len(lead):]
+    if norm.endswith(" please"):
+        norm = norm[:-len(" please")]
+    return norm in _TOUR
+
+
 #: Move the conversation into a terminal, where typing continues it.
 _HANDOFF = re.compile(
     r"^(?:please |can you |could you |lets )?"
@@ -596,6 +619,11 @@ COMMANDS = (
         phrases=frozenset({"move this to the terminal", "continue in a terminal",
                            "hand it over to my terminal"})),
     Command(
+        id="tour", label="Show me around",
+        effect="Opens the settings and starts the tour: eighteen short stops "
+               "round the bar, the popup, the readout and the settings.",
+        where=frozenset({"alone"}), phrases=_TOUR),
+    Command(
         id="pass", label="Pass to another agent",
         effect="Passes the conversation to the agent named; anything said "
                "after the name is its request.",
@@ -673,6 +701,8 @@ def _exact(text: str, names) -> Found | None:
                      "alone", phrase=norm, exact=True)
     if is_handoff(text):
         return Found(command("handoff"), "alone", phrase=norm, exact=True)
+    if is_tour(text):
+        return Found(command("tour"), "alone", phrase=norm, exact=True)
     name, request = pass_command(text, names)
     if name:
         # The request riding after the name was already "start".

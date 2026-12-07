@@ -555,14 +555,16 @@ Item {
             width: parent.width
             stacked: true
             label: "Name"
-            hint: "What it is called on screen and in saved chats. Empty uses the wake phrase."
+            hint: setup.s.mainDefaults.mainName !== undefined
+                  ? "What it is called on screen and in saved chats. Left empty, it is named " + setup.s.mainDefaults.mainName + " when setup finishes."
+                  : "What it is called on screen and in saved chats. Empty uses the wake phrase."
             foreground: setup.s.foreground
             fontFamily: setup.s.fontFamily
             TextField {
               objectName: "setupName"
               width: parent.width
               text: String(setup.s.setting("mainName", ""))
-              placeholderText: setup.s.capitalised(setup.s.activePhrase) || "a name to show"
+              placeholderText: setup.s.mainDefaults.mainName || setup.s.capitalised(setup.s.activePhrase) || "a name to show"
               foreground: setup.s.foreground
               font.family: setup.s.fontFamily
               onEditingFinished: {

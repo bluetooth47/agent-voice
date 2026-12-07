@@ -16,6 +16,12 @@
 //   preview.sh --config bench/preview/configs/fresh.json --service-off \
 //     --size 1100x760 --wait 20 --arg reminder --out /tmp/setup setup
 //   grep PREVIEW /tmp/setup.log; cat /tmp/setup.writes /tmp/setup.setup.json
+// No name typed (walkthrough plan W3): the agent is named after the program
+// chosen as setup finishes, and the Overview then offers the tour once:
+//   preview.sh --config bench/preview/configs/fresh.json --state \
+//     bench/preview/states/showcase.json --size 1100x760 --wait 30 \
+//     --arg named --out /tmp/setup setup
+//   grep PREVIEW /tmp/setup.log; cat /tmp/setup.writes /tmp/setup.tour.json
 //
 // --arg mic|wake|agent|done (with --state) opens that step for a screenshot.
 // Nothing real is touched: settings go to the scratch shell.json, the marker
@@ -51,7 +57,7 @@ ShellRoot {
       // save has to make it.
       else if (want === "fresh") stateRemover.running = true
       else if (["mic", "wake", "agent", "done"].indexOf(want) >= 0) overlay.open('{"mode":"setup","step":"' + want + '"}')
-      else if (want === "walk") overlay.open('{"page":"about"}')
+      else if (want === "walk" || want === "named") overlay.open('{"page":"about"}')
       else overlay.open("{}")
     }
     // An earlier skip at step 2, written before the overlay opens.
@@ -156,6 +162,7 @@ ShellRoot {
         else if (overlay.want === "configured") overlay.configured()
         else if (overlay.want === "reminder") overlay.reminder()
         else if (overlay.want === "walk") overlay.walk()
+        else if (overlay.want === "named") overlay.named()
       }
     }
 
@@ -321,6 +328,7 @@ ShellRoot {
       case 19:
         check(mode === "settings" && page === "overview", "Open the settings leaves setup for the Overview")
         check(byName("setupReminder") === null, "with nothing left to finish")
+        check(String(setting("mainName", "")) === "ada", "a typed name is kept (" + setting("mainName", "") + ")")
         readBack()
         break
       case 20:
@@ -330,6 +338,62 @@ ShellRoot {
               "exactly four settings were written, each one changed here (" + keys.join(",") + ")")
         check(sets.every(function(l) { return l.indexOf("duaneoca.agentvoice") >= 0 }), "all through the widget's own entry")
         check(markerSays("done", "done"), "the marker says done (" + marker + ")")
+        done()
+        break
+      }
+    }
+
+    // No name typed: named after the program as setup finishes; the phrase
+    // stays (no name passed FINDINGS §61); then the Overview's tour reminder.
+    function named() {
+      switch (step) {
+      case 1:
+        click(byName("runSetup"), "Run setup again")
+        break
+      case 2:
+        click(byName("setupNext"), "Next")
+        break
+      case 3:
+        click(byName("setupNext"), "Next")
+        break
+      case 4:
+        check(setupStep === "agent", "at the agent")
+        click(chip(byName("setupAgent"), "Codex"), "Codex")
+        break
+      case 5:
+        var f = findIn(byName("setupName"), function(i) { return i.placeholderText !== undefined })
+        check(f !== null && f.placeholderText === "Codex", "the name field shows the name coming (" + (f ? f.placeholderText : "") + ")")
+        check(textHas("Left empty, it is named Codex when setup finishes.") !== null, "and says so")
+        check(String(setting("mainName", "")) === "", "nothing named yet")
+        click(byName("setupNext"), "Next")
+        break
+      case 6:
+        check(setupStep === "done", "Next goes to done")
+        check(String(setting("mainName", "")) === "Codex", "named after its program (" + setting("mainName", "") + ")")
+        check(!changed("phrase") && activePhrase === "hey computer", "the phrase stays hey computer (" + activePhrase + ")")
+        check(textHas("Codex, on Codex") !== null, "done says so")
+        click(byName("setupExplore"), "Open the settings")
+        break
+      case 7:
+        check(mode === "settings" && page === "overview", "on the Overview")
+        check(byName("tourReminder") !== null, "the tour is offered")
+        check(textHas("Eighteen short stops, about four minutes. It changes nothing.") !== null, "as a first time")
+        check(!tourActive, "and nothing started by itself")
+        click(byName("tourNotNow"), "Not now")
+        break
+      case 8:
+        check(byName("tourReminder") === null, "Not now hides it")
+        check(tourMarker.status === "dismissed", "the tour marker says dismissed")
+        readBack()
+        break
+      case 9:
+        var keys = setsOf().map(function(l) { return l.split(" ")[3] })
+        check(keys.join(",") === "mainProgram,mainName", "two settings written: the program chosen and the name (" + keys.join(",") + ")")
+        close()
+        open("{}")
+        break
+      case 11:
+        check(page === "overview" && byName("tourReminder") === null, "summoned again, the reminder stays gone")
         done()
         break
       }

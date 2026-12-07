@@ -165,6 +165,11 @@ OUTSIDE_WRITERS: dict[tuple[str, str], set[str]] = {
 SETUP_KEYS = {"adaptiveGate", "micThresholdDb", "engine", "phrase", "owwModel",
               "mainProgram", "mainName"}
 OUTSIDE_WRITERS[("Setup.qml", "*")] = SETUP_KEYS
+# Walkthrough plan W3: setup finishing names the main agent after its
+# program, and sets the phrase to match where that was measured -- two of
+# setup's own keys, written only while each is still its default
+# (tests/test_default_name.py).
+OUTSIDE_WRITERS[("Settings.qml", "function nameMainAgent")] = {"mainName", "phrase"}
 
 DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
                  "voiceAgents", "wakeAlsoSounds",

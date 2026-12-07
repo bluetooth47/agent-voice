@@ -11,6 +11,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "ui"
 import "ui/TourSteps.js" as TourSteps
+import "ui/DefaultName.js" as DefaultName
 import "pages"
 
 // Agent Voice settings, as a themed overlay.
@@ -1224,15 +1225,31 @@ Item {
   }
   function setupGo(step) {
     if (setupSteps.indexOf(step) < 0) return
+    if (step === "done") nameMainAgent()
     setupStep = step
     saveSetup("open", step)
   }
   // Out of setup: "done" from its last step, "skipped" from any other,
   // remembering where it was so it can be finished later. Nothing else.
   function leaveSetup(status) {
+    if (status === "done") nameMainAgent()
     saveSetup(status === "done" ? "done" : "skipped", setupStep)
     mode = "settings"
     goTo("overview", "")
+  }
+  // Setup finishing names the main agent after its program, and its wake
+  // phrase where that was measured (ui/DefaultName.js says the rules).
+  // Only when the name is still empty: a second run, or a name typed on
+  // the step before, changes nothing.
+  // Setup's Name field shows the one coming as its placeholder.
+  readonly property var mainDefaults: DefaultName.defaults({
+    program: String(setting("mainProgram", "")), defaultAgent: defaultAgent,
+    endpoint: usingEndpoint, nameSet: changed("mainName"), phraseSet: changed("phrase")
+  })
+  function nameMainAgent() {
+    var w = mainDefaults
+    if (w.mainName !== undefined) put("mainName", w.mainName)
+    if (w.phrase !== undefined) put("phrase", w.phrase)
   }
   // The Overview's "Not now" on its reminder: no more reminding.
   function dismissSetup() { saveSetup("dismissed", String(setupMarker.step || "mic")) }
@@ -1299,6 +1316,16 @@ Item {
   readonly property var tourRecap: tourActive && TourSteps.STEPS[tourIndex].advance === "finish"
                                    ? TourSteps.recap(tourSeen, tourHeard, tourVars) : []
   readonly property bool tourResumable: TourSteps.resumable(tourMarker)
+  // The Overview's reminder (walkthrough plan W3): "start", "resume" or "".
+  // Not while setup is still to finish -- that reminder comes first -- and
+  // not before the marker has been read, or a finished tour would flash it.
+  property bool tourMarkerRead: false
+  readonly property string tourReminder:
+      tourMarkerRead && setupMarkerRead && !tourActive && !setupUnfinished && !setupFresh
+      ? TourSteps.reminder(tourMarker, Date.now()) : ""
+  // Its "Not now": no more reminding. Where it was left is kept, so About
+  // still offers Resume.
+  function dismissTour() { saveTour("dismissed", tourMarker.step) }
   FileView {
     id: tourFile
     path: root.tourPath
@@ -1306,8 +1333,8 @@ Item {
     watchChanges: true
     property bool retried: false
     onFileChanged: reload()
-    onLoaded: root.tourMarker = TourSteps.parseMarker(text())
-    onLoadFailed: root.tourMarker = TourSteps.parseMarker("")
+    onLoaded: { root.tourMarker = TourSteps.parseMarker(text()); root.tourMarkerRead = true }
+    onLoadFailed: { root.tourMarker = TourSteps.parseMarker(""); root.tourMarkerRead = true }
     onSaveFailed: if (!retried) { retried = true; tourDir.running = true }
   }
   property string tourPending: ""

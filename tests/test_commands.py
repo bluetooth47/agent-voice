@@ -30,8 +30,8 @@ import speech_text  # noqa: E402
 from speech_text import (  # noqa: E402
     COMMAND_MODES, COMMANDS, POSITIONS, UNDO_S, chat_command, command,
     command_mode, find_command, heard_back, is_full_stop, is_goodbye,
-    is_handoff, is_stop_command, is_take_over, is_undo, open_mic_command,
-    pass_command,
+    is_handoff, is_stop_command, is_take_over, is_tour, is_undo,
+    open_mic_command, pass_command,
 )
 import wake_listen  # noqa: E402
 
@@ -92,7 +92,9 @@ class TestTable:
         assert len(ids) == len(set(ids))
         assert set(ids) == {"full_stop", "goodbye", "stop", "open_mic", "close_mic",
                             "handoff", "pass", "take_over", "new_chat",
-                            "continue_chat"}
+                            "continue_chat",
+                            # walkthrough plan W3: "show me around"
+                            "tour"}
 
     def test_the_policy_table(self):
         """The plan's table, row for row (notes/master-plan.md, M4)."""
@@ -107,6 +109,7 @@ class TestTable:
             "stop": {"alone"},
             "handoff": {"alone"},
             "take_over": {"alone"},
+            "tour": {"alone"},
         }
         assert {c.id: set(c.where) for c in COMMANDS} == want
 
@@ -154,6 +157,10 @@ def _old(text: str, names=NAMES):
         return "open_mic" if mic == "open" else "close_mic"
     if is_handoff(text):
         return "handoff"
+    # Added after M4 on purpose (walkthrough plan W3): "show me around" is a
+    # whole-transcript command, matched where _exact matches it.
+    if is_tour(text):
+        return "tour"
     if pass_command(text, names)[0]:
         return "pass"
     if is_take_over(text):

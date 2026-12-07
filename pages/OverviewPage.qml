@@ -279,6 +279,44 @@ Column {
     }
   }
 
+  // The tour's reminder (walkthrough plan W3), the same rule as setup's:
+  // offered here by itself, started only by a click, and "Not now" ends
+  // the reminding (About keeps Take the tour and Resume).
+  Row {
+    objectName: "tourReminder"
+    width: parent.width
+    visible: page.s.tourReminder !== ""
+    spacing: Style.space(10)
+    StatusCard {
+      objectName: "tourReminderCard"
+      width: parent.width - tourNotNow.width - parent.spacing
+      icon: "\u{f01be}"
+      title: page.s.tourReminder === "resume" ? "The tour is not finished" : "Take the tour"
+      subtitle: page.s.tourReminder === "resume"
+                ? "Left at stop " + (page.s.tourIndexOf(page.s.tourMarker.step) + 1) + " of " + page.s.tourTotal + "."
+                : "Eighteen short stops, about four minutes. It changes nothing."
+      status: page.s.tourReminder === "resume" ? "resume ›" : "start ›"
+      clickable: true
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onClicked: {
+        if (page.s.tourReminder === "resume") page.s.startTour(page.s.tourMarker.step, true)
+        else page.s.startTour("welcome")
+      }
+    }
+    ActionButton {
+      id: tourNotNow
+      objectName: "tourNotNow"
+      anchors.verticalCenter: parent.verticalCenter
+      text: "Not now"
+      bordered: true
+      focusable: true
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onClicked: page.s.dismissTour()
+    }
+  }
+
   Card {
     width: parent.width
     visible: page.s.problems.length > 0
