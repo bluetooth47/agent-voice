@@ -490,3 +490,42 @@ def test_guide_equip_is_reached_only_for_the_guide():
     at = src.index("guide.equip(")
     assert 'if getattr(p, "guide", False):' in src[at - 300:at]
     assert (ROOT / "daemon" / "guide.py").read_text().count("    equip(agent, program)") == 1
+
+
+# --- a screen reader hears what the eye sees (W6) ---------------------------------------
+
+def test_the_consent_card_reads_out_all_four_points():
+    src = (ROOT / "ui" / "GuideConsent.qml").read_text()
+    assert "model: consent.points" in src
+    desc = src[src.index("Accessible.description:"):src.index("Keys.onPressed")]
+    assert "consent.points.map(" in desc and "p[1]" in desc and "p[2]" in desc
+
+
+def test_the_summary_reads_out_its_title_and_the_stops_it_skipped():
+    src = (ROOT / "ui" / "GuideSummary.qml").read_text()
+    assert "Accessible.name: summary.title" in src and "text: summary.title" in src
+    desc = src[src.index("Accessible.description:"):src.index("Keys.onPressed")]
+    assert "Not reached: " in desc and "!r.covered" in desc and "r.label" in desc
+
+
+def test_deny_says_the_guide_stepped_back():
+    """Tab reaches Deny and never the note beneath the buttons."""
+    src = (ROOT / "Settings.qml").read_text()
+    deny = src[src.index('              text: "Deny"'):]
+    deny = deny[:deny.index("onClicked:")]
+    assert 'Accessible.description: root.guideRunning' in deny and "stepped back" in deny
+
+
+def test_tab_on_the_summarys_link_comes_back_round_to_done():
+    """A TextLink takes Tab itself; without the card's handler on it, Tab
+    went to Qt's own chain and never reached Done again (preview gkeys)."""
+    src = (ROOT / "ui" / "GuideSummary.qml").read_text()
+    link = src[src.index('objectName: "guideSummaryTour"'):]
+    link = link[:link.index("\n      }\n")]
+    assert "Keys.onPressed: function(e) { summary.key(e) }" in link
+
+
+def test_an_offer_card_is_named_though_it_draws_no_title():
+    mark = (ROOT / "ui" / "TourMark.qml").read_text()
+    name = mark[mark.index("Accessible.name: !mark.view"):mark.index("Accessible.description: mark.spoken")]
+    assert '"Set it for me: " + mark.view.offer.label' in name

@@ -29,6 +29,10 @@
 #   --theme NAME   a theme from /usr/share/omarchy/themes (default: current)
 #   --out PATH     screenshot path; with --shots N, PATH-1.png ... PATH-N.png
 #   --size WxH    crop to a box that size in the middle of the screen
+#   --screen WxH  draw the settings overlay as if the screen were that size
+#                  (margins on its layer surface in the copy), centred on the
+#                  focused monitor and no larger than it; --size defaults to
+#                  the same box. For a small screen on a big monitor (W6)
 #   --corner C     with --size, take the box from a corner instead:
 #                  top-right or top-left (the bar's icon, its popup and the
 #                  readout are drawn there, not in the middle)
@@ -67,12 +71,13 @@ repo=$(cd "$here/../.." && pwd)
 shell_src="${OMARCHY_PATH:-/usr/share/omarchy}/shell"
 themes="${OMARCHY_PATH:-/usr/share/omarchy}/themes"
 
-corner="" theme="" out="" size="" wait=3 shots=1 gap=1.5 arg="" keep=0 state="" live=0 scratch=0 cfgfile="" off=0
+screen="" corner="" theme="" out="" size="" wait=3 shots=1 gap=1.5 arg="" keep=0 state="" live=0 scratch=0 cfgfile="" off=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --theme) theme=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
     --size) size=$2; shift 2 ;;
+    --screen) screen=$2; shift 2 ;;
     --corner) corner=$2; shift 2 ;;
     --wait) wait=$2; shift 2 ;;
     --shots) shots=$2; shift 2 ;;
@@ -84,7 +89,7 @@ while [ $# -gt 0 ]; do
     --live-config) live=1; shift ;;
     --config) cfgfile=$(realpath "$2"); live=1; shift 2 ;;
     --scratch-data) scratch=1; shift ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -120,6 +125,20 @@ for f in "$tmp"/plugin/*.qml; do
 done > "$tmp/plugin/qmldir"
 sed -i 's/WlrKeyboardFocus\.Exclusive/WlrKeyboardFocus.None/g' \
   $(find "$tmp/plugin" "$tmp/Ui" -name '*.qml')
+if [ -n "$screen" ]; then
+  read -r smw smh < <(hyprctl monitors -j | jq -r '.[] | select(.focused)
+     | (if (.transform % 2) == 1 then [.height, .width] else [.width, .height] end) as $wh
+     | "\(($wh[0] / .scale) | floor) \(($wh[1] / .scale) | floor)"')
+  sw=${screen%x*} sh=${screen#*x}
+  [ "$sw" -gt "$smw" ] && { echo "--screen: $sw is wider than this monitor ($smw); drawing $smw" >&2; sw=$smw; }
+  [ "$sh" -gt "$smh" ] && { echo "--screen: $sh is taller than this monitor ($smh); drawing $smh" >&2; sh=$smh; }
+  ml=$(( (smw - sw) / 2 )) mt=$(( (smh - sh) / 2 ))
+  anchors='    anchors { top: true; bottom: true; left: true; right: true }'
+  grep -qF "$anchors" "$tmp/plugin/Settings.qml" || { echo "--screen: the overlay's anchors line moved" >&2; exit 2; }
+  sed -i "s|^$anchors\$|&\n    margins { left: $ml; right: $(( smw - sw - ml )); top: $mt; bottom: $(( smh - sh - mt )) }|" \
+    "$tmp/plugin/Settings.qml"
+  [ -n "$size" ] || size="${sw}x${sh}"
+fi
 cp "$here/targets/$target.qml" "$tmp/shell.qml"
 # Helpers the targets share (anything in targets/ starting with a capital).
 for f in "$here"/targets/[A-Z]*.qml; do cp "$f" "$tmp/"; done

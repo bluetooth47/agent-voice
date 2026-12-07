@@ -2848,6 +2848,10 @@ Item {
             // approve a card (phaseM29notes.md, open issues).
             ActionButton {
               text: "Deny"
+              // A screen reader reaches Deny, not the note under the
+              // buttons, so it hears the Guide's step back here (W6).
+              Accessible.description: root.guideRunning
+                                      ? "The guide stepped back. Answer this yourself; it carries on after." : ""
               fontFamily: root.fontFamily
               bordered: true
               enabled: !root.answered

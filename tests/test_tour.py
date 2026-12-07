@@ -283,7 +283,7 @@ def test_the_card_takes_the_keyboard_and_says_what_it_is():
     assert "coach.forceActiveFocus()" in src
     assert "onViewChanged:" in src and "takeFocus" in src
     card = src[src.index("  Card {\n    id: coach"):]
-    assert "Accessible.name: mark.view ? String(mark.view.title" in card
+    assert 'Accessible.name: !mark.view ? "" : String(mark.view.title' in card
     assert "Accessible.description: mark.spoken" in card
     spoken = src[src.index("readonly property string spoken:"):]
     spoken = spoken[:spoken.index("\n  }\n")]

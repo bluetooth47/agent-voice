@@ -17,6 +17,17 @@ Item {
   property string fontFamily: Style.font.family
   readonly property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
 
+  // The four things it tells you first: [icon, line, detail].
+  readonly property var points: [
+    ["\u{f06a9}", "It uses " + (consent.program || "the main agent's program") + ", on your account.",
+     "About as much as a short chat."],
+    ["\u{f036c}", "It listens the whole time, with no wake phrase.",
+     "Until you say “that's all”, or press End guide. Three quiet minutes end it too."],
+    ["\u{f0208}", "It can point at things on screen.",
+     "It never changes a setting. You do the clicking, or press Apply on a change it offers."],
+    ["\u{f0193}", "Its chat is saved with your others, under Guide.", ""]
+  ]
+
   signal start()
   signal cancel()
 
@@ -42,6 +53,9 @@ Item {
     fontFamily: consent.fontFamily
     Accessible.role: Accessible.Dialog
     Accessible.name: "Talk me through it"
+    Accessible.description: "A short spoken tour you can interrupt with any question. "
+                            + consent.points.map(function(p) { return p[1] + (p[2] ? " " + p[2] : "") }).join(" ")
+                            + " Enter starts it, Escape is not now."
     Keys.onPressed: function(e) { consent.key(e) }
 
     Text {
@@ -71,15 +85,7 @@ Item {
       font.pixelSize: Style.font.caption
     }
     Repeater {
-      model: [
-        ["\u{f06a9}", "It uses " + (consent.program || "the main agent's program") + ", on your account.",
-         "About as much as a short chat."],
-        ["\u{f036c}", "It listens the whole time, with no wake phrase.",
-         "Until you say “that's all”, or press End guide. Three quiet minutes end it too."],
-        ["\u{f0208}", "It can point at things on screen.",
-         "It never changes a setting. You do the clicking, or press Apply on a change it offers."],
-        ["\u{f0193}", "Its chat is saved with your others, under Guide.", ""]
-      ]
+      model: consent.points
       Row {
         required property var modelData
         width: parent.width

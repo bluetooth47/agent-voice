@@ -21,6 +21,7 @@ Item {
   property string fontFamily: Style.font.family
   readonly property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
   readonly property int skipped: rows.filter(function(r) { return !r.covered }).length
+  readonly property string title: skipped === rows.length ? "The guide ended early" : "That's the tour"
 
   signal tour()
   signal openChat()
@@ -46,9 +47,12 @@ Item {
     accent: summary.accent
     fontFamily: summary.fontFamily
     Accessible.role: Accessible.Dialog
-    Accessible.name: "That's the tour"
-    Accessible.description: summary.rows.filter(function(r) { return r.covered }).length + " of "
-                            + summary.rows.length + " stops covered. " + summary.lines.join(" ")
+    Accessible.name: summary.title
+    Accessible.description: (summary.rows.length - summary.skipped) + " of " + summary.rows.length
+                            + " stops covered." + (summary.skipped
+                              ? " Not reached: " + summary.rows.filter(function(r) { return !r.covered })
+                                  .map(function(r) { return r.label }).join(", ") + "." : "")
+                            + " " + summary.lines.join(" ")
     Keys.onPressed: function(e) { summary.key(e) }
 
     Text {
@@ -62,7 +66,7 @@ Item {
     }
     Text {
       width: parent.width
-      text: summary.skipped === summary.rows.length ? "The guide ended early" : "That's the tour"
+      text: summary.title
       textFormat: Text.PlainText
       color: summary.foreground
       font.family: summary.fontFamily
@@ -144,6 +148,9 @@ Item {
         foreground: summary.foreground
         accent: summary.accent
         onActivated: summary.tour()
+        // A TextLink takes Tab itself and would hand it to Qt's own chain,
+        // which never comes back round to Done (W6, preview gkeys).
+        Keys.onPressed: function(e) { summary.key(e) }
       }
       Row {
         anchors.right: parent.right

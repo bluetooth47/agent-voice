@@ -57,6 +57,58 @@ In the settings, **Ctrl+F** searches every page: type what you are looking
 for ("pause", "barge", "model") and Enter opens the page, unfolds whatever
 section holds it, and puts the keyboard on the control.
 
+### Being shown around: the tour and the guide
+
+Setup's Done page offers two ways to learn the rest, and starts neither by
+itself.
+
+**The tour** is eighteen short stops you click through, about four
+minutes. Each one darkens the screen, leaves the real control lit and
+usable, and says what it does in a card beside it: the bar icon and what
+its look means, Mute versus the service switch, open mic, picking an agent
+and typing to it, a live "say the wake phrase" stop (Skip is on the card
+from the start, and it says up front when no wake can come, such as with
+the service off or the microphone muted), the readout, a practice
+permission card that is only a drawing, your agent's name, phrase and
+permission level, adding another agent, and the pages that can wait. It
+changes nothing. The one exception is **Add one now**, which is the Agents
+page's own Add an agent. Enter or Right moves on, Left goes back and Esc
+ends it. A real permission card pauses it; a lock or closing the settings
+ends it, and About offers to resume. It is also on About, and on the
+Overview until you start it or say Not now, and saying "show me around"
+opens it.
+
+**The guide** is the same route, talked through. It is a temporary agent
+called Guide that runs on your main agent's program, so it needs Claude
+Code or Codex there. It listens the whole time without a wake phrase,
+answers questions at any stop, and points at things on screen. A consent
+card says all of that before it starts, and nothing happens until you
+press **Start the guide**. It cannot change anything:
+
+- the permission hook refuses every tool except reading, its two skills
+  (Agent Voice's and Omarchy's) and pointing, and never puts a card in
+  front of you on its behalf;
+- Claude Code is started with only its reading tools, and Codex runs in
+  its read-only sandbox;
+- it gets no desktop, browser or crew tools, nothing found on the machine,
+  and none of your own skills;
+- no agent you configure can be given its name.
+
+It can suggest a preference, such as a voice, the speaking speed, the wake
+phrase or how long open mic stays open. That shows as a card with the old
+value and the new one, and nothing is written until you press **Apply**.
+Permission levels, tools, skills, crew links and project folders are never
+offered: it lights them and says where to click. When a real permission
+card comes up it stops pointing and says so on the card.
+
+It ends when you say "that's all" or "end the tour", press End guide, lock
+the screen, mute, stay quiet for three minutes or stop the service. Open
+mic then goes back to whoever had it. A summary lists the stops it covered
+and the ones it skipped, what you applied, and that its chat is saved with
+your others, under Guide. Each of the two programs is offered only because
+one real guide turn was recorded on it (`tests/fixtures/guide/`): in each,
+the pointing calls arrived and an attempt to write a file was refused.
+
 The widget and the engine are two installs, because Omarchy runs
 nothing on a plugin's behalf: `plugin add` clones a directory and
 `plugin remove` deletes one, with no hook in between. So the widget owns

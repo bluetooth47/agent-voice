@@ -6,6 +6,50 @@ Newest first. The version in `manifest.json` has been 0.2.0 throughout the
 redesign round; builds are told apart by commit (About shows both the
 settings' and the service's).
 
+## W1–W6 · Walkthroughs: the tour and the guide (2026-12-06)
+
+From the walkthrough plan, one commit per milestone on the `walkthroughs`
+branch; the commits say what was checked. Its mockups, B1–B13 for the tour
+and A1–A7 for the guide, are what the screenshots were compared against.
+
+- **The tour**, eighteen stops in one list (`ui/TourSteps.js`) drawn by one
+  mark (`ui/TourMark.qml`): a scrim with the lit controls cut out and still
+  live, and a card beside them. Stops 2 to 7 are on the bar, the popup and
+  the readout, handed over to the widget and back. Stop 6 waits for a real
+  wake, says up front when none can come, and has Skip from the start.
+  Stop 8 is a practice permission card that is only a drawing. The tour
+  writes no setting; Add one now is the Agents page's own Add an agent.
+- **Where it is offered**: setup's Done page (which starts nothing by
+  itself), About (with Resume), the Overview until started or dismissed,
+  and the spoken "show me around" or "give me the tour".
+- **The main agent's default name** is its program's (Claude, Codex,
+  Gemini, Copilot, Antigravity) when setup finishes with it unnamed. A
+  typed name is never replaced. The wake phrase stays "hey computer": no
+  program name passed the wake test fixed before the run (FINDINGS §61).
+- **The guide**: a temporary agent on the main program, Claude Code or
+  Codex only, holding the open microphone while it walks the tour's stops
+  out loud and answers questions. It points with a server of its own
+  (`daemon/tour_mcp.py`: targets, show, clear, offer, covered), which the
+  daemon judges again: only the guide's own turn, never over a permission
+  card or a locked screen, one light a second. It is held to reading by
+  refusal, not by asking: the hook denies all but reads, its two skills and
+  pointing for the id "guide", Claude gets Read/Glob/Grep/Skill only, Codex
+  runs `--sandbox read-only`, and no configured agent may take the id.
+  It offers preferences only (`GUIDE_OFFERABLE`), checked again in the
+  overlay, written only by Apply. It ends on "that's all", End guide, a
+  lock, mute, three quiet minutes or the service stopping, and puts open
+  mic back. A summary card lists what it covered. Each program has one
+  real recorded guide turn in `tests/fixtures/guide/`.
+- **Keyboard and screen readers (W6)**: a keyboard walk of the guide's
+  cards (`preview.sh --arg gkeys guide`) found Tab on the summary's tour
+  link leaving Done unreachable and the offer card unnamed; both fixed. The
+  consent and summary cards now read out every point and the skipped stops,
+  and Deny says when the guide has stepped back.
+- **Previews**: `preview.sh --screen WxH` draws the settings overlay on a
+  screen that size (layer margins in the copy), for a small screen on a big
+  monitor. The tour and the guide were checked under `flexoki-light` and
+  at 720 high (1080 wide: the monitor here is narrower than 1280).
+
 ## After M31 · Voices, the readout and the permission card (2026-11-28)
 
 Not a milestone and with no phase notes of its own: the commits say what

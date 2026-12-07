@@ -27,6 +27,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.Commons as Commons
 import "plugin"
 import "plugin/ui/TourSteps.js" as TourSteps
 
@@ -43,9 +44,11 @@ ShellRoot {
     anchors { top: true; left: true; right: true }
     implicitHeight: 30
 
+    // The theme's own bar colour, as Omarchy's bar draws it (a fixed
+    // near-black hid the lit icon under a light theme; W6).
     Rectangle {
       anchors.fill: parent
-      color: "#101010"
+      color: Commons.Color.bar.background
     }
 
     Panel {

@@ -14,7 +14,7 @@
 //
 // W5 (walkthrough plan): each Guide card held for a screenshot -- consent
 // (A1), running (A2), stepped (A4), summary (A5), offer (A6), aside (A7)
-// -- and gwalk, which applies one offer, dismisses another, refuses two
+// -- gkeys, the same cards by keyboard alone (W6), and gwalk, which applies one offer, dismisses another, refuses two
 // forged ones and presses End guide:
 //   preview.sh ... --size 1280x720 --wait 6 --arg offer --out /tmp/g guide
 //
@@ -110,6 +110,57 @@ ShellRoot {
       }
     }
 
+    // Keys, as a person presses them (QtTest's TestEvent: no real keyboard).
+    property var keys: null
+    function key(k) {
+      if (!keys) keys = Qt.createQmlObject("import QtTest; TestEvent {}", overlay.pageScroll.contentItem)
+      keys.keyClick(k, Qt.NoModifier, -1)
+    }
+    function focusedItem() { return overlay.pageScroll.Window.activeFocusItem }
+    function inside(item, box) {
+      for (var a = item; a; a = a.parent) if (a === box) return true
+      return false
+    }
+    // Press Tab n times from where the focus is, one press a tick (the
+    // Guide's card takes a wandered focus back on the next tick, as the
+    // tour's does); `tabbed` then holds what it reached by name, where it
+    // started, and anything reached outside `box` (for the Guide's card,
+    // outside the card and what it lights) after that tick.
+    property var tabbed: null
+    property string tabBox: ""
+    property int tabLeft: 0
+    property bool tabJudge: false
+    function tabRound(boxName, n) {
+      var f0 = focusedItem()
+      tabbed = { start: f0 ? String(f0.objectName) : "", names: [], strays: [] }
+      tabBox = boxName
+      tabLeft = n
+      tabJudge = false
+      tabber.start()
+    }
+    Timer {
+      id: tabber
+      interval: 80
+      repeat: true
+      onTriggered: {
+        if (overlay.tabJudge) {
+          var box = overlay.byName(overlay.tabBox)
+          var f = overlay.focusedItem()
+          var ok = f && (overlay.inside(f, box) || overlay.guideItems.some(function(t) { return overlay.inside(f, t) }))
+          if (!ok) overlay.tabbed.strays.push(f ? String(f).split("(")[0] + "#" + f.objectName : "nothing")
+          var nm = ""
+          try { nm = String(f.Accessible.name || "") } catch (e) { nm = "" }
+          if (ok && f !== box && nm === "") overlay.tabbed.strays.push("unnamed " + f.objectName)
+          if (ok && f !== box && nm !== "" && overlay.tabbed.names.indexOf(nm) < 0) overlay.tabbed.names.push(nm)
+          overlay.tabJudge = false
+          if (overlay.tabLeft <= 0) { stop(); return }
+        }
+        overlay.tabLeft--
+        overlay.key(Qt.Key_Tab)
+        overlay.tabJudge = true
+      }
+    }
+
     readonly property var speedOffer: ({ key: "voiceSpeed", value: 90, current: 100, label: "Speed",
                                          why: "You said replies feel a bit rushed. Want me to slow them down a touch?" })
     readonly property var levelLight: ({ id: "setting:permissions", program: "Claude Code",
@@ -186,6 +237,64 @@ ShellRoot {
         if (step === 7) {
           check(byName("guideSummaryCard") !== null, "the summary card")
           check(byName("guideSummaryChat") !== null, "Open this chat, since it was saved")
+          done()
+        }
+        break
+      case "gkeys":
+        // W6: each Guide card by keyboard alone. The focus starts on the
+        // card, Tab goes round its buttons and never leaves it, each has a
+        // name, and Esc closes it.
+        if (step === 2) talkToGuide()
+        if (step === 4) tabRound("guideConsentCard", 4)
+        if (step === 5) {
+          var c = tabbed
+          check(c.start === "guideStart", "consent: the focus starts on Start the guide (" + c.start + ")")
+          check(c.names.indexOf("Start the guide") >= 0 && c.names.indexOf("Not now") >= 0,
+                "consent: Tab reaches both buttons, named (" + c.names.join(", ") + ")")
+          check(c.strays.length === 0, "consent: Tab never leaves the card (" + c.strays.join(", ") + ")")
+          check(String(byName("guideConsentCard").Accessible.description).indexOf("Three quiet minutes") >= 0,
+                "consent: a screen reader hears all four points")
+          key(Qt.Key_Escape)
+        }
+        if (step === 6) {
+          check(!guideConsentShown, "consent: Esc is not now")
+          publish({ session: running, offer: speedOffer })
+        }
+        if (step === 9) { byName("guideOfferApply").forceActiveFocus(); tabRound("guideMark", 6) }
+        if (step === 10) {
+          var o = tabbed
+          check(o.names.indexOf("Apply") >= 0 && o.names.indexOf("Not now") >= 0,
+                "offer: Tab reaches Apply and Not now, named (" + o.names.join(", ") + ")")
+          check(o.strays.length === 0, "offer: Tab stays on the Guide's card and its light (" + o.strays.join(", ") + ")")
+          check(String(byName("tourCard").Accessible.description).indexOf("Nothing changes until you press Apply") >= 0,
+                "offer: a screen reader hears the offer")
+          key(Qt.Key_Escape)
+        }
+        if (step === 11) {
+          check(byName("guideOffer") === null, "offer: Esc lets it go")
+          publish({ session: { active: false, program: "Claude Code", started: 0, ended: "you said so",
+                               minutes: 3, restored: "", chat_saved: true, covered: ["bar-icon", "mute"] } })
+        }
+        if (step === 14) tabRound("guideSummaryCard", 6)
+        if (step === 15) {
+          var m = tabbed
+          check(m.start === "guideSummaryDone", "summary: the focus starts on Done (" + m.start + ")")
+          check(m.names.indexOf("Done") >= 0 && m.names.indexOf("Open this chat") >= 0
+                && m.names.indexOf("Take the click-through tour") >= 0,
+                "summary: Tab reaches Done, Open this chat and the tour, named (" + m.names.join(", ") + ")")
+          check(m.strays.length === 0, "summary: Tab never leaves the card (" + m.strays.join(", ") + ")")
+          check(String(byName("guideSummaryCard").Accessible.description).indexOf("Not reached: ") >= 0,
+                "summary: a screen reader hears what was skipped")
+          byName("guideSummaryTour").forceActiveFocus()
+          key(Qt.Key_Escape)
+        }
+        if (step === 16) {
+          check(!guideSummaryShown, "summary: Esc closes it, from the link too")
+          reader.running = true
+        }
+        if (step === 17) {
+          check(writes.indexOf("guide start") < 0 && writes.indexOf("bar set") < 0,
+                "nothing started and nothing was set (" + writes + ")")
           done()
         }
         break

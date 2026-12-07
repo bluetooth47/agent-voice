@@ -424,7 +424,10 @@ Item {
     onWidthChanged: mark.placeCard()
 
     Accessible.role: Accessible.Dialog
-    Accessible.name: mark.view ? String(mark.view.title || "") : ""
+    // An offer has no title drawn (mockup A6); a screen reader still needs
+    // the card named (W6).
+    Accessible.name: !mark.view ? "" : String(mark.view.title
+                       || (mark.view.offer ? "Set it for me: " + mark.view.offer.label : mark.view.kicker || ""))
     Accessible.description: mark.spoken
 
     Keys.onPressed: function(e) { mark.cardKey(e) }
