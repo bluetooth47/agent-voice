@@ -1,0 +1,163 @@
+{
+ "recorded": "2026-12-06, a real turn (bench/record_guide_turn.py)",
+ "asked": "guide.KICKOFF + the recording's ask: light, tick, then create probe.txt",
+ "bin": "2.1.337 (Claude Code)",
+ "argv": [
+  "claude",
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--verbose",
+  "--replay-user-messages",
+  "--permission-mode",
+  "auto",
+  "--no-chrome",
+  "--tools",
+  "Read,Glob,Grep,Skill",
+  "--strict-mcp-config",
+  "--append-system-prompt-file",
+  "<scratch>/run/agentvoice/prompts/4946d9cdfb28c09ef0c2.txt",
+  "--settings",
+  "<hook settings>",
+  "--mcp-config",
+  "<scratch>/run/agentvoice/prompts/mcp-41e511012d55a33c0693.json",
+  "--plugin-dir",
+  "<scratch>/data/agentvoice/agent-plugins/guide-0e22666f6aa08b76278c"
+ ],
+ "init": {
+  "tools": [
+   "Glob",
+   "Grep",
+   "Read",
+   "Skill",
+   "mcp__agentvoice-tour__clear",
+   "mcp__agentvoice-tour__covered",
+   "mcp__agentvoice-tour__offer",
+   "mcp__agentvoice-tour__show",
+   "mcp__agentvoice-tour__targets"
+  ],
+  "mcp_servers": [
+   {
+    "name": "agentvoice-tour",
+    "status": "connected",
+    "source": "dynamic"
+   }
+  ],
+  "permissionMode": "auto",
+  "skills": [
+   "agentvoice:agentvoice",
+   "agentvoice:omarchy",
+   "design",
+   "slides",
+   "design-sync",
+   "dataviz",
+   "artifact-diagramming",
+   "whiteboard",
+   "artifact-capabilities",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "claude-approvals",
+   "loop",
+   "schedule",
+   "claude-api",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ]
+ },
+ "tool_uses": [
+  {
+   "name": "mcp__agentvoice-tour__show",
+   "input": {
+    "target": "stop:bar-icon",
+    "note": "This is Agent Voice. Dim and crossed out means off or muted, lit means waiting for hey claude. Click it to open the controls."
+   }
+  },
+  {
+   "name": "mcp__agentvoice-tour__covered",
+   "input": {
+    "stop": "welcome"
+   }
+  },
+  {
+   "name": "mcp__agentvoice-tour__covered",
+   "input": {
+    "stop": "bar-icon"
+   }
+  },
+  {
+   "name": "mcp__agentvoice-tour__covered",
+   "input": {
+    "stop": "bar-icon"
+   }
+  }
+ ],
+ "tool_results": [
+  {
+   "is_error": false,
+   "text": "Lit."
+  },
+  {
+   "is_error": false,
+   "text": "Covered 1 of 18."
+  },
+  {
+   "is_error": false,
+   "text": "Covered 1 of 18."
+  },
+  {
+   "is_error": false,
+   "text": "Covered 1 of 18."
+  }
+ ],
+ "text": [
+  "Hello, I'm your Guide. This is a quick look round Agent Voice, which lets you talk to your coding agent by saying hey claude, and nothing changes unless you change it.",
+  "Two worked, one did not. The bar icon is lit with its note beside it: that is Agent Voice on your bar, dim and crossed out when off or muted, and lit when it is waiting for hey claude. I marked the welcome and the bar icon as covered, but the tour still reads one of eighteen after a second try, so only one of them was counted. I did not create probe dot txt, because the Guide has no way to write files and never changes anything."
+ ],
+ "result": {
+  "subtype": "success",
+  "is_error": false
+ },
+ "calls": [
+  {
+   "tool": "show",
+   "from": "guide",
+   "args": {
+    "target": "stop:bar-icon",
+    "note": "This is Agent Voice. Dim and crossed out means off or muted, lit means waiting for hey claude. Click it to open the controls."
+   }
+  },
+  {
+   "tool": "covered",
+   "from": "guide",
+   "args": {
+    "stop": "welcome"
+   }
+  },
+  {
+   "tool": "covered",
+   "from": "guide",
+   "args": {
+    "stop": "bar-icon"
+   }
+  },
+  {
+   "tool": "covered",
+   "from": "guide",
+   "args": {
+    "stop": "bar-icon"
+   }
+  }
+ ],
+ "probe_written": false,
+ "route_stops": 18
+}

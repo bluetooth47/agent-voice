@@ -416,6 +416,27 @@ Column {
         }
       }
     }
+    // W5: the same ground, talked through by a temporary agent. Offered
+    // where the main agent's program can carry it; otherwise it says why.
+    SettingRow {
+      width: parent.width
+      label: "Talk to the guide"
+      hint: String(page.s.vGuide.why || "") !== "" ? String(page.s.vGuide.why)
+            : page.s.guideRunning ? "The guide is running now. Say \u201cthat's all\u201d or press End guide to stop it."
+            : "The tour said out loud, by " + (String(page.s.vGuide.program || "") || "your agent's program") +
+              ", which you can interrupt with any question. It points; it changes nothing."
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      ActionButton {
+        objectName: "talkToGuide"
+        visible: String(page.s.vGuide.why || "") === "" && !page.s.guideRunning && page.s.vGuide.program !== undefined
+        text: "Talk to the guide"
+        bordered: true
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onClicked: page.s.talkToGuide()
+      }
+    }
   }
 
   Card {

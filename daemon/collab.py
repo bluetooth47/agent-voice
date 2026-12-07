@@ -159,7 +159,7 @@ CHAT_TOOLS = ("chats_search", "chats_read")
 #: The Guide's point-at tools (walkthrough plan W4): judged by
 #: guide_points.Pointer, and only from the Guide's own running turn. Equal
 #: to guide_points.TOOLS by a test.
-GUIDE_TOOLS = ("show", "clear", "offer")
+GUIDE_TOOLS = ("show", "clear", "offer", "covered")
 #: Which task kind each acting tool makes.
 TOOL_KIND = {"ask_agent": "ask", "delegate": "delegate",
              "pass_conversation": "pass", "message_agent": "message"}

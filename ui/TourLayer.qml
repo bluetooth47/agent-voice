@@ -39,6 +39,7 @@ PanelWindow {
   signal next()
   signal back()
   signal end()
+  signal endGuide()
 
   visible: shown
   color: "transparent"
@@ -107,5 +108,6 @@ PanelWindow {
     onNext: layer.next()
     onBack: layer.back()
     onEnd: layer.end()
+    onEndGuide: layer.endGuide()
   }
 }

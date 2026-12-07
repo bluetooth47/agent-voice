@@ -368,7 +368,11 @@ def test_the_tour_starts_only_from_a_click():
             callers.append((p.name, handler.split(":")[0].strip()))
     assert sorted(callers) == [("AboutPage.qml", "onClicked"), ("AboutPage.qml", "onClicked"),
                                ("OverviewPage.qml", "onClicked"), ("OverviewPage.qml", "onClicked"),
+                               ("Settings.qml", "onTour"),
                                ("Setup.qml", "onClicked")], callers
+    # Settings' onTour is the Guide's summary card (W5): its "Take the
+    # click-through tour" link, a TextLink the person activates.
+    assert "onActivated: summary.tour()" in (ROOT / "ui" / "GuideSummary.qml").read_text()
 
 
 def test_the_tour_writes_no_setting_of_its_own():
@@ -376,6 +380,10 @@ def test_the_tour_writes_no_setting_of_its_own():
     tour does is look and light."""
     src = SETTINGS.read_text()
     section = src[src.index("// --- the tour (walkthrough plan, part 1)"):src.index("// --- settings search (master plan M28)")]
+    # The one write in it is the Guide's Apply on an offer (W5), held by
+    # test_tour_mcp: checked again, and only on the person's click.
+    apply = section[section.index("  function guideApply() {"):section.index("  function guideDismiss() {")]
+    section = section.replace(apply, "")
     assert "put(" not in section and "resetKey(" not in section
     assert "tourAddAgent()" in section
     assert "function onTourAddAgent() { page.addAgent() }" in (ROOT / "pages" / "AgentsPage.qml").read_text()
@@ -621,7 +629,9 @@ def test_the_widgets_stops_write_no_setting():
         assert banned not in panel, banned
     # Its one process makes the state folder; the summons carries stop ids
     # and nothing a person typed (argv is readable by every local account).
-    assert panel.count("Process {") == 1 and '"mkdir", "-p"' in panel
+    # Since W5 a second runs `agentvoice guide end`, fixed words, from End guide.
+    assert panel.count("Process {") == 2 and '"mkdir", "-p"' in panel
+    assert 'Process { id: guideEnder; command: ["agentvoice", "guide", "end"] }' in panel
     summon = panel[panel.index("voice.summon({"):]
     summon = summon[:summon.index("\n")]
     assert summon == ('voice.summon({ page: String(st.page || "overview"), tour: st.id, '

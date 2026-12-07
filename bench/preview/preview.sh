@@ -496,7 +496,7 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
     sleep "\${PREVIEW_TYPE_DELAY:-0}"
     if [ "\${PREVIEW_TYPE:-}" = refuse ]; then echo "agentvoice is not running" >&2; exit 1; fi
     exit 0 ;;
-  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|lock|unlock|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview)
+  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|lock|unlock|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview|guide)
     printf 'agentvoice %s\n' "\$*" >> '$out.writes'; exit 0 ;;
 esac
 exec '$tmp/bin/agentvoice.rest' "\$@"

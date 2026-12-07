@@ -52,7 +52,7 @@ MANIFEST = ROOT / "manifest.json"
 #: The Guide's agent id. Only a call from its own running turn is judged.
 GUIDE_ID = "guide"
 #: The tools that reach the daemon; `targets` is answered by the server.
-TOOLS = ("show", "clear", "offer")
+TOOLS = ("show", "clear", "offer", "covered")
 #: The most of a note, or of an offer's reason, that is drawn.
 NOTE_MAX = 160
 #: The least time between two `show`s.
@@ -113,16 +113,22 @@ def _plain_title(title: str) -> str:
             .replace("{agent}", "the agent"))
 
 
+def steps() -> list[dict]:
+    """The tour's stops, in order, as ui/TourSteps.js lists them."""
+    return _json_block(STEPS_JS, "// BEGIN STEPS", "// END STEPS", "STEPS")
+
+
 def catalogue() -> dict[str, dict]:
     """Every id the Guide may light, from the tour's stops and the settings
     index: {id: {surface, page, agent, tab, scope, targets, label}}.
 
     `targets` is TourMark's form: a list of lists of alternatives. A stop
-    with nothing to light (the welcome, the finish) or that is a drawing
-    (the practice card) is left out: there is no real control there."""
+    with nothing to light (the welcome, the finish) is left out. The
+    practice card is in (W5): what it lights is the tour's own drawing of a
+    card, never a real one, and its buttons answer nothing."""
     out: dict[str, dict] = {}
-    for st in _json_block(STEPS_JS, "// BEGIN STEPS", "// END STEPS", "STEPS"):
-        if not st.get("targets") or st.get("practice"):
+    for st in steps():
+        if not st.get("targets"):
             continue
         out["stop:" + st["id"]] = {
             "surface": st["surface"], "page": st.get("page", ""),
@@ -238,6 +244,9 @@ class Pointer:
         self.seq = 0
         self._last_show = -1e9
         self._cat: dict | None = None
+        #: The Guide's run (guide.Session) while it runs and after it ends,
+        #: until the next one; None before any.
+        self.session = None
 
     def cat(self) -> dict:
         if self._cat is None:
@@ -319,6 +328,47 @@ class Pointer:
         return True, ("Offered on screen. Nothing changes unless the person clicks Apply; "
                       "say what it would do and wait.")
 
+    def covered(self, stop) -> tuple[bool, str]:
+        """The Guide says it has covered a stop of the route, for the
+        summary card. Refused when no Guide is running."""
+        with self._lock:
+            if self.session is None or self.session.ended:
+                return False, "The guide is not running."
+            ok, text = self.session.cover(stop)
+            if ok:
+                self.seq += 1
+                self._write()
+        return ok, text
+
+    def begin(self, session) -> None:
+        """A Guide run starts: nothing of the last one stays on screen."""
+        with self._lock:
+            self.session = session
+            self.light = None
+            self.offer_up = None
+            self._last_show = -1e9
+            self.seq += 1
+            self._write()
+
+    def finish(self, why: str, restored: str = "", chat_saved: bool = False) -> None:
+        """The run ends: light and offer gone, the summary published."""
+        with self._lock:
+            if self.session is not None:
+                self.session.end(why, restored, chat_saved)
+            self.light = None
+            self.offer_up = None
+            self.seq += 1
+            self._write(dropped="ended")
+
+    def dismiss(self) -> None:
+        """The offer card's Not now, Esc or Apply (the overlay wrote the
+        value itself): the offer goes, so the Guide may make another."""
+        with self._lock:
+            if self.offer_up is not None:
+                self.offer_up = None
+                self.seq += 1
+                self._write()
+
     def drop(self, reason: str) -> None:
         """A card, a lock, or the guide ending: everything off the screen."""
         with self._lock:
@@ -334,7 +384,8 @@ class Pointer:
 
     def _write(self, dropped: str = "") -> None:
         body = {"seq": self.seq, "pid": os.getpid(), "light": self.light,
-                "offer": self.offer_up, "dropped": dropped}
+                "offer": self.offer_up, "dropped": dropped,
+                "session": self.session.to_json() if self.session is not None else None}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             tmp = self.path.with_name(f".guide.{os.getpid()}.tmp")
@@ -356,4 +407,6 @@ class Pointer:
             return self.clear()
         if tool == "offer":
             return self.offer(args.get("key"), args.get("value"), args.get("why", ""))
+        if tool == "covered":
+            return self.covered(args.get("stop"))
         return False, "No such tool."

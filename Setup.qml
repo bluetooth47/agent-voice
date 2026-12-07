@@ -665,8 +665,13 @@ Item {
             objectName: "setupWhatNext"
             width: parent.width
             spacing: Style.space(10)
-            readonly property real cell: (width - spacing) / 2
-            readonly property real tallest: Math.max(tourCard.implicitHeight, exploreCard.implicitHeight)
+            // W5: the guide's choice only where it can run (setup.s.vGuide).
+            readonly property bool guideOffered: String(setup.s.vGuide.why || "") === ""
+                                                 && setup.s.vGuide.program !== undefined
+            readonly property int count: guideOffered ? 3 : 2
+            readonly property real cell: (width - spacing * (count - 1)) / count
+            readonly property real tallest: Math.max(tourCard.implicitHeight, exploreCard.implicitHeight,
+                                                     guideOffered ? guideCard.implicitHeight : 0)
 
             Card {
               id: tourCard
@@ -722,6 +727,61 @@ Item {
                 onClicked: {
                   setup.s.leaveSetup("done")
                   setup.s.startTour("welcome")
+                }
+              }
+            }
+
+            Card {
+              id: guideCard
+              visible: choices.guideOffered
+              width: choices.cell
+              height: choices.tallest
+              foreground: setup.s.foreground
+              accent: setup.s.accent
+              fontFamily: setup.s.fontFamily
+              Text {
+                text: "\u{f06a9}"
+                color: setup.s.accent
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.title
+              }
+              Text {
+                width: parent.width
+                text: "Talk me through it"
+                textFormat: Text.PlainText
+                color: setup.s.foreground
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "The same stops, said out loud by a guide you can interrupt with any question."
+                textFormat: Text.PlainText
+                color: setup.s.dim
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "uses " + (String(setup.s.vGuide.program || "") || "your agent") + " · listens the whole time"
+                textFormat: Text.PlainText
+                color: setup.s.accent
+                font.family: setup.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              ActionButton {
+                objectName: "setupGuide"
+                width: parent.width
+                text: "Talk to the guide"
+                bordered: true
+                foreground: setup.s.foreground
+                fontFamily: setup.s.fontFamily
+                onClicked: {
+                  setup.s.leaveSetup("done")
+                  setup.s.talkToGuide()
                 }
               }
             }

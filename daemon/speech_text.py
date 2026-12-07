@@ -412,6 +412,27 @@ _TOUR = frozenset({
 })
 
 
+#: Ending the guide out loud (walkthrough plan W5), whole transcript only,
+#: and only while the Guide runs (the daemon asks). "that's all" also ends
+#: it, as a goodbye: it closes the Guide's open microphone.
+_GUIDE_END = frozenset({
+    "end the tour", "stop the tour", "end the guide", "stop the guide",
+    "thats the end of the tour", "end tour", "stop guide", "end guide",
+    "we're done with the tour", "were done with the tour", "finish the tour",
+})
+
+
+def is_guide_end(text: str) -> bool:
+    """True for "end the tour", "stop the guide" and the like, whole."""
+    norm = _normalize(text)
+    for lead in ("please ", "okay ", "ok ", "you can ", "lets "):
+        if norm.startswith(lead):
+            norm = norm[len(lead):]
+    if norm.endswith(" please") or norm.endswith(" now"):
+        norm = norm.rsplit(" ", 1)[0]
+    return norm in _GUIDE_END
+
+
 def is_tour(text: str) -> bool:
     """True for "show me around" and the ways it is said, whole."""
     norm = _normalize(text)

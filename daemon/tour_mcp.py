@@ -8,7 +8,7 @@ tooldetect.RESERVED, so a server found on the machine cannot pose as it.
 argv is `tour_mcp.py <program> [<agent id>]`, the convention the other two
 share.
 
-Four tools, none of which changes anything:
+Five tools, none of which changes anything:
 
 - `targets()` -- the catalogue (guide_points.catalogue): every id, the
   surface and page it is on, and its label. Answered here.
@@ -16,8 +16,9 @@ Four tools, none of which changes anything:
 - `clear()` -- take the light away.
 - `offer(key, value, why)` -- put a proposed value for one preference on
   screen. Nothing changes unless the person clicks Apply.
+- `covered(stop)` -- tick a stop of the tour's route for the summary (W5).
 
-`show`, `clear` and `offer` are checked here (an id from the catalogue, an
+`show`, `clear`, `offer` and `covered` are checked here (an id from the catalogue, an
 offerable key, a value its schema allows) and then sent over the daemon's
 socket `$RUNDIR/crew/calls.sock`, where the kernel names the calling
 process. The daemon judges them again -- only the Guide's own running
@@ -70,6 +71,11 @@ TOOLS = [
            "why": {"type": "string", "maxLength": 400,
                    "description": "One line on why, shown on the card"}},
           ["key", "value"], read_only=True),
+    _tool("covered", "Say you have covered one stop of the tour's route, so the summary at the "
+          "end can tick it. Call it once you have talked a stop through.",
+          {"stop": {"type": "string", "maxLength": 40,
+                    "description": "The stop's id from the route, like bar-icon or open-mic"}},
+          ["stop"], read_only=True),
 ]
 NAMES = frozenset(t["name"] for t in TOOLS)
 #: Sent to the daemon; `targets` is answered here. Equal to
@@ -109,6 +115,11 @@ def _checked(name: str, args) -> dict:
         if not isinstance(reason, str):
             raise ToolError("why must be text.")
         return {"key": args["key"], "value": value, "why": guide_points.clean_note(reason)}
+    if name == "covered":
+        stop = args.get("stop")
+        if not isinstance(stop, str) or stop not in {st["id"] for st in guide_points.steps()}:
+            raise ToolError(f"There is no stop “{str(stop)[:40]}” on the route.")
+        return {"stop": stop}
     return {}
 
 

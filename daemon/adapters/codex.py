@@ -222,6 +222,9 @@ class Codex(Adapter):
         #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4).
         #: Set for the Guide and nobody else; no setting turns it on.
         self.guide_tools = False
+        #: Codex's read-only sandbox, whatever the level: set for the Guide
+        #: (W5), which explains and points and never changes a file.
+        self.read_only = False
         #: The servers in Codex's own config.toml this agent is switched on
         #: for (phase M10): name -> the digest of the definition approved
         #: (tooldetect.spec_digest), set by the daemon. Every other server
@@ -284,7 +287,9 @@ class Codex(Adapter):
             argv += ["-m", self.model]
         if self.effort and self.effort in self.efforts():
             argv += ["-c", f'model_reasoning_effort="{self.effort}"']
-        if self.full_auto:
+        if self.read_only:
+            argv += ["--sandbox", "read-only"]
+        elif self.full_auto:
             argv.append("--approve-for-me")
         if self.desktop_tools:
             # Codex has no hook to ask through, so below "trusted" the server

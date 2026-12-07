@@ -12,6 +12,12 @@
 //   preview.sh ... --wait 30 --arg walk --out /tmp/guide guide
 //   grep PREVIEW /tmp/guide.log; cat /tmp/guide.writes
 //
+// W5 (walkthrough plan): each Guide card held for a screenshot -- consent
+// (A1), running (A2), stepped (A4), summary (A5), offer (A6), aside (A7)
+// -- and gwalk, which applies one offer, dismisses another, refuses two
+// forged ones and presses End guide:
+//   preview.sh ... --size 1280x720 --wait 6 --arg offer --out /tmp/g guide
+//
 // guide.json is written into the scratch XDG_RUNTIME_DIR by the target
 // itself, as the daemon would; nothing real is read or touched.
 import QtQuick
@@ -55,9 +61,19 @@ ShellRoot {
     // guide.json, as the daemon writes it.
     property int count: 0
     Process { id: writer }
-    function point(light) {
+    Process {
+      id: cardWriter
+      onExited: overlay.open('{"mode":"permission","id":"a1b2c3d4e5f6"}')
+    }
+    function point(light) { overlay.publish({ light: light }) }
+    // W5: the whole file, as the daemon writes it with a Guide running.
+    readonly property var running: ({ active: true, program: "Claude Code", started: 0, covered: [],
+                                      ended: "", minutes: 1, restored: "", chat_saved: false })
+    function publish(parts) {
       overlay.count++
-      var body = JSON.stringify({ seq: overlay.count, pid: 4242, light: light, offer: null, dropped: "" })
+      var body = JSON.stringify({ seq: overlay.count, pid: 4242, light: parts.light || null,
+                                  offer: parts.offer || null, dropped: parts.dropped || "",
+                                  session: parts.session === undefined ? null : parts.session })
       writer.command = ["sh", "-c", 'mkdir -p "$XDG_RUNTIME_DIR/agentvoice" && printf %s "$1" > "$XDG_RUNTIME_DIR/agentvoice/guide.json"',
                         "sh", body]
       writer.running = true
@@ -79,7 +95,8 @@ ShellRoot {
       onTriggered: {
         overlay.step++
         if (overlay.want === "walk") overlay.walk()
-        else overlay.show()
+        else if (overlay.want === "point") overlay.show()
+        else overlay.w5()
       }
     }
 
@@ -90,6 +107,120 @@ ShellRoot {
         check(guideItems.length === 1 && guideItems[0].objectName === "set-openMicIdleMin", "open mic is lit")
         check(byName("guideSaid") !== null, "with the Guide's words")
         done()
+      }
+    }
+
+    readonly property var speedOffer: ({ key: "voiceSpeed", value: 90, current: 100, label: "Speed",
+                                         why: "You said replies feel a bit rushed. Want me to slow them down a touch?" })
+    readonly property var levelLight: ({ id: "setting:permissions", program: "Claude Code",
+                                         note: "That's Claude's permission level. Ask first means it checks with you before it changes anything. This one I can't set for you; click the level you want." })
+    // W5's views, each held for a screenshot (mockups A1, A2, A4 to A7),
+    // and "gwalk": an offer applied and dismissed, Esc, End guide.
+    function w5() {
+      if (step === 1) overlay["vGuide"] = { why: "", program: "Claude Code", running: false }
+      switch (want) {
+      case "consent":
+        if (step === 2) talkToGuide()
+        if (step === 4) {
+          check(byName("guideConsentCard") !== null, "the consent card is up")
+          check(byName("guideStart") !== null && byName("guideNotNow") !== null, "Start and Not now")
+          reader.running = true
+        }
+        if (step === 5) { check(writes.indexOf("guide start") < 0, "nothing started before Start"); done() }
+        break
+      case "running":
+        if (step === 2) publish({ session: running })
+        if (step === 3) publish({ session: running, light: openMic })
+        if (step === 6) {
+          check(guideShown && byName("guideListening") !== null, "listening, on the Guide's card")
+          var end = byName("tourEnd")
+          check(end !== null && end.text === "End guide", "End guide, not Hide")
+          done()
+        }
+        break
+      case "offer":
+        if (step === 2) publish({ session: running })
+        if (step === 3) publish({ session: running, offer: speedOffer })
+        if (step === 6) {
+          // Speaking speed is set per agent, on the Agents page (SettingsIndex).
+          check(guideShown && page === "agents", "the offer opens its page (" + page + ")")
+          check(byName("guideOffer") !== null && byName("guideOfferApply") !== null, "Set it for me, with Apply")
+          var from = byName("guideOfferFrom"), to = byName("guideOfferTo")
+          check(from && to && from.text !== to.text, "old and new: " + (from ? from.text : "") + " -> " + (to ? to.text : ""))
+          done()
+        }
+        break
+      case "aside":
+        if (step === 2) publish({ session: running })
+        if (step === 3) publish({ session: running, light: levelLight })
+        if (step === 6) {
+          check(guideShown && byName("guideAside") !== null, "lit and explained, never offered")
+          check(byName("guideOffer") === null, "and no offer")
+          done()
+        }
+        break
+      case "stepped":
+        if (step === 2) publish({ session: running })
+        if (step === 3) {
+          // A real card, as `agentvoice pending` hands it over (card.qml's
+          // way): the stub reads <out>.card.
+          var c = { id: "a1b2c3d4e5f6", tool: "Bash", who: "hazel", label: "Hazel", chain: "",
+                    summary: "git push fork feature-branch", note: "", truncated: 0, length: 28,
+                    input: {}, sessionWide: true, announce: false, asked_at: 0, timeout: 45,
+                    digest: "5f2b9c0e7a1d4c3b8e6f0a9d2c7b4e1f3a8d6c0b9e2f7a4d1c8b3e6f0a9d2c7b",
+                    verified: true, nonce: "0123456789abcdef0123456789abcdef" }
+          cardWriter.command = ["sh", "-c", 'printf "%s\\n" "$1" > "$2"', "sh", JSON.stringify(c),
+                                (Quickshell.env("PREVIEW_WRITES") || "/tmp/g.writes").replace(/\.writes$/, ".card")]
+          cardWriter.running = true
+        }
+        if (step === 6) { check(mode === "permission" && byName("guideSteppedBack") !== null, "the guide stepped back"); done() }
+        break
+      case "summary":
+        if (step === 2) publish({ session: running })
+        if (step === 3) overlay["guideApplied"] = ["Speed 100% \u2192 90%"]
+        if (step === 4) publish({ session: { active: false, program: "Claude Code", started: 0, ended: "you said so",
+                                             minutes: 9, restored: "Open mic is back to off, as it was.", chat_saved: true,
+                                             covered: ["bar-icon", "mute", "open-mic", "agents-row", "try-it", "readout",
+                                                       "practice-card", "your-agent", "permissions", "agent-details",
+                                                       "listening", "conversation", "voice", "chats", "later"] } })
+        if (step === 7) {
+          check(byName("guideSummaryCard") !== null, "the summary card")
+          check(byName("guideSummaryChat") !== null, "Open this chat, since it was saved")
+          done()
+        }
+        break
+      case "gwalk":
+        if (step === 2) publish({ session: running })
+        if (step === 3) publish({ session: running, offer: speedOffer })
+        if (step === 6) byName("guideOfferApply").clicked()
+        if (step === 7) {
+          check(!guideShown, "Apply takes the offer away")
+          publish({ session: running, offer: { key: "chimes", value: false, current: true, label: "Chimes", why: "Quieter?" } })
+        }
+        if (step === 9) byName("guideOfferNo").clicked()
+        if (step === 10) {
+          // A forged offer: a key off the allowlist, and a value out of range.
+          publish({ session: running, offer: { key: "permissions", value: "trusted", current: "ask", label: "Permission level" } })
+        }
+        if (step === 12) {
+          check(!guideShown && byName("guideOffer") === null, "an offer of a key off the allowlist draws nothing")
+          publish({ session: running, offer: { key: "voiceSpeed", value: 900, current: 100, label: "Speed" } })
+        }
+        if (step === 14) {
+          check(!guideShown, "nor one out of the schema's range")
+          publish({ session: running, light: openMic })
+        }
+        if (step === 16) byName("tourEnd").clicked()
+        if (step === 17) reader.running = true
+        if (step === 18) {
+          check(/bar set .*voiceSpeed.* 90/.test(writes) || writes.indexOf("voiceSpeed") >= 0, "Apply wrote the speed (" + writes + ")")
+          check(writes.indexOf("chimes") < 0, "Not now wrote nothing")
+          check(writes.indexOf("permissions") < 0, "the forged offer wrote nothing")
+          check((writes.match(/agentvoice guide dismiss/g) || []).length === 2, "each offer was let go")
+          check(writes.indexOf("agentvoice guide end") >= 0, "End guide ends it")
+          done()
+        }
+        break
       }
     }
 

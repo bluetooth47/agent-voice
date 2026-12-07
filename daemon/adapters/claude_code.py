@@ -512,6 +512,9 @@ class ClaudeCode(Adapter):
         #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4).
         #: Set for the Guide and nobody else; no setting turns it on.
         self.guide_tools = False
+        #: Claude Code's own tools this agent has, or None for all of them.
+        #: Set for the Guide (W5) to reading and its skills.
+        self.builtin_tools: tuple | None = None
         self.skill_dir: str | None = None
         #: Claude in Chrome (plan 12d), from browserTools.
         self.browser_tools = False
@@ -666,6 +669,11 @@ class ClaudeCode(Adapter):
             # tool, and no MCP server -- not even the user's own, which
             # `claude -p` otherwise loads from their settings.
             argv += ["--tools", ""]
+        elif self.builtin_tools is not None:
+            # The Guide (walkthrough plan W5): only these of Claude Code's
+            # own tools exist for it at all; the hook refuses the rest of
+            # what it might still reach (permission_hook.guide_refusal).
+            argv += ["--tools", ",".join(self.builtin_tools)]
         # Only the servers Agent Voice names, always (phase M10). Without
         # this `claude -p` also loads every server in the user's own
         # settings, every project's .mcp.json -- unapproved -- and every

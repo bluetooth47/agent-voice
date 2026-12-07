@@ -141,7 +141,36 @@ CREW_CHATS = {"chats_search", "chats_read"}
 #: each (only the Guide's own turn, never over a card or a lock), so they
 #: are allowed at every level, Read-only included.
 TOUR_PREFIX = "mcp__agentvoice-tour__"
-TOUR_TOOLS = {"targets", "show", "clear", "offer"}
+TOUR_TOOLS = {"targets", "show", "clear", "offer", "covered"}
+
+#: The Guide (walkthrough plan W5): a temporary agent that explains and
+#: points. Held to reading by refusal, never by a question: a card it raised
+#: would take its own light down mid-tour, and nothing it is for needs a
+#: write. Its id is reserved (runtime.RESERVED_IDS), so no configured agent
+#: runs under this rule or past it.
+GUIDE_ID = "guide"
+#: Its two skills, as Claude Code names them: together in the plugin folder
+#: agentfs.plugin_dir makes ("agentvoice:"), or either one alone from its
+#: own plugin (omarchy_skill, agentvoice_skill). No skill of anyone's own.
+GUIDE_SKILLS = {"agentvoice:agentvoice", "agentvoice:omarchy",
+                "agentvoice-omarchy:omarchy", "agentvoice-help:agentvoice"}
+GUIDE_DENIED = ("The guide only explains and points: it reads, and it never runs, writes or "
+                "changes anything. Tell the person where to click instead.")
+
+
+def guide_refusal(tool_name: str, tool_input) -> str:
+    """Why the Guide may not use this tool, or "" when it may go on to the
+    ordinary checks -- which, for the Guide, refuse where they would ask
+    (_ask). Its point-at tools, its two skills and plain reads; nothing
+    else, at any level and whatever a chat was granted."""
+    if tool_name.startswith(TOUR_PREFIX) and tool_name[len(TOUR_PREFIX):] in TOUR_TOOLS:
+        return ""
+    if tool_name == "Skill":
+        name = tool_input.get("skill") if isinstance(tool_input, dict) else None
+        return "" if name in GUIDE_SKILLS else GUIDE_DENIED
+    if tool_name in READ_ONLY:
+        return ""
+    return GUIDE_DENIED
 
 #: Claude in Chrome (plan 12d). Its tools act in the person's real browser,
 #: signed in as them, so a click can send, buy or post. Those are asked
@@ -1064,6 +1093,10 @@ def _by(how: str, result: tuple[str, str]) -> tuple[str, str]:
 
 def decide(tool_name: str, tool_input: dict, session: str = "") -> tuple[str, str]:
     """Return (decision, reason). decision is 'allow' or 'deny'."""
+    if _named() == GUIDE_ID:
+        why = guide_refusal(tool_name, tool_input)
+        if why:
+            return "deny", why
     if tool_name in NO_EFFECT:
         return "allow", ""
 
@@ -1187,6 +1220,11 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
     timeout. `note` is why it is being asked, when that is not obvious
     from the tool and the path.
     """
+    if _named() == GUIDE_ID:
+        # The Guide is never asked about anything: what would be a
+        # question for another agent is a refusal for it (W5).
+        return "deny", (f"{note[:1].upper()}{note[1:]}, and the guide does not ask: it "
+                        "only reads what anyone may." if note else GUIDE_DENIED)
     # One line the overlay can show without wrapping. The full input goes
     # along too, for anything that wants the detail.
     # A notebook edit writes its notebook_path; with a different file_path

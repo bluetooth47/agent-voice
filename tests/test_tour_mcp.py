@@ -59,9 +59,10 @@ def test_the_catalogue_is_the_tours_stops_and_the_settings_index():
     stops = [k for k in cat if k.startswith("stop:")]
     settings = [k for k in cat if k.startswith("setting:")]
     actions = [k for k in cat if k.startswith("action:")]
-    # Fifteen stops light something real: welcome and finished light
-    # nothing, the practice card is a drawing.
-    assert len(stops) == 15 and "stop:practice-card" not in stops and "stop:welcome" not in stops
+    # Sixteen stops light something: welcome and finished light nothing.
+    # The practice card is in since W5, and lights the tour's own drawing.
+    assert len(stops) == 16 and "stop:practice-card" in stops and "stop:welcome" not in stops
+    assert cat["stop:practice-card"]["targets"] == [["practiceCard"]]
     assert "setting:openMicIdleMin" in settings and "action:wakeTest" in actions
     assert len(settings) >= 60
     for k, v in cat.items():
@@ -82,7 +83,9 @@ def test_nothing_on_a_permission_card_can_be_lit():
     assert on_card, "the permission prompt's objectNames were found"
     lit = {n for v in catalogue().values() for alt in v["targets"] for n in alt}
     assert not on_card & lit
-    for name in ("allowButton", "denyButton", "allowOnce", "practiceDeny", "practiceCard"):
+    # The practice drawing as a whole is lit (W5); none of its buttons, and
+    # none of a real card's, ever is.
+    for name in ("allowButton", "denyButton", "allowOnce", "practiceDeny"):
         assert name not in lit
 
 
@@ -94,8 +97,8 @@ def test_targets_hands_back_the_catalogue():
 
 # --- the server ------------------------------------------------------------------------
 
-def test_four_tools_and_the_lists_agree():
-    assert {t["name"] for t in tour_mcp.TOOLS} == {"targets", "show", "clear", "offer"}
+def test_five_tools_and_the_lists_agree():
+    assert {t["name"] for t in tour_mcp.TOOLS} == {"targets", "show", "clear", "offer", "covered"}
     assert permission_hook.TOUR_TOOLS == {t["name"] for t in tour_mcp.TOOLS}
     assert permission_hook.TOUR_PREFIX == f"mcp__{tour_mcp.SERVER}__"
     assert set(tour_mcp.DAEMON_TOOLS) == set(guide_points.TOOLS) == set(collab.GUIDE_TOOLS)
@@ -109,7 +112,7 @@ def test_it_speaks_mcp():
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert r["result"]["serverInfo"]["name"] == "agentvoice-tour"
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-    assert len(r["result"]["tools"]) == 4
+    assert len(r["result"]["tools"]) == 5
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                          "params": {"name": "show", "arguments": {"target": "setting:nope"}}})
     assert r["result"]["isError"] is True
@@ -127,7 +130,7 @@ def sent(monkeypatch):
 
 
 def test_an_unknown_target_is_refused_before_anything_is_sent(sent):
-    for bad in ("setting:nope", "stop:practice-card", "allowButton", "setting:", 7, None):
+    for bad in ("setting:nope", "stop:welcome", "allowButton", "setting:", 7, None):
         with pytest.raises(tour_mcp.ToolError):
             tour_mcp.call("show", {"target": bad})
     assert sent == []
@@ -294,7 +297,7 @@ def test_a_show_is_written_for_the_overlay_privately(tmp_path):
 
 def test_the_pointer_refuses_an_unknown_target(tmp_path):
     p, _ = pointer(tmp_path)
-    for bad in ("setting:nope", "stop:practice-card", "allowButton", None, "stop:x" * 20):
+    for bad in ("setting:nope", "stop:welcome", "allowButton", None, "stop:x" * 20):
         ok, _ = p.show(bad)
         assert not ok
     assert not p.path.exists()
@@ -497,11 +500,15 @@ def test_codex_hands_it_over_only_to_the_guide(monkeypatch):
     assert conf[f"{key}.default_tools_approval_mode"] == '"approve"'
 
 
-def test_nothing_in_the_daemon_turns_it_on_yet():
-    """W5 makes the Guide; until then no agent is handed the server."""
+def test_only_the_guide_is_handed_the_server():
+    """W5: guide.equip is the one place that turns the flag on, and it is
+    reached only for the Guide (tests/test_guide.py holds the callers)."""
     for path in (ROOT / "daemon").rglob("*.py"):
         src = path.read_text()
-        assert "guide_tools = True" not in src, path.name
+        if path.name == "guide.py":
+            assert src.count("guide_tools = True") == 1
+        else:
+            assert "guide_tools = True" not in src, path.name
 
 
 # --- what the overlay draws --------------------------------------------------------------
@@ -521,7 +528,7 @@ def run_js(calls: str):
 
 @needs_node
 def test_the_overlay_looks_each_id_up_as_the_daemon_does():
-    ids = list(catalogue()) + ["stop:practice-card", "stop:welcome", "setting:nope", "allowButton"]
+    ids = list(catalogue()) + ["stop:finished", "stop:welcome", "setting:nope", "allowButton"]
     got = run_js(f"console.log(JSON.stringify({json.dumps(ids)}.map(resolve)))")
     cat = catalogue()
     for i, tid in enumerate(ids):
@@ -562,4 +569,62 @@ def test_the_overlay_draws_the_note_as_plain_text_and_steps_aside_for_a_card():
     assert 'onModeChanged: if (mode === "permission") guideHide()' in src
     assert "GuideView.parse(text())" in src and "put(" not in read
     section = src[src.index("// --- the Guide's pointing (walkthrough plan W4)"):src.index("// --- settings search (master plan M28)")]
-    assert "put(" not in section and "Process" not in section
+    # Since W5 the section writes in one place: Apply on an offer, which
+    # checks the offer again first. Its one Process runs `agentvoice guide`.
+    assert section.count("put(") == 1 and section.count("Process {") == 1
+    apply = section[section.index("  function guideApply() {"):section.index("  function guideDismiss() {")]
+    assert "put(" in apply and apply.index("GuideView.checkOffer(") < apply.index("put(")
+    assert "Process { id: guideCommander }" in section
+
+
+# --- the overlay's second reading of an offer (W5) ----------------------------------------
+
+@needs_node
+def test_the_overlay_offers_exactly_the_daemons_list():
+    got = run_js("console.log(JSON.stringify({o: OFFERABLE, y: YOURS}))")
+    assert set(got["o"]) == set(GUIDE_OFFERABLE)
+    assert not set(got["o"]) & NEVER_OFFERABLE
+    assert not set(got["y"]) & set(GUIDE_OFFERABLE)
+
+
+def _offer_cases():
+    from guide_points import schema
+    sch = schema()
+    cases = []
+    for key in sorted(GUIDE_OFFERABLE):
+        spec = sch[key]
+        lo, hi, step = spec.get("min", 0), spec.get("max", 10), spec.get("step", 1) or 1
+        opts = [o.get("value") if isinstance(o, dict) else o for o in spec.get("options", [])]
+        values = [True, False, 0, 1, lo, hi, lo + step, hi + step, lo - step, lo + step / 2, 1.5,
+                  "", "hey claude", "Hey Claude", "hey  claude", "a b c d", "Hazel", " Hazel ",
+                  "<b>x</b>", None, [], {}] + opts + ["nope"]
+        cases += [(key, v) for v in values]
+    cases += [(k, 1) for k in ("logSpeech", "permissions", "voiceAgents", "nope", "")]
+    return cases
+
+
+@needs_node
+def test_the_overlay_never_accepts_what_the_daemon_refuses():
+    """Apply writes what the overlay accepts, so the overlay may be stricter
+    than guide_points.check_offer but never looser, and never writes a
+    different value."""
+    manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]["schema"]
+    cases = _offer_cases()
+    got = run_js(f"var S = {json.dumps(manifest)};\n"
+                 f"console.log(JSON.stringify({json.dumps(cases)}.map(function(c) {{"
+                 f" return checkOffer({{key: c[0], value: c[1]}}, S) }})))")
+    accepted = 0
+    for (key, value), js in zip(cases, got):
+        if js["ok"]:
+            accepted += 1
+            want, why = check_offer(key, value)
+            assert why == "" and want == js["value"], (key, value, js)
+    assert accepted > len(GUIDE_OFFERABLE)
+
+
+@needs_node
+def test_the_summary_names_every_stop_the_route_walks():
+    from guide import route
+    got = run_js("console.log(JSON.stringify(Object.keys(SHORT)))")
+    walked = {st["id"] for st in route() if st["id"] not in ("welcome", "finished")}
+    assert walked <= set(got), walked - set(got)

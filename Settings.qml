@@ -143,6 +143,9 @@ Item {
   // The manifest's defaults, for the "reset" links. Read from the file rather
   // than from `manifest`, which the shell does not always pass.
   property var defaults: ({})
+  // Its schema too: an offer the Guide makes is checked against it again
+  // before Apply writes it (W5).
+  property var schema: []
   property string version: ""
   FileView {
     path: String(Qt.resolvedUrl("manifest.json")).replace(/^file:\/\//, "")
@@ -151,6 +154,7 @@ Item {
       try {
         var m = JSON.parse(text())
         root.defaults = (m.barWidget && m.barWidget.defaults) || {}
+        root.schema = (m.barWidget && Array.isArray(m.barWidget.schema)) ? m.barWidget.schema : []
         root.version = String(m.version || "")
       } catch (e) {}
     }
@@ -391,6 +395,8 @@ Item {
   // reads the same field in Panel.qml). Phase M24: the Conversation page's
   // Open mic card.
   property var vOpenMic: ({})
+  // W5: {why, program, running}: whether the Guide can be offered, from the daemon.
+  property var vGuide: ({})
   // When this run of the service began and how much memory it and, apart,
   // its agents hold: {started_at, rss_mb, agents_mb, agents_procs}, from the
   // state file (master plan M21). Empty from a daemon that does not say.
@@ -738,10 +744,10 @@ Item {
   // first change, so changing the wake phrase cannot change the id.
   function agentId(a) {
     var raw = typeof (a || {}).id === "string" ? a.id.trim() : ""
-    if (/^[a-z0-9][a-z0-9-]{0,47}$/.test(raw) && raw !== "main") return raw
+    if (/^[a-z0-9][a-z0-9-]{0,47}$/.test(raw) && raw !== "main" && raw !== "guide") return raw
     var slug = String((a || {}).name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
                  .replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/g, "")
-    return slug === "main" ? "agent-main" : slug
+    return slug === "main" || slug === "guide" ? "agent-" + slug : slug
   }
   // A fresh id for a new agent: its wake phrase and a few random letters, so
   // an agent deleted and made again under the same name does not inherit
@@ -1549,17 +1555,98 @@ Item {
     onLoaded: root.guideRead(GuideView.parse(text()))
     onLoadFailed: root.guideRead(GuideView.parse(""))
   }
+  // W5: the running Guide's session from the file, its offer (checked
+  // here again), the summary card once it ends, and what Apply changed.
+  property var guideSession: null
+  property var guideOffer: null
+  property bool guideSummaryShown: false
+  property var guideApplied: []
+  property bool guideConsentShown: false
+  readonly property bool guideRunning: !!(guideSession && guideSession.active)
+  readonly property var guideOfferSpec: {
+    if (!guideOffer) return null
+    for (var i = 0; i < schema.length; i++) if (schema[i] && schema[i].key === guideOffer.key) return schema[i]
+    return null
+  }
   // What the card says: the Guide's own, never a system message.
-  readonly property var guideView: guideShown && guideLight ? GuideView.view(guideLight) : null
+  readonly property var guideView: guideShown && (guideLight || guideOffer)
+      ? GuideView.view(guideOffer ? null : guideLight,
+                       { running: guideRunning, offer: guideOffer, schema: schema,
+                         program: guideSession ? guideSession.program : "",
+                         practice: guideLight && guideLight.id === "stop:practice-card"
+                                   ? guidePractice() : null })
+      : null
+  // The practice card's words with this agent's name, as the tour fills them.
+  function guidePractice() {
+    var st = TourSteps.STEPS[TourSteps.indexOf("practice-card")]
+    var p = {}
+    for (var q in st.practice) p[q] = typeof st.practice[q] === "string" ? TourSteps.fill(st.practice[q], tourVars) : st.practice[q]
+    return p
+  }
+  Process { id: guideCommander }
+  function guideCommand(verb) {
+    guideCommander.command = ["agentvoice", "guide", verb]
+    guideCommander.running = true
+  }
+  // Talk me through it (Done, About): the consent card first (mockup A1).
+  function talkToGuide() {
+    if (String(vGuide.why || "") !== "" || guideRunning) return
+    if (tourActive) tourEnd()
+    mode = "settings"
+    opened = true
+    showPage("settings")
+    goTo("overview", "")
+    guideSummaryShown = false
+    guideConsentShown = true
+  }
+  function guideStart() {
+    guideConsentShown = false
+    guideApplied = []
+    guideCommand("start")
+  }
+  // Apply on an offer card: checked once more against the schema and the
+  // allowlist, written with the same put the page's own control uses.
+  function guideApply() {
+    var ok = GuideView.checkOffer(guideOffer, schema)
+    if (ok.ok) {
+      var o = guideView && guideView.offer ? guideView.offer : null
+      put(guideOffer.key, ok.value)
+      if (o) guideApplied = guideApplied.concat([o.label + " " + o.from + " \u2192 " + o.to])
+    }
+    guideOffer = null
+    guideCommand("dismiss")
+    if (!guideLight) guideHide()
+  }
+  function guideDismiss() {
+    guideOffer = null
+    guideCommand("dismiss")
+    if (!guideLight) guideHide()
+  }
   function guideRead(g) {
     if (g.seq === guideSeq) return
     var first = guideSeq === "-"
     guideSeq = g.seq
+    var was = guideSession
+    guideSession = g.session
     var light = g.light
     // A file left from before this overlay started is not a new pointing.
-    if (first) { guideLight = null; guideShown = false; return }
-    if (!light) { guideHide(); return }
+    if (first) { guideLight = null; guideShown = false; guideOffer = null; return }
+    // The run ended since the last read: its summary (mockup A5).
+    if (was && was.active && g.session && !g.session.active) {
+      guideHide()
+      guideOffer = null
+      guideLight = null
+      mode = "settings"
+      opened = true
+      showPage("settings")
+      guideSummaryShown = true
+      return
+    }
+    var offer = g.offer && GuideView.checkOffer(g.offer, schema).ok ? g.offer : null
+    guideOffer = offer
+    if (!light && !offer) { guideHide(); return }
     guideLight = light
+    if (!light) light = GuideView.resolve(offer.target)
     if (light.surface !== "overlay") {
       // The widget draws it; the overlay is not left over it.
       guideShown = false
@@ -1585,6 +1672,19 @@ Item {
     guideShown = false
     guideItems = []
     guideNote = ""
+  }
+  // The summary card's rows, and the lines under them.
+  readonly property var guideRows: guideSession ? GuideView.summary(guideSession, activePhrase) : []
+  readonly property var guideLines: {
+    if (!guideSession) return []
+    var out = []
+    out.push(guideApplied.length === 0 ? "Nothing was changed except what you clicked."
+             : "You applied " + (guideApplied.length === 1 ? "one change" : guideApplied.length + " changes") +
+               ": " + guideApplied.join(", ") + ". Nothing else was changed except what you clicked.")
+    if (guideSession.restored) out.push(guideSession.restored)
+    out.push(guideSession.chat_saved ? "This chat is saved with your others, under Guide."
+             : "This chat was not saved: saving chats is off.")
+    return out
   }
   Timer {
     id: guideTimer
@@ -2480,6 +2580,7 @@ Item {
         root.vLimitHits = (d.limit_hits && typeof d.limit_hits === "object")
                           ? d.limit_hits : ({})
         root.vOpenMic = (d.open_mic && typeof d.open_mic === "object") ? d.open_mic : ({})
+        root.vGuide = (d.guide && typeof d.guide === "object") ? d.guide : ({})
         root.vService = (d.service && typeof d.service === "object") ? d.service : ({})
         root.vWakeDecision = (d.wake_decision && typeof d.wake_decision === "object")
                              ? d.wake_decision : ({})
@@ -2826,6 +2927,18 @@ Item {
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
+          // W5, mockup A4: the Guide has stepped back from a real card.
+          Text {
+            objectName: "guideSteppedBack"
+            width: parent.width
+            visible: root.guideRunning
+            wrapMode: Text.WordWrap
+            text: "\u{f06a9}  The guide stepped back. Answer this yourself; it carries on after."
+            textFormat: Text.PlainText
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
         }
 
         // --- settings: the sidebar and the page beside it ---------------
@@ -3136,7 +3249,44 @@ Item {
       borderSpec: root.borderSpec
       fontFamily: root.fontFamily
       onEnd: root.guideHide()
+      onEndGuide: root.guideCommand("end")
+      onOfferApply: root.guideApply()
+      onOfferDismiss: root.guideDismiss()
       onLost: if (!guideTimer.running) { root.guideTries = 0; guideTimer.restart() }
+    }
+    // W5: before it starts (mockup A1) and after it ends (A5).
+    GuideConsent {
+      id: guideConsent
+      objectName: "guideConsent"
+      anchors.fill: parent
+      z: 52
+      visible: root.opened && root.guideConsentShown && root.mode === "settings"
+      program: String(root.vGuide.program || "")
+      foreground: root.foreground
+      background: root.background
+      accent: root.accent
+      fontFamily: root.fontFamily
+      onStart: root.guideStart()
+      onCancel: { root.guideConsentShown = false; card.forceActiveFocus() }
+    }
+    GuideSummary {
+      id: guideSummary
+      objectName: "guideSummary"
+      anchors.fill: parent
+      z: 52
+      visible: root.opened && root.guideSummaryShown && root.mode === "settings"
+      program: root.guideSession ? root.guideSession.program : ""
+      minutes: root.guideSession ? root.guideSession.minutes : 0
+      rows: root.guideRows
+      lines: root.guideLines
+      chatSaved: !!(root.guideSession && root.guideSession.chat_saved)
+      foreground: root.foreground
+      background: root.background
+      accent: root.accent
+      fontFamily: root.fontFamily
+      onTour: { root.guideSummaryShown = false; root.startTour("welcome") }
+      onOpenChat: { root.guideSummaryShown = false; root.goTo("chats", "") }
+      onDone: { root.guideSummaryShown = false; card.forceActiveFocus() }
     }
   }
 }

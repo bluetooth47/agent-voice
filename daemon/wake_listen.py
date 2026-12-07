@@ -64,11 +64,12 @@ import headset  # noqa: E402
 from speech_text import (  # noqa: E402
     UNDO_S, Found, as_prompt, chat_command, command, find_command, heard_back,
     is_full_stop, is_goodbye, is_handoff, is_stop_command, is_take_over,
-    is_tour, is_undo, open_mic_command, pass_command, safe_for_terminal,
+    is_guide_end, is_tour, is_undo, open_mic_command, pass_command, safe_for_terminal,
 )
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
 import collab  # noqa: E402
+import guide  # noqa: E402
 import guide_points  # noqa: E402
 import narration  # noqa: E402
 import omarchy_skill  # noqa: E402
@@ -2016,6 +2017,8 @@ class Daemon:
                                    else []),
             locked=lambda: self.locked,
             setting=lambda key: self.fresh_config()[key])
+        #: Why the open microphone last closed, for the Guide's summary.
+        self._open_mic_why = ""
         #: Master plan M27: background work that finished, waiting to be said
         #: (announce.py). The agent saying one now, None otherwise; a stop
         #: from the signal handler asks for the queue to go, and the run
@@ -2853,6 +2856,8 @@ class Daemon:
             agent = p.agent
             if agent is None or p.busy or not hasattr(agent, "preamble"):
                 continue
+            if getattr(p, "guide", False):
+                continue                # W5: its own instructions, no rules or roster
             fid = "main" if p is main else p.id
             reach = crew.reach(fid) if crew is not None else {}
             mine = [a for a in live if a["id"] == fid or a["id"] in reach]
@@ -3638,6 +3643,10 @@ class Daemon:
         running one kept Chrome after it was switched off); a changed
         setting (model, level) still waits for the next idle poll, as it
         always has."""
+        if getattr(p, "guide", False):
+            if p.agent is not None:     # W5: its own tools, nobody's settings
+                self.apply_extras(p.agent, p)
+            return
         self.reconcile_agent_files()
         agent = p.agent
         if agent is not None:
@@ -4021,6 +4030,11 @@ class Daemon:
         it, the settings for every agent). All are read when its process
         starts, so a change lets the idle process go -- the conversation is
         kept, as for instructions. True when anything changed."""
+        if getattr(p, "guide", False):
+            # W5: the Guide's own set, whatever anybody's switches say. The
+            # same every time, so nothing here lets its process go.
+            guide.equip(agent, getattr(agent, "name", "") or "")
+            return False
         changed = False
         tools = self.tools_for(p)
         skill_on = tools["omarchySkill"]
@@ -5667,9 +5681,143 @@ class Daemon:
             return True
         return False
 
+    # --- the Guide (walkthrough plan W5) -------------------------------------
+    #
+    # A temporary agent, id "guide", in self.crew while it runs and never in
+    # the settings: reconcile_crew, reconcile_parts and catch_up leave it
+    # alone, apply_extras hands it guide.equip's tools and nothing of anyone
+    # else's, and it holds the open microphone until one of the plan's
+    # endings, all of which reach end_guide() through guide_poll() on the
+    # run loop's thread.
+
+    def guide_persona(self) -> Persona | None:
+        p = self.crew.get(guide.GUIDE_ID)
+        return p if p is not None and getattr(p, "guide", False) else None
+
+    def guide_field(self) -> dict:
+        program = self.main_program() or ""
+        try:
+            why = guide.refusal(program, bool(program and shutil.which(program)),
+                                endpoint=hasattr(self.agent, "base_url"))
+        except Exception:               # noqa: BLE001 -- not offered on a guess
+            why = "The guide could not tell which program to use."
+        return {"why": why, "program": program_label(program) if program else "",
+                "running": self.guide_persona() is not None}
+
+    def guide_refusal(self) -> str:
+        """Why the Guide cannot start now, or ""."""
+        if self.guide_persona() is not None:
+            return "The guide is already running."
+        if self.locked:
+            return "The screen is locked."
+        if not self.listening:
+            return "The microphone is off or muted, so the guide could not hear you."
+        program = self.main_program() or ""
+        return guide.refusal(program, bool(program and shutil.which(program)),
+                             endpoint=hasattr(self.agent, "base_url"))
+
+    def start_guide(self) -> str:
+        """Start the Guide (its consent card's Start). "" when it started,
+        else why not."""
+        why = self.guide_refusal()
+        if why:
+            print(f"  {YEL}guide not started: {why}{OFF}", flush=True)
+            return why
+        program = self.main_program() or ""
+        label = program_label(program)
+        import tempfile
+        import paths as _paths
+        folder = Path(tempfile.mkdtemp(prefix="guide-", dir=str(_paths.private_dir(RUNTIME_DIR))))
+        try:
+            agent = guide.build_adapter(program, str(folder), self._main.label or "your agent",
+                                        self._main.name or "the wake phrase", label)
+        except Exception as e:          # noqa: BLE001 -- said, not raised
+            agent = None
+            print(f"  {YEL}guide: {type(e).__name__}{OFF}", flush=True)
+        if agent is None:
+            shutil.rmtree(folder, ignore_errors=True)
+            return f"{label} could not be started for the guide."
+        p = Persona(guide.GUIDE_ID, {"id": guide.GUIDE_ID, "label": guide.LABEL})
+        p.guide, p.agent, p.folder = True, agent, folder
+        before = self.open_mic
+        session = guide.Session(program, label, (before.id or "main") if before else None)
+        self.crew[guide.GUIDE_ID] = p
+        self.guide.begin(session)
+        self.start_open_mic(p, say=False)
+        print(f"  {CYA}guide started{OFF}  {DIM}({label} · read only · open mic){OFF}", flush=True)
+        self.publish_agent()
+        self.dispatch(p, guide.KICKOFF, {"transcript": "Start the guide"})
+        return ""
+
+    def end_guide(self, why: str) -> None:
+        """End the Guide: its turn stopped, its process let go, the open
+        microphone back as it was, its folder deleted and the summary
+        published. Its chat is kept, like any other."""
+        p = self.guide_persona()
+        if p is None:
+            return
+        session = self.guide.session
+        del self.crew[guide.GUIDE_ID]
+        if p.busy:
+            p.stop()
+        try:
+            if p.agent is not None:
+                p.agent.cancel()
+        except Exception:               # noqa: BLE001
+            pass
+        if self.open_mic is p:
+            self.end_open_mic(why)
+        restored = "Open mic is back to off, as it was."
+        before = session.before if session is not None else None
+        if before:
+            q = self._persona_by_id("" if before == "main" else before)
+            if q is not None and self.listening:
+                self.start_open_mic(q, say=False)
+                restored = f"Open mic is back on for {q.label or 'your agent'}, as it was."
+            else:
+                restored = "Open mic was on before; it is off now."
+        if getattr(p, "folder", None):
+            shutil.rmtree(p.folder, ignore_errors=True)
+        self.guide.finish(why, restored, chat_saved=bool(p.chat_id))
+        print(f"  {CYA}guide ended{OFF}  {DIM}({why}){OFF}", flush=True)
+        self.publish_agent()
+
+    def guide_poll(self) -> None:
+        """The Guide's endings, checked on the run loop's thread: a lock, a
+        mute, or its open microphone closed -- "that's all", three minutes
+        with nothing said, the service switch, a full stop."""
+        p = self.guide_persona()
+        if p is None:
+            return
+        if self.locked:
+            self.end_guide("the screen locked")
+        elif not self.enabled:
+            self.end_guide("the microphone was muted")
+        elif self.open_mic is not p:
+            why = self._open_mic_why or "open mic closed"
+            if why.startswith("nothing said"):
+                self._say_for(self._main, "Nothing said for a few minutes, so I've stopped the guide.")
+            self.end_guide(why)
+
+    def apply_guide_command(self, cmd: str | None) -> bool:
+        """`agentvoice guide start|end|dismiss`, from the overlay: the
+        consent card's Start, End guide or Esc, and an offer card closing."""
+        if not cmd or not cmd.startswith("guide "):
+            return False
+        verb = cmd.split()[1] if len(cmd.split()) > 1 else ""
+        if verb == "start":
+            self.start_guide()
+        elif verb == "end":
+            self.end_guide("you ended it")
+        elif verb == "dismiss":
+            self.guide.dismiss()
+        return True
+
     # --- open microphone (plan item 11) -------------------------------------
 
     def open_mic_idle_s(self) -> float:
+        if getattr(self.open_mic, "guide", False):
+            return guide.IDLE_S         # W5: three minutes, whatever the setting
         return 60.0 * min(60, max(1, self.cfg.get_int("openMicIdleMin")))
 
     def open_mic_left_ms(self) -> int:
@@ -5708,13 +5856,18 @@ class Daemon:
         self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
         self.open_mic = None
         self.open_mic_until = 0.0
+        self._open_mic_why = why
         print(f"  {CYA}● open mic closed{OFF}  {DIM}({why}){OFF}", flush=True)
         self.publish_agent()
         if say:
             self._say_for(p, "Okay. Say my name when you need me.")
 
     def pass_open_mic(self, p: Persona) -> None:
-        """Somebody else was named on the open microphone: it is theirs now."""
+        """Somebody else was named on the open microphone: it is theirs now.
+        Not while the Guide holds it (W5): the one named takes that turn,
+        and the Guide keeps listening."""
+        if getattr(self.open_mic, "guide", False):
+            return
         if self.open_mic is not None and self.open_mic is not p:
             self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
             self.open_mic = p
@@ -6083,6 +6236,8 @@ class Daemon:
         adapter the idle poll has not yet rebuilt (Codex review: one lowered
         from Trusted to Ask while busy kept its unhooked process). True when
         the settings cannot be read."""
+        if getattr(p, "guide", False):
+            return False                    # W5: built from no setting, so none moves it
         if cfg is None:
             return True
         have = self.agent if p is self._main else p.agent
@@ -6544,6 +6699,8 @@ class Daemon:
         changed = False
         for key in list(self.crew):
             p = self.crew[key]
+            if getattr(p, "guide", False):
+                continue                # W5: never in the settings; end_guide removes it
             if p.busy and key in off:
                 # Switched off mid-turn: stopped now, not left to finish.
                 # A deleted agent still finishes its turn, as before; "off"
@@ -6746,6 +6903,10 @@ class Daemon:
                 "voice": getattr(p.speaker, "name", "") if p and p.speaker else "",
             })
         return {"crew": out, "open_mic": self.open_mic_field(),
+                # W5: whether the Guide can be offered, and why not -- the
+                # program only: a lock or a mute is said when Start is
+                # pressed -- and whether one is running.
+                "guide": self.guide_field(),
                 # Per folder: sizes, problems, files changed outside Settings
                 # (Phase 9). The pages draw it from Phase 12.
                 "agent_files": getattr(self, "_agent_files", None) or {},
@@ -7020,6 +7181,9 @@ class Daemon:
             if not text:
                 print(f"  {DIM}(only a name — nothing to send){OFF}")
                 return
+        if self.guide_persona() is not None and is_guide_end(text):
+            self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
+            return
         if is_full_stop(text):
             self.full_stop()
             return
@@ -7362,6 +7526,9 @@ class Daemon:
                     continue
                 if mic_cmd:
                     continue
+                if self.apply_guide_command(cmd):
+                    continue
+                self.guide_poll()
                 if self.apply_chat_command(cmd):
                     continue
                 # Master plan M27: finished background work waiting to be
@@ -8338,6 +8505,13 @@ def main() -> int:
         return 0
     finally:
         state.clear()
+        # W5: a Guide running when the service stops ends here, so its
+        # folder goes and the summary says why.
+        try:
+            if "daemon" in locals():
+                daemon.end_guide("the service stopped")
+        except Exception:                   # noqa: BLE001 -- never in the way of stopping
+            pass
         if panel is not None:
             panel.stopped()
         # The unit keeps its runtime directory across restarts, so a pidfile

@@ -16,6 +16,8 @@ ExchangeItem 1.0 ExchangeItem.qml
 FileEditor 1.0 FileEditor.qml
 FileHistory 1.0 FileHistory.qml
 FocusSwitch 1.0 FocusSwitch.qml
+GuideConsent 1.0 GuideConsent.qml
+GuideSummary 1.0 GuideSummary.qml
 HeaderStrip 1.0 HeaderStrip.qml
 Hint 1.0 Hint.qml
 InfoRow 1.0 InfoRow.qml

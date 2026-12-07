@@ -70,6 +70,10 @@ Item {
   signal back()
   signal end()
   signal addOne()
+  // The Guide (W5): End guide, and an offer card's Apply and Not now.
+  signal endGuide()
+  signal offerApply()
+  signal offerDismiss()
   // A lit control went away under the mark (a page rebuilt): look again.
   signal lost()
 
@@ -78,6 +82,10 @@ Item {
   // its name and program at the top, its words in quotes, no stops to step
   // through, and Hide in place of End tour.
   readonly property bool guide: !!(view && view.guide)
+  // While the Guide runs: it is listening, and End guide ends it (A2, A7).
+  readonly property bool guideRunning: guide && view.running === true
+  // A preference it proposes (A6): only Apply on this card changes it.
+  readonly property var offer: guide && view.offer ? view.offer : null
   // Everything the card says, for a screen reader: its body, the boxes and
   // lines drawn beside it, and what to do.
   readonly property string spoken: {
@@ -88,6 +96,9 @@ Item {
     if (view.guide) add(view.kicker)
     add(view.body)
     add(view.said)
+    add(view.aside)
+    if (view.offer) add("Set it for me: " + view.offer.label + ", from " + view.offer.from + " to "
+                        + view.offer.to + ". Nothing changes until you press Apply")
     var lists = [view.legend, view.compare]
     for (var l = 0; l < lists.length; l++)
       if (Array.isArray(lists[l])) for (var i = 0; i < lists[l].length; i++) add((lists[l][i] || []).join(": "))
@@ -220,6 +231,15 @@ Item {
       // Nothing to step through: Esc hides it, Tab moves round.
       return
     }
+    if (guide && e.key === Qt.Key_Escape) {
+      // An offer goes unapplied; then the running Guide ends; a light
+      // left after it is only hidden.
+      if (offer) offerDismiss()
+      else if (guideRunning) endGuide()
+      else end()
+      e.accepted = true
+      return
+    }
     if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Right) {
       next(); e.accepted = true
     } else if (e.key === Qt.Key_Left) {
@@ -259,7 +279,7 @@ Item {
   }
   function focusChain() {
     var out = []
-    var buttons = [endButton, addButton, backButton, nextButton]
+    var buttons = [endButton, addButton, backButton, nextButton, offerNo, offerApplyButton]
     for (var b = 0; b < buttons.length; b++) if (buttons[b].visible) out.push(buttons[b])
     if (practice) out.push(practiceDeny)
     for (var i = 0; i < targets.length; i++) focusables(targets[i], out)
@@ -454,6 +474,98 @@ Item {
       color: mark.foreground
       font.family: mark.fontFamily
       font.pixelSize: Style.font.body
+    }
+    // Where offers stop (A7): lit and explained, never offered.
+    Text {
+      objectName: "guideAside"
+      width: parent.width
+      visible: mark.guide && text !== ""
+      wrapMode: Text.WordWrap
+      text: mark.guide && mark.view ? String(mark.view.aside || "") : ""
+      textFormat: Text.PlainText
+      color: mark.dim
+      font.family: mark.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    // An offer (A6): the setting, its value now struck through, the
+    // proposed one, and that nothing changes until Apply.
+    Rectangle {
+      objectName: "guideOffer"
+      visible: mark.offer !== null
+      width: parent.width
+      implicitHeight: offerCol.implicitHeight + Style.space(16)
+      height: visible ? implicitHeight : 0
+      color: "transparent"
+      border.width: 1
+      border.color: mark.faint
+      Column {
+        id: offerCol
+        x: Style.space(8)
+        y: Style.space(8)
+        width: parent.width - Style.space(16)
+        spacing: Style.space(4)
+        Text {
+          width: parent.width
+          text: mark.offer ? "Set it for me · " + mark.offer.page : ""
+          textFormat: Text.PlainText
+          color: mark.dim
+          font.family: mark.fontFamily
+          font.pixelSize: Style.font.caption
+          font.capitalization: Font.AllUppercase
+        }
+        Item {
+          width: parent.width
+          implicitHeight: Math.max(offerLabel.implicitHeight, offerValues.implicitHeight)
+          Text {
+            id: offerLabel
+            width: parent.width - offerValues.implicitWidth - Style.space(8)
+            elide: Text.ElideRight
+            text: mark.offer ? mark.offer.label : ""
+            textFormat: Text.PlainText
+            color: mark.foreground
+            font.family: mark.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Row {
+            id: offerValues
+            anchors.right: parent.right
+            spacing: Style.space(6)
+            Text {
+              objectName: "guideOfferFrom"
+              text: mark.offer ? mark.offer.from : ""
+              textFormat: Text.PlainText
+              color: mark.dim
+              font.strikeout: true
+              font.family: mark.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              text: "→"
+              textFormat: Text.PlainText
+              color: mark.accent
+              font.family: mark.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              objectName: "guideOfferTo"
+              text: mark.offer ? mark.offer.to : ""
+              textFormat: Text.PlainText
+              color: mark.foreground
+              font.family: mark.fontFamily
+              font.pixelSize: Style.font.body
+            }
+          }
+        }
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          text: "Nothing changes until you press Apply."
+          textFormat: Text.PlainText
+          color: mark.dim
+          font.family: mark.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
     }
     // Stop 2: the bar icon in each state, beside what that state means.
     Column {
@@ -736,18 +848,60 @@ Item {
         onClicked: mark.addOne()
       }
       ActionButton {
+        id: offerApplyButton
+        Keys.onTabPressed: mark.tab(1)
+        Keys.onBacktabPressed: mark.tab(-1)
+        objectName: "guideOfferApply"
+        visible: mark.offer !== null
+        text: "Apply"
+        tooltipText: "Sets it now. You can change it back on its page."
+        bordered: true
+        selected: true
+        foreground: mark.foreground
+        fontFamily: mark.fontFamily
+        onClicked: mark.offerApply()
+      }
+      ActionButton {
+        id: offerNo
+        Keys.onTabPressed: mark.tab(1)
+        Keys.onBacktabPressed: mark.tab(-1)
+        objectName: "guideOfferNo"
+        visible: mark.offer !== null
+        text: "Not now"
+        tooltipText: "Leaves it as it is"
+        foreground: mark.foreground
+        fontFamily: mark.fontFamily
+        onClicked: mark.offerDismiss()
+      }
+      ActionButton {
         id: endButton
         Keys.onTabPressed: mark.tab(1)
         Keys.onBacktabPressed: mark.tab(-1)
         objectName: "tourEnd"
-        visible: mark.advance !== "finish"
-        text: mark.guide ? "Hide" : "End tour"
-        tooltipText: mark.guide ? "Takes the light away. Nothing was changed."
-                                : "Stops here. Resume it from the About page."
-        foreground: mark.dim
+        visible: mark.advance !== "finish" && mark.offer === null
+        text: mark.guideRunning ? "End guide" : mark.guide ? "Hide" : "End tour"
+        tooltipText: mark.guideRunning ? "Ends the guide. Nothing was changed but what you clicked."
+                     : mark.guide ? "Takes the light away. Nothing was changed."
+                     : "Stops here. Resume it from the About page."
+        bordered: mark.guideRunning
+        foreground: mark.guideRunning ? mark.foreground : mark.dim
         fontFamily: mark.fontFamily
-        onClicked: mark.end()
+        onClicked: mark.guideRunning ? mark.endGuide() : mark.end()
       }
+      // While the Guide runs: it is listening, no wake phrase needed.
+      Text {
+        objectName: "guideListening"
+        visible: mark.guideRunning
+        height: endButton.visible ? endButton.height : offerNo.height
+        verticalAlignment: Text.AlignVCenter
+        rightPadding: Style.space(12)
+        text: "\u{f0f2f}  listening"
+        textFormat: Text.PlainText
+        color: mark.accent
+        font.family: mark.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
     }
   }
 

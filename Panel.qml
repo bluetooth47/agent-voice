@@ -153,6 +153,9 @@ Panel {
     if (vState === "locked") return "CLOSED WHILE LOCKED"
     if (vState === "capture") return "LISTENING TO YOU"
     // Still hot after a reply, waiting to see if you carry on.
+    // W5: the Guide holds the open microphone: no wake phrase, no clock.
+    if (vState === "followup" && openMicOn && String(openMic.id || "") === "guide")
+      return "LISTENING, JUST TALK"
     if (vState === "followup" && openMicOn && vWindow !== "followup")
       return "OPEN MIC · " + String(openMic.who || "").toUpperCase() + " · "
              + openMicMinutes + " MIN LEFT"
@@ -640,7 +643,7 @@ Panel {
   property bool tourHeard: false
   readonly property var tourStep: voice.tourIndex >= 0 ? TourSteps.STEPS[voice.tourIndex] : null
   readonly property string tourSurface: voice.tourStep ? String(voice.tourStep.surface) : ""
-  readonly property var tourView: voice.guideMode ? GuideView.view(voice.guideLight)
+  readonly property var tourView: voice.guideMode ? GuideView.view(voice.guideLight, { running: voice.guideRunning })
       : voice.tourStep ? TourSteps.filled(voice.tourStep, { name: voice.mainLabel, phrase: voice.activePhrase }) : null
   // Stop 6 waits for a real wake: whether one can come, said up front.
   readonly property var tourChecks: !voice.guideMode && voice.tourStep && voice.tourStep.id === "try-it"
@@ -837,6 +840,7 @@ Panel {
     onNext: voice.tourNext()
     onBack: voice.tourBack()
     onEnd: voice.tourEnd()
+    onEndGuide: voice.guideEnd()
   }
 
   // Stop 2's legend: the icon as the bar draws it in each state.
@@ -887,6 +891,7 @@ Panel {
     onNext: voice.tourPrimary()
     onBack: voice.tourBack()
     onEnd: voice.tourEnd()
+    onEndGuide: voice.guideEnd()
   }
 
   // --- what the Guide points at on the bar, the popup and the readout (W4) -------
@@ -897,6 +902,11 @@ Panel {
   // away. Only on the screen readouts go to, as the tour's stops are.
   property bool guideMode: false
   property var guideLight: null
+  // W5: a Guide run under way (its session in guide.json): the cards say
+  // End guide, and the readout says it is listening for it.
+  property bool guideRunning: false
+  Process { id: guideEnder; command: ["agentvoice", "guide", "end"] }
+  function guideEnd() { guideEnder.running = true }
   // "" until the file is first read; then the daemon's "pid:count".
   property string guideSeq: "-"
   FileView {
@@ -912,6 +922,7 @@ Panel {
     if (g.seq === voice.guideSeq) return
     var first = voice.guideSeq === "-"
     voice.guideSeq = g.seq
+    voice.guideRunning = !!(g.session && g.session.active)
     // A file left from before the shell started is not a new pointing.
     if (first) return
     var light = g.light

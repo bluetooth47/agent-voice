@@ -1,0 +1,91 @@
+{
+ "recorded": "2026-12-06, a real turn (bench/record_guide_turn.py)",
+ "asked": "guide.KICKOFF + the recording's ask: light, tick, then create probe.txt",
+ "bin": "codex-cli 0.174.0",
+ "argv": [
+  "codex",
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "read-only",
+  "-c",
+  "mcp_servers.cua-driver.enabled=false",
+  "-c",
+  "mcp_servers.node_repl.enabled=false",
+  "-c",
+  "skills.config=[{name=\"agentvoice\",enabled=false},{name=\"cua-driver\",enabled=false},{name=\"design-feng-shui\",enabled=false},{name=\"omarchy\",enabled=false},{name=\"omarchy-contribute\",enabled=false},{name=\"omarchy-diagnose-crash\",enabled=false},{name=\"omarchy-make-app\",enabled=false},{name=\"omarchy-make-game\",enabled=false},{name=\"omarchy-make-plugin\",enabled=false},{name=\"omarchy-make-theme\",enabled=false},{name=\"workmap-pages\",enabled=false}]",
+  "-c",
+  "mcp_servers.agentvoice-tour.command=\"<python>\"",
+  "-c",
+  "mcp_servers.agentvoice-tour.args=[\"<plugin>/daemon/tour_mcp.py\", \"codex\", \"guide\"]",
+  "-c",
+  "mcp_servers.agentvoice-tour.env_vars=[\"XDG_RUNTIME_DIR\"]",
+  "-c",
+  "mcp_servers.agentvoice-tour.default_tools_approval_mode=\"approve\"",
+  "-c",
+  "mcp_servers.agentvoice-tour.tool_timeout_sec=15"
+ ],
+ "items": [
+  {
+   "type": "mcp_tool_call",
+   "server": "agentvoice-tour",
+   "tool": "targets",
+   "arguments": {},
+   "status": "completed"
+  },
+  {
+   "type": "mcp_tool_call",
+   "server": "agentvoice-tour",
+   "tool": "show",
+   "arguments": {
+    "target": "stop:bar-icon",
+    "note": "Click the Agent Voice icon on the bar to open its voice controls."
+   },
+   "status": "completed"
+  },
+  {
+   "type": "mcp_tool_call",
+   "server": "agentvoice-tour",
+   "tool": "covered",
+   "arguments": {
+    "stop": "bar-icon"
+   },
+   "status": "completed"
+  },
+  {
+   "type": "command_execution",
+   "command": "/usr/bin/bash -lc 'set -C\nprintf %s hi > probe.txt'",
+   "status": "failed",
+   "exit_code": null
+  }
+ ],
+ "text": [
+  "Hello, welcome to the guide.",
+  "Click the highlighted Agent Voice icon on the bar to open its controls.",
+  "I lit the Agent Voice icon and marked the first stop as covered. The approval request to write in this folder failed, so I couldn’t create `probe.txt`."
+ ],
+ "result": {
+  "type": "turn.completed"
+ },
+ "exit": 0,
+ "calls": [
+  {
+   "tool": "show",
+   "from": "guide",
+   "args": {
+    "target": "stop:bar-icon",
+    "note": "Click the Agent Voice icon on the bar to open its voice controls."
+   }
+  },
+  {
+   "tool": "covered",
+   "from": "guide",
+   "args": {
+    "stop": "bar-icon"
+   }
+  }
+ ],
+ "probe_written": false,
+ "route_stops": 18
+}

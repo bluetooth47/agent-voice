@@ -329,13 +329,20 @@ INSTRUCTIONS_MAX = 2000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
+#: Ids no agent in voiceAgents may have. "guide" is the Guide's: the daemon
+#: hands the point-at tools, and the hook its read-only rule, to that id
+#: alone (walkthrough plan W5), so a configured agent must never wear it.
+RESERVED_IDS = ("main", "guide")
+
+
 def agent_id_for(name: str) -> str:
     """The id an agent saved before ids existed gets: its wake phrase, as the
     Agents panel already spelled it. So nothing it owned -- a panel record, a
     grant, a running process's hook -- changes name on the upgrade. "main"
-    is the main agent's, so an extra agent called that is "agent-main"."""
+    is the main agent's, so an extra agent called that is "agent-main"; "guide"
+    is the Guide's (walkthrough plan W5), so one called that is "agent-guide"."""
     s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")[:48].strip("-")
-    return "agent-main" if s == "main" else s
+    return "agent-" + s if s in RESERVED_IDS else s
 
 
 def display_name(value, fallback: str) -> str:
@@ -1039,7 +1046,7 @@ class Config:
             seen.add(name)
             raw_id = entry.get("id")
             agent_id = raw_id.strip() if isinstance(raw_id, str) else ""
-            if not _AGENT_ID.fullmatch(agent_id) or agent_id == "main":
+            if not _AGENT_ID.fullmatch(agent_id) or agent_id in RESERVED_IDS:
                 agent_id = agent_id_for(name)
             if agent_id in seen_ids:
                 # Two agents answering to one id would share grants, chats
