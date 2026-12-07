@@ -13,8 +13,15 @@
 //   preview.sh ... --wait 30 --arg walk --out /tmp/w tourwidget
 //   grep PREVIEW /tmp/w.log; cat /tmp/w.writes /tmp/w.tour.json
 //
-// Nothing real is touched: the marker is in the scratch XDG_STATE_HOME, and
-// omarchy-shell (the summons back to the overlay) is a stub that logs.
+// The Guide pointing at the widget's stops (walkthrough plan W4, "guide"):
+// guide.json written as the daemon would, the popup opened and lit with the
+// Guide's card, the bar icon on the layer, Hide, and no tour marker:
+//   preview.sh ... --wait 20 --arg guide --out /tmp/w tourwidget
+// and one held for a screenshot: --arg guide-mute (any widget stop id).
+//
+// Nothing real is touched: the marker is in the scratch XDG_STATE_HOME,
+// guide.json in the scratch XDG_RUNTIME_DIR, and omarchy-shell (the
+// summons back to the overlay) is a stub that logs.
 import QtQuick
 import QtTest
 import Quickshell
@@ -118,6 +125,13 @@ ShellRoot {
           voice.step++
           if (voice.arg === "walk") voice.walk()
           else if (voice.arg === "refuse") voice.refuse()
+          else if (voice.arg === "guide") voice.guide()
+          else if (voice.arg.indexOf("guide-") === 0) {
+            // One of the Guide's stops held for a screenshot: guide-mute.
+            if (voice.step === 2) voice.point({ id: "stop:" + voice.arg.slice(6), program: "Claude Code",
+                                                note: "Mute lets the microphone go and keeps everything loaded; the switch stops the whole service." })
+            if (voice.step === 4) { voice.check(voice.widget.guideMode && voice.opened, "held, popup open"); voice.done() }
+          }
           else voice.show()
         }
       }
@@ -206,6 +220,57 @@ ShellRoot {
         }
       }
       function readBack() { reader.running = true }
+
+      // guide.json, as the daemon writes it after judging a show().
+      property int gseq: 0
+      Process { id: guideWriter }
+      function point(light) {
+        voice.gseq++
+        var body = JSON.stringify({ seq: voice.gseq, pid: 4242, light: light, offer: null, dropped: "" })
+        guideWriter.command = ["sh", "-c", 'mkdir -p "$XDG_RUNTIME_DIR/agentvoice" && printf %s "$1" > "$XDG_RUNTIME_DIR/agentvoice/guide.json"',
+                               "sh", body]
+        guideWriter.running = true
+      }
+      function guide() {
+        switch (step) {
+        case 2: point({ id: "stop:mute", program: "Claude Code", note: "Mute lets the microphone go and keeps everything loaded." }); break
+        case 4:
+          check(voice.widget.guideMode && stopId() === "mute" && voice.opened, "the popup opens on the Guide's stop (" + stopId() + ")")
+          check(voice.widget.tourItems.length === 2, "the switch and Mute are lit")
+          var said = named(voice.widget.popupRoot, "guideSaid")
+          check(said !== null && said.text.indexOf("\u201cMute lets") === 0, "with the Guide's words")
+          check(named(voice.widget.popupRoot, "tourNext") === null, "and nothing to step through")
+          point(null)
+          break
+        case 6:
+          check(!voice.widget.guideMode && stopId() === "", "cleared by the daemon")
+          point({ id: "stop:bar-icon", program: "Claude Code", note: "This is Agent Voice on your bar." })
+          break
+        case 8:
+          check(voice.widget.guideMode && stopId() === "bar-icon" && !voice.opened, "the bar icon, with the popup shut")
+          check(voice.widget.tourLocate().length === 1, "located on the screen")
+          voice.widget.tourEnd()
+          break
+        case 9:
+          check(!voice.widget.guideMode && stopId() === "", "Hide takes it away")
+          voice.widget.vState = "idle"
+          point({ id: "stop:open-mic", note: "x" })
+          break
+        case 11:
+          check(voice.widget.guideMode && stopId() === "open-mic", "lit again")
+          voice.widget.vState = "locked"
+          break
+        case 12:
+          check(!voice.widget.guideMode, "a lock takes it away")
+          readBack()
+          break
+        case 13:
+          check(voice.marker === "", "no tour marker was written (" + voice.marker + ")")
+          check(voice.writes.indexOf("bar set") < 0, "nothing was written to the settings")
+          done()
+          break
+        }
+      }
 
       function refuse() {
         switch (step) {

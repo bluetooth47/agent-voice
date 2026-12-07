@@ -74,6 +74,10 @@ Item {
   signal lost()
 
   readonly property bool practice: !!(view && view.practice)
+  // The Guide pointing (walkthrough plan W4): its card, not the tour's --
+  // its name and program at the top, its words in quotes, no stops to step
+  // through, and Hide in place of End tour.
+  readonly property bool guide: !!(view && view.guide)
   // Everything the card says, for a screen reader: its body, the boxes and
   // lines drawn beside it, and what to do.
   readonly property string spoken: {
@@ -81,7 +85,9 @@ Item {
     var parts = []
     function add(t) { if (t !== undefined && String(t) !== "") parts.push(String(t)) }
     if (Array.isArray(view.quote)) add("Say: " + view.quote.join(""))
+    if (view.guide) add(view.kicker)
     add(view.body)
+    add(view.said)
     var lists = [view.legend, view.compare]
     for (var l = 0; l < lists.length; l++)
       if (Array.isArray(lists[l])) for (var i = 0; i < lists[l].length; i++) add((lists[l][i] || []).join(": "))
@@ -210,6 +216,10 @@ Item {
   // The card's keys, also from the practice card's Deny (a sibling of the
   // card, whose keys would otherwise never reach it).
   function cardKey(e) {
+    if (guide && e.key !== Qt.Key_Escape && e.key !== Qt.Key_Tab && e.key !== Qt.Key_Backtab) {
+      // Nothing to step through: Esc hides it, Tab moves round.
+      return
+    }
     if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Right) {
       next(); e.accepted = true
     } else if (e.key === Qt.Key_Left) {
@@ -380,7 +390,8 @@ Item {
     z: 2
     width: Math.min(mark.centred ? Style.space(500) : mark.practice ? practiceCard.width
                     : mark.view && (Array.isArray(mark.view.rows) || Array.isArray(mark.view.compare)
-                                    || Array.isArray(mark.view.legend) || Array.isArray(mark.view.quote))
+                                    || Array.isArray(mark.view.legend) || Array.isArray(mark.view.quote)
+                                    || mark.guide)
                       ? Style.space(320)
                     : Style.space(254),
                     mark.width - mark.margin * 2)
@@ -399,17 +410,20 @@ Item {
     Keys.onPressed: function(e) { mark.cardKey(e) }
 
     Text {
+      objectName: "tourKicker"
       width: parent.width
-      text: mark.view ? String(mark.view.kicker || "") : ""
+      wrapMode: Text.WordWrap
+      text: (mark.guide ? "\u{f06a9}  " : "") + (mark.view ? String(mark.view.kicker || "") : "")
       textFormat: Text.PlainText
       color: mark.accent
       font.family: mark.fontFamily
       font.pixelSize: Style.font.caption
-      font.capitalization: Font.AllUppercase
+      font.capitalization: mark.guide ? Font.MixedCase : Font.AllUppercase
     }
     Text {
       objectName: "tourTitle"
       width: parent.width
+      visible: text !== ""
       wrapMode: Text.WordWrap
       text: mark.view ? String(mark.view.title || "") : ""
       textFormat: Text.PlainText
@@ -423,6 +437,19 @@ Item {
       visible: text !== ""
       wrapMode: Text.WordWrap
       text: mark.view ? String(mark.view.body || "") : ""
+      textFormat: Text.PlainText
+      color: mark.foreground
+      font.family: mark.fontFamily
+      font.pixelSize: Style.font.body
+    }
+    // What the Guide said about it, in its own words: plain text, quoted.
+    Text {
+      objectName: "guideSaid"
+      width: parent.width
+      visible: mark.guide && text !== ""
+      wrapMode: Text.WordWrap
+      text: mark.guide && mark.view && String(mark.view.said || "") !== ""
+            ? "\u201c" + String(mark.view.said) + "\u201d" : ""
       textFormat: Text.PlainText
       color: mark.foreground
       font.family: mark.fontFamily
@@ -637,6 +664,7 @@ Item {
 
     // Where in the tour: a dot a stop, and "9 of 18".
     Row {
+      visible: !mark.guide
       spacing: Style.space(8)
       Row {
         anchors.verticalCenter: parent.verticalCenter
@@ -675,7 +703,7 @@ Item {
         objectName: "tourNext"
         // A "click it" stop moves on when the thing is clicked; Enter on
         // the card does the same, so it needs no button of its own.
-        visible: mark.advance !== "click"
+        visible: !mark.guide && mark.advance !== "click"
         text: mark.primaryText
         bordered: true
         selected: true
@@ -688,7 +716,7 @@ Item {
         Keys.onTabPressed: mark.tab(1)
         Keys.onBacktabPressed: mark.tab(-1)
         objectName: "tourBack"
-        visible: mark.index > 0
+        visible: !mark.guide && mark.index > 0
         text: "Back"
         foreground: mark.foreground
         fontFamily: mark.fontFamily
@@ -713,8 +741,9 @@ Item {
         Keys.onBacktabPressed: mark.tab(-1)
         objectName: "tourEnd"
         visible: mark.advance !== "finish"
-        text: "End tour"
-        tooltipText: "Stops here. Resume it from the About page."
+        text: mark.guide ? "Hide" : "End tour"
+        tooltipText: mark.guide ? "Takes the light away. Nothing was changed."
+                                : "Stops here. Resume it from the About page."
         foreground: mark.dim
         fontFamily: mark.fontFamily
         onClicked: mark.end()

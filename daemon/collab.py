@@ -156,6 +156,10 @@ ACTING = ("ask_agent", "delegate", "pass_conversation", "message_agent")
 #: Not collaboration: no link grants them, no card asks, and they have
 #: their own rate (chat_search.RATE_PER_MIN).
 CHAT_TOOLS = ("chats_search", "chats_read")
+#: The Guide's point-at tools (walkthrough plan W4): judged by
+#: guide_points.Pointer, and only from the Guide's own running turn. Equal
+#: to guide_points.TOOLS by a test.
+GUIDE_TOOLS = ("show", "clear", "offer")
 #: Which task kind each acting tool makes.
 TOOL_KIND = {"ask_agent": "ask", "delegate": "delegate",
              "pass_conversation": "pass", "message_agent": "message"}
@@ -774,7 +778,7 @@ def parse_call(raw: bytes, pid: int) -> dict | None:
         return None
     if not (isinstance(data["id"], str) and _CALL.fullmatch(data["id"])):
         return None
-    if data["tool"] not in CALL_TOOLS + CHAT_TOOLS or not isinstance(data["args"], dict):
+    if data["tool"] not in CALL_TOOLS + CHAT_TOOLS + GUIDE_TOOLS or not isinstance(data["args"], dict):
         return None
     who = data["from"]
     if not (isinstance(who, str) and (who == "" or _AGENT.fullmatch(who))):
@@ -2149,6 +2153,8 @@ class Runtime:
         if caller is None:
             print(f"  call {call['tool']} refused: {why}", flush=True)
             return reply({"ok": False, "text": why})
+        if call["tool"] in GUIDE_TOOLS:
+            return reply(self._guide_call(call, caller))
         turn = getattr(caller, "turn_id", 0)
         if call["tool"] in CHAT_TOOLS:
             # Master plan M20: counted apart from collaboration, before any
@@ -2189,6 +2195,31 @@ class Runtime:
                 return reply({"ok": ok, "text": text})
         threading.Thread(target=self._run_call, args=(call, caller, turn, reply),
                          name=f"call-{call['tool']}", daemon=True).start()
+
+    def _guide_call(self, call: dict, caller) -> dict:
+        """Walkthrough plan W4: show, clear and offer, from the Guide's own
+        running turn and nobody else's (the caller is settled already, by
+        the kernel's pid). The pointer decides the rest: a card up, a lock,
+        the rate, the catalogue, the allowlist."""
+        import guide_points
+        if external(caller.id) != guide_points.GUIDE_ID:
+            print(f"  call {call['tool']} refused: not the guide", flush=True)
+            return {"ok": False, "text": "Only the guide can point at things on the screen."}
+        pointer = getattr(self.d, "guide", None)
+        if pointer is None:
+            return {"ok": False, "text": "Nothing can be shown right now."}
+        program = str(getattr(getattr(caller, "agent", None), "name", "") or "")
+        try:
+            import agents_panel
+            program = agents_panel.program_label(program) if program else ""
+        except Exception:               # noqa: BLE001 -- the card says less
+            pass
+        try:
+            ok, text = pointer.call(call["tool"], call["args"], program)
+        except Exception as e:          # noqa: BLE001 -- a refusal, never a yes
+            ok, text = False, f"It could not be shown ({type(e).__name__})."
+        print(f"  guide {call['tool']}: {'shown' if ok else 'refused'}", flush=True)
+        return {"ok": ok, "text": text}
 
     def _caller(self, call: dict):
         """(persona, "") for the agent whose running turn `call` came from, or

@@ -12,6 +12,7 @@ import qs.Ui
 import "ui"
 import "ui/TourSteps.js" as TourSteps
 import "ui/DefaultName.js" as DefaultName
+import "ui/GuideView.js" as GuideView
 import "pages"
 
 // Agent Voice settings, as a themed overlay.
@@ -1460,8 +1461,18 @@ Item {
   function tourFind() {
     var v = tourView
     if (!v || !opened || mode !== "settings") return
+    var r = litFind(v, tourTries)
+    if (r === null) { tourTries++; tourTimer.restart(); return }
+    tourNote = r.note
+    tourItems = r.items
+  }
+  // One look for what a view lights (the tour's stop, or what the Guide
+  // pointed at): null to look again a moment later (not built yet, or a
+  // fold just opened), else the lit items on screen and a note for what is
+  // not. Brings the first into view.
+  function litFind(v, tries) {
     var lists = v.targets || []
-    if (v.practice || lists.length === 0) { tourItems = []; tourNote = ""; return }
+    if (v.practice || lists.length === 0) return { items: [], note: "" }
     var where = v.scope ? findNamed(pageLoader.item, String(v.scope)) : card
     var found = []
     for (var i = 0; where && i < lists.length; i++) {
@@ -1472,16 +1483,14 @@ Item {
       }
       if (hit) found.push(hit)
     }
-    if (found.length < lists.length) {
-      if (++tourTries < 16) { tourTimer.restart(); return }
-    }
+    if (found.length < lists.length && tries < 16) return null
     var unfolded = false
     for (var f = 0; f < found.length; f++)
       for (var up = found[f].parent; up && up !== pageLoader; up = up.parent)
         if (up.expanded === false && typeof up.flip === "function") { up.flip(); unfolded = true }
-    if (unfolded && ++tourTries < 16) { tourTimer.restart(); return }
+    if (unfolded && tries < 16) return null
     var shown = found.filter(function(it) { return shownOnScreen(it) })
-    tourNote = shown.length === lists.length ? ""
+    var note = shown.length === lists.length ? ""
                : shown.length === 0 ? "This part is not on screen right now, so there is nothing to light."
                : "Part of this is not on screen right now."
     // Into view, if it is not: the first lit control a little below the
@@ -1496,16 +1505,101 @@ Item {
           formScroll.contentY = Math.max(0, Math.min(y - Style.space(60), formScroll.contentHeight - formScroll.height))
       }
     }
-    tourItems = shown
+    return { items: shown, note: note }
   }
-  onOpenedChanged: if (!opened) tourEnd()
+  onOpenedChanged: if (!opened) { tourEnd(); guideHide() }
   // A page reached some other way (Ctrl+PgDn from a lit control, a lit
   // sidebar entry clicked, a summons naming a page) is the person leaving
   // the tour: it ends there, rather than describing a page no longer shown.
-  onPageChanged: if (tourActive && mode === "settings") {
-    var want = String(TourSteps.STEPS[tourIndex].page || "")
-    if (want !== "" && page !== want) tourEnd()
+  // The same for what the Guide lit (W4): it goes.
+  onPageChanged: {
+    if (tourActive && mode === "settings") {
+      var want = String(TourSteps.STEPS[tourIndex].page || "")
+      if (want !== "" && page !== want) tourEnd()
+    }
+    if (guideShown && guideLight && page !== String(guideLight.page || "")) guideHide()
   }
+
+  // --- the Guide's pointing (walkthrough plan W4) --------------------------------
+  // The Guide (W5) points with tour_mcp.py's show(); the daemon judges each
+  // call (only the Guide's own turn, never over a card or a lock, one a
+  // second, a target from the catalogue) and writes what is lit to
+  // $XDG_RUNTIME_DIR/agentvoice/guide.json. This overlay draws a light on
+  // its own pages; one on the bar, its popup or the readout is the widget's
+  // (Panel.qml), and the overlay steps aside for it. Nothing here writes a
+  // setting: the person clicks the lit control. An offer in the file is
+  // W5's to draw.
+  //
+  // A real permission card wins: while one is on screen nothing is lit
+  // (the daemon also takes the light down as the card goes up).
+  readonly property string guidePath: (Quickshell.env("XDG_RUNTIME_DIR") || "/run/user/1000") + "/agentvoice/guide.json"
+  property var guideLight: null
+  // "" until the file is first read; then the daemon's "pid:count".
+  property string guideSeq: "-"
+  property bool guideShown: false
+  property var guideItems: []
+  property string guideNote: ""
+  property int guideTries: 0
+  FileView {
+    id: guideFile
+    path: root.guidePath
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.guideRead(GuideView.parse(text()))
+    onLoadFailed: root.guideRead(GuideView.parse(""))
+  }
+  // What the card says: the Guide's own, never a system message.
+  readonly property var guideView: guideShown && guideLight ? GuideView.view(guideLight) : null
+  function guideRead(g) {
+    if (g.seq === guideSeq) return
+    var first = guideSeq === "-"
+    guideSeq = g.seq
+    var light = g.light
+    // A file left from before this overlay started is not a new pointing.
+    if (first) { guideLight = null; guideShown = false; return }
+    if (!light) { guideHide(); return }
+    guideLight = light
+    if (light.surface !== "overlay") {
+      // The widget draws it; the overlay is not left over it.
+      guideShown = false
+      guideItems = []
+      if (opened && mode === "settings") hideCard()
+      return
+    }
+    if (mode === "permission") { guideShown = false; return }
+    if (tourActive) tourEnd()
+    if (!opened || mode !== "settings") {
+      mode = "settings"
+      opened = true
+      showPage("settings")
+    }
+    guideItems = []
+    guideNote = ""
+    goTo(String(light.page || "overview"), String(light.agent || ""), String(light.tab || ""))
+    guideShown = true
+    guideTries = 0
+    guideTimer.restart()
+  }
+  function guideHide() {
+    guideShown = false
+    guideItems = []
+    guideNote = ""
+  }
+  Timer {
+    id: guideTimer
+    interval: 120
+    onTriggered: root.guideFind()
+  }
+  function guideFind() {
+    var v = guideView
+    if (!v || !opened || mode !== "settings") return
+    var r = litFind(v, guideTries)
+    if (r === null) { guideTries++; guideTimer.restart(); return }
+    guideNote = r.note
+    guideItems = r.items
+  }
+  onModeChanged: if (mode === "permission") guideHide()
 
   // --- settings search (master plan M28) ----------------------------------------
   // A result from ui/SettingsSearch: open its page (and agent, and tab), then
@@ -3020,6 +3114,29 @@ Item {
       onEnd: root.tourEnd()
       onAddOne: root.tourAddOne()
       onLost: if (!tourTimer.running) root.tourLook()
+    }
+    // What the Guide points at (W4), over the overlay's own pages. Its
+    // card is the Guide's: its name and program, its words in quotes.
+    TourMark {
+      id: guideMark
+      objectName: "guideMark"
+      anchors.fill: parent
+      z: 51
+      visible: root.opened && root.guideShown && root.mode === "settings"
+      view: root.guideView
+      stopKey: root.guideShown ? "guide:" + root.guideSeq : ""
+      onVisibleChanged: if (!visible && root.opened) card.forceActiveFocus()
+      targets: root.guideItems
+      lane: card
+      note: root.guideNote
+      foreground: root.foreground
+      background: root.background
+      accent: root.accent
+      urgent: root.urgent
+      borderSpec: root.borderSpec
+      fontFamily: root.fontFamily
+      onEnd: root.guideHide()
+      onLost: if (!guideTimer.running) { root.guideTries = 0; guideTimer.restart() }
     }
   }
 }

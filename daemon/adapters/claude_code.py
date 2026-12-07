@@ -509,6 +509,9 @@ class ClaudeCode(Adapter):
         #: Phase 14), attached whenever this program can take them, whatever
         #: desktopTools says (merged plan, section 3.7).
         self.crew_tools = True
+        #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4).
+        #: Set for the Guide and nobody else; no setting turns it on.
+        self.guide_tools = False
         self.skill_dir: str | None = None
         #: Claude in Chrome (plan 12d), from browserTools.
         self.browser_tools = False
@@ -713,6 +716,10 @@ class ClaudeCode(Adapter):
             # condition: never the desktop tools'. One config for both.
             import crew_mcp
             servers.update(crew_mcp.servers(self.name, self.named, browser=self.browser_tools))
+        if self.guide_tools and not self.no_tools:
+            # The Guide's point-at tools (W4), on its own flag.
+            import tour_mcp
+            servers.update(tour_mcp.servers(self.name, self.named))
         for key, spec in sorted(detected.items()):
             # Found on this machine and switched on for this agent (M10),
             # as its own settings define it. Never one of ours by name.
@@ -756,6 +763,8 @@ class ClaudeCode(Adapter):
             out.append({"name": "agentvoice-desktop", "source": "agentvoice", "on": True})
         if self.crew_tools:
             out.append({"name": "agentvoice-crew", "source": "agentvoice", "on": True})
+        if self.guide_tools:
+            out.append({"name": "agentvoice-tour", "source": "agentvoice", "on": True})
         for key in sorted(self.detected_servers or {}):
             out.append({"name": key, "source": "found", "on": True})
         if self.browser_tools:

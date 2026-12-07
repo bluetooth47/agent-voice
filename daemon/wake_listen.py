@@ -69,6 +69,7 @@ from speech_text import (  # noqa: E402
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
 import collab  # noqa: E402
+import guide_points  # noqa: E402
 import narration  # noqa: E402
 import omarchy_skill  # noqa: E402
 import agentvoice_skill  # noqa: E402
@@ -2007,6 +2008,14 @@ class Daemon:
         #: Tasks between agents: passing a conversation (Phase 15). See
         #: collab.py; the hooks into this file are marked "collab".
         self.collab = collab.Runtime(self)
+        #: Walkthrough plan W4: what the Guide has lit or offered on screen,
+        #: judged here (a card up, a lock) and published in guide.json for
+        #: the overlay. Writes nothing until the Guide points at something.
+        self.guide = guide_points.Pointer(
+            cards_pending=lambda: (self.cards.pending() if getattr(self, "cards", None) is not None
+                                   else []),
+            locked=lambda: self.locked,
+            setting=lambda key: self.fresh_config()[key])
         #: Master plan M27: background work that finished, waiting to be said
         #: (announce.py). The agent saying one now, None otherwise; a stop
         #: from the signal handler asks for the queue to go, and the run
@@ -2309,6 +2318,7 @@ class Daemon:
         self.locked = locked
         if locked:
             self._undo = None           # phase M4: a lock ends the chance
+            self.guide.drop("lock")     # W4: nothing the Guide lit stays up
             # Mid-turn when it happens: the reply is being read aloud to
             # whoever is standing there, so it stops too.
             self.silence()
@@ -2373,6 +2383,7 @@ class Daemon:
         self.locked = cmd == "lock"
         if self.locked:
             self._undo = None           # phase M4: a lock ends the chance
+            self.guide.drop("lock")     # W4: nothing the Guide lit stays up
             self._lock_hold_until = time.time() + LOCK_HOLD_S
             self.silence()
         else:
@@ -8315,6 +8326,8 @@ def main() -> int:
         import cards
         daemon.cards = cards.start_desk(is_locked=lambda: daemon.locked,
                                         locked_now=session_locked)
+        # W4: a real card arriving takes whatever the Guide lit off the screen.
+        daemon.cards.on_up = lambda: daemon.guide.drop("card")
         # Only for the live loop: a simulated turn has no room to chime into.
         # Built whether or not the setting is on, because it can be switched
         # on while running; rendering the three sounds costs a few ms.

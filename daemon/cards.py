@@ -221,6 +221,10 @@ class Desk:
         #: False when the socket could not be opened: nobody could answer,
         #: so a card is refused at once rather than left to time out.
         self.ready = True
+        #: Called as each card goes up, before the overlay is summoned:
+        #: the daemon takes the Guide's light down (walkthrough plan W4).
+        #: Nothing it does or raises changes the card.
+        self.on_up = None
 
     def _locked(self) -> bool:
         try:
@@ -275,6 +279,11 @@ class Desk:
             self._cards[card.id] = card
         self.log(f"card {card.id} up: {public['tool']} for "
                  f"{public['who'] or 'the main agent'}")
+        if self.on_up is not None:
+            try:
+                self.on_up()
+            except Exception:           # noqa: BLE001 -- cannot change the card
+                pass
         try:
             try:
                 self.summon(card.id)

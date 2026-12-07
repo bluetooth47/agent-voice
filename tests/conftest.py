@@ -112,6 +112,18 @@ def _no_desktop_notifications(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def guide_file(monkeypatch, tmp_path):
+    """What the Guide lights is published in $XDG_RUNTIME_DIR/agentvoice/
+    guide.json, which the live overlay watches (walkthrough plan W4). A
+    suite that wrote there would light controls on the desktop of whoever
+    runs it: every Pointer writes into the test's own folder instead."""
+    import guide_points
+    path = tmp_path / "guide.json"
+    monkeypatch.setattr(guide_points, "state_path", lambda: path)
+    return path
+
+
+@pytest.fixture(autouse=True)
 def tour_summons(monkeypatch):
     """"show me around" opens the real overlay through omarchy-shell
     (walkthrough plan W3). A suite that said it would open the tour on the

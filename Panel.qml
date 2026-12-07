@@ -9,6 +9,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "ui"
 import "ui/TourSteps.js" as TourSteps
+import "ui/GuideView.js" as GuideView
 
 // Agent Voice bar widget: one icon, one panel, one switch.
 //
@@ -639,10 +640,10 @@ Panel {
   property bool tourHeard: false
   readonly property var tourStep: voice.tourIndex >= 0 ? TourSteps.STEPS[voice.tourIndex] : null
   readonly property string tourSurface: voice.tourStep ? String(voice.tourStep.surface) : ""
-  readonly property var tourView: voice.tourStep
-      ? TourSteps.filled(voice.tourStep, { name: voice.mainLabel, phrase: voice.activePhrase }) : null
+  readonly property var tourView: voice.guideMode ? GuideView.view(voice.guideLight)
+      : voice.tourStep ? TourSteps.filled(voice.tourStep, { name: voice.mainLabel, phrase: voice.activePhrase }) : null
   // Stop 6 waits for a real wake: whether one can come, said up front.
-  readonly property var tourChecks: voice.tourStep && voice.tourStep.id === "try-it"
+  readonly property var tourChecks: !voice.guideMode && voice.tourStep && voice.tourStep.id === "try-it"
       ? TourSteps.wakeChecks({ service: voice.serviceActive, state: voice.vState, muted: voice.micOff }) : []
   property var tourItems: []
   property string tourNote: ""
@@ -672,6 +673,7 @@ Panel {
   // the widget readouts go to; one of ours on show that the marker has moved
   // away from (the overlay ended it, About restarted it) is let go.
   function tourRead(m) {
+    if (voice.guideMode) return
     var i = TourSteps.indexOf(m.step)
     var ours = m.status === "open" && i >= 0 && voice.tourSurfaces.indexOf(TourSteps.STEPS[i].surface) >= 0
     if (voice.tourIndex >= 0) {
@@ -703,19 +705,20 @@ Panel {
     if (st.surface === "popup") voice.tourFind()
   }
   function tourNext() {
-    if (voice.tourIndex < 0) return
+    if (voice.tourIndex < 0 || voice.guideMode) return
     var j = TourSteps.step(voice.tourIndex, 1, voice.tourAll)
     if (j < 0) voice.tourEnd()
     else voice.tourGo(j)
   }
   function tourBack() {
-    if (voice.tourIndex < 0) return
+    if (voice.tourIndex < 0 || voice.guideMode) return
     var j = TourSteps.step(voice.tourIndex, -1, voice.tourAll)
     if (j >= 0) voice.tourGo(j)
   }
   // The card's main key. Stop 2 says "click it", so Enter does what the
   // click does: open the popup, which moves the tour on (tourOpened).
   function tourPrimary() {
+    if (voice.guideMode) return
     if (voice.tourStep && voice.tourStep.advance === "click") voice.open()
     else voice.tourNext()
   }
@@ -729,6 +732,7 @@ Panel {
     voice.summon({ page: String(st.page || "overview"), tour: st.id, seen: seen, heard: voice.tourHeard })
   }
   function tourEnd() {
+    if (voice.guideMode) { voice.guideHide(); return }
     if (voice.tourIndex < 0) return
     var id = voice.tourStep.id
     voice.tourIndex = -1
@@ -739,6 +743,10 @@ Panel {
   // a lit control, the keybind) is the person leaving the tour.
   function tourOpened() {
     if (voice.tourIndex < 0) return
+    if (voice.guideMode) {
+      if (!voice.opened && voice.tourSurface === "popup") voice.guideHide()
+      return
+    }
     if (voice.opened && voice.tourStep.id === "bar-icon") voice.tourNext()
     else if (!voice.opened && voice.tourSurface === "popup") voice.tourEnd()
   }
@@ -746,6 +754,10 @@ Panel {
   // when a wake is heard; Skip is on its card from the start.
   onVStateChanged: {
     if (voice.tourIndex < 0) return
+    if (voice.guideMode) {
+      if (voice.vState === "locked") voice.guideHide()
+      return
+    }
     if (voice.vState === "locked") voice.tourEnd()
     else if (voice.vState === "capture" && voice.tourStep.id === "try-it") {
       voice.tourHeard = true
@@ -875,6 +887,57 @@ Panel {
     onNext: voice.tourPrimary()
     onBack: voice.tourBack()
     onEnd: voice.tourEnd()
+  }
+
+  // --- what the Guide points at on the bar, the popup and the readout (W4) -------
+  // The daemon publishes what the Guide lit in guide.json (Settings.qml
+  // says how it is judged). A stop of the bar's, the popup's or the
+  // readout's is drawn here, by the same marks as the tour's, with the
+  // Guide's card: no stepping through, no marker written, Hide to take it
+  // away. Only on the screen readouts go to, as the tour's stops are.
+  property bool guideMode: false
+  property var guideLight: null
+  // "" until the file is first read; then the daemon's "pid:count".
+  property string guideSeq: "-"
+  FileView {
+    id: guideFile
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/run/user/1000") + "/agentvoice/guide.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: voice.guideRead(GuideView.parse(text()))
+    onLoadFailed: voice.guideRead(GuideView.parse(""))
+  }
+  function guideRead(g) {
+    if (g.seq === voice.guideSeq) return
+    var first = voice.guideSeq === "-"
+    voice.guideSeq = g.seq
+    // A file left from before the shell started is not a new pointing.
+    if (first) return
+    var light = g.light
+    var ours = light && voice.tourSurfaces.indexOf(light.surface) >= 0
+               && String(light.id).indexOf("stop:") === 0
+    if (!ours) { if (voice.guideMode) voice.guideHide(); return }
+    var target = voice.readoutScreen()
+    if (target !== "" && target !== voice.screenName) return
+    var i = TourSteps.indexOf(String(light.id).slice(5))
+    if (i < 0) return
+    // The tour and the Guide cover the same ground: one at a time.
+    if (voice.tourIndex >= 0 && !voice.guideMode) voice.tourEnd()
+    voice.guideLight = light
+    voice.guideMode = true
+    voice.tourItems = []
+    voice.tourNote = ""
+    voice.tourIndex = i
+    if (light.surface === "popup") { if (!voice.opened) voice.open() }
+    else if (voice.opened) voice.close()
+    if (light.surface === "popup") voice.tourFind()
+  }
+  function guideHide() {
+    voice.guideMode = false
+    voice.guideLight = null
+    voice.tourIndex = -1
+    voice.tourItems = []
   }
 
   // --- what the popup adds -----------------------------------------------------

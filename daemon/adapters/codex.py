@@ -219,6 +219,9 @@ class Codex(Adapter):
         #: The notes tools (crew_mcp.py, Phase 14): always, since Codex can
         #: take an MCP server; guarded on this agent's own level.
         self.crew_tools = True
+        #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4).
+        #: Set for the Guide and nobody else; no setting turns it on.
+        self.guide_tools = False
         #: The servers in Codex's own config.toml this agent is switched on
         #: for (phase M10): name -> the digest of the definition approved
         #: (tooldetect.spec_digest), set by the daemon. Every other server
@@ -334,6 +337,10 @@ class Codex(Adapter):
             # (merged plan, Phase 8 corrections; A14-3).
             import crew_mcp
             argv += crew_mcp.codex_config(self.name, self.named, guard=not self.full_auto)
+        if self.guide_tools:
+            # The Guide's point-at tools (W4): nothing in them asks.
+            import tour_mcp
+            argv += tour_mcp.codex_config(self.name, self.named)
         # Every option goes BEFORE `resume`: the resume subcommand rejects
         # --approve-for-me ("unexpected argument"), which failed every turn
         # after the first for a trusted Codex agent. Checked against
@@ -355,6 +362,8 @@ class Codex(Adapter):
             out.append({"name": "agentvoice-desktop", "source": "agentvoice", "on": True})
         if self.crew_tools:
             out.append({"name": "agentvoice-crew", "source": "agentvoice", "on": True})
+        if self.guide_tools:
+            out.append({"name": "agentvoice-tour", "source": "agentvoice", "on": True})
         try:
             from tooldetect import spec_digest
             servers = config_servers() or {}

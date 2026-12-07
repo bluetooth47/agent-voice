@@ -100,7 +100,7 @@ CLI_NAME = re.compile(r"[a-z0-9][a-z0-9._+-]{0,31}")
 CODEX_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 #: Server names Agent Voice gives its own servers, which a detected one may
 #: not take: the permission hook trusts these prefixes.
-RESERVED = {"agentvoice-desktop", "agentvoice-crew", "claude-in-chrome"}
+RESERVED = {"agentvoice-desktop", "agentvoice-crew", "agentvoice-tour", "claude-in-chrome"}
 
 #: How a scope is spoken of, and Claude Code's precedence among them: a
 #: local server beats a project's, which beats the user's.

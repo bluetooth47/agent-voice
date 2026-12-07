@@ -266,7 +266,12 @@ def test_nothing_outside_the_grouping_reads_the_setting():
         src = path.read_text()
         if "communal_skills(" in src or '"communalSkills"' in src:
             readers.append(path.name)
-    assert readers == ["runtime.py", "skillscan.py"]
+    # guide_points.py names it only in NEVER_OFFERABLE, to refuse it
+    # (walkthrough plan W4): it reads no value.
+    assert readers == ["guide_points.py", "runtime.py", "skillscan.py"]
+    import guide_points
+    assert "communalSkills" in guide_points.NEVER_OFFERABLE
+    assert "communal_skills(" not in (ROOT / "daemon" / "guide_points.py").read_text()
 
 
 # --- one agent's tab ------------------------------------------------------------------

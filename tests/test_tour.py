@@ -481,7 +481,7 @@ def test_each_surface_draws_only_its_own_stops():
     off = settings[settings.index("  function tourHandOff(id) {"):]
     off = off[:off.index("\n  }\n")]
     assert off.index('saveTour("open", id)') < off.index("tourActive = false") < off.index("hideCard()")
-    assert "onOpenedChanged: if (!opened) tourEnd()" in settings
+    assert "onOpenedChanged: if (!opened) { tourEnd(); guideHide() }" in settings
     assert "if (!tourActive) return" in settings[settings.index("  function tourEnd() {"):][:200]
 
 
@@ -583,7 +583,7 @@ console.log(JSON.stringify(cases.map(function(c) { return {checks: wakeChecks(c)
     mark = MARK.read_text()
     assert ': advance === "event" ? "Skip this one"' in mark
     nxt = mark[mark.index('objectName: "tourNext"'):][:400]
-    assert 'visible: mark.advance !== "click"' in nxt
+    assert 'visible: !mark.guide && mark.advance !== "click"' in nxt
     # The widget feeds it the live state, and moves on by itself on a wake.
     panel = _section(PANEL, *PANEL_TOUR)
     assert "TourSteps.wakeChecks({ service: voice.serviceActive, state: voice.vState, muted: voice.micOff })" in panel

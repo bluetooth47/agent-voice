@@ -134,6 +134,15 @@ CREW_SELF_ASKED = {"list_agents", "ask_agent", "delegate", "pass_conversation",
 #: the same.
 CREW_CHATS = {"chats_search", "chats_read"}
 
+#: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4), by the
+#: name Claude Code gives them. Kept in step with tour_mcp by a test. They
+#: light a control or put a proposed value on screen and change nothing --
+#: a setting changes only on the person's own click -- and the daemon judges
+#: each (only the Guide's own turn, never over a card or a lock), so they
+#: are allowed at every level, Read-only included.
+TOUR_PREFIX = "mcp__agentvoice-tour__"
+TOUR_TOOLS = {"targets", "show", "clear", "offer"}
+
 #: Claude in Chrome (plan 12d). Its tools act in the person's real browser,
 #: signed in as them, so a click can send, buy or post. Those are asked
 #: about at every level -- Trusted and "allow all in this chat" included --
@@ -627,7 +636,7 @@ def _chain() -> str:
 
 #: Server prefixes that are Agent Voice's own (or Claude in Chrome's,
 #: switched by browserTools): judged by their own rules, never as found.
-_OWN_PREFIXES = (DESKTOP_PREFIX, CREW_PREFIX, BROWSER_PREFIX)
+_OWN_PREFIXES = (DESKTOP_PREFIX, CREW_PREFIX, BROWSER_PREFIX, TOUR_PREFIX)
 
 
 def detected_refusal(tool_name: str) -> str:
@@ -1086,6 +1095,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "") -> tuple[str, st
 
     crew = tool_name[len(CREW_PREFIX):] if tool_name.startswith(CREW_PREFIX) else ""
     if crew in CREW_READ_ONLY or crew in CREW_SELF_ASKED or crew in CREW_CHATS:
+        return "allow", ""
+
+    tour = tool_name[len(TOUR_PREFIX):] if tool_name.startswith(TOUR_PREFIX) else ""
+    if tour in TOUR_TOOLS:
         return "allow", ""
 
     # Allowed wholesale for this conversation, from the prompt. Like
