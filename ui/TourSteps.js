@@ -28,6 +28,8 @@
 //   quote     [before, phrase, after], the middle in the accent, stop 6
 //   advance   next | click | event | start | finish: what moves it on
 //   recap     its line on the last card, if it earns one
+//   spoken    what the Guide says instead, field by field, where the card's
+//             words only make sense on a card (a key to press); "" drops one
 //
 // Stop 8's permission card is a drawing (ui/PracticeCard.qml), never a real
 // card: its fixed text is `practice` here.
@@ -42,6 +44,7 @@ var STEPS = [
  "kicker": "Tour", "title": "A quick look round",
  "body": "Agent Voice lets you talk to your coding agent: say “{phrase}”, then what you want, and it answers out loud.",
  "more": "Eighteen short stops, about four minutes. Nothing is changed unless you change it, and End tour stops it at any point.",
+ "spoken": {"more": "Eighteen short stops, about four minutes, and nothing changes unless you change it. Just ask out loud to skip ahead, go back, hear something again, jump to a topic like permissions, or stop."},
  "advance": "start"},
 {"id": "bar-icon", "surface": "bar", "targets": [["barIcon"]],
  "kicker": "Tour · Your bar", "title": "This is Agent Voice",
@@ -51,12 +54,18 @@ var STEPS = [
             ["hearing", "this colour: hearing you now"]],
  "action": "Click it to open the controls.",
  "more": "Or press Enter. Esc ends the tour.",
+ "spoken": {"body": "It lives on your bar, and its look tells you what it is doing.",
+            "legend": [["off", "dim and crossed out means off or muted"],
+                       ["idle", "lit means waiting for “{phrase}”"],
+                       ["hearing", "the accent colour means it is hearing you now"]],
+            "more": ""},
  "advance": "click", "recap": "The bar icon and its colours"},
 {"id": "mute", "surface": "popup", "targets": [["popupService"], ["popupMute"]], "numbered": true,
  "kicker": "Tour · The controls", "title": "Two ways to stop listening",
  "compare": [["Service", "Turns everything off and unloads it. Takes 3 to 4 seconds to come back."],
              ["Mute mic", "Lets go of the microphone, keeps everything warm. Back at once."]],
  "more": "For a call or a quiet moment, use Mute. Super+Alt+Space does it from anywhere.",
+ "spoken": {"more": "For a call or a quiet moment, use Mute. Super, Alt and Space together does it from anywhere."},
  "advance": "next", "recap": "Mute versus the service"},
 {"id": "open-mic", "surface": "popup", "targets": [["popupOpenMic"]],
  "kicker": "Tour · The controls", "title": "Open mic",
@@ -72,6 +81,8 @@ var STEPS = [
  "quote": ["“", "{phrase}", ", what time is it?”"],
  "body": "Listening for the wake phrase… this box shows what it hears.",
  "more": "Nothing yet after 20 seconds? A noisy room is fine to skip: the Listening page can tune it later.",
+ "spoken": {"body": "The readout shows what it hears.",
+            "more": "If nothing happens after twenty seconds, a noisy room is fine to skip: the Listening page can tune it later."},
  "advance": "event", "recap": "You said “{phrase}” and it heard"},
 {"id": "readout", "surface": "hud", "targets": [["hudStop"], ["hudMore"]],
  "kicker": "Tour · The readout", "title": "Stop, and more",
@@ -142,6 +153,7 @@ var STEPS = [
           ["Crew map", "which agents may ask each other for help"],
           ["Other settings", "the readout, keybinds, logs and repairs"]],
  "more": "Nothing here needs setting up today. Ctrl+F finds any setting by name.",
+ "spoken": {"more": "Nothing here needs setting up today. Control and F finds any setting by name."},
  "advance": "next", "recap": "The pages that can wait"},
 {"id": "finished", "surface": "overlay", "page": "overview", "targets": [],
  "kicker": "Tour · Done", "title": "That's everything you need to start",

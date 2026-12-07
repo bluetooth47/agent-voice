@@ -412,25 +412,45 @@ _TOUR = frozenset({
 })
 
 
-#: Ending the guide out loud (walkthrough plan W5), whole transcript only,
-#: and only while the Guide runs (the daemon asks). "that's all" also ends
-#: it, as a goodbye: it closes the Guide's open microphone.
-_GUIDE_END = frozenset({
-    "end the tour", "stop the tour", "end the guide", "stop the guide",
-    "thats the end of the tour", "end tour", "stop guide", "end guide",
-    "we're done with the tour", "were done with the tour", "finish the tour",
-})
+#: Ending the guide out loud (walkthrough plan W5): the whole transcript,
+#: and only while the Guide runs (the daemon asks). A pattern rather than a
+#: list, because nobody says it word for word. Never a bare "stop" (the
+#: interrupt's word), a bare "I'm done" or "we're done" (said once a name is
+#: typed at stop 11), or anything with more after it ("how do I end the
+#: tour early"). Moving within the tour ("skip to the end") is the Guide's
+#: to hear, not this.
+_GUIDE_END = re.compile(
+    r"^(?:"
+    r"(?:end|stop|finish|quit|exit|close|cancel|leave|turn off|shut down)"
+    r"(?: the| this)? (?:tour|guide|walkthrough)(?: here)?"
+    r"|(?:thats|that is) (?:all|enough)(?: for (?:now|today|the tour|the guide))?"
+    r"|(?:thats|that is) (?:the end of|enough of) the (?:tour|guide)"
+    r"|(?:im|i am|were|we are) (?:done|finished) with (?:the|this) (?:tour|guide)"
+    r"|(?:no|enough) more (?:tour|touring|guide)"
+    r"|(?:we can )?stop here"
+    r"|(?:i )?(?:dont|do not) need (?:the|a) (?:tour|guide)(?: anymore)?"
+    r")$")
+
+_GUIDE_END_LEAD = ("please ", "okay ", "ok ", "you can ", "lets ", "lets just ", "just ",
+                   "thanks ", "thank you ", "alright ", "all right ", "right ", "great ",
+                   "cool ", "actually ", "i think ", "can we ", "can you ", "could you ")
+_GUIDE_END_TAIL = (" please", " now", " thanks", " thank you", " for now")
 
 
 def is_guide_end(text: str) -> bool:
-    """True for "end the tour", "stop the guide" and the like, whole."""
+    """True for "end the tour", "that's all", "we're done with the guide"
+    and the other ways of saying it, whole."""
     norm = _normalize(text)
-    for lead in ("please ", "okay ", "ok ", "you can ", "lets "):
-        if norm.startswith(lead):
-            norm = norm[len(lead):]
-    if norm.endswith(" please") or norm.endswith(" now"):
-        norm = norm.rsplit(" ", 1)[0]
-    return norm in _GUIDE_END
+    changed = True
+    while changed:
+        changed = False
+        for lead in _GUIDE_END_LEAD:
+            if norm.startswith(lead):
+                norm, changed = norm[len(lead):], True
+        for tail in _GUIDE_END_TAIL:
+            if norm.endswith(tail) and norm != tail.strip():
+                norm, changed = norm[:-len(tail)], True
+    return bool(_GUIDE_END.match(norm))
 
 
 def is_tour(text: str) -> bool:

@@ -49,6 +49,11 @@ def _fill(text: str, name: str, phrase: str) -> str:
             .replace("{agent}", name))
 
 
+def _sentence(text: str) -> str:
+    text = str(text).strip()
+    return text[:1].upper() + text[1:] + ("" if text[-1:] in ".?!" else ".") if text else ""
+
+
 def route(name: str = "your agent", phrase: str = "the wake phrase") -> list[dict]:
     """The tour's stops in order: {id, target, title, says}. `target` is the
     id show() takes for it ("stop:<id>"), or "" for a stop with nothing on
@@ -58,11 +63,17 @@ def route(name: str = "your agent", phrase: str = "the wake phrase") -> list[dic
     cat = guide_points.catalogue()
     for st in guide_points.steps():
         target = "stop:" + st["id"]
-        bits = [st.get("body", "")]
-        for row in st.get("legend") or []:
-            if isinstance(row, list) and len(row) == 2:
-                bits.append(f"{row[0]}: {row[1]}")
-        bits += [st.get("action", ""), st.get("more", "")]
+        # A card's words, with what only makes sense on a card (a key to
+        # press, a box "below") replaced by the stop's `spoken` overrides.
+        said = {**st, **(st.get("spoken") or {})}
+        bits = [said.get("body", "")]
+        # The legend, the comparison and the rows are drawn as boxes on the
+        # card; spoken, each is its own sentence or they run together.
+        for key in ("legend", "compare", "rows"):
+            for row in said.get(key) or []:
+                if isinstance(row, list) and len(row) == 2:
+                    bits.append(_sentence(f"{row[0]}: {row[1]}" if key != "legend" else row[1]))
+        bits += [said.get("action", ""), said.get("more", "")]
         says = " ".join(_fill(b, name, phrase) for b in bits if b)
         out.append({"id": st["id"], "target": target if target in cat else "",
                     "title": _fill(st.get("title", st["id"]), name, phrase),

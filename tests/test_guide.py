@@ -422,6 +422,39 @@ def test_start_builds_the_guide_takes_the_open_mic_and_says_hello(started):
     assert d.start_guide() == "The guide is already running."
 
 
+def test_it_ends_itself_once_the_last_stop_is_said_and_heard(started, monkeypatch):
+    """"Skip to the end" lands on the last stop; after it the Guide ends
+    rather than hold an open microphone for three minutes. Not while its
+    reply is still being written or spoken, and not before a short quiet."""
+    import wake_listen
+    d = started
+    d.start_guide()
+    p = d.guide_persona()
+    d.guide.covered("welcome")
+    d.guide_poll()
+    assert d.guide_persona() is p                       # not the last stop
+    d.guide.covered(guide.route()[-1]["id"])
+    class Alive:
+        def is_alive(self):
+            return True
+    p.thread = Alive()
+    d.guide_poll()
+    assert d.guide_persona() is p                       # its reply still going
+    p.thread = None
+    d._speaking = True
+    d.guide_poll()
+    assert d.guide_persona() is p                       # still being spoken
+    d._speaking = False
+    clock = [1000.0]
+    monkeypatch.setattr(wake_listen.time, "time", lambda: clock[0])
+    d.guide_poll()
+    assert d.guide_persona() is p                       # quiet, but only just
+    clock[0] += wake_listen.GUIDE_FINISH_QUIET_S
+    d.guide_poll()
+    assert d.guide_persona() is None
+    assert d.guide.session.ended == "the tour finished"
+
+
 def test_it_is_not_started_locked_muted_or_on_the_wrong_program(started, monkeypatch):
     d = started
     d.locked = True
@@ -509,17 +542,61 @@ def test_settings_never_rebuild_or_remove_it(started):
 
 @pytest.mark.parametrize("text", [
     "end the tour", "Stop the guide.", "okay, end the tour", "end the guide please",
-    "Let's stop the tour now",
+    "Let's stop the tour now", "That's all.", "Okay, that's all for now, thanks",
+    "I'm done with the tour", "Can we stop here?", "quit the guide",
+    "Thanks, that is enough", "I don't need the tour anymore", "cancel the walkthrough",
 ])
 def test_the_ways_to_end_it_out_loud(text):
     from speech_text import is_guide_end
     assert is_guide_end(text)
 
 
-@pytest.mark.parametrize("text", ["the tour was fun", "how do I end the tour early", "stop", "guide"])
+@pytest.mark.parametrize("text", [
+    "the tour was fun", "how do I end the tour early", "stop", "guide",
+    # moving within the tour is the Guide's to hear, not an ending
+    "let's just skip to the end", "skip to the end", "go back", "next",
+    # said once a second agent's name is typed at stop 11
+    "I'm done", "we're done",
+    "stop the music", "thanks", "is that all", "that's all I wanted to know about permissions",
+])
 def test_ordinary_sentences_do_not_end_it(text):
     from speech_text import is_guide_end
     assert not is_guide_end(text)
+
+
+def test_the_route_reads_aloud_what_the_card_draws_in_boxes():
+    """Stop 3's comparison and stop 17's rows are boxes on the card; the
+    route once dropped them, so the Guide had nothing to say about Mute
+    versus the service or what the three later pages are."""
+    import guide
+    says = {st["id"]: st["says"] for st in guide.route("Claude", "hey claude")}
+    assert "Mute mic: Lets go of the microphone" in says["mute"]
+    assert "Service: Turns everything off" in says["mute"]
+    assert "Crew map: which agents may ask each other for help." in says["later"]
+
+
+def test_the_route_has_no_card_only_words():
+    """A key to press on a card, or a legend run together, makes no sense
+    spoken: the stop's `spoken` overrides replace them."""
+    import guide
+    says = {st["id"]: st["says"] for st in guide.route("Claude", "hey claude")}
+    assert "Esc ends the tour" not in says["bar-icon"]
+    assert "Or press Enter" not in says["bar-icon"]
+    assert "Lit means waiting for “hey claude”." in says["bar-icon"]
+    assert "End tour" not in says["welcome"]
+    assert "go back" in says["welcome"] and "permissions" in says["welcome"]
+    assert "Super+Alt" not in says["mute"] and "Ctrl+F" not in says["later"]
+    assert "…" not in says["try-it"]
+
+
+def test_the_instructions_take_requests_by_meaning():
+    """Not word for word: skipping to the end, jumping to a stop, going back
+    and saying it again are all asked for in the person's own words."""
+    import guide
+    text = guide.instructions("Claude", "hey claude", "Claude Code")
+    for kind in ("Jump ahead:", "skip to the end", "Jump to a stop:", "Back:", "Again:",
+                 "Wait:", "not for exact words", "One stop per reply", "no list of what was skipped", "Never call covered for a stop you skipped"):
+        assert kind in text
 
 
 def test_guide_equip_is_reached_only_for_the_guide():

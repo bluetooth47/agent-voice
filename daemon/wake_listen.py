@@ -71,6 +71,9 @@ import chats as chat_schema  # noqa: E402
 import collab  # noqa: E402
 import guide  # noqa: E402
 import guide_points  # noqa: E402
+
+#: How long the Guide stays quiet after its last stop before it ends.
+GUIDE_FINISH_QUIET_S = 2.0
 import narration  # noqa: E402
 import omarchy_skill  # noqa: E402
 import agentvoice_skill  # noqa: E402
@@ -2078,6 +2081,8 @@ class Daemon:
         #: then it is our own voice, and on a headset barge-in's to read.
         self._mic_lock = threading.Lock()
         self._speaking = False
+        #: When the Guide went quiet after its last stop (guide_poll).
+        self._guide_quiet_since: float | None = None
         #: Who may speak, once agents work side by side: one at a time, never
         #: over somebody talking to us, and a reply keeps the floor between
         #: its own sentences. Shares the microphone's lock, so taking the
@@ -5809,6 +5814,26 @@ class Daemon:
             if why.startswith("nothing said"):
                 self._say_for(self._main, "Nothing said for a few minutes, so I've stopped the guide.")
             self.end_guide(why)
+        elif self._guide_finished_and_quiet(p):
+            # The last stop talked through ("skip to the end" lands here too):
+            # end it rather than leave an open microphone waiting three
+            # minutes for a tour that has nothing left to say.
+            self.end_guide("the tour finished")
+
+    def _guide_finished_and_quiet(self, p: Persona, now: float | None = None) -> bool:
+        """True once the Guide has covered the last stop and been silent, no
+        turn and no speech, for GUIDE_FINISH_QUIET_S: the reply that covered
+        it is heard to the end, and a "wait, go back" said straight after
+        it starts a turn and keeps it going."""
+        session = self.guide.session
+        last = guide.route()[-1]["id"]
+        if session is None or last not in session.covered or p.busy or self._speaking:
+            self._guide_quiet_since = None
+            return False
+        now = time.time() if now is None else now
+        if self._guide_quiet_since is None:
+            self._guide_quiet_since = now
+        return now - self._guide_quiet_since >= GUIDE_FINISH_QUIET_S
 
     def apply_guide_command(self, cmd: str | None) -> bool:
         """`agentvoice guide start|end|dismiss`, from the overlay: the
