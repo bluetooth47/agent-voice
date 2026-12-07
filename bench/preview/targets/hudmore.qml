@@ -23,7 +23,7 @@ ShellRoot {
     vState: "speaking"
     stateLabel: "Speaking"
     icon: "󰍬"
-    who: "Juno"
+    who: "Theo"
     transcript: "Can you go through the deploy log from this morning and tell me which of the "
                 + "three commits actually changed the permission card, and whether any of them "
                 + "touched the installer as well?"

@@ -12,7 +12,7 @@ Each recorded line goes through the adapter's own parser (claude_code's
 lengths are estimated at SPEECH_WPS words a second, so the times of the
 agent's own sentences, and so of the gaps between them, are estimates.
 
-The four targets from docs/planning/plan.md are checked on every turn:
+The four targets from the original plan (planning notes, now only in the git history) are checked on every turn:
 
 - repeats: the same line twice in a turn;
 - overlaps: a line still being said when the agent's next sentence is ready

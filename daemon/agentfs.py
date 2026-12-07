@@ -35,7 +35,7 @@ was changed outside Settings: the change applies -- hand editing is a
 feature -- and `read()` reports it, so the page can offer Keep (`ack`) and
 Revert. For an agent that runs with no permission hook (Trusted Claude,
 Trusted Codex) this visibility is the only thing standing in for
-enforcement; see docs/planning/merged-plan.md section 3.5.
+enforcement; see the merged plan (planning notes, now only in the git history) section 3.5.
 
     python agentfs.py list|show|create|trash|restore|trash-list|write|
                       history|revert|ack|preview|export|skills|skills-folder|

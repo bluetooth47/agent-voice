@@ -124,17 +124,9 @@ tests/               pytest suite: 89 files, about 1840 test functions (about 27
                      tests/fixtures/{agents,collab,preamble}
 bench/               benchmarks, FINDINGS.md (measured claims, through §53), baselines/phase8.json,
                      preview/ (QML renderer), latency/preamble/roster benches, install-in-a-box
-planning/merged-plan.md       the round just built: Phases 8–16 (+ 17, the user's), sections 3.x are the spec
-planning/merge-decisions.md   how planning/agents-plan.md and the other plan were merged
-planning/plan.md              earlier round (items 1–12, phases A–G)
-phase1notes.md … phase16notes.md   per-phase write-ups of what was built, measured, found
-planning/testplan.md / planning/testresults.md      manual and automated test plan and its results
-planning/latencyplan.md       latency work notes
+CHANGELOG.md         what each milestone changed, newest first
+CLAUDE.md            the working rules, for people and agents alike
 ```
-
-Untracked in the working tree (do not commit blindly): `CODEBASE.md`,
-`planning/agents-plan.md` (superseded by planning/merged-plan.md), `bugs-notes.md`,
-`voice-commands-notes.md`; `planning/testresults.md` is modified.
 
 ---
 
@@ -741,7 +733,7 @@ Commands that are not signals are written atomically to `$RUNDIR/command`.
 
 ## 9. Security model (do not weaken)
 
-Summarized from CLAUDE.md and planning/merged-plan.md section 3; read the full text.
+Summarized from CLAUDE.md; read the full text there.
 
 - The permission hook **fails closed**: every exit path emits a decision,
   its command is `shlex.quote`d, and Claude's hook entry has
@@ -768,7 +760,7 @@ Summarized from CLAUDE.md and planning/merged-plan.md section 3; read the full t
   and about writes to what the shell runs (`~/.config/omarchy`, this
   plugin's checkout) and the daemon's installed code (`app/`, `venv/`).
   Not sound against a same-user process set on defeating it (see
-  phaseM7notes.md); below Trusted an agent cannot become one unasked.
+  CLAUDE.md); below Trusted an agent cannot become one unasked.
   Since M8 it also asks about `agentvoice pass`, `collab.py pass`,
   `agentvoice chats share` and anything under `$RUNDIR/crew`: a pass the
   person files is governed only by quarantine, so an agent that filed one
@@ -848,45 +840,22 @@ Summarized from CLAUDE.md and planning/merged-plan.md section 3; read the full t
 
 ---
 
-## 11. Current state and what's next (as of 2026-11-21)
+## 11. Current state
 
-- **Built:** every `planning/plan.md` item (phases A–G) and merged-plan Phases 8–16:
-  - 8: spec, baselines, backend matrix, agent fixtures;
-  - 9: `agentfs.py` storage, hook rules, Codex session fix;
-  - 10: migration of instructions into folders, folder-backed Agents page;
-  - 11: prompt assembly from the folders;
-  - 12: Agent details and Communal pages;
-  - 13: per-agent tool switches and skills;
-  - 14: notes, crew MCP server, audit log;
-  - 15: user-started collaboration, passing a conversation, shared chats;
-  - 16: agent-started collaboration (crew tools, call socket, levels).
-- **Installed:** `phase-m2` at a2deeb6 (deployed and installed
-  2026-11-21 by the M2 runner; 2918 tests green): the first daemon change
-  of the redesign round. Before it, `orders-guard` at 92c71ff. The QML of
-  M1 and M2 shows only after an `omarchy-restart-shell` (stop point 1).
-- **M0 done (2026-11-21):** the clone, the symlinked plugin path,
-  `agentvoice-deploy`, the check writing nothing; `dev` and `main` are at
-  `phase-m0` on the fork. Theo's project folder is the clone.
-- **Named agents in daily use:** "Theo" (Opus, Piper voice `theo`) is the
-  main agent. "Sora" is a Haiku extra agent (its `notesWrite` is deny in
-  settings). Theo's browser tools are off.
-- **Next:** the redesign round, M1 to M29, run by
-  `~/Documents/agent-reconfiguration-plan/phase-runner/master_runner.py`;
-  M30 hands off to Phase 17 (the user's own).
+`CHANGELOG.md` says what each milestone built, newest first, and what was
+checked. Measured claims are in `bench/FINDINGS.md`.
 
 ---
 
 ## 12. Known issues
 
-- ~~The shell reloads when any file in the plugin folder is written~~ (bug
-  H): fixed in M0 by the clone, the symlink and `agentvoice-deploy`.
-- **Voice commands only fire when said alone** ("stop", "goodbye", "full
-  stop", "take over"); inside a longer sentence they go to the agent as
-  ordinary text.
+- **Some voice commands fire only when said alone** ("stop", "full stop",
+  "take over", moving to a terminal); inside a longer sentence they go to
+  the agent as ordinary text.
 - **The popup resizes** as the last-heard line appears and disappears.
 - The orders guard matches Bash on command text only.
 - Card answers (M7) are checked against what a same-user process can
   forge, not against one that sets out to: a plugin dropped into the
   shell's folder, injected input through the virtual keyboard or pointer,
   or a race on the overlay's pipes through `/proc/PID/fd` all still get a
-  yes. Hence "advisory for Trusted agents" (phaseM7notes.md).
+  yes. Hence "advisory for Trusted agents".

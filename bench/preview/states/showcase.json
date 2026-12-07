@@ -1,6 +1,7 @@
 {"state": "listening", "level_db": -44, "agent": "claude", "level": "trusted",
  "levels": ["ask", "edits", "trusted"],
  "posture": "nothing is asked", "remembers": true,
+ "guide": {"why": "", "program": "Claude Code", "running": false},
  "overriding": "", "governed": true, "verifier": false, "takes_model": true,
  "model": "opus", "efforts": ["low", "medium", "high", "xhigh", "max"], "effort": "high",
  "transcript": "What's on my calendar this afternoon?", "audio_s": 2.4, "ms": 312,

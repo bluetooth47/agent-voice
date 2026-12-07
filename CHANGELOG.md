@@ -1,10 +1,9 @@
 # Changelog
 
-Kept from the phase notes (`phaseMNnotes.md`, `phaseNnotes.md` in this
-folder), which hold the detail, what was measured and what was not verified.
-Newest first. The version in `manifest.json` has been 0.2.0 throughout the
-redesign round; builds are told apart by commit (About shows both the
-settings' and the service's).
+What each milestone changed, newest first. The commits hold the detail:
+what was measured, and what was not verified. The version in
+`manifest.json` has been 0.2.0 throughout the redesign round; builds are
+told apart by commit (About shows both the settings' and the service's).
 
 ## W1–W6 · Walkthroughs: the tour and the guide (2026-12-06)
 

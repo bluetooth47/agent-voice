@@ -755,7 +755,7 @@ def test_no_desk_means_nothing_is_said():
 
 
 
-# --- found by the full test run (docs/planning/testresults.md) ---------------------------------
+# --- found by the full test run (the full test run's results (planning notes, now only in the git history)) ---------------------------------
 
 def test_a_copy_that_forks_a_holder_returns_at_once(stubs, monkeypatch):
     """wl-copy leaves a process holding the selection, with the stdout it was

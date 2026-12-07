@@ -1,4 +1,4 @@
-"""bin/agentvoice: what the full test run found (docs/planning/testresults.md)."""
+"""bin/agentvoice: what the full test run found (the full test run's results (planning notes, now only in the git history))."""
 from __future__ import annotations
 
 import json

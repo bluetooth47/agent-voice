@@ -1,4 +1,4 @@
-"""The settings pages after the UI plan (docs/planning/ui-implementation-plan.md).
+"""The settings pages after the UI plan (the UI plan (planning notes, now only in the git history)).
 
 Listening holds everything about your voice coming in, transcription
 included; Voice became "Voice and sounds" and holds everything going out.

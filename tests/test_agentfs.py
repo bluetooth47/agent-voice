@@ -1,6 +1,6 @@
 """Agent folders and the communal folder (merged plan, Phase 9).
 
-The checks A9-1 to A9-6 in docs/planning/merged-plan.md: no id or file name reaches a
+The checks A9-1 to A9-6 in the merged plan (planning notes, now only in the git history): no id or file name reaches a
 path outside the folders; a bad file never fails a read; two writers never
 lose a write; a hand edit is seen and can be kept or reverted; the hook asks
 about writes into the folders and reads of another agent's; and trash and

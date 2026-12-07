@@ -328,7 +328,7 @@ way to answer a card goes through `Desk.answer` and nowhere else. And an
 asker trusts only a listener that is its own ancestor, since any process
 can bind a socket at that path. What this cannot stop (a plugin dropped
 into the shell, injected input, a race on the overlay's pipes) is written
-in phaseM7notes.md, and it is why "ask me first" is advisory for Trusted
+in SECURITY.md, and it is why "ask me first" is advisory for Trusted
 agents.
 
 **A link that was there when the work was asked for is not a link now.**
