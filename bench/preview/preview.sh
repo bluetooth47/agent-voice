@@ -29,6 +29,9 @@
 #   --theme NAME   a theme from /usr/share/omarchy/themes (default: current)
 #   --out PATH     screenshot path; with --shots N, PATH-1.png ... PATH-N.png
 #   --size WxH    crop to a box that size in the middle of the screen
+#   --corner C     with --size, take the box from a corner instead:
+#                  top-right or top-left (the bar's icon, its popup and the
+#                  readout are drawn there, not in the middle)
 #   --wait S       seconds before the first shot (default 3)
 #   --shots N      how many screenshots (default 1)
 #   --gap S        seconds between shots (default 1.5)
@@ -64,12 +67,13 @@ repo=$(cd "$here/../.." && pwd)
 shell_src="${OMARCHY_PATH:-/usr/share/omarchy}/shell"
 themes="${OMARCHY_PATH:-/usr/share/omarchy}/themes"
 
-theme="" out="" size="" wait=3 shots=1 gap=1.5 arg="" keep=0 state="" live=0 scratch=0 cfgfile="" off=0
+corner="" theme="" out="" size="" wait=3 shots=1 gap=1.5 arg="" keep=0 state="" live=0 scratch=0 cfgfile="" off=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --theme) theme=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
     --size) size=$2; shift 2 ;;
+    --corner) corner=$2; shift 2 ;;
     --wait) wait=$2; shift 2 ;;
     --shots) shots=$2; shift 2 ;;
     --gap) gap=$2; shift 2 ;;
@@ -199,6 +203,15 @@ printf 'floating-terminal %s\n' "\$*" >> '$out.writes'
 exit 0
 STUB
 chmod +x "$tmp/bin/omarchy-launch-floating-terminal-with-presentation"
+# The widget summons the overlay through omarchy-shell (the tour hands its
+# stops on this way, W2). In a preview that would open the real shell's
+# overlay over whatever the person is doing: logged, never run.
+cat > "$tmp/bin/omarchy-shell" <<STUB
+#!/usr/bin/env bash
+printf 'omarchy-shell %s\n' "\$*" >> '$out.writes'
+exit 0
+STUB
+chmod +x "$tmp/bin/omarchy-shell"
 # Other settings' Open bindings file and About's Changelog, License and
 # README (M26) open an editor and a pager: logged, never opened.
 for launcher in omarchy-launch-editor omarchy-launch-tui; do
@@ -544,12 +557,23 @@ fi
 # where the overlays centre themselves.
 region=()
 if [ -n "$size" ]; then
+  # A monitor turned on its side (an odd transform) is as wide as it is
+  # tall unturned: without the swap the box ran off its edge (found in W2).
   read -r mx my mw mh < <(hyprctl monitors -j | jq -r \
-    '.[] | select(.focused) | "\(.x) \(.y) \((.width / .scale) | floor) \((.height / .scale) | floor)"')
+    '.[] | select(.focused)
+     | (if (.transform % 2) == 1 then [.height, .width] else [.width, .height] end) as $wh
+     | "\(.x) \(.y) \(($wh[0] / .scale) | floor) \(($wh[1] / .scale) | floor)"')
   w=${size%x*} h=${size#*x}
   [ "$w" -gt "$mw" ] && w=$mw
   [ "$h" -gt "$mh" ] && h=$mh
-  region=(-g "$((mx + (mw - w) / 2)),$((my + (mh - h) / 2)) ${w}x${h}")
+  case "$corner" in
+    "") region=(-g "$((mx + (mw - w) / 2)),$((my + (mh - h) / 2)) ${w}x${h}") ;;
+    top-right) region=(-g "$((mx + mw - w)),$my ${w}x${h}") ;;
+    top-left) region=(-g "$mx,$my ${w}x${h}") ;;
+    *) echo "--corner takes top-right or top-left" >&2; exit 2 ;;
+  esac
+elif [ -n "$corner" ]; then
+  echo "--corner needs --size" >&2; exit 2
 fi
 
 if [ "$shots" -eq 1 ]; then

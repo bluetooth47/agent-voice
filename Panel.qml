@@ -8,6 +8,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "ui"
+import "ui/TourSteps.js" as TourSteps
 
 // Agent Voice bar widget: one icon, one panel, one switch.
 //
@@ -527,6 +528,7 @@ Panel {
 
   BarIconButton {
     id: button
+    objectName: "barIcon"
     anchors.fill: parent
     bar: voice.bar
     text: voice.icon
@@ -578,6 +580,7 @@ Panel {
   }
 
   Hud {
+    id: readout
     bar: voice.bar
     screen: voice.ownWindow ? voice.ownWindow.screen : null
     chooseScreen: voice.readoutScreen
@@ -606,6 +609,272 @@ Panel {
     // A click on the readout opens the whole conversation -- the answer to
     // "the popup is too small" for anything longer than a glance.
     onOpenConversation: conversation.running = true
+    stoppable: voice.vTurnRunning
+    onStopTurn: voice.stopTurn()
+    tour: voice.tourSurface === "hud" ? voice.tourStep.id : ""
+  }
+
+  // --- the tour's stops on the bar, the popup and the readout (W2) ---------------
+  // The tour (ui/TourSteps.js) is eighteen stops across four surfaces. The
+  // settings overlay draws its own (Settings.qml); this widget draws the
+  // bar's (stop 2), the popup's (3 to 5) and the readout's (6 and 7).
+  //
+  // The overlay hands one over by writing it into the marker,
+  // $XDG_STATE_HOME/agentvoice/tour.json, and closing. The widget on the
+  // screen readouts go to takes it up -- but only a marker written just now
+  // (TourSteps.fresh): a tour a shell restart cut off must not come back
+  // over the desktop by itself, and About offers to resume it instead. The
+  // next stop that is the overlay's goes back by summoning it with
+  // {"tour": id}. Like the overlay's stops, nothing here writes a setting:
+  // the bar icon, Mute, the switches and Stop are lit, and the person
+  // decides whether to touch them.
+  readonly property string stateHome: Quickshell.env("XDG_STATE_HOME")
+                                      || ((Quickshell.env("HOME") || "") + "/.local/state")
+  readonly property string tourPath: voice.stateHome + "/agentvoice/tour.json"
+  readonly property var tourSurfaces: ["bar", "popup", "hud"]
+  readonly property var tourAll: ["overlay", "bar", "popup", "hud"]
+  // The stop on show here, or -1.
+  property int tourIndex: -1
+  property var tourSeen: ({})
+  property bool tourHeard: false
+  readonly property var tourStep: voice.tourIndex >= 0 ? TourSteps.STEPS[voice.tourIndex] : null
+  readonly property string tourSurface: voice.tourStep ? String(voice.tourStep.surface) : ""
+  readonly property var tourView: voice.tourStep
+      ? TourSteps.filled(voice.tourStep, { name: voice.mainLabel, phrase: voice.activePhrase }) : null
+  // Stop 6 waits for a real wake: whether one can come, said up front.
+  readonly property var tourChecks: voice.tourStep && voice.tourStep.id === "try-it"
+      ? TourSteps.wakeChecks({ service: voice.serviceActive, state: voice.vState, muted: voice.micOff }) : []
+  property var tourItems: []
+  property string tourNote: ""
+
+  FileView {
+    id: tourFile
+    path: voice.tourPath
+    printErrors: false
+    watchChanges: true
+    property bool retried: false
+    onFileChanged: reload()
+    onLoaded: voice.tourRead(TourSteps.parseMarker(text()))
+    onSaveFailed: if (!retried) { retried = true; tourDir.running = true }
+  }
+  property string tourPending: ""
+  Process {
+    id: tourDir
+    command: ["mkdir", "-p", voice.tourPath.replace(/\/[^\/]*$/, "")]
+    onExited: if (voice.tourPending !== "") tourFile.setText(voice.tourPending)
+  }
+  function tourSave(status, id) {
+    voice.tourPending = TourSteps.marker(status, id, new Date().toISOString(),
+                                         TourSteps.seenIds(voice.tourSeen), voice.tourHeard)
+    tourFile.setText(voice.tourPending)
+  }
+  // The marker changed. A stop of ours handed over just now is taken up by
+  // the widget readouts go to; one of ours on show that the marker has moved
+  // away from (the overlay ended it, About restarted it) is let go.
+  function tourRead(m) {
+    var i = TourSteps.indexOf(m.step)
+    var ours = m.status === "open" && i >= 0 && voice.tourSurfaces.indexOf(TourSteps.STEPS[i].surface) >= 0
+    if (voice.tourIndex >= 0) {
+      if (!ours) voice.tourIndex = -1
+      return
+    }
+    if (!ours || !TourSteps.fresh(m, Date.now())) return
+    var target = voice.readoutScreen()
+    if (target !== "" && target !== voice.screenName) return
+    voice.tourSeen = TourSteps.seenMap(m.seen)
+    voice.tourHeard = m.heard === true
+    voice.tourShow(i)
+  }
+  function tourShow(i) {
+    var st = TourSteps.STEPS[i]
+    var seen = {}
+    for (var k in voice.tourSeen) seen[k] = voice.tourSeen[k]
+    seen[st.id] = true
+    voice.tourSeen = seen
+    voice.tourItems = []
+    voice.tourNote = ""
+    voice.tourIndex = i
+    voice.tourSave("open", st.id)
+    // The popup is open for its own stops and shut for the others: the
+    // index moves first, so shutting it is not taken for the person
+    // closing it (tourOpened).
+    if (st.surface === "popup") { if (!voice.opened) voice.open() }
+    else if (voice.opened) voice.close()
+    if (st.surface === "popup") voice.tourFind()
+  }
+  function tourNext() {
+    if (voice.tourIndex < 0) return
+    var j = TourSteps.step(voice.tourIndex, 1, voice.tourAll)
+    if (j < 0) voice.tourEnd()
+    else voice.tourGo(j)
+  }
+  function tourBack() {
+    if (voice.tourIndex < 0) return
+    var j = TourSteps.step(voice.tourIndex, -1, voice.tourAll)
+    if (j >= 0) voice.tourGo(j)
+  }
+  // The card's main key. Stop 2 says "click it", so Enter does what the
+  // click does: open the popup, which moves the tour on (tourOpened).
+  function tourPrimary() {
+    if (voice.tourStep && voice.tourStep.advance === "click") voice.open()
+    else voice.tourNext()
+  }
+  function tourGo(j) {
+    var st = TourSteps.STEPS[j]
+    if (st.surface !== "overlay") { voice.tourShow(j); return }
+    // The overlay's: hand it back, with what was seen for the last card.
+    var seen = TourSteps.seenIds(voice.tourSeen)
+    voice.tourIndex = -1
+    voice.tourSave("open", st.id)
+    voice.summon({ page: String(st.page || "overview"), tour: st.id, seen: seen, heard: voice.tourHeard })
+  }
+  function tourEnd() {
+    if (voice.tourIndex < 0) return
+    var id = voice.tourStep.id
+    voice.tourIndex = -1
+    voice.tourSave("ended", id)
+  }
+  // Stop 2 moves on when the popup opens, by a click on the lit icon or by
+  // Enter; the popup closed some other way during its own stops (Escape on
+  // a lit control, the keybind) is the person leaving the tour.
+  function tourOpened() {
+    if (voice.tourIndex < 0) return
+    if (voice.opened && voice.tourStep.id === "bar-icon") voice.tourNext()
+    else if (!voice.opened && voice.tourSurface === "popup") voice.tourEnd()
+  }
+  // A lock ends it, as it does on the overlay. Stop 6 moves on by itself
+  // when a wake is heard; Skip is on its card from the start.
+  onVStateChanged: {
+    if (voice.tourIndex < 0) return
+    if (voice.vState === "locked") voice.tourEnd()
+    else if (voice.vState === "capture" && voice.tourStep.id === "try-it") {
+      voice.tourHeard = true
+      voice.tourNext()
+    }
+  }
+
+  // The popup's lit controls, by objectName. The popup builds its contents
+  // the first time it opens, so they are looked for again while its stop
+  // is up.
+  function tourNamed(item, name) {
+    if (!item) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) {
+      var hit = voice.tourNamed(kids[i], name)
+      if (hit) return hit
+    }
+    return null
+  }
+  function tourShownItem(it) {
+    for (var a = it; a; a = a.parent) if (a.visible === false) return false
+    return true
+  }
+  function tourFind() {
+    var st = voice.tourStep
+    if (!st || st.surface !== "popup") return
+    var found = []
+    for (var i = 0; i < st.targets.length; i++) {
+      var hit = null
+      for (var a = 0; a < st.targets[i].length && !hit; a++) {
+        var it = voice.tourNamed(panel.loadedContent, String(st.targets[i][a]))
+        if (it && voice.tourShownItem(it)) hit = it
+      }
+      if (hit) found.push(hit)
+    }
+    var same = found.length === voice.tourItems.length
+    for (var f = 0; same && f < found.length; f++) same = found[f] === voice.tourItems[f]
+    if (!same) voice.tourItems = found
+    voice.tourNote = found.length === st.targets.length ? ""
+                     : !voice.serviceActive ? "Part of this shows only while the voice service is on."
+                     : "Part of this is not on screen right now."
+  }
+  Timer {
+    interval: 200
+    repeat: true
+    running: voice.tourSurface === "popup" && voice.opened
+    onTriggered: voice.tourFind()
+  }
+
+  // The popup's window, and its card in it: the mark covers the one and
+  // its card goes beside the other.
+  readonly property Item popupRoot: {
+    var it = panel.loadedContent
+    while (it && it.parent) it = it.parent
+    return it
+  }
+  readonly property Item popupCard: {
+    var it = panel.loadedContent
+    while (it && it.parent && it.parent.parent) it = it.parent
+    return it
+  }
+  TourMark {
+    id: popupMark
+    parent: voice.popupRoot
+    anchors.fill: parent
+    z: 100
+    visible: voice.tourSurface === "popup" && voice.opened && parent !== null
+    view: voice.tourView
+    stopKey: voice.tourSurface === "popup" ? String(voice.tourIndex) : ""
+    targets: voice.tourItems
+    index: Math.max(0, voice.tourIndex)
+    total: TourSteps.count()
+    lane: voice.popupCard
+    note: voice.tourNote
+    fontFamily: voice.fontFamily
+    onNext: voice.tourNext()
+    onBack: voice.tourBack()
+    onEnd: voice.tourEnd()
+  }
+
+  // Stop 2's legend: the icon as the bar draws it in each state.
+  function tourGlyph(kind) {
+    if (kind === "hearing") return { text: "\u{f044a}", color: voice.bar ? voice.bar.urgent : Commons.Color.urgent }
+    if (kind === "idle") return { text: "\u{f036c}", color: voice.barForeground }
+    return { text: "\u{f036d}", color: Qt.darker(voice.barForeground, 1.55) }
+  }
+  // Where the lit thing is on the screen, for the layer below: the bar icon
+  // from the bar's own window, the readout's parts from the readout.
+  function tourLocate() {
+    var st = voice.tourStep
+    if (!st) return []
+    if (st.surface === "hud") {
+      var out = []
+      for (var i = 0; i < st.targets.length; i++) {
+        var it = readout.tourItem(String(st.targets[i][0]))
+        var r = it && it.visible ? readout.screenRect(it) : null
+        if (r) out.push(r)
+      }
+      return out
+    }
+    var w = voice.ownWindow
+    if (!w || !w.contentItem) return []
+    var p = button.mapToItem(w.contentItem, 0, 0)
+    var sw = w.screen ? w.screen.width : 0, sh = w.screen ? w.screen.height : 0
+    var pos = voice.bar && voice.bar.position ? String(voice.bar.position) : "top"
+    var ox = pos === "right" ? sw - w.width : 0
+    var oy = pos === "bottom" ? sh - w.height : 0
+    return [{ x: ox + p.x, y: oy + p.y, width: button.width, height: button.height }]
+  }
+  // The readout as a whole, which the card goes below on its stops.
+  function tourClear() {
+    return voice.tourSurface === "hud" ? readout.screenRect(readout.tourItem("hudReadout")) : null
+  }
+  TourLayer {
+    screen: voice.ownWindow ? voice.ownWindow.screen : null
+    shown: voice.tourSurface === "bar" || voice.tourSurface === "hud"
+    view: voice.tourView
+    stopKey: shown ? String(voice.tourIndex) : ""
+    index: Math.max(0, voice.tourIndex)
+    total: TourSteps.count()
+    locate: voice.tourLocate
+    glyphFor: voice.tourGlyph
+    clearOf: voice.tourClear
+    checks: voice.tourChecks
+    fontFamily: voice.fontFamily
+    onNext: voice.tourPrimary()
+    onBack: voice.tourBack()
+    onEnd: voice.tourEnd()
   }
 
   // --- what the popup adds -----------------------------------------------------
@@ -756,7 +1025,10 @@ Panel {
     }
   }
   onTargetsChanged: if (cursor >= targets.length) cursor = Math.max(0, targets.length - 1)
-  onOpenedChanged: if (!opened) { cursorActive = false; lastExpanded = false }
+  onOpenedChanged: {
+    if (!opened) { cursorActive = false; lastExpanded = false }
+    voice.tourOpened()
+  }
 
   // Open the overlay, on a page: {"page": "agents", "agent": "sarah"}.
   function summon(payload) {
@@ -912,6 +1184,7 @@ Panel {
         }
         trailingControl: Component {
           Grid {
+            objectName: "popupService"
             visible: voice.engineInstalled
             columns: panel.compact ? 1 : 2
             columnSpacing: Style.space(4)
@@ -1027,6 +1300,7 @@ Panel {
           }
           Button {
             id: micButton
+            objectName: "popupMute"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: voice.micOff ? "Unmute mic" : "Mute mic"
@@ -1075,6 +1349,7 @@ Panel {
         }
 
         Item {
+          objectName: "popupOpenMic"
           width: parent.width
           height: Math.max(openMicLabel.implicitHeight, openMicControl.implicitHeight)
           Column {
@@ -1204,6 +1479,7 @@ Panel {
 
         Grid {
           id: agentGrid
+          objectName: "popupAgents"
           width: parent.width
           spacing: Style.space(4)
           columns: Math.min(voice.agentKeys.length, 4, Math.max(1, Math.floor(width / Style.space(62))))
@@ -1220,6 +1496,7 @@ Panel {
 
         TextField {
           id: typeField
+          objectName: "popupType"
           width: parent.width
           visible: voice.serviceActive
           foreground: voice.fg

@@ -37,6 +37,9 @@ ShellRoot {
     Component.onCompleted: overlay.open('{"page":"overview"}')
 
     readonly property string want: Quickshell.env("PREVIEW_ARG") || ""
+    // The overlay's own stops: there is no widget here to take the bar's,
+    // the popup's and the readout's up (targets/tourwidget.qml drives those).
+    tourDrawn: ["overlay"]
     readonly property var plan: {
       var all = [["overview"], ["agents"], ["agentdetails", "main", "prompt"], ["agentdetails", "main", "tools"],
                  ["agentdetails", "main", "notes"], ["agentdetails", "main", "chats"], ["agentdetails", "main", "advanced"],

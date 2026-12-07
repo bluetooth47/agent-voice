@@ -12,7 +12,10 @@
 //     --wait 60 --arg keys --out /tmp/tour tour
 //   grep PREVIEW /tmp/tour.log; cat /tmp/tour.writes /tmp/tour.tour.json
 // "naming" stops after Add one now, for a screenshot of the new agent's
-// name and phrase lit.
+// name and phrase lit. "handoff" (W2) checks the overlay hands the
+// widget's stops over through the marker and takes back only its own.
+// Every other drive walks the overlay's own stops alone: there is no
+// widget here to take the bar's, the popup's and the readout's up.
 //
 // Nothing real is touched: settings go to the scratch shell.json, the
 // marker to the scratch XDG_STATE_HOME, an added agent's folder to the
@@ -30,7 +33,8 @@ ShellRoot {
   Settings {
     id: overlay
     readonly property string want: Quickshell.env("PREVIEW_ARG") || "welcome"
-    readonly property bool driven: ["keys", "addone", "practice", "focus"].indexOf(want) >= 0
+    readonly property bool driven: ["keys", "addone", "practice", "focus", "handoff"].indexOf(want) >= 0
+    tourDrawn: want === "handoff" ? ["overlay", "bar", "popup", "hud"] : ["overlay"]
     Component.onCompleted: overlay.open('{"page":"' + (driven ? "about" : "overview") + '"}')
 
     property var keys: null
@@ -112,6 +116,7 @@ ShellRoot {
         else if (overlay.want === "addone") overlay.addOne()
         else if (overlay.want === "practice") overlay.practiceButtons()
         else if (overlay.want === "focus") overlay.focusRules()
+        else if (overlay.want === "handoff") overlay.handoff()
         // Add one now pressed, for a screenshot of the naming.
         else if (overlay.want === "naming") {
           if (overlay.step === 1) overlay.startTour("add-agent")
@@ -294,6 +299,50 @@ ShellRoot {
         break
       case 12:
         check(!overlay.tourActive, "a page reached some other way ends the tour there")
+        done()
+        break
+      }
+    }
+
+    function markerJson() {
+      try { return JSON.parse(overlay.marker) } catch (e) { return {} }
+    }
+    function handoff() {
+      switch (step) {
+      case 1: startTour("welcome"); break
+      case 2:
+        check(stopId() === "welcome", "the tour starts at the welcome")
+        overlay.tourNext()
+        break
+      case 3:
+        check(!overlay.tourActive && !overlay.opened, "Next hands stop 2 to the widget and closes the overlay")
+        readBack()
+        break
+      case 4:
+        var m = markerJson()
+        check(m.status === "open" && m.step === "bar-icon", "the marker says bar-icon, open (" + overlay.marker + ")")
+        check(Date.now() - Date.parse(m.at) < 10000, "written just now, so the widget takes it up")
+        check(JSON.stringify(m.seen) === '["welcome","bar-icon"]', "with what was seen (" + JSON.stringify(m.seen) + ")")
+        check(overlay.writes.indexOf("bar set") < 0, "and nothing was written to the settings")
+        overlay.open('{"page":"overview","tour":"practice-card","seen":["welcome","bar-icon","mute","nope"],"heard":true}')
+        break
+      case 6:
+        check(overlay.opened && stopId() === "practice-card", "the widget hands stop 8 back (" + stopId() + ")")
+        check(overlay.tourSeen["mute"] === true && overlay.tourSeen["nope"] === undefined && overlay.tourHeard,
+              "with what it had seen and heard")
+        check(byName("practiceCard") !== null, "and the practice card is drawn")
+        overlay.tourBack()
+        break
+      case 7:
+        check(!overlay.tourActive && !overlay.opened, "Back from 8 hands stop 7 to the readout")
+        readBack()
+        break
+      case 8:
+        check(markerSays("open", "readout"), "the marker says readout, open (" + overlay.marker + ")")
+        overlay.open('{"page":"overview","tour":"mute"}')
+        break
+      case 10:
+        check(overlay.opened && !overlay.tourActive, "a summons naming a widget stop does not start the tour here")
         done()
         break
       }

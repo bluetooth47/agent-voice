@@ -1,4 +1,4 @@
-"""The tour (walkthrough plan, part 1, milestone W1).
+"""The tour (walkthrough plan, part 1, milestones W1 and W2).
 
 ui/TourSteps.js lists the eighteen stops; each surface draws the ones it
 owns with ui/TourMark.qml, and the settings overlay draws its own. These
@@ -98,21 +98,48 @@ PAGE_FILES = {
     "voice": ["pages/VoicePage.qml"],
     "chats": ["pages/ChatsPage.qml", "Chats.qml"],
 }
-# Which file draws each surface's stops, and the list it draws by.
-SURFACE_DRAWERS = {"overlay": SETTINGS}
+PANEL = ROOT / "Panel.qml"
+HUD = ROOT / "Hud.qml"
+LAYER = ROOT / "ui" / "TourLayer.qml"
+# Where the widget's surfaces have their controls: the bar icon and the
+# popup are Panel.qml, the readout is Hud.qml.
+WIDGET_FILES = {"bar": [PANEL], "popup": [PANEL], "hud": [HUD]}
 
 
-def _drawn_by(path: Path) -> list[str]:
-    m = re.search(r"readonly property var tourDrawn:\s*(\[[^\]]*\])", path.read_text())
-    assert m, f"{path.name} says which surfaces it draws"
-    return json.loads(m.group(1))
+def test_the_overlay_hands_the_widgets_stops_over_only_when_the_widget_is_on_a_bar():
+    """With the widget on no bar nothing would take stops 2 to 7 up, and
+    the tour would close the overlay and vanish."""
+    src = SETTINGS.read_text()
+    assert 'property var tourDrawn: store.onBar ? ["overlay", "bar", "popup", "hud"] : ["overlay"]' in src
+    store = (ROOT / "ui" / "SettingsStore.qml").read_text()
+    assert "readonly property bool onBar: loaded && !!cfg && cfg.id === widgetId" in store
+
+
+def test_every_stop_the_widget_draws_lights_a_control_that_exists():
+    checked = 0
+    for st in steps():
+        if st["surface"] == "overlay":
+            continue
+        names = _object_names(WIDGET_FILES[st["surface"]])
+        for alternatives in st["targets"]:
+            for name in alternatives:
+                assert name in names, f"stop {st['id']}: no objectName {name!r} on the {st['surface']}"
+                checked += 1
+    assert checked == 9
+    # The readout is in a window of its own: the layer finds each lit part
+    # through Hud.tourItem, which has to know every name a stop uses.
+    hud_names = {n for st in steps() if st["surface"] == "hud" for alt in st["targets"] for n in alt}
+    item = scan(HUD).src
+    item = item[item.index("  function tourItem(name) {"):]
+    item = item[:item.index("\n  }\n")]
+    for n in hud_names:
+        assert f'name === "{n}"' in item, n
 
 
 def test_every_stop_the_overlay_draws_lights_a_control_that_exists():
     """A stop whose control was renamed would light nothing and say so; this
     makes it fail here first. Every alternative counts, since the wake
     threshold is a different control for each engine."""
-    assert _drawn_by(SETTINGS) == ["overlay"]
     pages = re.findall(r'\{ id: "(\w+)",\s+label:', SETTINGS.read_text())
     sidebar = scan(ROOT / "ui" / "SidebarNav.qml").src
     assert 'objectName: "nav-" + modelData.id' in sidebar
@@ -168,7 +195,8 @@ var cases = [
   '{"status":["ended"],"step":"later"}',
   '[1,2]', 'null', '"ended"', '', 'not json {', '{}'
 ];
-console.log(JSON.stringify(cases.map(parseMarker)))
+console.log(JSON.stringify(cases.map(function(c) {
+  var m = parseMarker(c); return {status: m.status, step: m.step} })))
 """)
     first = "welcome"
     assert got == [
@@ -207,9 +235,10 @@ console.log(JSON.stringify({
   ]
 }))
 """)
-    assert json.loads(got["text"]) == {"version": 1, "status": "ended", "step": "voice", "at": "2026-12-06T10:00:00Z"}
+    assert json.loads(got["text"]) == {"version": 1, "status": "ended", "step": "voice",
+                                       "at": "2026-12-06T10:00:00Z", "seen": [], "heard": False}
     assert got["text"].endswith("\n")
-    assert got["back"] == {"status": "ended", "step": "voice"}
+    assert got["back"] == {"status": "ended", "step": "voice", "at": 1796551200000, "seen": [], "heard": False}
     assert got["resume"] == [True, True, False, False, False, False, False]
 
 
@@ -255,7 +284,11 @@ def test_the_card_takes_the_keyboard_and_says_what_it_is():
     assert "onViewChanged:" in src and "takeFocus" in src
     card = src[src.index("  Card {\n    id: coach"):]
     assert "Accessible.name: mark.view ? String(mark.view.title" in card
-    assert "Accessible.description: mark.view ? String(mark.view.body" in card
+    assert "Accessible.description: mark.spoken" in card
+    spoken = src[src.index("readonly property string spoken:"):]
+    spoken = spoken[:spoken.index("\n  }\n")]
+    for part in ("view.body", "view.legend", "view.compare", "view.quote", "checks", "view.action"):
+        assert part in spoken, part
     # End tour on every stop but the last, whose button finishes it.
     end = card[card.index('objectName: "tourEnd"'):]
     assert 'visible: mark.advance !== "finish"' in end[:200]
@@ -401,3 +434,209 @@ def test_saving_a_lit_field_does_not_take_its_focus():
 def test_add_one_now_missing_says_why():
     src = SETTINGS.read_text()
     assert 'st.id === "add-agent" && !tourCanAdd' in src and "the most there can be" in src
+
+
+# --- W2: the bar, the popup and the readout ------------------------------------------
+
+def _section(path: Path, start: str, end: str) -> str:
+    src = path.read_text()
+    return src[src.index(start):src.index(end)]
+
+
+PANEL_TOUR = ("// --- the tour's stops on the bar, the popup and the readout (W2)",
+              "// --- what the popup adds")
+
+
+def test_each_surface_draws_only_its_own_stops():
+    """Two surfaces drawing one stop would put two cards up and race on the
+    marker; a stop drawn by none would strand the tour with every window
+    shut."""
+    panel = _section(PANEL, *PANEL_TOUR)
+    assert 'readonly property var tourSurfaces: ["bar", "popup", "hud"]' in panel
+    # The popup's mark only on popup stops, the layer only on the bar's and
+    # the readout's, the readout held up only on its own.
+    assert 'visible: voice.tourSurface === "popup" && voice.opened' in panel
+    assert 'shown: voice.tourSurface === "bar" || voice.tourSurface === "hud"' in panel
+    assert 'tour: voice.tourSurface === "hud" ? voice.tourStep.id : ""' in PANEL.read_text()
+    # An overlay stop is handed back, never drawn here.
+    go = panel[panel.index("  function tourGo(j) {"):]
+    go = go[:go.index("\n  }\n")]
+    assert 'if (st.surface !== "overlay") { voice.tourShow(j); return }' in go
+    assert "voice.summon(" in go and go.index("voice.tourIndex = -1") < go.index("voice.summon(")
+    # And the overlay hands the widget's over, and takes back only its own.
+    settings = SETTINGS.read_text()
+    show = settings[settings.index("  function tourShow(i) {"):]
+    show = show[:show.index("\n  }\n")]
+    assert 'if (st.surface !== "overlay") { tourHandOff(st.id); return }' in show
+    back = settings[settings.index("  function tourTakeBack(id, seen, heard) {"):]
+    back = back[:back.index("\n  }\n")]
+    assert 'TourSteps.STEPS[i].surface !== "overlay") return false' in back
+    # Handing over is not ending: the overlay closing after it must not
+    # write "ended" over the stop it just handed on.
+    off = settings[settings.index("  function tourHandOff(id) {"):]
+    off = off[:off.index("\n  }\n")]
+    assert off.index('saveTour("open", id)') < off.index("tourActive = false") < off.index("hideCard()")
+    assert "onOpenedChanged: if (!opened) tourEnd()" in settings
+    assert "if (!tourActive) return" in settings[settings.index("  function tourEnd() {"):][:200]
+
+
+def test_the_widget_takes_up_only_a_stop_handed_to_it_just_now():
+    """A shell restarted mid-tour leaves the marker "open"; at the next
+    login the tour must not draw itself over the desktop."""
+    panel = _section(PANEL, *PANEL_TOUR)
+    read = panel[panel.index("  function tourRead(m) {"):]
+    read = read[:read.index("\n  }\n")]
+    assert "TourSteps.fresh(m, Date.now())" in read
+    # Only the widget readouts go to, with several bars.
+    assert "voice.readoutScreen()" in read
+    # Nothing else starts it: the marker, and its own stepping.
+    callers = []
+    for m in re.finditer(r"voice\.tourShow\(", panel):
+        fn = panel[:m.start()].rindex("  function ")
+        callers.append(panel[fn:panel.index("(", fn)].split()[-1])
+    assert sorted(callers) == ["tourGo", "tourRead"], callers
+    assert "startTour" not in panel
+
+
+@needs_node
+def test_a_marker_is_fresh_only_just_after_it_was_written():
+    got = run_js("""
+var now = Date.parse("2026-12-06T10:00:00Z");
+function at(ms, status) {
+  return parseMarker(marker(status || "open", "bar-icon", new Date(now + ms).toISOString(), [], false));
+}
+console.log(JSON.stringify([
+  fresh(at(-1000), now), fresh(at(-29000), now), fresh(at(-31000), now),
+  fresh(at(-1000, "ended"), now), fresh(at(-1000, "done"), now),
+  fresh(at(60000), now), fresh(parseMarker('{"status":"open","step":"mute"}'), now),
+  fresh(parseMarker('{"status":"open","step":"mute","at":"nonsense"}'), now),
+  fresh(null, now)
+]))
+""")
+    assert got == [True, True, False, False, False, False, False, False, False]
+
+
+@needs_node
+def test_what_was_seen_travels_with_the_tour_and_nothing_else_does():
+    got = run_js("""
+var m = parseMarker(marker("open", "practice-card", "2026-12-06T10:00:00Z",
+                           ["welcome", "bar-icon", "bar-icon", "nope", 7, "__proto__", "mute"], true));
+var odd = parseMarker('{"status":"open","step":"mute","seen":"welcome","heard":"yes"}');
+console.log(JSON.stringify({ m: m, odd: odd,
+  ids: seenIds(seenMap(["mute", "welcome", "nope"])),
+  proto: seenIds({"__proto__": true, "constructor": true}) }))
+""")
+    assert got["m"]["seen"] == ["welcome", "bar-icon", "mute"] and got["m"]["heard"] is True
+    assert got["odd"]["seen"] == [] and got["odd"]["heard"] is False
+    assert got["ids"] == ["welcome", "mute"]
+    assert got["proto"] == []
+
+
+@needs_node
+def test_filling_a_stop_fills_its_lists_and_leaves_the_list_alone():
+    got = run_js("""
+var vars = {name: "Claude", phrase: "hey claude"};
+var st = STEPS[indexOf("try-it")];
+var two = STEPS[indexOf("bar-icon")];
+var f = filled(st, vars), g = filled(two, vars);
+console.log(JSON.stringify({ quote: f.quote, legend: g.legend, after: STEPS[indexOf("try-it")].quote }))
+""")
+    assert got["quote"] == ["“", "hey claude", ", what time is it?”"]
+    assert "lit: waiting for “hey claude”" in [row[1] for row in got["legend"]]
+    assert got["after"] == ["“", "{phrase}", ", what time is it?”"]
+
+
+@needs_node
+def test_the_wake_step_says_why_a_wake_cannot_come():
+    """Stop 6 waits for a real wake. A service that is off, a microphone
+    that is muted or lent, or a locked screen would leave it waiting for
+    good: each says which, and Skip is on the card from the start."""
+    got = run_js("""
+var cases = [
+  {service: true, state: "listening", muted: false},
+  {service: false, state: "listening", muted: false},
+  {service: true, state: "off", muted: false},
+  {service: true, state: "listening", muted: true},
+  {service: true, state: "yielded", muted: false},
+  {service: true, state: "locked", muted: false},
+  {}, null
+];
+console.log(JSON.stringify(cases.map(function(c) { return {checks: wakeChecks(c), ready: wakeReady(c)} })))
+""")
+    ok, off, released, muted, lent, locked, empty, none = got
+    assert ok["ready"] and [c["text"] for c in ok["checks"]] == ["Service running", "Microphone open"]
+    assert not off["ready"] and "service is off" in off["checks"][0]["text"] and len(off["checks"]) == 1
+    assert not released["ready"] and "muted" in released["checks"][1]["text"]
+    assert not muted["ready"] and "muted" in muted["checks"][1]["text"]
+    assert not lent["ready"] and "Another app" in lent["checks"][1]["text"]
+    assert not locked["ready"] and "locked" in locked["checks"][1]["text"]
+    assert not empty["ready"] and not none["ready"]
+    # Skip, whatever the checks say: the card's main button on a stop that
+    # waits for something is Skip, and it is never hidden.
+    st = next(x for x in steps() if x["id"] == "try-it")
+    assert st["advance"] == "event"
+    mark = MARK.read_text()
+    assert ': advance === "event" ? "Skip this one"' in mark
+    nxt = mark[mark.index('objectName: "tourNext"'):][:400]
+    assert 'visible: mark.advance !== "click"' in nxt
+    # The widget feeds it the live state, and moves on by itself on a wake.
+    panel = _section(PANEL, *PANEL_TOUR)
+    assert "TourSteps.wakeChecks({ service: voice.serviceActive, state: voice.vState, muted: voice.micOff })" in panel
+    changed = panel[panel.index("  onVStateChanged: {"):]
+    changed = changed[:changed.index("\n  }\n")]
+    assert 'voice.vState === "locked") voice.tourEnd()' in changed
+    assert 'voice.vState === "capture" && voice.tourStep.id === "try-it"' in changed
+    assert changed.index("voice.tourHeard = true") < changed.index("voice.tourNext()")
+
+
+def test_stop_two_moves_on_when_the_icon_opens_the_popup():
+    """"Click it" is done for real: the hole is cut out of the layer's
+    input region, so the click lands on the bar. Enter does what the click
+    does."""
+    panel = _section(PANEL, *PANEL_TOUR)
+    assert 'if (voice.tourStep && voice.tourStep.advance === "click") voice.open()' in panel
+    opened = panel[panel.index("  function tourOpened() {"):]
+    opened = opened[:opened.index("\n  }\n")]
+    assert 'voice.opened && voice.tourStep.id === "bar-icon") voice.tourNext()' in opened
+    # The popup shut during its own stops is the person leaving.
+    assert '!voice.opened && voice.tourSurface === "popup") voice.tourEnd()' in opened
+    assert "voice.tourOpened()" in PANEL.read_text()
+    layer = LAYER.read_text()
+    assert "intersection: Intersection.Subtract" in layer
+    assert "WlrKeyboardFocus.Exclusive" in layer and "WlrKeyboardFocus.OnDemand" in layer
+    assert "WlrKeyboardFocus.None" in layer
+
+
+def test_the_widgets_stops_write_no_setting():
+    """The bar icon, Mute, the switch and Stop are lit; whether to touch
+    them is the person's. The tour itself switches nothing."""
+    panel = _section(PANEL, *PANEL_TOUR)
+    for banned in ("store.set(", "toggleService(", "toggleMic(", "toggleOpenMic(", "stopTurn(",
+                   "sendTyped(", '"bar", "set"', "interrupt"):
+        assert banned not in panel, banned
+    # Its one process makes the state folder; the summons carries stop ids
+    # and nothing a person typed (argv is readable by every local account).
+    assert panel.count("Process {") == 1 and '"mkdir", "-p"' in panel
+    summon = panel[panel.index("voice.summon({"):]
+    summon = summon[:summon.index("\n")]
+    assert summon == ('voice.summon({ page: String(st.page || "overview"), tour: st.id, '
+                      'seen: seen, heard: voice.tourHeard })')
+
+
+def test_the_readouts_stop_only_stops_and_never_takes_the_keyboard():
+    hud = scan(HUD).src
+    stop = hud[hud.index('objectName: "hudStop"'):]
+    stop = stop[:stop.index("\n          }\n")]
+    assert "onClicked: if (hud.stoppable) hud.stopTurn()" in stop
+    assert "signal stopTurn()" in hud
+    assert "WlrLayershell.keyboardFocus: WlrKeyboardFocus.None" in hud
+    assert "onStopTurn: voice.stopTurn()" in PANEL.read_text()
+    assert "stoppable: voice.vTurnRunning" in PANEL.read_text()
+
+
+def test_a_preview_never_summons_the_real_overlay():
+    """The widget hands stops back through omarchy-shell; a preview of the
+    popup's tour would otherwise open the real overlay over the desktop."""
+    sh = (ROOT / "bench" / "preview" / "preview.sh").read_text()
+    stub = sh[sh.index('cat > "$tmp/bin/omarchy-shell" <<STUB'):][:200]
+    assert "omarchy-shell %s" in stub and "exit 0" in stub

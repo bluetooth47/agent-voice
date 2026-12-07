@@ -51,6 +51,7 @@ ToggleChips 1.0 ToggleChips.qml
 ToggleRow 1.0 ToggleRow.qml
 ToolConfirm 1.0 ToolConfirm.qml
 ToolSwitches 1.0 ToolSwitches.qml
+TourLayer 1.0 TourLayer.qml
 TourMark 1.0 TourMark.qml
 TurnTimeline 1.0 TurnTimeline.qml
 UndoToast 1.0 UndoToast.qml

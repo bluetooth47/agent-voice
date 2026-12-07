@@ -39,6 +39,23 @@ Item {
   // Why a stop lights nothing it should have: a control that is not on
   // screen says so rather than leaving an empty card.
   property string note: ""
+  // What is lit, when it is in another window (the bar icon, the readout:
+  // the widget's own surfaces, drawn on a layer of the tour's): a function
+  // returning [{x, y, width, height}] in this item's coordinates. An item
+  // cannot be mapped across windows, so the surface works these out.
+  property var locate: null
+  // The card under what is lit rather than beside it: the bar and the
+  // readout sit along the screen's edge.
+  property bool preferBelow: false
+  // A function returning a rectangle the card must stay below, or null:
+  // stop 7 lights Stop and more in the readout's top row, and the card
+  // under them would cover the readout they are on.
+  property var clearOf: null
+  // Stop 2's legend: function(state) -> {text, color}, the bar icon as the
+  // widget draws it in that state.
+  property var glyphFor: null
+  // Stop 6: [{ok, text}], whether a wake can come (TourSteps.wakeChecks).
+  property var checks: []
 
   property color foreground: Commons.Color.foreground
   property color background: Commons.Color.background
@@ -57,10 +74,26 @@ Item {
   signal lost()
 
   readonly property bool practice: !!(view && view.practice)
-  readonly property bool centred: !practice && targets.length === 0
+  // Everything the card says, for a screen reader: its body, the boxes and
+  // lines drawn beside it, and what to do.
+  readonly property string spoken: {
+    if (!view) return ""
+    var parts = []
+    function add(t) { if (t !== undefined && String(t) !== "") parts.push(String(t)) }
+    if (Array.isArray(view.quote)) add("Say: " + view.quote.join(""))
+    add(view.body)
+    var lists = [view.legend, view.compare]
+    for (var l = 0; l < lists.length; l++)
+      if (Array.isArray(lists[l])) for (var i = 0; i < lists[l].length; i++) add((lists[l][i] || []).join(": "))
+    for (var c = 0; c < checks.length; c++) add(checks[c].text)
+    add(view.action)
+    return parts.join(". ")
+  }
+  readonly property bool centred: !practice && targets.length === 0 && typeof locate !== "function"
   readonly property string advance: view ? String(view.advance || "next") : "next"
   readonly property string primaryText: advance === "start" ? "Start"
                                         : advance === "finish" ? "Finish"
+                                        : advance === "event" ? "Skip this one"
                                         : view && view.naming === true ? "Done naming ›" : "Next ›"
 
   // The holes, in this item's coordinates: [{x, y, width, height}].
@@ -80,6 +113,14 @@ Item {
   function place() {
     if (!visible || !view) return
     var out = []
+    if (typeof locate === "function") {
+      var found = locate() || []
+      for (var r = 0; r < found.length; r++) {
+        var f = found[r]
+        if (f) out.push({ x: Math.round(f.x - pad), y: Math.round(f.y - pad),
+                          width: Math.round(f.width + pad * 2), height: Math.round(f.height + pad * 2) })
+      }
+    }
     for (var i = 0; i < targets.length; i++) {
       var it = targets[i]
       if (!it || !visibleItem(it)) { mark.lost(); continue }
@@ -124,7 +165,15 @@ Item {
     // Beside the panel for something on its right half (the page), beside
     // the lit thing itself for something on its left (the sidebar).
     var rightHalf = l && u.x + u.width > l.x + lane.width / 2
-    if (!practice && l && rightHalf && l.x + lane.width + near + w <= width - margin
+    var floor = u.y + u.height
+    var clear = typeof clearOf === "function" ? clearOf() : null
+    if (clear) floor = Math.max(floor, clear.y + clear.height)
+    if (preferBelow && floor + gap + h <= height - margin) {
+      // Right-aligned with what is lit when that is near the right edge,
+      // as the bar's own popups are.
+      side = "below"; coach.y = floor + gap
+      coach.x = clampX(u.x + u.width / 2 > width / 2 ? u.x + u.width - w + Style.space(20) : u.x - Style.space(20))
+    } else if (!practice && l && rightHalf && l.x + lane.width + near + w <= width - margin
         && u.x + u.width <= l.x + lane.width + near) {
       side = "right"; coach.x = l.x + lane.width + near; coach.y = clampY(u.y)
     } else if (!practice && l && rightHalf && l.x - near - w >= margin && u.x >= l.x - near) {
@@ -140,7 +189,8 @@ Item {
     }
     caret.at = side === "right" || side === "left"
                ? Math.max(Style.space(14), Math.min(u.y + u.height / 2 - coach.y, h - Style.space(14)))
-               : Math.max(Style.space(14), Math.min(u.x + Style.space(28) - coach.x, w - Style.space(14)))
+               : Math.max(Style.space(14), Math.min(u.x + Math.min(u.width / 2, Style.space(28)) - coach.x,
+                                                     w - Style.space(14)))
   }
   onPracticeChanged: scrim.requestPaint()
   onViewChanged: Qt.callLater(place)
@@ -271,6 +321,7 @@ Item {
     model: mark.holes
     Rectangle {
       required property var modelData
+      required property int index
       x: modelData.x
       y: modelData.y
       width: modelData.width
@@ -279,6 +330,24 @@ Item {
       radius: Style.cornerRadius
       border.width: Math.max(1, Style.space(2))
       border.color: mark.accent
+      // Stop 3: "1" and "2", matching the boxes on the card.
+      Rectangle {
+        visible: !!(mark.view && mark.view.numbered === true)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.top
+        width: Math.max(height, badge.implicitWidth + Style.space(8))
+        height: badge.implicitHeight + Style.space(2)
+        color: mark.accent
+        Text {
+          id: badge
+          anchors.centerIn: parent
+          text: String(index + 1)
+          textFormat: Text.PlainText
+          color: mark.background
+          font.family: mark.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
     }
   }
 
@@ -310,7 +379,10 @@ Item {
     objectName: "tourCard"
     z: 2
     width: Math.min(mark.centred ? Style.space(500) : mark.practice ? practiceCard.width
-                    : mark.view && Array.isArray(mark.view.rows) ? Style.space(380) : Style.space(254),
+                    : mark.view && (Array.isArray(mark.view.rows) || Array.isArray(mark.view.compare)
+                                    || Array.isArray(mark.view.legend) || Array.isArray(mark.view.quote))
+                      ? Style.space(320)
+                    : Style.space(254),
                     mark.width - mark.margin * 2)
     color: mark.background
     highlighted: true
@@ -322,7 +394,7 @@ Item {
 
     Accessible.role: Accessible.Dialog
     Accessible.name: mark.view ? String(mark.view.title || "") : ""
-    Accessible.description: mark.view ? String(mark.view.body || "") : ""
+    Accessible.description: mark.spoken
 
     Keys.onPressed: function(e) { mark.cardKey(e) }
 
@@ -355,6 +427,142 @@ Item {
       color: mark.foreground
       font.family: mark.fontFamily
       font.pixelSize: Style.font.body
+    }
+    // Stop 2: the bar icon in each state, beside what that state means.
+    Column {
+      width: parent.width
+      visible: legendRepeater.count > 0
+      spacing: Style.space(4)
+      Repeater {
+        id: legendRepeater
+        model: mark.view && Array.isArray(mark.view.legend) ? mark.view.legend : []
+        Row {
+          required property var modelData
+          readonly property var glyph: typeof mark.glyphFor === "function"
+                                       ? (mark.glyphFor(String(modelData[0])) || ({})) : ({})
+          spacing: Style.space(10)
+          Text {
+            width: Style.space(18)
+            text: String(parent.glyph.text || "•")
+            textFormat: Text.PlainText
+            color: parent.glyph.color !== undefined ? parent.glyph.color : mark.foreground
+            font.family: mark.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            width: coach.width - Style.space(24) - Style.space(28)
+            wrapMode: Text.WordWrap
+            text: String(modelData[1] || "")
+            textFormat: Text.PlainText
+            color: mark.foreground
+            font.family: mark.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+      }
+    }
+    // Stop 3: two things side by side, numbered to match their holes.
+    Row {
+      width: parent.width
+      visible: compareRepeater.count > 0
+      spacing: Style.space(8)
+      Repeater {
+        id: compareRepeater
+        model: mark.view && Array.isArray(mark.view.compare) ? mark.view.compare : []
+        Rectangle {
+          required property var modelData
+          required property int index
+          width: (coach.width - Style.space(24) - Style.space(8) * (compareRepeater.count - 1))
+                 / Math.max(1, compareRepeater.count)
+          height: compareText.implicitHeight + Style.space(16)
+          color: "transparent"
+          border.width: 1
+          border.color: mark.faint
+          Column {
+            id: compareText
+            x: Style.space(8)
+            y: Style.space(8)
+            width: parent.width - Style.space(16)
+            spacing: Style.space(4)
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              text: (mark.view && mark.view.numbered === true ? (index + 1) + "  " : "") + String(modelData[0] || "")
+              textFormat: Text.PlainText
+              color: mark.foreground
+              font.family: mark.fontFamily
+              font.pixelSize: Style.font.body
+              font.bold: true
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              text: String(modelData[1] || "")
+              textFormat: Text.PlainText
+              color: mark.foreground
+              font.family: mark.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+      }
+    }
+    // Stop 6: what to say, the wake phrase in the accent.
+    Rectangle {
+      width: parent.width
+      visible: !!(mark.view && Array.isArray(mark.view.quote))
+      height: quoteRow.implicitHeight + Style.space(18)
+      color: "transparent"
+      border.width: 1
+      border.color: mark.faint
+      Row {
+        id: quoteRow
+        anchors.centerIn: parent
+        Repeater {
+          model: mark.view && Array.isArray(mark.view.quote) ? mark.view.quote : []
+          Text {
+            required property string modelData
+            required property int index
+            text: modelData
+            textFormat: Text.PlainText
+            color: index === 1 ? mark.accent : mark.foreground
+            font.family: mark.fontFamily
+            font.pixelSize: Style.font.title
+            font.bold: index === 1
+          }
+        }
+      }
+    }
+    // Stop 6: whether a wake can come, and what is in the way if not.
+    Column {
+      objectName: "tourChecks"
+      width: parent.width
+      visible: mark.checks.length > 0
+      spacing: Style.space(2)
+      Repeater {
+        model: mark.checks
+        Text {
+          required property var modelData
+          width: coach.width - Style.space(24)
+          wrapMode: Text.WordWrap
+          text: (modelData.ok ? "✓ " : "✗ ") + String(modelData.text || "")
+          textFormat: Text.PlainText
+          color: modelData.ok ? mark.foreground : mark.urgent
+          font.family: mark.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      wrapMode: Text.WordWrap
+      text: mark.view ? String(mark.view.action || "") : ""
+      textFormat: Text.PlainText
+      color: mark.foreground
+      font.family: mark.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: true
     }
     // Stop 17: what each of the pages left for later is.
     Grid {
@@ -465,6 +673,9 @@ Item {
         Keys.onTabPressed: mark.tab(1)
         Keys.onBacktabPressed: mark.tab(-1)
         objectName: "tourNext"
+        // A "click it" stop moves on when the thing is clicked; Enter on
+        // the card does the same, so it needs no button of its own.
+        visible: mark.advance !== "click"
         text: mark.primaryText
         bordered: true
         selected: true

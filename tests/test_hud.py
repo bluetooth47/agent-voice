@@ -374,7 +374,8 @@ def test_more_unfolds_the_locked_readout_and_folds_when_it_goes():
     assert "onShowingChanged: if (!showing) expanded = false" in HUD
     toggle = HUD[HUD.index("id: moreToggle"):]
     toggle = toggle[:toggle.index("\n          }\n")]
-    assert "visible: hud.locked &&" in toggle
+    # Locked only -- or on the tour's stop 7, which lights it (W2).
+    assert re.search(r'visible: hud\.tour === "readout"\s*\|\| \(hud\.locked &&', toggle)
     assert "onClicked: hud.expanded = !hud.expanded" in toggle
 
 
@@ -386,7 +387,10 @@ def test_one_readout_on_one_screen_not_one_per_bar():
     surfaces at one spot in `hyprctl layers`). Each is pinned to its bar's
     screen, and only the one the widget's chooser names is drawn, decided
     when a readout starts. bench/preview's hudstack target shows it."""
-    assert "visible: showing && here" in HUD
+    # The tour holds one up with nothing being said (W2), on the one widget
+    # that took the tour up: the widget readouts go to (Panel.tourRead).
+    assert 'visible: (showing && here) || tour !== ""' in HUD
+    assert "voice.readoutScreen()" in _code(ROOT / "Panel.qml")[_code(ROOT / "Panel.qml").index("function tourRead(m)"):][:900]
     claim = HUD[HUD.index("function claim()"):]
     claim = claim[:claim.index("\n  }")]
     assert 'target === "" || target === hud.screenName' in claim

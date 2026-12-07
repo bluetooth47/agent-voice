@@ -1085,7 +1085,8 @@ Item {
       }
       showPage(mode)
       setupFile.reload()
-      offerSetup()
+      if (mode === "settings" && p.tour !== undefined) tourTakeBack(p.tour, p.seen, p.heard)
+      else offerSetup()
     }
   }
 
@@ -1240,8 +1241,12 @@ Item {
   // --- the tour (walkthrough plan, part 1) ----------------------------------------
   // Eighteen stops, listed in ui/TourSteps.js, each drawn by the surface
   // that owns it with ui/TourMark.qml. This overlay draws its own (the
-  // welcome, the practice permission card, the settings pages, the end);
-  // a stop owned by a surface that does not draw stops yet is passed over.
+  // welcome, the practice permission card, the settings pages, the end).
+  // The bar's, the popup's and the readout's are the widget's (Panel.qml):
+  // the overlay writes the stop into the marker and closes, the widget
+  // takes it up from there, and summons the overlay back with {"tour": id}
+  // for the next stop that is the overlay's. With the widget on no bar,
+  // nothing would take those up, so they are passed over.
   //
   // Started only by a click (setup's Done page, About), never by itself.
   // Nothing on it writes a setting: the one thing it does on the person's
@@ -1251,7 +1256,7 @@ Item {
   // "step": a stop's id}. Esc, End tour or the overlay closing ends it
   // there, and About's Resume tour picks up at that stop.
   readonly property string tourPath: stateHome + "/agentvoice/tour.json"
-  readonly property var tourDrawn: ["overlay"]
+  property var tourDrawn: store.onBar ? ["overlay", "bar", "popup", "hud"] : ["overlay"]
   readonly property int tourTotal: TourSteps.count()
   property var tourMarker: TourSteps.parseMarker("")
   property bool tourActive: false
@@ -1312,22 +1317,48 @@ Item {
     onExited: if (root.tourPending !== "") tourFile.setText(root.tourPending)
   }
   function saveTour(status, step) {
-    var text = TourSteps.marker(status, step, new Date().toISOString())
+    var seen = TourSteps.seenIds(tourSeen)
+    var text = TourSteps.marker(status, step, new Date().toISOString(), seen, tourHeard)
     tourPending = text
-    tourMarker = { status: status, step: step }
+    tourMarker = { status: status, step: step, at: Date.now(), seen: seen, heard: tourHeard }
     tourFile.setText(text)
   }
-  // From setup's Done page and About: the first stop, or where it was left.
-  function startTour(stepId) {
+  // From setup's Done page and About: the first stop, or where it was left
+  // (`resume`: what was seen before comes back for the recap).
+  function startTour(stepId, resume) {
     var i = Math.max(0, TourSteps.indexOf(String(stepId || "")))
     if (tourDrawn.indexOf(TourSteps.STEPS[i].surface) < 0) i = TourSteps.step(i, 1, tourDrawn)
     if (i < 0) i = 0
-    tourSeen = ({})
-    tourHeard = false
+    tourSeen = resume === true ? TourSteps.seenMap(tourMarker.seen) : ({})
+    tourHeard = resume === true && tourMarker.heard === true
     tourNewAgent = ""
     mode = "settings"
     tourActive = true
     tourShow(i)
+  }
+  // The widget handing a stop back ({"tour": id} in a summons): the tour
+  // carries on here with what it had seen. Only an overlay stop; anything
+  // else in the payload is ignored.
+  function tourTakeBack(id, seen, heard) {
+    var i = TourSteps.indexOf(String(id || ""))
+    if (i < 0 || TourSteps.STEPS[i].surface !== "overlay") return false
+    tourSeen = TourSteps.seenMap(seen)
+    tourHeard = heard === true
+    tourNewAgent = ""
+    mode = "settings"
+    tourActive = true
+    tourShow(i)
+    return true
+  }
+  // A stop that is the widget's: say where it is in the marker and close,
+  // so the widget sees it and draws it on the bar, the popup or the
+  // readout. Not an end, so the overlay closing does not end it.
+  function tourHandOff(id) {
+    saveTour("open", id)
+    tourActive = false
+    tourNaming = false
+    tourItems = []
+    hideCard()
   }
   function tourShow(i) {
     var st = TourSteps.STEPS[i]
@@ -1339,6 +1370,7 @@ Item {
     for (var k in tourSeen) seen[k] = tourSeen[k]
     seen[st.id] = true
     tourSeen = seen
+    if (st.surface !== "overlay") { tourHandOff(st.id); return }
     saveTour("open", st.id)
     if (st.page) goTo(st.page, String(st.agent || ""), String(st.tab || ""))
     tourLook()

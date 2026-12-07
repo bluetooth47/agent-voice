@@ -89,6 +89,32 @@ PanelWindow {
   // A click asks for the whole conversation. A signal, not a Process here:
   // the widget already owns the summon, and this surface stays a readout.
   signal openConversation()
+  // Stop, beside "more": the same stopTurn() as the popup's STOP. Shown
+  // while the service can be stopped (the widget's vTurnRunning, the
+  // popup's own condition), so it does not come and go between turns.
+  property bool stoppable: false
+  signal stopTurn()
+
+  // The tour (walkthrough plan W2): "try-it" or "readout" while one of its
+  // stops is about this readout, else "". It holds the readout on screen
+  // with nothing being said, and shows Stop and more for stop 7 to light.
+  property string tour: ""
+  // Where it is on its screen, for the tour's mark: that is drawn on a
+  // surface of its own, and cannot map an item across windows.
+  readonly property real screenX: screenWidth - (barSide === "right" ? barThickness + Style.space(6) : Style.space(6)) - width
+  readonly property real screenY: edge === "top"
+                                  ? (barSide === "top" ? barThickness + Style.space(6) : Style.space(6))
+                                  : screenHeight - (barSide === "bottom" ? barThickness + Style.space(6) : Style.space(6)) - height
+  // An item's rectangle on the screen, for the same reason.
+  function screenRect(item) {
+    if (!item || !hud.contentItem) return null
+    var p = item.mapToItem(hud.contentItem, 0, 0)
+    return { x: hud.screenX + p.x, y: hud.screenY + p.y, width: item.width, height: item.height }
+  }
+  function tourItem(name) {
+    return name === "hudReadout" ? readoutBox : name === "hudStop" ? stopToggle
+           : name === "hudMore" ? moreToggle : null
+  }
 
   // The states that mean an exchange is under way. `followup` is included:
   // the window is still open, another sentence may follow, and closing on it
@@ -221,7 +247,7 @@ PanelWindow {
                                                          Math.max(minWidth - pad * 2,
                                                                   wanted + Style.space(2))))
 
-  visible: showing && here
+  visible: (showing && here) || tour !== ""
   implicitWidth: textWidth + pad * 2
   // Locked: everything in the body is a fixed height, so this is a constant.
   // Unfolded, it grows up to the same bound and scrolls past it.
@@ -252,6 +278,8 @@ PanelWindow {
   readonly property int barThickness: bar && bar.height > 0 ? bar.height : Style.space(10)
 
   Rectangle {
+    id: readoutBox
+    objectName: "hudReadout"
     anchors.fill: parent
     radius: Style.cornerRadius
     color: Commons.Color.tooltip.background
@@ -321,8 +349,9 @@ PanelWindow {
             id: headerLabel
             anchors.left: headerIcon.right
             anchors.leftMargin: Style.space(6)
-            anchors.right: clickHint.visible ? clickHint.left : moreToggle.visible ? moreToggle.left : parent.right
-            anchors.rightMargin: clickHint.visible || moreToggle.visible ? Style.space(6) : 0
+            anchors.right: clickHint.visible ? clickHint.left : stopToggle.visible ? stopToggle.left
+                           : moreToggle.visible ? moreToggle.left : parent.right
+            anchors.rightMargin: clickHint.visible || stopToggle.visible || moreToggle.visible ? Style.space(6) : 0
             anchors.verticalCenter: parent.verticalCenter
             text: hud.headerText
             // Agents' names and the collaboration line are text somebody
@@ -339,8 +368,8 @@ PanelWindow {
           // readout that is mostly glanced at.
           Text {
             id: clickHint
-            anchors.right: moreToggle.visible ? moreToggle.left : parent.right
-            anchors.rightMargin: moreToggle.visible ? Style.space(8) : 0
+            anchors.right: stopToggle.visible ? stopToggle.left : moreToggle.visible ? moreToggle.left : parent.right
+            anchors.rightMargin: stopToggle.visible || moreToggle.visible ? Style.space(8) : 0
             anchors.verticalCenter: parent.verticalCenter
             visible: hover.hovered
             text: "click for the conversation"
@@ -355,11 +384,56 @@ PanelWindow {
           // already wraps everything. Pointer-only like the rest of this
           // surface, which never takes the keyboard. A MouseArea, so the
           // press stops here and does not also open the conversation.
+          // Stop 7 of the tour lights Stop and more. The tour's layer is
+          // under this window, so its outline would be hidden: drawn here.
+          Repeater {
+            model: hud.tour === "readout" ? [stopToggle, moreToggle] : []
+            Rectangle {
+              required property var modelData
+              x: modelData.x - Style.space(4)
+              y: modelData.y - Style.space(3)
+              width: modelData.width + Style.space(8)
+              height: modelData.height + Style.space(6)
+              color: "transparent"
+              radius: Style.cornerRadius
+              border.width: Math.max(1, Style.space(2))
+              border.color: Commons.Color.accent
+            }
+          }
+
+          // Stop cuts the reply off (walkthrough plan, stop 7). Pointer-only
+          // like "more": the popup's STOP and its "s", "full stop" and the
+          // keybind are the ways in from a keyboard or a voice.
+          Text {
+            id: stopToggle
+            objectName: "hudStop"
+            anchors.right: moreToggle.visible ? moreToggle.left : parent.right
+            anchors.rightMargin: moreToggle.visible ? Style.space(16) : 0
+            anchors.verticalCenter: parent.verticalCenter
+            visible: hud.stoppable || hud.tour === "readout"
+            text: "■ Stop"
+            color: stopArea.containsMouse ? Commons.Color.urgent
+                   : Qt.rgba(Commons.Color.tooltip.text.r, Commons.Color.tooltip.text.g,
+                             Commons.Color.tooltip.text.b, 0.6)
+            font.family: hud.fontFamily
+            font.pixelSize: hud.captionSize
+            MouseArea {
+              id: stopArea
+              anchors.fill: parent
+              anchors.margins: -Style.space(6)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: if (hud.stoppable) hud.stopTurn()
+            }
+          }
+
           Text {
             id: moreToggle
+            objectName: "hudMore"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: hud.locked && (hud.transcript !== "" || hud.reply !== "" || hud.keptReply !== "")
+            visible: hud.tour === "readout"
+                     || (hud.locked && (hud.transcript !== "" || hud.reply !== "" || hud.keptReply !== ""))
             text: hud.expanded ? "less ▴" : "more ▾"
             color: moreArea.containsMouse ? Commons.Color.tooltip.text
                    : Qt.rgba(Commons.Color.tooltip.text.r, Commons.Color.tooltip.text.g,

@@ -20,6 +20,12 @@
 //             control for each engine); an empty list is a centred card
 //   kicker, title, body, more   what the card says. {name} is the main
 //             agent's name and {phrase} its wake phrase
+//   legend    rows of [state, words] drawn with the bar icon in that state
+//             (off | idle | hearing), stop 2
+//   action    a line in bold: what to do now
+//   compare   [title, words] boxes side by side; numbered: the holes get
+//             1, 2 to match them, stop 3
+//   quote     [before, phrase, after], the middle in the accent, stop 6
 //   advance   next | click | event | start | finish: what moves it on
 //   recap     its line on the last card, if it earns one
 //
@@ -38,28 +44,39 @@ var STEPS = [
  "more": "Eighteen short stops, about four minutes. Nothing is changed unless you change it, and End tour stops it at any point.",
  "advance": "start"},
 {"id": "bar-icon", "surface": "bar", "targets": [["barIcon"]],
- "kicker": "Tour · The bar", "title": "This is Agent Voice",
- "body": "Its colour says what it is doing: dim is off, white is listening for the wake phrase, accent is hearing you. Click it.",
+ "kicker": "Tour · Your bar", "title": "This is Agent Voice",
+ "body": "It lives on your bar. Its look tells you what it is doing:",
+ "legend": [["off", "dim, crossed out: off or muted"],
+            ["idle", "lit: waiting for “{phrase}”"],
+            ["hearing", "this colour: hearing you now"]],
+ "action": "Click it to open the controls.",
+ "more": "Or press Enter. Esc ends the tour.",
  "advance": "click", "recap": "The bar icon and its colours"},
-{"id": "mute", "surface": "popup", "targets": [["popupService"], ["popupMute"]],
- "kicker": "Tour · The popup", "title": "Mute, or switch it off",
- "body": "Mute lets go of the microphone and keeps everything warm. The switch turns the whole service off and takes a few seconds to come back.",
+{"id": "mute", "surface": "popup", "targets": [["popupService"], ["popupMute"]], "numbered": true,
+ "kicker": "Tour · The controls", "title": "Two ways to stop listening",
+ "compare": [["Service", "Turns everything off and unloads it. Takes 3 to 4 seconds to come back."],
+             ["Mute mic", "Lets go of the microphone, keeps everything warm. Back at once."]],
+ "more": "For a call or a quiet moment, use Mute. Super+Alt+Space does it from anywhere.",
  "advance": "next", "recap": "Mute versus the service"},
 {"id": "open-mic", "surface": "popup", "targets": [["popupOpenMic"]],
- "kicker": "Tour · The popup", "title": "Open mic",
+ "kicker": "Tour · The controls", "title": "Open mic",
  "body": "Open mic listens without the wake phrase for a few minutes.",
+ "more": "How long it waits for you is on the Conversation page.",
  "advance": "next", "recap": "Open mic"},
 {"id": "agents-row", "surface": "popup", "targets": [["popupAgents"], ["popupType"]],
- "kicker": "Tour · The popup", "title": "Who answers",
+ "kicker": "Tour · The controls", "title": "Who answers",
  "body": "Pick who answers, or type to them when you cannot talk.",
  "advance": "next", "recap": "Picking an agent, typing to one"},
 {"id": "try-it", "surface": "hud", "targets": [["hudReadout"]],
  "kicker": "Tour · Try it", "title": "Say it out loud",
- "body": "Try it: say “{phrase}, what time is it”.",
+ "quote": ["“", "{phrase}", ", what time is it?”"],
+ "body": "Listening for the wake phrase… this box shows what it hears.",
+ "more": "Nothing yet after 20 seconds? A noisy room is fine to skip: the Listening page can tune it later.",
  "advance": "event", "recap": "You said “{phrase}” and it heard"},
 {"id": "readout", "surface": "hud", "targets": [["hudStop"], ["hudMore"]],
  "kicker": "Tour · The readout", "title": "Stop, and more",
  "body": "Stop cuts a reply off. More shows the whole exchange.",
+ "more": "A click anywhere else on it opens the conversation.",
  "advance": "next", "recap": "Stop and More on the readout"},
 {"id": "practice-card", "surface": "overlay", "page": "overview", "targets": [["practiceCard"]],
  "kicker": "Tour · Permission cards", "title": "When an agent wants to change something, it asks",
@@ -142,20 +159,57 @@ function indexOf(id) {
   return -1
 }
 
-// The marker, as Settings.qml reads it: {status, step}. status is "" when
-// there is no marker or nothing readable in it, so nothing is offered back;
-// step is always a stop that exists, the first when it names none.
+// The marker, as Settings.qml and the widget read it: {status, step, at,
+// seen, heard}. status is "" when there is no marker or nothing readable in
+// it, so nothing is offered back; step is always a stop that exists, the
+// first when it names none; at is milliseconds (0 when unreadable); seen
+// holds only stops that exist, for the last card's recap, and heard is
+// whether stop 6 heard a real wake. The last three travel with the tour
+// from one surface to the next.
 function parseMarker(text) {
+  var none = { status: "", step: STEPS[0].id, at: 0, seen: [], heard: false }
   var d
-  try { d = JSON.parse(String(text || "")) } catch (e) { return { status: "", step: STEPS[0].id } }
-  if (!d || typeof d !== "object" || Array.isArray(d)) return { status: "", step: STEPS[0].id }
+  try { d = JSON.parse(String(text || "")) } catch (e) { return none }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return none
   var status = STATUSES.indexOf(d.status) >= 0 ? d.status : ""
   var step = typeof d.step === "string" && indexOf(d.step) >= 0 ? d.step : STEPS[0].id
-  return { status: status, step: step }
+  var at = typeof d.at === "string" ? Date.parse(d.at) : NaN
+  return { status: status, step: step, at: isNaN(at) ? 0 : at,
+           seen: seenList(d.seen), heard: d.heard === true }
 }
 
-function marker(status, step, at) {
-  return JSON.stringify({ version: 1, status: status, step: step, at: at }) + "\n"
+// Only ids of stops that exist, each once.
+function seenList(v) {
+  var out = []
+  if (!Array.isArray(v)) return out
+  for (var i = 0; i < v.length; i++)
+    if (typeof v[i] === "string" && indexOf(v[i]) >= 0 && out.indexOf(v[i]) < 0) out.push(v[i])
+  return out
+}
+function seenMap(list) {
+  var out = {}
+  var l = seenList(list)
+  for (var i = 0; i < l.length; i++) out[l[i]] = true
+  return out
+}
+function seenIds(map) {
+  var out = []
+  for (var i = 0; i < STEPS.length; i++) if (map && map[STEPS[i].id] === true) out.push(STEPS[i].id)
+  return out
+}
+
+function marker(status, step, at, seen, heard) {
+  return JSON.stringify({ version: 1, status: status, step: step, at: at,
+                          seen: seenList(seen), heard: heard === true }) + "\n"
+}
+
+// Whether a surface should take up a stop it finds in the marker: only one
+// handed to it just now. A marker left "open" by a shell that stopped
+// mid-tour would otherwise draw the tour over the desktop at every login;
+// About offers to resume that one instead.
+var HANDOFF_MS = 30000
+function fresh(m, nowMs) {
+  return !!m && m.status === "open" && m.at > 0 && nowMs - m.at < HANDOFF_MS && m.at - nowMs < 5000
 }
 
 // Where a tour left off can be picked up: one ended or left open past its
@@ -178,6 +232,48 @@ function fill(text, vars) {
   return String(text || "").replace(/\{(name|phrase|agent)\}/g, function(all, k) {
     return vars && vars[k] !== undefined ? String(vars[k]) : all
   })
+}
+
+// A stop with every string in it filled in, arrays and objects included
+// (the legend, the comparison, the quote): a copy, never the list's own.
+function filled(st, vars) {
+  if (typeof st === "string") return fill(st, vars)
+  if (Array.isArray(st)) return st.map(function(x) { return filled(x, vars) })
+  if (st && typeof st === "object") {
+    var out = {}
+    for (var k in st) out[k] = filled(st[k], vars)
+    return out
+  }
+  return st
+}
+
+// Stop 6 waits for a real wake, so it says first whether one can come:
+// each line is {ok, text}, and a line that is not ok says what stands in
+// the way. Skip is on the card whatever these say. `s` is {service: the
+// voice service is running, state: the daemon's state, muted: the
+// microphone is released}.
+function wakeChecks(s) {
+  s = s || {}
+  var out = []
+  if (s.service !== true) {
+    out.push({ ok: false, text: "The voice service is off. Switch it on in the popup, or skip this one." })
+    return out
+  }
+  out.push({ ok: true, text: "Service running" })
+  if (s.state === "locked")
+    out.push({ ok: false, text: "The screen is locked, so the microphone is closed." })
+  else if (s.state === "yielded")
+    out.push({ ok: false, text: "Another app has the microphone. It comes back when that app lets go." })
+  else if (s.muted === true || s.state === "off")
+    out.push({ ok: false, text: "The microphone is muted. Unmute it in the popup, or skip this one." })
+  else
+    out.push({ ok: true, text: "Microphone open" })
+  return out
+}
+function wakeReady(s) {
+  var c = wakeChecks(s)
+  for (var i = 0; i < c.length; i++) if (!c[i].ok) return false
+  return true
 }
 
 // The last card's lines: each stop that was shown and earns one, once, in

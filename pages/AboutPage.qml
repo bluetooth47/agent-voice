@@ -404,7 +404,7 @@ Column {
           bordered: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onClicked: page.s.startTour(page.s.tourMarker.step)
+          onClicked: page.s.startTour(page.s.tourMarker.step, true)
         }
         ActionButton {
           objectName: "takeTour"

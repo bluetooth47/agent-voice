@@ -50,6 +50,9 @@ Item {
   property string error: ""
   readonly property bool busy: writer.running || queue.length > 0
   property bool loaded: false
+  // The widget is on a bar: shell.json lays it out somewhere. The tour
+  // hands its bar, popup and readout stops to it only then.
+  readonly property bool onBar: loaded && !!cfg && cfg.id === widgetId
 
   signal saved(string key)
   signal failed(string key, string message)
