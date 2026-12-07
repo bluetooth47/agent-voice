@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>B4 · Tour stop 6: try it</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.say { font-size:15px; margin:8px 0 10px; padding:9px 10px; border:1px dashed var(--control); text-align:center; }
+.say b { color:var(--accent); font-weight:600; }
+.wait { display:flex; align-items:center; gap:8px; color:var(--secondary); font-size:10px; }
+.checks { margin:8px 0 0; display:grid; gap:3px; font-size:10px; }
+.checks span::before { content:"✓ "; color:var(--ok); }
+.fake-win { position:absolute; left:60px; top:70px; width:640px; height:560px; border:1px solid #1f2226; background:#0a0b0c; }
+.fake-win .t { height:22px; border-bottom:1px solid #1f2226; }
+.fake-win p { margin:6px 12px; height:8px; background:#15181b; }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:05</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic" style="color:var(--accent)">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+<div class="fake-win"><div class="t"></div><p style="width:60%"></p><p style="width:80%"></p><p style="width:40%"></p><p style="width:70%"></p></div>
+
+<div class="hud" style="left:880px; top:38px;">
+  <div class="who"><span><b>Claude</b> · waiting for “hey claude”</span><span>more ›</span></div>
+  <div class="line you">…</div>
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px;">
+    <span class="ear"><i></i><i></i><i></i><i></i><i></i></span><span class="control" style="min-height:18px;font-size:9px;">■ Stop</span>
+  </div>
+</div>
+<div class="spot" style="left:880px; top:38px; width:380px; height:72px;"></div>
+
+<div class="coach up" style="left:900px; top:132px; width:340px; --caret:150px;">
+  <div class="kicker">Tour · Try it</div>
+  <h4>Say it out loud</h4>
+  <div class="say">“<b>hey claude</b>, what time is it?”</div>
+  <div class="wait"><span class="ear"><i></i><i></i><i></i><i></i><i></i></span> Listening for the wake phrase… this box shows what it hears.</div>
+  <div class="checks"><span>Service running</span><span>Microphone open, gate follows the room</span></div>
+  <p class="dim" style="margin-top:8px;">Nothing yet after 20 seconds? A noisy room is fine to skip: the Listening page can tune it later.</p>
+  <div class="foot">
+    <div class="dots"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span style="margin-left:6px">6 of 18</span></div>
+    <div class="btns"><span class="btn ghost">Back</span><span class="btn">Skip this one</span></div>
+  </div>
+</div>
+<div class="label"><b>B4</b> · Stop 6 · the only live step: it moves on by itself when a real wake is heard, and Skip is always there</div>
+</body></html>

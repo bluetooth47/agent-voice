@@ -1,0 +1,134 @@
+/* Shared look for the walkthrough mockups. Each mockup is a 1280x720 desktop
+   in the current Omarchy theme (Abstract Black roles, as in the earlier popup
+   mockup), rendered with `omarchy agent look page FILE --size 1280x720`. */
+:root {
+  color-scheme: dark;
+  --desktop: #050505;
+  --bar: #111;
+  --panel: #0b0b0b;
+  --text: #d7dae0;
+  --secondary: #a0a3a8;
+  --accent: #8fb4de;
+  --warn: #e06c75;
+  --ok: #98c379;
+  --control: color-mix(in srgb, var(--text) 40%, transparent);
+  --selected: color-mix(in srgb, var(--text) 18%, transparent);
+  --hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --divider: color-mix(in srgb, var(--text) 12%, transparent);
+  --track: color-mix(in srgb, var(--text) 18%, transparent);
+  --frame: #3a3d42;
+  font: 11px/1.45 "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; }
+body {
+  color: var(--text); position: relative;
+  background:
+    radial-gradient(ellipse at 20% 30%, #1a1c20 0, transparent 55%),
+    radial-gradient(ellipse at 80% 80%, #15171a 0, transparent 50%),
+    var(--desktop);
+}
+button { font: inherit; color: inherit; background: transparent; }
+
+/* --- the bar ------------------------------------------------------------ */
+.bar { position: absolute; inset: 0 0 auto 0; height: 26px; background: var(--bar);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
+  font-size: 12px; color: var(--secondary); }
+.bar .ws { display: flex; gap: 10px; }
+.bar .ws b { color: var(--text); font-weight: 400; }
+.bar .clock { color: var(--text); }
+.bar .tray { display: flex; gap: 12px; align-items: center; }
+.bar .mic { position: relative; color: var(--text); padding: 0 4px; }
+.bar .mic::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: -4px; height: 1px; background: var(--text); }
+
+/* --- surfaces ----------------------------------------------------------- */
+.overlay { position: absolute; left: 275px; top: 70px; width: 730px; height: 580px;
+  background: var(--panel); border: 2px solid var(--frame); padding: 12px 14px; }
+.overlay .head { display: flex; justify-content: space-between; align-items: center;
+  padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.overlay .head h1 { font-size: 13px; margin: 0; }
+.overlay .head .esc { color: var(--secondary); font-size: 9px; }
+.overlay .body { display: grid; grid-template-columns: 154px 1fr; gap: 14px; height: calc(100% - 30px); padding-top: 8px; }
+.side { border-right: 1px solid var(--divider); padding-right: 12px; display: flex; flex-direction: column; gap: 3px; }
+.side .search { border: 1px solid var(--control); padding: 5px 8px; color: var(--secondary); margin-bottom: 8px; }
+.side .nav { padding: 3px 8px; color: var(--secondary); }
+.side .nav.on { background: var(--selected); color: var(--text); }
+.page h2 { font-size: 12px; margin: 0; }
+.page .sub { color: var(--secondary); font-size: 9px; margin: 2px 0 12px; }
+.card { border: 1px solid var(--divider); padding: 9px 10px; margin-bottom: 8px; }
+.card h3 { font-size: 11px; margin: 0 0 3px; }
+.card .hint { color: var(--secondary); font-size: 9px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.control { min-height: 24px; padding: 3px 8px; border: 1px solid var(--control); display: inline-flex; align-items: center; gap: 6px; }
+.control.primary { border-color: var(--text); background: var(--selected); }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; color: var(--secondary); }
+.track { width: 35px; height: 18px; padding: 2px; border: 1px solid var(--control); background: var(--hover); display: flex; align-items: center; }
+.track::after { content: ""; width: 12px; height: 12px; background: var(--secondary); }
+.on > .track { background: var(--selected); border-color: transparent; justify-content: flex-end; }
+.on > .track::after { background: var(--text); }
+.meter { height: 4px; background: var(--track); position: relative; margin-top: 6px; }
+.meter i { display: block; height: 100%; width: 34%; background: var(--text); }
+.meter::after { content: ""; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px; background: var(--warn); }
+
+.popup { position: absolute; width: 318px; padding: 12px; background: var(--panel);
+  border: 2px solid transparent;
+  background: linear-gradient(var(--panel), var(--panel)) padding-box, linear-gradient(180deg, #555b65, #242b32) border-box; }
+.popup .sec { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.cap { font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--secondary); }
+
+.hud { position: absolute; width: 380px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--frame); font-size: 10px; }
+.hud .who { display: flex; justify-content: space-between; color: var(--secondary); font-size: 9px; margin-bottom: 4px; }
+.hud .who b { color: var(--text); font-weight: 500; }
+.hud .line { border-left: 2px solid var(--accent); padding-left: 7px; margin: 3px 0; }
+.hud .line.you { border-color: var(--secondary); color: var(--secondary); }
+
+/* --- tour pieces --------------------------------------------------------- */
+/* The scrim: a box-shadow around the lit target darkens everything else. */
+.spot { position: absolute; outline: 1px solid var(--accent); outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(143,180,222,.18), 0 0 0 9999px rgba(0,0,0,.62); z-index: 50; pointer-events: none; }
+.spot.ring { border-radius: 2px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.62); z-index: 40; }
+
+.coach { position: absolute; z-index: 60; width: 300px; background: var(--panel);
+  border: 1px solid var(--accent); padding: 12px 13px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.coach .kicker { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.coach h4 { margin: 0 0 5px; font-size: 13px; }
+.coach p { margin: 0 0 6px; color: var(--text); }
+.coach p.dim { color: var(--secondary); font-size: 10px; }
+.coach .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.coach .dots { display: flex; gap: 4px; align-items: center; color: var(--secondary); font-size: 9px; }
+.coach .dots i { width: 5px; height: 5px; background: var(--track); display: inline-block; }
+.coach .dots i.done { background: var(--secondary); }
+.coach .dots i.now { background: var(--accent); width: 12px; }
+.coach .btns { display: flex; gap: 5px; }
+.coach .btn { padding: 2px 8px; border: 1px solid var(--control); font-size: 10px; }
+.coach .btn.go { border-color: var(--accent); color: var(--panel); background: var(--accent); }
+.coach .btn.ghost { border-color: transparent; color: var(--secondary); }
+.keys { color: var(--secondary); font-size: 9px; margin-top: 6px; }
+kbd { font: inherit; border: 1px solid var(--control); padding: 0 3px; font-size: 9px; }
+/* Caret: a small square rotated, on the side facing the target. */
+.coach::before { content: ""; position: absolute; width: 10px; height: 10px; background: var(--panel); transform: rotate(45deg); }
+.coach.up::before { top: -6px; left: var(--caret, 24px); border-left: 1px solid var(--accent); border-top: 1px solid var(--accent); }
+.coach.down::before { bottom: -6px; left: var(--caret, 24px); border-right: 1px solid var(--accent); border-bottom: 1px solid var(--accent); }
+.coach.left::before { left: -6px; top: var(--caret, 24px); border-left: 1px solid var(--accent); border-bottom: 1px solid var(--accent); }
+.coach.right::before { right: -6px; top: var(--caret, 24px); border-right: 1px solid var(--accent); border-top: 1px solid var(--accent); }
+.coach.center::before { display: none; }
+
+/* The guide's own card: same shape, signed with its name, a live ear. */
+.guide { border-color: var(--accent); }
+.guide .sig { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 10px; color: var(--secondary); }
+.guide .sig .av { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--accent); color: var(--accent); font-size: 11px; }
+.guide .sig b { color: var(--text); font-weight: 500; }
+.guide .said { font-size: 11.5px; }
+.ear { display: inline-flex; align-items: center; gap: 2px; height: 10px; }
+.ear i { width: 2px; background: var(--accent); display: inline-block; }
+.ear i:nth-child(1){height:4px}.ear i:nth-child(2){height:9px}.ear i:nth-child(3){height:6px}.ear i:nth-child(4){height:10px}.ear i:nth-child(5){height:5px}
+
+/* A caption strip under every mockup naming it, outside the "screen" look. */
+.label { position: absolute; left: 12px; bottom: 10px; z-index: 90; font-size: 10px; color: var(--secondary);
+  background: rgba(0,0,0,.7); padding: 3px 8px; border: 1px solid var(--divider); }
+.label b { color: var(--text); }
+/* Eighteen dots and two buttons do not always fit on one line: wrap, never break a label. */
+.coach .foot { flex-wrap: wrap; gap: 8px; }
+.coach .foot .btns { margin-left: auto; }
+.coach .btn, .coach .dots span { white-space: nowrap; }

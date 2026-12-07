@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>A4 · A real permission card during the guide</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.perm { position: absolute; z-index: 80; left: 410px; top: 205px; width: 466px; background: var(--panel);
+  border: 2px solid var(--frame); padding: 14px 14px 12px; box-shadow: 0 14px 40px rgba(0,0,0,.7); }
+.perm .t { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.perm .t h3 { margin: 0; color: var(--warn); font-size: 13px; }
+.perm .t span { color: var(--secondary); font-size: 9px; }
+.perm .who { margin: 9px 0 7px; }
+.perm .cmd { border: 2px solid #4a4d52; background: #171717; padding: 7px 8px 18px; font-size: 10px; }
+.perm .n { color: var(--secondary); font-size: 9px; margin: 6px 0 8px; }
+.perm .b { display: flex; gap: 6px; }
+.perm .b span { border: 1px solid var(--control); padding: 4px 9px; color: var(--accent); }
+.perm .b span:first-child { color: var(--text); }
+.perm .fine { color: var(--secondary); font-size: 9px; margin-top: 8px; }
+.stepped { position: absolute; z-index: 80; left: 410px; top: 438px; width: 466px; display: flex; gap: 8px; align-items: center;
+  color: var(--secondary); font-size: 10px; padding: 6px 8px; border: 1px dashed var(--divider); background: rgba(11,11,11,.9); }
+.hud { right: 12px; top: 34px; }
+.paused { display: inline-flex; gap: 2px; } .paused i { width: 2px; height: 9px; background: var(--secondary); display: inline-block; }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:10</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+
+<div class="overlay">
+  <div class="head"><h1>Agent Voice</h1><span class="esc">esc to close</span></div>
+  <div class="body">
+    <div class="side">
+      <div class="search">󰍉 Search settings</div>
+      <div class="nav">Overview</div><div class="nav">Agents</div><div class="nav">Agent details</div>
+      <div class="nav">Communal</div><div class="nav">Crew map</div><div class="nav">Chats</div>
+      <div class="nav">Listening</div><div class="nav">Conversation</div><div class="nav on">Voice and sounds</div>
+      <div class="nav">Other settings</div><div class="nav">About</div>
+    </div>
+    <div class="page">
+      <h2>Voice and sounds</h2>
+      <div class="sub">How replies sound, and the small sounds around them.</div>
+      <div class="card"><h3>Voice</h3><div class="hint">Piper, on this machine.</div></div>
+      <div class="card"><h3>Loudness</h3><div class="hint">Reply volume 65% · Chime volume 45%</div></div>
+      <div class="card"><h3>Speed</h3><div class="hint">1.0×</div></div>
+      <div class="card"><h3>Chimes</h3><div class="hint">On</div></div>
+    </div>
+  </div>
+</div>
+<div class="scrim"></div>
+
+<div class="perm">
+  <div class="t"><h3>Allow Hazel to run this shell command?</h3><span>denied in 44s</span></div>
+  <div class="who">The agent “Hazel” wants to run Bash.</div>
+  <div class="cmd">git push fork feature-branch</div>
+  <div class="n">28 characters</div>
+  <div class="b"><span>Deny</span><span>Allow once</span><span>Allow all in this chat</span></div>
+  <div class="fine">Doing nothing denies it. Read-only tools are never asked about. “Allow all in this chat” lasts until a new conversation starts or the service restarts.</div>
+</div>
+
+<div class="stepped"><span style="color:var(--accent)">󰚩</span>The guide stepped back. Answer this yourself; it carries on after.</div>
+
+<div class="hud" style="z-index:85">
+  <div class="who"><span><b>Guide</b> · <span class="paused"><i></i><i></i></span> waiting while you answer that</span><span>more ›</span></div>
+  <div class="line you">ok, that's better</div>
+  <div class="line">Good. Next is what happens when an agent asks before it acts…</div>
+</div>
+
+<div class="label"><b>A4</b> · A real card arrives · the guide's light is gone and it cannot point at the card; the person answers it alone</div>
+</body></html>

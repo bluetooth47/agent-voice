@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>A2 · The guide pointing at Open mic</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.seg { display: inline-flex; border: 1px solid var(--control); }
+.seg span { padding: 3px 10px; color: var(--secondary); }
+.seg span.on { background: var(--selected); color: var(--text); }
+.tl { display: flex; gap: 0; margin-top: 8px; height: 16px; font-size: 9px; color: var(--panel); }
+.tl span { display: grid; place-items: center; }
+.footlink { color: var(--accent); font-size: 9px; }
+.hud { right: 12px; top: 34px; }
+.coach.guide .foot .lis { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 10px; }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:08</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic" style="color:var(--accent)">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+
+<div class="overlay">
+  <div class="head"><h1>Agent Voice</h1><span class="esc">esc to close</span></div>
+  <div class="body">
+    <div class="side">
+      <div class="search">󰍉 Search settings</div>
+      <div class="nav">Overview</div><div class="nav">Agents</div><div class="nav">Agent details</div>
+      <div class="nav">Communal</div><div class="nav">Crew map</div><div class="nav">Chats</div>
+      <div class="nav">Listening</div><div class="nav on">Conversation</div><div class="nav">Voice and sounds</div>
+      <div class="nav">Other settings</div><div class="nav">About</div>
+    </div>
+    <div class="page">
+      <h2>Conversation</h2>
+      <div class="sub">How a turn starts, how long it waits for you, and when it ends.</div>
+      <div class="card">
+        <div class="row"><div><h3>Pace</h3><div class="hint">How quickly it decides you have finished.</div></div>
+          <div class="seg"><span>Patient</span><span class="on">Normal</span><span>Brisk</span></div></div>
+      </div>
+      <div class="card" id="openmic">
+        <div class="row"><div><h3>Open mic</h3><div class="hint">Listens for a few minutes without the wake phrase.</div></div>
+          <span class="switch">Off <span class="track"></span></span></div>
+        <div class="row" style="margin-top:8px"><span class="hint">Stays open for 3 min after the last thing said</span><span class="control" style="font-size:10px">Turn on now</span></div>
+      </div>
+      <div class="card">
+        <div class="row"><div><h3>Follow-up</h3><div class="hint">After a reply, keep listening briefly so you can answer back.</div></div>
+          <span class="switch on">On <span class="track"></span></span></div>
+        <div class="tl"><span style="width:30%; background:var(--secondary)">you</span><span style="width:40%; background:var(--accent)">reply</span><span style="width:30%; background:var(--track); color:var(--text)">6 s to answer</span></div>
+      </div>
+      <div class="card"><h3>Ending a turn</h3><div class="hint">Say “stop”, press the key again, or just stop talking.</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="spot" data-for="openmic"></div>
+
+<div class="coach left guide" data-near="openmic" style="left:1004px; top:182px; width:262px; --caret:36px;">
+  <div class="sig"><span class="av">󰚩</span><span><b>Guide</b> · Claude Code · pointing</span></div>
+  <p class="said">“This is open mic. Switch it on and it listens without the wake phrase for a few minutes, so a back-and-forth doesn't need ‘hey claude’ every time.”</p>
+  <div class="foot">
+    <span class="lis"><span class="ear"><i></i><i></i><i></i><i></i><i></i></span>listening, just talk</span>
+    <div class="btns"><span class="btn">End guide</span></div>
+  </div>
+</div>
+
+<div class="hud" style="z-index:70">
+  <div class="who"><span><b>Guide</b> · listening</span><span>more ›</span></div>
+  <div class="line you">what's open mic for?</div>
+  <div class="line">This is open mic. Switch it on and it listens without…</div>
+</div>
+
+<div class="label"><b>A2</b> · The guide pointing · it lights the real control and says what it does; the switch stays yours to click</div>
+<script>
+for (const sp of document.querySelectorAll('.spot[data-for]')) {
+  const r = document.getElementById(sp.dataset.for).getBoundingClientRect();
+  Object.assign(sp.style, {left: r.left+'px', top: r.top+'px', width: r.width+'px', height: r.height+'px'});
+  const c = document.querySelector('.coach[data-near="'+sp.dataset.for+'"]');
+  if (c) c.style.top = (r.top + r.height/2 - 40) + 'px';
+}
+</script>
+</body></html>

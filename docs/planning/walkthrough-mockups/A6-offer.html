@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>A6 · The guide offers a change</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.slider { display: grid; grid-template-columns: 120px 1fr 44px; align-items: center; gap: 10px; padding: 6px 0; }
+.slider .t { height: 4px; background: var(--track); position: relative; }
+.slider .t i { display: block; height: 100%; background: var(--text); }
+.slider .t b { position: absolute; top: -5px; width: 4px; height: 14px; background: var(--text); }
+.slider .v { text-align: right; color: var(--secondary); }
+.voice { display: flex; gap: 6px; align-items: center; }
+.hud { right: 12px; top: 34px; }
+.coach.guide .foot .lis { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 10px; }
+.arrowhint { color: var(--accent); }
+.offer { margin: 8px 0 4px; border: 1px solid var(--divider); padding: 7px 8px; }
+.offer .k { color: var(--secondary); font-size: 9px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+.offer .chg { display: flex; gap: 8px; align-items: baseline; } .offer .chg .n { flex: 1; }
+.offer .old { color: var(--secondary); text-decoration: line-through; }
+.offer .new { color: var(--text); }
+.offer .why { color: var(--secondary); font-size: 9px; margin-top: 5px; }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:11</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic" style="color:var(--accent)">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+
+<div class="overlay">
+  <div class="head"><h1>Agent Voice</h1><span class="esc">esc to close</span></div>
+  <div class="body">
+    <div class="side">
+      <div class="search">󰍉 Search settings</div>
+      <div class="nav">Overview</div><div class="nav">Agents</div><div class="nav">Agent details</div>
+      <div class="nav">Communal</div><div class="nav">Crew map</div><div class="nav">Chats</div>
+      <div class="nav">Listening</div><div class="nav">Conversation</div><div class="nav on">Voice and sounds</div>
+      <div class="nav">Other settings</div><div class="nav">About</div>
+    </div>
+    <div class="page">
+      <h2>Voice and sounds</h2>
+      <div class="sub">How replies sound, and the small sounds around them.</div>
+      <div class="card">
+        <div class="row"><div><h3>Voice</h3><div class="hint">Piper, on this machine.</div></div>
+          <div class="voice"><span class="control">en_US · amy · medium ▾</span><span class="control">▶ Hear it</span></div></div>
+      </div>
+      <div class="card">
+        <h3>Loudness</h3>
+        <div class="slider"><span>Reply volume</span><span class="t"><i style="width:80%"></i><b style="left:80%"></b></span><span class="v">80%</span></div>
+        <div class="slider"><span>Chime volume</span><span class="t"><i style="width:45%"></i><b style="left:45%"></b></span><span class="v">45%</span></div>
+      </div>
+      <div class="card">
+        <div class="slider" id="spd" style="padding:0"><span>Speed</span><span class="t"><i style="width:50%"></i><b style="left:50%"></b></span><span class="v">1.0×</span></div>
+      </div>
+      <div class="card">
+        <div class="row"><div><h3>Chimes</h3><div class="hint">A short sound when it starts and stops listening.</div></div>
+          <span class="switch on">On <span class="track"></span></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="spot" data-for="spd"></div>
+
+<div class="coach left guide" data-near="spd" style="left:1004px; width:262px; --caret:36px;">
+  <div class="sig"><span class="av">󰚩</span><span><b>Guide</b> · Claude Code · offering</span></div>
+  <p class="said">“You said replies feel a bit rushed. Want me to slow them down a touch?”</p>
+  <div class="offer">
+    <div class="k">Set it for me · Voice and sounds</div>
+    <div class="chg"><span class="n">Speed</span>
+      <span class="old">1.0×</span><span class="arrowhint">→</span><span class="new">0.9×</span></div>
+    <div class="why">Nothing changes until you press Apply.</div>
+  </div>
+  <div class="foot">
+    <span class="lis"><span class="ear"><i></i><i></i><i></i><i></i><i></i></span>listening</span>
+    <div class="btns"><span class="btn ghost">Not now</span><span class="btn go">Apply</span></div>
+  </div>
+</div>
+
+<div class="hud" style="z-index:70">
+  <div class="who"><span><b>Guide</b> · speaking</span><span>more ›</span></div>
+  <div class="line you">it talks a bit fast for me</div>
+  <div class="line">Want me to slow it down a touch? Press Apply if so.</div>
+</div>
+
+<div class="label"><b>A6</b> · An offer · the guide asks what you prefer and proposes a change; only your Apply makes it</div>
+<script>
+for (const sp of document.querySelectorAll('.spot[data-for]')) {
+  const r = document.getElementById(sp.dataset.for).getBoundingClientRect();
+  Object.assign(sp.style, {left: (r.left-6)+'px', top: r.top+'px', width: (r.width+12)+'px', height: r.height+'px'});
+  const c = document.querySelector('.coach[data-near="'+sp.dataset.for+'"]');
+  if (c) c.style.top = (r.top + r.height/2 - 40) + 'px';
+}
+</script>
+</body></html>

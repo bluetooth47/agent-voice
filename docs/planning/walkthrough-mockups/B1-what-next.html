@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>B1 · Setup's Done page: what next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.steps { display:flex; gap:18px; font-size:10px; color:var(--secondary); margin:4px 0 16px; }
+.steps span::before { content:"✓ "; color:var(--secondary); }
+.steps span.now { color:var(--text); }
+.steps span.now::before { content:"● "; color:var(--accent); }
+.info { display:grid; grid-template-columns:110px 1fr; gap:5px 12px; font-size:10.5px; margin-bottom:16px; }
+.info .k { color:var(--secondary); }
+.next { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+.choice { border:1px solid var(--divider); padding:12px; min-height:142px; display:flex; flex-direction:column; gap:6px; }
+.choice .ic { font-size:18px; color:var(--secondary); }
+.choice h3 { margin:0; font-size:12px; }
+.choice p { margin:0; color:var(--secondary); font-size:10px; flex:1; }
+.choice .meta { font-size:9px; color:var(--secondary); }
+.choice.rec { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 6%, transparent); }
+.choice.rec .ic { color:var(--accent); }
+.choice.rec .meta { color:var(--accent); }
+.foot2 { display:flex; justify-content:space-between; align-items:center; margin-top:16px; padding-top:10px; border-top:1px solid var(--divider); color:var(--secondary); font-size:9px; }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:02</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+<div class="overlay" style="left:255px; width:770px;">
+  <div class="head"><h1>Agent Voice · Setup</h1><span class="esc">esc to close</span></div>
+  <div style="padding:12px 6px 0;">
+    <div class="steps"><span>Microphone</span><span>Wake word</span><span>Your agent</span><span class="now">Done</span></div>
+    <div style="font-size:15px; font-weight:700; margin-bottom:10px;">Ready</div>
+    <div class="info">
+      <span class="k">Microphone</span><span>the gate follows the room</span>
+      <span class="k">Wake word</span><span>“hey claude”, heard by openWakeWord</span>
+      <span class="k">Agent</span><span>Claude, on Omarchy's default (Claude Code)</span>
+      <span class="k">Service</span><span>running</span>
+    </div>
+    <div class="cap" style="margin-bottom:8px;">What next</div>
+    <div class="next">
+      <div class="choice rec">
+        <span class="ic">󰆾</span>
+        <h3>Show me around</h3>
+        <p>Ten short stops: the bar icon, the controls, the readout, the permission card and the pages you will use most.</p>
+        <span class="meta">about 2 minutes · no agent needed</span>
+        <span class="control primary" style="justify-content:center;">Start the tour</span>
+      </div>
+      <div class="choice">
+        <span class="ic">󰚩</span>
+        <h3>Talk me through it</h3>
+        <p>A guide talks you round and points at things on screen. Interrupt with any question, out loud.</p>
+        <span class="meta">uses Claude Code · open mic while it runs</span>
+        <span class="control" style="justify-content:center;">Start the guide…</span>
+      </div>
+      <div class="choice">
+        <span class="ic">󰉋</span>
+        <h3>I'll explore</h3>
+        <p>Go straight to the settings. Both walkthroughs stay on the About page for later.</p>
+        <span class="meta">&nbsp;</span>
+        <span class="control" style="justify-content:center;">Open the settings</span>
+      </div>
+    </div>
+    <div class="foot2"><span>Say “hey claude”, then what you want. Ctrl+F finds any setting.</span><span><kbd>Tab</kbd> moves · <kbd>Enter</kbd> picks</span></div>
+  </div>
+</div>
+<div class="label"><b>B1</b> · Setup's Done page grows a "What next" row. The tour is suggested; the guide's button ends in … because a consent card comes first</div>
+</body></html>

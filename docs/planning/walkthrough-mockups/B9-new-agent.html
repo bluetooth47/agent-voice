@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>B9 · Tour stop 11, continued: naming it</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.chips { display:flex; gap:5px; align-items:center; }
+.chip { border:1px solid var(--control); padding:0 6px; font-size:9px; color:var(--secondary); border-radius:8px; }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.agenthead { display:flex; justify-content:space-between; align-items:center; margin: 0 0 8px; padding: 4px 0; }
+.agenthead b { font-weight:500; }
+.agenthead .q { color: var(--secondary); font-size: 10px; }
+.cols { display:grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.f { margin: 6px 0; }
+.f .l { font-size: 10px; } .f .h { color: var(--secondary); font-size: 9px; margin: 1px 0 3px; }
+.f .in { border: 1px solid var(--control); padding: 3px 7px; font-size: 10px; }
+.f .in.dim { color: var(--secondary); }
+.f .in.new { border-color: var(--accent); }
+.two { display:grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.levels { display:flex; gap:5px; flex-wrap: wrap; }
+.levels span { border:1px solid var(--control); padding: 2px 7px; font-size: 10px; }
+.levels span.on { background: var(--selected); border-color: var(--text); }
+.tlist { color: var(--secondary); font-size: 9px; line-height: 1.6; }
+.addrow { display:flex; align-items:center; gap: 10px; margin-top: 6px; }
+.addrow .hint { color: var(--secondary); font-size: 9px; }
+.collapsed { border:1px solid var(--divider); padding: 6px 10px; margin-bottom: 6px; display:flex; justify-content:space-between; align-items:center; }
+.collapsed .q { color: var(--secondary); font-size: 10px; }
+.side .nav.lit { color: var(--text); }
+.side .nav.lit::after { content:attr(data-n); float:right; color:var(--accent); font-size:9px; }
+.pagelist { display:grid; grid-template-columns:auto 1fr; gap:5px 10px; margin:6px 0 10px; font-size:10.5px; }
+.pagelist em { color:var(--secondary); font-style:normal; }
+.tabs { display:flex; gap: 14px; border-bottom: 1px solid var(--divider); margin-bottom: 8px; font-size: 10px; color: var(--secondary); }
+.tabs span { padding: 3px 0; } .tabs span.on { color: var(--text); border-bottom: 1px solid var(--text); }
+.box { border: 1px solid var(--control); padding: 6px 8px; font-size: 10px; color: var(--secondary); min-height: 54px; }
+.slider { display: grid; grid-template-columns: 120px 1fr 44px; align-items: center; gap: 10px; padding: 5px 0; font-size: 10px; }
+.slider .t { height: 4px; background: var(--track); position: relative; }
+.slider .t i { display: block; height: 100%; background: var(--text); }
+.slider .t b { position: absolute; top: -5px; width: 4px; height: 14px; background: var(--text); }
+.slider .v { text-align: right; color: var(--secondary); }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:08</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+<div class="overlay">
+  <div class="head"><h1>Agent Voice</h1><span class="esc">esc to close</span></div>
+  <div class="body">
+    <div class="side">
+      <div class="search">󰍉 Search settings</div>
+      <div class="nav" id="nav-overview">󰕮 Overview</div><div class="nav on" id="nav-agents">󰚩 Agents</div><div class="nav" id="nav-agent-details">󰈙 Agent details</div><div class="nav" id="nav-communal">󰡉 Communal</div><div class="nav" id="nav-crew-map">󰀻 Crew map</div><div class="nav" id="nav-chats">󰭹 Chats</div><div class="nav" id="nav-listening">󰍬 Listening</div><div class="nav" id="nav-conversation">󰍩 Conversation</div><div class="nav" id="nav-voice-and-sounds">󰕾 Voice and sounds</div><div class="nav" id="nav-other-settings">󰒓 Other settings</div><div class="nav" id="nav-about">󰋼 About</div>
+    </div>
+    <div class="page"><h2>Agents</h2><div class="sub">Who answers, what each one may do, and where. Click an agent to open it.</div><div class="collapsed"><span>● <b>Claude</b> <span class="q">“claude” · idle</span></span><span class="q">›</span></div><div class="agenthead" style="margin-top:4px"><span>● <b>New agent</b> <span class="q">no wake phrase yet</span></span>
+  <span class="chips"><span class="chip">Same voice as Claude</span><span class="chip">Claude Code</span><span class="chip">Ask first</span></span></div>
+  <div class="card" id="newid"><h3>Identity</h3><div class="hint">Give it a name and a phrase of its own.</div>
+  <div class="two"><div class="f"><div class="l">Name</div><div class="h">Shown on screen.</div><div class="in new">Nova▏</div></div>
+  <div class="f"><div class="l">Wake phrase</div><div class="h">What wakes it. Pick one that sounds nothing like “claude”.</div><div class="in new dim">nova</div></div></div>
+  <div class="f"><div class="l">Runs on</div><div class="h">It can be a different program from Claude.</div><div class="in">Omarchy's default (Claude Code) ▾</div></div></div></div>
+  </div>
+</div>
+<div class="spot" data-for="newid"></div>
+<div class="coach left" data-near="newid" style="left:1012px; width:254px; --caret:30px;">
+  <div class="kicker">Tour · Agents · your new agent</div>
+  <h4>Name it, and give it a phrase</h4>
+  <p>Type a name, then a wake phrase. A short, distinct word works best; one that sounds like “claude” will wake the wrong one.</p>
+  <p class="dim">Everything else starts the same as Claude, and you can change it below. Agent details is where you tell it what it is for.</p>
+  <div class="foot">
+    <div class="dots"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span style="margin-left:6px">11 of 18</span></div>
+  </div>
+  <div class="btns" style="justify-content:flex-end; margin-top:8px;"><span class="btn ghost">Back</span><span class="btn go">Done naming ›</span></div>
+</div>
+<div class="label"><b>B9</b> · Stop 11, continued · only if they pressed “Add one now”: the new agent open, name and phrase lit, the tour waiting</div>
+<script>
+const spots = [...document.querySelectorAll('.spot[data-for]')];
+for (const sp of spots) {
+  const r = document.getElementById(sp.dataset.for).getBoundingClientRect();
+  Object.assign(sp.style, {left: (r.left-4)+'px', top: (r.top-2)+'px', width: (r.width+8)+'px', height: (r.height+4)+'px'});
+}
+if (spots.length > 1) { // several lit: one shared scrim, and the targets lifted above it
+  const sc = document.createElement('div'); sc.className = 'scrim'; document.body.appendChild(sc);
+  for (const sp of spots) {
+    sp.style.boxShadow = '0 0 0 4px rgba(143,180,222,.18)';
+    const t = document.getElementById(sp.dataset.for);
+    Object.assign(t.style, {position: 'relative', zIndex: 55, background: 'var(--panel)', color: 'var(--text)'});
+  }
+}
+for (const c of document.querySelectorAll('.coach[data-near]')) {
+  const t = document.getElementById(c.dataset.near); if (!t) continue;
+  const r = t.getBoundingClientRect();
+  if (c.classList.contains('left') || c.classList.contains('right')) {
+    let top = r.top + Math.min(r.height/2, 40) - 30; top = Math.max(34, Math.min(top, 700 - c.offsetHeight - 30));
+    c.style.top = top + 'px';
+    c.style.setProperty('--caret', Math.max(14, Math.min(r.top + Math.min(r.height/2,40) - top - 5, c.offsetHeight - 20)) + 'px');
+  }
+}
+</script>
+</body></html>

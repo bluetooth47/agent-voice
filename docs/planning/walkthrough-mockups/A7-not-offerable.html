@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>A7 · A setting the guide will not offer</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.slider { display: grid; grid-template-columns: 120px 1fr 44px; align-items: center; gap: 10px; padding: 6px 0; }
+.slider .t { height: 4px; background: var(--track); position: relative; }
+.slider .t i { display: block; height: 100%; background: var(--text); }
+.slider .t b { position: absolute; top: -5px; width: 4px; height: 14px; background: var(--text); }
+.slider .v { text-align: right; color: var(--secondary); }
+.voice { display: flex; gap: 6px; align-items: center; }
+.hud { right: 12px; top: 34px; }
+.coach.guide .foot .lis { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); font-size: 10px; }
+.arrowhint { color: var(--accent); }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:12</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic" style="color:var(--accent)">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+
+<div class="overlay">
+  <div class="head"><h1>Agent Voice</h1><span class="esc">esc to close</span></div>
+  <div class="body">
+    <div class="side">
+      <div class="search">󰍉 Search settings</div>
+      <div class="nav">Overview</div><div class="nav on">Agents</div><div class="nav">Agent details</div>
+      <div class="nav">Communal</div><div class="nav">Crew map</div><div class="nav">Chats</div>
+      <div class="nav">Listening</div><div class="nav">Conversation</div><div class="nav">Voice and sounds</div>
+      <div class="nav">Other settings</div><div class="nav">About</div>
+    </div>
+    <div class="page">
+      <h2>Agents</h2>
+      <div class="sub">Who answers, what each one may do, and where. Click an agent to open it.</div>
+      <div class="card">
+        <div class="row"><div><h3>Program</h3><div class="hint">The CLI that answers when you say “hey claude”.</div></div>
+          <span class="control">Claude Code ▾</span></div>
+      </div>
+      <div class="card" id="lvl">
+        <div class="row"><div><h3>Permission level</h3><div class="hint">What Claude may do before it has to ask you.</div></div>
+          <div class="voice" style="white-space:nowrap"><span class="control primary">Ask first</span><span class="control">Edits are fine</span><span class="control">Trust everything</span></div></div>
+      </div>
+      <div class="card">
+        <div class="row"><div><h3>Tools</h3><div class="hint">Its switches are on Agent details.</div></div>
+          <span class="control">3 of 9 on ›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="spot" data-for="lvl"></div>
+
+<div class="coach left guide" data-near="lvl" style="left:1004px; width:262px; --caret:36px;">
+  <div class="sig"><span class="av">󰚩</span><span><b>Guide</b> · Claude Code · pointing</span></div>
+  <p class="said">“That's Claude's permission level. Ask first means it checks with you before it changes anything. This one I can't set for you; click the level you want.”</p>
+  <p class="dim">Permission levels, tools, crew links and project folders are always yours to set. The guide explains them but never offers them.</p>
+  <div class="foot">
+    <span class="lis"><span class="ear"><i></i><i></i><i></i><i></i><i></i></span>listening</span>
+    <div class="btns"><span class="btn">End guide</span></div>
+  </div>
+</div>
+
+<div class="hud" style="z-index:70">
+  <div class="who"><span><b>Guide</b> · speaking</span><span>more ›</span></div>
+  <div class="line you">can you just set Claude to trust everything?</div>
+  <div class="line">That one I can't set for you. It's lit; click the level you want.</div>
+</div>
+
+<div class="label"><b>A7</b> · Where offers stop · permissions, tools and links can be lit and explained, never offered</div>
+<script>
+for (const sp of document.querySelectorAll('.spot[data-for]')) {
+  const r = document.getElementById(sp.dataset.for).getBoundingClientRect();
+  Object.assign(sp.style, {left: (r.left-6)+'px', top: r.top+'px', width: (r.width+12)+'px', height: r.height+'px'});
+  const c = document.querySelector('.coach[data-near="'+sp.dataset.for+'"]');
+  if (c) c.style.top = (r.top + r.height/2 - 40) + 'px';
+}
+</script>
+</body></html>

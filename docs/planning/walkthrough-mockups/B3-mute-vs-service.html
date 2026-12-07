@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>B3 · Tour stop 3: mute versus the service</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.hero { display:grid; grid-template-columns:22px 1fr auto; gap:9px; align-items:center; }
+.hero h1 { font-size:13px; margin:0; }
+.agents { display:grid; grid-template-columns:repeat(2,1fr); gap:4px; margin-top:6px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-top:6px; font-size:10px; }
+.tag { position:absolute; z-index:61; font-size:9px; letter-spacing:.06em; text-transform:uppercase; color:var(--panel); background:var(--accent); padding:1px 6px; }
+.compare { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0 4px; }
+.compare div { border:1px solid var(--divider); padding:7px 8px; font-size:10px; }
+.compare b { display:block; font-size:10.5px; margin-bottom:3px; }
+.compare span { color:var(--secondary); }
+</style>
+<body>
+<div class="bar">
+  <div class="ws"><b>1</b><span>2</span><span>3</span><span>4</span></div>
+  <div class="clock">Sunday 13:04</div>
+  <div class="tray"><span>󰂯</span><span>󰖩</span><span class="mic">󰍬</span><span>󰕾</span><span>󰁹 82%</span></div>
+</div>
+
+<div class="popup" style="left:942px; top:30px;">
+  <div class="hero">
+    <span style="font-size:19px;">󰍬</span>
+    <div><h1>Agent Voice</h1><div class="cap">Waiting for wake phrase</div></div>
+    <span class="switch on" id="svc">Service on<span class="track"></span></span>
+  </div>
+  <div class="sec">
+    <div class="row"><span class="cap">Mic level</span><span class="control" id="mute">󰍭 Mute mic</span></div>
+    <div class="meter"><i></i></div>
+    <div class="row" style="margin-top:9px;"><div>Open mic<div class="cap" style="text-transform:none;letter-spacing:0">Listen without a wake phrase</div></div><span class="switch">Off<span class="track"></span></span></div>
+  </div>
+  <div class="sec">
+    <div class="row"><span class="cap">Agents</span><span class="cap" style="text-transform:none;letter-spacing:0">Claude · Idle · Ask first</span></div>
+    <div class="agents"><span class="control" style="justify-content:center;background:var(--selected)">✓ Claude</span><span class="control" style="justify-content:center">Sora</span></div>
+    <div class="control" style="width:100%; margin-top:6px; color:var(--secondary)">Type to Claude…</div>
+  </div>
+  <div class="sec">
+    <span class="cap">Voice and sounds</span>
+    <div class="opts"><span class="control">✓ Speak replies</span><span class="control">✓ Readout</span><span class="control">✓ Chimes</span><span class="control">✓ Headset interrupt</span></div>
+  </div>
+  <div class="sec" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;"><span class="control" style="justify-content:center">󰭹 Chats</span><span class="control" style="justify-content:center">󰒓 All settings</span></div>
+</div>
+
+<!-- two lights: the service switch and Mute mic -->
+<div class="spot" style="left:1146px; top:44px; width:104px; height:26px; box-shadow:0 0 0 4px rgba(143,180,222,.18);"></div>
+<div class="spot" style="left:1158px; top:92px; width:92px; height:26px; box-shadow:0 0 0 4px rgba(143,180,222,.18);"></div>
+<!-- the scrim, with the popup's two holes made by the spots' own shadows would double; draw one scrim with holes instead -->
+<svg style="position:absolute; inset:0; z-index:45; pointer-events:none;" width="1280" height="720">
+  <defs><mask id="m"><rect width="1280" height="720" fill="white"/>
+    <rect x="1143" y="41" width="110" height="32" fill="black"/>
+    <rect x="1155" y="89" width="98" height="32" fill="black"/></mask></defs>
+  <rect width="1280" height="720" fill="rgba(0,0,0,.62)" mask="url(#m)"/>
+</svg>
+<span class="tag" style="left:1186px; top:28px;">1</span>
+<span class="tag" style="left:1186px; top:122px;">2</span>
+
+<div class="coach right" style="left:590px; top:52px; width:340px; --caret:40px;">
+  <div class="kicker">Tour · The controls</div>
+  <h4>Two ways to stop listening</h4>
+  <div class="compare">
+    <div><b>① Service</b><span>Turns everything off and unloads it. Takes 3 to 4 seconds to come back.</span></div>
+    <div><b>② Mute mic</b><span>Lets go of the microphone, keeps everything warm. Back at once.</span></div>
+  </div>
+  <p class="dim">For a call or a quiet moment, use Mute. <kbd>Super</kbd>+<kbd>Ctrl</kbd>+<kbd>M</kbd> does it from anywhere.</p>
+  <div class="foot">
+    <div class="dots"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span style="margin-left:6px">3 of 18</span></div>
+    <div class="btns"><span class="btn ghost">Back</span><span class="btn go">Next ›</span></div>
+  </div>
+</div>
+<div class="label"><b>B3</b> · Stop 3 · the popup open for real, two controls lit and numbered, the card compares them</div>
+</body></html>
