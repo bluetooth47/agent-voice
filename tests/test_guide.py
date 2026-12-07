@@ -365,8 +365,48 @@ def started(daemon, monkeypatch, tmp_path):
     monkeypatch.setattr(daemon, "publish_agent", lambda: None)
     daemon.guide = guide_points.Pointer(path=tmp_path / "guide.json", locked=lambda: daemon.locked)
     daemon.enabled, daemon.locked = True, False
+    daemon.voices = voices = []
+    daemon.make_speaker = lambda voice: voices.append(voice) or FakeVoice(voice)
     daemon.sent, daemon.made = sent, made
     return daemon
+
+
+class FakeVoice:
+    def __init__(self, voice):
+        self.requested = self.name = voice
+        self.speed, self.cancelled = 100, 0
+
+    def superseded(self):
+        return False
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+def test_the_guide_speaks_in_the_main_agents_voice(started):
+    """Found live: every Guide turn read "heard → showed", never "spoke". A
+    crew turn talks through its persona's speaker, and the Guide's persona
+    was built without one, so nothing it said was heard."""
+    d = started
+    d.cfg._values.update(speakReplies=True, voice="ryan-high")
+    assert d.start_guide() == ""
+    p = d.guide_persona()
+    assert p.speaker is not None and p.speaker.requested == "ryan-high"
+    d._here.persona = p
+    try:
+        assert d.speaker is p.speaker, "its turns must reach its own speaker"
+    finally:
+        d._here.persona = None
+    voice = p.speaker
+    d.end_guide("you ended it")
+    assert voice.cancelled == 1 and p.speaker is None
+
+
+def test_the_guide_stays_quiet_when_replies_are_not_spoken(started):
+    d = started
+    d.cfg._values["speakReplies"] = False
+    assert d.start_guide() == ""
+    assert d.guide_persona().speaker is None and d.voices == []
 
 
 def test_start_builds_the_guide_takes_the_open_mic_and_says_hello(started):

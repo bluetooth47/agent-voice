@@ -5739,6 +5739,11 @@ class Daemon:
             return f"{label} could not be started for the guide."
         p = Persona(guide.GUIDE_ID, {"id": guide.GUIDE_ID, "label": guide.LABEL})
         p.guide, p.agent, p.folder = True, agent, folder
+        # A voice of its own, the main agent's (the spec names none), or every
+        # turn is text on the HUD and nothing is heard: a crew turn speaks
+        # through its persona's speaker, never the main one. Off with
+        # speakReplies, like any other agent.
+        self._reconcile_persona_voice(p)
         before = self.open_mic
         session = guide.Session(program, label, (before.id or "main") if before else None)
         self.crew[guide.GUIDE_ID] = p
@@ -5765,6 +5770,12 @@ class Daemon:
                 p.agent.cancel()
         except Exception:               # noqa: BLE001
             pass
+        try:
+            if p.speaker is not None:
+                p.speaker.cancel()
+        except Exception:               # noqa: BLE001
+            pass
+        p.speaker = None
         if self.open_mic is p:
             self.end_open_mic(why)
         restored = "Open mic is back to off, as it was."
