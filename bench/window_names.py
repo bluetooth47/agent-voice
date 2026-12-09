@@ -23,10 +23,14 @@ The person's own voice, which is the measurement that counts:
     $PY bench/window_names.py --corpus REC OUT
     $PY bench/window_names.py --corpus REC --names-in-prompt OUT
 
-`--record` asks for each name in each window kind (`--per-kind`, 20) and
-twelve sentences with no name, Enter to start and stop, and can be stopped
-and resumed. Any corpus works with `--corpus`: a manifest.json of {"file",
-"name", "kind"} beside 16 kHz mono int16 WAVs, "name" "" for none.
+`--record` first records the room alone (about five quiet seconds), then
+asks for each name in each window kind (`--per-kind`, 20) and twelve
+sentences with no name, Enter to start and stop; it can be stopped and
+resumed. Any corpus works with `--corpus`: a manifest.json of {"file",
+"name", "kind"} beside 16 kHz mono int16 WAVs, "name" "" for none, and
+{"file", "room": true} for the room. The gate is the room's level plus the
+margin, as the adaptive gate learns it; with no room recording it is the
+fixed `micThresholdDb`, or give `--room-db`.
 
 What is the daemon's, and what is not:
 
@@ -106,6 +110,9 @@ CONDITIONS = [(-20.0, -60.0), (-28.0, -60.0), (-28.0, -45.0)]
 ONSET = {"open": (0.6, 4.0), "followup": (0.0, 0.6)}
 
 RATES = (0.9, 1.0, 1.1)                   # Piper length_scale: a little faster/slower
+
+#: The room on its own, recorded first by --record; see room_level().
+ROOM_FILE = "room.wav"
 
 #: No name at all, several opening on a word one of the misses was written
 #: as. A name found in one of these sends the sentence to the wrong agent:
@@ -241,6 +248,22 @@ def record(out: Path, s: dict, per_kind: int, device: int | None) -> None:
     how = {"followup": "start talking the moment you press Enter, as if "
                        "answering a reply that just ended",
            "open": "press Enter, wait a second or two, then talk"}
+    if ROOM_FILE not in have:
+        # The room on its own, once: what the adaptive gate would have
+        # learned while the window waited. A clip cannot stand in for it --
+        # a follow-up clip starts with a word and has almost no quiet in it.
+        print("\n  First the room: Enter, then stay quiet for about five seconds "
+              "(as you sit to talk), then Enter.")
+        try:
+            input("  Enter to start... ")
+            print("  \033[31m● recording the room\033[0m — Enter to stop.", end="", flush=True)
+            dur = record_one(out / ROOM_FILE, device)
+        except (KeyboardInterrupt, EOFError):
+            print("\n  Stopped.")
+            return
+        print(f"\r  saved {ROOM_FILE} ({dur:.1f}s){' ' * 30}\n")
+        manifest.append({"file": ROOM_FILE, "room": True})
+        made.write_text(json.dumps(manifest, indent=1))
     todo = []
     for name in s["names"]:
         for kind in ONSET:
@@ -249,8 +272,9 @@ def record(out: Path, s: dict, per_kind: int, device: int | None) -> None:
                 todo.append((f"{name.replace(' ', '_')}_{kind}_{k:02d}.wav", name, kind, text))
     todo += [(f"none_open_{k:02d}.wav", "", "open", t) for k, t in enumerate(NEGATIVES * 2)]
     todo = [t for t in todo if t[0] not in have]
-    print(f"\n  {len(todo)} to record. Enter starts, Enter stops (leave a second of"
-          f" quiet first). Ctrl-C stops; run again to carry on.\n")
+    print(f"\n  {len(todo)} to record. Enter starts, Enter stops; each line says when"
+          f" to start talking, and after the last word wait a moment before Enter."
+          f" Ctrl-C stops; run again to carry on.\n")
     for i, (fname, name, kind, text) in enumerate(todo, 1):
         print(f"  [{i}/{len(todo)}]  {kind}: {how[kind]}")
         print(f"  \033[1m{text}\033[0m")
@@ -365,7 +389,12 @@ def judge(text: str, want: str, names: list[str], split: bool) -> tuple[str, str
 def sherpa_pipe(s: dict):
     """The installed keyword spotter on every name at the person's threshold:
     whether M7b's in-window spot would even hear the name. Raw spotter output
-    -- the wake decision's second stage is not run. None without sherpa."""
+    -- the wake decision's second stage is not run. None without sherpa.
+
+    The "either" column (found, or spotted) counts a spotted miss as
+    delivered: plan rule 3 applied inside a window. Under rule 4 as written
+    -- an in-window spot the transcript does not bear out sends nothing --
+    such a clip is dropped instead, and only "found" is delivered."""
     import vosk
     import wake_listen
     vosk.SetLogLevel(-1)
@@ -406,15 +435,26 @@ def load(out: Path, m: dict) -> bytes:
         return w.readframes(w.getnframes())
 
 
-def room_db(pcm: bytes) -> float:
-    """A recording's room level, standing in for the adaptive floor the
-    daemon learns over idle minutes: the 10th percentile of its frame levels.
-    (NoiseFloor takes the median of an idle stream; one clip is mostly
-    speech, so its median would be the voice, not the room.)"""
+def room_level(src: Path, manifest: list[dict], s: dict, override: float | None):
+    """The room level a recorded corpus is gated against, and where it came
+    from: --room-db if given; else the room recording `--record` makes
+    first, taken the way NoiseFloor takes an idle stream (the median frame);
+    else the fixed `micThresholdDb` gate, which is what the daemon uses
+    before its floor has learned the room. Never the clip itself: a
+    follow-up clip starts with speech, so its own quiet frames are too few
+    to say what the room is, and the gate would rise into the voice."""
+    import noise_floor
     import wake_listen
-    levels = sorted(wake_listen.frame_db(pcm[i:i + FRAME * 2])
-                    for i in range(0, len(pcm) - FRAME * 2 + 1, FRAME * 2))
-    return levels[int(0.1 * len(levels))] if levels else -60.0
+    if override is not None:
+        return override, "--room-db"
+    room = next((m for m in manifest if m.get("room")), None)
+    if room is not None:
+        pcm = load(src, room)
+        levels = sorted(wake_listen.frame_db(pcm[i:i + FRAME * 2])
+                        for i in range(0, len(pcm) - FRAME * 2 + 1, FRAME * 2))
+        if levels:
+            return levels[min(len(levels) - 1, int(noise_floor.PERCENTILE * len(levels)))], room["file"]
+    return None, "no room recording: the fixed gate"
 
 
 def needed(n: int) -> int:
@@ -422,14 +462,19 @@ def needed(n: int) -> int:
 
 
 def score(out: Path, manifest: list[dict], s: dict, with_spot: bool,
-          names_in_prompt: bool = False) -> list[dict]:
+          names_in_prompt: bool = False, room_db: float | None = None) -> list[dict]:
     pipe = whisper_pipe(s, names_in_prompt)
     sp = sherpa_pipe(s) if with_spot else None
     rows = []
     t0 = time.perf_counter()
     for k, m in enumerate(manifest):
         pcm = load(out, m)
-        gate = gate_for(s, m["noise_db"] if "noise_db" in m else room_db(pcm))
+        if "noise_db" in m:
+            gate = gate_for(s, m["noise_db"])
+        elif room_db is not None:
+            gate = gate_for(s, room_db)
+        else:
+            gate = s["fixed_db"]
         w = window(pipe, pcm, s, gate)
         if "outcome" in w:
             outcome, got, rest = w["outcome"], "", ""
@@ -481,6 +526,8 @@ def main() -> None:
                     help="record your own corpus into DIR (opens the microphone), then stop")
     ap.add_argument("--per-kind", type=int, default=20, help="with --record: clips per name per kind")
     ap.add_argument("--device", type=int, default=None, help="with --record: input device")
+    ap.add_argument("--room-db", type=float, default=None,
+                    help="with --corpus: the room's level in dBFS, instead of its room.wav")
     ap.add_argument("--seed", type=int, default=0,
                     help="another draw of rates, onsets and noise (same voices and words); "
                          "Piper is random itself, so even one seed is a new draw")
@@ -495,11 +542,17 @@ def main() -> None:
         return
     if a.out is None:
         ap.error("OUT is needed unless --record is given")
+    room_db = None
     if a.corpus:
         src = a.corpus
         manifest = json.loads((src / "manifest.json").read_text())
+        room_db, room_from = room_level(src, manifest, s, a.room_db)
+        manifest = [m for m in manifest if not m.get("room")]
         for m in manifest:
             m.setdefault("synthetic", False)
+        print(f"room: {'%.1f dBFS' % room_db if room_db is not None else '--'} ({room_from}),"
+              f" gate {gate_for(s, room_db) if room_db is not None else s['fixed_db']:.1f} dBFS",
+              flush=True)
     else:
         src = a.out
         made = a.out / "manifest.json"
@@ -508,7 +561,7 @@ def main() -> None:
             manifest = make(a.out, s, manifest, a.seed)
     print(f"{len(manifest)} clips", flush=True)
     rows = score(src, manifest, s, with_spot=not a.no_spot,
-                 names_in_prompt=a.names_in_prompt)
+                 names_in_prompt=a.names_in_prompt, room_db=room_db)
     t = table(rows, s)
     a.out.mkdir(parents=True, exist_ok=True)
     result = a.out / ("results-names-in-prompt.json" if a.names_in_prompt else "results.json")

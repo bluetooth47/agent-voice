@@ -2592,7 +2592,7 @@ choosing the answer after seeing it.
 Synthesized speech is not a person in a room: like §22-24, these numbers
 compare phrases with each other and are not detection rates.
 
-## 62. M7a: whether each agent's name is found inside an open window
+## 63. M7a: whether each agent's name is found inside an open window
 
 Measured 2026-12-08 on the i7-1185G7 (4 cores / 8 threads, 62 GB, no GPU)
 for M7a of the multi-agent plan. Inside an open-mic or follow-up window the
@@ -2639,8 +2639,9 @@ and words, rates, onsets and noise drawn again): `--seed 0` and `--seed 1`.
 Piper's synthesis is itself random (the VITS noise is unseeded in
 piper-tts 1.8), so no two runs hear the same audio even at one seed, and
 re-running the script is a third draw, not a replay. Across the three
-draws made (these two and an earlier one, below) a row moved by up to 8
-clips (theo) and 12 (juno's follow-up); sage's rows by 2.
+draws made -- these two, and a first one by an earlier revision of the
+script (one generator, seed 7) -- a row moved by up to 8 clips (theo) and
+12 (juno's follow-up); sage's rows by 2.
 
 | name  | window    | found, seed 0 | found, seed 1 | engine spotted (0 / 1) | either (0 / 1) | verdict |
 |-------|-----------|---------------|---------------|------------------------|----------------|---------|
@@ -2655,21 +2656,47 @@ clips (theo) and 12 (juno's follow-up); sage's rows by 2.
 | sage  | open mic  | 70/72         | 68/72         | 23 / 22                | 71 / 69        | fails   |
 | sage  | follow-up | 69/72         | 68/72         | 37 / 34                | 70 / 71        | fails   |
 
+The verdict column is the transcript's ("found"), which is what the daemon
+does today.
+
 "Engine spotted" is the installed sherpa-onnx keyword spotter (2.0.1, the
 person's `sherpaThresholdPct` 20, all five names) fed the same clip through
 `feed_wake`, raw: the wake decision's second stage was not run, and it can
 only remove hits. It never spotted the wrong agent in a named clip, and
 spotted "theo" in one no-name clip per draw, both "Feel free to commit
-that." "Either" is a clip found by the transcript or spotted by the engine:
-the most M7b could make of the engine, by rule 3.
+that." "Either" is a clip found by the transcript or spotted by the engine.
+
+**"Either" assumes a reading of the routing rule that the plan does not
+settle.** It counts a clip the transcript missed and the engine spotted as
+delivered, which is rule 3 ("a wake-engine hit that the wake decision
+accepted, with no name in the transcript, goes to that agent") applied
+inside a window. Rule 4 of the same rule says the opposite for exactly this
+case: "an in-window spot for another agent that the transcript does not
+bear out" sends nothing. The two readings give M7b different worth:
+
+- **Rule 3 inside a window:** a spotted miss is delivered to the named
+  agent. M7b's best case is the "either" column.
+- **Rule 4 inside a window** (the plan's text as written): a spotted miss
+  is dropped with the "NAME: heard, not confirmed" notice. M7b delivers no
+  more than the "found" column; what it buys is that those clips stop
+  going to the window's holder. Per row that is 1-4 misroutes turned into
+  drops (seed 0 / seed 1: theo 2/3 and 4/2, sora 1/4 and 2/3, hazel 1/3 and
+  3/2, sage 1/1 and 1/3), and 12-20 for juno.
+
+Either way the verdicts in the table stand: no name reaches 69 on the
+transcript, and only sage would under rule 3.
 
 **No name passes in both draws.** Sage passes seed 0 (70 and 69) and fails
-seed 1 by one clip in each kind (68 and 68); a first draw made by an earlier
-revision of the script (one generator, seed 7) gave 69 and 68. Hazel's open mic passes seed 0 only. A name
-that passes on one draw and fails on the next is on the line, not past it.
+seed 1 by one clip in each kind (68 and 68); the first draw, by the earlier
+revision of the script, gave 69 and 68. Hazel's open mic passes seed 0
+only. A name that passes on one draw and fails on the next is on the line,
+not past it.
 
-What was written instead, every time it was not found (seed 0; seed 1 and
-the earlier draw are the same families, in `results.json`):
+What was written instead, every time it was not found. The per-clip
+results were kept only in a scratch directory of the session that made
+them, not in the repository; the counts below were taken from them.
+
+Seed 0:
 
 - **theo** -- "Fido" (4), "See you" / "See ya" / "See ya'll" (6), "Thivo" /
   "Thito" / "Thido" / "Thedo" / "Thevo" / "Vivo" / "FIVO" (8), "Feel" (2),
@@ -2683,6 +2710,26 @@ the earlier draw are the same families, in `results.json`):
   know" (21), "June Oak" (2), "June of", "Do note" (2), "Shuno". "Juneau" is
   the same sound: no speaker can say Juno so that it is not.
 - **sage** -- "H" (2), "Take", "See each", and once nothing.
+
+Seed 1, the same families:
+
+- **theo** (34) -- "Theto" / "Thito" / "Eeto" / "Thee-o" / "Theta" (8),
+  "Fido" / "Fio" / "Vio" / "Dio" / "Tio" (8), "Beow" / "Beale" / "Beal" /
+  "Beers" (5), "Feel" (4), "See you" (3), "Hyprland" (2: a vocabulary term,
+  pulled in by the prompt), "CO", "CeeLo", "Heli", "Here".
+- **sora** (19) -- "Soar" (9), "So" (3), "Sorok" (2), "Zora" (2), "Zorok",
+  "Sort", "Sorrow".
+- **hazel** (16) -- "Asil" / "Asal" / "PASIL" (7), "Hystle" / "Hysel" /
+  "Heasel" / "Easel" (5), "Azul" (2), "Hey Zolt", "He's all".
+- **juno** (69) -- "Juneau" / "Juneu" / "Juneo" (40), "Do you know" / "You
+  know" / "Do know" (23), "Do note" (2), "June out", "Tune in", "Tune",
+  "Chunu".
+- **sage** (8) -- "H" (3), "Take", "Say", "So each", "Siege", "See to".
+
+The earlier draw (earlier revision, seed 7, the same scratch-only kind of
+record): theo 44 misses ("Theto", "CO", "Feel", "The L", "Thievo"...), sora
+15 ("Soar" 10 of them), hazel 16, juno 71 ("Juneau" 37), sage 7 ("H" 2,
+"Siege" 2).
 
 Every miss is "no name": the whole sentence, name-shaped word and all, goes
 to the window's own agent. None was routed to a different agent, none was
@@ -2699,14 +2746,16 @@ one: less room before the first word.
 | sora  | does not reach 69 (65-67)                  | **yes** |
 | hazel | does not reach 69 in follow-up (63-66)     | **yes** |
 | juno  | does not reach 69 (52-61)                  | **yes**, and suggest another name: "Juneau" is the same sound, and not even the remedy below fixes it |
-| sage  | reaches 69-71, raw, before the second stage | M7b, if a person's-voice run agrees; otherwise the problem |
+| sage  | under rule 3: reaches 69-71, raw, before the second stage; under rule 4: stays at 68-70, its 1-3 misroutes a row become drops | under rule 3, M7b if a person's-voice run agrees; under rule 4 (the plan as written), **yes** |
 
 On synthetic speech the spotter catches much less than the transcript
 (15-53 of 72) -- consistent with §61, where sherpa heard Copilot in 14 of 42
 Piper clips -- so M7b adds one to four clips a name (twelve to twenty for juno,
-whose "Juneau" the spotter does not mind) and rescues none but sage. That
-may be the synthetic voices rather than the spotter; it is the first thing
-a person's-voice run would settle.
+whose "Juneau" the spotter does not mind). Under rule 3 that rescues none
+but sage; under rule 4 it rescues none, and turns those clips from
+misroutes into drops. The weak spotting may be the synthetic voices rather
+than the spotter; it is the first thing a person's-voice run would settle.
+The other four verdicts hold under either reading.
 
 **A third remedy, measured and outside the plan's two.** The window path
 gives Whisper the vocabulary and nothing else; the agents' names are in no
@@ -2739,8 +2788,10 @@ it against the two remedies above, and the same person's-voice run should
 measure it.
 
 Not measured: anybody's own voice. On the person's microphone, from the
-clone (about 220 short recordings, Enter to start and stop each; it can be
-stopped and resumed):
+clone (the room alone for five seconds, then about 220 short recordings,
+Enter to start and stop each; it can be stopped and resumed). The gate is
+the room recording's level plus the margin, as the adaptive gate learns it,
+never a clip's own quiet frames, which a follow-up clip hardly has:
 
     PY="env HF_HUB_OFFLINE=1 $HOME/.local/share/agentvoice/venv/bin/python -I -B"
     $PY bench/window_names.py --record ~/agentvoice-names
