@@ -99,8 +99,8 @@ REASONS = frozenset({"", "denied", "locked", "stale", "unreadable-record",
                      # Why a collaboration call an agent made was refused
                      # (Phase 16): collab's codes, never its sentences.
                      "off", "unknown", "self", "disabled", "unreachable", "no-work",
-                     "cycle", "depth", "open-tasks", "inbox-full", "rate", "timeout",
-                     "declined", "unheard", "stopped", "busy", "failed", "changed",
+                     "cycle", "depth", "open-tasks", "queue-full", "inbox-full", "rate",
+                     "timeout", "declined", "unheard", "stopped", "busy", "failed", "changed",
                      # phase M8 (crew_links.CODES)
                      "no-link", "quarantined", "crew-unreadable",
                      # phase M20 (chat_search): the settings could not be
