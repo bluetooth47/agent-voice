@@ -110,6 +110,16 @@ class Persona:
         self.turn_id = 0
         self.answering = False
         self.turn_new_chat = False
+        #: Multi-agent M1: a sentence of its reply is ready and waiting for
+        #: the speaking turn (`Daemon._take_floor`), so its card says "reply
+        #: waiting" rather than "thinking". Set and cleared under the floor
+        #: by `_take_floor`; also cleared, outside the floor, when the turn
+        #: ends (`_turn`'s finally), so a turn that dies waiting leaves no
+        #: card saying so.
+        self.waiting = False
+        #: Multi-agent M1: it has started a tool this turn, which its card
+        #: shows as "working". Cleared when a turn starts.
+        self.tool_started = False
 
     @property
     def main(self) -> bool:

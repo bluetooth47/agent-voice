@@ -5,6 +5,47 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M1 · The daemon writes a card per agent (2026-12-08)
+
+From the multi-agent plan (section 5 and M1). The state file gains `cards`
+and `floor`; every old field is published as before, so nothing on screen
+changes until M2 draws them.
+
+- **`daemon/hud_cards.py`**, pure: one card per agent with a reason to be
+  on screen (busy, heard, a window open for it, holding the floor, a reply
+  waiting, a mark), in the order the cards arrived, with the card states
+  and caps of the contract. A delegated task shows as `working` with a
+  `task` mark and `for`, and no transcript; so does a turn that has
+  started a tool.
+- **`floor`** from today's open mic and capture: the open-mic holder, or
+  with open mic off the capture or follow-up window that is open, and
+  nobody between windows. Who holds it is unchanged (that is M3).
+- **"Reply waiting".** A sentence ready while another agent holds the
+  speaking turn puts that agent's card at `waiting` the moment it starts
+  waiting, published outside the microphone's lock.
+- **Words cleared stay cleared, on every card.** One verdict,
+  `Daemon._is_stale`, for the single line and the cards: after a lock (or
+  ten idle minutes, or a switch) no card shows the words from before it,
+  whatever brings the card back. The single line now applies it to a busy
+  agent too, which closes a gap where a task that ran through a lock could
+  bring its old words back once another agent had spoken.
+- **A locked payload is an allow-list** (`hud_cards.strip_for_lock`):
+  `muted` and `live` as ids and states. `cards`, `floor`, the last turn's
+  timings and the level meter are gone from it with the words; a key added
+  later is off the lock screen until it is let in.
+- A turn's card leaves when the turn ends, not at the next unrelated
+  publish; opening, moving and closing the open mic republish at once.
+- Not yet: push-to-talk's window is published as `capture`; the
+  contract's `talk` window is M3's (`hud_cards.Mic.kind` is ready for it).
+  `talk_over` is M6's.
+- **The single-agent state file is held against a recording made before
+  M1** (`tests/test_before_m1.py`, `tests/fixtures/readout/
+  before-m1-single.json`, recorded at 618afdf): one fixed script replayed,
+  every old field the same, except the locked payload's timings and window.
+- Measured in `bench/FINDINGS.md` §62 (`bench/card_payload.py`, against
+  618afdf): about 1.6 KB more per payload with four agents busy, 0.6 to 0.9
+  writes a second without the level meter, 5.1 to 5.5 with it.
+
 ## Multi-agent M0 · The HUD card contract, as fixtures (2026-12-08)
 
 From the multi-agent plan (`agent-voice-planning/multi-agent/01-plan.md`,

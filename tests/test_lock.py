@@ -184,6 +184,69 @@ class TestItIsVisible:
         daemon.reconcile_lock()
         assert json.loads(daemon.state.path.read_text())["state"] == "locked"
 
+    SENTINEL = "QZX_SAID_NEAR_THE_DESK"
+
+    @pytest.mark.parametrize("crew_mode", [False, True], ids=["one agent", "crew"])
+    def test_nothing_from_an_unlocked_payload_reaches_a_locked_one(self, daemon,
+                                                                   crew_mode):
+        """The HUD draws over the lock screen, so a locked payload must hold
+        no words (multi-agent M1, F3). Every string in an unlocked payload
+        -- the cards, the floor, the old readout fields, a key nobody has
+        thought of yet, at any depth -- carries a sentinel, and so do the
+        agents' own cached turns; composed while locked, the sentinel is
+        nowhere, in what _compose returns or in the file written.
+
+        The strip was a deny-list, so the next text key leaked unless a test
+        walked them all. It is an allow-list now (hud_cards.strip_for_lock);
+        letting `cards` through it is the mutation this catches."""
+        import json
+
+        from crew import Persona
+        s = self.SENTINEL
+
+        def mark(value, depth=0):
+            if isinstance(value, str):
+                return f"{value} {s}"
+            if isinstance(value, list):
+                return [mark(v, depth + 1) for v in value]
+            if isinstance(value, dict):
+                # Top-level keys are the schema; any deeper key is data
+                # (an agent id in `live`) and is marked too.
+                return {(k if depth == 0 else f"{k}{s}"): mark(v, depth + 1)
+                        for k, v in value.items()}
+            return value
+
+        daemon.agent.posture = lambda level: level
+        daemon.publish_agent()
+        sticky = set(daemon.state._context)
+        example = json.loads((ROOT / "tests" / "fixtures" / "hud" /
+                              "cards-contract-example.json").read_text())
+        extra = {k: v for k, v in example.items()
+                 if k not in sticky and k not in ("_scene", "state")}
+        extra.update(window="followup", notice="Sora: heard, not confirmed",
+                     last_reply="the answer before", partial="what's on",
+                     thinking="let me check", preview=True, unprompted=True,
+                     a_key_from_next_month="words somebody said")
+        extra = mark(extra)
+        assert s in json.dumps(extra["cards"]) and s in json.dumps(extra["floor"])
+        if crew_mode:
+            sora = daemon.crew["sora"] = Persona("sora", {"name": "sora", "id": "sora",
+                                                          "label": "Sora"})
+            sora.last = {"transcript": f"check the build {s}", "reply": f"It passed. {s}"}
+            sora.state = "speaking"
+            daemon._recent = sora
+            daemon._capture_for = sora
+            daemon.open_mic, daemon.open_mic_until = sora, 9e9
+        daemon.locked = True
+        state, out = daemon._compose("speaking", extra)
+        assert state == "locked"
+        assert s not in json.dumps(out), sorted(k for k in out if s in json.dumps(out[k]))
+        assert set(out) <= {"live", "muted"}, sorted(out)
+        daemon.state.publish("speaking", **extra)
+        written = daemon.state.path.read_text()
+        assert s not in written
+        assert json.loads(written)["state"] == "locked"
+
     def test_the_panel_draws_that_state(self):
         """A state the daemon publishes and the panel has no case for shows
         as "STARTING" forever."""
