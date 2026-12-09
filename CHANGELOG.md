@@ -5,6 +5,35 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M4b · A pass moves the floor (2026-12-08)
+
+From the multi-agent plan (F18, M4b, review finding 9). Until now a pass
+switched off the source's follow-up window and left the open mic with the
+source, so after "pass this to Sora" the next unnamed sentence still went
+to Theo.
+
+- **A pass that has really started moves the mic floor to its target**,
+  whoever started it: voice, the Send sheet, `agentvoice pass` or an agent.
+  One point in `collab.Runtime.start()` (`_pass_floor`), after `dispatch()`
+  returned true and after the cancelled-while-starting check, for a task
+  still active (or already completed: a turn can finish on its own thread
+  first). Not where the task goes active, which is before the rollback
+  points: a refused, cancelled, rolled-back, failed or still-queued pass
+  moves nothing and the person's holder keeps the floor.
+- **An old pass never undoes a newer choice.** `Task.floor_gen` records the
+  floor's generation when the pass is asked for (`pass_conversation()` for
+  voice, the sheet and the CLI; `_act()` for an agent), and the move is
+  `Daemon.address_floor(target, "pass", expect=floor_gen)`, which does
+  nothing if anything moved the floor since. The Guide's pin holds; with
+  open mic off nothing moves, as before.
+- **Marks** (`card_marks()`): `passing` on the source while the pass waits
+  for a busy target (the outline stays on the source); `passed` on the
+  target and `handed` on the source once its turn has started, while it
+  runs and for six seconds after it completed, whether or not the floor
+  moved with it. Built from the board alone, no words.
+- `test_mic_floor`'s list of floor movers names `Runtime._pass_floor` as
+  collab's one caller of `address_floor`.
+
 ## Fix · A stop in the first instant of a question is not lost (2026-12-08)
 
 Not a milestone. "Sora, stop" while Sora's side turn for a question was

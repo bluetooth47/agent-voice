@@ -1138,7 +1138,9 @@ def test_a_sheet_brief_with_saving_off_still_brings_the_session(crew):
 
 
 def test_a_sheet_brief_is_not_the_display_transcript(crew):
-    _theo_chat(crew)
+    # Theo's own words carry no marker: since M4b his card is up for the
+    # `handed` mark, showing his own exchange, which is not the brief.
+    _theo_chat(crew, text="what is the plan")
     collab.write_request({"to": "sora", "from": "main", "entry": "sheet"},
                          BRIEF_MARK, crew.collab.root)
     crew.collab.tick()
@@ -4444,3 +4446,280 @@ def test_the_sweep_takes_a_message_back_even_when_an_earlier_step_raises(m4a, mo
         d.collab.tick()
         assert len(d.writes) > before, "the sweep still published the withdrawal"
         assert BODY not in d.writes[-1] and BODY not in d.state.path.read_text()
+
+
+# --- multi-agent M4b: a pass moves the floor -------------------------------------
+#
+# What has to hold (plan M4b, review finding 9): when a pass has really
+# started -- its turn dispatched and not cancelled while starting -- the mic
+# floor moves to its target, whoever started it: voice, the sheet, the CLI
+# or an agent. A pass that does not start moves nothing and the original
+# holder keeps the floor. An old pass never overrides a newer choice by the
+# person, and the Guide's pin holds. The sheet and the CLI are driven through
+# the real bin/agentvoice, and the floor is read from the state file.
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def m4b(m4a):
+    """M4a's crew with open mic on, held by Theo."""
+    d = m4a
+    d.start_open_mic(d._main, say=False)
+    assert d.open_mic is d._main and _floor_id(d) == "main"
+    return d
+
+
+def _floor_id(d):
+    return _payload(d).get("floor", {}).get("id")
+
+
+def _marks_of(d, ident):
+    c = _hud_card(_payload(d), ident)
+    return [m for m in c["marks"] if m["kind"] in ("passing", "passed", "handed")] if c else []
+
+
+def _bin_pass(d, tmp_path, argv, stdin: str) -> None:
+    """`agentvoice pass ...` as the sheet or a person runs it: the real
+    bin/agentvoice, with systemd saying the service is up and the settings
+    the daemon has, in a shell.json of their own. The request it files is
+    handed to the daemon's crew folder, as the run loop would find it."""
+    import subprocess
+    import sys
+
+    import runtime
+    bin_dir, run, conf = tmp_path / "bin", tmp_path / "run", tmp_path / "conf"
+    for p in (bin_dir, run, conf / "omarchy"):
+        p.mkdir(parents=True, exist_ok=True)
+    fake = bin_dir / "systemctl"
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(0o755)
+    entry = {"id": runtime.PLUGIN_ID,
+             **{k: d.cfg._values[k] for k in ("voiceAgents", "mainName", "crewLinks")}}
+    (conf / "omarchy" / "shell.json").write_text(
+        json.dumps({"bar": {"layout": {"right": [entry]}}}))
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(run), "XDG_CONFIG_HOME": str(conf),
+           "AGENTVOICE_PYTHON": sys.executable, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    out = subprocess.run(["bash", str(REPO / "bin" / "agentvoice"), "pass", *argv],
+                         input=stdin, capture_output=True, text=True, env=env, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert "whole chat" in out.stderr            # said before it was filed
+    filed = sorted((run / "agentvoice" / "crew" / "requests").glob("*.req"))
+    assert len(filed) == 1
+    dest = collab._private(Path(d.collab.root) / "requests")
+    for f in filed:
+        os.replace(f, dest / f.name)
+
+
+def _pass(d, tmp_path, entry, to="sora"):
+    """Pass Theo's conversation to `to` by `entry`, up to the point where
+    the next poll starts it: said by voice (its window still to pass), filed
+    by the sheet or the CLI (taken by that poll), or asked for by Theo's
+    turn, which has ended."""
+    if entry == "voice":
+        d._send(d._main, f"pass this to {to}", {}, {})
+    elif entry == "sheet":
+        _bin_pass(d, tmp_path, [to, "--from", "main", "--entry", "sheet",
+                                "--id", secrets.token_hex(8), "--host", "", "--line",
+                                "--chat", d._main.chat_id],
+                  json.dumps(f"so far {BRIEF_MARK}") + "\n")
+    elif entry == "cli":
+        _bin_pass(d, tmp_path, [to], f"so far {BRIEF_MARK}")
+    else:
+        assert act(d, "main", to, "pass_conversation")["ok"]
+
+
+def _pass_task(d):
+    return [t for t in d.collab.board.snapshot() if t.kind == "pass"][-1]
+
+
+def _theo_keeps_the_floor(d):
+    assert d.open_mic is d._main
+    assert _floor_id(d) == "main"
+    assert _hud_card(_payload(d), "main")["floor"] is True
+    assert not _marks_of(d, "sora") and not any(
+        m["kind"] in ("passed", "handed") for m in _marks_of(d, "main"))
+
+
+@pytest.mark.parametrize("entry", ["voice", "sheet", "cli", "agent"])
+def test_a_pass_that_started_moves_the_floor_to_its_target(m4b, tmp_path, entry):
+    d = m4b
+    gen = d._open_mic_gen
+    _pass(d, tmp_path, entry)
+    # Sora is free: a pass in its window, or waiting for its caller's turn
+    # to end, is not "Passing to Sora when she is free".
+    assert not _marks_of(d, "main")
+    _release(d)
+    _idle(d)
+    t = _pass_task(d)
+    assert (t.entry, t.state, t.floor_gen) == (entry, "completed", gen)
+    sora = d.crew["sora"]
+    assert sora.agent.sent, "the pass did start"
+    assert d.open_mic is sora
+    payload = _payload(d)
+    assert payload["floor"]["id"] == "sora" and payload["floor"]["open"] is True
+    assert _hud_card(payload, "sora")["floor"] is True
+    assert _hud_card(payload, "main")["floor"] is False
+    # 04-pass-the-floor.png, after: "Passed from Theo", "Passed the floor to Sora".
+    assert _marks_of(d, "sora") == [{"kind": "passed", "other": "Theo"}]
+    assert _marks_of(d, "main") == [{"kind": "handed", "other": "Sora"}]
+
+
+def test_a_refused_pass_moves_nothing(m4b, tmp_path):
+    d = m4b
+    d._send(d._main, "pass this to Nova", {}, {})           # switched off
+    _release(d)
+    assert _pass_task(d).state == "refused"
+    _theo_keeps_the_floor(d)
+
+
+def test_a_pass_cancelled_in_its_three_seconds_moves_nothing(m4b, tmp_path):
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    d._send(d._main, "stop", {}, {})
+    _release(d)
+    assert _pass_task(d).state == "cancelled"
+    assert d.crew["sora"].agent.sent == []
+    _theo_keeps_the_floor(d)
+
+
+def test_a_queued_pass_shows_passing_and_moves_the_floor_only_when_it_starts(m4b, tmp_path):
+    """04's middle frame: Sora busy, so the pass waits, Theo's card says so
+    and keeps the outline. When she is free it starts and the floor moves."""
+    d = m4b
+    sora = d.crew["sora"]
+    gate = threading.Event()
+    sora.agent.wait = gate
+    d.dispatch(sora, "her own thing", {})
+    assert _until(lambda: sora.agent.sent)
+    _pass(d, tmp_path, "voice")
+    _release(d)
+    assert _pass_task(d).state == "pending"
+    assert d.open_mic is d._main and _floor_id(d) == "main"
+    assert _hud_card(_payload(d), "main")["floor"] is True
+    assert _marks_of(d, "main") == [{"kind": "passing", "other": "Sora"}]
+    assert not _marks_of(d, "sora")
+    gate.set()
+    _idle(d)
+    _release(d)
+    _idle(d)
+    assert _pass_task(d).state == "completed"
+    assert d.open_mic is sora and _floor_id(d) == "sora"
+    assert _marks_of(d, "main") == [{"kind": "handed", "other": "Sora"}]
+
+
+def test_a_pass_rolled_back_before_its_turn_was_sent_moves_nothing(m4b, tmp_path, monkeypatch):
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    real = d.collab._prepare
+
+    def prepare(task, target, source):
+        d.collab.stop_all()                     # lands while it starts
+        return real(task, target, source)
+    monkeypatch.setattr(d.collab, "_prepare", prepare)
+    _release(d)
+    assert _pass_task(d).state == "cancelled"
+    assert d.crew["sora"].agent.sent == []
+    _theo_keeps_the_floor(d)
+
+
+def test_a_pass_whose_dispatch_failed_moves_nothing(m4b, tmp_path):
+    """Finding 9: the task was active, and dispatch() returned false."""
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    real = d.dispatch
+    d.dispatch = lambda p, *a, **k: False if p is d.crew["sora"] else real(p, *a, **k)
+    _release(d)
+    t = _pass_task(d)
+    assert t.state == "failed" and t.started
+    assert d.crew["sora"].agent.sent == []
+    _theo_keeps_the_floor(d)
+
+
+def test_a_pass_cancelled_while_its_turn_was_starting_moves_nothing(m4b, tmp_path):
+    """Finding 9: dispatch() returned true, and "Theo, stop" landed while
+    the turn was being started."""
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    real = d.dispatch
+
+    def dispatch(p, *a, **k):
+        ok = real(p, *a, **k)
+        if p is d.crew["sora"]:
+            d.collab.stop_from(d._main)
+        return ok
+    d.dispatch = dispatch
+    _release(d)
+    _idle(d)
+    assert _pass_task(d).state == "cancelled"
+    _theo_keeps_the_floor(d)
+
+
+def test_a_pass_whose_turn_finished_before_start_returned_still_moves_the_floor(m4b, tmp_path):
+    """A turn runs on its own thread and may complete before start() reaches
+    the floor: that pass did start, so the floor is still the target's."""
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    real = d.dispatch
+
+    def dispatch(p, *a, **k):
+        ok = real(p, *a, **k)
+        if p is d.crew["sora"]:
+            p.thread.join(5)
+            assert _pass_task(d).state == "completed"
+        return ok
+    d.dispatch = dispatch
+    _release(d)
+    assert d.open_mic is d.crew["sora"] and _floor_id(d) == "sora"
+
+
+def test_a_newer_choice_by_the_person_wins_over_an_older_pass(m4b, tmp_path):
+    """The person passes to Sora, who is busy, so it queues; they say
+    "Hazel, ..." and the floor is Hazel's. Sora becomes free and the pass
+    starts: the floor stays Hazel's, and Sora's card still shows `passed`."""
+    d = m4b
+    sora, hazel = d.crew["sora"], d.crew["hazel"]
+    gate = threading.Event()
+    sora.agent.wait = gate
+    d.dispatch(sora, "her own thing", {})
+    assert _until(lambda: sora.agent.sent)
+    _pass(d, tmp_path, "voice")
+    _release(d)
+    assert _pass_task(d).state == "pending"
+    d._send(d._main, "Hazel, check the build", {}, {})
+    assert d.open_mic is hazel
+    gate.set()
+    _idle(d)
+    _release(d)
+    _idle(d)
+    t = _pass_task(d)
+    assert t.state == "completed" and len(sora.agent.sent) == 2
+    assert d.open_mic is hazel and _floor_id(d) == "hazel"
+    assert _marks_of(d, "sora") == [{"kind": "passed", "other": "Theo"}]
+
+
+def test_the_guides_pin_wins_over_a_pass(m4b, tmp_path):
+    import guide
+    from crew import Persona
+    d = m4b
+    g = Persona(guide.GUIDE_ID, {"id": guide.GUIDE_ID, "label": guide.LABEL})
+    g.guide = True
+    d.crew[guide.GUIDE_ID] = g
+    d.start_open_mic(g, say=False)
+    assert d.open_mic is g and d._mic_floor.pinned
+    _pass(d, tmp_path, "sheet")
+    _release(d)
+    _idle(d)
+    assert _pass_task(d).state == "completed" and d.crew["sora"].agent.sent
+    assert d.open_mic is g and d._mic_floor.pinned
+    assert _floor_id(d) == guide.GUIDE_ID
+
+
+def test_with_open_mic_off_a_pass_moves_no_floor(m4a, tmp_path):
+    d = m4a
+    _pass(d, tmp_path, "cli")
+    _release(d)
+    _idle(d)
+    assert _pass_task(d).state == "completed"
+    assert d.open_mic is None
+    assert _marks_of(d, "sora") == [{"kind": "passed", "other": "Theo"}]
