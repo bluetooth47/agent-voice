@@ -1554,6 +1554,35 @@ OUTPUT_TTL_S = 10.0
 #: loop out of the idle poll.
 OUTPUT_STALE_S = 60.0
 
+#: Why talking over a reply does or does not work now (`talk_over_state`),
+#: the state file's `talk_over.why` (multi-agent plan section 5, M6).
+TALK_OVER_WHYS = ("calibrated", "headset", "headset-off", "off", "unknown")
+
+
+def talk_over_state(barge_in: bool, barge_on_headset: bool,
+                    output: tuple[bool, str] | None) -> dict:
+    """Whether talking over a reply works right now, and why, for the state
+    file's `talk_over` (multi-agent M6, finding 13): the HUD's hint and the
+    Conversation page's status line are drawn from this and nothing else.
+
+    The same rule as `Daemon.barge_wanted`, read the other way round: on
+    everywhere with `bargeIn` (somebody whose room passed `agentvoice
+    calibrate` and who then switched it on -- passing alone switches
+    nothing), else only while the sound goes to a headset and
+    `bargeOnHeadset` is on. `output` is the idle poll's last answer
+    (`Daemon._output`): (is it a headset, its name), or None when nobody
+    could say. Pure: composing a payload never spawns pactl.
+    """
+    if barge_in:
+        return {"available": True, "why": "calibrated"}
+    if not output:
+        return {"available": False, "why": "unknown"}
+    if output[0]:
+        return ({"available": True, "why": "headset"} if barge_on_headset
+                else {"available": False, "why": "headset-off"})
+    return {"available": False, "why": "off"}
+
+
 #: Frames kept from before barge-in fired, to start the capture with: 600ms.
 #: The detector needs about 100ms of speech and drains in 200ms frames, so
 #: the person's first word can be two frames back from the one that tripped
@@ -2099,8 +2128,14 @@ class Daemon:
         #: Set by the run loop while somebody is talking to an agent, or has
         #: just said a name and is about to.
         self._hold_speech = False
-        #: The agent that was talked over, so what was said goes to it.
+        #: The agent that was talked over. With one agent what was said goes
+        #: to it; with extra agents (multi-agent M6) it only had its voice cut.
         self._barged_by: Persona | None = None
+        #: Multi-agent M6: who was listening when the person talked over a
+        #: reply -- the mic floor's holder, else the agent talked over --
+        #: taken at that instant. The capture that follows is opened for it,
+        #: and `_send` routes it once: a name wins, else this agent.
+        self._barged_listener: Persona | None = None
         #: The agent last given a turn: push-to-talk goes to it.
         self._last_target: Persona | None = None
         #: The agent whose turn ended last, so the readout keeps showing its
@@ -3613,6 +3648,9 @@ class Daemon:
         # Asked here, on the idle poll, so that the answer is already known
         # when a reply starts and the 23ms is never in front of a word.
         self.reconcile_output()
+        # Multi-agent M6: whether talking over a reply works now, for the
+        # state file, redrawn when it moves (a headset going on, a switch).
+        self.reconcile_talk_over()
         # Off means gone, not merely paused: someone who turns it off is
         # saying they do not want the session's words kept, including the
         # ones already kept. Outside the guard, so it also holds for a file
@@ -4420,6 +4458,14 @@ class Daemon:
                 return "unsaid"
             self.silence()
             return "unsaid"
+        if self.crew and getattr(self._persona(), "voice_cut", False):
+            # Multi-agent M6: the person talked over this agent's reply. The
+            # sentence is shown (the caller publishes it, as for any line
+            # that made no sound) and not said; the agent keeps working.
+            # Before the floor: nothing is said, so nothing waits for a turn
+            # to say it, and the person's capture is not held up. "cut" for
+            # M12, so required speech reads as unheard.
+            return "cut"
         if self._in_turn():
             # Beside the run loop: wait until nobody is talking to us and no
             # other agent is mid-reply. Taking the floor is what stops the
@@ -4645,6 +4691,35 @@ class Daemon:
             return True
         return self.reconcile_output(max_age=OUTPUT_STALE_S)
 
+    def talk_over(self) -> dict:
+        """The state file's `talk_over` (multi-agent M6): from the settings
+        and the output the idle poll last saw. Never asks pactl itself."""
+        return talk_over_state(self.cfg.get_bool("bargeIn"),
+                               self.cfg.get_bool("bargeOnHeadset"),
+                               getattr(self, "_output", None))
+
+    def reconcile_talk_over(self) -> None:
+        """The idle poll's part in `talk_over` (multi-agent M6).
+
+        `reconcile_output()` asks where the sound goes only when barge-in
+        could use the answer, so with `bargeOnHeadset` off nobody asked, and
+        "a headset, with interrupting switched off" could not be told from
+        "speakers" -- the two say different things on the Conversation page.
+        So with both switches off it is asked here as well, on the same
+        clock and in the same place (the idle poll, never in front of a
+        sentence, never while composing), and printed nothing: nothing
+        listens over a reply then. And the payload is redrawn when the
+        answer moves, since nothing else may publish while idle."""
+        if not self.cfg.get_bool("bargeIn") and not self.cfg.get_bool("bargeOnHeadset"):
+            now = time.time()
+            if now - self._output_at > OUTPUT_TTL_S:
+                self._output_at = now
+                self._output = headset.default_output()
+        talk = self.talk_over()
+        if talk != getattr(self, "_talk_over_shown", None):
+            self._talk_over_shown = talk
+            self._recompose()
+
     def _barge_watch(self):
         """A callable Speaker checks between chunks, or None when off.
 
@@ -4675,6 +4750,13 @@ class Daemon:
         recent: collections.deque[bytes] = collections.deque(
             maxlen=BARGE_PREROLL_FRAMES)
         who = self._persona()
+        # Multi-agent M6: with extra agents, talking over a reply cuts the
+        # voice and never the work. What the person says may be for anyone
+        # -- the agent with the floor, another by name -- and nobody knows
+        # who until Whisper has it, so nothing is cancelled here: the turn
+        # ends only by an explicit stop or a new request to this same agent
+        # (dispatch() does that). With one agent, exactly as before.
+        talk_over = bool(self.crew)
 
         def watch() -> bool:
             # Drain whatever the microphone captured while that chunk played.
@@ -4685,9 +4767,21 @@ class Daemon:
                     return False
                 recent.append(pcm)
                 if self._barge.feed(pcm):
-                    print(f"  {YEL}heard you over us — stopping{OFF}")
                     self._barged = list(recent)
                     self._barged_by = who
+                    if talk_over:
+                        # Who was listening, at this instant: the floor's
+                        # holder, else the agent talked over. Returning true
+                        # stops this sentence; `voice_cut` makes speak()
+                        # show the rest of the turn and say none of it.
+                        self._barged_listener = self.open_mic or who
+                        who.voice_cut = True
+                        print(f"  {YEL}heard you over us — voice cut, "
+                              f"{who.label or 'the agent'} keeps working{OFF}",
+                              flush=True)
+                        return True
+                    print(f"  {YEL}heard you over us — stopping{OFF}")
+                    self._barged_listener = None
                     self._interrupt.set()
                     if self.agent:
                         self.agent.cancel()
@@ -4703,6 +4797,28 @@ class Daemon:
         """
         barged, self._barged = self._barged, None
         return barged if self.listening else None
+
+    def _talk_over_listener(self) -> Persona | None:
+        """Who the capture after a talk-over is for (multi-agent M6), once;
+        None with one agent, where it is the agent talked over as before.
+
+        Whoever was listening at the moment of detection: the mic floor's
+        holder, else the agent talked over. A holder that may no longer hold
+        the floor -- deleted, in a terminal, quarantined -- closes the open
+        mic and says why (D4, as push-to-talk does), and then nobody held
+        the floor: the agent talked over is the one listening."""
+        listener, self._barged_listener = self._barged_listener, None
+        speaker = self._barged_by
+        if listener is None:
+            return None
+        if listener is not speaker:
+            why = self._floor_refusal(listener)
+            if why:
+                if self.open_mic is listener:
+                    self.end_open_mic(why)
+                self._mic_floor.gone(listener)
+                return speaker
+        return listener
 
     def take_wake(self) -> bool:
         """Whether the wake word stopped the turn, once. Only while
@@ -7326,7 +7442,11 @@ class Daemon:
             for_whom = self.collab.working_for(shown) if shown is not None else ""
             if for_whom and extra.get("who_label"):
                 extra["who_label"] = f"{extra['who_label']} (for {for_whom})"
-        return state, {**extra, **self._card_fields(extra)}
+        # Multi-agent M6: whether talking over a reply works now, and why,
+        # for the HUD's hint and the Conversation page's status line. Not
+        # behind a lock: the allow-list above is not widened for it.
+        return state, {**extra, **self._card_fields(extra),
+                       "talk_over": self.talk_over()}
 
     def _card_fields(self, extra: dict) -> dict:
         """`cards` and `floor` for an unlocked payload (multi-agent M1): one
@@ -7395,6 +7515,12 @@ class Daemon:
                 transcript = str(last.get("transcript", "") or "")
                 reply = str(last.get("reply", "") or "")
                 kept, stale = "", self._is_stale(p)
+            cut = bool(crew and getattr(p, "voice_cut", False))
+            if cut and activity == "speaking":
+                # Multi-agent M6: talked over, it is still working and says
+                # nothing more; its card says so, and the words keep coming
+                # as text under the `cut` mark.
+                activity = "thinking"
             records.append(hud_cards.Record(
                 id=collab.external(p.id),
                 label=p.label or ("Agent Voice" if p.main else p.id),
@@ -7404,6 +7530,7 @@ class Daemon:
                 tool=bool(getattr(p, "tool_started", False)),
                 marks=(tuple(marks.get(collab.external(p.id), ()))
                        + (({"kind": "woken"},) if p is woken else ())
+                       + (({"kind": "cut"},) if cut else ())
                        + self._quiet_marks(p))))
         mic = hud_cards.Mic(
             state=mic_state,
@@ -7628,6 +7755,11 @@ class Daemon:
             self._note_unconfirmed(woken.label or (woken.name or "").title())
             return
         p = target
+        if kind == "barge" and self.crew:
+            # Multi-agent M6: the one routing line for words said over a
+            # reply. Names only; the words go nowhere near the journal.
+            print(f"  {DIM}(talked over: for {p.label or 'the main agent'}"
+                  f"{', by name' if named is not None else ''}){OFF}", flush=True)
         if name:
             text = rest
             last = {**last, "transcript": text}
@@ -7690,6 +7822,20 @@ class Daemon:
                 return True
         return False
 
+    def _own_voice_back(self, text: str, heard_at: float | None) -> bool:
+        """Whether a capture opened by talking over a reply holds only what
+        the agents themselves just said aloud (multi-agent M6): the whole
+        transcript is in one of the lines said lately, as `_name_heard_back`
+        asks of a name. The echo that slips past a detector on a headset or
+        in a calibrated room is the agent's own sentence, and Whisper making
+        a request of it -- "ask Sora about the build" -- would send it."""
+        if heard_at is None or not text:
+            return False
+        for _began, ended, said in list(getattr(self, "_said_lately", ())):
+            if ended >= heard_at - self.OWN_VOICE_S and heard_back(text, said):
+                return True
+        return False
+
     def _bare_name(self, p: Persona, heard_at: float | None) -> None:
         """Only a name ("Sora."): nothing to send, and that agent is the one
         listening next (multi-agent M3, F9). With open mic on the floor
@@ -7741,6 +7887,7 @@ class Daemon:
         p.ends_pending = False      # phase M4: about the turn before this one
         p.turn_error = ""           # collab: this turn's own, not the last one's
         p.tool_started = False      # multi-agent M1: likewise
+        p.voice_cut = False         # multi-agent M6: a new turn has a voice
         turn = dict(last)
         p.last, p.state, p.started_at = turn, "thinking", time.time()
         self._last_target = p
@@ -7765,9 +7912,13 @@ class Daemon:
             # Not after a typed turn: whoever typed may not be in a position
             # to talk, and a window would take the room's next sentence. Not
             # after "…, stop listening" either (phase M4).
+            # Nor after a reply the person talked over (multi-agent M6):
+            # what they said went to whoever it was for, and a window for
+            # the one they cut off would take the room's next sentence.
             p.follow_up = (self.arm_follow_up() and not typed
                            and not (command is not None and command.command.ends)
-                           and not getattr(p, "ends_pending", False))
+                           and not getattr(p, "ends_pending", False)
+                           and not getattr(p, "voice_cut", False))
         except Exception as e:      # a broken turn must not take a thread down silently
             print(f"  {YEL}{p.label or 'agent'}: turn failed: "
                   f"{type(e).__name__}: {e}{OFF}", flush=True)
@@ -7776,6 +7927,7 @@ class Daemon:
         finally:
             p.state = "idle"
             p.waiting = False       # multi-agent M1: never left saying "reply waiting"
+            p.voice_cut = False     # multi-agent M6: it ends with its turn
             p.finished_at = time.time()
             with self._floor:
                 if self._floor_owner is p:
@@ -7823,6 +7975,11 @@ class Daemon:
         if om.busy or om.follow_up or self._speaking or self._hold_speech \
                 or self._due_follow_up_blocked():
             return False
+        if self._barged is not None:
+            # Multi-agent M6: the person is talking over a reply right now,
+            # and the barge branch opens that capture with its first word;
+            # a window opened first would cut them in two.
+            return False
         # D4: quarantined closes it too. Read fresh, as every crew check is,
         # so only here, as a window is about to open for it -- not on every
         # frame it is busy.
@@ -7868,7 +8025,12 @@ class Daemon:
     def _due_follow_up_blocked(self) -> bool:
         """Another agent is mid-reply: the open microphone waits for it."""
         owner = self._floor_owner
-        return owner is not None and owner is not self.open_mic and owner.busy
+        # Not one talked over (multi-agent M6): it says nothing more this
+        # turn, and its work could keep the window shut for as long as it
+        # runs. Its lease still covers the moment after the cut, so no other
+        # reply starts before the run loop has the person's capture open.
+        return (owner is not None and owner is not self.open_mic and owner.busy
+                and not getattr(owner, "voice_cut", False))
 
     def _due_follow_up(self) -> Persona | None:
         """The agent whose follow-up window should open now, if any.
@@ -7901,7 +8063,8 @@ class Daemon:
         if best is None:
             return None
         owner = self._floor_owner
-        if (owner is not None and owner is not best and owner.busy) or self._speaking:
+        if (owner is not None and owner is not best and owner.busy
+                and not getattr(owner, "voice_cut", False)) or self._speaking:      # M6: as above
             return None
         for p in self.personas():
             p.follow_up = False
@@ -8011,6 +8174,9 @@ class Daemon:
             # opened -- "wake", "talk", "barge" or "followup". See crew.py.
             capture_for: Persona | None = None
             capture_kind = ""
+            # Multi-agent M6: the agent a "barge" capture talked over, which
+            # is not who the capture is for when another holds the floor.
+            talked_over: Persona | None = None
             readout_seen = self.readout_for().generation
             while True:
                 crew = self.crew_mode
@@ -8354,9 +8520,20 @@ class Daemon:
                     # carry on a sentence that talked over one, or open the
                     # follow-up window of the agent that answered last.
                     barged = self.take_barge()
+                    # Multi-agent M6: a voice cut lasts for the rest of its
+                    # agent's turn. One with no turn under way -- a line this
+                    # loop said in its voice, an announcement -- has had its
+                    # line cut by now, and its next line has a voice.
+                    for q in self.personas():
+                        if getattr(q, "voice_cut", False) and not q.busy:
+                            q.voice_cut = False
                     reopen, kind = None, ""
                     if barged is not None:
-                        reopen = self._barged_by or self._last_target or self._main
+                        # With extra agents, for whoever was listening when
+                        # the person talked over the reply (M6): the card
+                        # with the outline is the one that says "hearing".
+                        reopen = (self._talk_over_listener() or self._barged_by
+                                  or self._last_target or self._main)
                         kind = "barge"
                     else:
                         due = self._due_follow_up()
@@ -8378,14 +8555,22 @@ class Daemon:
                             capture_kind = "open"
                             active_lead_in = max(active_lead_in, self.open_mic_left_ms())
                         if kind == "barge":
+                            talked_over = self._barged_by
                             self._deaf_until = 0.0
                             self._hold(True)
                             for early in barged:
                                 buf += early
                                 self.hear(cap, utt, early, self.voiced(frame_db(early)))
-                            print(f"  {GRN}● go on{OFF}  {DIM}(talked over "
-                                  f"{reopen.label or 'the reply'} — listening){OFF}",
-                                  flush=True)
+                            if self._barged_by is not None and self._barged_by is not reopen:
+                                # M6: the floor's holder, not the agent talked over.
+                                print(f"  {GRN}● go on{OFF}  {DIM}(talked over "
+                                      f"{self._barged_by.label or 'the reply'} — "
+                                      f"listening for {reopen.label or 'the floor'})"
+                                      f"{OFF}", flush=True)
+                            else:
+                                print(f"  {GRN}● go on{OFF}  {DIM}(talked over "
+                                      f"{reopen.label or 'the reply'} — listening){OFF}",
+                                      flush=True)
                             last = _empty_turn()
                             shown_partial = ""
                             self.state.publish("capture", **last)
@@ -8711,6 +8896,15 @@ class Daemon:
                         stopped.clear()
                         print(f"  {DIM}(interrupted before sending){OFF}")
                         follow_up = False
+                    elif crew and capture_kind == "barge" and text \
+                            and self._own_voice_back(text, spoke_at):
+                        # Multi-agent M6: what was "said over the reply" is
+                        # the agents' own words coming back to the
+                        # microphone -- "...I'll ask Sora about it" -- and
+                        # is nobody's request. The voice stays cut.
+                        print(f"  {DIM}(talked over: only our own voice heard "
+                              f"back — nothing sent){OFF}", flush=True)
+                        follow_up = False
                     elif capture_kind == "undo" and not (
                             text and is_stop_command(text)):
                         # Phase M4: only an undo is taken from these few
@@ -8742,7 +8936,19 @@ class Daemon:
                         print(f"  {DIM}(stopping){OFF}")
                         # collab: a bare "stop" in the window after "Passing
                         # this chat to Sora" cancels the pass.
-                        self.collab.stop_from(capture_for or self._main)
+                        if crew and capture_kind == "barge" and talked_over is not None:
+                            # Multi-agent M6: "stop" said over a reply is
+                            # for the voice the person cut off -- an
+                            # explicit stop, which is what ends its turn --
+                            # and not for whoever holds the floor. Before
+                            # M6 the barge itself had already stopped it.
+                            self.collab.stop_from(talked_over)
+                            if talked_over.busy:
+                                talked_over.stop()
+                                print(f"  {DIM}(stopping {talked_over.label}){OFF}",
+                                      flush=True)
+                        else:
+                            self.collab.stop_from(capture_for or self._main)
                         follow_up = False
                     elif text and crew:
                         # On its own thread: the loop goes straight back to

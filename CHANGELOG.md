@@ -5,6 +5,30 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M6 · Talking over a reply cuts the voice, never the work (2026-12-08)
+
+From the multi-agent plan (F13, F24, D7, M6) and review findings 2 and 13.
+With extra agents, talking over a reply (a headset, or a room that passed
+`agentvoice calibrate` with "On speakers too" on) used to cancel the
+speaking agent's whole turn and hand what you said to it, whoever it was
+for. Now:
+
+- **Its voice stops, its work does not.** The agent you talked over keeps
+  working; the rest of its answer appears on its card marked "voice cut:
+  text only", and nothing more of that turn is said aloud. Its turn ends
+  only if you ask it something new ("Theo, never mind, do X") or say stop.
+- **Your words go to one agent**: the one you name, or with no name the
+  one with the floor (the outline), not the one that was talking. A cough
+  goes nowhere and cuts nothing else. The agents' own words heard back are
+  dropped.
+- **A disclosure talked over is not heard** (M12): "Passing this chat to
+  Sora" cut off passes nothing, and says so on the card.
+- **The Conversation page says whether it works now** ("On while your
+  headset is the output", "Off through these speakers", ...) and has a
+  **Check microphone** button that runs the check. A pass switches nothing
+  on, so the check now says where the switch is, and so does the page.
+- No setting was added, removed or renamed. With one agent nothing changed.
+
 ## Multi-agent M3 · One mic floor (2026-12-08)
 
 From the multi-agent plan (F5 to F10, D3, D4, D5, D8, D10, finding 11).

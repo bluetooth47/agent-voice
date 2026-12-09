@@ -12,7 +12,8 @@ carrying timings and a window, the unlock), recorded at 618afdf into
 
 Allowed to differ, and nothing else:
 
-- `cards` and `floor`, which did not exist;
+- `cards` and `floor`, which did not exist, and `talk_over` (M6), which
+  did not either: whether talking over a reply works now, never words;
 - a locked payload's `ms`, `audio_s`, `latency_ms` and `window`: M1 made the
   locked payload an allow-list (hud_cards.strip_for_lock), and those were
   the turn's timings and window riding along behind the lock screen;
@@ -87,7 +88,8 @@ def _run(d, monkeypatch) -> list:
 def _normal(payloads) -> list:
     out = []
     for t, p in payloads:
-        p = {k: v for k, v in p.items() if k not in ("cards", "floor", "service")}
+        p = {k: v for k, v in p.items()
+             if k not in ("cards", "floor", "talk_over", "service")}
         if isinstance(p.get("limit_hits"), dict):
             p["limit_hits"] = {k: v for k, v in p["limit_hits"].items() if k != "date"}
         if p.get("state") == "locked":
@@ -116,8 +118,10 @@ def test_one_agent_writes_what_it_wrote_before_m1(daemon, monkeypatch):
         if p["state"] != "locked":
             assert "cards" in p and "floor" in p
             assert len(p["cards"]) <= 1
+            # M6: no headset known and bargeIn off, the default.
+            assert p["talk_over"] == {"available": False, "why": "unknown"}
         else:
-            assert "cards" not in p and "floor" not in p
+            assert "cards" not in p and "floor" not in p and "talk_over" not in p
 
 
 def test_the_recording_shows_what_it_is_meant_to():

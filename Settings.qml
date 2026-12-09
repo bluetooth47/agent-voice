@@ -396,6 +396,11 @@ Item {
   // reads the same field in Panel.qml). Phase M24: the Conversation page's
   // Open mic card.
   property var vOpenMic: ({})
+  // Multi-agent M6: {available, why}: whether talking over a reply works
+  // now, from the state file; `why` is calibrated, headset, headset-off, off
+  // or unknown. Empty when the service is not running or is locked. The
+  // Conversation page's status line is drawn from it and nothing else.
+  property var vTalkOver: ({})
   // W5: {why, program, running}: whether the Guide can be offered, from the daemon.
   property var vGuide: ({})
   // When this run of the service began and how much memory it and, apart,
@@ -2474,6 +2479,31 @@ Item {
   }
   Process { id: trainer }
 
+  // Multi-agent M6: the Conversation page's Check microphone, which runs
+  // `agentvoice calibrate` in a floating terminal: can this room take talking
+  // over a reply. The launcher takes a command line, not an argv (CLAUDE.md,
+  // the last "fails open" paragraph), so the string is a constant: nothing
+  // from a setting, a label or the state file goes into it. Writes no
+  // setting; passing the check switches nothing on, and says which switch.
+  property string micCheckNote: ""
+  function checkMicrophone() {
+    micCheckNote = ""
+    micChecker.began = false
+    micChecker.command = ["omarchy-launch-floating-terminal-with-presentation",
+                          "agentvoice calibrate"]
+    micChecker.running = true
+    root.dismiss()
+  }
+  Process {
+    id: micChecker
+    property bool began: false
+    onStarted: began = true
+    // A control that does nothing must say why. `running` going false is
+    // emitted whether or not the spawn happened; onExited is not.
+    onRunningChanged: if (!running && !began)
+      root.micCheckNote = "The check could not be opened: no omarchy-launch-floating-terminal-with-presentation."
+  }
+
   // Last on Other settings (About until M26), and the only red control in the overlay. Removal
   // lives inside the settings it removes because nothing runs on the way
   // out: `omarchy plugin remove` is an rm -rf with no hook, so the only
@@ -2588,6 +2618,7 @@ Item {
         root.vLimitHits = (d.limit_hits && typeof d.limit_hits === "object")
                           ? d.limit_hits : ({})
         root.vOpenMic = (d.open_mic && typeof d.open_mic === "object") ? d.open_mic : ({})
+        root.vTalkOver = (d.talk_over && typeof d.talk_over === "object") ? d.talk_over : ({})
         root.vGuide = (d.guide && typeof d.guide === "object") ? d.guide : ({})
         root.vService = (d.service && typeof d.service === "object") ? d.service : ({})
         root.vWakeDecision = (d.wake_decision && typeof d.wake_decision === "object")

@@ -120,6 +120,13 @@ class Persona:
         #: Multi-agent M1: it has started a tool this turn, which its card
         #: shows as "working". Cleared when a turn starts.
         self.tool_started = False
+        #: Multi-agent M6: the person talked over its reply, so the rest of
+        #: this turn is shown and not said (`Daemon.speak` returns "cut" for
+        #: it). Its work goes on: talking over an agent cuts its voice and
+        #: never its turn. Cleared when a turn starts and when one ends, and
+        #: by the run loop for an agent with no turn under way (a line the
+        #: loop said in its voice, an announcement).
+        self.voice_cut = False
 
     @property
     def main(self) -> bool:

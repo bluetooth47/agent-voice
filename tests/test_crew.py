@@ -780,11 +780,14 @@ class TestReadout:
     def test_with_one_agent_nothing_is_added(self, daemon):
         # Multi-agent M1 adds `cards` and `floor` to every unlocked payload,
         # empty here: one idle agent has no card and nobody has the floor.
-        # Every old field is what it was.
+        # M6 adds `talk_over`, which is about the settings and the sound
+        # output, not about agents. Every old field is what it was.
         state, extra = daemon._compose("listening", {"a": 1})
         assert state == "listening"
-        assert {k: v for k, v in extra.items() if k not in ("cards", "floor")} == {"a": 1}
+        assert {k: v for k, v in extra.items()
+                if k not in ("cards", "floor", "talk_over")} == {"a": 1}
         assert extra["cards"] == [] and extra["floor"] == {}
+        assert extra["talk_over"] == {"available": False, "why": "unknown"}
 
 
 class TestReconcile:
