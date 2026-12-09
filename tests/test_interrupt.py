@@ -36,10 +36,13 @@ class FakeSpeaker:
         about barge-in.
         """
         self.said.append(text)
+        # How the line ended, as runtime.Speaker reports it (multi-agent M12).
+        self.last_outcome = "completed"
         if watch is not None:
             self.watched = True
             if watch():
                 self.interrupted_by_watch = True
+                self.last_outcome = "stopped"
         return 0.0
 
     def cancel(self) -> None:
@@ -254,3 +257,96 @@ def test_cancel_that_undoes_the_open_mic_and_is_still_a_stop(daemon, monkeypatch
 def wake_listen_path():
     import wake_listen
     return wake_listen.__file__
+
+
+# --- required speech says whether it was heard (multi-agent M12) --------------
+#
+# A pass's or a delegation's disclosure is a condition: collab refuses the
+# work when `_say_for()` is false. It used to be inferred after speak()
+# returned -- "listening and the interrupt clear" -- which held only while
+# every way of cutting a line also set the interrupt. These cut the line
+# half-way and leave every flag as it was, and drive the real Speaker.say().
+
+def _cut_by_watch(daemon, monkeypatch, sp):
+    """The daemon's own watch, plus one more reason to stop at half-way that
+    touches no flag -- the shape of M6's cut and of the progress-talk `cut`."""
+    real = daemon._watch
+
+    def watch(barge, cut=None, on_start=None):
+        inner = real(barge, cut, on_start)
+        return lambda: inner() or sp.line_writes >= sp.slices // 2
+    monkeypatch.setattr(daemon, "_watch", watch)
+
+
+@pytest.mark.parametrize("how", ["watch", "cancel"])
+def test_a_line_cut_half_way_with_the_interrupt_clear_is_not_heard(daemon, monkeypatch, how):
+    from cut_speaker import cut_speaker
+    sp = cut_speaker(monkeypatch, cut_at=0.5 if how == "cancel" else None)
+    if how == "watch":
+        _cut_by_watch(daemon, monkeypatch, sp)
+    daemon.speaker = sp
+    assert daemon.speaker is sp and daemon.listening and daemon.may_speak
+
+    said = daemon._say_for(daemon._main, "Passing this chat to Sora.")
+
+    assert 0 < sp.line_writes < sp.slices, "the line was not cut half-way"
+    assert sp.streams[-1].aborted == 1
+    # Every flag the old inference read still says "heard".
+    assert not daemon._interrupt.is_set() and daemon.listening and daemon.may_speak
+    assert sp.last_outcome == "stopped"
+    assert said is False, "a disclosure cut half-way was reported heard"
+
+
+def test_speak_says_cut_for_a_line_that_began_and_was_stopped(daemon, monkeypatch):
+    from cut_speaker import cut_speaker
+    daemon.speaker = cut_speaker(monkeypatch, cut_at=0.5)
+    assert daemon.speak("Passing this chat to Sora.", 0) == "cut"
+
+
+def test_a_line_said_to_its_last_sample_is_heard(daemon, monkeypatch):
+    from cut_speaker import cut_speaker
+    sp = daemon.speaker = cut_speaker(monkeypatch, cut_at=None)
+    assert daemon.speak("Passing this chat to Sora.", 0) == "said"
+    assert sp.line_writes == sp.slices and sp.streams[-1].aborted == 0
+    assert sp.last_outcome == "completed"
+    assert daemon._say_for(daemon._main, "Passing this chat to Sora.") is True
+
+
+def test_a_line_with_no_audio_is_not_heard(daemon, monkeypatch):
+    """Nothing came out -- no sentence to render -- so nothing was heard,
+    even though nothing stopped it."""
+    from cut_speaker import cut_speaker
+    sp = daemon.speaker = cut_speaker(monkeypatch, cut_at=None)
+    assert daemon.speak("", 0) == "unsaid"
+    assert sp.last_outcome == "nothing"
+    assert daemon._say_for(daemon._main, "") is False
+
+
+def test_no_voice_is_still_not_heard(daemon, monkeypatch):
+    daemon.speaker = None
+    assert daemon.speak("Passing this chat to Sora.", 0) == "unsaid"
+    assert daemon._say_for(daemon._main, "Passing this chat to Sora.") is False
+
+
+def test_the_interrupt_set_before_the_line_is_unsaid(daemon, monkeypatch):
+    from cut_speaker import cut_speaker
+    sp = daemon.speaker = cut_speaker(monkeypatch, cut_at=None)
+    daemon._interrupt.set()
+    assert daemon.speak("Passing this chat to Sora.", 0) == "unsaid"
+    assert sp.lines == 0
+
+
+def test_a_speaker_that_does_not_report_counts_as_unheard(daemon, monkeypatch):
+    """Failing closed: a speaker with no `last_outcome` (an old fake, or one
+    whose say() raised before it set one) is not taken as a yes."""
+    class Mute:
+        name = requested = "mute"
+
+        def say(self, text, watch=None):
+            return 1.0
+
+        def cancel(self):
+            pass
+    daemon.speaker = Mute()
+    assert daemon.speak("Passing this chat to Sora.", 0) == "unsaid"
+    assert daemon._say_for(daemon._main, "Passing this chat to Sora.") is False

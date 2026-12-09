@@ -1721,6 +1721,16 @@ class Speaker:
     #: True when the voice is a Supertonic one, which takes its speed as a
     #: number of its own rather than as Piper's length_scale.
     _supertonic: bool = False
+    #: How the last say() ended, as a fact rather than an inference
+    #: (multi-agent M12): "completed" when every sample of the line was
+    #: handed to the device and nothing stopped it, "stopped" when it began
+    #: and did not finish -- a watch, a cancel() or a render error, whatever
+    #: the reason -- and "nothing" when no audio came out at all. Required
+    #: speech (a pass's or a delegation's disclosure) is heard only on
+    #: "completed"; the caller reads this straight after say() returns, on
+    #: the same thread. A class default, because tests build a Speaker with
+    #: __new__ and say() assigns it on every call anyway.
+    last_outcome: str = "nothing"
 
     def __init__(self, voice: str = "lessac-medium") -> None:
         voice, substituted = self._resolve(voice)
@@ -2034,7 +2044,9 @@ class Speaker:
         """
         self._stop.clear()
         self.first_audio_at = None
+        self.last_outcome = "nothing"
         total = 0.0
+        ran_out = False     # the loop below reached the end of the last job
         slice_n = max(1, int(self._rate * SLICE_MS / 1000))
         cond = self._ahead()
         with cond:
@@ -2091,8 +2103,19 @@ class Speaker:
                                 break
                         if self._stop.is_set():
                             break
+            ran_out = True
         finally:
             stopped = self._stop.is_set()
+            # Before anything below can raise: the outcome is what the
+            # caller judges required speech by, so it must be set whatever
+            # happens to the stream afterwards. A stop after the last slice
+            # still counts, because abort() drops what was still buffered.
+            if total <= 0:
+                self.last_outcome = "nothing"
+            elif stopped or not ran_out:
+                self.last_outcome = "stopped"
+            else:
+                self.last_outcome = "completed"
             if stopped:
                 with cond:
                     for job in jobs:

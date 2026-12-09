@@ -5,6 +5,25 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M12 · Required speech says whether it was heard (2026-12-08)
+
+From Sage's review, finding 1. A pass's or a delegation's spoken
+disclosure is a condition, and whether it was said to the end used to be
+inferred from the daemon's flags after the line returned. That held only
+while every way of cutting a line also set the interrupt; M6 and M9 would
+not have.
+
+- **`Speaker.say()`** records `last_outcome`: `completed`, `stopped` or
+  `nothing`. Its return value (seconds) is unchanged.
+- **`Daemon.speak()`** returns `said`, `cut` or `unsaid`; callers that
+  ignored it still do.
+- **`Daemon._say_for()`** is true only for `said`, with the old checks
+  kept on top. A delegation at `announce`, an endpoint pass at any level
+  and a voice pass whose line is cut half-way are refused (`unheard`) and
+  nothing is shared or dispatched, even with the interrupt clear.
+- No collaboration logic changed; `collab.py`'s comments say what "to the
+  end" now rests on. Nothing on screen changes.
+
 ## Multi-agent M1 · The daemon writes a card per agent (2026-12-08)
 
 From the multi-agent plan (section 5 and M1). The state file gains `cards`

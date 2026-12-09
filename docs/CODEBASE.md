@@ -393,6 +393,17 @@ Notes and collaboration exist only for Claude Code and Codex
   refuses, `ask` shows the card and says it aloud, `announce` speaks one
   line and waits 3 s for "stop", `allow` is quiet. Sending to an endpoint is
   always said aloud with its host.
+- **A disclosure is heard only if it played to the end** (multi-agent
+  M12). The announce line, the endpoint's host line and the voice pass's
+  "Passing this chat to …" are conditions: `_say_for()` false refuses the
+  work (code `unheard`) and dispatches nothing. It is true only when
+  `Speaker.say()` recorded `last_outcome == "completed"` (every sample
+  written, nothing stopped it; `stopped` and `nothing` otherwise), which
+  `speak()` reports as `said` (`cut`, `unsaid` otherwise). The old flag
+  checks (listening, may_speak, interrupt clear) still apply on top; a cut
+  that leaves them all clear refuses all the same. A speaker that reports
+  no outcome counts as unheard. `tests/cut_speaker.py` drives the real
+  `Speaker.say()` with no numpy or sound card.
 - Nothing one agent says is the user's approval; returned text is wrapped
   with its source and a web-taint warning when relevant.
 - **Crew links and quarantine** (M8, `crew_links.py`, `crewLinks` and
