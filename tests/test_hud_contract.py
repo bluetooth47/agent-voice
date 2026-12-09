@@ -15,11 +15,10 @@ picture they are named for, in the order the cards arrived (D2), so a
 screenshot can be laid beside it; where one differs from its picture its
 `_scene` says how. `_scene` is the one key no daemon writes.
 
-Two more assertions belong here and are added by the milestones that make
-them possible, failing until then: `hud_cards.CARD_STATES` and
-`hud_cards.MARK_KINDS` equal to the sets below (M1, the producer), and the
-states and kinds `ui/HudCard.qml` handles, read through `tests/qml_scan.py`,
-equal to them too (M2, the consumer: at the end of this file).
+Both halves are written down at the end of this file: `hud_cards.CARD_STATES`
+and `hud_cards.MARK_KINDS` equal to the sets below (M1, the producer), and
+the states and kinds `ui/HudCard.qml` handles, read through
+`tests/qml_scan.py`, equal to them too (M2, the consumer).
 """
 from __future__ import annotations
 
@@ -437,6 +436,20 @@ def test_markup_in_a_message_is_kept_as_its_literal_characters():
     m = next(m for c in _load("message-markup")["cards"] for m in c["marks"]
              if m["kind"] == "message")
     assert m["text"] == "<b>bold</b> <img src=x>"
+
+
+# --- the producer: what the daemon can emit is exactly this (added in M1) ------
+
+def test_the_daemon_composes_from_exactly_this_vocabulary():
+    """The other half of "checked against both ends": `hud_cards` is what
+    writes cards, so its states, kinds and caps are these, no more and no
+    fewer. The consumer half (ui/HudCard.qml, through qml_scan) is below."""
+    import hud_cards
+    assert hud_cards.CARD_STATES == CARD_STATES
+    assert hud_cards.MARK_KINDS == MARK_KINDS
+    assert hud_cards.CARD_TEXT_MAX == CARD_TEXT_MAX
+    assert hud_cards.MESSAGE_TEXT_MAX == MESSAGE_TEXT_MAX
+    assert hud_cards.AGENT_ID.pattern == CARD_ID.pattern
 
 
 # --- the consumer: what ui/HudCard.qml draws (M2) ------------------------------

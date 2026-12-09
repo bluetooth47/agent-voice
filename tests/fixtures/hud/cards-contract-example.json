@@ -1,5 +1,5 @@
 {
- "_scene": "The example payload of section 5: three agents with the floor on the second. Read with the amendments after M0's review: Hazel's transcript is empty (a task's target shows none), the message id is 16 hex.",
+ "_scene": "The example payload of section 5: three agents with the floor on the second. Read with the amendments after M0's review: Hazel's transcript is empty (a task's target shows none), the message id is 16 hex. Hazel's state is `working`, not the example's `thinking`: section 5 defines `working` as on a task for another agent, which she is (changed in M1, where hud_cards first produced it).",
  "level_db": -44,
  "agent": "claude",
  "level": "edits",
@@ -25,7 +25,7 @@
  "cards": [
   {"id": "main", "label": "Theo", "state": "speaking", "floor": false, "transcript": "what's on today", "reply": "You have two things…", "kept": "", "for": "", "marks": [{"kind": "asked", "other": "Sora"}]},
   {"id": "sora", "label": "Sora", "state": "waiting", "floor": true, "transcript": "check the build", "reply": "", "kept": "", "for": "", "marks": []},
-  {"id": "hazel", "label": "Hazel", "state": "thinking", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}, {"kind": "message", "id": "9f2c41aa07d35e18", "other": "Juno", "text": "The rollout notes are ready to review."}, {"kind": "approval", "card": "3b7e10c2f9a4", "count": 1}]}
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}, {"kind": "message", "id": "9f2c41aa07d35e18", "other": "Juno", "text": "The rollout notes are ready to review."}, {"kind": "approval", "card": "3b7e10c2f9a4", "count": 1}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }
