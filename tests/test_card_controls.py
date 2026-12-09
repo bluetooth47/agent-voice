@@ -173,20 +173,70 @@ def test_an_idle_agent_still_has_its_tasks_cancelled(crew, monkeypatch, tmp_path
     assert d.stops_from == ["Hazel"] and _stopped(d) == set()
 
 
+def _from_file(d, monkeypatch, tmp_path, line: str) -> bool:
+    """`line` written straight into the command file -- anything running as
+    the user can -- and read as the run loop reads it."""
+    import wake_listen
+    (tmp_path / "agentvoice").mkdir(exist_ok=True)
+    (tmp_path / "agentvoice" / "command").write_text(line)
+    monkeypatch.setattr(wake_listen, "RUNTIME_DIR", tmp_path / "agentvoice")
+    return d.apply_stop_agent_command(d.take_command())
+
+
 @pytest.mark.parametrize("line", [
-    "stop-agent juno",              # no such agent: never main, never everyone
     "stop-agent",                   # no id
     "stop-agent ../x",              # anything can write the command file
     "stop-agent Sora",
     "stop-agent  sora",
     "stop-agent sora hazel",
+    "stop-agent -sora",
     "stop-agent " + "a" * 49,
 ])
-def test_the_daemon_ignores_an_id_it_does_not_have(crew, line, capsys):
+def test_the_daemon_checks_the_ids_shape_itself(crew, monkeypatch, tmp_path, line, capsys):
+    """The CLI's check is not the daemon's: a malformed id written into the
+    command file is refused by the daemon's own whole match, before any
+    lookup -- "not an agent id", not "no such agent"."""
     d = crew
-    assert d.apply_stop_agent_command(line) is True
+    assert _from_file(d, monkeypatch, tmp_path, line) is True
     assert _stopped(d) == set() and d.stops_from == []
-    assert "stop-agent:" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "stop-agent: not an agent id" in out and "no such agent" not in out, out
+
+
+def test_the_daemon_ignores_an_id_it_does_not_have(crew, monkeypatch, tmp_path, capsys):
+    """Well formed, but nobody: never the main agent, never everyone."""
+    d = crew
+    assert _from_file(d, monkeypatch, tmp_path, "stop-agent juno") is True
+    assert _stopped(d) == set() and d.stops_from == []
+    assert "stop-agent: no such agent" in capsys.readouterr().out
+
+
+def test_stop_cuts_an_announcement_and_leaves_its_agent_running(crew, monkeypatch, tmp_path):
+    """Master plan M27: Sora saying a background-finished line in crew mode
+    is drawn speaking, with Stop, though she has no turn: the line runs on
+    an announce thread, not her own, so p.busy is False. Stop on her card
+    cuts the line and nothing else -- her adapter is never cancelled, and
+    Theo and Hazel carry on."""
+    from conftest import FakeSpeaker
+    d = crew
+    sora = d.crew["sora"]
+    sora.interrupt.set()                    # her turn ends: idle, not busy
+    sora.thread.join(5)
+    sora.interrupt.clear()
+    sora.speaker = FakeSpeaker()
+    line = threading.Thread(target=sora.interrupt.wait, args=(30,),
+                            name="announce-sora", daemon=True)
+    d._announcing = sora                    # as deliver_announcements sets it
+    sora.state = "speaking"
+    line.start()
+    assert not sora.busy
+    _drive(d, monkeypatch, tmp_path, "stop-agent", "sora")
+    line.join(5)
+    assert not line.is_alive(), "the line is still being said"
+    assert sora.speaker.cancelled == 1
+    assert sora.agent.cancelled == 0, "announcing never stops the agent"
+    assert _stopped(d) == {"Sora"} and d.stops_from == ["Sora"]
+    assert d._main.agent.cancelled == 0 and d.crew["hazel"].agent.cancelled == 0
 
 
 def test_other_commands_are_not_taken_for_it(crew):
@@ -346,3 +396,37 @@ def test_stop_on_a_card_is_for_its_own_agent_while_it_is_busy():
             in hud)
     assert set(re.findall(r'"(\w+)"', re.search(r"busyStates: \[([^\]]*)\]", hud).group(1))) == {
         "thinking", "working", "speaking", "waiting"}
+
+
+# --- the popup around the new buttons (review round 1) -----------------------------
+
+def test_with_a_crew_the_big_stop_says_it_stops_everyone():
+    """STOP runs `interrupt`, which stops every busy agent; drawn above
+    "Stop Hazel" it must not read as the same thing. One agent keeps its
+    label."""
+    panel = (ROOT / "Panel.qml").read_text()
+    at = panel.index('text: !voice.vTurnRunning ? "STOP · nothing running"')
+    block = panel[panel.rindex("Button {", 0, at):panel.index("\n        }", at)]
+    assert "readonly property bool everyone: voice.agentKeys.length > 1" in block
+    assert ': everyone ? "STOP all"' in block
+    assert re.search(r'Accessible\.name: .*\n\s*: everyone \? "Stop every agent"', block)
+    assert '"STOP" + (voice.lastWho !== "" ? "  " + voice.lastWho : "")' in block
+    assert "onClicked: voice.stopTurn()" in block
+
+
+def test_the_cursor_forgets_a_control_that_went():
+    """When the control the cursor was on goes (Stop, as the agent finishes),
+    the cursor is on what is there now by name as well, so Stop coming back
+    does not take the cursor back to it under a waiting Enter."""
+    panel = (ROOT / "Panel.qml").read_text()
+    body = panel[panel.index("onTargetsChanged: {"):]
+    body = body[:body.index("\n  }")]
+    assert "if (at >= 0) {" in body
+    rest = body[body.index("} else {"):]
+    assert 'cursorName = String(targets[cursor] || "")' in rest
+
+
+def test_a_transcription_with_no_turn_is_not_an_agent_to_stop():
+    panel = (ROOT / "Panel.qml").read_text()
+    body = re.search(r"function agentBusy\(agentKey\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
+    assert 'st !== "transcribing"' in body

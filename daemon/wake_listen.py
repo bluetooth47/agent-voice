@@ -6113,6 +6113,16 @@ class Daemon:
         p.follow_up = False
         # collab: and every task it started, or still waiting for it.
         self.collab.stop_from(p)
+        if p is self._announcing:
+            # Master plan M27: a line it is saying unprompted runs on an
+            # announce thread, not p.thread, so p.busy is False and nothing
+            # below would reach it. The line is cut, as _on_interrupt cuts
+            # it, and nothing else: its adapter is never cancelled, because
+            # its process may still be doing other background work.
+            p.interrupt.set()
+            if p.speaker:
+                p.speaker.cancel()
+            print(f"  {DIM}(cutting {p.label or 'the main agent'}'s line){OFF}", flush=True)
         if p.busy:
             p.stop()
             print(f"  {DIM}(stopping {p.label or 'the main agent'}){OFF}", flush=True)

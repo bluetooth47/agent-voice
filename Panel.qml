@@ -362,7 +362,9 @@ Panel {
   // Whether that agent has a turn running: the same `live` the chips read.
   function agentBusy(agentKey) {
     var st = voice.agentState(agentKey)
-    return st !== "idle" && st !== "off" && st !== "paused" && st !== "listening"
+    // Not "transcribing": with one agent that is the microphone's work, with
+    // no turn behind it yet for `stop-agent` to stop (STOP is that control).
+    return st !== "idle" && st !== "off" && st !== "paused" && st !== "listening" && st !== "transcribing"
   }
   Process { id: agentStopper }
 
@@ -1278,8 +1280,15 @@ Panel {
   }
   onTargetsChanged: {
     var at = cursorName !== "" ? targets.indexOf(cursorName) : -1
-    if (at >= 0) cursor = at
-    else if (cursor >= targets.length) cursor = Math.max(0, targets.length - 1)
+    if (at >= 0) {
+      cursor = at
+    } else {
+      if (cursor >= targets.length) cursor = Math.max(0, targets.length - 1)
+      // The control it was on went: it is on whatever is there now, by name
+      // too, so the old one coming back (an agent busy again) does not take
+      // the cursor back to it unasked, under a waiting Enter.
+      cursorName = String(targets[cursor] || "")
+    }
   }
   onOpenedChanged: {
     if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false; actionAgent = typeTarget }
@@ -1669,8 +1678,17 @@ Panel {
           visible: voice.vTurnRunning || voice.readoutLocked
           enabled: voice.vTurnRunning
           opacity: enabled ? 1.0 : 0.35
+          // With a crew it stops every busy agent (`interrupt`), so it says
+          // so: "Stop NAME" under the agent chips is the one-agent stop
+          // (multi-agent M5), and "STOP  Hazel" above it read as the same.
+          readonly property bool everyone: voice.agentKeys.length > 1
           text: !voice.vTurnRunning ? "STOP · nothing running"
+                : everyone ? "STOP all"
                 : "STOP" + (voice.lastWho !== "" ? "  " + voice.lastWho : "")
+          Accessible.role: Accessible.Button
+          Accessible.name: !voice.vTurnRunning ? "Stop: nothing running"
+                           : everyone ? "Stop every agent" : "Stop the reply"
+          Accessible.onPressAction: voice.stopTurn()
           iconText: "\u{f06d7}"
           bordered: true
           hasCursor: voice.cursorOn("stop")

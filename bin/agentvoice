@@ -15,7 +15,7 @@
 #   agentvoice interrupt           stop the reply in progress, keep listening
 #   agentvoice stop-agent AGENT_ID stop that one agent (main: the main one),
 #                                  as "NAME, stop" does; the others carry on
-#   agentvoice hud-preview        sample text on the readout for 4s
+#   agentvoice hud-preview         sample text on the readout for 4s
 #   agentvoice talk                push-to-talk pressed: listen now, or, if it
 #                                  is mid-reply, stop it
 #   agentvoice talk-end            push-to-talk released: that was the turn

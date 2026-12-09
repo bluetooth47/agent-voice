@@ -11,9 +11,9 @@
 // released), "openmic" (open for a few minutes), "off" (the service shown
 // stopped; with --service-off instead of --state), "more" (Last heard
 // unfolded, by a synthetic click on its control), "keys-review" and
-// "keys-stop" (multi-agent M5: keyboard only, the cursor walked down with
+// "keys-stop" or "keys-chat" (multi-agent M5: keyboard only, the cursor walked down with
 // the Down key one press per tick to Hazel's chip and on to her Review
-// request, or to her Stop, then Enter; every step and what the cursor is on
+// request, her Stop or her Open chat, then Enter; every step and what the cursor is on
 // is logged, and what Enter ran lands in <out>.writes). Use the
 // cards-two-approvals fixture as --state.
 import QtQuick
@@ -84,13 +84,14 @@ ShellRoot {
       property var keyInput: null
       property int keyStep: 0
       property int held: 0
-      readonly property string goal: voice.arg === "keys-stop" ? "agent-stop" : "agent-review"
+      readonly property string goal: voice.arg === "keys-stop" ? "agent-stop"
+                                     : voice.arg === "keys-chat" ? "agent-chat" : "agent-review"
       function here() { return String(voice.targets[voice.cursor] || "") + (voice.cursorActive ? "" : " (cursor off)") }
       Timer {
         id: keyWalk
         interval: 250
         repeat: true
-        running: voice.arg === "keys-review" || voice.arg === "keys-stop"
+        running: voice.arg === "keys-review" || voice.arg === "keys-stop" || voice.arg === "keys-chat"
         onTriggered: {
           var content = voice.popupContent()
           if (!content || !voice.opened) return

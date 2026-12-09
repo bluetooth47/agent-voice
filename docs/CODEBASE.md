@@ -298,7 +298,8 @@ This file is the entry point (`main()`), and its structure is:
   last spoken to (`_last_target`), else main (`mic_floor.pick`);
   `bin/agentvoice open-mic on` sends no agent as no agent. Multi-agent M5:
   `stop_agent(p)` is the one way to stop one agent -- `follow_up` off,
-  `collab.stop_from`, `p.stop()` -- called by `_send` for a spoken "Sora,
+  `collab.stop_from`, cutting an M27 line it is saying unprompted
+  (interrupt and speaker only, never its adapter), `p.stop()` -- called by `_send` for a spoken "Sora,
   stop" and by `apply_stop_agent_command` for `agentvoice stop-agent`. A lock or a lent
   microphone ends it at the transition (`_lock_ends_open_mic`, after the
   locked payload is written) and, as a backstop, at the listening gate; a

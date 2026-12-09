@@ -24,6 +24,11 @@ card and by keyboard in the popup.
   "Stop NAME", "Open chat" and "Review request", in the cursor right after
   that chip: arrows to the chip, Down, Enter. The cursor now stays on the
   control it was on when one appears or goes above it.
+- **Stop cuts an announcement.** An agent saying a background-finished
+  line (M27) is drawn speaking with Stop; Stop cuts the line and leaves its
+  agent's process alone, as the global stop does.
+- **With a crew the popup's big STOP says "STOP all"**: it stops every busy
+  agent, and sits above the new one-agent "Stop NAME".
 - **Nothing answers a request** from the readout or the popup; they open
   the overlay, whose allows stay pointer-only.
 - **Talking over a reply:** a speaking card suggests saying its name only
