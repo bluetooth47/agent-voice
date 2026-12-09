@@ -662,13 +662,22 @@ FLOOR_MOVERS = {
 def test_only_an_act_of_the_persons_moves_the_floor():
     """Not a finished reply, an announcement, a delegated result or a typed
     turn: none of those paths calls anything that moves the floor. A new
-    caller has to be added here with its reason, and collab, announce and
-    the adapters have none."""
+    caller has to be added here with its reason; collab has one (M4b's
+    pass), and announce and the adapters have none."""
     names = {"address_floor", "pass_open_mic", "start_open_mic", "address", "start"}
     found = {c for c in _calls_in(ROOT / "daemon" / "wake_listen.py", names)
              if c[1] not in ("address", "start") or c[0] in ("address_floor", "start_open_mic")}
     assert found == FLOOR_MOVERS, found ^ FLOOR_MOVERS
-    for other in ("collab.py", "announce.py", "crew.py", "hud_cards.py", "runtime.py"):
+    # Multi-agent M4b: a pass is a person's act too (or an agent's, bounded
+    # by the crew link and shown), and moves the floor from one place only:
+    # Runtime._pass_floor, once the pass's turn has started.
+    assert _calls_in(ROOT / "daemon" / "collab.py",
+                     {"address_floor", "pass_open_mic", "start_open_mic"}) == {
+        ("_pass_floor", "address_floor")}
+    # ...and _pass_floor is reached from one point only, in Runtime.start().
+    assert _calls_in(ROOT / "daemon" / "collab.py", {"_pass_floor"}) == {
+        ("start", "_pass_floor")}
+    for other in ("announce.py", "crew.py", "hud_cards.py", "runtime.py"):
         assert not _calls_in(ROOT / "daemon" / other,
                              {"address_floor", "pass_open_mic", "start_open_mic"}), other
 
