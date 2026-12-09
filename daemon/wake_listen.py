@@ -80,6 +80,7 @@ import agentvoice_skill  # noqa: E402
 import announce  # noqa: E402
 import readout  # noqa: E402
 import hud_cards  # noqa: E402
+import mic_floor  # noqa: E402
 import try_it  # noqa: E402
 import chat_names  # noqa: E402
 import sessions  # noqa: E402
@@ -2021,8 +2022,19 @@ class Daemon:
                                    else []),
             locked=lambda: self.locked,
             setting=lambda key: self.fresh_config()[key])
-        #: Why the open microphone last closed, for the Guide's summary.
-        self._open_mic_why = ""
+        #: Multi-agent M3: the mic floor -- who unnamed speech goes to, the
+        #: open microphone's holder and until when, what it last was and why
+        #: it last closed. `open_mic`, `open_mic_until`, `_open_mic_gen` and
+        #: `_open_mic_why` are read through it (properties below). The clock
+        #: is wake_listen's own `time`, looked up at each call, so the frame
+        #: loop's fake clock reaches it.
+        self._mic_floor = mic_floor.MicFloor(clock=lambda: time.time(),
+                                             idle_s=self._open_mic_idle_for)
+        #: A wake the decision held and did not confirm (agent, last voiced
+        #: moment): the speech it began sends nothing (M7 rule 4).
+        self._held_wake: tuple[Persona, float] | None = None
+        #: Push-to-talk is held: the floor's window says "talk".
+        self._talk_held = False
         #: Master plan M27: background work that finished, waiting to be said
         #: (announce.py). The agent saying one now, None otherwise; a stop
         #: from the signal handler asks for the queue to go, and the run
@@ -2033,10 +2045,6 @@ class Daemon:
         self._announce_clear = False
         self._announce_note: tuple[str, float] | None = None
         self._silenced_seen: tuple[float, bool, str] = (0.0, False, "")
-        #: The agent the microphone is open for, without the wake word, and
-        #: until when (plan item 11). None when it is not open.
-        self.open_mic: Persona | None = None
-        self.open_mic_until = 0.0
         #: Phase M4. What was said aloud lately, as (began, ended, text): a
         #: command heard in it may be the agent's own voice coming back, and
         #: is not taken (`sentence_command`). And the open-mic switch made
@@ -2044,9 +2052,6 @@ class Daemon:
         #: (`take_undo`).
         self._said_lately: collections.deque = collections.deque(maxlen=24)
         self._undo: dict | None = None
-        #: Moved on by every open-mic switch, from any path: an undo puts
-        #: back only the switch it was armed for (Codex review of M4).
-        self._open_mic_gen = 0
         #: Until when a frame's loudness may be our own chime rather than the
         #: person. Not `_deaf_until`: deafness throws frames away, and the
         #: frame after a wake word may hold the start of the request.
@@ -2338,6 +2343,8 @@ class Daemon:
                   f"{'open' if self.enabled else 'still released'}{OFF}",
                   flush=True)
         self._publish()
+        if locked:
+            self._lock_ends_open_mic()
 
     def reconcile_yield(self) -> None:
         """Lend the microphone to whatever else has started recording.
@@ -2384,6 +2391,8 @@ class Daemon:
                   f"{OFF}", flush=True)
             self._yielded_to = ""
         self._publish()
+        if busy:
+            self._lock_ends_open_mic()
 
     def apply_lock_command(self, cmd: str | None) -> bool:
         """Apply an explicit `agentvoice lock`/`unlock`. True if it was one."""
@@ -2402,7 +2411,22 @@ class Daemon:
               f"{'locked' if self.locked else 'unlocked'} "
               f"(told, not polled){OFF}", flush=True)
         self._publish()
+        if self.locked:
+            self._lock_ends_open_mic()
         return True
+
+    def _lock_ends_open_mic(self) -> None:
+        """A lock or a lent microphone ends the open mic, told at the moment
+        it happens (multi-agent M3). open_mic_due() says the same, but it is
+        asked only past the run loop's listening gate and after the echo
+        the stop drops -- so behind a lock it was never asked, and the open
+        mic came back on by itself at the unlock. After the locked payload
+        is written: end_open_mic re-describes the state file, which writes
+        the last payload as it stands."""
+        self._held_wake = None
+        self._mic_floor.forget_woken()
+        if self.open_mic is not None:
+            self.open_mic_due(self.crew_mode)
 
     def readout_for(self) -> readout.Readout:
         """The readout's state (phase M3). Made here when missing: test
@@ -4821,10 +4845,30 @@ class Daemon:
         p = next((q for q in getattr(self, "crew", {}).values() if q.name == name), None)
         if p is None and name == getattr(self.pipe, "phrase", None):
             p = getattr(self, "_main", None)
-        label = (getattr(p, "label", "") if p is not None else "") or name.title()
+        if p is not None:
+            # Multi-agent M3: what is said straight after it sends nothing
+            # (M7 rule 4), whoever the next window opens for. See _send.
+            self._held_wake = (p, time.time())
+        self._note_unconfirmed((getattr(p, "label", "") if p is not None else "")
+                               or name.title())
+
+    def _note_unconfirmed(self, label: str) -> None:
         self._wake_note = (f"{label}: heard, not confirmed", time.time() + WAKE_NOTE_S)
         if getattr(self, "_mic_shown", None) is not None:
             self._recompose()
+
+    #: A held wake covers the speech it began: a capture whose first word
+    #: comes within this long of the last voiced moment after it.
+    HELD_GAP_S = 1.5
+
+    def _held_for(self, kind: str, spoke_at: float) -> Persona | None:
+        """The agent of a wake heard and not confirmed that the capture just
+        ended belongs to, else None; taken once (M7 rule 4). Not a wake's
+        own capture, nor push-to-talk's: both are a fresh act."""
+        held, self._held_wake = getattr(self, "_held_wake", None), None
+        if held is None or kind in ("wake", "talk"):
+            return None
+        return held[0] if spoke_at - held[1] <= self.HELD_GAP_S else None
 
     def wake_note_line(self) -> str:
         """The HUD note while it lasts, else "" (see note_held)."""
@@ -4935,7 +4979,7 @@ class Daemon:
         self._chime_until = max(self._chime_until,
                                 time.time() + length + CHIME_TAIL_S)
 
-    def listening_for(self, p: Persona) -> str:
+    def listening_for(self, p: Persona, holder=...) -> str:
         """Why the microphone is already listening for `p` without its name,
         or "" when it is not (phase M2, bug J).
 
@@ -4945,10 +4989,15 @@ class Daemon:
         nothing and reads as the machine starting over: the "random be-deep"
         of 2026-11-19 and 11-21, whose wakes in open mic all stopped the agent
         mid-turn. So that re-arm is silent; a wake for anyone else, or with
-        no open microphone, still chimes."""
+        no open microphone, still chimes.
+
+        `holder` is who held the open mic when the name was heard, for a
+        caller that asks after the wake moved the floor (multi-agent M3):
+        a wake for somebody else is a real wake even though the floor is
+        theirs by the time the chime is decided."""
         if p is None or not self.listening:
             return ""
-        if self.open_mic is p:
+        if (self.open_mic if holder is ... else holder) is p:
             return "open mic"
         return ""
 
@@ -5548,11 +5597,15 @@ class Daemon:
     #: enough to turn from the screen and start talking.
     READY_AFTER_CONTINUE_S = 10.0
 
-    def invite(self, p: Persona) -> None:
+    def invite(self, p: Persona, why: str = "after Continue") -> None:
         """After Continue on the Chats page: `p` listens without the wake word
         for a few seconds, as it would after a reply (the person has just
-        asked for this agent). Opens only while the microphone listens."""
+        asked for this agent). Opens only while the microphone listens.
+        With open mic on, the floor moves to it instead (multi-agent M3)."""
+        if why == "after Continue" and self.open_mic is not None:
+            self.address_floor(p, "continue")
         self._invite = (p, time.time() + self.READY_AFTER_CONTINUE_S)
+        self._invite_why = why
 
     def invite_due(self, crew: bool) -> Persona | None:
         """The agent whose post-Continue window should open now, if any."""
@@ -5916,35 +5969,70 @@ class Daemon:
             self.guide.dismiss()
         return True
 
-    # --- open microphone (plan item 11) -------------------------------------
+    # --- open microphone (plan item 11) and the mic floor (multi-agent M3) ---
 
-    def open_mic_idle_s(self) -> float:
-        if getattr(self.open_mic, "guide", False):
+    @property
+    def open_mic(self) -> Persona | None:
+        """The agent the microphone is open for, without the wake word, or
+        None when it is not open: the mic floor's holder. Read-only: the
+        floor moves through start/end/address_floor, never by assignment
+        (multi-agent M3)."""
+        f = self.__dict__.get("_mic_floor")
+        return f.holder if f is not None else None
+
+    @property
+    def open_mic_until(self) -> float:
+        f = self.__dict__.get("_mic_floor")
+        return f.until if f is not None else 0.0
+
+    @open_mic_until.setter
+    def open_mic_until(self, until: float) -> None:
+        # When it closes, and nothing else: no holder is set this way.
+        self._mic_floor.until = float(until)
+
+    @property
+    def _open_mic_gen(self) -> int:
+        """Moved on by every open-mic switch, from any path: an undo puts
+        back only the switch it was armed for (Codex review of M4)."""
+        f = self.__dict__.get("_mic_floor")
+        return f.gen if f is not None else 0
+
+    @property
+    def _open_mic_why(self) -> str:
+        """Why the open microphone last closed, for the Guide's summary."""
+        f = self.__dict__.get("_mic_floor")
+        return f.why if f is not None else ""
+
+    def _open_mic_idle_for(self, p) -> float:
+        if getattr(p, "guide", False):
             return guide.IDLE_S         # W5: three minutes, whatever the setting
         return 60.0 * min(60, max(1, self.cfg.get_int("openMicIdleMin")))
+
+    def open_mic_idle_s(self) -> float:
+        return self._open_mic_idle_for(self.open_mic)
 
     def open_mic_left_ms(self) -> int:
         return max(0, int((self.open_mic_until - time.time()) * 1000))
 
     def open_mic_field(self) -> dict:
-        p = self.open_mic
+        p = self._mic_floor.holder
         if p is None:
             return {}
         return {"who": p.label or "", "id": p.id or "main",
-                "until": round(self.open_mic_until)}
+                "until": round(self._mic_floor.until)}
 
     def start_open_mic(self, p: Persona, say: bool = True) -> None:
         """Listen without the wake word, for `p`, until told to stop or
         `openMicIdleMin` passes with nothing said."""
-        fresh = self.open_mic is None
-        moved = self.open_mic is not p
-        if moved:
-            self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
-        self.open_mic, self.open_mic_until = p, time.time() + self.open_mic_idle_s()
+        fresh, moved = self._mic_floor.start(p, pin=getattr(p, "guide", False))
         if fresh:
             mins = round(self.open_mic_idle_s() / 60)
             print(f"  {CYA}● open mic{OFF}  {DIM}({p.label or 'main'}; "
                   f"{mins} min after the last thing said){OFF}", flush=True)
+            self.publish_agent()
+        elif moved:
+            print(f"  {CYA}● open mic{OFF}  {DIM}(now {p.label or 'main'}){OFF}",
+                  flush=True)
             self.publish_agent()
         if moved:
             self._recompose()       # multi-agent M1: the floor, now
@@ -5952,17 +6040,12 @@ class Daemon:
             self._say_for(p, "I'm listening. Say stop listening when you're done.")
 
     def touch_open_mic(self) -> None:
-        if self.open_mic is not None:
-            self.open_mic_until = time.time() + self.open_mic_idle_s()
+        self._mic_floor.touch()
 
     def end_open_mic(self, why: str, say: bool = False) -> None:
-        p = self.open_mic
+        p = self._mic_floor.end(why)
         if p is None:
             return
-        self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
-        self.open_mic = None
-        self.open_mic_until = 0.0
-        self._open_mic_why = why
         print(f"  {CYA}● open mic closed{OFF}  {DIM}({why}){OFF}", flush=True)
         self.publish_agent()
         mic, shown = getattr(self, "_mic_shown", ("off", {}))
@@ -5975,23 +6058,40 @@ class Daemon:
         if say:
             self._say_for(p, "Okay. Say my name when you need me.")
 
-    def pass_open_mic(self, p: Persona) -> None:
-        """Somebody else was named on the open microphone: it is theirs now.
-        Not while the Guide holds it (W5): the one named takes that turn,
-        and the Guide keeps listening."""
-        if getattr(self.open_mic, "guide", False):
-            return
-        if self.open_mic is not None and self.open_mic is not p:
-            self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
-            self.open_mic = p
-            self.touch_open_mic()
+    def address_floor(self, p: Persona, how: str, expect: int | None = None) -> bool:
+        """The person addressed `p` (multi-agent M3): by the wake engine, a
+        name at the start of what they said, a bare name, push-to-talk with
+        a name, a pass or Continue (`mic_floor.HOWS`, the whole set). With
+        open mic on the floor is `p`'s now; with it off nothing moves. Not
+        while the Guide holds it (W5): the one named takes that turn, and
+        the Guide keeps listening. True when it moved."""
+        moved = self._mic_floor.address(p, how, expect)
+        if moved:
             print(f"  {CYA}● open mic{OFF}  {DIM}(now {p.label or 'main'}){OFF}",
                   flush=True)
             self.publish_agent()
             self._recompose()       # multi-agent M1: the floor, now
+        return moved
+
+    def pass_open_mic(self, p: Persona) -> None:
+        """Somebody else was named on the open microphone: it is theirs now
+        (`address_floor`, by name)."""
+        self.address_floor(p, "name")
+
+    def _floor_alive(self, p: Persona) -> bool:
+        """Whether a remembered agent may still be handed the open mic: still
+        set up, not the Guide's ended session, not handed to a terminal."""
+        return ((p is self._main or self.crew.get(p.id) is p)
+                and not getattr(p, "guide", False) and not p.terminal)
 
     def apply_open_mic_command(self, cmd: str | None) -> bool:
-        """`agentvoice open-mic on|off [AGENT]`, from the popup's toggle."""
+        """`agentvoice open-mic on [AGENT] | off`, from the popup's toggle
+        and the Conversation page's button, which both send no agent.
+
+        Multi-agent M3 (finding 11): no agent means the floor's last
+        holder, else the agent last spoken to, else the main agent; `main`
+        means the main agent. Until M3 the CLI sent `main` for no agent, so
+        both switches always opened it for the main agent."""
         if not cmd or not cmd.startswith("open-mic"):
             return False
         # Phase M4: an explicit switch supersedes an undo still pending, even
@@ -6002,9 +6102,12 @@ class Daemon:
         if want == "off":
             self.end_open_mic("turned off")
         elif want == "on" and self.listening:
-            p = self._persona_by_id("" if len(parts) < 3 or parts[2] == "main"
-                                    else parts[2])
-            self.start_open_mic(p or self._last_target or self._main, say=False)
+            asked = parts[2] if len(parts) > 2 else ""
+            p = (self._main if asked == "main"
+                 else self._persona_by_id(asked) if asked else None)
+            p = mic_floor.pick(p, self._mic_floor.last, self._last_target,
+                               self._main, alive=self._floor_alive)
+            self.start_open_mic(p, say=False)
         return True
 
     def _say_for(self, p: Persona, line: str, beside: bool = False) -> bool:
@@ -7243,6 +7346,10 @@ class Daemon:
             shown = self._main
         target = self._capture_for if crew else self._main
         announcing = getattr(self, "_announcing", None)
+        # Multi-agent M3: the floor, its `woken` mark and push-to-talk's
+        # "talk" window, from the mic floor itself.
+        mf = self._mic_floor
+        woken = mf.woken()
         records = []
         for p in self.personas():
             if p is shown and preview:
@@ -7275,14 +7382,16 @@ class Daemon:
                 activity=activity, transcript=transcript, reply=reply, kept=kept,
                 stale=stale, waiting=bool(getattr(p, "waiting", False)),
                 working_for=self.collab.working_for(p) if p.busy else "",
-                tool=bool(getattr(p, "tool_started", False))))
+                tool=bool(getattr(p, "tool_started", False)),
+                marks=({"kind": "woken"},) if p is woken else ()))
         mic = hud_cards.Mic(
             state=mic_state,
             target=collab.external(target.id) if target is not None else "",
-            window=str(mic_extra.get("window", "") or ""))
-        om = getattr(self, "open_mic", None)
+            window=str(mic_extra.get("window", "") or ""),
+            kind="talk" if getattr(self, "_talk_held", False) else "capture")
+        om = mf.holder
         open_mic = ({"id": collab.external(om.id), "label": om.label,
-                     "until": round(getattr(self, "open_mic_until", 0.0))}
+                     "until": round(mf.until)}
                     if om is not None else None)
         out = hud_cards.compose(records, mic, open_mic,
                                 order=getattr(self, "_card_order", ()))
@@ -7365,11 +7474,22 @@ class Daemon:
             p.stop()
             print(f"  {GRN}● {p.label or 'wake'}{OFF}  {DIM}stopping it — go "
                   f"ahead{OFF}", flush=True)
+        # Multi-agent M3 (F6): a name the wake engine heard moves the floor
+        # exactly as a name in the transcript does. Before, it gave this
+        # agent one turn and the next unnamed sentence went back to whoever
+        # held the open mic. A confirmed wake also ends a held one: it is a
+        # fresh act of the person's.
+        self._held_wake = None
+        self.address_floor(p, "wake")
         return p
 
     def _talk_target(self) -> Persona:
-        """Who push-to-talk speaks to: whoever was spoken to last, unless the
-        sentence starts with somebody else's name."""
+        """Who push-to-talk speaks to: whoever has the floor while open mic
+        is on (multi-agent M3: unnamed speech goes to the floor and nowhere
+        else), else whoever was spoken to last -- unless the sentence starts
+        with somebody else's name."""
+        if self.open_mic is not None:
+            return self.open_mic
         p = self._last_target
         if p is None or (p is not self._main and self.crew.get(p.id) is not p):
             return self._main
@@ -7377,21 +7497,43 @@ class Daemon:
 
     def _send(self, p: Persona, text: str, last: dict, clock: dict,
               open_turn: bool = False, typed: bool = False,
-              heard_at: float | None = None) -> None:
+              heard_at: float | None = None, kind: str = "",
+              woken: Persona | None = None, confirmed: bool = True) -> None:
         """Route what was said and hand it to an agent.
 
-        A sentence that opens with an agent's name is for that agent, from
-        anywhere -- a follow-up window, push-to-talk, a barge-in -- and the
-        name is taken off it. A stop is a stop for that agent.
+        One utterance has one recipient, by `mic_floor.recipient` (M7's
+        five rules, multi-agent M3): a sentence that opens with an agent's
+        name is for that agent, from anywhere -- a follow-up window,
+        push-to-talk, a barge-in -- and the name is taken off it; else a
+        confirmed wake's agent; a wake heard and not confirmed (`woken`,
+        not `confirmed`) sends nothing at all; else `p`, whoever the window
+        was for. A stop is a stop for that agent.
+
+        A name said aloud moves the floor (`kind` "talk" is push-to-talk);
+        a typed one never does (D5), nor one the agent's own voice may have
+        put in the transcript. A bare name moves it and opens that agent's
+        window instead of being dropped.
         """
         names = {q.name: q for q in self.personas() if q.name}
         name, rest = route(text, names)
+        named = names[name] if name else None
+        target = mic_floor.recipient(named, None if typed else woken,
+                                     typed or confirmed, p)
+        if target is None:
+            # M7 rule 4: not handed to the floor holder. The notice says why.
+            print(f"  {DIM}(heard {woken.label or 'a name'}, not confirmed — "
+                  f"nothing sent){OFF}", flush=True)
+            self._note_unconfirmed(woken.label or (woken.name or "").title())
+            return
+        p = target
         if name:
-            p = names[name]
             text = rest
             last = {**last, "transcript": text}
             if not text:
-                print(f"  {DIM}(only a name — nothing to send){OFF}")
+                if typed:
+                    print(f"  {DIM}(only a name — nothing to send){OFF}")
+                else:
+                    self._bare_name(p, heard_at)
                 return
         if self.guide_persona() is not None and is_guide_end(text):
             self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
@@ -7407,9 +7549,9 @@ class Daemon:
                 p.stop()
                 print(f"  {DIM}(stopping {p.label}){OFF}")
             return
-        if name:
+        if name and not typed and not self._name_heard_back(name, heard_at):
             # Named on the open microphone: it is that agent's now.
-            self.pass_open_mic(p)
+            self.address_floor(p, "talk" if kind == "talk" else "name")
         if self.voice_command(p, text):
             return
         # Phase M4: a command inside the sentence. Never in a typed one.
@@ -7431,6 +7573,34 @@ class Daemon:
                 self.undo_clock(said)   # no turn will carry it
         else:
             self.dispatch(p, text, last, clock)
+
+    def _name_heard_back(self, name: str, heard_at: float | None) -> bool:
+        """Whether a name may be the agent's own voice coming back to the
+        microphone: "I'll ask Sora" said aloud, heard over a reply with a
+        headset or barge-in. The same check `sentence_command` makes of a
+        command (`_command_refused`); such a name moves no floor."""
+        if heard_at is None:
+            return False
+        for _began, ended, said in list(getattr(self, "_said_lately", ())):
+            if ended >= heard_at - self.OWN_VOICE_S and heard_back(name, said):
+                print(f"  {DIM}(name not taken for the floor: its own voice){OFF}",
+                      flush=True)
+                return True
+        return False
+
+    def _bare_name(self, p: Persona, heard_at: float | None) -> None:
+        """Only a name ("Sora."): nothing to send, and that agent is the one
+        listening next (multi-agent M3, F9). With open mic on the floor
+        moves to it and its window opens when it is free; with it off its
+        window opens as after Continue."""
+        if self._name_heard_back(p.name, heard_at):
+            print(f"  {DIM}(only a name — nothing to send){OFF}")
+            return
+        print(f"  {DIM}(only a name — listening for {p.label or 'it'}){OFF}",
+              flush=True)
+        self.address_floor(p, "bare-name")
+        if self.open_mic is None:
+            self.invite(p, why="after its name")
 
     def dispatch(self, p: Persona, text: str, last: dict,
                  clock: dict | None = None, typed: bool = False,
@@ -7530,7 +7700,9 @@ class Daemon:
             return False
         if not self.listening:
             if self.enabled or self.locked or self.yielded:
-                self.end_open_mic("the microphone is off")
+                self.end_open_mic("the screen locked" if self.locked
+                                  else "the microphone was lent to another program"
+                                  if self.yielded else "the microphone is off")
             # Muted: held, not ended. It picks up again on unmute, and the
             # idle timeout below still closes it if the mute lasts.
             elif self.open_mic_until <= time.time():
@@ -7543,6 +7715,7 @@ class Daemon:
             return True
         if om is not self._main and self.crew.get(om.id) is not om:
             self.end_open_mic("its agent is gone")
+            self._mic_floor.gone(om)        # and not what a switch picks next
             return False
         return not (om.busy or om.follow_up or self._speaking or self._hold_speech
                     or self._due_follow_up_blocked())
@@ -7557,14 +7730,23 @@ class Daemon:
 
         The one that answered last, while its answer is fresh and nobody else
         is mid-reply. Only one window at a time: the rest lapse.
+
+        With open mic on, only the floor's holder (multi-agent M3, D3): a
+        reply from anyone else opens no window of its own, because the
+        next unnamed sentence is the holder's, and a window for the one
+        who answered would hand it to them.
         """
         if not (getattr(self.pipe, "conversation", False) or self.open_mic) \
                 or not self.listening:
             return None
         now = time.time()
+        holder = self.open_mic
         best = None
         for p in self.personas():
             if not p.follow_up or p.busy:
+                continue
+            if holder is not None and p is not holder:
+                p.follow_up = False
                 continue
             if now - p.finished_at > FOLLOW_UP_STALE_S:
                 p.follow_up = False
@@ -7686,6 +7868,8 @@ class Daemon:
             readout_seen = self.readout_for().generation
             while True:
                 crew = self.crew_mode
+                if not ptt:
+                    self._talk_held = False     # multi-agent M3, every way out
                 # phase M3: the readout was cleared (a lock, an expiry, a
                 # switch) since this loop last looked: its copy of the last
                 # turn loses the words, or the next level update would put
@@ -7776,6 +7960,11 @@ class Daemon:
                         utt.abandon()
                     capture_for = self._talk_target() if crew else None
                     capture_kind = "talk"
+                    # Multi-agent M3: the key is a fresh act; a held wake
+                    # before it is not this capture's. And the floor's
+                    # window says "talk" while the key is down.
+                    self._held_wake = None
+                    self._talk_held = True
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
                     utt = self.pipe.new_utterance()
                     with self._as(capture_for):
@@ -7796,6 +7985,7 @@ class Daemon:
                     self.state.publish("capture", **last)
                 elif cmd == "talk-end" and ptt:
                     ptt_done = True
+                    self._talk_held = False
                     # The key coming up is when you stopped talking, which is
                     # where the turn's latency is counted from.
                     released_at = time.time()
@@ -7823,7 +8013,8 @@ class Daemon:
                     self.expire_readout()
                     # Master plan M22: "heard, not confirmed" ends on time,
                     # here for the readout's reason; and M27's note with it.
-                    if self.expire_wake_note() | self.expire_announce_note():
+                    if self.expire_wake_note() | self.expire_announce_note() \
+                            | self._mic_floor.expire_woken():
                         self._recompose()
 
                 if crew:
@@ -7861,6 +8052,20 @@ class Daemon:
                     forget = getattr(self.pipe, "forget_wake", None)
                     if callable(forget):
                         forget()
+                    # Multi-agent M3: and what the floor kept about who was
+                    # just heard, held or confirmed.
+                    self._held_wake = None
+                    self._talk_held = False
+                    self._mic_floor.forget_woken()
+                    # Multi-agent M3: and the open mic closes here, on the
+                    # frame the lock or the lent microphone is first seen.
+                    # open_mic_due() is where a lock and a lent microphone
+                    # end it and a mute holds it, and it was only ever asked
+                    # past this gate -- so behind a lock it was never asked,
+                    # and the open mic came back on by itself at the unlock
+                    # (found by test_mic_floor's frame-loop lock test).
+                    if self.open_mic is not None:
+                        self.open_mic_due(crew)
                     # And a capture already underway is abandoned rather than
                     # suspended. Leaving the phase alone looked harmless --
                     # frames stop arriving -- but `buf` keeps whatever was
@@ -7959,7 +8164,9 @@ class Daemon:
                     last = _empty_turn()
                     shown_partial = ""
                     print(f"  {CYA}● listening{OFF}  {DIM}({active_lead_in / 1000:.0f}s for "
-                          f"{invited.label or 'it'}, after Continue){OFF}", flush=True)
+                          f"{invited.label or 'it'}, "
+                          f"{getattr(self, '_invite_why', 'after Continue')}){OFF}",
+                          flush=True)
                     self.state.publish("followup", window=capture_kind, **last)
                     # No `continue`: this frame is the capture's first.
 
@@ -8078,6 +8285,10 @@ class Daemon:
                 if phase == "wake":
                     fired = self.pipe.feed_wake(pcm, level)
                     self.note_wake(fired)       # master plan M21
+                    held = self._held_wake
+                    if held is not None and not fired and self.voiced(level):
+                        # Multi-agent M3: still the speech the held name began.
+                        self._held_wake = (held[0], time.time())
                     if fired and self.heard_full_stop():
                         # Spotted as a keyword: stop everything now, and
                         # open no capture -- there is nothing to say next.
@@ -8086,6 +8297,7 @@ class Daemon:
                         self.full_stop()
                         continue
                     if fired:
+                        held_by = self.open_mic     # before the wake moves it
                         capture_for = self._woken() if crew else None
                         capture_kind = "wake"
                         who = (f" {capture_for.label}"
@@ -8117,7 +8329,7 @@ class Daemon:
                         # first word.
                         # Not when the open microphone was already
                         # listening for this agent (phase M2, bug J).
-                        quiet = self.listening_for(capture_for or self._main)
+                        quiet = self.listening_for(capture_for or self._main, held_by)
                         if quiet:
                             print(f"  {DIM}chime: wake not played ({quiet} "
                                   f"was already listening){OFF}", flush=True)
@@ -8313,6 +8525,9 @@ class Daemon:
                     last = {**_empty_turn(), "transcript": text,
                             "ms": round(ms),
                             "audio_s": round(audio_ms / 1000, 2)}
+                    # Multi-agent M3: a wake heard and not confirmed just
+                    # before this capture: it sends nothing (M7 rule 4).
+                    unconfirmed = self._held_for(capture_kind, spoke_at)
                     if text:
                         # Something said: the open microphone's idle time
                         # starts again, whoever it was for.
@@ -8376,9 +8591,11 @@ class Daemon:
                         # On its own thread: the loop goes straight back to
                         # listening, so another agent can be given something
                         # while this one works.
+                        woken = capture_for if capture_kind == "wake" else unconfirmed
                         self._send(capture_for or self._main, text, last, clock,
                                    open_turn=capture_kind == "open",
-                                   heard_at=spoke_at)
+                                   heard_at=spoke_at, kind=capture_kind,
+                                   woken=woken, confirmed=capture_kind == "wake")
                         follow_up = False
                     elif text and self.voice_command(self._main, text):
                         follow_up = False

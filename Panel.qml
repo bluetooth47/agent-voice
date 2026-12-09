@@ -1481,7 +1481,11 @@ Panel {
             Text {
               width: parent.width
               wrapMode: Text.WordWrap
-              text: "Listen without a wake phrase"
+              // Multi-agent M3: who the next unnamed words go to. Wording
+              // from the mock-ups: "Open mic · Sora has the floor · 9 min left".
+              text: voice.openMicOn && String(voice.openMic.who || "") !== ""
+                    ? String(voice.openMic.who) + " has the floor"
+                    : "Speech without a wake phrase goes to whoever has the floor"
               textFormat: Text.PlainText
               color: voice.dim
               font.family: voice.fontFamily

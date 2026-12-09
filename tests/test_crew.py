@@ -1036,9 +1036,9 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
     sends = []
     real_send = crew._send
 
-    def send(p, text, last, clock, open_turn=False, heard_at=None):
+    def send(p, text, last, clock, open_turn=False, heard_at=None, **kw):
         sends.append((p.name, text))
-        real_send(p, text, last, clock, heard_at=heard_at)
+        real_send(p, text, last, clock, heard_at=heard_at, **kw)
         if len(sends) == 2:
             raise Done()
 

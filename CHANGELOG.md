@@ -5,6 +5,44 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M3 · One mic floor (2026-12-08)
+
+From the multi-agent plan (F5 to F10, D3, D4, D5, D8, D10, finding 11).
+With open mic on, every way of addressing an agent moves the floor to it,
+and speech with no name goes to the floor and nowhere else.
+
+- **The wake engine moves the floor** (F6). "Sora, ..." heard by the wake
+  engine while Theo holds the open mic used to give Sora one turn and send
+  the next unnamed sentence back to Theo. A name at the start of what was
+  said, a name alone ("Sora."; F9, it used to be dropped) and push-to-talk
+  with a name move it too. A reply, an announcement, a delegated result and
+  a typed message never do (D5).
+- **One utterance, one recipient** (`mic_floor.recipient`, M7's rules): a
+  name in the transcript beats a wake hit for someone else, and a wake
+  "both must agree" held and did not confirm sends nothing at all, with
+  the HUD's "NAME: heard, not confirmed", rather than the rest of the
+  sentence going to whoever held the floor.
+- **After a reply, the holder's window** (D3): with open mic on, an agent
+  that does not hold the floor opens no follow-up window of its own.
+  Push-to-talk with no name goes to the holder.
+- **The switches** (finding 11): `agentvoice open-mic on` with no agent now
+  reaches the daemon with no agent, and opens it for whoever had the floor
+  last, else the agent last spoken to, else the main agent. The popup's
+  switch and the Conversation page's button both send no agent, so both
+  used to open it for the main agent whatever you had been doing.
+  `open-mic on main` is the main agent.
+- **A lock really closes it.** The run loop asked whether to close the open
+  mic only past the listening gate, which a locked frame never reaches, so
+  the open mic survived a lock and was back on at the unlock. It now ends
+  when the lock or the lent microphone is seen, and says which ("the
+  screen locked").
+- The HUD card of an agent just woken says "Wake phrase detected" (the
+  `woken` mark); the floor says `talk` while push-to-talk is held.
+- Wording: the Conversation page's open-mic paragraph, `openMicAuto`'s
+  hint and description, the popup's open-mic row ("Sora has the floor") and
+  the generated Agent Voice skill say the new rule. No setting was added,
+  removed or renamed.
+
 ## Multi-agent M12 · Required speech says whether it was heard (2026-12-08)
 
 From Sage's review, finding 1. A pass's or a delegation's spoken

@@ -236,7 +236,8 @@ class TestItIsVisible:
             sora.state = "speaking"
             daemon._recent = sora
             daemon._capture_for = sora
-            daemon.open_mic, daemon.open_mic_until = sora, 9e9
+            daemon.start_open_mic(sora, say=False)     # M3: open_mic is read-only
+            daemon.open_mic_until = 9e9
         daemon.locked = True
         state, out = daemon._compose("speaking", extra)
         assert state == "locked"

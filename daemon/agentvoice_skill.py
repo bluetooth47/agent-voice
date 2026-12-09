@@ -71,7 +71,8 @@ PAGE_LABELS = {
 SUGGEST = (
     ("agentvoice status", "what it is doing now (JSON)"),
     ("agentvoice commands", "every spoken command and each agent's wake phrase"),
-    ("agentvoice open-mic on", "listen without the wake word (off: back to the wake word)"),
+    ("agentvoice open-mic on", "listen without the wake word, for whoever had the floor last "
+                               "(off: back to the wake word)"),
     ("agentvoice mic", "mute or unmute the microphone, the service stays up"),
     ("agentvoice interrupt", "stop the reply in progress"),
     ("agentvoice monitor", "live wake-word scores, for tuning"),
@@ -328,9 +329,13 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
         "",
         "- **Wake phrase:** say an agent's phrase, then the request. After a reply "
         "there is a short follow-up window where the phrase is not needed.",
-        "- **Open mic:** listens without the wake phrase until it is closed or "
-        "nothing is said for a while. Closed by “stop listening”, “goodbye”, "
-        "“full stop”, a mute or a screen lock.",
+        "- **Open mic:** one switch for the room. While it is on, speech without a "
+        "wake phrase goes to whoever has the floor, and naming an agent -- by its wake "
+        "phrase, at the start of a sentence, or with a name alone -- gives that agent "
+        "the floor. A reply, a finished task or a typed message never moves it. Ends "
+        "when nothing is said for a while, or with “stop listening”, “goodbye”, "
+        "“full stop”, a screen lock or the microphone lent to another program; a mute "
+        "only pauses it.",
         "- **Push to talk:** hold the key (F8 by default), speak, release. It also "
         "stops a reply.",
         "- **Mute** releases the microphone and keeps the service warm; the switch "
