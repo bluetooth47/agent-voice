@@ -98,12 +98,18 @@ manifest.json        plugin manifest: kinds bar-widget + overlay; barWidget.sche
 Panel.qml            bar icon + its popup: STOP, level meter, agent chips, 5 quick toggles, voice,
                      last heard (no permission picker since M3); passes the readout to the HUD,
                      and since multi-agent M2 the state file's `cards` and `floor` (absent = empty,
-                     emptied on locked)
+                     emptied on locked); M5: one agent's controls -- stopAgent, openAgentChat,
+                     reviewRequest (by card id only) -- shared by the HUD's cards and three popup
+                     buttons that follow the chosen chip in the cursor (Stop NAME, Open chat,
+                     Review request); `talk_over` handed on
 Hud.qml              layer-shell readout beside the bar during a turn (hidden at once on lock);
                      multi-agent M2: with a crew and hudLayout "cards", a column of ui/HudCard
                      (one per agent, a ListModel keyed by id: appended, never reordered; each
                      lingers on its own, its marks never), the open-mic floor row and "+N more";
-                     the window's mask is the cards, so the gaps pass clicks through. Otherwise
+                     the window's mask is the cards, so the gaps pass clicks through. M5: each card
+                     has Stop while its agent is busy, a click for its chat, and a pressable
+                     approval mark; all three are signals up to Panel.qml, which answer nothing.
+                     Otherwise
                      the one readout: locked (ui/ReadoutLines, one size) or dynamic, top or bottom,
                      with the collaboration line ("Theo → Sora: passing")
 Settings.qml         the overlay: shared state `s`, SettingsStore, launch functions, permission prompt,
@@ -290,7 +296,10 @@ This file is the entry point (`main()`), and its structure is:
   the holder. `apply_open_mic_command` with no agent opens it for the
   floor's last holder (an agent that held it while it was on), else the
   last spoken to (`_last_target`), else main (`mic_floor.pick`);
-  `bin/agentvoice open-mic on` sends no agent as no agent. A lock or a lent
+  `bin/agentvoice open-mic on` sends no agent as no agent. Multi-agent M5:
+  `stop_agent(p)` is the one way to stop one agent -- `follow_up` off,
+  `collab.stop_from`, `p.stop()` -- called by `_send` for a spoken "Sora,
+  stop" and by `apply_stop_agent_command` for `agentvoice stop-agent`. A lock or a lent
   microphone ends it at the transition (`_lock_ends_open_mic`, after the
   locked payload is written) and, as a backstop, at the listening gate; a
   mute holds it. A holder deleted, switched off, handed to a terminal or
@@ -667,7 +676,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `PromptPreview.qml` | What an agent is told, piece by piece, each labelled with its source (since M15 optionally with how it stands against the others and its size). Read only. |
 | `FileHistory.qml` | M15: a folder file's saved versions beside its editor: when, who, size; View (its text and a diff to now, `agents version`); Restore (`agents revert … --base` the editor's stamp, never while changed outside Settings) and Undo for ten seconds. |
 | `CommunalImport.qml` | M15: the import box: Check (the dry run, listed), Import… → a `ToolConfirm` whose `onConfirmed` alone calls `commitImport()` (the only place `--confirm` and the token are built), then Undo for ten seconds. |
-| `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. |
+| `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. M5: `stopAgent`, `openAgentChat`, `reviewRequest` signals, each with an id only; Stop on every busy card (`pressStop`), the approval mark pressable when its card id is 12 hex ("· Review ›"), and the "Say “NAME, stop”" hint only while speaking with `talkOver`. |
 | `AgentTint.js` | Multi-agent M2: an agent's colour from the theme accent and its id (main = the accent, others one of seven hue steps), its lightness moved until it reaches 4.5:1 against the surface each caller passes (the card's `tooltip.background`, the overlay's `menu.background`); moved out of `Settings.qml` so a chat bubble and a card cannot drift apart. `tests/test_agent_tint.py` checks every step on every shipped theme. |
 | `ReadoutLines.qml` | M3: the locked readout, two fixed-height slots (last answer, dim with an accent bar; what is being said now, bright), each showing the end of its text, PlainText. Used by the HUD and the popup. |
 | `SegmentedChoice.qml` | Segmented enum control; `wrap: true` (with a width set) lets the chips wrap in a half-width card. |
@@ -799,6 +808,7 @@ an unknown agent id gets deny / off.
 | `talk` / `talk-end` | Push to talk. |
 | `lock` / `unlock` / `locked` | Close the mic for a screen lock, or report whether it is closed. |
 | `open-mic on\|off` | Open mic. |
+| `stop-agent AGENT_ID` | Multi-agent M5: stop that one agent (`main`: the main agent), as "NAME, stop" does -- its turn and every task it started. The id is checked whole here and again in `Daemon.apply_stop_agent_command`; an unknown id is ignored. The Stop on a card and the popup's Stop NAME run it. |
 | `commands [--json]` | Every spoken command and each agent's wake phrase (voice_commands.py). |
 | `about [updates\|backends] [--json] [--plugin DIR]` | M26: this install and both builds; ask the tracked remote for a newer commit; what runs here and what goes out (diagnostics.py). |
 | `diagnostics [copy] [--plugin DIR]` | M26: the report Copy diagnostics copies, or put it on the clipboard through wl-copy on stdin. |

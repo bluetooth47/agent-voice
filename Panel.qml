@@ -99,6 +99,9 @@ Panel {
   // never reads the file itself.
   property var hudCards: []
   property var hudFloor: ({})
+  // Whether talking over a reply works now (`talk_over`, M6): {} when the
+  // daemon does not say, which the HUD reads as "no".
+  property var hudTalkOver: ({})
   // Whether the daemon publishes cards at all (a build from before them
   // does not): without, the HUD draws the one readout.
   property bool hudCardsPublished: false
@@ -279,6 +282,90 @@ Panel {
     interrupt.running = true
   }
 
+  // --- one agent's controls (multi-agent M5) ---------------------------------
+  // Stop one agent, open its chat, open the request it is waiting on. Two
+  // ways in to each: the controls on that agent's card in the readout
+  // (Hud.qml, pointer only) and the three buttons under the agent chips
+  // here (the keyboard's way, in the popup's cursor). Both call these, so
+  // each guard below is the one guard (tests/test_card_controls.py counts
+  // the callers). Only ids travel: an agent id or a card id, each matched
+  // whole; never a label, never anything a card says. And nothing here
+  // answers a card -- `agentvoice permit` is the overlay's alone, and its
+  // two allows stay pointer-only.
+
+  // `agentvoice stop-agent ID`: that agent's turn and every task it
+  // started, what "Sora, stop" does; the others carry on.
+  function stopAgent(agentId) {
+    if (!voice.engineInstalled) {
+      voice.note = "The voice engine is not installed yet."
+      if (!voice.opened) voice.open()
+      return
+    }
+    // Nothing is running to stop: the switch is that control.
+    if (!voice.serviceActive) return
+    var id = String(agentId || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    voice.note = ""
+    agentStopper.command = ["agentvoice", "stop-agent", id]
+    agentStopper.running = true
+  }
+  // That agent's own chats: Agent details → Chats for the main agent or a
+  // crew member (in the settings, or in the daemon's own `crew`). An agent
+  // with no details page (the Guide, never in `crew`) gets the Chats page,
+  // which shows this session whole.
+  function openAgentChat(agentId) {
+    var id = String(agentId || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    var known = id === "main" || String(voice.crewEntry(id).name || "") !== ""
+                || voice.agentDetails.some(function(a) { return a && a.id === id })
+    if (known)
+      voice.summon({ page: "agentdetails", agent: id, tab: "chats" })
+    else
+      voice.summon({ page: "chats" })
+  }
+  // The overlay on THAT card's request, by its id: with no id the desk shows
+  // the newest, which would put another agent's command above the Allow
+  // (finding 12). No id of the right shape, no summons at all.
+  function reviewRequest(cardId) {
+    var id = String(cardId || "")
+    if (!/^[0-9a-f]{12}$/.test(id)) return
+    voice.summon({ mode: "permission", id: id })
+  }
+  // The oldest request an agent is waiting on, from its card's `approval`
+  // mark in the newest payload (plan section 5), or "". Never kept: read
+  // from `hudCards` every time, so an answered card's button goes with it.
+  function approvalCard(agentId) {
+    var id = agentId === "" ? "main" : String(agentId || "")
+    var list = Array.isArray(voice.hudCards) ? voice.hudCards : []
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      if (!c || String(c.id || "") !== id || !Array.isArray(c.marks)) continue
+      for (var j = 0; j < c.marks.length; j++) {
+        var m = c.marks[j]
+        if (m && m.kind === "approval" && /^[0-9a-f]{12}$/.test(String(m.card || ""))) return String(m.card)
+      }
+    }
+    return ""
+  }
+  // How many requests that agent has waiting (the mark's `count`).
+  function approvalCount(agentId) {
+    var id = agentId === "" ? "main" : String(agentId || "")
+    var list = Array.isArray(voice.hudCards) ? voice.hudCards : []
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      if (!c || String(c.id || "") !== id || !Array.isArray(c.marks)) continue
+      for (var j = 0; j < c.marks.length; j++)
+        if (c.marks[j] && c.marks[j].kind === "approval") return Math.max(1, Number(c.marks[j].count) || 1)
+    }
+    return 0
+  }
+  // Whether that agent has a turn running: the same `live` the chips read.
+  function agentBusy(agentKey) {
+    var st = voice.agentState(agentKey)
+    return st !== "idle" && st !== "off" && st !== "paused" && st !== "listening"
+  }
+  Process { id: agentStopper }
+
   function toggleService() {
     if (!voice.engineInstalled) {
       // Nothing to toggle, and the panel is where that is explained -- it
@@ -344,7 +431,11 @@ Panel {
     return e && e.name ? voice.agentLabel(e) : voice.mainLabel
   }
   readonly property var agentKeys: [""].concat(voice.crew.map(function(a) { return voice.agentId(a) }))
-  onAgentKeysChanged: if (agentKeys.indexOf(typeTarget) < 0) typeTarget = ""
+  onAgentKeysChanged: {
+    if (agentKeys.indexOf(typeTarget) < 0) typeTarget = ""
+    // The popup's three agent buttons (M5) never act on an agent gone.
+    if (agentKeys.indexOf(actionAgent) < 0) actionAgent = typeTarget
+  }
   property var typedQueue: []
   function sendTyped(t) {
     voice.typedQueue = voice.typedQueue.concat([{ to: voice.typeTarget || "main", text: t }])
@@ -527,6 +618,7 @@ Panel {
         // from the HUD with this parse (plan section 5, finding 3).
         voice.hudCards = Array.isArray(d.cards) ? d.cards : []
         voice.hudFloor = (d.floor && typeof d.floor === "object" && !Array.isArray(d.floor)) ? d.floor : ({})
+        voice.hudTalkOver = (d.talk_over && typeof d.talk_over === "object" && !Array.isArray(d.talk_over)) ? d.talk_over : ({})
         if (voice.vState !== "locked") voice.hudCardsPublished = Array.isArray(d.cards)
         if (voice.vState === "locked") {
           voice.lastTranscript = ""
@@ -648,6 +740,12 @@ Panel {
     onOpenConversation: conversation.running = true
     stoppable: voice.vTurnRunning
     onStopTurn: voice.stopTurn()
+    // A card's own controls (M5): the same three functions as the popup's
+    // buttons under the agent chips.
+    onStopAgent: function(agentId) { voice.stopAgent(agentId) }
+    onOpenAgentChat: function(agentId) { voice.openAgentChat(agentId) }
+    onReviewRequest: function(cardId) { voice.reviewRequest(cardId) }
+    talkOver: voice.hudTalkOver
     tour: voice.tourSurface === "hud" ? voice.tourStep.id : ""
     // multi-agent M2: a card per agent, in the order they arrived.
     cards: voice.hudCards
@@ -1098,6 +1196,24 @@ Panel {
   // Omarchy's own panels move: j/k or the arrows, Enter to act, Esc to close.
   property bool cursorActive: false
   property int cursor: 0
+  // What the cursor is on, by name: when a control comes or goes above it
+  // (STOP appearing as a turn starts, an agent's Stop as it finishes) the
+  // cursor stays on the same control rather than on whatever slid under it.
+  property string cursorName: ""
+  // The agent the three buttons under the chips act on (multi-agent M5):
+  // the chip the keyboard cursor is on, else the chip last picked. Its
+  // buttons follow its chip in the cursor order, so Down from Hazel's chip
+  // is "Stop Hazel", then "Open chat", then "Review request".
+  property string actionAgent: ""
+  readonly property string actionAgentId: actionAgent === "" ? "main" : actionAgent
+  readonly property string actionLabel: {
+    if (voice.actionAgent === "") return voice.mainLabel
+    var e = voice.crewEntry(voice.actionAgent)
+    return e && e.name ? voice.agentLabel(e) : voice.mainLabel
+  }
+  readonly property bool actionBusy: voice.serviceActive && voice.agentBusy(voice.actionAgent)
+  readonly property string actionCard: voice.approvalCard(voice.actionAgent)
+  onTypeTargetChanged: actionAgent = typeTarget
   readonly property var targets: {
     var out = []
     if (voice.engineInstalled) out.push("service")
@@ -1106,7 +1222,16 @@ Panel {
       if (voice.vTurnRunning) out.push("stop")
     }
     if (voice.engineInstalled) {
-      for (var c = 0; c < voice.agentKeys.length; c++) out.push("agent:" + voice.agentKeys[c])
+      for (var c = 0; c < voice.agentKeys.length; c++) {
+        out.push("agent:" + voice.agentKeys[c])
+        // Its agent's three controls, right after its chip (M5): Stop
+        // while it is busy, its chat, its request while one waits.
+        if (voice.agentKeys[c] === voice.actionAgent) {
+          if (voice.actionBusy) out.push("agent-stop")
+          out.push("agent-chat")
+          if (voice.actionCard !== "") out.push("agent-review")
+        }
+      }
       out.push("agent-settings")
       if (voice.serviceActive) out.push("type")
     }
@@ -1118,8 +1243,19 @@ Panel {
   }
   function cursorOn(name) { return voice.cursorActive && voice.targets[voice.cursor] === name }
   function moveCursor(d) {
-    if (!voice.cursorActive) { voice.cursorActive = true; return }
-    voice.cursor = Math.max(0, Math.min(voice.targets.length - 1, voice.cursor + d))
+    if (!voice.cursorActive) {
+      voice.cursorActive = true
+    } else {
+      voice.cursor = Math.max(0, Math.min(voice.targets.length - 1, voice.cursor + d))
+    }
+    var name = String(voice.targets[voice.cursor] || "")
+    // Onto another agent's chip: its buttons move to follow it, and the
+    // cursor is put back on the chip wherever that leaves it.
+    if (name.indexOf("agent:") === 0 && name.slice(6) !== voice.actionAgent) {
+      voice.actionAgent = name.slice(6)
+      voice.cursor = Math.max(0, voice.targets.indexOf(name))
+    }
+    voice.cursorName = name
   }
   function activate(name) {
     if (name === "service") voice.toggleService()
@@ -1130,6 +1266,9 @@ Panel {
     else if (name === "conversation") { conversation.running = true; voice.close() }
     else if (name === "settings") voice.summon({})
     else if (name === "agent-settings") voice.openAgentSettings()
+    else if (name === "agent-stop") voice.stopAgent(voice.actionAgentId)
+    else if (name === "agent-chat") voice.openAgentChat(voice.actionAgentId)
+    else if (name === "agent-review") voice.reviewRequest(voice.actionCard)
     else if (name.indexOf("agent:") === 0) voice.typeTarget = name.slice(6)
     else if (name.indexOf("toggle:") === 0) {
       var key = name.slice(7)
@@ -1137,9 +1276,13 @@ Panel {
       if (toggle) store.set(key, voice.pref(key, toggle.fallback) !== true)
     }
   }
-  onTargetsChanged: if (cursor >= targets.length) cursor = Math.max(0, targets.length - 1)
+  onTargetsChanged: {
+    var at = cursorName !== "" ? targets.indexOf(cursorName) : -1
+    if (at >= 0) cursor = at
+    else if (cursor >= targets.length) cursor = Math.max(0, targets.length - 1)
+  }
   onOpenedChanged: {
-    if (!opened) { cursorActive = false; lastExpanded = false }
+    if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false; actionAgent = typeTarget }
     voice.tourOpened()
   }
 
@@ -1202,7 +1345,7 @@ Panel {
     Accessible.description: tooltipText
     Accessible.checked: selected
     Accessible.onPressAction: clicked()
-    onClicked: voice.typeTarget = agentKey
+    onClicked: { voice.typeTarget = agentKey; voice.actionAgent = agentKey }
   }
 
   // The popup's loaded contents, for bench/preview to find a control in.
@@ -1608,6 +1751,82 @@ Panel {
               width: Math.floor((agentGrid.width - (agentGrid.columns - 1) * agentGrid.spacing)
                                 / agentGrid.columns)
             }
+          }
+        }
+
+        // The chosen agent's controls (multi-agent M5): the keyboard's way
+        // to what the readout's cards offer the pointer. In the cursor right
+        // after that agent's chip, so arrows to Hazel's chip, then Down,
+        // reach "Stop Hazel", "Open chat" and "Review request" in turn, and
+        // Enter acts. Stop only while it is busy and Review request only
+        // while a request waits (a control that does nothing is not shown).
+        // None of them answers a request: Review request opens that one by
+        // its id, and the overlay's allows stay pointer-only.
+        Row {
+          id: agentActions
+          objectName: "popupAgentActions"
+          width: parent.width
+          spacing: Style.space(4)
+          readonly property int shown: (voice.actionBusy ? 1 : 0) + 1 + (voice.actionCard !== "" ? 1 : 0)
+          readonly property real each: Math.floor((width - (shown - 1) * spacing) / shown)
+
+          Button {
+            objectName: "popupAgentStop"
+            width: agentActions.each
+            visible: voice.actionBusy
+            text: "Stop " + voice.actionLabel
+            iconText: "\u{f04db}"
+            bordered: true
+            hasCursor: voice.cursorOn("agent-stop")
+            foreground: voice.urgent
+            accent: voice.urgent
+            fontFamily: voice.fontFamily
+            fontSize: Style.font.caption
+            horizontalPadding: Style.space(3)
+            Accessible.role: Accessible.Button
+            Accessible.name: "Stop " + voice.actionLabel
+            Accessible.onPressAction: voice.stopAgent(voice.actionAgentId)
+            onClicked: voice.stopAgent(voice.actionAgentId)
+          }
+          Button {
+            objectName: "popupAgentChat"
+            width: agentActions.each
+            text: "Open chat"
+            iconText: "\u{f0822}"
+            bordered: true
+            hasCursor: voice.cursorOn("agent-chat")
+            foreground: voice.fg
+            fontFamily: voice.fontFamily
+            fontSize: Style.font.caption
+            horizontalPadding: Style.space(3)
+            tooltipText: voice.actionLabel + "'s chats"
+            Accessible.role: Accessible.Button
+            Accessible.name: "Open " + voice.actionLabel + "'s chat"
+            Accessible.onPressAction: voice.openAgentChat(voice.actionAgentId)
+            onClicked: voice.openAgentChat(voice.actionAgentId)
+          }
+          Button {
+            objectName: "popupAgentReview"
+            width: agentActions.each
+            visible: voice.actionCard !== ""
+            readonly property int waiting: voice.approvalCount(voice.actionAgent)
+            // The count is in its tooltip and description: in the label it
+            // squeezed the words out of a third of the popup's width.
+            text: "Review request"
+            iconText: "\u{f0026}"
+            bordered: true
+            hasCursor: voice.cursorOn("agent-review")
+            foreground: voice.fg
+            fontFamily: voice.fontFamily
+            fontSize: Style.font.caption
+            horizontalPadding: Style.space(3)
+            tooltipText: waiting > 1 ? "The oldest of " + waiting + " waiting for " + voice.actionLabel
+                                     : "What " + voice.actionLabel + " is waiting for you to approve"
+            Accessible.role: Accessible.Button
+            Accessible.name: "Review " + voice.actionLabel + "'s request"
+            Accessible.description: tooltipText
+            Accessible.onPressAction: voice.reviewRequest(voice.actionCard)
+            onClicked: voice.reviewRequest(voice.actionCard)
           }
         }
 

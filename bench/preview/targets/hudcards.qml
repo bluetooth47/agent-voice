@@ -26,6 +26,9 @@
 //   order-04     04-pass before, waiting, after: the outline moves, no card
 //   order-05     05-open-mic before, after
 //   lock         01-stacked, locked (nothing at once), unlocked
+//   controls     two-approvals (M5): Stop on Sora's card, Hazel's approval
+//                mark, a click on Hazel's card; each logs what it ran (the
+//                stubs put it in <out>.writes) -- an agent id or a card id
 //
 // The erase checks are "watch" checks: from the write they poll every 10 ms
 // and fail if the text is ever on screen after the widget has parsed the
@@ -81,7 +84,9 @@ ShellRoot {
       // Checked a step after the write: a refold runs on the next tick.
       "fold": [["write many"], ["write-asks many sora"], ["unfolded sora"], ["write-asks many all"], ["folded-asks"]],
       "guide": [["write one-agent"], ["write-guide one-agent", "stacked"], ["write one-agent"]],
-      "lock": [["write 01-stacked"], ["write locked", "nothing"], ["write unlocked"]]
+      "lock": [["write 01-stacked"], ["write locked", "nothing"], ["write unlocked"]],
+      "controls": [["write two-approvals", "visible-stops"], ["click-stop sora"], ["click-review hazel"],
+                   ["click-card hazel"], ["log"]]
     })
     property int step: -1
     property var last: ({})
@@ -91,7 +96,7 @@ ShellRoot {
     readonly property var fixtureNames: ["01-stacked", "02-delegation-before", "02-delegation-after",
       "03-message", "03-message-gone", "04-pass-before", "04-pass-waiting", "04-pass-after",
       "05-open-mic-before", "05-open-mic-after", "message-markup", "result-waiting", "locked", "unlocked",
-      "one-agent", "many"]
+      "one-agent", "many", "two-approvals"]
     Instantiator {
       id: fixtureFiles
       model: voice.fixtureNames
@@ -321,6 +326,27 @@ ShellRoot {
           input.mouseClick(m, m.width / 2, m.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
           check(c.expanded, "unfold: " + arg + " expanded")
         }
+      } else if (verb === "visible-stops") {
+        // Stop on every busy card (M5), after this step's bindings settle.
+        Qt.callLater(function() {
+          ["main", "sora", "hazel"].forEach(function(id) {
+            var vc = voice.cardFor(id)
+            voice.check(vc !== null && vc.stopItem.visible, "controls: Stop on " + id + "'s card")
+          })
+        })
+      } else if (verb === "click-stop" || verb === "click-review" || verb === "click-card") {
+        // A real synthetic click on the control, and what the widget heard.
+        var cc = cardFor(arg)
+        if (!cc) { check(false, verb + ": no card " + arg); return }
+        var target = cc
+        if (verb === "click-stop") target = cc.stopItem
+        if (verb === "click-review") {
+          walk(cc, function(it) { if (it.objectName === "hudReview" && shown(it)) target = it })
+          if (target === cc) { check(false, "click-review: no review mark on " + arg); return }
+        }
+        var y = verb === "click-card" ? target.height - 8 : target.height / 2
+        input.mouseClick(target, target.width / 2, y, Qt.LeftButton, Qt.NoModifier, -1)
+        console.warn("PREVIEW clicked " + verb + " on " + arg)
       } else if (verb === "unhover") {
         var hud = hudWindow()
         // Off every card: to the window's top left corner, then out.

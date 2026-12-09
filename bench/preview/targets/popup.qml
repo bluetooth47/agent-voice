@@ -10,7 +10,12 @@
 // PREVIEW_ARG picks a state the state file cannot: "muted" (the microphone
 // released), "openmic" (open for a few minutes), "off" (the service shown
 // stopped; with --service-off instead of --state), "more" (Last heard
-// unfolded, by a synthetic click on its control).
+// unfolded, by a synthetic click on its control), "keys-review" and
+// "keys-stop" (multi-agent M5: keyboard only, the cursor walked down with
+// the Down key one press per tick to Hazel's chip and on to her Review
+// request, or to her Stop, then Enter; every step and what the cursor is on
+// is logged, and what Enter ran lands in <out>.writes). Use the
+// cards-two-approvals fixture as --state.
 import QtQuick
 import QtTest
 import Quickshell
@@ -71,6 +76,47 @@ ShellRoot {
           if (voice.arg === "muted" && voice.widget.vState !== "off") voice.widget.vState = "off"
           if (voice.arg === "openmic" && !voice.openMicOn)
             voice.widget.openMic = { until: Date.now() / 1000 + 4 * 60, agent: "" }
+        }
+      }
+      // Keyboard only (M5). TestEvent sends keys to the focus window, else to
+      // its parent item's window, so it is made inside the popup's content,
+      // which is given the focus the compositor never gives a preview.
+      property var keyInput: null
+      property int keyStep: 0
+      property int held: 0
+      readonly property string goal: voice.arg === "keys-stop" ? "agent-stop" : "agent-review"
+      function here() { return String(voice.targets[voice.cursor] || "") + (voice.cursorActive ? "" : " (cursor off)") }
+      Timer {
+        id: keyWalk
+        interval: 250
+        repeat: true
+        running: voice.arg === "keys-review" || voice.arg === "keys-stop"
+        onTriggered: {
+          var content = voice.popupContent()
+          if (!content || !voice.opened) return
+          if (!voice.keyInput) {
+            voice.keyInput = Qt.createQmlObject("import QtTest; TestEvent {}", content)
+            content.forceActiveFocus()
+            console.warn("PREVIEW keys: focus on the popup's key catcher " + content.activeFocus)
+            return
+          }
+          voice.keyStep++
+          var name = voice.targets[voice.cursor]
+          // Hazel's control only: Sora has a request waiting too, and the
+          // walk goes past hers.
+          if (voice.cursorActive && name === voice.goal && voice.actionAgentId === "hazel") {
+            // Held there a moment first, so a screenshot shows the cursor on it.
+            if (voice.held++ < 8) return
+            console.warn("PREVIEW key Return on " + voice.here() + " for " + voice.actionAgentId
+                         + (voice.goal === "agent-review" ? " card " + voice.actionCard : ""))
+            voice.keyInput.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+            stop()
+            return
+          }
+          if (voice.keyStep > 40) { console.warn("PREVIEW FAIL keys: never reached " + voice.goal); stop(); return }
+          voice.keyInput.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+          Qt.callLater(function() { console.warn("PREVIEW key Down -> " + voice.here()
+                                                 + " | buttons for " + voice.actionLabel) })
         }
       }
       Timer {
