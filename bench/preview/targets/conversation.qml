@@ -178,8 +178,8 @@ ShellRoot {
           overlay.check(overlay.within("seg-talk", function(i) { return i.objectName === "limitMark" && i.visible === true }) !== null
                         && overlay.within("seg-leadin", function(i) { return i.objectName === "limitMark" }) === null,
                         "where turns were cut today is marked on the turn")
-          overlay.check(overlay.textOf("openMicLine") === "On with Theo · 9 min left"
-                        || overlay.textOf("openMicLine") === "On with Theo · 8 min left",
+          overlay.check(overlay.textOf("openMicLine") === "On · Theo has the floor · 9 min left"
+                        || overlay.textOf("openMicLine") === "On · Theo has the floor · 8 min left",
                         "the open mic says it is on, with the time left (" + overlay.textOf("openMicLine") + ")")
           overlay.check(overlay.named("openMicButton") !== null && overlay.named("openMicButton").text === "Turn off open mic"
                         && overlay.named("openMicButton").enabled === true, "its button says Turn off")

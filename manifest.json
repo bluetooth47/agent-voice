@@ -565,7 +565,7 @@
         "max": 60,
         "step": 1,
         "defaultValue": 10,
-        "description": "Minutes with nothing said before the open microphone closes and the wake word is needed again."
+        "description": "Minutes with nothing said before the open microphone closes and an agent's wake phrase is needed again."
       },
       {
         "key": "openMicAddressedOnly",
@@ -579,7 +579,7 @@
         "type": "boolean",
         "label": "Open the mic after every wake",
         "defaultValue": false,
-        "description": "Every wake word starts an open conversation, as if you had said \"keep listening\"."
+        "description": "Every wake word turns the open mic on, with the floor for the agent you woke. After that, speech without a wake phrase goes to whoever was named last."
       },
       {
         "key": "commandsInSentences",

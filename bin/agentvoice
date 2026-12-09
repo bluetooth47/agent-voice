@@ -180,19 +180,30 @@ case "${1:-status}" in
     ;;
   open-mic)
     # Talk without the wake word until it is closed or goes quiet
-    # (openMicIdleMin). The popup's toggle; by voice, "keep listening".
-    #   agentvoice open-mic on [AGENT_ID] | off
+    # (openMicIdleMin). The popup's toggle and the Conversation page's
+    # button; by voice, "keep listening". Speech with no name goes to
+    # whoever has the floor, and naming an agent hands it the floor.
+    #   agentvoice open-mic on           the floor to whoever had it last, else
+    #                                    the agent last spoken to, else main
+    #   agentvoice open-mic on AGENT_ID  the floor to that agent (main: the main one)
+    #   agentvoice open-mic off
+    # No agent is sent as no agent (multi-agent M3, finding 11): it used to be
+    # sent as "main", so the daemon could not tell "no choice" from "the main
+    # agent" and both switches always opened it for the main agent.
+    usage="usage: agentvoice open-mic on [AGENT_ID] | off  (no agent: whoever had the floor last, else the agent last spoken to, else main; main: the main agent)"
     case "${2:-}" in
       on)
-        [[ ${3:-main} =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "usage: agentvoice open-mic on [AGENT_ID] | off" >&2; exit 2; }
+        if [[ -n ${3:-} ]]; then
+          [[ $3 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "$usage" >&2; exit 2; }
+        fi
         active || { echo "agentvoice is not running" >&2; exit 1; }
-        send_command "open-mic on ${3:-main}"
+        send_command "open-mic on${3:+ $3}"
         ;;
       off)
         active || { echo "agentvoice is not running" >&2; exit 1; }
         send_command "open-mic off"
         ;;
-      *) echo "usage: agentvoice open-mic on [AGENT_ID] | off" >&2; exit 2 ;;
+      *) echo "$usage" >&2; exit 2 ;;
     esac
     ;;
   guide)

@@ -165,7 +165,7 @@ Column {
     var who = String(s.vOpenMic.who || "")
     var left = openMicLeftS >= 60 ? Math.ceil(openMicLeftS / 60) + " min left"
              : openMicLeftS > 0 ? "under a minute left" : "closing"
-    return "On" + (who !== "" ? " with " + who : "") + " · " + left
+    return "On" + (who !== "" ? " · " + who + " has the floor" : "") + " · " + left
   }
   // What the last press said, if it could not do it. Cleared by the next press
   // and by the thing it complained about stopping being true.
@@ -473,11 +473,14 @@ Column {
       Text {
         width: parent.width
         wrapMode: Text.WordWrap
-        text: (page.openPhrase !== "" ? "Say " + page.said(page.openPhrase) + " to start it"
-                                        + (page.closePhrase !== "" ? " and " + page.said(page.closePhrase) + " to end it. " : ". ")
-                                      : "Its voice commands are listed under Voice commands below. ")
-              + "It stays with the agent you started it with; say another agent's name to hand "
-              + "it over. The bar icon and the HUD show while it is open."
+        // Multi-agent M3: one floor. Wording from 06-shared-open-mic-settings.png.
+        text: "When on, speech without a wake phrase goes to whoever has the floor. When off, "
+              + "start with an agent's wake phrase. Naming an agent, by its wake phrase or at the "
+              + "start of a sentence, gives it the floor; a reply or a typed message never does. "
+              + (page.openPhrase !== "" ? "Say " + page.said(page.openPhrase) + " to start it"
+                                          + (page.closePhrase !== "" ? " and " + page.said(page.closePhrase) + " to end it. " : ". ")
+                                        : "Its voice commands are listed under Voice commands below. ")
+              + "The bar icon and the HUD show while it is open."
         textFormat: Text.PlainText
         color: page.s.dim
         font.family: page.s.fontFamily
@@ -519,7 +522,7 @@ Column {
         objectName: "set-openMicAuto"
         width: parent.width
         label: "Open the mic after every wake"
-        hint: "Every wake word starts an open conversation, as if you had asked for it by voice."
+        hint: "Every wake word turns the open mic on, with the floor for the agent you woke."
         checked: page.s.setting("openMicAuto", false) === true
         changed: page.s.changed("openMicAuto")
         foreground: page.s.foreground
