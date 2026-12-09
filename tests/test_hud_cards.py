@@ -220,7 +220,12 @@ def test_live_states_are_the_daemons_states_and_idle():
 # --- the daemon --------------------------------------------------------------
 
 def written(d) -> dict:
-    return json.loads(d.state.path.read_text())
+    """The state file as written; {} before a background thread's first
+    write lands (the polls below can run first)."""
+    try:
+        return json.loads(d.state.path.read_text())
+    except FileNotFoundError:
+        return {}
 
 
 def card(payload: dict, ident: str) -> dict | None:
@@ -547,7 +552,7 @@ def test_reply_waiting_is_published_while_the_floor_is_still_taken(two, monkeypa
     got = []
     t = threading.Thread(target=lambda: got.append(d._take_floor(sora)), daemon=True)
     t.start()
-    assert _until(lambda: card(written(d), "sora")["state"] == "waiting")
+    assert _until(lambda: (card(written(d), "sora") or {}).get("state") == "waiting")
     assert t.is_alive() and not got, "published before the wait ended"
     assert sora.waiting
     with d._floor:
@@ -609,7 +614,7 @@ class _Agent:
     def send(self, text, session_id=None):
         from adapters.base import Chunk
         if self.wait is not None:
-            self.wait.wait(5)
+            self.wait.wait(30)
         yield Chunk(text=self.sentence + " ", session_id=f"s-{id(self)}")
 
     def posture(self, level):
@@ -643,7 +648,7 @@ class _Voice:
         if self.started is not None:
             self.started.set()
         if self.hold is not None:
-            _until(self.hold, 5.0)
+            _until(self.hold, 30.0)
         self.clock.now += self.seconds
         self.log.append((self.who, "end", self.clock.now))
 
@@ -688,9 +693,15 @@ def test_reply_waiting_is_published_before_the_first_speaker_lets_go(daemon, mon
     # test has to be the wait's own.
     items = [frame_loop.QUIET] * 3
     items += [lambda: d.dispatch(d._main, "go", {}), lambda: d.dispatch(sora, "go", {})]
-    items += [frame_loop.QUIET] * 5
-    items += [lambda: _until(lambda: not d._main.busy and not sora.busy, 10.0)]
-    items += [frame_loop.QUIET] * 2
+    # Then frames until both turns are over. Never a wait inside one action:
+    # the loop runs actions while holding the microphone's lock, which is
+    # the floor, so a long one keeps both agents from taking it (that made
+    # Sora's turn start on a timeout rather than on Theo's first word).
+    def until_both_done():
+        if not d._main.busy and not sora.busy and len(log) == 4:
+            raise frame_loop.Done("both turns are over")
+        time.sleep(0.005)
+    items += [until_both_done, frame_loop.QUIET] * 6000
     payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=pipe, clock=clock)
 
     theo_end = next(t for who, what, t in log if who == "theo" and what == "end")
