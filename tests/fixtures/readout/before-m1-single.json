@@ -1,0 +1,399 @@
+[
+[
+1796731200.0,
+{
+"state": "listening"
+}
+],
+[
+1796731200.2,
+{
+"state": "listening",
+"level_db": -180.0,
+"gate_db": -40.0,
+"transcript": "",
+"ms": 0,
+"audio_s": 0.0,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731200.8000002,
+{
+"state": "listening",
+"level_db": -6.0,
+"gate_db": -40.0,
+"transcript": "",
+"ms": 0,
+"audio_s": 0.0,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731200.8000002,
+{
+"state": "capture",
+"transcript": "",
+"ms": 0,
+"audio_s": 0.0,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731202.0000005,
+{
+"state": "transcribing",
+"transcript": "",
+"ms": 0,
+"audio_s": 0.0,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731202.0000005,
+{
+"state": "thinking",
+"transcript": "what time is it",
+"ms": 12,
+"audio_s": 1.2,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731207.0000017,
+{
+"state": "thinking",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {
+"who": "",
+"id": "main",
+"until": 1796731807
+},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"transcript": "what time is it",
+"ms": 12,
+"audio_s": 1.2,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731207.8000019,
+{
+"state": "thinking",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"transcript": "what time is it",
+"ms": 12,
+"audio_s": 1.2,
+"reply": "",
+"latency_ms": 0
+}
+],
+[
+1796731208.600002,
+{
+"state": "locked",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {}
+}
+],
+[
+1796731208.600002,
+{
+"state": "locked",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"ms": 12,
+"audio_s": 1.0,
+"latency_ms": 5,
+"window": "followup"
+}
+],
+[
+1796731208.600002,
+{
+"state": "listening",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"transcript": "",
+"reply": ""
+}
+],
+[
+1796731209.4000022,
+{
+"state": "speaking",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"transcript": "what time is it",
+"ms": 12,
+"audio_s": 1.2,
+"reply": "Two things today. The review is at two.",
+"latency_ms": 0
+}
+],
+[
+1796731209.4000022,
+{
+"state": "followup",
+"agent": "claude",
+"level": "ask",
+"levels": [
+"ask",
+"edits",
+"trusted"
+],
+"posture": "ask here",
+"remembers": true,
+"overriding": "",
+"governed": false,
+"takes_model": false,
+"model": "",
+"efforts": [],
+"effort": "",
+"model_lists": {},
+"verifier": false,
+"crew": [],
+"open_mic": {},
+"guide": {
+"why": "",
+"program": "Claude Code",
+"running": false
+},
+"agent_files": {},
+"limit_hits": {
+"date": "2026-12-08",
+"today": 0,
+"last": 0
+},
+"service": {
+"started_at": 1796781492,
+"rss_mb": 62,
+"agents_mb": 0,
+"agents_procs": 0
+},
+"wake_decision": {},
+"window": "followup",
+"transcript": "what time is it",
+"ms": 12,
+"audio_s": 1.2,
+"reply": "Two things today. The review is at two.",
+"latency_ms": 600
+}
+]
+]

@@ -4433,7 +4433,16 @@ class Daemon:
                 if taken is not None and p.waiting:
                     p.waiting, news = False, True
             if news:
-                self._recompose()
+                try:
+                    self._recompose()
+                except Exception as e:      # noqa: BLE001
+                    # Only the drawing failed: the flag itself is right, and
+                    # a write that raises (StateFile lets everything but a
+                    # missing folder through) must not take speak() down,
+                    # nor leave an announcement thread -- no _turn to clear
+                    # it -- saying "reply waiting" for ever.
+                    self.say_once("floor-publish",
+                                  f"  {YEL}reply waiting not shown: {type(e).__name__}{OFF}")
             if taken is not None:
                 return taken
 

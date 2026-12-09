@@ -35,8 +35,16 @@ changes until M2 draws them.
   later is off the lock screen until it is let in.
 - A turn's card leaves when the turn ends, not at the next unrelated
   publish; opening, moving and closing the open mic republish at once.
-- Measured in `bench/FINDINGS.md` §62: about 1.7 KB more per payload with
-  four agents busy, 0.6 to 0.9 writes a second without the level meter.
+- Not yet: push-to-talk's window is published as `capture`; the
+  contract's `talk` window is M3's (`hud_cards.Mic.kind` is ready for it).
+  `talk_over` is M6's.
+- **The single-agent state file is held against a recording made before
+  M1** (`tests/test_before_m1.py`, `tests/fixtures/readout/
+  before-m1-single.json`, recorded at 618afdf): one fixed script replayed,
+  every old field the same, except the locked payload's timings and window.
+- Measured in `bench/FINDINGS.md` §62 (`bench/card_payload.py`, against
+  618afdf): about 1.6 KB more per payload with four agents busy, 0.6 to 0.9
+  writes a second without the level meter, 5.1 to 5.5 with it.
 
 ## Multi-agent M0 · The HUD card contract, as fixtures (2026-12-08)
 

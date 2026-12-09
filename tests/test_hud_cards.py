@@ -229,8 +229,10 @@ def card(payload: dict, ident: str) -> dict | None:
 
 def test_one_agent_alone_is_one_card_and_every_old_field_is_unchanged(daemon, cfg_factory):
     """Extra agents off: the turn the old readout showed is the one card,
-    worded the same, and every field the state file carried before M1 is
-    byte-for-byte what a daemon without cards writes for the same publishes."""
+    worded the same as the line. Beside a twin with the card fields switched
+    off, so it says the cards change none of the old fields; whether the
+    code both share still writes what it wrote before M1 is
+    test_before_m1's question, against a recording."""
     from runtime import StateFile
     from wake_listen import Daemon
     with_cards = daemon
@@ -461,6 +463,42 @@ def test_visible_then_locked_then_unlocked_then_an_unrelated_update(two):
     assert "ZQX" not in json.dumps(payload)
 
 
+@pytest.mark.parametrize("theo_busy", [True, False], ids=["theo speaking", "nobody busy"])
+def test_an_idle_agents_card_leaves_and_comes_back_without_its_old_words(two, theo_busy):
+    """The idle variant: Sora's turn ends and her card actually leaves; a
+    lock and an unlock; a level publish does not bring it back, the floor
+    moving onto her does -- with none of her words. With Theo speaking her
+    card is built from Persona.last; with nobody busy she is also the line
+    (the agent that answered last)."""
+    d, sora = two, two.crew["sora"]
+    if theo_busy:
+        d.busy(d._main)
+        _says(d, d._main, "speaking", transcript="what time is it", reply="Nine.")
+    gate = d.busy(sora)
+    _says(d, sora, "thinking", transcript=SAID, reply=ANSWERED)
+    assert card(written(d), "sora")["reply"] == ANSWERED
+    gate.set()
+    sora.thread.join(2)
+    sora.state = "idle"
+    d._recent = sora                 # as _turn leaves it
+    d._recompose()
+    assert card(written(d), "sora") is None, "her turn ended: the card left"
+    d.locked = True
+    d._publish()
+    assert "ZQX" not in d.state.path.read_text()
+    d.locked = False
+    d._publish()
+    d._publish(level_db=-41.5)
+    text = d.state.path.read_text()
+    assert "ZQX" not in text and card(json.loads(text), "sora") is None
+    d.start_open_mic(sora, say=False)
+    text = d.state.path.read_text()
+    assert "ZQX" not in text, text
+    back = card(json.loads(text), "sora")
+    assert back is not None and back["floor"] is True and back["state"] == "idle"
+    assert sora.last["reply"] == ANSWERED, "kept for a pass's brief, only marked"
+
+
 def test_a_task_that_ran_through_the_lock_is_shown_again_without_its_old_words(two):
     """The readout's own clearing ends at the first new words on the line,
     so it cannot be what keeps the busy agent's cached turn off the screen
@@ -520,6 +558,29 @@ def test_reply_waiting_is_published_while_the_floor_is_still_taken(two, monkeypa
     assert card(written(d), "sora")["state"] == "thinking"
     assert held_during_publish and not any(held_during_publish), \
         "published while holding the floor, which is the microphone's lock"
+
+
+def test_a_state_file_that_cannot_be_written_does_not_stop_the_wait(two, monkeypatch):
+    """StateFile lets every write error but a missing folder through. The
+    wait goes on and ends as it would, and the flag is not left set (an
+    announcement thread has no _turn to clear it)."""
+    d, sora = two, two.crew["sora"]
+    d.busy(sora)
+    with d._floor:
+        d._speaking = True
+
+    def broken():
+        raise OSError("disk full")
+    monkeypatch.setattr(d, "_recompose", broken)
+    got = []
+    t = threading.Thread(target=lambda: got.append(d._take_floor(sora)), daemon=True)
+    t.start()
+    assert _until(lambda: sora.waiting)
+    with d._floor:
+        d._speaking = False
+        d._floor.notify_all()
+    t.join(2)
+    assert got == [True] and not sora.waiting
 
 
 def test_a_stop_while_waiting_leaves_no_reply_waiting(two):
