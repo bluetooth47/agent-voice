@@ -2331,7 +2331,8 @@ Item {
   // resumed, its hung-turn limit, its extra flags. The one writer of those
   // three voiceAgents[i] fields (FIELD_HOMES), called from Agent details'
   // Advanced only; the main agent's twins are written there directly
-  // (mainResume, mainIdleTimeoutS, mainExtraArgs). Keeps every other field
+  // (mainResume, mainIdleTimeoutS, mainExtraArgs; mainWorkTimeoutS since
+  // multi-agent M10, with workTimeoutS here). Keeps every other field
   // and agent as it is. The flags are checked again by the daemon at
   // launch, whatever is saved here.
   function setAgentField(agentId, field, value) {
@@ -2339,6 +2340,10 @@ Item {
       if (value !== true && value !== false) return false
     } else if (field === "idleTimeoutS") {
       if (typeof value !== "number" || value !== Math.round(value) || value < 30 || value > 600)
+        return false
+    } else if (field === "workTimeoutS") {
+      // Multi-agent M10: the limit while a step it started is unfinished.
+      if (typeof value !== "number" || value !== Math.round(value) || value < 120 || value > 3600)
         return false
     } else if (field === "extraArgs") {
       if (!Array.isArray(value) || value.length > 16) return false
@@ -2359,6 +2364,7 @@ Item {
       if (copy.id === agentId) {
         if (field === "resume") copy.resume = value
         else if (field === "idleTimeoutS") copy.idleTimeoutS = value
+        else if (field === "workTimeoutS") copy.workTimeoutS = value
         else copy.extraArgs = value.slice()
         found = true
       }

@@ -101,7 +101,7 @@ def test_agent_details_writes_only_its_launch_settings():
     rest = src[:at] + src[at + len(body):]
     assert not re.search(r"\b(put|putMap)\(", rest)
     assert set(re.findall(r'\bput\("(\w+)"', body)) == {"mainResume", "mainIdleTimeoutS",
-                                                        "mainExtraArgs"}
+                                                        "mainWorkTimeoutS", "mainExtraArgs"}
 
 
 def test_communal_writes_only_the_tools_for_every_agent():

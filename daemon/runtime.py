@@ -291,6 +291,25 @@ def idle_timeout_choice(raw) -> int:
     return max(IDLE_TIMEOUT_MIN, min(IDLE_TIMEOUT_MAX, value))
 
 
+#: The working limit (multi-agent M10): seconds of silence allowed while
+#: something the agent's turn started is still in flight. The bounds of the
+#: control. The adapter applies max(idle, work), so a smaller value here
+#: never shortens the hung-turn limit.
+WORK_TIMEOUT_MIN, WORK_TIMEOUT_MAX, WORK_TIMEOUT_DEFAULT = 120, 3600, 900
+
+
+def work_timeout_choice(raw) -> int:
+    """`workTimeoutS` as written: a whole number of seconds, held inside the
+    bounds; anything that is not a number reads as the default, 900."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return WORK_TIMEOUT_DEFAULT
+    try:
+        value = int(raw)
+    except (ValueError, OverflowError):
+        return WORK_TIMEOUT_DEFAULT
+    return max(WORK_TIMEOUT_MIN, min(WORK_TIMEOUT_MAX, value))
+
+
 def resume_choice(raw) -> bool:
     """`resume` as written: only an explicit false is off (a string "false"
     from a hand edit too), so an entry from before M17, or an odd value,
@@ -529,6 +548,10 @@ DEFAULTS = {
     # fallback config has no page to set them from.
     "mainResume": True,
     "mainIdleTimeoutS": 90,
+    # Multi-agent M10: the silence allowed while something its turn started
+    # is in flight (120 to 3600); the longer of this and the one above
+    # applies then. `workTimeoutS` in an extra agent's entry.
+    "mainWorkTimeoutS": 900,
     "mainExtraArgs": [],
     # Master plan M27: whether the main agent speaks up -- one short line and
     # a notification -- when background work it started finishes (a task it
@@ -1106,6 +1129,8 @@ class Config:
                 # launch_extras; None when they cannot be read (then none).
                 "resume": resume_choice(entry.get("resume")),
                 "idleTimeoutS": idle_timeout_choice(entry.get("idleTimeoutS")),
+                # Multi-agent M10: its limit while something is in flight.
+                "workTimeoutS": work_timeout_choice(entry.get("workTimeoutS")),
                 "extraArgs": _extra_args(entry.get("extraArgs")),
                 # Its own OpenAI-compatible endpoint, when its program is
                 # "endpoint" (plan 7b); None otherwise.
@@ -1202,25 +1227,29 @@ class Config:
 
     def launch_for(self, agent_id: str | None) -> dict:
         """How this agent is launched (phase M17): {"resume": bool,
-        "idle_s": seconds, "args": its extra flags as written, a tuple, or
+        "idle_s": seconds, "work_s": seconds while something is in flight
+        (multi-agent M10), "args": its extra flags as written, a tuple, or
         None when they cannot be read -- then none are passed}. `agent_id`
         is "" or "main" for the main agent. Settings that cannot be read,
         and an agent they do not have, are the defaults: it resumes, 90
         seconds, nothing extra. Read fresh by whoever asks; the flags are
         judged by the adapter at launch, not here."""
-        default = {"resume": True, "idle_s": IDLE_TIMEOUT_DEFAULT, "args": ()}
+        default = {"resume": True, "idle_s": IDLE_TIMEOUT_DEFAULT,
+                   "work_s": WORK_TIMEOUT_DEFAULT, "args": ()}
         if not self.settings_readable():
             return default
         if not agent_id or agent_id == "main":
             args = _extra_args(self._values.get("mainExtraArgs"))
             return {"resume": resume_choice(self._values.get("mainResume")),
                     "idle_s": idle_timeout_choice(self._values.get("mainIdleTimeoutS")),
+                    "work_s": work_timeout_choice(self._values.get("mainWorkTimeoutS")),
                     "args": None if args is None else tuple(args)}
         spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
         if spec is None:
             return default
         args = spec.get("extraArgs")
         return {"resume": spec["resume"], "idle_s": spec["idleTimeoutS"],
+                "work_s": spec["workTimeoutS"],
                 "args": None if args is None else tuple(args)}
 
     def communal_off(self) -> frozenset[str]:

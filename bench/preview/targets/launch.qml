@@ -21,7 +21,9 @@
 // controls write her entry through setAgentField; Duplicate adds a copy,
 // switched off, at Ask, with no extra flag; Reset asks, then writes her
 // entry back to a new agent's and starts her fresh; Undo puts her back.
-// Nova (Gemini) is passed no flag and says why.
+// Nova (Gemini) is passed no flag and says why. Multi-agent M10: the
+// working limit writes mainWorkTimeoutS (and Sora's entry), says when the
+// hung-turn limit applies instead, and is not drawn for Gemini.
 import QtQuick
 import QtTest
 import Quickshell
@@ -235,6 +237,9 @@ ShellRoot {
                         "confirmed, it is gone")
           overlay.click(overlay.switchIn(overlay.row("Resume its conversation")), "Resume off")
           overlay.knob("Stop a turn after").committed(240)
+          // Multi-agent M10: below the limit above, so that one applies.
+          overlay.check(overlay.knob("While a step is unfinished") !== null, "the working limit is drawn")
+          overlay.knob("While a step is unfinished").committed(120)
           break
         case 21:
           writesFile.reload()
@@ -242,6 +247,9 @@ ShellRoot {
         case 22:
           overlay.check(overlay.lastWrite("mainResume").indexOf("false") > 0, "Resume off writes mainResume false")
           overlay.check(overlay.lastWrite("mainIdleTimeoutS").indexOf("240") > 0, "the limit writes mainIdleTimeoutS")
+          overlay.check(overlay.lastWrite("mainWorkTimeoutS").indexOf("120") > 0, "the working limit writes mainWorkTimeoutS")
+          overlay.check(String(overlay.knob("While a step is unfinished").hint).indexOf("this is shorter, so 240 s applies") >= 0,
+                        "and says the hung-turn limit applies")
           overlay.click(overlay.buttonIn(overlay.content(), "⚠ Start fresh"), "Start fresh")
           break
         case 23:
@@ -271,6 +279,7 @@ ShellRoot {
         case 29:
           overlay.check(p && p.target === "sora", "Sora's Advanced")
           overlay.click(overlay.switchIn(overlay.row("Resume its conversation")), "Sora's resume off")
+          overlay.knob("While a step is unfinished").committed(1800)
           overlay.field("--flag or --flag=value").text = "--max-budget-usd=1"
           break
         case 30:
@@ -286,6 +295,8 @@ ShellRoot {
           var s1 = overlay.sora()
           overlay.check(s1 && s1.resume === false && JSON.stringify(s1.extraArgs) === '["--max-budget-usd=1"]',
                         "Sora's entry holds her resume and her flag (setAgentField)")
+          overlay.check(s1 && s1.workTimeoutS === 1800 && overlay.count("mainWorkTimeoutS") === 1,
+                        "and her working limit, the main agent's untouched")
           overlay.check(s1 && s1.model === "sonnet" && s1.futureField !== undefined,
                         "and every other field she had")
           overlay.check(overlay.count("mainResume") === 1 && overlay.count("mainExtraArgs") === 2,
@@ -362,6 +373,8 @@ ShellRoot {
                         overlay.drawn("Passed to Claude Code and Codex only: no list of what must be refused has been written for Gemini") === 1,
                         "Gemini is passed no flag, and says why")
           overlay.check(overlay.field("--flag or --flag=value") === null, "and has no field to type one")
+          overlay.check(overlay.knob("While a step is unfinished") === null && overlay.knob("Stop a turn after") !== null,
+                        "Gemini keeps one limit (M10)")
           console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
           break
         }

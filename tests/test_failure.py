@@ -18,6 +18,9 @@ from adapters.base import Chunk
 SAMPLES = {
     "hung": ["claude stopped responding after 90s",
              "http://mini:8642/v1 stopped responding after 60s"],
+    # Multi-agent M10: the longer limit, while a step it started was open.
+    "hung_work": ["codex stopped responding after 900s (the working limit)"],
+    "hung_task": ["codex stopped responding after 900s (the working limit, on a task)"],
     "start": ["could not start claude: [Errno 2] No such file or directory",
               "claude exited before it could be asked"],
     "insecure": ["refusing to send an API key to http://10.0.0.5 over plain http"],
@@ -74,6 +77,19 @@ def test_a_usage_limit_says_when_it_lifts():
         "limit", "claude", "You've hit your limit · resets 7:30 PM")
     epoch = failure.spoken("limit", "claude", "usage limit reached|1731686400")
     assert "It resets at" in epoch and epoch.endswith("M.")
+
+
+def test_a_stopped_turn_says_which_limit_and_how_long():
+    """Multi-agent M10: the digits of our own message, and nothing else."""
+    assert failure.spoken("hung", "claude", "claude stopped responding after 90s") \
+        == "Claude said nothing for 90 seconds, so I stopped it."
+    assert failure.spoken("hung_work", "codex",
+                          "codex stopped responding after 1200s (the working limit)") \
+        == "Codex was quiet for 20 minutes with something it started unfinished, so I stopped it."
+    assert failure.spoken("hung", "claude") == "Claude stopped responding, so I stopped it."
+    assert failure.spoken("hung_task", "claude",
+                          "claude stopped responding after 900s (the working limit, on a task)") \
+        == "Claude was quiet for 15 minutes on a task, so I stopped it."
 
 
 def test_a_usage_limit_without_a_time_says_nothing_about_one():

@@ -104,6 +104,7 @@
       "mainChatSearch": "own",
       "mainResume": true,
       "mainIdleTimeoutS": 90,
+      "mainWorkTimeoutS": 900,
       "mainExtraArgs": [],
       "mainSpeakWhenDone": true,
       "bargeIn": false,
@@ -768,6 +769,16 @@
         "step": 10,
         "defaultValue": 90,
         "description": "How long the main agent's program may say nothing at all before its turn is stopped. A turn that is still producing output is never stopped. Set on Agent details, Advanced."
+      },
+      {
+        "key": "mainWorkTimeoutS",
+        "type": "integer",
+        "label": "Main agent limit while a step is unfinished (s)",
+        "min": 120,
+        "max": 3600,
+        "step": 60,
+        "defaultValue": 900,
+        "description": "How long the main agent's program may say nothing while something it started has not finished, such as a long command, or for a delegated task. Never shorter than the hung-turn limit: the longer of the two applies. Set on Agent details, Advanced."
       },
       {
         "key": "bargeOnHeadset",

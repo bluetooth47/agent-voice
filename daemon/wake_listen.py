@@ -4173,7 +4173,7 @@ class Daemon:
             aid = "" if p is None or getattr(p, "main", False) else (getattr(p, "id", "") or "")
             return self.cfg.launch_for(aid)
         except Exception:
-            return {"resume": True, "idle_s": 90, "args": ()}
+            return {"resume": True, "idle_s": 90, "work_s": 900, "args": ()}
 
     def apply_launch(self, agent, p=None) -> bool:
         """Hand `agent` how it is launched (phase M17, Agent details →
@@ -4214,6 +4214,9 @@ class Daemon:
         if not hasattr(agent, "base_url"):
             # An endpoint keeps its own timeout (endpointTimeoutS, Agents page).
             agent.idle_timeout_s = float(launch.get("idle_s") or 90)
+            # Multi-agent M10: the limit while something is in flight. A
+            # plain attribute too, read by the next turn's watchdog.
+            agent.work_timeout_s = float(launch.get("work_s") or 900)
         if moved:
             n, m = len(want_args), len(env)
             print(f"  {DIM}launch for “{who}”: {n} extra flag{'s' if n != 1 else ''} · "
@@ -5213,6 +5216,10 @@ class Daemon:
         try:
             with self._watching_session(), self._hearing_wake(), \
                     (holding() if holding else contextlib.nullcontext()):
+                # Multi-agent M10, rule 3d: a delegated task runs under the
+                # working limit from its first line; nobody is waiting on it.
+                with contextlib.suppress(AttributeError):
+                    self.agent.unattended = persona.task is not None
                 stream = self.agent.send(prompt, self.session_id)
                 if narr is not None or announcing or prefetch is not None:
                     ticker = Ticker(stream, on_abandon=getattr(self.agent, "cancel", None),
@@ -6892,6 +6899,8 @@ class Daemon:
                 "narration", "tools", "notesWrite", "collaboration", "acceptsWork",
                 # Phase M17: handed to the running adapter by apply_launch.
                 "resume", "idleTimeoutS", "extraArgs",
+                # Multi-agent M10: likewise, read by each turn's watchdog.
+                "workTimeoutS",
                 # Master plan M20: read fresh by the daemon on every chat
                 # call; whether the tools are listed is apply_extras' to
                 # catch (chats_listed), letting the idle process go.
@@ -7249,7 +7258,8 @@ class Daemon:
                 activity=activity, transcript=transcript, reply=reply, kept=kept,
                 stale=stale, waiting=bool(getattr(p, "waiting", False)),
                 working_for=self.collab.working_for(p) if p.busy else "",
-                tool=bool(getattr(p, "tool_started", False))))
+                tool=bool(getattr(p, "tool_started", False)),
+                marks=self._quiet_marks(p)))
         mic = hud_cards.Mic(
             state=mic_state,
             target=collab.external(target.id) if target is not None else "",
@@ -7262,6 +7272,38 @@ class Daemon:
                                 order=getattr(self, "_card_order", ()))
         self._card_order = [c["id"] for c in out["cards"]]
         return out
+
+    def _quiet_marks(self, p) -> tuple:
+        """Multi-agent M10: `quiet` on `p`'s card, with whole minutes, once
+        its turn has been silent for a minute while something it started is
+        in flight (`Adapter.quiet_for`). Elapsed silence, never a claim that
+        anything is progressing."""
+        if not getattr(p, "busy", False):
+            return ()
+        try:
+            quiet = p.agent.quiet_for()
+        except Exception:               # noqa: BLE001 -- a mark is never worth a turn
+            return ()
+        if quiet is None or quiet < 60:
+            return ()
+        return ({"kind": "quiet", "minutes": int(quiet // 60)},)
+
+    def _watch_quiet(self, stop: threading.Event | None = None,
+                     every: float = 5.0) -> None:
+        """Redraw when a card's quiet minutes move (M10). A silent stream
+        publishes nothing, so without this the mark would wait for whatever
+        publishes next. Runs on its own thread; a redraw that fails is
+        tried again next time."""
+        stop = stop or threading.Event()
+        shown: dict = {}
+        while not stop.wait(every):
+            try:
+                now = {p.id: self._quiet_marks(p) for p in self.personas()}
+                if now != shown:
+                    shown = now
+                    self._recompose()
+            except Exception:           # noqa: BLE001 -- never the daemon
+                shown = {}
 
     def _compose_line(self, state: str, extra: dict) -> tuple[str, dict]:
         """What the one line on screen shows, given the microphone's state.
@@ -7649,6 +7691,7 @@ class Daemon:
             # and a wake inside that started Claude on the old preamble
             # (Phase 11 review).
             self.refresh()
+            threading.Thread(target=self._watch_quiet, name="quiet", daemon=True).start()
             last_poll = last_lock_poll = time.time()
             # Push-to-talk: the key decides both ends of the turn, so the
             # wake word is bypassed and silence no longer endpoints.

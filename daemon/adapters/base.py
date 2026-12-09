@@ -23,6 +23,11 @@ from typing import Iterator
 #: indefinitely while the panel sits on "thinking" and the room stays silent.
 IDLE_TIMEOUT_S = 90.0
 
+#: Seconds of silence allowed while something the turn started is still in
+#: flight (multi-agent plan M10, `workTimeoutS`). Never shorter than the idle
+#: limit in force: `Watchdog.limit()` takes the larger of the two.
+WORK_TIMEOUT_S = 900.0
+
 
 def stop_tree(proc, sig=signal.SIGKILL) -> None:
     """Signal a child and everything it spawned.
@@ -128,29 +133,118 @@ class Watchdog:
     one that has stopped speaking is killed, its pipes close, and the read
     loop ends normally so the adapter can report the failure out loud instead
     of leaving the turn hanging with nothing on screen and nothing in the air.
+
+    Two limits since multi-agent M10 ("quiet is not hung"). `idle_s` is
+    the silence allowed with nothing in flight. `work_s` is the silence
+    allowed while something the turn started has not finished: a tool the
+    adapter saw start (`begin(id)`) and not end (`end(id)`), or the whole
+    turn when it is a delegated task and the stream may give no signal at
+    all (`unattended`). The limit in force then is the larger of the two,
+    so starting work never shortens a deadline. What is in flight is a set
+    keyed by id, so a duplicate start or a stray finish cannot push a count
+    out of step, and nothing in it holds a turn open for longer than
+    `work_s`: every case ends at a number of seconds. A live child or
+    moving CPU time is never read as work -- a remote call has neither and
+    a stuck helper has both.
     """
 
     def __init__(self, proc, idle_s: float = IDLE_TIMEOUT_S,
-                 on_timeout=None) -> None:
+                 on_timeout=None, work_s: float | None = None,
+                 unattended: bool = False, clock=time.monotonic,
+                 start: bool = True) -> None:
         """`proc` is a subprocess, or anything else that can be stopped.
 
         `on_timeout` replaces the default kill for something that is not a
         process -- an HTTP response, which is stopped by closing it.
+        `work_s` None (or 0) is one limit: in flight or not, `idle_s`.
+        `clock` and `start` are for a replay on a fake clock: with
+        `start=False` no thread runs and the caller asks `check()`.
         """
         self.idle_s = idle_s
+        self.work_s = work_s
+        self.unattended = bool(unattended)
         self.fired = False
+        #: The limit that was reached, in seconds, once `fired`; whether it
+        #: was the working one; and whether anything this turn started was
+        #: still open then (False for a delegated task stopped with nothing
+        #: seen: rule 3d, which knows of no step).
+        self.fired_after = 0.0
+        self.fired_working = False
+        self.fired_open = False
         self._proc = proc
         self._on_timeout = on_timeout
-        self._last = time.monotonic()
+        self._clock = clock
+        self._flight: set[str] = set()
+        self._guard = threading.Lock()
+        self._last = clock()
         self._done = threading.Event()
-        self._thread = threading.Thread(target=self._watch, daemon=True)
-        self._thread.start()
+        self._thread = None
+        if start:
+            self._thread = threading.Thread(target=self._watch, daemon=True)
+            self._thread.start()
 
     def poke(self) -> None:
-        self._last = time.monotonic()
+        self._last = self._clock()
+
+    def begin(self, key) -> None:
+        """Something this turn started, by its id. Ignored without one."""
+        if key:
+            with self._guard:
+                self._flight.add(str(key))
+
+    def end(self, key) -> None:
+        """It finished. An id never begun changes nothing."""
+        if key:
+            with self._guard:
+                self._flight.discard(str(key))
+
+    def in_flight(self) -> bool:
+        """Whether the working limit is the one in force."""
+        with self._guard:
+            busy = bool(self._flight)
+        return busy or self.unattended
+
+    def limit(self) -> float:
+        """Seconds of silence allowed now: `idle_s`, or with something in
+        flight max(idle_s, work_s) -- an agent already set to 600 with the
+        working limit at 120 keeps 600."""
+        if self.work_s and self.in_flight():
+            return max(float(self.idle_s), float(self.work_s))
+        return float(self.idle_s)
+
+    def quiet_for(self) -> float:
+        """Seconds since the last line. Elapsed silence, nothing more: it
+        says nothing about whether anything is making progress."""
+        return max(0.0, self._clock() - self._last)
 
     def stop(self) -> None:
         self._done.set()
+
+    @property
+    def stopped(self) -> bool:
+        """Its turn is over: stopped by the adapter, or fired."""
+        return self._done.is_set() or self.fired
+
+    def check(self) -> bool:
+        """Stop it if the silence has reached the limit in force. True when
+        this call (or an earlier one) fired."""
+        if self.fired:
+            return True
+        limit = self.limit()
+        if self.quiet_for() < limit:
+            return False
+        with self._guard:
+            self.fired_open = bool(self._flight)
+        self.fired, self.fired_after = True, limit
+        self.fired_working = limit > float(self.idle_s)
+        try:
+            if self._on_timeout:
+                self._on_timeout()
+            else:
+                stop_tree(self._proc)
+        except Exception:
+            pass
+        return True
 
     def _watch(self) -> None:
         while not self._done.wait(0.5):
@@ -159,16 +253,33 @@ class Watchdog:
             poll = getattr(self._proc, "poll", None)
             if poll is not None and poll() is not None:
                 return
-            if time.monotonic() - self._last >= self.idle_s:
-                self.fired = True
-                try:
-                    if self._on_timeout:
-                        self._on_timeout()
-                    else:
-                        stop_tree(self._proc)
-                except Exception:
-                    pass
+            if self.check():
                 return
+
+
+def hung_error(name: str, dog) -> str:
+    """What a turn the watchdog stopped says, in our own words: which limit
+    was reached and after how long (failure.py reads the two apart)."""
+    after = dog.fired_after or float(dog.idle_s)
+    tail = ""
+    if dog.fired_working:
+        # Rule 6: say what is known. With a step open, that step; with none,
+        # only that it was a task nobody was waiting on.
+        tail = " (the working limit)" if dog.fired_open else " (the working limit, on a task)"
+    return f"{name} stopped responding after {after:.0f}s{tail}"
+
+
+def watched(dog, chunks):
+    """`chunks`, passed through, with every tool start and finish told to
+    `dog` (multi-agent M10, rule 3a): `Chunk(activity=…)` with an id
+    begins it, `Chunk(tool_done=…)` ends it."""
+    for chunk in chunks:
+        if dog is not None:
+            if chunk.activity and isinstance(chunk.activity, dict):
+                dog.begin(chunk.activity.get("id"))
+            if chunk.tool_done:
+                dog.end(chunk.tool_done)
+        yield chunk
 
 
 def installed(binary: str) -> bool:
@@ -333,6 +444,34 @@ class Adapter(ABC):
 
     #: Seconds of silence before this backend is presumed hung.
     idle_timeout_s: float = IDLE_TIMEOUT_S
+
+    #: Seconds of silence allowed while something its turn started is still
+    #: in flight (multi-agent M10, `workTimeoutS`); the larger of this and
+    #: idle_timeout_s applies then. A plain attribute, set by the daemon.
+    work_timeout_s: float = WORK_TIMEOUT_S
+
+    #: Whether this backend's watchdog has the working limit at all. Only a
+    #: backend whose recorded stream shows when a tool starts and ends
+    #: (tests/fixtures/quiet/) has two limits; the rest keep idle_timeout_s
+    #: alone, and runinfo says which.
+    watches_work: bool = False
+
+    #: This turn is a delegated task, which nobody is sitting waiting for:
+    #: when its stream gives no signal at all, it runs under the working
+    #: limit from its first line (M10, rule 3d). Set by the daemon per turn.
+    unattended: bool = False
+
+    def quiet_for(self) -> float | None:
+        """Seconds the running turn has said nothing while something it
+        started is in flight (multi-agent M10, the card's `quiet` mark);
+        None with no turn running, nothing in flight, or a backend with one
+        limit. Elapsed silence only: nobody can tell from here whether a
+        silent process is making progress."""
+        dog = getattr(self, "watchdog", None)
+        if dog is None or not isinstance(dog, Watchdog) or dog.stopped \
+                or not dog.in_flight():
+            return None
+        return dog.quiet_for()
 
     #: False for a turn that will be read rather than heard.
     spoken: bool = True

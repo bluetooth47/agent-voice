@@ -54,7 +54,7 @@ NEW_AGENT = {"agent": "claude", "model": "", "effort": "", "voice": "", "speed":
 #: none of them a grant.
 COPIED = ("agent", "model", "effort", "voice", "speed", "narration", "projectDir",
           "endpointUrl", "endpointModel", "endpointIsAgent", "endpointTimeoutS",
-          "endpointHistoryTurns", "resume", "idleTimeoutS")
+          "endpointHistoryTurns", "resume", "idleTimeoutS", "workTimeoutS")
 
 #: Words for a copy's wake phrase after the original's last word.
 _COPY_WORDS = ("copy", "second copy", "third copy", "fourth copy", "fifth copy",
@@ -128,7 +128,8 @@ def main_entry(cfg) -> dict:
     for key, field in (("mainTools", "tools"), ("mainSkillsOff", "skillsOff"),
                        ("mainNotesWrite", "notesWrite"), ("mainCollaboration", "collaboration"),
                        ("mainAcceptsWork", "acceptsWork"), ("mainResume", "resume"),
-                       ("mainIdleTimeoutS", "idleTimeoutS")):
+                       ("mainIdleTimeoutS", "idleTimeoutS"),
+                       ("mainWorkTimeoutS", "workTimeoutS")):
         if key in raw:
             out[field] = raw[key]
     return out

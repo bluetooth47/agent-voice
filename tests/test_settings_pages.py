@@ -126,6 +126,8 @@ FIELD_HOMES: dict[str, tuple[str | None, str | None]] = {
     # main agent's twins put there directly.
     "resume": ("AgentDetailsPage.qml", "mainResume"),
     "idleTimeoutS": ("AgentDetailsPage.qml", "mainIdleTimeoutS"),
+    # Multi-agent M10: the limit while a step it started is unfinished.
+    "workTimeoutS": ("AgentDetailsPage.qml", "mainWorkTimeoutS"),
     "extraArgs": ("AgentDetailsPage.qml", "mainExtraArgs"),
     "id": (None, None),
     "instructions": (None, None),
@@ -150,7 +152,8 @@ OUTSIDE_WRITERS: dict[tuple[str, str], set[str]] = {
     ("Settings.qml", "function setAgentSkill"): {"mainSkillsOff", "voiceAgents", "field:skillsOff"},
     # Phase M17: an extra agent's launch fields.
     ("Settings.qml", "function setAgentField"): {"voiceAgents", "field:resume",
-                                                 "field:idleTimeoutS", "field:extraArgs"},
+                                                 "field:idleTimeoutS", "field:workTimeoutS",
+                                                 "field:extraArgs"},
     ("Settings.qml", "function trainVerifier"): {"engine"},
     ("AgentFolders.qml", "function saveAgents"): {"voiceAgents"},
     ("Panel.qml", "*"): {"voice"},
@@ -203,6 +206,7 @@ OVERLAY_HOMES: dict[str, tuple[str, str]] = {
     # put by that page directly, so they need no entry here.)
     "field:resume": ("setAgentField", "AgentDetailsPage.qml"),
     "field:idleTimeoutS": ("setAgentField", "AgentDetailsPage.qml"),
+    "field:workTimeoutS": ("setAgentField", "AgentDetailsPage.qml"),
     "field:extraArgs": ("setAgentField", "AgentDetailsPage.qml"),
 }
 

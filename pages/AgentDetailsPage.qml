@@ -1946,6 +1946,16 @@ Column {
     if (typeof v !== "number" || !isFinite(v)) return 90
     return Math.max(30, Math.min(600, Math.round(v)))
   }
+  // Multi-agent M10: the limit while a step it started is unfinished, held
+  // to its bounds as runtime.work_timeout_choice does.
+  readonly property int launchWork: {
+    var v = page.launchValue("mainWorkTimeoutS", "workTimeoutS", 900)
+    if (typeof v !== "number" || !isFinite(v)) return 900
+    return Math.max(120, Math.min(3600, Math.round(v)))
+  }
+  // Only Claude Code and Codex say when a step starts and ends
+  // (adapters' watches_work); every other program keeps the one limit.
+  readonly property bool workLimitOffered: page.program === "claude" || page.program === "codex"
   readonly property var launchArgsRaw: page.launchValue("mainExtraArgs", "extraArgs", [])
   // As launch_extras.args_choice: a list of strings, or unreadable (none passed).
   readonly property bool launchArgsReadable: {
@@ -1961,6 +1971,7 @@ Column {
     if (page.isMain) {
       if (field === "resume") s.put("mainResume", value)
       else if (field === "idleTimeoutS") s.put("mainIdleTimeoutS", value)
+      else if (field === "workTimeoutS") s.put("mainWorkTimeoutS", value)
       else if (field === "extraArgs") s.put("mainExtraArgs", value)
       return true
     }
@@ -2698,6 +2709,28 @@ Column {
       onReset: page.putLaunch("idleTimeoutS", 90)
     }
 
+    // Multi-agent M10: the limit while a step it started is unfinished --
+    // a long command, or a delegated task whose program says nothing.
+    SliderRow {
+      objectName: "set-workTimeoutS"
+      width: parent.width
+      visible: !page.reserved && !page.endpointAgent && page.workLimitOffered
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      label: "While a step is unfinished"
+      hint: "Seconds with nothing from its program while something it started has not " +
+            "finished, and for a task another agent gave it. Never shorter than the limit above" +
+            (page.launchWork < page.launchIdle
+             ? ": this is shorter, so " + page.launchIdle + " s applies." : ".")
+      value: page.launchWork
+      defaultValue: 900
+      changed: page.launchWork !== 900
+      minimum: 120; maximum: 3600; stepSize: 60
+      unit: " s"
+      onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v)) }
+      onReset: page.putLaunch("workTimeoutS", 900)
+    }
+
     SettingRow {
       width: parent.width
       stacked: true
@@ -2716,6 +2749,8 @@ Column {
             var t = page.runTimeouts
             if (!t) return ""
             var parts = ["Stopped after " + Math.round(Number(t.idle_s || 0)) + " seconds with nothing from it"]
+            if (t.work_s !== undefined)
+              parts.push("after " + Math.round(Number(t.work_s)) + " seconds while a step it started is unfinished")
             if (t.keep_warm_s !== undefined)
               parts.push("between turns its process waits " + Math.round(Number(t.keep_warm_s) / 60) +
                          " minutes for the next one, then is let go (fixed in this version)")

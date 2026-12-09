@@ -85,7 +85,7 @@ NEVER_OFFERABLE = frozenset({
     "communalSkills", "communalOff", "omarchySkill", "agentvoiceSkill",
     "desktopTools", "browserTools", "crewLinks", "crewQuarantine",
     "mainCollaboration", "mainAcceptsWork", "mainChatSearch", "mainNotesWrite",
-    "mainExtraArgs", "mainResume", "mainIdleTimeoutS", "mainProgram",
+    "mainExtraArgs", "mainResume", "mainIdleTimeoutS", "mainWorkTimeoutS", "mainProgram",
     "agentInstructions", "agentModels", "agentEfforts",
     "projectDir", "endpointUrl", "endpointModel", "endpointIsAgent",
     "endpointTimeoutS", "endpointHistoryTurns",

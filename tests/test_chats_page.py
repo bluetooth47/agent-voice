@@ -140,6 +140,21 @@ class TestInFlight:
         index = json.loads((store.root / "index.json").read_text())
         assert a not in index["deleted"] and b in index["deleted"]
 
+    def test_a_turn_longer_than_the_keep_time_still_stays_out(self, store):
+        """Multi-agent M10: a turn may now be silent for an hour and run
+        longer. Deleted at 200, its id forgotten at a later delete, the turn
+        that began at 150 ends at 9000: not saved, no new chat made of it.
+        A turn that began after the delete starts a new chat as before."""
+        a = rec(store, now=100)
+        b = rec(store, transcript="other", now=101)
+        store.delete(a, now=200)
+        store.delete(b, now=200 + chats.DELETED_KEEP_S + 1)
+        index = json.loads((store.root / "index.json").read_text())
+        assert a not in index["deleted"] and index["deleted_before"] == 200
+        assert rec(store, a, transcript="late", now=9000, began=150) is None
+        assert [c["id"] for c in store.list()] == []
+        assert rec(store, a, transcript="after", now=9001, began=250) not in (None, a)
+
     def test_a_delete_in_the_same_millisecond_still_counts(self, store):
         """Found flaky in M18's check: the time was stored rounded to the
         millisecond, which could fall below a turn sent just before."""

@@ -30,8 +30,8 @@ from typing import Iterator
 from launch_extras import LaunchRefused
 
 from .base import (
-    Adapter, Chunk, Drain, SPOKEN_STYLE, Unprompted, Watchdog, installed,
-    private_config_file, prompt_file, stop_tree,
+    Adapter, Chunk, Drain, SPOKEN_STYLE, Unprompted, Watchdog, hung_error, installed,
+    private_config_file, prompt_file, stop_tree, watched,
 )
 
 #: Every tool. The hook's `matcher` is also the limit of what the permission
@@ -480,6 +480,9 @@ class ClaudeCode(Adapter):
     # both ways, recalled a marker from the first turn: recorded against
     # 2.1.330 in tests/fixtures/resume/claude-level-and-model.json (M2).
     carries_session_across = frozenset({"level", "model"})
+    #: Two silence limits (multi-agent M10): its stream says when a tool
+    #: starts and returns (tests/fixtures/quiet/claude-quiet-150.json).
+    watches_work = True
     # The only backend with somewhere to put the question: a PreToolUse hook
     # receives the pending call and blocks on the verdict, so "edits" can be
     # decided per call against the project path.
@@ -980,7 +983,8 @@ class ClaudeCode(Adapter):
                     yield Chunk(error="claude exited before it could be asked")
                     return
 
-            dog = Watchdog(proc, self.idle_timeout_s)
+            dog = Watchdog(proc, self.idle_timeout_s, work_s=self.work_timeout_s,
+                           unattended=self.unattended)
             #: For the daemon to poke while a tool call of this turn waits
             #: on it (a collaboration question, Phase 16).
             self.watchdog = dog
@@ -1013,7 +1017,7 @@ class ClaudeCode(Adapter):
                     ours = True
                     bg.turn_began()
                     for early in held:
-                        yield from self._own(early)
+                        yield from watched(dog, self._own(early))
                     held = []
                     continue
                 if not ours and bg.foreign:
@@ -1025,7 +1029,7 @@ class ClaudeCode(Adapter):
                             self._hand_unprompted(said)
                     continue
                 if kind != "result":
-                    yield from self._own(msg)
+                    yield from watched(dog, self._own(msg))
                 else:
                     # Marked finished before anything else is yielded: a
                     # consumer that stops reading at the error chunk still
@@ -1049,8 +1053,7 @@ class ClaudeCode(Adapter):
                 # Killed for going quiet. Indistinguishable from a cancel by
                 # exit code alone, and silence is the one thing a voice
                 # interface must never answer with.
-                yield Chunk(error=f"claude stopped responding after "
-                                  f"{dog.idle_s:.0f}s")
+                yield Chunk(error=hung_error("claude", dog))
                 return
             if code not in _STOPPED:
                 # A cancel closes the pipe under us; that is not a failure.
