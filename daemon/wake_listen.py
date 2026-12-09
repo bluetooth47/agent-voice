@@ -4354,10 +4354,13 @@ class Daemon:
         Returns what became of the line (multi-agent M12): "said" when the
         speaker reports it played to its last sample, "cut" when it began
         and was stopped -- a lock, a barge, a cancel, a cut that leaves the
-        interrupt clear, a render error -- and "unsaid" for every return
-        before a sound (no speaker, the interrupt set, not `may_speak`, the
-        floor not taken) and for a line that produced no audio. Most callers
-        ignore it; `_say_for()` is the one that must not guess.
+        interrupt clear, a piece dropped from the render queue -- and
+        "unsaid" for every return before a sound (no speaker, the interrupt
+        set, not `may_speak`, the floor not taken) and for a line that
+        produced no audio. A render error is not a return value: it is
+        raised out of `Speaker.say()` and so out of here, and `_say_for()`
+        catches it as False. Most callers ignore the result; `_say_for()`
+        is the one that must not guess.
         """
         if not self.speaker or self._interrupt.is_set():
             return "unsaid"

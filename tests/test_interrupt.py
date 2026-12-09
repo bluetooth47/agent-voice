@@ -350,3 +350,75 @@ def test_a_speaker_that_does_not_report_counts_as_unheard(daemon, monkeypatch):
     daemon.speaker = Mute()
     assert daemon.speak("Passing this chat to Sora.", 0) == "unsaid"
     assert daemon._say_for(daemon._main, "Passing this chat to Sora.") is False
+
+
+def _gated_render(monkeypatch, sp, gate, error=False):
+    """Every piece after the first waits for `gate` before rendering; one
+    dropped meanwhile ends done and empty, as the real _render's does. With
+    `error`, the second piece fails to render instead."""
+    from cut_speaker import CutSpeaker
+    real = CutSpeaker._render
+    first = []
+
+    def render(self, job):
+        if not first:
+            first.append(job.text)
+            return real(self, job)
+        if error:
+            with self._ahead():
+                job.error = RuntimeError("piper fell over")
+                job.done = True
+                self._cond.notify_all()
+            return
+        gate.wait(5)
+        if job.dropped:
+            with self._ahead():
+                job.done = True
+                self._cond.notify_all()
+            return
+        real(self, job)
+    monkeypatch.setattr(CutSpeaker, "_render", render)
+
+
+LINE = "I'll get Sora to do that. Sora will see this chat. It goes to llm.example.net."
+
+
+def test_a_piece_dropped_mid_line_is_cut_not_said(daemon, monkeypatch):
+    """forget() (or a cancel's flush) between two pieces marks the queued
+    ones dropped and done, and sets no stop. The loop takes done-and-empty
+    as finished, so without looking at `dropped` the line read as completed
+    with its last sentence -- the endpoint's host -- never played."""
+    import threading
+
+    from cut_speaker import cut_speaker
+    sp = daemon.speaker = cut_speaker(monkeypatch, cut_at=None, seconds=0.5)
+    pieces = sp.pieces(LINE)
+    assert len(pieces) >= 3
+    gate = threading.Event()
+    _gated_render(monkeypatch, sp, gate)
+    real = sp._wrote
+
+    def wrote():
+        real()
+        if sp.line_writes == 2 and not gate.is_set():
+            sp.forget()             # e.g. a reply starting on this speaker
+            gate.set()
+    sp._wrote = wrote
+
+    assert daemon.speak(LINE, 0) == "cut"
+    assert 0 < sp.line_writes < sp.slices * len(pieces), "nothing was lost"
+    assert sp.last_outcome == "stopped"
+    assert not daemon._interrupt.is_set() and daemon.listening and daemon.may_speak
+
+
+def test_a_render_error_mid_line_is_not_heard(daemon, monkeypatch):
+    """The error is raised out of say() and speak(); _say_for catches it."""
+    import threading
+
+    from cut_speaker import cut_speaker
+    sp = daemon.speaker = cut_speaker(monkeypatch, cut_at=None, seconds=0.5)
+    _gated_render(monkeypatch, sp, threading.Event(), error=True)
+    with pytest.raises(RuntimeError):
+        daemon.speak(LINE, 0)
+    assert sp.last_outcome == "stopped"
+    assert daemon._say_for(daemon._main, LINE) is False

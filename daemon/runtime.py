@@ -1724,12 +1724,15 @@ class Speaker:
     #: How the last say() ended, as a fact rather than an inference
     #: (multi-agent M12): "completed" when every sample of the line was
     #: handed to the device and nothing stopped it, "stopped" when it began
-    #: and did not finish -- a watch, a cancel() or a render error, whatever
-    #: the reason -- and "nothing" when no audio came out at all. Required
-    #: speech (a pass's or a delegation's disclosure) is heard only on
-    #: "completed"; the caller reads this straight after say() returns, on
-    #: the same thread. A class default, because tests build a Speaker with
-    #: __new__ and say() assigns it on every call anyway.
+    #: and did not finish -- a watch, a cancel(), or a piece of it dropped
+    #: from the render queue (forget(), a cancel's flush), whatever the
+    #: reason -- and "nothing" when no audio came out at all. A render error
+    #: is raised out of say() as well (and the outcome is left "stopped" or
+    #: "nothing"), so a caller that judges by it never gets to read it.
+    #: Required speech (a pass's or a delegation's disclosure) is heard only
+    #: on "completed"; the caller reads this straight after say() returns,
+    #: on the same thread. A class default, because tests build a Speaker
+    #: with __new__ and say() assigns it on every call anyway.
     last_outcome: str = "nothing"
 
     def __init__(self, voice: str = "lessac-medium") -> None:
@@ -2110,9 +2113,15 @@ class Speaker:
             # caller judges required speech by, so it must be set whatever
             # happens to the stream afterwards. A stop after the last slice
             # still counts, because abort() drops what was still buffered.
+            # A dropped job ends "done" with chunks missing, and the loop
+            # above takes done-and-empty as finished -- so forget() or a
+            # flush between two pieces would otherwise read as completed
+            # with the last sentence (the host, in an endpoint's line)
+            # never played. Read before the stop below marks them all.
+            lost = any(job.dropped for job in jobs)
             if total <= 0:
                 self.last_outcome = "nothing"
-            elif stopped or not ran_out:
+            elif stopped or lost or not ran_out:
                 self.last_outcome = "stopped"
             else:
                 self.last_outcome = "completed"
