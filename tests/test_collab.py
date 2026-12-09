@@ -458,6 +458,8 @@ class Voice:
 
     def say(self, text, watch=None):
         self.log.append((self.name, "say", text))
+        # Played to the end, as runtime.Speaker reports it (M12).
+        self.last_outcome = "completed"
 
     def cancel(self):
         self.cancelled += 1
@@ -2030,6 +2032,106 @@ class TestLevels:
             call(d, "main", "pass_conversation", {"to": "sora", "request": "x"})
         assert "llm.example.net" in d.cards[0]["note"]
         assert "llm.example.net" in [e[2] for e in d.events if e[0] == "say"][0]
+
+
+# --- required speech says whether it was heard (multi-agent M12) ------------------
+#
+# The disclosure is the condition, and "said to the end" is now the speaker's
+# report that the line's last sample played, never a guess from the flags
+# after speak() returned. Each line here is cut half-way by the real
+# Speaker.say() loop with every daemon flag left as it was -- the interrupt
+# clear, listening, unlocked -- which the old inference read as heard.
+
+class TestHeard:
+    @staticmethod
+    def voice(d, monkeypatch, cut):
+        from cut_speaker import cut_speaker
+        sp = cut_speaker(monkeypatch, cut_at=0.5 if cut else None, name="main")
+        d._main.speaker = sp
+        return sp
+
+    @staticmethod
+    def flags_clear(d):
+        assert not d._main.interrupt.is_set() and d.listening and d.may_speak
+
+    @pytest.mark.parametrize("cut", [False, True], ids=["said", "cut"])
+    def test_a_delegation_at_announce(self, agents, monkeypatch, cut):
+        d = agents
+        cid = _theo_chat(d)
+        sp = self.voice(d, monkeypatch, cut)
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "sora", "task": f"tidy {CALL_MARK}"})
+            said = [e[2] for e in d.events if e[0] == "say"]
+            assert said and said[0].startswith("I'll get Sora to do that.")
+            assert sp.lines >= 1
+            self.flags_clear(d)
+            _release(d)
+        if not cut:
+            assert got["ok"], got
+            assert sp.last_outcome == "completed" and sp.cut == 0
+            assert dispatched(d, "sora")
+            return
+        assert sp.cut >= 1, "the line was not cut"
+        assert not got["ok"] and "couldn't say that out loud" in got["text"]
+        assert refused_code(d) == "unheard"
+        assert [t["state"] for t in d.collab.board.public()] == ["refused"]
+        assert not dispatched(d, "sora")
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
+    @pytest.mark.parametrize("cut", [False, True], ids=["said", "cut"])
+    def test_an_endpoint_pass_at_allow(self, agents, monkeypatch, cut):
+        """At `allow` a pass is quiet -- unless the target has a host, when
+        the line naming it is said at every level, and is the condition."""
+        d = agents
+        cid = _theo_chat(d)
+        level(d, "main", "allow")
+        monkeypatch.setattr(d.collab, "host",
+                            lambda a: "llm.example.net" if a == "sora" else "")
+        sp = self.voice(d, monkeypatch, cut)
+        with in_turn(d, "main"):
+            got = call(d, "main", "pass_conversation",
+                       {"to": "sora", "request": f"take it {CALL_MARK}"})
+            said = [e[2] for e in d.events if e[0] == "say"]
+            assert said and "It goes to llm.example.net." in said[0]
+            self.flags_clear(d)
+            _release(d)
+        _release(d)                     # a pass waits for the caller's turn to end
+        if not cut:
+            assert got["ok"], got
+            _idle(d)
+            assert dispatched(d, "sora")
+            return
+        assert sp.cut >= 1, "the line was not cut"
+        assert not got["ok"] and "couldn't say that out loud" in got["text"]
+        assert refused_code(d) == "unheard"
+        assert [t["state"] for t in d.collab.board.public()] == ["refused"]
+        assert not dispatched(d, "sora")
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
+    @pytest.mark.parametrize("cut", [False, True], ids=["said", "cut"])
+    def test_a_voice_pass(self, crew, monkeypatch, cut):
+        """ "Pass this to Sora": the line before anything is shared or sent."""
+        d = crew
+        cid = _theo_chat(d)
+        sp = self.voice(d, monkeypatch, cut)
+        d.pass_command(d._main, "pass this to sora")
+        self.flags_clear(d)
+        _release(d)
+        if not cut:
+            assert sp.cut == 0 and d.collab.board.public()[-1]["state"] != "refused"
+            _idle(d)
+            assert len(d.crew["sora"].agent.sent) == 1
+            assert chat_schema.shared_with(d.chats.load(cid)) == ["sora"]
+            return
+        assert sp.cut >= 1, "the line was not cut"
+        assert "nothing was passed" in d._main.last["reply"]
+        assert d.collab.board.public()[-1]["state"] == "refused"
+        assert ("share", "sora") not in d.events
+        assert not [e for e in d.events if e[0] == "dispatch"]
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
 
 
 # --- delegation, passes and results ------------------------------------------------

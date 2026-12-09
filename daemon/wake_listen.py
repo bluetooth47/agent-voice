@@ -4332,7 +4332,7 @@ class Daemon:
                    cut=ticker.words_waiting if ticker is not None else None)
         narr.spoke(time.time())
 
-    def speak(self, text: str, tail_ms: int, cut=None, on_start=None) -> None:
+    def speak(self, text: str, tail_ms: int, cut=None, on_start=None) -> str:
         """Say something, then make sure we did not hear ourselves say it.
 
         The watch is unconditional, which is the whole point of it. Barge-in
@@ -4350,9 +4350,20 @@ class Daemon:
         here without passing the between-sentence poll at all -- which this
         covers, because the guard is now in the one place both paths go
         through.
+
+        Returns what became of the line (multi-agent M12): "said" when the
+        speaker reports it played to its last sample, "cut" when it began
+        and was stopped -- a lock, a barge, a cancel, a cut that leaves the
+        interrupt clear, a piece dropped from the render queue -- and
+        "unsaid" for every return before a sound (no speaker, the interrupt
+        set, not `may_speak`, the floor not taken) and for a line that
+        produced no audio. A render error is not a return value: it is
+        raised out of `Speaker.say()` and so out of here, and `_say_for()`
+        catches it as False. Most callers ignore the result; `_say_for()`
+        is the one that must not guess.
         """
         if not self.speaker or self._interrupt.is_set():
-            return
+            return "unsaid"
         # Before the first chunk rather than after it, and here rather than at
         # the call sites, because this function is what every path that makes
         # a noise goes through -- the reply loop, the echo path, and anything
@@ -4364,32 +4375,38 @@ class Daemon:
             if self._in_turn() and self._persona().task is not None:
                 # collab: a task keeps running behind a lock; this sentence
                 # is not said, and waits with the rest of its reply.
-                return
+                return "unsaid"
             if getattr(self._here, "announcing", False):
                 # Master plan M27: an announcement is simply not said; the
                 # agent it speaks for is not stopped (its process may still
                 # be doing other background work), and the run loop's own
                 # lock handling silences everything else.
-                return
+                return "unsaid"
             self.silence()
-            return
+            return "unsaid"
         if self._in_turn():
             # Beside the run loop: wait until nobody is talking to us and no
             # other agent is mid-reply. Taking the floor is what stops the
             # loop reading the microphone, so the watch below is built after.
             if not self._take_floor(self._persona()):
-                return
+                return "unsaid"
         if not self._in_turn():
             with self._mic_lock:
                 self._speaking = True
         began = time.time()
+        speaker = self.speaker
         try:
             barge = self._barge_watch()
             if self.chimes is not None:
                 self.chimes.settle()    # never a chime under the first word
             with self._watching_session():
-                self.speaker.say(speech_safe(text),
-                                 watch=self._watch(barge, cut, on_start))
+                speaker.say(speech_safe(text),
+                            watch=self._watch(barge, cut, on_start))
+            # Read from the speaker, which saw the last sample go out or
+            # not; never inferred from flags afterwards. A speaker that does
+            # not report (an old fake) counts as unsaid: failing closed.
+            outcome = getattr(speaker, "last_outcome", None)
+            return {"completed": "said", "stopped": "cut"}.get(outcome, "unsaid")
         finally:
             self.deafen(tail_ms)
             self.note_said(began, text)
@@ -5995,6 +6012,14 @@ class Daemon:
         it was said to the end: not muted, locked, lent out, stopped or
         failing (collab needs to know a disclosure was heard).
 
+        Multi-agent M12: "to the end" is the speaker's own report that the
+        line's last sample played (`speak()` returning "said"), not a guess
+        from the flags after it returned. The guess held only while every
+        way of cutting a line also set the interrupt; a cut that leaves it
+        clear (M6) or a sentence held while the microphone is lent (M9)
+        would have read as heard. The flag checks stay as well: they can
+        only make the answer stricter.
+
         `beside`: from a thread beside the run loop -- a collaboration call
         p made mid-turn (Phase 16) -- so it takes the speaking floor as p's
         own turn would, and never talks over another agent's reply."""
@@ -6006,8 +6031,9 @@ class Daemon:
             try:
                 if self.speaker and self.listening:
                     try:
-                        self.speak(line, self.cfg.get_int("echoTailMs"))
-                        said = (self.may_speak and self.listening
+                        heard = self.speak(line, self.cfg.get_int("echoTailMs"))
+                        said = (heard == "said"
+                                and self.may_speak and self.listening
                                 and not self._interrupt.is_set())
                     except Exception as e:
                         print(f"  {YEL}could not say it: {type(e).__name__}{OFF}")

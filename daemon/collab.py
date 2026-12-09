@@ -1308,8 +1308,10 @@ class Runtime:
             # Said before anything is shared or sent; "stop" in the window
             # after it cancels. Shown as well, as the source's reply. If it
             # could not be said in full -- no voice, a muted or lent
-            # microphone, a lock, a failure -- nothing is passed: the
-            # disclosure is the condition, not a courtesy.
+            # microphone, a lock, a failure, a cut part-way that left the
+            # interrupt clear -- nothing is passed: the disclosure is the
+            # condition, not a courtesy. "In full" is the speaker's own
+            # report that the last sample played (M12), never a guess.
             line = spoken_line(task.to_label, task.host)
             source.last = {"transcript": "", "reply": line}
             d._recent = source
@@ -2388,7 +2390,10 @@ class Runtime:
 
     def _say(self, p, line: str) -> bool:
         """Said in `p`'s voice from a call's thread, taking the floor as p's
-        own turn would. True when said to the end."""
+        own turn would. True when said to the end -- which, since
+        multi-agent M12, is the speaker's own report that the line's last
+        sample played (`Daemon.speak()` returning "said"), not an inference
+        from the daemon's flags after it returned."""
         try:
             return bool(self.d._say_for(p, line, beside=True))
         except Exception as e:          # noqa: BLE001
@@ -2419,8 +2424,11 @@ class Runtime:
         if task.kind in ("delegate", "pass") and (level == "announce" or task.host):
             # announce, and an endpoint at every level: one fixed sentence in
             # the caller's voice, then CANCEL_WINDOW_S in which stop cancels.
-            # Not said to the end -- no voice, muted, locked, stopped -- and
-            # nothing is sent: the disclosure is the condition.
+            # Not said to the end -- no voice, muted, locked, stopped, or cut
+            # part-way by anything at all, the interrupt set or not -- and
+            # nothing is sent: the disclosure is the condition. "To the end"
+            # is the speaker's report (M12), so a cut that leaves every flag
+            # clear still refuses.
             if not self._say(p, announce_line(task.kind, task.to_label, task.host,
                                               quarantined=task.into_quarantine)):
                 return False, ("I couldn't say that out loud, so nothing was sent. On the "

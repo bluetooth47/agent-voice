@@ -211,12 +211,17 @@ class FakeSpeaker:
         self.stopped_early = False
 
     def say(self, text, watch=None):
+        # Reports how the line ended as runtime.Speaker does (multi-agent
+        # M12): a speaker that reports nothing counts as unheard.
         self.said.append(text)
-        for _ in range(self.chunks):
+        self.last_outcome = "nothing"
+        for i in range(self.chunks):
             if watch is not None and watch():
                 self.stopped_early = True
+                self.last_outcome = "stopped" if i else "nothing"
                 return
             self.played += 1
+        self.last_outcome = "completed"
 
     def cancel(self):
         self.cancelled += 1

@@ -329,12 +329,15 @@ class Voice:
         self.first_audio_at = None
 
     def say(self, text, watch=None):
-        for _ in range(3):
+        self.last_outcome = "nothing"
+        for i in range(3):
             if watch is not None and watch():
                 self.log.append((self.name, "cut", text))
+                self.last_outcome = "stopped" if i else "nothing"
                 return
         self.first_audio_at = time.time()
         self.log.append((self.name, "said", text))
+        self.last_outcome = "completed"     # as runtime.Speaker reports it (M12)
 
     def cancel(self):
         self.cancelled += 1
