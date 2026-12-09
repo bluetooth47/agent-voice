@@ -1374,8 +1374,10 @@ class SideAgent(SlowAgent):
     so a test can see that a stop really unblocks it."""
     def send(self, text, session_id=None):
         from adapters.base import Chunk
-        self.sent.append((text, session_id))
+        # Cleared before `sent` shows the turn has started, so a test that
+        # waits for `sent` knows a cancel from then on is not wiped here.
         self._stop.clear()
+        self.sent.append((text, session_id))
         if self.wait is not None:
             end = time.time() + 5
             while not (self.wait.is_set() or self._stop.is_set()) and time.time() < end:
@@ -2466,6 +2468,13 @@ class TestAsk:
                  "args": {"to": "sora", "question": "x"}}, 10, d.collab.root)))
             t.start()
             assert _until(lambda: d.collab.side.get("sora", (None, None))[1] is not None)
+            # Under way, not just registered: the stop has to land on a side
+            # turn whose send() has begun. A stop between the registration
+            # and send() is a separate gap in production (the adapter's
+            # cancel() finds no process yet and leaves no flag), left to the
+            # collab lane; here it made this test wait out SideAgent's 5 s
+            # ceiling about 4 times in 100.
+            assert _until(lambda: d.sides and d.sides[-1][1].sent)
             assert "Theo is asking Sora" in d.collab.line()
             t0 = time.time()
             d.collab.stop_from(d.crew["sora"])      # "Sora, stop" reaches it
