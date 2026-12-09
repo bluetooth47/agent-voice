@@ -781,7 +781,7 @@ Item {
   // accent by its id. The rule is in ui/AgentTint.js, which the readout's
   // cards call too (multi-agent M2), so a bubble and a card cannot drift.
   function agentTint(id) {
-    return AgentTint.agentTint(id, accent)
+    return AgentTint.agentTint(id, accent, background)
   }
 
   // The model dropdown. Known aliases per agent, then whatever custom name is

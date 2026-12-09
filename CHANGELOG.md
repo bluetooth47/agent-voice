@@ -26,12 +26,35 @@ write `cards` yet (M1 does); the M0 fixtures draw them.
   was, with the tour's names on it. A second card with no crew entry (the
   Guide's, id `guide`) still brings the column, labelled from the card.
 - **`ui/AgentTint.js`**: an agent's colour, moved out of `Settings.qml` so a
-  chat bubble and its card cannot drift apart.
+  chat bubble and its card cannot drift apart. Now seven hue steps rather
+  than five, and readable: the lightness moves away from the surface it is
+  drawn on until it reaches 4.5:1 (flexoki-light's fourth and fifth steps
+  had measured 2.8:1 and 2.9:1). Chat colours change with it.
+- **A dead daemon's cards go with it**: an unreadable or unparseable state
+  file, or the service going off, drops every card at once, so none comes
+  back when the service does.
+- **The fold keeps asking cards out**: a card with an approval or a result
+  folds only when nothing else can, and then "+N more · needs your
+  approval" (or "· result waiting") says so first.
 - **Tests**: the consumer half of M0's vocabulary test (the card draws
   exactly the contract's states and kinds); every Text PlainText; no
   property keeps a mark's text; a leaving card loses its marks first; rows
   keyed and never moved; the lock empties every card at once; `hudLayout`
-  in all three places, falling back to cards; the mask; the Guide's card.
+  in all three places, falling back to cards; the mask; the Guide's card;
+  every hue step at 4.5:1 on all 24 shipped themes (the rule reproduced in
+  the standard library, the JavaScript run in node and held equal to it);
+  the cards forgotten with the daemon; the fold order and its words; the
+  tour's fallback when every row lingers; no empty body line; a cut judged
+  by length.
+- **Checked by pointer, in a nested compositor**: a headless sway and a
+  virtual pointer clicking `Hud.qml`'s own column (`hudcards --arg
+  geometry`): presses on cards reached the readout, presses in the gaps
+  reached the window underneath, and with the mask line removed the gaps
+  swallowed them. The fold drawn and checked on a 720-pixel-high output
+  (`--arg fold`).
+- **Not verified**: a click in a gap on the live Hyprland; the live daemon's
+  own cards (M1's) on screen; anything a microphone or a person's eyes on
+  a real turn would show.
 
 ## Multi-agent M0 · The HUD card contract, as fixtures (2026-12-08)
 

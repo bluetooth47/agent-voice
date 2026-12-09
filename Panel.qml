@@ -102,6 +102,18 @@ Panel {
   // Whether the daemon publishes cards at all (a build from before them
   // does not): without, the HUD draws the one readout.
   property bool hudCardsPublished: false
+  // The cards belong to the daemon that wrote them. When it is gone -- the
+  // service off, the state file unreadable or unparseable -- they go too,
+  // or the HUD redraws a dead daemon's last cards, a message's words with
+  // them, the moment the service is back (M2 review: a daemon killed while
+  // the screen locks, restarted by systemd, drew them over the lock).
+  // At once, with no linger: nothing they said outlives the daemon.
+  function forgetCards() {
+    voice.hudCards = []
+    voice.hudFloor = ({})
+    readout.dropAll()
+  }
+  onServiceActiveChanged: if (!serviceActive) forgetCards()
   // hudLayout: a card per agent, or the one readout. Anything but "single"
   // is cards, so an unreadable value gets the default.
   readonly property string hudLayout: voice.pref("hudLayout", "cards") === "single" ? "single" : "cards"
@@ -489,7 +501,7 @@ Panel {
     // text() is stale inside the change signal, so route every path through
     // reload -> onLoaded and always parse fresh content.
     onFileChanged: stateFile.reload()
-    onLoadFailed: voice.vState = "off"
+    onLoadFailed: { voice.vState = "off"; voice.forgetCards() }
     onLoaded: {
       try {
         var d = JSON.parse(text())
@@ -546,6 +558,7 @@ Panel {
         if (d.governed !== undefined) voice.vGoverned = (d.governed === true)
       } catch (e) {
         voice.vState = "off"
+        voice.forgetCards()
       }
     }
   }

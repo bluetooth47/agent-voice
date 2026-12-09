@@ -131,6 +131,8 @@ PanelWindow {
   property string designatedId: ""
   // Cards folded into the "+N more" row, oldest idle first. Ids only.
   property var foldedIds: []
+  // What the folded cards ask of the person, in fixed words (refold()).
+  property string foldedAsk: ""
 
   ListModel { id: cardModel }
 
@@ -218,6 +220,7 @@ PanelWindow {
   function dropAll() {
     cardModel.clear()
     hud.foldedIds = []
+    hud.foldedAsk = ""
     hud.designatedId = ""
   }
 
@@ -228,6 +231,7 @@ PanelWindow {
   function refold() {
     if (hud.showSingle) {
       if (hud.foldedIds.length > 0) hud.foldedIds = []
+      hud.foldedAsk = ""
       return
     }
     var budget = hud.maxHeight - (floorRow.visible ? floorRow.height + stack.spacing : 0)
@@ -237,20 +241,29 @@ PanelWindow {
       var it = stackRepeater.itemAt(i) as HudCard
       if (!it) continue
       total += it.implicitHeight + (rows.length > 0 ? stack.spacing : 0)
+      var at = hud.rowOf(it.agentId)
       rows.push({ id: it.agentId, h: it.implicitHeight, keep: it.floor || it.expanded || it.hovered,
-                  idle: it.leaving || it.cardState === "idle" })
+                  idle: it.leaving || it.cardState === "idle",
+                  asks: at >= 0 && hud.asksForYou(cardModel.get(at).marksJson) !== "" })
     }
     var folded = []
     if (total > budget) {
       var more = moreRow.implicitHeight + stack.spacing
-      var order = rows.filter(function(r) { return r.idle && !r.keep })
-                      .concat(rows.filter(function(r) { return !r.idle && !r.keep }))
+      // Oldest idle first, then the busy, and a card asking for the person
+      // (an approval, a result) only when nothing else is left to fold.
+      var order = rows.filter(function(r) { return r.idle && !r.keep && !r.asks })
+                      .concat(rows.filter(function(r) { return !r.idle && !r.keep && !r.asks }))
+                      .concat(rows.filter(function(r) { return !r.keep && r.asks }))
       for (var k = 0; k < order.length && total + more > budget; k++) {
         folded.push(order[k].id)
         total -= order[k].h + stack.spacing
       }
     }
     if (JSON.stringify(folded) !== JSON.stringify(hud.foldedIds)) hud.foldedIds = folded
+    // Every refold (each payload has one), so a folded card that starts or
+    // stops asking is said at once even when the folded set is the same.
+    var asks = hud.foldedAsks(folded)
+    if (asks !== hud.foldedAsk) hud.foldedAsk = asks
   }
   onMaxHeightChanged: Qt.callLater(hud.refold)
 
@@ -262,6 +275,24 @@ PanelWindow {
       if (at >= 0) out.push(cardModel.get(at).label)
     }
     return out.join(", ")
+  }
+  // What a card's marks ask of the person, in fixed words, from their kinds
+  // alone: "approval", "result" or "". Never a mark's text.
+  function asksForYou(marksJson) {
+    var kinds = []
+    try { kinds = JSON.parse(marksJson).map(function(m) { return m && m.kind }) } catch (e) { return "" }
+    return kinds.indexOf("approval") >= 0 ? "approval" : kinds.indexOf("result") >= 0 ? "result" : ""
+  }
+  // Said in the "+N more" row when a folded card asks for the person.
+  function foldedAsks(ids) {
+    var approval = false, result = false
+    for (var i = 0; i < ids.length; i++) {
+      var at = hud.rowOf(ids[i])
+      var a = at >= 0 ? hud.asksForYou(cardModel.get(at).marksJson) : ""
+      approval = approval || a === "approval"
+      result = result || a === "result"
+    }
+    return approval ? "needs your approval" : result ? "result waiting" : ""
   }
 
   // `var`, not QtObject: the bar is reached for position and thickness, and
@@ -300,12 +331,18 @@ PanelWindow {
   }
   // The tour's names: the one readout's parts, or the designated card's
   // (the floor's card, or the only card).
+  // The designated card, else (every row lingering, so none is) the first
+  // row still drawn: the tour's names never point at nothing while a card
+  // is on screen (M2 review).
   function designatedCard() {
+    var first = null
     for (var i = 0; i < stackRepeater.count; i++) {
       var it = stackRepeater.itemAt(i) as HudCard
-      if (it && it.designated) return it
+      if (!it) continue
+      if (it.designated) return it
+      if (!first && it.visible) first = it
     }
-    return null
+    return first
   }
   function tourItem(name) {
     var c = hud.showSingle ? single : hud.designatedCard()
@@ -687,12 +724,16 @@ PanelWindow {
         anchors.right: parent.right
         anchors.margins: hud.pad
         anchors.verticalCenter: parent.verticalCenter
-        text: "+" + hud.foldedIds.length + " more: " + hud.foldedNames(hud.foldedIds)
+        // What a folded card asks for leads, so the elide never takes it.
+        readonly property string asks: hud.foldedAsk
+        text: "+" + hud.foldedIds.length + " more" + (asks !== "" ? " · " + asks : "")
+              + ": " + hud.foldedNames(hud.foldedIds)
         textFormat: Text.PlainText
         elide: Text.ElideRight
         maximumLineCount: 1
         color: Qt.rgba(Commons.Color.tooltip.text.r, Commons.Color.tooltip.text.g,
-                       Commons.Color.tooltip.text.b, 0.7)
+                       Commons.Color.tooltip.text.b, asks !== "" ? 1.0 : 0.7)
+        font.bold: asks !== ""
         font.family: hud.fontFamily
         font.pixelSize: hud.captionSize
       }

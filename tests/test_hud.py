@@ -511,9 +511,19 @@ def test_no_property_keeps_a_marks_words():
     hud = scan(ROOT / "Hud.qml")
     for p in hud.calls(re.compile(r"\bc\.marks\b|setProperty\(j, \"marksJson\"")):
         assert hud.handler_of(p) == "function syncCards", hud.line_of(p)
+    # Elsewhere the row's marks are read only to be handed to asksForYou(),
+    # which reads each mark's kind and nothing else (M2 review, the fold).
     outside = {hud.src[hud.src.rfind("\n", 0, p) + 1:hud.src.find("\n", p)].strip()
-               for p in hud.calls("marksJson") if hud.handler_of(p) != "function syncCards"}
-    assert outside == {"marksJson: row.model.marksJson"}, outside
+               for p in hud.calls("marksJson")
+               if hud.handler_of(p) not in ("function syncCards", "function asksForYou")}
+    assert outside == {"marksJson: row.model.marksJson", "function asksForYou(marksJson) {",
+                       'asks: at >= 0 && hud.asksForYou(cardModel.get(at).marksJson) !== "" })',
+                       'var a = at >= 0 ? hud.asksForYou(cardModel.get(at).marksJson) : ""'}, outside
+    code = _code(ROOT / "Hud.qml")
+    asks = code[code.index("function asksForYou("):]
+    asks = asks[:asks.index("\n  }\n")]
+    assert "m && m.kind" in asks and ".text" not in asks
+    assert 'return kinds.indexOf("approval") >= 0 ? "approval" : kinds.indexOf("result") >= 0 ? "result" : ""' in asks
 
 
 def test_a_card_that_leaves_loses_its_marks_before_anything_else():
@@ -637,3 +647,63 @@ def test_a_card_with_no_crew_entry_still_gets_the_column():
     sync = sync[:sync.index("\n  }\n")]
     assert "label: String(c.label || id)" in sync
     assert "crew" not in sync.lower()
+
+
+# --- M2 review, round 1 ---------------------------------------------------------
+
+def test_the_cards_go_with_the_daemon():
+    """A dead daemon's last cards must not come back with the service: an
+    unreadable or unparseable state file and the service going off each
+    forget them, and drop every row at once, with no linger."""
+    panel = _code(ROOT / "Panel.qml")
+    forget = panel[panel.index("function forgetCards()"):]
+    forget = forget[:forget.index("\n  }\n")]
+    for line in ("voice.hudCards = []", "voice.hudFloor = ({})", "readout.dropAll()"):
+        assert line in forget, line
+    assert "onServiceActiveChanged: if (!serviceActive) forgetCards()" in panel
+    assert 'onLoadFailed: { voice.vState = "off"; voice.forgetCards() }' in panel
+    catch = panel[panel.index("      } catch (e) {\n        voice.vState = \"off\""):]
+    assert catch[:catch.index("\n      }\n")].count("voice.forgetCards()") == 1
+
+
+def test_a_card_asking_for_the_person_folds_last_and_is_said():
+    """An approval or a result never hides behind "+N more" while anything
+    else could fold instead, and when one must, the row says so first."""
+    hud = _code(ROOT / "Hud.qml")
+    fold = hud[hud.index("function refold()"):]
+    fold = fold[:fold.index("\n  }\n")]
+    order = fold[fold.index("var order ="):fold.index("for (var k = 0")]
+    assert order.index("r.idle && !r.keep && !r.asks") < order.index("!r.idle && !r.keep && !r.asks") \
+        < order.index("!r.keep && r.asks")
+    assert "hud.foldedAsk = asks" in fold
+    row = hud[hud.index("id: moreText"):]
+    assert 'readonly property string asks: hud.foldedAsk' in row
+    assert '" more" + (asks !== "" ? " · " + asks : "")' in row
+    asked = hud[hud.index("function foldedAsks("):]
+    asked = asked[:asked.index("\n  }\n")]
+    assert 'return approval ? "needs your approval" : result ? "result waiting" : ""' in asked
+
+
+def test_the_tour_finds_a_card_when_every_row_is_lingering():
+    hud = _code(ROOT / "Hud.qml")
+    pick = hud[hud.index("function designatedCard()"):]
+    pick = pick[:pick.index("\n  }\n")]
+    assert "if (!first && it.visible) first = it" in pick
+    assert "return first" in pick
+
+
+def test_a_card_with_no_words_has_no_empty_body_line():
+    card = _code(ROOT / "ui" / "HudCard.qml")
+    line = card[card.index("id: bodyLine"):]
+    assert 'visible: card.stacked && !card.expanded && card.bodyKind !== ""' in line[:400]
+
+
+def test_cut_is_judged_by_length_not_by_an_ellipsis():
+    """A reply that contains "…" of its own is not a cut reply."""
+    card = _code(ROOT / "ui" / "HudCard.qml")
+    cut = card[card.index("readonly property bool bodyCut:"):]
+    cut = cut[:cut.index("\n\n")]
+    assert '"…"' not in cut and "indexOf" not in cut
+    assert 'cuts(reply, bodyText.width, 2)' in cut
+    cuts = card[card.index("function cuts("):]
+    assert "return card.flat(s).length > card.room(w, lines)" in cuts[:200]

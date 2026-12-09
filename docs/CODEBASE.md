@@ -465,7 +465,8 @@ Notes and collaboration exist only for Claude Code and Codex
   hudcards (multi-agent M2: the stacked readout from an M0 fixture given to
   `--state`; `--arg` runs a script that rewrites the state file step by step
   -- erase-rest, erase-hover, erase-unfold, erase-leave, markup, fade,
-  result, order-02, order-04, order-05, lock, guide -- and logs PASS/FAIL, timing a
+  result, order-02, order-04, order-05, lock, guide, fold, dead, tints,
+  geometry -- and logs PASS/FAIL, timing a
   message's disappearance and the lock's every 10 ms from the write;
   `PREVIEW_FIXTURES` points it at `tests/fixtures`),
   search (M28: Ctrl+F, "pause" to the folded pause knob, an agent's model,
@@ -576,7 +577,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `FileHistory.qml` | M15: a folder file's saved versions beside its editor: when, who, size; View (its text and a diff to now, `agents version`); Restore (`agents revert … --base` the editor's stamp, never while changed outside Settings) and Undo for ten seconds. |
 | `CommunalImport.qml` | M15: the import box: Check (the dry run, listed), Import… → a `ToolConfirm` whose `onConfirmed` alone calls `commitImport()` (the only place `--confirm` and the token are built), then Undo for ten seconds. |
 | `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. |
-| `AgentTint.js` | Multi-agent M2: an agent's colour from the theme accent and its id (main = the accent), moved out of `Settings.qml` so a chat bubble and a card cannot drift apart. |
+| `AgentTint.js` | Multi-agent M2: an agent's colour from the theme accent and its id (main = the accent, others one of seven hue steps), its lightness moved until it reaches 4.5:1 against the surface each caller passes (the card's `tooltip.background`, the overlay's `menu.background`); moved out of `Settings.qml` so a chat bubble and a card cannot drift apart. `tests/test_agent_tint.py` checks every step on every shipped theme. |
 | `ReadoutLines.qml` | M3: the locked readout, two fixed-height slots (last answer, dim with an accent bar; what is being said now, bright), each showing the end of its text, PlainText. Used by the HUD and the popup. |
 | `SegmentedChoice.qml` | Segmented enum control; `wrap: true` (with a width set) lets the chips wrap in a half-width card. |
 | `SendSheet.qml` | "Send to another agent": target, editable brief, what goes with it; sends via `agentvoice pass`. |

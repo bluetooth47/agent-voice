@@ -99,7 +99,7 @@ Rectangle {
   // Whether the full texts are drawn below.
   readonly property bool showFull: stacked ? expanded : !folded
 
-  readonly property color tint: stacked ? AgentTint.agentTint(agentId, Commons.Color.accent) : accent
+  readonly property color tint: stacked ? AgentTint.agentTint(agentId, Commons.Color.accent, Commons.Color.tooltip.background) : accent
   readonly property color ink: Commons.Color.tooltip.text
   readonly property color dim: Qt.rgba(ink.r, ink.g, ink.b, 0.6)
 
@@ -158,7 +158,12 @@ Rectangle {
   // the reply and not what was said. Then "more" is offered without a hover;
   // otherwise it appears under the pointer, so a column of short cards is
   // not a column of "more"s.
-  readonly property bool bodyCut: bodyText.truncated || bodyText.text.indexOf("…") >= 0
+  // Cut is judged by length, never by the character: a reply may well
+  // contain an ellipsis of its own (M2 review).
+  readonly property bool bodyCut: bodyText.truncated
+                                  || (bodyKind === "reply" && cuts(reply, bodyText.width, 2))
+                                  || (bodyKind === "you" && cuts(transcript, bodyText.width, 2))
+                                  || (bodyKind === "kept" && cuts(keptReply, bodyText.width, 2))
                                   || (reply !== "" && transcript !== "")
 
   // The stacked body line: what this agent is saying, else what it heard,
@@ -176,10 +181,20 @@ Rectangle {
   // The end of `s` that fits in `lines` lines of `w`, from a word boundary,
   // with an ellipsis where it was cut: the newest words are the ones worth a
   // glance (as ui/ReadoutLines does for the single readout).
+  function room(w, lines) {
+    return Math.max(24, Math.floor(Math.floor(Math.max(0, w) / Math.max(1, fm.averageCharacterWidth))
+                                   * lines * 0.85))
+  }
+  function flat(s) {
+    return String(s || "").replace(/\s+/g, " ").trim()
+  }
+  // Whether tail() leaves the start of `s` out.
+  function cuts(s, w, lines) {
+    return card.flat(s).length > card.room(w, lines)
+  }
   function tail(s, w, lines) {
-    var t = String(s || "").replace(/\s+/g, " ").trim()
-    var room = Math.max(24, Math.floor(Math.floor(Math.max(0, w) / Math.max(1, fm.averageCharacterWidth))
-                                       * lines * 0.85))
+    var t = card.flat(s)
+    var room = card.room(w, lines)
     if (t.length <= room) return t
     var rest = t.slice(t.length - room)
     var space = rest.indexOf(" ")
@@ -432,12 +447,14 @@ Rectangle {
         }
       }
 
-      // Folded: one body line of the newest words, always a line tall so a
-      // card keeps its height while the agent waits between sentences.
+      // Folded: one body line of the newest words, at least a line tall so
+      // a card keeps its height while the agent waits between sentences (its
+      // words stay until the next exchange). A card with no words at all and
+      // not listening -- marks only, or a name -- has no line, not an empty one.
       Item {
         id: bodyLine
         width: parent.width
-        visible: card.stacked && !card.expanded
+        visible: card.stacked && !card.expanded && card.bodyKind !== ""
         height: Math.max(fm.height, bodyText.implicitHeight)
         Text {
           id: bodyPrefix

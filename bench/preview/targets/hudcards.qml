@@ -37,7 +37,14 @@ import Quickshell.Io
 import "plugin"
 
 ShellRoot {
-  Backdrop { }
+  // Under everything: a press that reaches it went through the readout.
+  // How the gaps between cards are checked, with a pointer from outside.
+  Backdrop {
+    MouseArea {
+      anchors.fill: parent
+      onPressed: function(m) { console.warn("PREVIEW under pressed at " + Math.round(m.x) + "," + Math.round(m.y)) }
+    }
+  }
 
   Panel {
     id: voice
@@ -67,6 +74,12 @@ ShellRoot {
       "order-02": [["write 02-delegation-before"], ["write 02-delegation-after"]],
       "order-04": [["write 04-pass-before"], ["write 04-pass-waiting"], ["write 04-pass-after"]],
       "order-05": [["write 05-open-mic-before"], ["write 05-open-mic-after"]],
+      "tints": [["write-steps 01-stacked"], ["log"]],
+      "geometry": [["geometry"], ["log"], ["log"], ["log"]],
+      "dead": [["write 03-message"], ["write-garbage"], ["no-cards unparseable"], ["write 03-message"],
+               ["service off", "no-cards service-off"], ["service on", "no-cards service-back"]],
+      // Checked a step after the write: a refold runs on the next tick.
+      "fold": [["write many"], ["write-asks many sora"], ["unfolded sora"], ["write-asks many all"], ["folded-asks"]],
       "guide": [["write one-agent"], ["write-guide one-agent", "stacked"], ["write one-agent"]],
       "lock": [["write 01-stacked"], ["write locked", "nothing"], ["write unlocked"]]
     })
@@ -78,7 +91,7 @@ ShellRoot {
     readonly property var fixtureNames: ["01-stacked", "02-delegation-before", "02-delegation-after",
       "03-message", "03-message-gone", "04-pass-before", "04-pass-waiting", "04-pass-after",
       "05-open-mic-before", "05-open-mic-after", "message-markup", "result-waiting", "locked", "unlocked",
-      "one-agent"]
+      "one-agent", "many"]
     Instantiator {
       id: fixtureFiles
       model: voice.fixtureNames
@@ -171,9 +184,11 @@ ShellRoot {
       for (var k in payload) if (k !== "_scene") copy[k] = payload[k]
       var json = JSON.stringify(copy)
       // The state's own key first, as the daemon writes it.
-      stateOut.setText("{" + JSON.stringify("state") + ": " + JSON.stringify(copy.state) + ", "
-                       + json.slice(1))
+      putText("{" + JSON.stringify("state") + ": " + JSON.stringify(copy.state) + ", " + json.slice(1))
       voice.last = copy
+    }
+    function putText(text) {
+      stateOut.setText(text)
       // And read now, as the widget's watch would: its file watch is slow to
       // fire for a write from inside the same process.
       for (var i = 0; i < voice.data.length; i++) {
@@ -235,6 +250,59 @@ ShellRoot {
         g.cards = g.cards.concat([{ "id": "guide", "label": "Guide", "state": "speaking", "floor": false,
           "transcript": "", "reply": "Next, the bar icon: click it for the popup.", "kept": "", "for": "", "marks": [] }])
         put(g)
+      } else if (verb === "write-steps") {
+        // One agent on each of AgentTint's hue steps (main, then 1..7, as
+        // tests/test_agent_tint.py finds them), each with a caption in its
+        // colour: the light theme's contrast, seen.
+        var st = load(arg)
+        st.floor = {}
+        st.cards = ["main", "juno", "sora", "nova", "luna", "piper", "sage", "hazel"].map(function(id, n) {
+          return { "id": id, "label": id.charAt(0).toUpperCase() + id.slice(1), "state": n === 0 ? "speaking" : "working",
+                   "floor": false, "transcript": "", "reply": "Step " + n + " of the wheel.", "kept": "", "for": "",
+                   "marks": [{ "kind": "task", "other": "Theo" }] }
+        })
+        put(st)
+      } else if (verb === "geometry") {
+        // Where each card and the gaps are, in the window, and where a press
+        // on the readout lands: a card's tap opens the conversation.
+        var gw = hudWindow()
+        gw.openConversation.connect(function() { console.warn("PREVIEW readout pressed") })
+        walk(gw.contentItem, function(it) {
+          if (it.stacked === true && it.marksJson !== undefined && it.visible) {
+            var p = it.mapToItem(null, 0, 0)
+            console.warn("PREVIEW card " + it.agentId + " y " + Math.round(p.y) + ".." + Math.round(p.y + it.height)
+                         + " x " + Math.round(p.x) + ".." + Math.round(p.x + it.width))
+          }
+        })
+        console.warn("PREVIEW window " + gw.width + "x" + gw.height)
+      } else if (verb === "write-garbage") {
+        // A daemon killed mid-write: the file no longer parses.
+        putText("{\"state\": \"thinking\", \"cards\": [")
+      } else if (verb === "service") {
+        voice.serviceActive = arg === "on"
+      } else if (verb === "no-cards") {
+        var hn = hudWindow()
+        check(voice.hudCards.length === 0 && JSON.stringify(voice.hudFloor) === "{}", "dead: no cards kept (" + arg + ")")
+        check(!onScreen().some(function(x) { return x.indexOf(voice.message) >= 0 }), "dead: no message on screen (" + arg + ")")
+        check(!hn.stackActive, "dead: no column (" + arg + ")")
+      } else if (verb === "write-asks") {
+        // An approval on the named cards ("all": every card off the floor).
+        var ap = arg.split(" ")
+        var pa = load(ap[0])
+        pa.cards.forEach(function(c, n) {
+          if (ap[1] === "all" ? !c.floor : ap[1].split(",").indexOf(c.id) >= 0)
+            c.marks = c.marks.concat([{ "kind": "approval", "card": ("00000000000" + n).slice(-12), "count": 1 }])
+        })
+        put(pa)
+      } else if (verb === "unfolded" || verb === "folded-asks") {
+        var hw = hudWindow()
+        if (verb === "unfolded") {
+          check(hw.foldedIds.length > 0, "fold: something is folded (" + hw.foldedIds.join(",") + ")")
+          check(hw.foldedIds.indexOf(arg) < 0, "fold: " + arg + " (asking) stays out of it")
+        } else {
+          var t = onScreen().filter(function(x) { return x.indexOf(" more") >= 0 })
+          check(t.length === 1 && t[0].indexOf("needs your approval") >= 0, "fold row says: " + t.join(" | "))
+        }
       } else if (verb === "stacked") {
         // Once the delegates exist: after this step's bindings settle.
         Qt.callLater(function() {
