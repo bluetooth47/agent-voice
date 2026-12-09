@@ -1731,15 +1731,23 @@ def more_agents(d, *ids):
 
 
 def held(d, monkeypatch, gate):
-    """Every call waits at `gate` after its level is applied, between the
-    first look at the board and the one under _admit -- so they race there."""
-    real = d.collab._permit
+    """Every call waits at `gate` as it reaches `with self._admit:`, so any
+    look at the board taken before the lock -- the first guard, or a count
+    snapshotted just before it -- is taken by all of them before any task
+    goes onto it. Only the run under the lock can tell them apart."""
+    real = d.collab._admit
 
-    def permit(*a, **k):
-        got = real(*a, **k)
-        gate.wait(5)
-        return got
-    monkeypatch.setattr(d.collab, "_permit", permit)
+    class Gated:
+        def __enter__(self):
+            gate.wait(5)
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            return real.__exit__(*exc)
+
+        def locked(self):
+            return real.locked()
+    monkeypatch.setattr(d.collab, "_admit", Gated())
 
 
 class TestGuards:
@@ -1902,8 +1910,8 @@ class TestGuards:
 
     def test_the_same_pair_at_once_admits_exactly_one(self, agents, monkeypatch):
         """Finding 14, same pair: two calls from Theo to Hazel both pass the
-        first look at the board (held there together); the run under _admit
-        lets exactly one onto it."""
+        first look at the board and are held together at the lock; the run
+        under _admit lets exactly one onto it."""
         d = agents
         gate = threading.Barrier(2)
         held(d, monkeypatch, gate)
@@ -1949,8 +1957,8 @@ class TestGuards:
                 t.join(10)
         assert sorted(g["ok"] for g in out.values()) == [False, False, True, True, True], out
         refused = [g["text"] for g in out.values() if not g["ok"]]
-        assert refused == ["Hazel already has 3 tasks waiting, from you or other agents; try "
-                           "again once one has started, or give it to someone else."] * 2
+        assert refused == ["Hazel already has 3 tasks waiting; try again once one has "
+                           "started, or give it to someone else."] * 2
         waiting = [t for t in d.collab.board.open() if t.to == "hazel" and t.state == "pending"]
         assert len(waiting) == collab.QUEUED_PER_AGENT_MAX == 3
         assert d.collab.board.active_for("hazel") is running
@@ -1973,7 +1981,7 @@ class TestGuards:
         with in_turn(d, "main"):
             head = call(d, "main", "list_agents", {})["text"].splitlines()[0]
         assert "one open at a time with each agent you may give work to" in head
-        assert "at most 8 at once" in head and "at most 3 more waiting" in head
+        assert "at most 8 at once" in head and "at most 3 more waiting from agents" in head
         assert "At most 6 asks" in head
 
     def test_the_other_limits_are_unchanged(self):
