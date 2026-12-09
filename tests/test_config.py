@@ -157,3 +157,34 @@ class TestSchemaAgreement:
         clashes = {k: (v, DEFAULTS[k]) for k, v in bw["defaults"].items()
                    if k in DEFAULTS and DEFAULTS[k] != v}
         assert not clashes, f"manifest and daemon disagree: {clashes}"
+
+
+class TestHudLayout:
+    """multi-agent M2: a card per agent, or the one readout. Drawn by the
+    screen alone, so like the four phase-M3 readout keys it has a default and
+    no fallback-config key: a TOML line nothing on a screen reads would be a
+    setting that does nothing."""
+
+    def test_cards_when_nothing_is_configured(self, files):
+        assert DEFAULTS["hudLayout"] == "cards"
+        assert Config().get_str("hudLayout") == "cards"
+
+    def test_shell_json_wins(self, files):
+        shell, _ = files
+        write_widget(shell, hudLayout="single")
+        assert Config().get_str("hudLayout") == "single"
+
+    def test_a_change_is_seen_on_reload(self, files):
+        shell, _ = files
+        write_widget(shell, hudLayout="single")
+        c = Config()
+        assert c.get_str("hudLayout") == "single"
+        write_widget(shell, hudLayout="cards")
+        assert c.reload() is True
+        assert c.get_str("hudLayout") == "cards"
+
+    def test_the_fallback_config_has_no_key_for_it(self, files):
+        _, toml = files
+        toml.write_text('[ui]\nhud_layout = "single"\n')
+        assert "hudLayout" not in runtime.TOML_ALIASES
+        assert Config().get_str("hudLayout") == "cards"

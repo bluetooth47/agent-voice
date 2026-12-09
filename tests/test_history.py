@@ -244,6 +244,9 @@ def test_clear_deletes_it(tmp_path):
 # --- the screens ----------------------------------------------------------------------
 
 HUD = _code(ROOT / "Hud.qml")
+# The readout's body moved into its card in multi-agent M2: Hud.qml is the
+# window and the column, ui/HudCard.qml the header, the lines and the texts.
+CARD = _code(ROOT / "ui" / "HudCard.qml")
 SETTINGS = _code(ROOT / "Settings.qml")
 PANEL = _code(ROOT / "Panel.qml")
 
@@ -265,39 +268,57 @@ def test_the_readout_no_longer_cuts_the_text_off():
     """In dynamic mode. Locked mode (phase M3) cuts on purpose, in
     ui/ReadoutLines, and the one-line header elides its status; neither is
     the transcript or the answer of a dynamic readout."""
-    dynamic = HUD[HUD.index("ReadoutLines {"):]
-    dynamic = dynamic[dynamic.index("\n        }") + 1:]
+    dynamic = CARD[CARD.index("ReadoutLines {"):]
+    dynamic = dynamic[dynamic.index("\n      }") + 1:]
     assert "maximumLineCount" not in dynamic
     assert "ElideRight" not in dynamic
-    header = HUD[HUD.index("id: headerLabel"):HUD.index("id: clickHint")]
-    assert HUD.count("maximumLineCount") == header.count("maximumLineCount") == 1
+    # Before the fixed lines: the header's one line, and a stacked card's
+    # folded parts (a mark's caption, a message folded to two lines, the
+    # body line), each of which shows in full once the card is unfolded.
+    header = CARD[CARD.index("id: headerLabel"):CARD.index("id: rightSide")]
+    assert header.count("maximumLineCount: 1") == 1
+    assert CARD.count("maximumLineCount") == 4
+    assert "maximumLineCount: card.expanded ? 1000 : 2" in CARD
+    body = CARD[CARD.index("id: bodyLine"):CARD.index("ReadoutLines {")]
+    assert "visible: card.stacked && !card.expanded" in body
+    # The window's own lines are the floor row and "+N more": names, never
+    # what was said or answered.
+    assert HUD.count("maximumLineCount") == 2
+    assert "hud.transcript" not in HUD[HUD.index("    id: stack\n"):]
 
 
 def test_the_readout_scrolls_past_its_limit_and_follows_the_answer():
-    assert "Flickable" in HUD
+    assert "Flickable" in CARD
     assert re.search(r"implicitHeight:\s*Math\.min\(maxHeight", HUD), \
         "it must stop growing somewhere"
-    assert "following" in HUD and "contentY = contentHeight - height" in HUD
+    assert re.search(r"implicitHeight:\s*Math\.min\(maxHeight", CARD)
+    assert "following" in CARD and "contentY = contentHeight - height" in CARD
 
 
 def test_the_readout_widens_to_fit_rather_than_staying_280():
     assert "TextMetrics" in HUD
-    assert re.search(r"implicitWidth:\s*textWidth", HUD)
+    assert re.search(r"implicitWidth:\s*showSingle \? textWidth", HUD)
 
 
 def test_hovering_holds_it_open_but_a_lock_still_does_not_wait():
-    assert "HoverHandler" in HUD
+    assert "HoverHandler" in CARD
+    assert "readonly property alias hovered: hover.hovered" in CARD
     linger = HUD[HUD.index("id: linger"):]
     linger = linger[:linger.index("}")]
-    assert "hover.hovered" in linger, "the countdown ignores the pointer"
+    assert "single.hovered" in linger, "the countdown ignores the pointer"
+    # And a card's own linger, the same way.
+    card_linger = HUD[HUD.index("id: lingerTimer"):]
+    card_linger = card_linger[:card_linger.index("}")]
+    assert "!row.hovered" in card_linger
     lock = HUD[HUD.index("onVStateChanged:"):]
     lock = lock[:lock.index("\n")]
     assert "hover" not in lock, "a hover must not hold it over the lock screen"
 
 
 def test_a_click_on_the_readout_opens_the_conversation():
-    assert "signal openConversation()" in HUD
-    assert "hud.openConversation()" in HUD
+    assert "signal openConversation()" in HUD and "signal openConversation()" in CARD
+    assert "card.openConversation()" in CARD
+    assert HUD.count("hud.openConversation()") == 2, "the readout and each card"
     block = PANEL[PANEL.index("  Hud {"):]
     block = block[:block.index("\n  }") + 4]
     assert "onOpenConversation: conversation.running = true" in block

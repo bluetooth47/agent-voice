@@ -115,6 +115,7 @@
       "hudKeepReply": true,
       "hudPosition": "top",
       "hudTextSize": "medium",
+      "hudLayout": "cards",
       "useVerifier": true,
       "yieldToRecorders": true,
       "logSpeech": false,
@@ -849,6 +850,17 @@
         ],
         "defaultValue": "medium",
         "description": "The size of the readout's text. Medium is the bar's own text size."
+      },
+      {
+        "key": "hudLayout",
+        "type": "enum",
+        "label": "Readout layout",
+        "options": [
+          "cards",
+          "single"
+        ],
+        "defaultValue": "cards",
+        "description": "Cards gives each agent that is busy, being heard or waiting to speak a card of its own, stacked in the order they started, with the floor's card outlined. Single is the one readout of earlier versions, showing whichever agent is answering. With only one agent the two look the same."
       },
       {
         "key": "useVerifier",

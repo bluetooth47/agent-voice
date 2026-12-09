@@ -15,11 +15,10 @@ picture they are named for, in the order the cards arrived (D2), so a
 screenshot can be laid beside it; where one differs from its picture its
 `_scene` says how. `_scene` is the one key no daemon writes.
 
-Two more assertions belong here, each added by the milestone that makes it
-possible: `hud_cards.CARD_STATES` and `hud_cards.MARK_KINDS` equal to the
-sets below (M1, the producer: at the end of this file), and the states and
-kinds `ui/HudCard.qml` handles, read through `tests/qml_scan.py`, equal to
-them too (M2, the consumer).
+Both halves are written down at the end of this file: `hud_cards.CARD_STATES`
+and `hud_cards.MARK_KINDS` equal to the sets below (M1, the producer), and
+the states and kinds `ui/HudCard.qml` handles, read through
+`tests/qml_scan.py`, equal to them too (M2, the consumer).
 """
 from __future__ import annotations
 
@@ -444,10 +443,36 @@ def test_markup_in_a_message_is_kept_as_its_literal_characters():
 def test_the_daemon_composes_from_exactly_this_vocabulary():
     """The other half of "checked against both ends": `hud_cards` is what
     writes cards, so its states, kinds and caps are these, no more and no
-    fewer. The consumer half (ui/HudCard.qml, through qml_scan) is M2's."""
+    fewer. The consumer half (ui/HudCard.qml, through qml_scan) is below."""
     import hud_cards
     assert hud_cards.CARD_STATES == CARD_STATES
     assert hud_cards.MARK_KINDS == MARK_KINDS
     assert hud_cards.CARD_TEXT_MAX == CARD_TEXT_MAX
     assert hud_cards.MESSAGE_TEXT_MAX == MESSAGE_TEXT_MAX
     assert hud_cards.AGENT_ID.pattern == CARD_ID.pattern
+
+
+# --- the consumer: what ui/HudCard.qml draws (M2) ------------------------------
+
+def _hudcard_vocabulary() -> tuple[set[str], set[str]]:
+    """The states `stateWords` names and the kinds `markWords()` has a case
+    for, read structurally: the braces matched by qml_scan, the words read
+    from the source at the same offsets."""
+    from qml_scan import scan
+    sc = scan(ROOT / "ui" / "HudCard.qml")
+    at = sc.clean.index("readonly property var stateWords:")
+    brace = sc.clean.index("{", at)
+    states = set(re.findall(r'"(\w+)"\s*:', sc.src[brace:sc.closes[brace]]))
+    at = sc.clean.index("function markWords(")
+    brace = sc.clean.index("{", at)
+    kinds = set(re.findall(r'\bcase\s+"(\w+)"\s*:', sc.src[brace:sc.closes[brace]]))
+    return states, kinds
+
+
+def test_the_card_draws_exactly_the_contracts_states_and_marks():
+    """A state the card has no word for is drawn as nothing; a kind it has no
+    case for is not drawn at all. Either way one half could produce what the
+    other cannot show, and a word for a state nobody sends is dead code."""
+    states, kinds = _hudcard_vocabulary()
+    assert states == CARD_STATES, (sorted(CARD_STATES - states), sorted(states - CARD_STATES))
+    assert kinds == MARK_KINDS, (sorted(MARK_KINDS - kinds), sorted(kinds - MARK_KINDS))

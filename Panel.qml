@@ -93,6 +93,30 @@ Panel {
   property string lastKept: ""
   // The payload is the readout's preview, not a turn (readout.py).
   property bool vPreview: false
+  // The readout's cards and who has the floor (multi-agent M2, plan section
+  // 5): the state file's `cards` and `floor`, [] and {} when absent, and
+  // cleared on a lock beside the three lines below. Handed to the HUD, which
+  // never reads the file itself.
+  property var hudCards: []
+  property var hudFloor: ({})
+  // Whether the daemon publishes cards at all (a build from before them
+  // does not): without, the HUD draws the one readout.
+  property bool hudCardsPublished: false
+  // The cards belong to the daemon that wrote them. When it is gone -- the
+  // service off, the state file unreadable or unparseable -- they go too,
+  // or the HUD redraws a dead daemon's last cards, a message's words with
+  // them, the moment the service is back (M2 review: a daemon killed while
+  // the screen locks, restarted by systemd, drew them over the lock).
+  // At once, with no linger: nothing they said outlives the daemon.
+  function forgetCards() {
+    voice.hudCards = []
+    voice.hudFloor = ({})
+    readout.dropAll()
+  }
+  onServiceActiveChanged: if (!serviceActive) forgetCards()
+  // hudLayout: a card per agent, or the one readout. Anything but "single"
+  // is cards, so an unreadable value gets the default.
+  readonly property string hudLayout: voice.pref("hudLayout", "cards") === "single" ? "single" : "cards"
   // LAST HEARD unfolded by its "more". Here, not on the section: the close
   // handler below cannot reach an id inside the panel's loaded content.
   property bool lastExpanded: false
@@ -477,7 +501,7 @@ Panel {
     // text() is stale inside the change signal, so route every path through
     // reload -> onLoaded and always parse fresh content.
     onFileChanged: stateFile.reload()
-    onLoadFailed: voice.vState = "off"
+    onLoadFailed: { voice.vState = "off"; voice.forgetCards() }
     onLoaded: {
       try {
         var d = JSON.parse(text())
@@ -499,10 +523,18 @@ Panel {
         // A lock takes both lines off at once, here as well as in the
         // daemon: a locked payload carries no text, and a field that is not
         // sent keeps its old value on screen.
+        // The cards, whole, every payload: a mark the daemon dropped is gone
+        // from the HUD with this parse (plan section 5, finding 3).
+        voice.hudCards = Array.isArray(d.cards) ? d.cards : []
+        voice.hudFloor = (d.floor && typeof d.floor === "object" && !Array.isArray(d.floor)) ? d.floor : ({})
+        if (voice.vState !== "locked") voice.hudCardsPublished = Array.isArray(d.cards)
         if (voice.vState === "locked") {
           voice.lastTranscript = ""
           voice.lastReply = ""
           voice.lastKept = ""
+          // And every card with them, at once: a locked payload carries none.
+          voice.hudCards = []
+          voice.hudFloor = ({})
         }
         // Absent with a single agent, and then cleared rather than kept: a
         // name left over from when there were several would be wrong.
@@ -526,6 +558,7 @@ Panel {
         if (d.governed !== undefined) voice.vGoverned = (d.governed === true)
       } catch (e) {
         voice.vState = "off"
+        voice.forgetCards()
       }
     }
   }
@@ -616,6 +649,12 @@ Panel {
     stoppable: voice.vTurnRunning
     onStopTurn: voice.stopTurn()
     tour: voice.tourSurface === "hud" ? voice.tourStep.id : ""
+    // multi-agent M2: a card per agent, in the order they arrived.
+    cards: voice.hudCards
+    floor: voice.hudFloor
+    layout: voice.hudLayout
+    crewCount: voice.agentDetails.length
+    cardsPublished: voice.hudCardsPublished
   }
 
   // --- the tour's stops on the bar, the popup and the readout (W2) ---------------

@@ -451,6 +451,7 @@ DEFAULTS = {
     "hudKeepReply": True,
     "hudPosition": "top",
     "hudTextSize": "medium",
+    "hudLayout": "cards",  # multi-agent M2; screen-only like the four above
     "bargeFactor": 150,
     "permissions": {},
     "agentModels": {},
