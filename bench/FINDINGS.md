@@ -2591,3 +2591,161 @@ fixed before the run, so it stands as written. Loosening it now would be
 choosing the answer after seeing it.
 Synthesized speech is not a person in a room: like §22-24, these numbers
 compare phrases with each other and are not detection rates.
+
+## 62. M7a: whether each agent's name is found inside an open window
+
+Measured 2026-12-08 on the i7-1185G7 (4 cores / 8 threads, 62 GB, no GPU)
+for M7a of the multi-agent plan. Inside an open-mic or follow-up window the
+wake engine is not fed, so a name moves a sentence only when `crew.route()`
+finds it at the start of Whisper's transcript; anything else goes to whoever
+the window was for (plan F7, review finding 10). `bench/window_names.py`
+measures, per configured name and per window kind, how often "NAME,
+sentence" comes out of the daemon's own window path with the name found.
+
+**Every clip is synthesized**, not recorded: the eight installed Piper
+voices (alan, cori, amy, lessac medium and high, ljspeech, ryan medium and
+high; piper-tts 1.8.0), each name said in three sentences ("N, what's the
+status of the build?", "N, can you look at the failing test in the settings
+page?", "N, go ahead and commit that."), at three levels (-20 and -28 dBFS
+speech over -60 dBFS white noise, and -28 over -45), Piper's speaking rate
+drawn from 0.9 / 1.0 / 1.1. That is 72 clips per name per window kind, 720
+in all, plus 144 with no name in them (six sentences, four of them opening
+on a word a miss was written as: "So, ...", "Do you know ...", "Feel free
+...", "June is ..."). Piper says the names the ordinary way (its phonemes:
+θˈiːoʊ, sˈɔːɹə, hˈeɪzəl, dʒˈuːnoʊ, sˈeɪdʒ). A pass here says Whisper can
+write the name when a TTS voice says it; a fail is a real fail.
+
+The path is the daemon's, read from the person's settings through
+`runtime.Config` (read only): names `theo` (the main wake phrase), `sora`,
+`hazel`, `juno`, `sage`; transcription **base.en** (`model`), which both
+window kinds use, because both open their capture with
+`Pipeline.new_utterance()` -- `eager.Utterance` over `transcribe_piece`,
+faster-whisper 1.2.1 / ctranslate2 4.9.0, CPU int8, four threads, beam 1,
+the shipped 14-term `daemon/vocab.txt` plus the transcript so far as the
+prompt, built by `Pipeline._load_whisper`. Frames are judged by
+`Daemon.voiced` against the adaptive gate (floor + `gateMarginDb` 10), the
+turn is ended by `Daemon.turn_ended` (`trailingSilenceMs` 4000,
+`quickEndMs` 2000), and the transcript goes through `as_prompt` and
+`route()` over all five names, as `_send()` does. What differs between the
+kinds is when speech starts: 0-0.6 s into a follow-up window (the answer to
+a reply that just ended), 0.6-4 s into an open-mic one. The clock is not
+the daemon's -- frames are fed as fast as Whisper allows, and the piece
+sent at a pause is waited for before a quick end is judged.
+
+The rule was fixed before the first run (plan M7a): a name passes when
+route() finds it, with something left to send, in 19 of 20 clips -- 69 of
+72 -- in **both** window kinds. Two draws of the same recipe (same voices
+and words, rates, onsets and noise drawn again): `--seed 0` and `--seed 1`.
+Piper's synthesis is itself random (the VITS noise is unseeded in
+piper-tts 1.8), so no two runs hear the same audio even at one seed, and
+re-running the script is a third draw, not a replay. Across the three
+draws made (these two and an earlier one, below) a row moved by up to 8
+clips (theo) and 12 (juno's follow-up); sage's rows by 2.
+
+| name  | window    | found, seed 0 | found, seed 1 | engine spotted (0 / 1) | either (0 / 1) | verdict |
+|-------|-----------|---------------|---------------|------------------------|----------------|---------|
+| theo  | open mic  | 57/72         | 52/72         | 21 / 15                | 59 / 55        | fails   |
+| theo  | follow-up | 56/72         | 58/72         | 31 / 34                | 60 / 60        | fails   |
+| sora  | open mic  | 65/72         | 63/72         | 41 / 36                | 66 / 67        | fails   |
+| sora  | follow-up | 65/72         | 62/72         | 47 / 47                | 67 / 65        | fails   |
+| hazel | open mic  | 69/72         | 64/72         | 46 / 47                | 70 / 67        | fails   |
+| hazel | follow-up | 60/72         | 64/72         | 51 / 53                | 63 / 66        | fails   |
+| juno  | open mic  | 46/72         | 43/72         | 30 / 43                | 58 / 61        | fails   |
+| juno  | follow-up | 44/72         | 32/72         | 40 / 37                | 56 / 52        | fails   |
+| sage  | open mic  | 70/72         | 68/72         | 23 / 22                | 71 / 69        | fails   |
+| sage  | follow-up | 69/72         | 68/72         | 37 / 34                | 70 / 71        | fails   |
+
+"Engine spotted" is the installed sherpa-onnx keyword spotter (2.0.1, the
+person's `sherpaThresholdPct` 20, all five names) fed the same clip through
+`feed_wake`, raw: the wake decision's second stage was not run, and it can
+only remove hits. It never spotted the wrong agent in a named clip, and
+spotted "theo" in one no-name clip per draw, both "Feel free to commit
+that." "Either" is a clip found by the transcript or spotted by the engine:
+the most M7b could make of the engine, by rule 3.
+
+**No name passes in both draws.** Sage passes seed 0 (70 and 69) and fails
+seed 1 by one clip in each kind (68 and 68); a first draw made by an earlier
+revision of the script (one generator, seed 7) gave 69 and 68. Hazel's open mic passes seed 0 only. A name
+that passes on one draw and fails on the next is on the line, not past it.
+
+What was written instead, every time it was not found (seed 0; seed 1 and
+the earlier draw are the same families, in `results.json`):
+
+- **theo** -- "Fido" (4), "See you" / "See ya" / "See ya'll" (6), "Thivo" /
+  "Thito" / "Thido" / "Thedo" / "Thevo" / "Vivo" / "FIVO" (8), "Feel" (2),
+  "Theil" (2), "Thea", "Bea", "video", "Deal", "Yo", "Tio", "Here", "Then
+  you'll", and once nothing: "Go ahead and commit that."
+- **sora** -- "Soar" (4), "So" (2), "Sort" (3), "Zora", "Zorok", "Sorok",
+  "Sir", "Soar up".
+- **hazel** -- "Azul" (3), "Azle" (2), "Hey Zork" (2), "Asal", "Asalt",
+  "Eisel", "Easel", "Heasel", "Hystle", "Hey, Zoll", "He's all".
+- **juno** -- "Juneau" (27 of 54 misses), "Do you know" / "You know" / "Do
+  know" (21), "June Oak" (2), "June of", "Do note" (2), "Shuno". "Juneau" is
+  the same sound: no speaker can say Juno so that it is not.
+- **sage** -- "H" (2), "Take", "See each", and once nothing.
+
+Every miss is "no name": the whole sentence, name-shaped word and all, goes
+to the window's own agent. None was routed to a different agent, none was
+cut in two by the endpoint (every clip was one piece), and none of the 144
+no-name clips was routed to anyone. The follow-up window is no better than
+the open one overall, and worse for juno in both draws and for hazel in
+one: less room before the first word.
+
+**Recommendations, between the two remedies the plan allows:**
+
+| name  | M7b (spot with the wake engine in windows) | show a problem on its agent |
+|-------|--------------------------------------------|-----------------------------|
+| theo  | does not reach 69 even at its best (55-60) | **yes** |
+| sora  | does not reach 69 (65-67)                  | **yes** |
+| hazel | does not reach 69 in follow-up (63-66)     | **yes** |
+| juno  | does not reach 69 (52-61)                  | **yes**, and suggest another name: "Juneau" is the same sound, and not even the remedy below fixes it |
+| sage  | reaches 69-71, raw, before the second stage | M7b, if a person's-voice run agrees; otherwise the problem |
+
+On synthetic speech the spotter catches much less than the transcript
+(15-53 of 72) -- consistent with §61, where sherpa heard Copilot in 14 of 42
+Piper clips -- so M7b adds one to four clips a name (twelve to twenty for juno,
+whose "Juneau" the spotter does not mind) and rescues none but sage. That
+may be the synthetic voices rather than the spotter; it is the first thing
+a person's-voice run would settle.
+
+**A third remedy, measured and outside the plan's two.** The window path
+gives Whisper the vocabulary and nothing else; the agents' names are in no
+prompt. The wake word's second check already prompts with them
+(`_whisper_names`, §24). `--names-in-prompt` puts "Theo, Sora, Hazel, Juno,
+Sage." in front of the vocabulary -- a what-if, not the daemon -- scored
+on the same WAV files as the rows above:
+
+| name  | window    | seed 0 | seed 1 | verdict |
+|-------|-----------|--------|--------|---------|
+| theo  | open mic  | 71/72  | 72/72  | passes  |
+| theo  | follow-up | 71/72  | 71/72  | passes  |
+| sora  | open mic  | 72/72  | 72/72  | passes  |
+| sora  | follow-up | 72/72  | 72/72  | passes  |
+| hazel | open mic  | 72/72  | 72/72  | passes  |
+| hazel | follow-up | 72/72  | 72/72  | passes  |
+| juno  | open mic  | 67/72  | 65/72  | fails   |
+| juno  | follow-up | 65/72  | 70/72  | fails   |
+| sage  | open mic  | 72/72  | 72/72  | passes  |
+| sage  | follow-up | 72/72  | 72/72  | passes  |
+
+with 0 of 144 no-name clips routed to an agent in either draw, "Feel free",
+"So, ...", "Do you know" and "June is" included. Theo, sora, hazel and sage
+pass in both draws; juno does not (its follow-up passes seed 1 only).
+Juno's remaining misses are "Do you know" / "You know", "June Oak", "June"
+and still "Juneau": a prompt makes Whisper prefer the spelling, it does not
+make a different sound. That change is in `wake_listen.py`, which M7a may
+not touch; it is written here so whoever writes M7b's hand-off can weigh
+it against the two remedies above, and the same person's-voice run should
+measure it.
+
+Not measured: anybody's own voice. On the person's microphone, from the
+clone (about 220 short recordings, Enter to start and stop each; it can be
+stopped and resumed):
+
+    PY="env HF_HUB_OFFLINE=1 $HOME/.local/share/agentvoice/venv/bin/python -I -B"
+    $PY bench/window_names.py --record ~/agentvoice-names
+    $PY bench/window_names.py --corpus ~/agentvoice-names ~/agentvoice-names-out
+    $PY bench/window_names.py --corpus ~/agentvoice-names --names-in-prompt \
+        ~/agentvoice-names-out
+
+Synthetic rows above stay as they are; a recorded run gets rows of its own.
