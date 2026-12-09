@@ -20,8 +20,8 @@
  "reply": "Drafting the new pop-up.",
  "live": {"": "thinking", "sora": "thinking", "hazel": "thinking", "juno": "thinking"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
- "open_mic": {"who": "Theo", "id": "main", "until": 4102444800},
- "floor": {"id": "main", "label": "Theo", "open": true, "window": "", "until": 4102444800},
+ "open_mic": {"who": "Theo", "id": "main", "until": 1796731800},
+ "floor": {"id": "main", "label": "Theo", "open": true, "window": "", "until": 1796731800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "thinking", "floor": true, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "marks": []},
   {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": [{"kind": "message", "id": "9f2c41aa07d35e18", "other": "Juno", "text": "The rollout notes are ready to review."}]},

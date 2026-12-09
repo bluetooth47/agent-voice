@@ -16,12 +16,12 @@
  "state": "capture",
  "who": "sora",
  "who_label": "Sora",
- "transcript": "Sora, check the rollout notes.",
+ "transcript": "",
  "reply": "",
  "live": {"": "thinking", "sora": "capture"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
- "open_mic": {"who": "Sora", "id": "sora", "until": 4102444800},
- "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 4102444800},
+ "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 1796731800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout.", "kept": "", "for": "", "marks": []},
   {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "Sora, check the rollout notes.", "reply": "", "kept": "", "for": "", "marks": [{"kind": "woken"}]}

@@ -26,7 +26,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -75,6 +74,13 @@ FLOOR_KEYS = frozenset({"id", "label", "open", "window"})
 #: it; `open` and `""` exist only with open mic on.
 WINDOWS_OPEN_MIC_OFF = frozenset({"capture", "followup", "talk"})
 WINDOWS_OPEN_MIC_ON = frozenset({"open", "followup", "capture", "talk", ""})
+#: The fixtures' clock (2026-12-08 12:00 UTC). An open floor closes ten
+#: minutes after it, so a preview drawn that day reads "closes in 10 min";
+#: never compared with the real clock, or the suite would rot on a date.
+FIXTURE_NOW = 1796731200
+#: Which top-level microphone states a window's floor goes with: while it is
+#: capturing or listening for a follow-up, `_compose_line` shows that.
+STATE_FOR_WINDOW = {"capture": {"capture", "transcribing"}, "followup": {"followup"}}
 TALK_OVER_WHY = frozenset({"calibrated", "headset", "headset-off", "off", "unknown"})
 
 #: Ids, matched whole. A mark's ids are the only thing from a mark that ever
@@ -96,7 +102,12 @@ LOCKED_KEYS = frozenset({
 })
 #: After the unlock, the same plus the old readout's fields, which must be
 #: empty or name an agent: nothing from before the lock.
-UNLOCKED_KEYS = LOCKED_KEYS | {"level_db", "who", "who_label", "transcript", "reply"}
+UNLOCKED_KEYS = LOCKED_KEYS | {"level_db", "who", "who_label", "transcript", "reply",
+                               "tasks", "collab"}
+#: What `Task.public()` puts in the state file: names and ids, never the brief
+#: or the request. `reason` (a refusal's sentence) is left out after an unlock.
+TASK_KEYS = frozenset({"id", "kind", "from", "to", "from_label", "to_label", "state",
+                       "created", "position"})
 
 #: The fixtures M1 and M2 build against, named in M0 of the plan. One per
 #: mock-up first, then the scenes with no picture.
@@ -199,7 +210,9 @@ def test_cards_floor_and_talk_over_keep_to_the_contract(name, payload):
         windows = WINDOWS_OPEN_MIC_ON if floor["open"] else WINDOWS_OPEN_MIC_OFF
         assert floor["window"] in windows, f"{name}: open={floor['open']} window={floor['window']!r}"
         if floor["open"]:
-            assert type(floor.get("until")) is int and floor["until"] > time.time(), name
+            until = floor.get("until")
+            assert type(until) is int and FIXTURE_NOW < until <= FIXTURE_NOW + 3600, (
+                f"{name}: until {until!r} against the fixtures' clock")
         holders = [c["id"] for c in cards if c["floor"]]
         assert holders == [floor["id"]], f"{name}: floor {floor['id']} vs cards {holders}"
     else:
@@ -254,9 +267,11 @@ def test_a_card_on_a_task_shows_no_transcript(name, payload):
     """D15 and the amendment: the `task` mark and `for` say whose task it is;
     no "(task from Theo)" and never the request's words."""
     for c in payload.get("cards", []):
-        if any(m["kind"] == "task" for m in c["marks"]):
+        on_task = any(m["kind"] == "task" for m in c["marks"])
+        if on_task:
             assert c["transcript"] == "", f"{name}/{c['id']}: {c['transcript']!r}"
-            assert c["for"], f"{name}/{c['id']}: a task for nobody"
+        # Both ways: `for` says whose task it is, and only a task fills it.
+        assert bool(c["for"]) == on_task, f"{name}/{c['id']}: for={c['for']!r}"
 
 
 def test_the_caps_are_exercised_at_the_boundary_not_only_below_it():
@@ -290,7 +305,8 @@ def test_the_old_top_level_fields_are_still_there(name, payload):
     # `live` lists every agent, the main one as "", as _compose_line does.
     crew = {a["id"] for a in payload["crew"]}
     assert set(payload["live"]) == {""} | crew, f"{name}: live {sorted(payload['live'])}"
-    assert all(isinstance(v, str) for v in payload["live"].values())
+    live_states = set(wake_listen.STATES) | {"idle"}
+    assert set(payload["live"].values()) <= live_states, f"{name}: live {payload['live']}"
     # The old open-mic field and the new floor say the same thing.
     floor = payload.get("floor") or {}
     if floor.get("open"):
@@ -300,6 +316,11 @@ def test_the_old_top_level_fields_are_still_there(name, payload):
         assert payload["open_mic"] == {}
     for c in payload.get("cards", []):
         assert c["id"] == "main" or c["id"] in crew, f"{name}: {c['id']} not in crew"
+    # A window's floor and the microphone's own state agree.
+    assert set().union(*STATE_FOR_WINDOW.values()) <= set(wake_listen.STATES)
+    if floor.get("window") in STATE_FOR_WINDOW:
+        assert payload["state"] in STATE_FOR_WINDOW[floor["window"]], (
+            f"{name}: window {floor['window']!r} with state {payload['state']!r}")
     if payload["state"] != "locked":
         for key in ("who", "transcript", "reply"):
             assert isinstance(payload[key], str), f"{name}: {key}"
@@ -318,9 +339,12 @@ def test_the_locked_payload_carries_only_what_a_lock_allows():
     assert not extra, f"not allowed on a locked payload: {sorted(extra)}"
     # Removed or empty: a consumer reads absent as empty.
     assert payload.get("cards", []) == [] and payload.get("floor", {}) == {}
-    # A lock ends open mic ("the microphone is off") and stops every turn.
+    # A lock ends open mic ("the microphone is off"). It stops every turn
+    # but not a delegated task (silence()), so `live` may say one is running:
+    # a state, never words.
     assert payload["open_mic"] == {}
-    assert set(payload["live"].values()) == {"idle"}, payload["live"]
+    import wake_listen
+    assert set(payload["live"].values()) <= set(wake_listen.STATES) | {"idle"}
 
 
 def test_unlocked_with_nothing_new_brings_no_words_back():
@@ -332,6 +356,17 @@ def test_unlocked_with_nothing_new_brings_no_words_back():
     assert not extra, f"not allowed after an unlock with nothing new: {sorted(extra)}"
     assert _words(payload) == []
     assert payload["transcript"] == "" and payload["reply"] == ""
+    # The old readout's names and the task line: built from labels only.
+    tasks = payload.get("tasks", [])
+    for t in tasks:
+        assert set(t) <= TASK_KEYS, f"task carries {sorted(set(t) - TASK_KEYS)}"
+    labels = {c["label"] for c in payload["cards"]}
+    labels |= {t[k] for t in tasks for k in ("from_label", "to_label")}
+    fors = {f"{a} (for {b})" for a in labels for b in labels if a != b}
+    assert payload["who_label"] in {""} | labels | fors, payload["who_label"]
+    lines = {f"{t['to_label']} (for {t['from_label']}): working"
+             for t in tasks if t["state"] == "active" and t["kind"] != "ask"}
+    assert payload.get("collab", "") in {""} | lines, payload.get("collab")
 
 
 @pytest.mark.parametrize("name", ["locked", "unlocked"])

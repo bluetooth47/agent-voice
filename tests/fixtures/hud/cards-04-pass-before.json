@@ -20,8 +20,8 @@
  "reply": "Checking the rollout notes.",
  "live": {"": "idle", "sora": "thinking"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
- "open_mic": {"who": "Theo", "id": "main", "until": 4102444800},
- "floor": {"id": "main", "label": "Theo", "open": true, "window": "open", "until": 4102444800},
+ "open_mic": {"who": "Theo", "id": "main", "until": 1796731800},
+ "floor": {"id": "main", "label": "Theo", "open": true, "window": "open", "until": 1796731800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "I can hand this to Sora.", "for": "", "marks": []},
   {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": []}

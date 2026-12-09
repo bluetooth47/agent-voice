@@ -20,8 +20,8 @@
  "reply": "You have two things…",
  "live": {"": "speaking", "sora": "thinking", "hazel": "thinking", "juno": "idle"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
- "open_mic": {"who": "Sora", "id": "sora", "until": 4102444800},
- "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 4102444800},
+ "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 1796731800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "speaking", "floor": false, "transcript": "what's on today", "reply": "You have two things…", "kept": "", "for": "", "marks": [{"kind": "asked", "other": "Sora"}]},
   {"id": "sora", "label": "Sora", "state": "waiting", "floor": true, "transcript": "check the build", "reply": "", "kept": "", "for": "", "marks": []},
