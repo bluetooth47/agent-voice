@@ -1389,6 +1389,47 @@ class SideAgent(SlowAgent):
             yield Chunk(text=s + " ")
 
 
+class ColdSideAgent(SideAgent):
+    """A side adapter that treats a cancel the way the real ones do (Claude
+    Code, Codex): cancel() kills a process that exists and leaves no flag
+    behind, so one that arrives before send() has started its CLI is lost.
+    `before_start` runs inside send() before the "process" exists, which is
+    where the test puts its stop; `ceiling` is how long the turn would run
+    if nothing stopped it after that."""
+    def __init__(self, sentences=("late.",), before_start=None, ceiling=5.0):
+        super().__init__(sentences)
+        self.before_start = before_start
+        self.ceiling = ceiling
+        self.running = False
+        self.lost = 0           # cancels that found no process
+        self.ended_at = None
+
+    def send(self, text, session_id=None):
+        from adapters.base import Chunk
+        self._stop.clear()
+        self.sent.append((text, session_id))
+        if self.before_start is not None:
+            self.before_start()
+        self.running = True     # the CLI exists from here on
+        try:
+            end = time.time() + self.ceiling
+            while not self._stop.is_set() and time.time() < end:
+                time.sleep(0.01)
+            for s in self.sentences:
+                if self._stop.is_set():
+                    return
+                yield Chunk(text=s + " ")
+        finally:
+            self.running = False
+            self.ended_at = time.time()
+
+    def cancel(self):
+        if not self.running:
+            self.lost += 1
+            return
+        super().cancel()
+
+
 PIDS = {"main": 4100, "sora": 4200, "hazel": 4300}
 
 
@@ -2676,6 +2717,67 @@ class TestAsk:
         with in_turn(d, "main"):
             got = call(d, "main", "ask_agent", {"to": "sora", "question": "x"})
         assert not got["ok"] and "didn't answer within" in got["text"]
+
+    @staticmethod
+    def _watchers():
+        return {t for t in threading.enumerate() if t.name.startswith("ask-watch-")}
+
+    def test_a_stop_before_the_cli_exists_still_ends_the_side_turn(self, agents):
+        # The stop lands inside send(), before the side adapter has a process:
+        # its cancel() finds nothing and leaves no flag, as a real adapter's
+        # does. (A stop in write_origin or publish is caught by the state
+        # check before send() is called, so it would not reach this gap.)
+        d = agents
+        stopped = {}
+
+        def stop_now():
+            t = threading.Thread(target=d.collab.stop_from, args=(d.crew["sora"],))
+            stopped["at"] = time.time()
+            t.start()
+            t.join(5)
+
+        def side_adapter(p):
+            a = ColdSideAgent(before_start=stop_now)
+            d.sides.append((p.id, a))
+            return a
+        d.side_adapter = side_adapter
+        before = self._watchers()
+        with in_turn(d, "main"):
+            got = call(d, "main", "ask_agent", {"to": "sora", "question": "x"})
+        (_, side), = d.sides
+        assert side.lost >= 1, "the stop did not land before the process existed"
+        assert side.ended_at - stopped["at"] < 1.0, "the side turn ran on after the stop"
+        assert not got["ok"] and got["text"] == "The question was stopped."
+        assert d.collab.board.public()[-1]["state"] == "cancelled"
+        assert self._watchers() - before == set()
+        assert d.collab.side == {}
+
+    def test_the_deadline_still_ends_a_side_turn_that_will_not_answer(self, agents, monkeypatch):
+        d = agents
+        monkeypatch.setattr(collab, "QUESTION_TIMEOUT_S", 1.2)
+
+        def side_adapter(p):
+            a = ColdSideAgent(["half an answer"], ceiling=8.0)
+            d.sides.append((p.id, a))
+            return a
+        d.side_adapter = side_adapter
+        before = self._watchers()
+        t0 = time.time()
+        with in_turn(d, "main"):
+            got = call(d, "main", "ask_agent", {"to": "sora", "question": "x"})
+        took = time.time() - t0
+        assert not got["ok"] and "didn't answer within 1 seconds" in got["text"]
+        assert d.collab.board.public()[-1]["state"] == "failed"
+        assert 1.0 <= took < 3.0, took
+        assert self._watchers() - before == set()
+
+    def test_no_watcher_outlives_an_answered_question(self, agents):
+        d = agents
+        before = self._watchers()
+        with in_turn(d, "main"):
+            got = call(d, "main", "ask_agent", {"to": "sora", "question": "x"})
+        assert got["ok"]
+        assert self._watchers() - before == set()
 
     def test_a_lock_in_the_wait_stops_it_before_it_starts(self, agents, monkeypatch):
         d = agents

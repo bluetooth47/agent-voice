@@ -174,6 +174,8 @@ QUEUED_PER_AGENT_MAX = 3
 RATE_PER_MIN = 6
 #: How long a question may take, waiting for a busy target included.
 QUESTION_TIMEOUT_S = 120.0
+#: How often a side turn's watcher looks for a stop or the deadline (Runtime._ask).
+ASK_WATCH_TICK_S = 0.1
 #: Messages waiting for one agent, and the most one may say.
 INBOX_MAX = 20
 MESSAGE_MAX = 2000
@@ -2834,13 +2836,27 @@ class Runtime:
         parts, error = [], ""
         t0 = time.monotonic()
         late = threading.Event()
+        done = threading.Event()
+        limit = max(1.0, deadline - t0)
 
-        def expire():
-            late.set()
-            side.cancel()
-        timer = threading.Timer(max(1.0, deadline - t0), expire)
-        timer.daemon = True
-        timer.start()
+        def watch():
+            # In place of a one-shot timer. A stop can land after the checks
+            # above and before send() has a process to kill (a generator's
+            # body runs only on its first next()): a real adapter's cancel()
+            # then finds nothing and leaves no flag, and the side turn would
+            # run to its end after the person said stop. So a stopped
+            # question, or one past its deadline, is cancelled again every
+            # tick until the turn's finally says it is over.
+            while not done.wait(ASK_WATCH_TICK_S):
+                if time.monotonic() - t0 >= limit:
+                    late.set()
+                if late.is_set() or task.state != "active":
+                    try:
+                        side.cancel()
+                    except Exception:   # noqa: BLE001
+                        pass
+        watcher = threading.Thread(target=watch, name=f"ask-watch-{task.id}", daemon=True)
+        watcher.start()
         try:
             # A stop that landed while the origin was written and the cards
             # redrawn (M4a made that publish longer) sends nothing: an
@@ -2858,7 +2874,8 @@ class Runtime:
         except Exception as e:          # noqa: BLE001
             error = type(e).__name__
         finally:
-            timer.cancel()
+            done.set()
+            watcher.join(2.0)               # no watcher outlives its side turn
             try:
                 side.cancel()               # thrown away: no process left behind
             except Exception:
