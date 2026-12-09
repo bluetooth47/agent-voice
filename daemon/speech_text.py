@@ -1205,6 +1205,16 @@ def heard_back(phrase: str, said: str) -> bool:
                for n in range(1, len(p) + 2) for i in range(len(s) - n + 1))
 
 
+def heard_last(phrase: str, said: str) -> bool:
+    """True when the words of `phrase` are the words `said` ended on. A name,
+    a yes or a no is too short to be called an echo for occurring anywhere
+    in a sentence -- "Ask Hazel about it" holds "Hazel", "yes or no?" holds
+    "yes" -- and only the last sound out of the speaker can be what the
+    microphone caught as the person spoke over it (multi-agent M6)."""
+    p, s = _normalize(phrase).split(), _normalize(said).split()
+    return bool(p) and s[-len(p):] == p
+
+
 def table(names_by_agent=None, mode: str = "alone") -> dict:
     """The table as data, for `agentvoice commands --json` and the pages
     that list it. `names_by_agent` is [{"id", "label", "phrase"}]."""

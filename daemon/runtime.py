@@ -1742,6 +1742,21 @@ class _Render:
         self.error: BaseException | None = None
 
 
+def played_share(jobs, played_s: float, rate: float) -> float | None:
+    """How much of a line `played_s` seconds of it is, 0 to 1 (multi-agent
+    M6). The pieces rendered whole give the seconds per character; the
+    pieces not yet rendered, or dropped part way, are reckoned at that rate
+    by their length. None when no piece was rendered whole, which is too
+    little to measure the rest by."""
+    whole = [j for j in jobs if j.done and not j.dropped and j.error is None]
+    chars = sum(len(j.text) for j in jobs)
+    known_chars = sum(len(j.text) for j in whole)
+    known_s = sum(len(c) for j in whole for c in j.chunks) / rate if rate else 0.0
+    if chars <= 0 or known_chars <= 0 or known_s <= 0:
+        return None
+    return max(0.0, min(1.0, played_s / (known_s * chars / known_chars)))
+
+
 class Speaker:
     """Piper, loaded once and reused. 22ms to first audio, 22x realtime.
 
@@ -1777,6 +1792,11 @@ class Speaker:
     #: on the same thread. A class default, because tests build a Speaker
     #: with __new__ and say() assigns it on every call anyway.
     last_outcome: str = "nothing"
+    #: Multi-agent M6: how much of the last line played, 0 to 1, or None
+    #: when it cannot tell (nothing of it was rendered whole). A cut line's
+    #: echo is only ever the part that played, and a talk-over is judged
+    #: against that part (`played_share`). Set by say() with last_outcome.
+    last_played_share: float | None = None
 
     def __init__(self, voice: str = "lessac-medium") -> None:
         voice, substituted = self._resolve(voice)
@@ -2162,6 +2182,7 @@ class Speaker:
             # with the last sentence (the host, in an endpoint's line)
             # never played. Read before the stop below marks them all.
             lost = any(job.dropped for job in jobs)
+            self.last_played_share = played_share(jobs, total, self._rate)
             if total <= 0:
                 self.last_outcome = "nothing"
             elif stopped or lost or not ran_out:

@@ -104,11 +104,13 @@ class Voice:
     def say(self, text, watch=None):
         self.said.append(text)
         self.last_outcome = "nothing"
+        self.last_played_share = 0.0
         for i in range(self.chunks):
             self.first_audio_at = time.time()
             if watch is not None and watch():
                 self.last_outcome = "stopped"
                 return 0.0
+            self.last_played_share = (i + 1) / self.chunks
         self.last_outcome = "completed"
         return 0.0
 
