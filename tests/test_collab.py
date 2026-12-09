@@ -24,6 +24,7 @@ What has to hold:
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -1709,6 +1710,46 @@ class TestCaller:
 
 # --- the guards (A16-2, and the refusals) --------------------------------------------
 
+def pid_of(ext):
+    return PIDS.get(ext) or 5000 + sum(map(ord, ext))
+
+
+def more_agents(d, *ids):
+    """More built agents beside Sora and Hazel, each with a CLI process id,
+    at `allow`, and everyone linked to everyone (multi-agent M11)."""
+    from crew import Persona
+    specs = [{"id": a, "name": a, "label": a.capitalize(), "agent": "claude",
+              "collaboration": "allow"} for a in ids]
+    d.cfg._values["voiceAgents"] = list(d.cfg._values["voiceAgents"]) + specs
+    for spec in specs:
+        p = d.crew[spec["id"]] = Persona(spec["name"], spec)
+        p.agent = SlowAgent([f"{spec['label']} here."])
+        p.agent._proc = FakeProc(pid_of(spec["id"]))
+        p.speaker = Voice(spec["id"], d.log)
+    links(d, crew_links.everyone(["main"] + [a["id"] for a in d.cfg._values["voiceAgents"]]))
+    return d
+
+
+def held(d, monkeypatch, gate):
+    """Every call waits at `gate` as it reaches `with self._admit:`, so any
+    look at the board taken before the lock -- the first guard, or a count
+    snapshotted just before it -- is taken by all of them before any task
+    goes onto it. Only the run under the lock can tell them apart."""
+    real = d.collab._admit
+
+    class Gated:
+        def __enter__(self):
+            gate.wait(5)
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            return real.__exit__(*exc)
+
+        def locked(self):
+            return real.locked()
+    monkeypatch.setattr(d.collab, "_admit", Gated())
+
+
 class TestGuards:
     @pytest.fixture(autouse=True)
     def quiet(self, agents):
@@ -1782,12 +1823,17 @@ class TestGuards:
             assert call(d, "hazel", "delegate", {"to": "main", "task": "x"})["ok"]
 
     def test_two_open_delegations_at_most(self, agents):
+        """Rewritten for M11: the old cap ("2 tasks open", whoever they were
+        for) is gone. A second task to the same agent while the first is
+        open is what is refused, and a third agent is not."""
         d = agents
         with in_turn(d, "main"):
             assert call(d, "main", "delegate", {"to": "sora", "task": "a"})["ok"]
             assert call(d, "main", "delegate", {"to": "hazel", "task": "b"})["ok"]
             got = call(d, "main", "delegate", {"to": "sora", "task": "c"})
-        assert not got["ok"] and "2 tasks open" in got["text"]
+        assert not got["ok"]
+        assert got["text"] == "Sora already has a task from you; wait for it or cancel it."
+        assert refused_code(d) == "open-tasks"
 
     def test_two_at_once_cannot_both_pass_the_limit(self, agents):
         d = agents
@@ -1801,6 +1847,146 @@ class TestGuards:
             for t in ts:
                 t.join(10)
         assert sorted(g["ok"] for g in out) == [False, True]
+
+    def test_a_sender_linked_to_four_agents_gives_each_a_task(self, agents):
+        """M11's acceptance: Theo, linked to four agents, gives each a task in
+        one turn -- what the two-task cap refused at this project's kickoff --
+        and each card says "for Theo"."""
+        d = more_agents(agents, "juno", "sage")
+        _theo_chat(d)
+        links(d, [{"from": "main", "to": a, "allow": ["delegate"]}
+                  for a in ("sora", "hazel", "juno", "sage")])
+        with in_turn(d, "main"):
+            got = [call(d, "main", "delegate", {"to": a, "task": f"part {a}"})
+                   for a in ("sora", "hazel", "juno", "sage")]
+        assert [g["ok"] for g in got] == [True] * 4, got
+        hold = threading.Event()
+        for a in ("sora", "hazel", "juno", "sage"):
+            d.collab.persona(a).agent.wait = hold
+        try:
+            _release(d)
+            assert _until(lambda: all(d.collab.board.active_for(a) for a in
+                                      ("sora", "hazel", "juno", "sage")))
+            marks = d.collab.card_marks()
+            for a in ("sora", "hazel", "juno", "sage"):
+                assert {"kind": "task", "other": "Theo"} in marks.get(a, []), (a, marks)
+        finally:
+            hold.set()
+        _idle(d)
+
+    def test_the_total_is_the_links_read_at_the_call(self, agents):
+        """Open tasks per sender: as many as it has delegate links now. A task
+        still open to an agent whose link went counts until the sweep takes
+        it, and a deleted link is refused by the link check, as before."""
+        d = more_agents(agents, "juno")
+        links(d, [{"from": "main", "to": a, "allow": ["delegate"]} for a in ("sora", "hazel")])
+        with in_turn(d, "main"):
+            assert call(d, "main", "delegate", {"to": "sora", "task": "a"})["ok"]
+            assert call(d, "main", "delegate", {"to": "hazel", "task": "b"})["ok"]
+        links(d, [{"from": "main", "to": a, "allow": ["delegate"]} for a in ("sora", "juno")])
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "juno", "task": "c"})
+        assert not got["ok"] and refused_code(d) == "open-tasks"
+        assert got["text"] == ("You already have 2 tasks open with other agents, as many as "
+                               "the Crew map lets you give out at once; wait for one to "
+                               "finish, or cancel one.")
+        links(d, [{"from": "main", "to": "sora", "allow": ["delegate"]}])
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "juno", "task": "c"})
+        assert not got["ok"] and refused_code(d) == "no-link"
+
+    def test_never_more_than_the_ceiling(self, agents, monkeypatch):
+        """Linked to more agents than the ceiling, the ceiling is the total."""
+        d = more_agents(agents, "juno")
+        monkeypatch.setattr(collab, "OPEN_DELEGATIONS_CEILING", 2)
+        with in_turn(d, "main"):
+            assert call(d, "main", "delegate", {"to": "sora", "task": "a"})["ok"]
+            assert call(d, "main", "delegate", {"to": "hazel", "task": "b"})["ok"]
+            got = call(d, "main", "delegate", {"to": "juno", "task": "c"})
+        assert not got["ok"] and "You already have 2 tasks open" in got["text"]
+        assert collab.OPEN_DELEGATIONS_CEILING == 2
+        monkeypatch.undo()
+        assert collab.OPEN_DELEGATIONS_CEILING == 8
+
+    def test_the_same_pair_at_once_admits_exactly_one(self, agents, monkeypatch):
+        """Finding 14, same pair: two calls from Theo to Hazel both pass the
+        first look at the board and are held together at the lock; the run
+        under _admit lets exactly one onto it."""
+        d = agents
+        gate = threading.Barrier(2)
+        held(d, monkeypatch, gate)
+        out = []
+        with in_turn(d, "main"):
+            ts = [threading.Thread(target=lambda: out.append(call(
+                d, "main", "delegate", {"to": "hazel", "task": "b"}))) for _ in range(2)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+        assert sorted(g["ok"] for g in out) == [False, True]
+        assert [g["text"] for g in out if not g["ok"]] == [
+            "Hazel already has a task from you; wait for it or cancel it."]
+        assert len([t for t in d.collab.board.open() if t.to == "hazel"]) == 1
+
+    def test_five_senders_on_one_busy_recipient_fill_three_places(self, agents, monkeypatch):
+        """Finding 14, distinct senders: Hazel is doing a task for Sora; five
+        other agents give her one at once, all held past the first look.
+        Exactly three wait; two are told her queue is full."""
+        senders = ("main", "juno", "sage", "ivy", "rex")
+        d = more_agents(agents, *senders[1:])
+        running = Task(id="5" * 16, kind="delegate", frm="sora", to="hazel", chain=["sora"],
+                       frm_label="Sora", to_label="Hazel")
+        d.collab.board.add(running)
+        assert d.collab.board.move(running.id, "active")
+        gate = threading.Barrier(len(senders))
+        held(d, monkeypatch, gate)
+        # Five crew servers at once: each call is taken to come from the CLI
+        # its `from` names (one d.calling_from cannot say five things).
+        monkeypatch.setattr(collab, "descends",
+                            lambda pid, anc: anc in {pid_of(s) for s in senders})
+        out = {}
+        with contextlib.ExitStack() as turns:
+            for s in senders:
+                turns.enter_context(in_turn(d, s))
+            ts = [threading.Thread(target=lambda s=s: out.update({s: call(
+                d, s, "delegate", {"to": "hazel", "task": f"from {s}"}, as_=pid_of(s))}))
+                for s in senders]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join(10)
+        assert sorted(g["ok"] for g in out.values()) == [False, False, True, True, True], out
+        refused = [g["text"] for g in out.values() if not g["ok"]]
+        assert refused == ["Hazel already has 3 tasks waiting; try again once one has "
+                           "started, or give it to someone else."] * 2
+        waiting = [t for t in d.collab.board.open() if t.to == "hazel" and t.state == "pending"]
+        assert len(waiting) == collab.QUEUED_PER_AGENT_MAX == 3
+        assert d.collab.board.active_for("hazel") is running
+        codes = [d.collab.board.get(t["id"]).code for t in d.collab.board.public()
+                 if t["state"] == "refused"]
+        assert codes == ["queue-full", "queue-full"]
+
+    def test_a_pass_waits_in_the_same_queue(self, agents):
+        """A pass queues on its target too, so three waiting tasks refuse it."""
+        d = more_agents(agents, "juno")
+        for i, frm in enumerate(("sora", "juno", "nova")):
+            d.collab.board.add(Task(id=f"{i + 6}" * 16, kind="delegate", frm=frm, to="hazel",
+                                    chain=[frm]))
+        with in_turn(d, "main"):
+            got = call(d, "main", "pass_conversation", {"to": "hazel", "request": "x"})
+        assert not got["ok"] and refused_code(d) == "queue-full"
+
+    def test_list_agents_tells_the_rule(self, agents):
+        d = agents
+        with in_turn(d, "main"):
+            head = call(d, "main", "list_agents", {})["text"].splitlines()[0]
+        assert "one open at a time with each agent you may give work to" in head
+        assert "at most 8 at once" in head and "at most 3 more waiting from agents" in head
+        assert "At most 6 asks" in head
+
+    def test_the_other_limits_are_unchanged(self):
+        assert (collab.RATE_PER_MIN, collab.DEPTH_MAX) == (6, 3)
+        assert not hasattr(collab, "OPEN_DELEGATIONS_MAX")
 
     def test_six_calls_a_minute_counted_before_any_work(self, agents):
         d = agents
@@ -2638,7 +2824,8 @@ def test_every_call_is_audited_with_a_code_and_no_text(agents):
     assert kinds == [("task_message", "completed", ""), ("task_delegate", "refused", "disabled")]
     # every code collab gives is one the audit log keeps, not "?"
     codes = {"off", "unknown", "self", "disabled", "unreachable", "locked", "no-work",
-             "cycle", "depth", "open-tasks", "inbox-full", "rate", "timeout", "declined",
+             "cycle", "depth", "open-tasks", "queue-full", "inbox-full", "rate", "timeout",
+             "declined",
              "unheard", "changed", "stopped", "busy", "failed"}
     src = Path(collab.__file__).read_text()
     assert all(f'"{c}"' in src for c in codes)

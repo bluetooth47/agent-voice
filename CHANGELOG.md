@@ -5,6 +5,41 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M11 · The task cap follows the Crew map (2026-12-08)
+
+From the multi-agent plan (F28, D14, M11) and review finding 14. The
+two-open-tasks cap, which stopped a manager briefing a third agent, is
+replaced by bounds that follow the links the person drew:
+
+- **One open task per sender and recipient**, counting delegations; a pass
+  is limited separately, one at a time, as before. A second delegation to
+  an agent while the first is open is refused: "Hazel already has a task from
+  you; wait for it or cancel it." Stricter than before in one respect: one
+  sender can no longer queue two tasks for the same agent.
+- **As many open tasks per sender as it has `delegate` links**, in the crew
+  read for that call, never more than eight (`OPEN_DELEGATIONS_CEILING`).
+  A task still open to an agent whose link went counts until the sweep
+  takes it.
+- **An agent's delegation or pass is refused while three tasks are
+  pending for its recipient** (`QUEUED_PER_AGENT_MAX`), whoever they are
+  from; one runs at a time, as before (`Board.due`). The refusal names the
+  recipient ("Hazel already has 3 tasks waiting; try again once one has
+  started, or give it to someone else.") and is audited as `queue-full`.
+  Pending is what the board says, which is stricter than "waiting behind
+  another task": a task admitted to an idle recipient stays pending through
+  its three-second cancel window (announce level, or an endpoint), and for
+  the caller's whole turn when it waits on `wait_for` -- every agent pass,
+  and a delegation asked before the caller's chat exists. So three
+  first-turn delegations to an idle Hazel can make a fourth sender hear
+  that Hazel has three tasks waiting while Hazel is idle. Never looser.
+- Every count is taken from the board inside `_guard`, so its second run,
+  under `_admit` with the task going onto the board, decides: two calls
+  cannot both see room. `list_agents`' header states the rule.
+- **Unchanged:** six acting calls a minute (`RATE_PER_MIN`), three hops and
+  no cycles (`DEPTH_MAX`), every link check and every level. A pass the
+  person starts (sheet, CLI, voice) does not go through `_guard`: it is
+  never refused by these bounds, though it counts against the next agent's.
+
 ## Multi-agent M4a · Marks for ask, delegate and message (2026-12-08)
 
 From the multi-agent plan (D6, D9, D15 and M4a). The daemon fills the
