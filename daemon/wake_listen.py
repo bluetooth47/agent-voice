@@ -2432,6 +2432,12 @@ class Daemon:
                                  if getattr(p, "last", None)]
         except Exception:              # a readout aid must never stop a publish
             self._stale_lasts = []
+        # Multi-agent M4a (finding 4): the messages drawn on the cards go
+        # with the words, so nothing comes back after an unlock. Each is
+        # still handed to its recipient at its next turn.
+        collab_rt = getattr(self, "collab", None)
+        if collab_rt is not None:
+            collab_rt.clear_shown()
 
     def _is_stale(self, p) -> bool:
         """Whether `p`'s cached turn was cleared from the readout and nothing
@@ -2571,6 +2577,9 @@ class Daemon:
             # it would take the command file -- a push-to-talk press meant
             # for the loop -- and drop it.
             return
+        # Multi-agent M4a: one agent's turn holds the run loop, so a card
+        # answered while it runs is noticed here.
+        self.approvals_poll()
         if time.time() - self._last_session_poll < 1.0:
             return
         self._last_session_poll = time.time()
@@ -7217,6 +7226,7 @@ class Daemon:
             shown = self._main
         target = self._capture_for if crew else self._main
         announcing = getattr(self, "_announcing", None)
+        marks = self._card_marks()
         records = []
         for p in self.personas():
             if p is shown and preview:
@@ -7249,7 +7259,8 @@ class Daemon:
                 activity=activity, transcript=transcript, reply=reply, kept=kept,
                 stale=stale, waiting=bool(getattr(p, "waiting", False)),
                 working_for=self.collab.working_for(p) if p.busy else "",
-                tool=bool(getattr(p, "tool_started", False))))
+                tool=bool(getattr(p, "tool_started", False)),
+                marks=tuple(marks.get(collab.external(p.id), ()))))
         mic = hud_cards.Mic(
             state=mic_state,
             target=collab.external(target.id) if target is not None else "",
@@ -7262,6 +7273,46 @@ class Daemon:
                                 order=getattr(self, "_card_order", ()))
         self._card_order = [c["id"] for c in out["cards"]]
         return out
+
+    def _card_marks(self) -> dict:
+        """Multi-agent M4a: each agent's marks by external id -- the
+        collaboration marks (`collab.card_marks`, a message judged against
+        fresh settings) and an `approval` mark for each agent with a card
+        waiting on the desk, read and never answered. Either half failing
+        gives no marks of its kind, and says so once."""
+        out: dict = {}
+        try:
+            out = {k: list(v) for k, v in self.collab.card_marks().items()}
+        except Exception as e:          # noqa: BLE001 - a readout aid
+            self.say_once("hud-marks", f"  {YEL}hud marks: {type(e).__name__}{OFF}")
+        pending = self._pending_cards()
+        self._approvals_seen = tuple(c.get("id") for c in pending)
+        for agent, mark in hud_cards.approval_marks(pending).items():
+            out.setdefault(agent, []).append(mark)
+        return out
+
+    def _pending_cards(self) -> list:
+        """The desk's waiting cards, oldest first (cards.Desk.pending), or
+        none when there is no desk or it cannot say."""
+        desk = getattr(self, "cards", None)
+        pending = getattr(desk, "pending", None)
+        if not callable(pending):
+            return []
+        try:
+            got = pending()
+        except Exception:               # noqa: BLE001 - no badge, never no readout
+            return []
+        return got if isinstance(got, list) else []
+
+    def approvals_poll(self) -> None:
+        """Redraw when the desk's waiting cards are not the ones last drawn:
+        a card going up (from Desk.on_up) or coming down (answered, timed
+        out, its asker gone), so an `approval` mark neither waits for an
+        unrelated publish nor outlives its card. Cheap: one lock and a list."""
+        ids = tuple(c.get("id") for c in self._pending_cards())
+        if ids != getattr(self, "_approvals_seen", ()):
+            self._approvals_seen = ids
+            self._recompose()
 
     def _compose_line(self, state: str, extra: dict) -> tuple[str, dict]:
         """What the one line on screen shows, given the microphone's state.
@@ -7723,6 +7774,9 @@ class Daemon:
                 # said. Here, above the listening gate, so a lock, a mute or
                 # silencing takes it as shown at once, never kept for later.
                 self.announce_poll()
+                # Multi-agent M4a: an approval card answered or gone takes
+                # its mark off the card it was on.
+                self.approvals_poll()
                 if phase == "wake":
                     # Only between captures: a message typed while somebody
                     # is talking waits for them to finish.
@@ -8683,6 +8737,16 @@ def main() -> int:
                                         locked_now=session_locked)
         # W4: a real card arriving takes whatever the Guide lit off the screen.
         daemon.cards.on_up = lambda: daemon.guide.drop("card")
+        # M4a: and puts its `approval` mark on its agent's card at once,
+        # whatever the Guide's half does.
+        guide_up = daemon.cards.on_up
+
+        def card_up():
+            try:
+                guide_up()
+            finally:
+                daemon.approvals_poll()
+        daemon.cards.on_up = card_up
         # Only for the live loop: a simulated turn has no room to chime into.
         # Built whether or not the setting is on, because it can be switched
         # on while running; rendering the three sounds costs a few ms.

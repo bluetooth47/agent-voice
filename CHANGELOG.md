@@ -5,6 +5,48 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M4a · Marks for ask, delegate and message (2026-12-08)
+
+From the multi-agent plan (D6, D9, D15 and M4a). The daemon fills the
+marks M1's cards and M2's drawing were built for.
+
+- **`collab.Runtime.card_marks()`**: `task` on a delegated task's target
+  (the sender's name, no words: the card shows the target's own progress
+  and no transcript), `queued` with its place on the sender of a waiting
+  delegation, `asked` on an agent with a question open or answered in the
+  last six seconds (its target gets no card), and `message` on its
+  recipient. **An approval mark** per agent with a card waiting on the
+  daemon's desk (read only, `Desk.pending()`): the oldest card's id and the
+  count. A card going up redraws at once (`on_up`), and one coming down at
+  the next poll.
+- **A message's words are on the recipient's card**: the one text a mark
+  carries, its newest 600 characters, under the daemon's own name for the
+  sender, never spoken. Judged against the crew links read fresh at every
+  compose, and taken back *with a payload of its own* when the sweep finds
+  its link deleted, either side quarantined or the settings unreadable,
+  and when its recipient reads it. Emptied with the readout (a lock, ten
+  idle minutes, a switch), so nothing comes back after an unlock; a
+  message left while locked is never drawn. Still delivered, with its
+  checks, at the recipient's next turn.
+- **"This session" keeps a receipt**, "Theo left Sora a message" with the
+  time, never the body (`History.receipt`, which takes no text). The send
+  sheet does not offer it as the last exchange.
+- `collab.py`'s docstring says where the no-text rule is bent, for the
+  message alone.
+- **A stop just before a question is sent sends nothing.** `_ask` checks
+  the task once more before the side turn's send: an adapter's send clears
+  its own stop first, so a stop landing while the origin was written and
+  the cards redrawn was lost and the question answered anyway. Found as a
+  flake in `TestAsk::test_a_stop_ends_the_side_turn` (1 in 10 runs before
+  M4a, 2 in 8 with M4a's longer redraw; 0 in 12 with the check).
+- **Tests** drive the real crew call, sweep and `_compose` and read the
+  state file: five withdrawals with the message on screen, each publishing
+  by itself; compose-time judging with the sweep held off; the receipt with
+  and without a revoke; one sentinel request and brief through a
+  delegation, a queued delegation, an ask and a pass with no payload
+  holding either; shown, locked, unlocked; two agents' approvals on a real
+  desk; an ask at level "ask" carrying the approval mark.
+
 ## Multi-agent M2 · The readout as a stack of cards (2026-12-08)
 
 From the multi-agent plan (section 5, D1, D2 and M2). Built and checked

@@ -412,3 +412,31 @@ def test_a_saved_chat_is_never_rendered_as_markup():
     assert len(shown) >= 5
     for block in shown:
         assert "textFormat: Text.PlainText" in block, block[:200]
+
+
+# --- a message is a receipt (multi-agent M4a, D9) ------------------------------------
+
+def test_a_message_is_recorded_as_a_receipt_with_no_room_for_its_body(tmp_path):
+    """"Juno left Sora a message", with the time. The method takes no text
+    at all, so there is nothing to pass it by mistake: this file has no crew
+    check, and the conversation view reads every line of it back."""
+    import inspect
+    h = History(tmp_path / "history.jsonl")
+    h.receipt("Juno", "Sora", "juno")
+    (row,) = [json.loads(line) for line in h.path.read_text().splitlines()]
+    assert row["reply"] == "Juno left Sora a message" and row["transcript"] == ""
+    assert row["receipt"] is True and row["agent"] == "Juno" and row["agent_id"] == "juno"
+    assert row["at"] > 0
+    assert list(inspect.signature(History.receipt).parameters) == [
+        "self", "sender", "recipient", "sender_id"]
+
+
+def test_the_view_keeps_the_receipt_flag_and_the_send_sheet_skips_it():
+    """The row is drawn like any line of the session, and never offered as
+    "the last exchange" to send to another agent."""
+    settings = _code(ROOT / "Settings.qml")
+    assert "receipt: e.receipt === true" in settings
+    sheet = _code(ROOT / "ui" / "SendSheet.qml")
+    body = sheet[sheet.index("function sessionBrief()"):]
+    body = body[:body.index("return sheet.briefOf")]
+    assert "if (r.receipt === true) continue" in body

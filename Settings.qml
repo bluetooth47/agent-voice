@@ -1859,7 +1859,10 @@ Item {
       fresh: e["new"] === true,
       latency: Number(e.latency_ms) || 0,
       // Master plan M27: said by itself when background work finished.
-      unprompted: e.unprompted === true
+      unprompted: e.unprompted === true,
+      // Multi-agent M4a: "Juno left Sora a message", and never the body.
+      // Not an exchange: nothing offers it as one to send on.
+      receipt: e.receipt === true
     }
   }
 

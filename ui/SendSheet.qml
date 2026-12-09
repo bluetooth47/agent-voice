@@ -145,6 +145,7 @@ Rectangle {
     for (var i = rows.count - 1; i >= 0; i--) {
       var r = rows.get(i)
       if (String(r.agentId || "main") !== sheet.fromId) continue
+      if (r.receipt === true) continue
       return sheet.briefOf(r.transcript, r.reply, r.agent || sheet.nameOf(sheet.fromId))
     }
     return ""

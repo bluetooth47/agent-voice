@@ -28,6 +28,11 @@ The rules a reader needs:
 - **Text fields** are exactly `transcript`, `reply`, `kept` and a `message`
   mark's `text`, each its newest `CARD_TEXT_MAX` (600 for a message)
   characters. Nothing else on a card is words anybody said.
+- **Marks** (M4a) come from `collab.Runtime.card_marks()` -- `task`,
+  `asked`, `queued`, `message` -- and `approval_marks()` over the desk's
+  pending cards, handed in on each `Record`. A card on a delegated task
+  shows no transcript: the `task` mark and `for` say whose it is, and never
+  the request (D15).
 - **A lock** keeps only what `strip_for_lock` allows: an allow-list, so the
   next key somebody adds is off the lock screen until it is let in on
   purpose, rather than on it until somebody remembers to take it out.
@@ -66,6 +71,13 @@ LIVE_STATES = frozenset({"off", "locked", "yielded", "listening", "capture",
 #: An agent id as the settings make it (`runtime._AGENT_ID`), "main" for the
 #: main agent. Matched whole.
 AGENT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+
+#: The ids a mark may carry, the only thing from a mark that ever reaches a
+#: command line (M5 opens a card by its id), matched whole: an approval
+#: card's is `cards.CARD_ID`, a message's `collab.new_id()` (test_hud_cards
+#: holds both equal). A mark whose id is any other shape is not drawn.
+APPROVAL_ID = re.compile(r"[0-9a-f]{12}")
+MESSAGE_ID = re.compile(r"[0-9a-f]{16}")
 
 
 @dataclass(frozen=True)
@@ -127,18 +139,31 @@ def arrange(order, present) -> list[str]:
     return kept + [i for i in present if i not in seen]
 
 
+def _count(v) -> bool:
+    return type(v) is int and v >= 1
+
+
 def _marks(rec: Record) -> list[dict]:
     """The record's marks, kept to the vocabulary, a message's words capped,
-    and a `task` mark for a delegated task when none was given."""
+    each id of its shape, and a `task` mark for a delegated task when none
+    was given."""
     out = []
     for m in rec.marks or ():
         if not isinstance(m, dict) or m.get("kind") not in MARK_KINDS:
             continue
         m = dict(m)
         if m["kind"] == "message":
+            if not (isinstance(m.get("id"), str) and MESSAGE_ID.fullmatch(m["id"])):
+                continue
             m["text"] = newest(m.get("text", ""), MESSAGE_TEXT_MAX)
+            if not m["text"]:
+                continue
         else:
             m.pop("text", None)
+        if m["kind"] == "approval" and not (
+                isinstance(m.get("card"), str) and APPROVAL_ID.fullmatch(m["card"])
+                and _count(m.get("count"))):
+            continue
         out.append(m)
     if rec.working_for and rec.busy and not any(m["kind"] == "task" for m in out):
         out.insert(0, {"kind": "task", "other": rec.working_for})
@@ -196,6 +221,10 @@ def _card(rec: Record, *, hearing: bool, listening: bool, floor: bool) -> dict:
         state = "working"
     elif rec.busy:
         state = "thinking"
+    elif task is not None:
+        # A delegated task that has gone active and whose turn has not
+        # started yet, or has just ended: still the task's (M4a).
+        state = "working"
     elif listening:
         state = "listening"
     else:
@@ -243,6 +272,30 @@ def compose(records, mic: Mic = Mic(), open_mic: dict | None = None,
                               listening=rec.id == listening,
                               floor=rec.id == holder)
     return {"cards": [cards[i] for i in arrange(order, list(cards))], "floor": floor}
+
+
+def approval_marks(pending) -> dict:
+    """An `approval` mark per agent with a card waiting (M4a), from the
+    daemon's desk as `cards.Desk.pending()` lists them -- oldest first, read
+    only: the oldest card's id, which is the one M5 opens, and how many
+    wait. Keyed by external id ("main" for the main agent, whose cards
+    carry `who` ""). A card whose `who` or id is of the wrong shape is left
+    out; nothing here answers anything."""
+    out: dict[str, dict] = {}
+    for c in pending or ():
+        if not isinstance(c, dict):
+            continue
+        cid, who = c.get("id"), c.get("who", "")
+        if not (isinstance(cid, str) and APPROVAL_ID.fullmatch(cid)):
+            continue
+        if not isinstance(who, str) or (who and not AGENT_ID.fullmatch(who)):
+            continue
+        agent = who or "main"
+        if agent in out:
+            out[agent]["count"] += 1
+        else:
+            out[agent] = {"kind": "approval", "card": cid, "count": 1}
+    return out
 
 
 def strip_for_lock(extra: dict) -> dict:
