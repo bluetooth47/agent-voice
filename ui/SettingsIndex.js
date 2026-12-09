@@ -125,6 +125,7 @@ var ENTRIES = [
 {"key": "mainSkillsOff", "field": "skillsOff", "label": "Skills", "page": "agentdetails", "tab": "tools", "anchor": "skillsHeading", "words": "skills switch off unused"},
 {"key": "mainResume", "field": "resume", "label": "Resume its conversation", "page": "agentdetails", "tab": "advanced", "anchor": "set-resume", "words": "resume session continue conversation fresh"},
 {"key": "mainIdleTimeoutS", "field": "idleTimeoutS", "label": "Stop a turn after", "page": "agentdetails", "tab": "advanced", "anchor": "set-idleTimeoutS", "words": "hung-turn limit timeout hung stuck 90 seconds watchdog"},
+{"key": "mainWorkTimeoutS", "field": "workTimeoutS", "label": "While a step is unfinished", "page": "agentdetails", "tab": "advanced", "anchor": "set-workTimeoutS", "when": "its program is Claude Code or Codex", "words": "working limit timeout quiet long command image task delegated 900 seconds 15 minutes watchdog"},
 {"key": "mainExtraArgs", "field": "extraArgs", "label": "Extra flags", "page": "agentdetails", "tab": "advanced", "anchor": "set-extraArgs", "words": "flags arguments command line options args"},
 {"action": "agentEnv", "label": "Environment variables", "page": "agentdetails", "tab": "advanced", "anchor": "agentEnv", "words": "environment variables env api key"},
 

@@ -31,6 +31,10 @@ _KINDS: tuple[tuple[str, re.Pattern], ...] = tuple(
         # Phase M17: an extra flag or variable Agent Voice never passes
         # (launch_extras.LaunchRefused, our own sentence).
         ("refused", r"agent voice did not start it"),
+        # Multi-agent M10: which of the two silence limits was reached
+        # (adapters.base.hung_error, our own wording).
+        ("hung_task", r"stopped responding after \d+s \(the working limit, on a task\)"),
+        ("hung_work", r"stopped responding after \d+s \(the working limit\)"),
         ("hung", r"stopped responding after"),
         ("start", r"could not start|exited before it could be asked|"
                   r"command not found|is not installed"),
@@ -62,6 +66,10 @@ _SAID = {
     "refused": "{name} was not started: one of its launch settings is never passed. "
                "Agent details, Advanced, says which.",
     "hung": "{name} stopped responding, so I stopped it.",
+    "hung_work": "{name} was quiet with something it started unfinished, so I stopped it.",
+    # A delegated task with nothing seen in flight (rule 3d): no step is
+    # known, so none is claimed.
+    "hung_task": "{name} was quiet on a task, so I stopped it.",
     "start": "{name} would not start.",
     "insecure": "{name} needs an https address before I will send it your key.",
     "lost": "{name} lost track of our conversation, so the next thing you "
@@ -111,11 +119,29 @@ def _resets_at(text: str) -> str | None:
     return None
 
 
+def _quiet_for(text: str) -> str | None:
+    """How long a stopped turn had been silent (multi-agent M10), from our
+    own "stopped responding after 90s" -- digits only, so nothing else the
+    message carries can come through."""
+    m = re.search(r"stopped responding after (\d{1,5})s\b", text)
+    if not m:
+        return None
+    seconds = int(m.group(1))
+    if seconds >= 120 and seconds % 60 == 0:
+        return f"{seconds // 60} minutes"
+    return f"{seconds} seconds"
+
+
 def spoken(kind: str, agent: str | None, text: str | None = None) -> str:
     """The sentence to say for `kind`, naming `agent` the way people do."""
     name = _NAMES.get(agent or "") or (agent or "").capitalize()
     said = _SAID.get(kind, _SAID["unknown"]).format(name=name)
     said = said[0].upper() + said[1:]       # "the endpoint" opening a sentence
+    if kind in ("hung", "hung_work", "hung_task") and text:
+        quiet = _quiet_for(text)
+        if quiet:
+            said = said.replace("stopped responding,", f"said nothing for {quiet},") \
+                       .replace("was quiet ", f"was quiet for {quiet} ", 1)
     if kind == "limit" and text:
         when = _resets_at(text)
         if when:

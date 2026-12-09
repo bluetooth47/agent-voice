@@ -49,7 +49,9 @@ what they are looking for, and argv is readable by every local account.
 
 Deleting (phase M18): `delete --all` removes every chat file in this folder
 and nothing a link points at, and writes `purged` into the index; a single
-delete writes the chat's id into `deleted` for an hour. A turn that began
+delete writes the chat's id into `deleted` for an hour, and after that its
+time into `deleted_before` (multi-agent M10: no turn is bounded by an
+hour). A turn that began
 before either and ends after it is not saved (`record(began=...)`), so a
 save already in flight never puts back what was just deleted.
 
@@ -95,9 +97,14 @@ TITLE_MAX = 60
 EXCHANGES_MAX = 2000
 #: How much of a chat is replayed to a backend that cannot resume it.
 REPLAY_MAX = 8000
-#: How long a deleted chat's id is remembered, so a turn that was already
-#: running into it is not saved into a new chat (phase M18). Longer than the
-#: longest a turn may run (the hung-turn limit is at most 600 s).
+#: How long a deleted chat's id is remembered by name, so a turn that was
+#: already running into it is not saved into a new chat (phase M18). It
+#: used to say this was longer than any turn, because the hung-turn limit
+#: was at most 600 s; that limit bounds silence, not a turn, and since
+#: multi-agent M10 one silence may be an hour. No keep time is longer than
+#: every turn, so an id that is forgotten leaves its time behind in
+#: `deleted_before`, and a late turn into a chat whose file is gone that
+#: began before it is still not saved (`_deleted_at`).
 DELETED_KEEP_S = 3600
 #: A search, read from stdin: longer than anyone types into a box.
 QUERY_MAX = 500
@@ -527,6 +534,14 @@ class ChatStore:
             one = gone.get(chat_id)
             if isinstance(one, (int, float)):
                 at = max(at, float(one))
+            elif not self._path(chat_id).exists():
+                # Forgotten by name (multi-agent M10): its file is gone, and
+                # it was deleted no later than `deleted_before`. A turn that
+                # began before that is not saved; erring this way loses one
+                # exchange, never puts a deleted chat back.
+                before = data.get("deleted_before")
+                if isinstance(before, (int, float)) and not isinstance(before, bool):
+                    at = max(at, float(before))
         return at
 
     def _upsert(self, index: dict, chat: dict) -> None:
@@ -769,7 +784,17 @@ class ChatStore:
             # new chat (record's `began`). Kept an hour, then forgotten.
             gone = index.get("deleted") if isinstance(index.get("deleted"), dict) else {}
             gone = {k: v for k, v in gone.items()
-                    if valid_id(k) and isinstance(v, (int, float)) and v > now - DELETED_KEEP_S}
+                    if valid_id(k) and isinstance(v, (int, float))}
+            # Multi-agent M10: what is forgotten by name is kept as one
+            # time, the newest of them, so a turn longer than the keep time
+            # still cannot bring its chat back.
+            old = [v for v in gone.values() if v <= now - DELETED_KEEP_S]
+            before = index.get("deleted_before")
+            before = float(before) if isinstance(before, (int, float)) \
+                and not isinstance(before, bool) else 0.0
+            if old:
+                index["deleted_before"] = max([before, *old])
+            gone = {k: v for k, v in gone.items() if v > now - DELETED_KEEP_S}
             # Exact, not rounded: rounded down it could fall below the start
             # of a turn sent within the same millisecond, and miss it.
             gone[chat_id] = now

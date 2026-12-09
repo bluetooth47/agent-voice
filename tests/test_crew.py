@@ -60,6 +60,8 @@ class TestConfigAgents:
             "projectDir": "~/code",
             # Phase M17: how it is launched, at the defaults.
             "resume": True, "idleTimeoutS": 90, "extraArgs": [],
+            # Multi-agent M10: its limit while a step is unfinished.
+            "workTimeoutS": 900,
             "endpoint": None}]
 
     def test_the_program_defaults_to_claude(self, cfg_factory):

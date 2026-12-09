@@ -680,7 +680,7 @@ def test_the_page_draws_everything_as_plain_text_and_writes_only_its_launch_sett
         assert writer not in rest, writer
     import re
     assert set(re.findall(r's\.put\("(\w+)"', body)) == {"mainResume", "mainIdleTimeoutS",
-                                                          "mainExtraArgs"}
+                                                          "mainWorkTimeoutS", "mainExtraArgs"}
     assert "s.setAgentField(page.target, field, value)" in body
     # M16's read-only rows, from the command line to the decisions, still
     # call nothing that writes: not even putLaunch.

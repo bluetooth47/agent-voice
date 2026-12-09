@@ -506,8 +506,8 @@ def test_the_timeout_reaches_the_watchdog(cfg_factory, popen, monkeypatch):
     seen = []
 
     class Dog:
-        def __init__(self, proc, idle_s, on_timeout=None):
-            seen.append(idle_s)
+        def __init__(self, proc, idle_s, on_timeout=None, **kw):
+            seen.append((idle_s, kw.get("work_s")))
             self.fired = False
 
         def poke(self):
@@ -517,22 +517,26 @@ def test_the_timeout_reaches_the_watchdog(cfg_factory, popen, monkeypatch):
             pass
     monkeypatch.setattr(cc, "Watchdog", Dog)
     a = _claude()
-    _bare_daemon(cfg_factory(mainIdleTimeoutS=420)).apply_launch(a, P(main=True))
+    _bare_daemon(cfg_factory(mainIdleTimeoutS=420, mainWorkTimeoutS=1200)).apply_launch(
+        a, P(main=True))
     popen.fake.lines = ['{"type": "result", "subtype": "success", "session_id": "s1"}']
     list(a.send("hi", None))
-    assert seen == [420.0]
+    # Multi-agent M10: the working limit rides beside it.
+    assert seen == [(420.0, 1200.0)]
 
 
 def test_an_extra_agents_launch_follows_its_own_entry(cfg_factory):
     agents = [{"id": "sora-1", "name": "sora", "agent": "codex", "resume": False,
-               "idleTimeoutS": 600, "extraArgs": ["--oss"]},
+               "idleTimeoutS": 600, "workTimeoutS": 120, "extraArgs": ["--oss"]},
               {"id": "kit-2", "name": "kit", "idleTimeoutS": "soon", "extraArgs": "--oss",
-               "resume": "false"}]
-    cfg = cfg_factory(voiceAgents=agents, mainIdleTimeoutS=45)
-    assert cfg.launch_for("sora-1") == {"resume": False, "idle_s": 600, "args": ("--oss",)}
-    assert cfg.launch_for("kit-2") == {"resume": False, "idle_s": 90, "args": None}
-    assert cfg.launch_for("main") == {"resume": True, "idle_s": 45, "args": ()}
-    assert cfg.launch_for("nobody") == {"resume": True, "idle_s": 90, "args": ()}
+               "resume": "false", "workTimeoutS": "later"}]
+    cfg = cfg_factory(voiceAgents=agents, mainIdleTimeoutS=45, mainWorkTimeoutS=1800)
+    assert cfg.launch_for("sora-1") == {"resume": False, "idle_s": 600, "work_s": 120,
+                                        "args": ("--oss",)}
+    assert cfg.launch_for("kit-2") == {"resume": False, "idle_s": 90, "work_s": 900,
+                                       "args": None}
+    assert cfg.launch_for("main") == {"resume": True, "idle_s": 45, "work_s": 1800, "args": ()}
+    assert cfg.launch_for("nobody") == {"resume": True, "idle_s": 90, "work_s": 900, "args": ()}
 
 
 @pytest.mark.parametrize("raw,want", [(5, 30), (9000, 600), (90.7, 90), (True, 90), ("90", 90),
@@ -543,9 +547,10 @@ def test_the_timeout_is_held_in_bounds(raw, want):
 
 
 def test_unreadable_settings_launch_with_nothing_extra(cfg_factory):
-    cfg = cfg_factory(mainExtraArgs=["--debug"], mainResume=False, mainIdleTimeoutS=300)
+    cfg = cfg_factory(mainExtraArgs=["--debug"], mainResume=False, mainIdleTimeoutS=300,
+                      mainWorkTimeoutS=200)
     cfg.source, cfg._toml_broken = "real", True
-    assert cfg.launch_for("main") == {"resume": True, "idle_s": 90, "args": ()}
+    assert cfg.launch_for("main") == {"resume": True, "idle_s": 90, "work_s": 900, "args": ()}
 
 
 def _turns(daemon, resume: bool, n: int = 3):
@@ -700,8 +705,12 @@ def test_three_places_per_key():
     assert (t["type"], t["min"], t["max"], t["defaultValue"]) == ("integer", 30, 600, 90)
     assert DEFAULTS["mainExtraArgs"] == [] == manifest["defaults"]["mainExtraArgs"]
     assert "mainExtraArgs" not in schema           # a list: defaults only
+    # Multi-agent M10: the limit while a step is unfinished.
+    assert DEFAULTS["mainWorkTimeoutS"] == 900 == manifest["defaults"]["mainWorkTimeoutS"]
+    w = schema["mainWorkTimeoutS"]
+    assert (w["type"], w["min"], w["max"], w["defaultValue"]) == ("integer", 120, 3600, 900)
     page = (ROOT / "pages/AgentDetailsPage.qml").read_text()
-    for key in ("mainResume", "mainIdleTimeoutS", "mainExtraArgs"):
+    for key in ("mainResume", "mainIdleTimeoutS", "mainWorkTimeoutS", "mainExtraArgs"):
         assert f's.put("{key}"' in page
 
 

@@ -1,0 +1,90 @@
+{
+ "recorded": "2026-12-08, codex-cli 0.174.0 (its configured default model), multi-agent plan M10",
+ "how": "one real `codex exec --json --skip-git-repo-check` turn with its two config.toml MCP servers switched off (-c mcp_servers.<name>.enabled=false, as the adapter does), prompt on stdin then closed, in a scratch folder outside every repo.",
+ "scenario": "run `sleep 150`",
+ "finding": "item.started for item_1 (command_execution, `sleep 150`) at 5.82, then nothing at all for 149.9 s, then item.completed for item_1 (exit_code 0) at 155.71, the answer and turn.completed. The 90 s idle watchdog would have killed it; an item started and not completed is rule 3b.",
+ "notes": "t is seconds since spawn. Local paths shortened. Scrubbed to an allow-list of the fields an adapter reads: no rate-limit or usage figures, credential expiry, socket path, token counts or command output.",
+ "argv": [
+  "codex",
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "-c",
+  "mcp_servers.cua-driver.enabled=false",
+  "-c",
+  "mcp_servers.node_repl.enabled=false"
+ ],
+ "prompt": "Run the shell command `sleep 150` and wait until it has finished. Then reply with the single word DONE.",
+ "exit": 0,
+ "lines": [
+  {
+   "t": 1.19,
+   "line": {
+    "type": "thread.started",
+    "thread_id": "01a25914-feec-7a83-93e7-050b0e4f6ef4"
+   }
+  },
+  {
+   "t": 1.24,
+   "line": {
+    "type": "turn.started"
+   }
+  },
+  {
+   "t": 5.23,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_0",
+     "type": "agent_message",
+     "text": "I\u2019ll run `sleep 150` and wait for it to finish."
+    }
+   }
+  },
+  {
+   "t": 5.82,
+   "line": {
+    "type": "item.started",
+    "item": {
+     "id": "item_1",
+     "type": "command_execution",
+     "command": "/usr/bin/bash -lc 'sleep 150'",
+     "aggregated_output": "",
+     "exit_code": null,
+     "status": "in_progress"
+    }
+   }
+  },
+  {
+   "t": 155.71,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_1",
+     "type": "command_execution",
+     "command": "/usr/bin/bash -lc 'sleep 150'",
+     "aggregated_output": "",
+     "exit_code": 0,
+     "status": "completed"
+    }
+   }
+  },
+  {
+   "t": 158.31,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_2",
+     "type": "agent_message",
+     "text": "DONE"
+    }
+   }
+  },
+  {
+   "t": 158.33,
+   "line": {
+    "type": "turn.completed"
+   }
+  }
+ ]
+}

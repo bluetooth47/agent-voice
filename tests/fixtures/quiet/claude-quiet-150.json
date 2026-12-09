@@ -1,0 +1,576 @@
+{
+ "recorded": "2026-12-08, claude 2.1.337 (Haiku), multi-agent plan M10",
+ "how": "one real turn of a fresh claude -p (stream-json in and out, --replay-user-messages, --permission-mode dontAsk, --strict-mcp-config with no servers, --no-session-persistence, only Bash(python3 *) pre-approved, no Agent Voice hook), in a scratch folder outside every repo; stdin closed after the result",
+ "scenario": "a quiet foreground command of 150 s",
+ "why_not_sleep": "the literal `sleep 150` was refused by Claude Code itself before it ran, twice: 'Blocked: standalone sleep 150' and, for `sleep 150 && echo slept`, 'Blocked: sleep 150 followed by: echo slept', each telling the model to use Monitor instead. python3 -c 'import time; time.sleep(150)' is the same quiet 150 s without the word.",
+ "finding": "not quiet: after the tool_use (t=1.5) the CLI writes system/task_started at 4.6 and a tool_progress heartbeat (heartbeat: true, elapsed_time_seconds 30, 60, ...) every 30 s until the tool_result at 151.6. No gap in the stream is longer than 30 s.",
+ "notes": "t is seconds since spawn. Reduced: uuids, timestamps, signatures, the init event's tool/plugin/skill lists and local paths dropped. Scrubbed to an allow-list of the fields an adapter reads: no rate-limit or usage figures, credential expiry, socket path, token counts or command output.",
+ "argv": [
+  "claude",
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--verbose",
+  "--replay-user-messages",
+  "--permission-mode",
+  "dontAsk",
+  "--no-chrome",
+  "--strict-mcp-config",
+  "--no-session-persistence",
+  "--allowedTools",
+  "Bash(python3 *)",
+  "--model",
+  "haiku"
+ ],
+ "prompt": "Use the Bash tool to run exactly this command in the foreground (not in the background), with the timeout parameter set to 200000: python3 -c 'import time; time.sleep(150)'. When it has finished, reply with the single word DONE.",
+ "exit": 0,
+ "lines": [
+  {
+   "t": 0.29,
+   "line": {
+    "type": "system",
+    "subtype": "init",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "model": "claude-haiku-5-5",
+    "mcp_servers": []
+   }
+  },
+  {
+   "t": 0.3,
+   "line": {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "status": "requesting"
+   }
+  },
+  {
+   "t": 1.23,
+   "line": {
+    "type": "user",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Use the Bash tool to run exactly this command in the foreground (not in the background), with the timeout parameter set to 200000: python3 -c 'import time; time.sleep(150)'. When it has finished, reply with the single word DONE."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 1.23,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "ttft_ms": 866,
+    "event": {
+     "type": "message_start"
+    }
+   }
+  },
+  {
+   "t": 1.23,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+      "name": "Bash",
+      "input": {},
+      "caller": {
+       "type": "direct"
+      }
+     }
+    }
+   }
+  },
+  {
+   "t": 1.23,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": ""
+     }
+    }
+   }
+  },
+  {
+   "t": 1.26,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"command\": \"python3 -c"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.28,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": " 'import time; time.s"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.47,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "leep(150)'"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.47,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "\", \"timeout\": 200000"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.47,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": ", \"description\": \"S"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.47,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "leep 150 seconds"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.48,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": " in foreground"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.52,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "\"}"
+     }
+    }
+   }
+  },
+  {
+   "t": 1.53,
+   "line": {
+    "type": "assistant",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+       "name": "Bash",
+       "input": {
+        "command": "python3 -c 'import time; time.sleep(150)'",
+        "description": "Sleep 150 seconds in foreground",
+        "timeout": 200000
+       },
+       "caller": {
+        "type": "direct"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 1.54,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   }
+  },
+  {
+   "t": 1.55,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use",
+      "stop_sequence": null,
+      "stop_details": null,
+      "container": null
+     }
+    }
+   }
+  },
+  {
+   "t": 1.55,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "message_stop"
+    }
+   }
+  },
+  {
+   "t": 1.55,
+   "line": {
+    "type": "rate_limit_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733"
+   }
+  },
+  {
+   "t": 1.55,
+   "line": {
+    "type": "system",
+    "subtype": "task_summary",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733"
+   }
+  },
+  {
+   "t": 4.57,
+   "line": {
+    "type": "system",
+    "subtype": "task_started",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "task_id": "bgx9mxz30",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "is_backgrounded": false,
+    "task_type": "local_bash",
+    "description": "Sleep 150 seconds in foreground"
+   }
+  },
+  {
+   "t": 31.54,
+   "line": {
+    "type": "tool_progress",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P-heartbeat-0",
+    "tool_name": "Bash",
+    "parent_tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "elapsed_time_seconds": 30,
+    "heartbeat": true
+   }
+  },
+  {
+   "t": 61.54,
+   "line": {
+    "type": "tool_progress",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P-heartbeat-1",
+    "tool_name": "Bash",
+    "parent_tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "elapsed_time_seconds": 60,
+    "heartbeat": true
+   }
+  },
+  {
+   "t": 91.54,
+   "line": {
+    "type": "tool_progress",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P-heartbeat-2",
+    "tool_name": "Bash",
+    "parent_tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "elapsed_time_seconds": 90,
+    "heartbeat": true
+   }
+  },
+  {
+   "t": 121.54,
+   "line": {
+    "type": "tool_progress",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P-heartbeat-3",
+    "tool_name": "Bash",
+    "parent_tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "elapsed_time_seconds": 120,
+    "heartbeat": true
+   }
+  },
+  {
+   "t": 151.54,
+   "line": {
+    "type": "tool_progress",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P-heartbeat-4",
+    "tool_name": "Bash",
+    "parent_tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+    "elapsed_time_seconds": 150,
+    "heartbeat": true
+   }
+  },
+  {
+   "t": 151.58,
+   "line": {
+    "type": "system",
+    "subtype": "task_notification",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "status": "completed",
+    "task_id": "bgx9mxz30",
+    "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P"
+   }
+  },
+  {
+   "t": 151.59,
+   "line": {
+    "type": "user",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "tool_use_id": "toolu_01FJmCsnGrWd43N8UYzht11P",
+       "type": "tool_result",
+       "content": "(Bash completed with no output)",
+       "is_error": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 151.6,
+   "line": {
+    "type": "system",
+    "subtype": "status",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "status": "requesting"
+   }
+  },
+  {
+   "t": 152.28,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "ttft_ms": 662,
+    "event": {
+     "type": "message_start"
+    }
+   }
+  },
+  {
+   "t": 152.28,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   }
+  },
+  {
+   "t": 152.28,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "DONE"
+     }
+    }
+   }
+  },
+  {
+   "t": 152.28,
+   "line": {
+    "type": "assistant",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "DONE"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "t": 152.28,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   }
+  },
+  {
+   "t": 152.29,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "container": null
+     }
+    }
+   }
+  },
+  {
+   "t": 152.29,
+   "line": {
+    "type": "stream_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "parent_tool_use_id": null,
+    "event": {
+     "type": "message_stop"
+    }
+   }
+  },
+  {
+   "t": 152.29,
+   "line": {
+    "type": "rate_limit_event",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733"
+   }
+  },
+  {
+   "t": 154.7,
+   "line": {
+    "type": "system",
+    "subtype": "post_turn_summary",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733"
+   }
+  },
+  {
+   "t": 154.7,
+   "line": {
+    "type": "result",
+    "subtype": "success",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733",
+    "is_error": false,
+    "result": "DONE",
+    "num_turns": 2,
+    "ttft_ms": 1293,
+    "duration_ms": 154471,
+    "stop_reason": "end_turn"
+   }
+  },
+  {
+   "t": 154.7,
+   "line": {
+    "type": "system",
+    "subtype": "task_summary",
+    "session_id": "afe11f82-da19-4842-a556-1786b2db5733"
+   }
+  }
+ ]
+}

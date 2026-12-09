@@ -37,7 +37,7 @@ from typing import Any, Iterator
 from launch_extras import LaunchRefused
 
 from .base import (
-    Adapter, Chunk, Drain, Watchdog, feed, installed,
+    Adapter, Chunk, Drain, Watchdog, feed, hung_error, installed,
     stop_tree,
 )
 
@@ -58,6 +58,21 @@ _NOT_SPEECH = frozenset({
 #: Item types that are something the agent did, for progress talk.
 _ACTIVITY = frozenset({"command_execution", "file_change", "web_search",
                        "mcp_tool_call", "patch_apply"})
+
+
+def watch_item(dog, kind: str, item: dict) -> None:
+    """Tell the watchdog what is in flight (multi-agent M10, rule 3b): ANY
+    `item.started` without its `item.completed`, whatever its type. Not
+    `_ACTIVITY`, which is for progress talk and names five types; a running
+    command is an item like any other (tests/fixtures/quiet/
+    codex-sleep-150.json: 150 s with nothing written between the two)."""
+    if dog is None or not isinstance(item, dict):
+        return
+    item_id = str(item.get("id") or "")
+    if kind == "item.started":
+        dog.begin(item_id)
+    elif kind == "item.completed":
+        dog.end(item_id)
 
 
 def activity_chunks(kind: str, item: dict, started: set[str]) -> list[Chunk]:
@@ -203,6 +218,9 @@ class Codex(Adapter):
     # change makes Codex emit an `error` item (a warning that the session was
     # recorded with another model) and then answer normally.
     carries_session_across = frozenset({"level", "model"})
+    #: Two silence limits (multi-agent M10): its stream says when an item
+    #: starts and completes (tests/fixtures/quiet/codex-sleep-150.json).
+    watches_work = True
 
     # Codex's own spelling of "do not stop to ask", as used by omarchy-agent.
     def __init__(self, model: str | None = None, spoken: bool = True,
@@ -442,7 +460,8 @@ class Codex(Adapter):
 
         with self._lock:
             self._proc = proc
-        dog = Watchdog(proc, self.idle_timeout_s)
+        dog = Watchdog(proc, self.idle_timeout_s, work_s=self.work_timeout_s,
+                       unattended=self.unattended)
         #: For the daemon to poke while a tool call of this turn waits on it
         #: (a collaboration question, Phase 16).
         self.watchdog = dog
@@ -479,6 +498,7 @@ class Codex(Adapter):
                 elif kind.startswith("item."):
                     item = msg.get("item") or msg
                     itype = str(item.get("type", ""))
+                    watch_item(dog, kind, item)
                     yield from activity_chunks(kind, item, started)
                     if "tool" in itype or "command" in itype:
                         # Announced once, on whichever event arrives first.
@@ -514,8 +534,7 @@ class Codex(Adapter):
                 # Killed for going quiet. Indistinguishable from a cancel by
                 # exit code alone, and silence is the one thing a voice
                 # interface must never answer with.
-                yield Chunk(error=f"codex stopped responding after "
-                                  f"{dog.idle_s:.0f}s")
+                yield Chunk(error=hung_error("codex", dog))
                 return
             if code != 0 and not spoken_any and code not in (-15, 143, -9, 137):
                 err = errors.text().splitlines()

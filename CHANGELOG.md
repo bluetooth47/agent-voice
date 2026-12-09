@@ -5,6 +5,52 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M10 · Quiet is not hung (2026-12-08)
+
+From the multi-agent plan (F27, M10) and finding 6 of its review. Recorded
+first (`tests/fixtures/quiet/`): a Codex `sleep 150` is one open item and
+150 s of nothing; Codex's image call writes nothing at all to its stream;
+Claude Code heartbeats every 30 s while a foreground command runs.
+
+- **Two limits.** "Stop a turn after" (30–600 s) as before, and "While a
+  step is unfinished" (`workTimeoutS` / `mainWorkTimeoutS`, 120–3600,
+  default 900) on Agent details → Advanced for Claude Code and Codex. While
+  something the turn started is in flight the longer of the two applies, so
+  an agent at 600 with the new one at 120 keeps 600, and the page says so.
+- **In flight** is a tool the adapter saw start and not finish (for Codex
+  any item started and not completed), a crew call waiting for its answer
+  (the existing keepalive), and a delegated task from its first line. Never
+  a child process or CPU time. Every case ends at a number of seconds.
+- **The card says "Quiet for N min"** after a minute of silence with
+  something in flight: elapsed silence, no claim that it is working.
+- **A stopped turn says which limit, and only what is known**: "said
+  nothing for 90 seconds"; "was quiet for 15 minutes with something it
+  started unfinished" when a step was open; "was quiet for 15 minutes on a
+  task" for a delegated task stopped with nothing seen in flight.
+- **Codex plans** (review round 1, recorded): asked to keep a plan,
+  `codex exec` said its plan tool was unavailable and wrote no `todo_list`
+  item; every item was started and completed together, so nothing stayed
+  in flight. Rule 3b is unchanged; were a later Codex to hold a todo_list
+  open all turn, a hang there would be stopped at the working limit
+  (bounded, tested), not at the idle one.
+- **A deleted chat stays deleted after a long turn.** Its id was forgotten
+  an hour after a later delete, on the grounds that no turn outlasts the
+  600 s hung-turn limit; that limit bounds silence, never a turn, and now
+  one silence may be an hour. A turn into it that began before it was
+  deleted and ended after the id was forgotten made a new chat of its last
+  exchange. The forgotten time is now kept as `deleted_before`, and such a
+  turn is not saved.
+- Not covered: a Codex image call in an ordinary conversation turn. Nothing
+  in the stream says it is running, so it keeps the idle limit; raise
+  "Stop a turn after" for an agent that makes images while you wait.
+- **Checked by hand:** only Agent details → Advanced at 600/120, in the
+  offscreen preview (it says the 600 s limit applies). **Not checked by
+  hand:** a live Codex agent's card showing "Quiet for 2 min" while it
+  makes an image; `sleep 150` (python3 `time.sleep(150)` for Claude Code,
+  whose CLI refuses a bare long sleep) through the running daemon; a CLI
+  stopped with `kill -STOP` mid-turn, stopped at the idle limit and said
+  aloud. Those were replayed from recordings on a fake clock only.
+
 ## Multi-agent M12 · Required speech says whether it was heard (2026-12-08)
 
 From Sage's review, finding 1. A pass's or a delegation's spoken

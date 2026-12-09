@@ -1,0 +1,90 @@
+{
+ "recorded": "2026-12-08, codex-cli 0.174.0 (its configured default model), multi-agent plan M10",
+ "how": "one real `codex exec --json --skip-git-repo-check` turn with its two config.toml MCP servers switched off (-c mcp_servers.<name>.enabled=false, as the adapter does), prompt on stdin then closed, in a scratch folder outside every repo. An image was written to ~/.codex/generated_images/<thread id>/.",
+ "scenario": "generate an image",
+ "finding": "the image call itself is not in the stream. After item_1 (a command_execution that reads the imagegen skill, started and completed at 5.39) nothing at all is written for 23.2 s, then the final agent_message and turn.completed. Codex's own session file shows a second code-mode `exec` custom_tool_call, the image, from 46.7 to 64.0 in its clock: `codex exec --json` emits no item for it. So nothing is in flight during the silence, and only rule 3d (a delegated task runs under the working limit) can cover it.",
+ "notes": "t is seconds since spawn. Strings over 300 characters are cut (the skill file's text); local paths shortened. Scrubbed to an allow-list of the fields an adapter reads: no rate-limit or usage figures, credential expiry, socket path, token counts or command output.",
+ "argv": [
+  "codex",
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "-c",
+  "mcp_servers.cua-driver.enabled=false",
+  "-c",
+  "mcp_servers.node_repl.enabled=false"
+ ],
+ "prompt": "Generate an image of a small red bicycle on a plain white background. When it is done, reply with one short sentence saying so.",
+ "exit": 0,
+ "lines": [
+  {
+   "t": 1.23,
+   "line": {
+    "type": "thread.started",
+    "thread_id": "01a25914-fee3-70e2-89a6-1b5d1ca1dbea"
+   }
+  },
+  {
+   "t": 1.27,
+   "line": {
+    "type": "turn.started"
+   }
+  },
+  {
+   "t": 4.94,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_0",
+     "type": "agent_message",
+     "text": "I\u2019ll use the imagegen skill to create the bicycle image."
+    }
+   }
+  },
+  {
+   "t": 5.39,
+   "line": {
+    "type": "item.started",
+    "item": {
+     "id": "item_1",
+     "type": "command_execution",
+     "command": "/usr/bin/bash -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'",
+     "aggregated_output": "",
+     "exit_code": null,
+     "status": "in_progress"
+    }
+   }
+  },
+  {
+   "t": 5.39,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_1",
+     "type": "command_execution",
+     "command": "/usr/bin/bash -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'",
+     "aggregated_output": "[output cut in the recording]",
+     "exit_code": 0,
+     "status": "completed"
+    }
+   }
+  },
+  {
+   "t": 28.62,
+   "line": {
+    "type": "item.completed",
+    "item": {
+     "id": "item_2",
+     "type": "agent_message",
+     "text": "Your image of a small red bicycle on a white background is ready."
+    }
+   }
+  },
+  {
+   "t": 28.65,
+   "line": {
+    "type": "turn.completed"
+   }
+  }
+ ]
+}

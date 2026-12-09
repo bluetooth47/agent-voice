@@ -311,6 +311,12 @@ def record_for(agent, *, session_id=None, turns: int = 0, busy: bool = False,
                       # Phase M17: off, every turn starts fresh.
                       "resume": bool(resume)}
     timeouts = {"idle_s": float(getattr(agent, "idle_timeout_s", 0) or 0)}
+    if getattr(agent, "watches_work", False) is True:
+        # Multi-agent M10: a backend whose stream says when a step starts
+        # and ends has a second limit while one is unfinished; the longer of
+        # the two applies then. Absent: it keeps the one above, and says so.
+        idle = timeouts["idle_s"]
+        timeouts["work_s"] = max(idle, float(getattr(agent, "work_timeout_s", 0) or 0))
     warm = getattr(agent, "keep_warm_s", None)
     if isinstance(warm, (int, float)) and not isinstance(warm, bool):
         timeouts["keep_warm_s"] = float(warm)
