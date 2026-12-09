@@ -25,9 +25,12 @@ to Theo.
   voice, the sheet and the CLI; `_act()` for an agent), and the move is
   `Daemon.address_floor(target, "pass", expect=floor_gen)`, which does
   nothing if anything moved the floor since. The Guide's pin holds; with
-  open mic off nothing moves, as before.
+  open mic off nothing moves, as before; and nothing moves while the
+  daemon may not speak (a lock or a lent microphone landing as the pass
+  starts), so no last holder is left behind a lock either.
 - **Marks** (`card_marks()`): `passing` on the source while the pass waits
-  for a busy target (the outline stays on the source); `passed` on the
+  for a busy target, meaning exactly what holds it back in `Board.due`
+  (the outline stays on the source); `passed` on the
   target and `handed` on the source once its turn has started, while it
   runs and for six seconds after it completed, whether or not the floor
   moved with it. Built from the board alone, no words.

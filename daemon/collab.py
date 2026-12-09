@@ -1621,9 +1621,16 @@ class Runtime:
         cancelled-while-starting check, and only for a task still `active`
         -- or already `completed`: a turn may finish on its own thread before
         this line runs, and that pass did start. Cancelled, failed, refused,
-        rolled back or still queued moves nothing."""
+        rolled back or still queued moves nothing, and nothing moves while
+        the daemon may not speak (a lock, a lent microphone), the rule
+        tick() applies before it starts anything."""
         if (task.floor_gen is None or target is None
                 or task.state not in ("active", "completed")):
+            return
+        if not getattr(self.d, "may_speak", True):
+            # A lock (or a lent microphone) landed after tick() looked: the
+            # floor is not moved, nor its last holder remembered, behind it.
+            print(f"  pass {task.id}: the mic floor stays (locked)", flush=True)
             return
         try:
             # Named in test_mic_floor.FLOOR_MOVERS: the one floor mover here.
@@ -3213,7 +3220,7 @@ class Runtime:
         due = 0.0
         queued: set = set()
 
-        def mark(agent: str, kind: str, other: str) -> None:
+        def add_mark(agent: str, kind: str, other: str) -> None:
             mine = out.setdefault(agent, [])
             if not any(m["kind"] == kind and m["other"] == other for m in mine):
                 mine.append({"kind": kind, "other": other})
@@ -3221,7 +3228,7 @@ class Runtime:
             if t.kind == "pass":
                 if t.state == "pending":
                     if self._target_busy(t.to):
-                        mark(t.frm, "passing", t.to_label or self.label(t.to))
+                        add_mark(t.frm, "passing", t.to_label or self.label(t.to))
                     continue
                 fresh = t.state == "completed" and now - t.finished < FLASH_S
                 if t.state != "active" and not fresh:
@@ -3229,8 +3236,8 @@ class Runtime:
                 if fresh:
                     end = t.finished + FLASH_S
                     due = end if not due else min(due, end)
-                mark(t.to, "passed", t.frm_label or self.label(t.frm))
-                mark(t.frm, "handed", t.to_label or self.label(t.to))
+                add_mark(t.to, "passed", t.frm_label or self.label(t.frm))
+                add_mark(t.frm, "handed", t.to_label or self.label(t.to))
             elif t.kind == "delegate" and t.state == "active":
                 out.setdefault(t.to, []).append(
                     {"kind": "task", "other": t.frm_label or self.label(t.frm)})
@@ -3279,12 +3286,14 @@ class Runtime:
         return {a: sorted(ms, key=lambda m: rank[m["kind"]]) for a, ms in out.items()}
 
     def _target_busy(self, agent: str) -> bool:
-        """Whether a pass to `agent` waits for it (M4b's `passing`): its
-        own turn, a task turn, or a question it is answering -- what
-        pass_conversation() and _hand() call busy."""
+        """Whether a pass to `agent` waits for it (M4b's `passing`): its own
+        turn, or any task active for it on the board (a question it is
+        answering included), exactly what holds a pass back in Board.due and
+        what pass_conversation() says "is busy" for. A side turn only
+        reserved in `self.side`, its question not yet active, holds no pass
+        back, so it is not counted: "when she is free" would be untrue."""
         p = self.persona(agent)
-        return bool((p is not None and p.busy) or self.board.active_for(agent)
-                    or agent in self.side)
+        return bool((p is not None and p.busy) or self.board.active_for(agent))
 
     def _drop_shown(self, pick, why: str) -> bool:
         """Take the shown messages `pick(entry)` chooses off the cards; True

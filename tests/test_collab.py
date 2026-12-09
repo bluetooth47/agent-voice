@@ -4723,3 +4723,118 @@ def test_with_open_mic_off_a_pass_moves_no_floor(m4a, tmp_path):
     assert _pass_task(d).state == "completed"
     assert d.open_mic is None
     assert _marks_of(d, "sora") == [{"kind": "passed", "other": "Theo"}]
+
+
+def test_passing_means_exactly_what_holds_the_pass_back(m4b, tmp_path):
+    """Review round 1: `passing` says what Board.due does, no more. While
+    Sora's side turn is only reserved (its adapter being built, the question
+    not yet active) nothing holds a pass back, so Theo's card does not say
+    "when she is free"; once the question is active it does hold it back,
+    and the card says so until she has answered."""
+    d = m4b
+    sora = d.crew["sora"]
+    reserved, building, hold = threading.Event(), threading.Event(), threading.Event()
+    real = d.side_adapter
+
+    def side(p):
+        reserved.set()
+        building.wait(5)
+        a = real(p)
+        a.wait = hold
+        return a
+    d.side_adapter = side
+    out = {}
+    th = threading.Thread(target=lambda: out.update(got=act(d, "hazel", "sora", "ask_agent")))
+    th.start()
+
+    def asked():
+        return [t for t in d.collab.board.snapshot() if t.kind == "ask"][-1]
+
+    def due():
+        return d.collab.board.due(time.time() + 3600, lambda a: d.collab.persona(a).busy)
+    try:
+        assert reserved.wait(5)
+        assert "sora" in d.collab.side and asked().state == "pending" and not sora.busy
+        _pass(d, tmp_path, "voice")
+        assert not any(e[0] == "say" and "is busy" in e[2] for e in d.events)
+        assert _pass_task(d) in due(), "nothing holds it back"
+        d._publish(level_db=-41.0)
+        assert _marks_of(d, "main") == []
+        building.set()
+        assert _until(lambda: asked().state == "active")
+        assert _pass_task(d) not in due(), "the active question holds it back"
+        d._publish(level_db=-42.0)
+        assert _marks_of(d, "main") == [{"kind": "passing", "other": "Sora"}]
+    finally:
+        building.set()
+        hold.set()
+        th.join(10)
+    assert out["got"]["ok"]
+    _release(d)
+    _idle(d)
+    assert _pass_task(d).state == "completed"
+
+
+def test_passed_and_handed_go_after_their_time_with_a_publish_then(m4b, tmp_path, monkeypatch):
+    """Review round 1: on a fake clock, `passed` and `handed` are drawn until
+    the pass finished FLASH_S ago, a publish is due at that moment, and
+    Theo's card -- up only for `handed` -- goes with it."""
+    d = m4b
+    _pass(d, tmp_path, "voice")
+    _release(d)
+    _idle(d)
+    t = _pass_task(d)
+    assert t.state == "completed"
+    due = t.finished + collab.FLASH_S
+    now = [due - 0.01]
+
+    class Clock:
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def time(self):
+            return now[0]
+    monkeypatch.setattr(collab, "time", Clock())
+    with d.collab._lock:
+        d.collab._flash = ("", 0.0)     # "Sora finished" would publish anyway
+    d._publish(level_db=-41.0)
+    assert d.collab._marks_due == due
+    assert _marks_of(d, "sora") == [{"kind": "passed", "other": "Theo"}]
+    assert _marks_of(d, "main") == [{"kind": "handed", "other": "Sora"}]
+    before = len(d.writes)
+    d.collab.tick()
+    assert len(d.writes) == before, "nothing is due yet"
+    now[0] = due
+    d.collab.tick()
+    assert len(d.writes) > before, "the marks' end is published then"
+    assert d.collab._marks_due == 0.0
+    assert _marks_of(d, "sora") == []
+    assert _hud_card(_payload(d), "main") is None
+    assert _hud_card(_payload(d), "sora")["floor"] is True
+
+
+def test_a_lock_landing_as_the_pass_starts_moves_no_floor(m4b, tmp_path):
+    """Review round 1: a lock between tick()'s check and the commit point
+    moves no floor and leaves no last holder behind it, so `open-mic on`
+    after the unlock does not pick the target."""
+    d = m4b
+    sora = d.crew["sora"]
+    gate = threading.Event()
+    sora.agent.wait = gate          # her turn has said nothing at the commit
+    _pass(d, tmp_path, "voice")
+    real = d.dispatch
+
+    def dispatch(p, *a, **k):
+        ok = real(p, *a, **k)
+        if p is sora:
+            d.locked = True             # lands while the pass starts
+        return ok
+    d.dispatch = dispatch
+    try:
+        _release(d)
+        assert _pass_task(d).state == "active"
+        assert d.open_mic is d._main and d._mic_floor.last is d._main
+    finally:
+        d.locked = False
+        gate.set()
+    _idle(d)

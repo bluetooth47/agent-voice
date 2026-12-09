@@ -674,6 +674,9 @@ def test_only_an_act_of_the_persons_moves_the_floor():
     assert _calls_in(ROOT / "daemon" / "collab.py",
                      {"address_floor", "pass_open_mic", "start_open_mic"}) == {
         ("_pass_floor", "address_floor")}
+    # ...and _pass_floor is reached from one point only, in Runtime.start().
+    assert _calls_in(ROOT / "daemon" / "collab.py", {"_pass_floor"}) == {
+        ("start", "_pass_floor")}
     for other in ("announce.py", "crew.py", "hud_cards.py", "runtime.py"):
         assert not _calls_in(ROOT / "daemon" / other,
                              {"address_floor", "pass_open_mic", "start_open_mic"}), other
