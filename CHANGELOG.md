@@ -5,6 +5,34 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M2 · The readout as a stack of cards (2026-12-08)
+
+From the multi-agent plan (section 5, D1, D2 and M2). The daemon does not
+write `cards` yet (M1 does); the M0 fixtures draw them.
+
+- **One card per agent** (`ui/HudCard.qml`): its glyph and name in its own
+  colour, "Has the floor" beside the state word, a line per mark in fixed
+  words (a message's own text quoted under it), and its newest words in two
+  lines with more ▾. A new agent joins the bottom and nothing changes place;
+  a card that leaves the list lingers and fades on its own, a mark never
+  does: every payload replaces every card's marks, hovered and unfolded ones
+  included. Past the window's height the oldest idle cards fold into "+N
+  more". The open-mic floor row sits on top while open mic is on.
+- **The gaps pass clicks through.** The readout stays one layer-shell
+  window, its input mask the cards and nothing between them (D1, proved
+  under a nested compositor before any of this was built).
+- **`hudLayout`** (Cards / Single, Other → On-screen readout): Single, a
+  lone agent, or a state file with no `cards` keeps the one readout as it
+  was, with the tour's names on it. A second card with no crew entry (the
+  Guide's, id `guide`) still brings the column, labelled from the card.
+- **`ui/AgentTint.js`**: an agent's colour, moved out of `Settings.qml` so a
+  chat bubble and its card cannot drift apart.
+- **Tests**: the consumer half of M0's vocabulary test (the card draws
+  exactly the contract's states and kinds); every Text PlainText; no
+  property keeps a mark's text; a leaving card loses its marks first; rows
+  keyed and never moved; the lock empties every card at once; `hudLayout`
+  in all three places, falling back to cards; the mask; the Guide's card.
+
 ## Multi-agent M0 · The HUD card contract, as fixtures (2026-12-08)
 
 From the multi-agent plan (`agent-voice-planning/multi-agent/01-plan.md`,

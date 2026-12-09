@@ -86,6 +86,7 @@ var ENTRIES = [
 {"key": "hudKeepReply", "label": "Keep the last answer on screen while I talk", "page": "other", "anchor": "set-hudKeepReply", "words": "hud readout keep reply answer"},
 {"key": "hudPosition", "label": "Readout position", "page": "other", "anchor": "set-hudPosition", "words": "hud readout top bottom position"},
 {"key": "hudTextSize", "label": "Readout text size", "page": "other", "anchor": "set-hudTextSize", "words": "hud readout font text size small large"},
+{"key": "hudLayout", "label": "Readout layout", "page": "other", "anchor": "set-hudLayout", "words": "hud readout layout cards stacked single one agents floor"},
 {"action": "hudPreview", "label": "Preview the readout", "page": "other", "anchor": "hudPreview", "words": "hud readout preview test"},
 {"key": "agentsPanel", "label": "Show each voice agent in Omarchy's Agents panel", "page": "other", "anchor": "set-agentsPanel", "words": "agents panel omarchy"},
 {"key": "yieldToRecorders", "label": "Step aside when another app records", "page": "other", "anchor": "set-yieldToRecorders", "words": "yield recorders zoom meeting other app microphone"},

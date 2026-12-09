@@ -189,6 +189,11 @@ KEYBOARD_ELSEWHERE = {
     ("ui/SidebarNav.qml", "nav.picked(entry.modelData.id)"): "Up/Down/j/k on the list",
     ("ui/SearchField.qml", "search.clear()"): "Escape clears the box",
     ("ui/CompactSelector.qml", "sel.open()"): "Enter, Space or Down on the selector",
+    # The readout never takes the keyboard (Hud.qml: WlrKeyboardFocus.None).
+    ("ui/HudCard.qml", "card.stopTurn()"): "the popup's STOP (s in its cursor), the stop keybind, "
+                                           "or saying “full stop”",
+    ("ui/HudCard.qml", "card.expanded = !card.expanded"): "the popup's LAST HEARD more (Enter), or the "
+                                                          "conversation view, which shows it whole",
     ("ui/TourMark.qml", "mark.passThrough(mouse)"): "it only swallows a press beside the lit control; "
                                                     "the tour card takes Enter, Left and Escape",
 }

@@ -29,7 +29,7 @@ SETTINGS = (ROOT / "Settings.qml").read_text()
 #: What Display wrote before M26, and Other settings writes now: nothing
 #: added, nothing lost.
 KEYS = {"hud", "hudLingerMs", "hudSize", "hudKeepReply", "hudPosition", "hudTextSize",
-        "agentsPanel", "yieldToRecorders", "logSpeech", "keepStats"}
+        "hudLayout", "agentsPanel", "yieldToRecorders", "logSpeech", "keepStats"}
 
 
 def _puts(src):
@@ -65,7 +65,7 @@ def test_the_readout_group_holds_the_four_m3_keys_preview_and_the_agents_panel()
     start = OTHER.index('title: "On-screen readout"')
     group = OTHER[start:OTHER.index("Card {", start)]
     for key in ("hud", "hudLingerMs", "hudSize", "hudKeepReply", "hudPosition", "hudTextSize",
-                "agentsPanel"):
+                "hudLayout", "agentsPanel"):
         assert f'put("{key}"' in group, key
     assert "previewHud()" in group
 

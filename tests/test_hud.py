@@ -39,6 +39,9 @@ def _code(path: Path) -> str:
 
 
 HUD = _code(ROOT / "Hud.qml")
+# Since multi-agent M2 the readout's body is ui/HudCard.qml: the single
+# readout is one card, the stacked layout a column of them.
+CARD = _code(ROOT / "ui" / "HudCard.qml")
 
 
 def test_the_hud_can_never_take_keyboard_focus():
@@ -298,22 +301,24 @@ def test_an_unreadable_value_falls_back_to_the_steady_one():
 
 
 def test_locked_draws_the_two_fixed_lines_and_dynamic_the_old_ones():
-    assert "ReadoutLines {" in HUD
-    block = HUD[HUD.index("ReadoutLines {"):]
-    block = block[:block.index("\n        }")]
+    assert "ReadoutLines {" in CARD and "ReadoutLines {" not in HUD
+    block = CARD[CARD.index("ReadoutLines {"):]
+    block = block[:block.index("\n      }")]
     # Locked and not unfolded by "more": the two fixed lines.
-    assert "visible: hud.folded" in block
-    assert "readonly property bool folded: locked && !expanded" in HUD
-    assert 'reply: hud.reply !== "" ? hud.reply : hud.keptReply' in block
+    assert "visible: !card.stacked && card.folded" in block
+    assert "readonly property bool folded: locked && !expanded" in CARD
+    assert 'reply: card.reply !== "" ? card.reply : card.keptReply' in block
     # The dynamic texts are hidden while folded, so nothing comes and goes;
     # the collaboration line stays dynamic-only (locked has it in the header).
-    after = HUD[HUD.index("ReadoutLines {"):]
-    after = after[after.index("\n        }") + 1:]
+    # A stacked card draws them only unfolded.
+    assert "readonly property bool showFull: stacked ? expanded : !folded" in CARD
+    after = CARD[CARD.index("ReadoutLines {"):]
+    after = after[after.index("\n      }") + 1:]
     found = re.findall(r"visible: ([^\n]+)", after)
     assert len(found) == 4, found
-    assert found[0].startswith("!hud.locked"), found[0]
+    assert found[0].startswith("!card.stacked && !card.locked"), found[0]
     for line in found[1:]:
-        assert line.startswith("!hud.folded"), line
+        assert line.startswith("card.showFull"), line
     # One width in locked mode, never the measured text.
     assert "textWidth: locked ? lockedWidth - pad * 2" in HUD
 
@@ -370,13 +375,17 @@ def test_the_hud_is_handed_the_new_settings():
 def test_more_unfolds_the_locked_readout_and_folds_when_it_goes():
     """The drop-down: "more" shows the question and answer in full, only in
     the locked size, and the next readout starts folded again."""
-    assert "property bool expanded: false" in HUD
+    assert "property bool expanded: false" in CARD
+    assert "property alias expanded: single.expanded" in HUD
     assert "onShowingChanged: if (!showing) expanded = false" in HUD
-    toggle = HUD[HUD.index("id: moreToggle"):]
-    toggle = toggle[:toggle.index("\n          }\n")]
-    # Locked only -- or on the tour's stop 7, which lights it (W2).
-    assert re.search(r'visible: hud\.tour === "readout"\s*\|\| \(hud\.locked &&', toggle)
-    assert "onClicked: hud.expanded = !hud.expanded" in toggle
+    toggle = CARD[CARD.index("id: moreToggle"):]
+    toggle = toggle[:toggle.index("\n            }\n          }\n")]
+    # Locked only -- or on the tour's stop 7, which lights it (W2). A card
+    # offers it when its line is cut, or under the pointer.
+    assert re.search(r'visible: \(card\.designated && card\.tour === "readout"\)\s*'
+                     r'\|\| \(card\.stacked \? card\.hasWords && \(card\.hovered \|\| card\.expanded'
+                     r' \|\| card\.bodyCut\)\s*: card\.locked && card\.hasWords\)', toggle), toggle
+    assert "onClicked: card.expanded = !card.expanded" in toggle
 
 
 def test_one_readout_on_one_screen_not_one_per_bar():
@@ -389,7 +398,9 @@ def test_one_readout_on_one_screen_not_one_per_bar():
     when a readout starts. bench/preview's hudstack target shows it."""
     # The tour holds one up with nothing being said (W2), on the one widget
     # that took the tour up: the widget readouts go to (Panel.tourRead).
-    assert 'visible: (showing && here) || tour !== ""' in HUD
+    assert 'visible: showSingle ? (showing && here) || tour !== "" : stackActive && here' in HUD
+    # The cards claim a screen the same way when the first one arrives.
+    assert "onStackActiveChanged: if (stackActive && !showSingle) claim()" in HUD
     assert "voice.readoutScreen()" in _code(ROOT / "Panel.qml")[_code(ROOT / "Panel.qml").index("function tourRead(m)"):][:900]
     claim = HUD[HUD.index("function claim()"):]
     claim = claim[:claim.index("\n  }")]
@@ -424,3 +435,205 @@ def test_the_popup_more_is_one_control_the_keyboard_reaches():
     targets = targets[:targets.index("return out")]
     assert 'out.push("more")' in targets
     assert 'name === "more"' in panel
+
+
+# --- multi-agent M2: a card per agent ---------------------------------------
+
+from qml_scan import scan  # noqa: E402
+
+
+def _texts(path: Path):
+    """Each `Text {` element in a file: (line, its own body with nested
+    blocks blanked)."""
+    sc = scan(path)
+    out = []
+    for m in re.finditer(r"(?<![\w.])Text\s*\{", sc.clean):
+        brace = m.end() - 1
+        end = sc.closes[brace]
+        body = list(sc.nocomment[brace + 1:end])
+        for o in sc.opens:
+            if brace < o < end:
+                for i in range(o - brace, sc.closes[o] - brace - 1):
+                    if body[i] != "\n":
+                        body[i] = " "
+        out.append((sc.lineno(m.start()), "".join(body)))
+    return out
+
+
+def test_every_text_on_a_card_or_the_column_is_plain_text():
+    """A transcript, a reply, a kept answer, a label and a message's words are
+    all text nobody here wrote (CLAUDE.md: untrusted input to the UI). Every
+    Text on the card and in the window says so, rather than only the ones
+    somebody remembered: `<b>bold</b> <img src=x>` must draw as itself."""
+    for path in (ROOT / "ui" / "HudCard.qml", ROOT / "Hud.qml"):
+        texts = _texts(path)
+        assert texts, path
+        for line, body in texts:
+            assert re.search(r"\btextFormat:\s*Text\.PlainText\b", body), f"{path.name}:{line}"
+        assert "RichText" not in _code(path) and "AutoText" not in _code(path)
+
+
+def test_no_property_keeps_a_marks_words():
+    """Finding 3: a mark that is not in the newest payload is off the screen
+    with that payload, lingering, hovered or unfolded alike. That holds only
+    while nothing keeps a copy: the card binds to the row's `marksJson`, the
+    Repeater reads it, and a mark's text is read in one place -- the `text:`
+    binding of the Text that draws it."""
+    card = scan(ROOT / "ui" / "HudCard.qml")
+    uses = card.calls("marksJson")
+    lines = [card.src[card.src.rfind("\n", 0, p) + 1:card.src.find("\n", p)].strip() for p in uses]
+    assert lines == ['property string marksJson: "[]"',
+                     "model: card.stacked ? card.markRows(card.marksJson) : []"], lines
+    # A mark's words: only ever a Text's own `text:`.
+    reads = card.calls(re.compile(r"modelData\.text\b"))
+    assert len(reads) == 1
+    for p in reads:
+        assert card.line_of(p).strip().startswith("text:"), card.line_of(p)
+        assert card.element_of(p) == "Text"
+    # The fixed words never read the mark's text.
+    words = card.src[card.src.index("function markWords("):]
+    words = words[:words.index("\n  }\n")]
+    assert "m.text" not in words
+    # No declared property anywhere reads the marks or a mark, beyond the
+    # row's own `marksJson` and the mark delegate's `modelData`: the
+    # Repeater's binding to its item, destroyed with it when the row changes.
+    allowed = {'property string marksJson: "[]"', "required property var modelData"}
+    for path in (ROOT / "ui" / "HudCard.qml", ROOT / "Hud.qml"):
+        for decl in re.findall(r"^\s*(?:readonly\s+|required\s+)?property\s+[^\n]*", _code(path), re.M):
+            if decl.strip() in allowed and path.name == "HudCard.qml":
+                continue
+            assert not re.search(r"marks|modelData", decl), f"{path.name}: {decl.strip()}"
+    model = card.calls("required property var modelData")
+    assert len(model) == 1
+    assert card.header(card.enclosing(model[0])[1]).strip() == "Repeater"
+    # In the window, the payload's marks are read by syncCards and nothing
+    # else, and written into the row there and nowhere else.
+    hud = scan(ROOT / "Hud.qml")
+    for p in hud.calls(re.compile(r"\bc\.marks\b|setProperty\(j, \"marksJson\"")):
+        assert hud.handler_of(p) == "function syncCards", hud.line_of(p)
+    outside = {hud.src[hud.src.rfind("\n", 0, p) + 1:hud.src.find("\n", p)].strip()
+               for p in hud.calls("marksJson") if hud.handler_of(p) != "function syncCards"}
+    assert outside == {"marksJson: row.model.marksJson"}, outside
+
+
+def test_a_card_that_leaves_loses_its_marks_before_anything_else():
+    """The linger keeps a row, never a mark: the leaving branch clears the
+    marks first, then either drops a row with no words of its own or lets
+    the row linger with only its own exchange."""
+    hud = _code(ROOT / "Hud.qml")
+    sync = hud[hud.index("function syncCards()"):]
+    sync = sync[:sync.index("\n  }\n")]
+    leaving = sync[sync.index("if (seen[r.cardId] === true) continue"):]
+    first = leaving.index('cardModel.setProperty(j, "marksJson", "[]")')
+    assert first < leaving.index("cardModel.remove(j)")
+    assert first < leaving.index('cardModel.setProperty(j, "leaving", true)')
+    assert 'if (r.transcript === "" && r.reply === "" && r.kept === "")' in leaving
+
+
+def test_rows_are_keyed_by_id_appended_and_never_moved():
+    """D2: a new card joins the bottom and no card changes place. A Repeater
+    over the array would rebuild every delegate on every write (no fade, no
+    hover); the ListModel is updated in place by id."""
+    hud = _code(ROOT / "Hud.qml")
+    assert "ListModel { id: cardModel }" in hud
+    assert "model: cardModel" in hud
+    assert "model: hud.cards" not in hud
+    calls = set(re.findall(r"cardModel\.(\w+)\(", hud))
+    assert calls == {"get", "append", "setProperty", "remove", "clear"}, calls
+    sync = hud[hud.index("function syncCards()"):]
+    sync = sync[:sync.index("\n  }\n")]
+    assert "if (at < 0) {\n        cardModel.append(row)" in sync
+    assert "if (old[k] !== row[k]) cardModel.setProperty(at, k, row[k])" in sync
+
+
+def test_a_lock_empties_every_card_at_once():
+    """No linger over a lock: the whole model goes, so no per-card timer is
+    left to bring a card back, and the window hides with it."""
+    hud = _code(ROOT / "Hud.qml")
+    handler = hud[hud.index("onVStateChanged:"):]
+    handler = handler[:handler.index("\n")]
+    assert 'if (vState === "locked") { linger.stop(); showing = false; dropAll() }' in handler
+    drop = hud[hud.index("function dropAll()"):]
+    drop = drop[:drop.index("\n  }\n")]
+    assert "cardModel.clear()" in drop
+    assert 'if (hud.vState === "locked" || !hud.enabled) { hud.dropAll(); return }' in hud
+    assert 'stackActive: enabled && vState !== "locked"' in hud
+    # Each card's linger lives in its own delegate, and goes with the row.
+    delegate = hud[hud.index("      HudCard {\n        id: row"):]
+    assert "id: lingerTimer" in delegate and "id: fade" in delegate
+
+
+def test_the_panel_clears_the_cards_on_a_lock_and_hands_them_to_the_hud():
+    panel = _code(ROOT / "Panel.qml")
+    parse = panel[panel.index('if (voice.vState === "locked") {'):]
+    parse = parse[:parse.index("voice.hudFloor = ({})") + 30]
+    assert 'voice.hudCards = []' in parse
+    assert "voice.hudFloor = ({})" in parse
+    # Absent reads as empty, every payload (the amendments after M0).
+    assert "voice.hudCards = Array.isArray(d.cards) ? d.cards : []" in panel
+    block = panel[panel.index("  Hud {"):]
+    block = block[:block.index("\n  }") + 4]
+    for wired in ("cards: voice.hudCards", "floor: voice.hudFloor", "layout: voice.hudLayout",
+                  "crewCount: voice.agentDetails.length", "cardsPublished: voice.hudCardsPublished"):
+        assert wired in block, wired
+
+
+def test_hud_layout_exists_in_all_three_places_and_falls_back_to_cards():
+    import runtime
+    manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
+    schema = {k["key"]: k for k in manifest["schema"]}
+    assert schema["hudLayout"]["options"] == ["cards", "single"]
+    assert manifest["defaults"]["hudLayout"] == schema["hudLayout"]["defaultValue"] == "cards"
+    assert runtime.DEFAULTS["hudLayout"] == "cards"
+    other = _code(ROOT / "pages" / "OtherSettingsPage.qml")
+    assert 'page.s.put("hudLayout", v)' in other
+    assert 'page.s.resetKey("hudLayout")' in other
+    # Unreadable is cards, in the widget, the window and the page alike.
+    panel = _code(ROOT / "Panel.qml")
+    assert 'voice.pref("hudLayout", "cards") === "single" ? "single" : "cards"' in panel
+    assert ('readonly property bool stacked: layout !== "single" && cardsPublished\n'
+            '                                  && (crewCount > 0 || cardModel.count > 1)') in _code(ROOT / "Hud.qml")
+    assert 'value: page.s.setting("hudLayout", "cards") === "single" ? "single" : "cards"' in other
+    # hudSize says beside it that the cards keep one size (CLAUDE.md: a
+    # control that does nothing must say why).
+    size = other[other.index('objectName: "set-hudSize"'):]
+    size = size[:size.index("SegmentedChoice {")]
+    assert 'page.s.setting("hudLayout", "cards") !== "single"' in size
+    assert "each card keeps one size" in size
+
+
+def test_the_gaps_between_cards_pass_clicks_through():
+    """D1: one window, its mask the cards, the floor row and "+N more" and
+    nothing between them (proved under a nested compositor in M2). The one
+    readout is one box and needs no mask."""
+    hud = _code(ROOT / "Hud.qml")
+    assert "mask: hud.showSingle ? null : stackMask" in hud
+    mask = hud[hud.index("id: stackMask"):]
+    mask = mask[:mask.index("\n  }\n")]
+    assert "Region { item: floorRow.visible ? floorRow : null }" in mask
+    assert "Region { item: moreRow.visible ? moreRow : null }" in mask
+    assert "Region { regions: hud.cardRegions }" in mask
+    card = _code(ROOT / "ui" / "HudCard.qml")
+    assert "readonly property QtObject inputRegion: Region { item: card.visible ? card : null }" in card
+
+
+def test_the_state_word_and_the_floor_are_both_drawn():
+    """Section 5: "Has the floor" does not take the state word's place."""
+    card = _code(ROOT / "ui" / "HudCard.qml")
+    floor = card[card.index("id: floorMark"):card.index("id: stateText")]
+    state = card[card.index("id: stateText"):card.index("id: stopToggle")]
+    assert "visible: card.stacked && card.floor" in floor
+    assert 'visible: card.stacked && card.stateWord !== ""' in state
+    assert "card.floor" not in state
+
+
+def test_a_card_with_no_crew_entry_still_gets_the_column():
+    """After M1's review: the Guide's card (id "guide") is never in `crew`.
+    With no crew of its own beside the main agent, a second card still turns
+    the one readout into the column, and its label is the card's own."""
+    hud = _code(ROOT / "Hud.qml")
+    assert "(crewCount > 0 || cardModel.count > 1)" in hud
+    sync = hud[hud.index("function syncCards()"):]
+    sync = sync[:sync.index("\n  }\n")]
+    assert "label: String(c.label || id)" in sync
+    assert "crew" not in sync.lower()

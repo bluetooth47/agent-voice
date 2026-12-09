@@ -83,7 +83,9 @@ def test_the_settings_are_walked_a_page_at_a_time():
 def _object_names(paths) -> set[str]:
     names = set()
     for p in paths:
-        names.update(re.findall(r'\bobjectName:\s*"([^"]+)"', p.read_text()))
+        # `objectName: designated ? "hudStop" : ""` too: a readout card
+        # answers to the tour's names only when it is the one they mean.
+        names.update(re.findall(r'\bobjectName:\s*(?:[\w.]+\s*\?\s*)?"([^"]+)"', p.read_text()))
     return names
 
 
@@ -100,10 +102,11 @@ PAGE_FILES = {
 }
 PANEL = ROOT / "Panel.qml"
 HUD = ROOT / "Hud.qml"
+CARD = ROOT / "ui" / "HudCard.qml"
 LAYER = ROOT / "ui" / "TourLayer.qml"
 # Where the widget's surfaces have their controls: the bar icon and the
 # popup are Panel.qml, the readout is Hud.qml.
-WIDGET_FILES = {"bar": [PANEL], "popup": [PANEL], "hud": [HUD]}
+WIDGET_FILES = {"bar": [PANEL], "popup": [PANEL], "hud": [HUD, CARD]}
 
 
 def test_the_overlay_hands_the_widgets_stops_over_only_when_the_widget_is_on_a_bar():
@@ -640,10 +643,12 @@ def test_the_widgets_stops_write_no_setting():
 
 def test_the_readouts_stop_only_stops_and_never_takes_the_keyboard():
     hud = scan(HUD).src
-    stop = hud[hud.index('objectName: "hudStop"'):]
+    card = scan(CARD).src
+    stop = card[card.index('objectName: card.designated ? "hudStop" : ""'):]
     stop = stop[:stop.index("\n          }\n")]
-    assert "onClicked: if (hud.stoppable) hud.stopTurn()" in stop
-    assert "signal stopTurn()" in hud
+    assert "onClicked: if (card.stoppable) card.stopTurn()" in stop
+    assert "signal stopTurn()" in hud and "signal stopTurn()" in card
+    assert hud.count("onStopTurn: hud.stopTurn()") == 2, "the readout and each card"
     assert "WlrLayershell.keyboardFocus: WlrKeyboardFocus.None" in hud
     assert "onStopTurn: voice.stopTurn()" in PANEL.read_text()
     assert "stoppable: voice.vTurnRunning" in PANEL.read_text()

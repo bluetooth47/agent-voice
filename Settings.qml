@@ -13,6 +13,7 @@ import "ui"
 import "ui/TourSteps.js" as TourSteps
 import "ui/DefaultName.js" as DefaultName
 import "ui/GuideView.js" as GuideView
+import "ui/AgentTint.js" as AgentTint
 import "pages"
 
 // Agent Voice settings, as a themed overlay.
@@ -777,20 +778,10 @@ Item {
   readonly property string mainLabel: cleanLabel(setting("mainName", "")) || capitalised(activePhrase)
 
   // Each agent's own colour (phase M18: chat bubbles), made from the theme's
-  // accent so it follows the theme: the main agent has the accent itself,
-  // every other agent the accent turned round the colour wheel by a step its
-  // id picks -- by the id, not its place in the list, so an agent keeps its
-  // colour when another is added or removed. A grey accent is given enough
-  // colour to tell agents apart.
+  // accent by its id. The rule is in ui/AgentTint.js, which the readout's
+  // cards call too (multi-agent M2), so a bubble and a card cannot drift.
   function agentTint(id) {
-    id = String(id || "main")
-    if (id === "main") return accent
-    var h = 0
-    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9973
-    var hue = accent.hslHue < 0 ? 0 : accent.hslHue
-    return Qt.hsla((hue + (1 + h % 5) / 6) % 1,
-                   Math.max(accent.hslSaturation, 0.45),
-                   Math.min(0.7, Math.max(0.4, accent.hslLightness)), 1)
+    return AgentTint.agentTint(id, accent)
   }
 
   // The model dropdown. Known aliases per agent, then whatever custom name is

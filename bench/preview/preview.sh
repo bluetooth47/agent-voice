@@ -561,7 +561,7 @@ state_env=(XDG_STATE_HOME="$tmp/xdgstate")
 env "${runtime_env[@]}" "${config_env[@]}" "${data_env[@]+"${data_env[@]}"}" "${state_env[@]}" \
 PATH="$tmp/bin:$PATH" PREVIEW_ARG="$arg" PREVIEW_WRITES="$out.writes" \
   PREVIEW_DATA="$tmp/data/agentvoice" PREVIEW_AGENTS_DELAY="${PREVIEW_AGENTS_DELAY:-0}" \
-  PREVIEW_WAIT="$wait" PREVIEW_GAP="$gap" \
+  PREVIEW_WAIT="$wait" PREVIEW_GAP="$gap" PREVIEW_FIXTURES="$repo/tests/fixtures" \
   qs -p "$tmp" > "$out.log" 2>&1 &
 pid=$!
 

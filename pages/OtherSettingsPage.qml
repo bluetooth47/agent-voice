@@ -198,6 +198,37 @@ Column {
       onReset: page.s.resetKey("hudLingerMs")
     }
 
+    // multi-agent M2: a card per agent, or the one readout. Dimmed with the
+    // switch, like position and text size: it shapes the floating readout
+    // alone.
+    SettingRow {
+      objectName: "set-hudLayout"
+      width: parent.width
+      disabledReason: page.s.setting("hud", true) === true ? "" : "Only while the readout is shown."
+      label: "Layout"
+      hint: page.s.setting("hudLayout", "cards") === "single"
+            ? "One readout, showing whichever agent is answering."
+            : "A card for each agent that is busy or waiting, outlined for the one that has the floor."
+      help: "Cards stack in the order they started and never change places; a card fades a " +
+            "moment after its agent is done, unless it holds an answer nobody has heard. " +
+            "With only one agent, both look the same."
+      changed: page.s.changed("hudLayout")
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onReset: page.s.resetKey("hudLayout")
+      SegmentedChoice {
+        options: [
+          { value: "cards", label: "Cards" },
+          { value: "single", label: "Single" }
+        ]
+        // Anything but "single" is cards, as the readout itself reads it.
+        value: page.s.setting("hudLayout", "cards") === "single" ? "single" : "cards"
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onCommitted: function(v) { page.s.put("hudLayout", v) }
+      }
+    }
+
     // phase M3 (feedback items 3 and 20). Position and text size are dimmed
     // with the switch, like the duration: they shape the floating readout
     // alone. Size and keeping the answer shape the popup too, so stay live.
@@ -205,9 +236,14 @@ Column {
       objectName: "set-hudSize"
       width: parent.width
       label: "Size"
-      hint: page.s.setting("hudSize", "locked") === "dynamic"
-            ? "Grows and shrinks to fit what it shows."
-            : "Always the same size: two fixed lines, the last answer and what is being said now."
+      // With cards chosen it still sizes the popup's last-heard lines and
+      // the single layout, but not the cards: said here, beside the control
+      // (multi-agent M2), rather than left to look like it does nothing.
+      hint: (page.s.setting("hudSize", "locked") === "dynamic"
+             ? "Grows and shrinks to fit what it shows."
+             : "Always the same size: two fixed lines, the last answer and what is being said now.")
+            + (page.s.setting("hudLayout", "cards") !== "single"
+               ? " With cards, it sizes the popup and a lone agent's readout; each card keeps one size." : "")
       help: "Locked keeps the readout, and the popup's last-heard lines, the same size " +
             "from one turn to the next, so nothing on screen jumps while you talk. Long " +
             "text shows its newest words; click the readout for the whole conversation."

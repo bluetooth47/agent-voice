@@ -96,10 +96,16 @@ are new). Never hard-code a path; add it there instead.
 ```
 manifest.json        plugin manifest: kinds bar-widget + overlay; barWidget.schema/defaults = every setting
 Panel.qml            bar icon + its popup: STOP, level meter, agent chips, 5 quick toggles, voice,
-                     last heard (no permission picker since M3); passes the readout to the HUD
+                     last heard (no permission picker since M3); passes the readout to the HUD,
+                     and since multi-agent M2 the state file's `cards` and `floor` (absent = empty,
+                     emptied on locked)
 Hud.qml              layer-shell readout beside the bar during a turn (hidden at once on lock);
-                     locked (ui/ReadoutLines, one size) or dynamic (sized to fit), top or bottom;
-                     shows the collaboration line ("Theo → Sora: passing")
+                     multi-agent M2: with a crew and hudLayout "cards", a column of ui/HudCard
+                     (one per agent, a ListModel keyed by id: appended, never reordered; each
+                     lingers on its own, its marks never), the open-mic floor row and "+N more";
+                     the window's mask is the cards, so the gaps pass clicks through. Otherwise
+                     the one readout: locked (ui/ReadoutLines, one size) or dynamic, top or bottom,
+                     with the collaboration line ("Theo → Sora: passing")
 Settings.qml         the overlay: shared state `s`, SettingsStore, launch functions, permission prompt,
                      send sheet, sidebar frame, Ctrl+1..9/0/PgUp/PgDn page jumps, agentTint (an agent's
                      colour from the theme accent); summon {"mode":"history"} opens the Chats page;
@@ -456,6 +462,12 @@ Notes and collaboration exist only for Claude Code and Codex
   reached, each stop named, the page scrolled to the focus, the order logged,
   nothing written; `--arg PAGE` or `PAGE/TAB` for one, `shot` for a focused
   control), popup, knob, clicks, agents,
+  hudcards (multi-agent M2: the stacked readout from an M0 fixture given to
+  `--state`; `--arg` runs a script that rewrites the state file step by step
+  -- erase-rest, erase-hover, erase-unfold, erase-leave, markup, fade,
+  result, order-02, order-04, order-05, lock, guide -- and logs PASS/FAIL, timing a
+  message's disappearance and the lock's every 10 ms from the write;
+  `PREVIEW_FIXTURES` points it at `tests/fixtures`),
   search (M28: Ctrl+F, "pause" to the folded pause knob, an agent's model,
   a details tab, a Communal tab, a hidden control's note, old deep links,
   nothing written; `--arg results|landed`, `,narrow`), setup (M28: `--arg
@@ -524,7 +536,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `VoicePage.qml` | Voice (M25): speak replies and chimes; each agent's voice and speed read-only with a ▶ Test and a link to its Agents card (`goTo("agents", id)`); the library, opening on Downloaded, with one search box and one filter; transcription (`model`, `livePartials`) under Advanced. Writes only those four keys; a voice reaches `voice`/`voiceAgents` through `assignVoice`. |
 | `ChatsPage.qml` | M18: the Chats page. A foldable "Saving and privacy" card (folded once chats are saved, until opened): `saveChats`, `chatRetention`, `keepHistory` (moved from Display, same names), where the chats are and their size (`chats stats --json`, read on open, when the saved count moves and after a delete), and **Delete all saved chats** (a `DangerButton` stating the count and scope; `deleteAllChats()` starts `chats delete --all` from its `onConfirmed` only). M19: **Names and summaries** (`chatSummaries`, Off / By the chat's agent, with the measured cost). Under it `Chats { followSummon: true }`. |
 | `ConversationPage.qml` | M24: **Pace** (a `CompactSelector`: Patient / Balanced / Snappy, Custom named when the four timings are none of them; a timing never written reads as its shipped value, as the daemon does); a `CardGrid` of four `Card`s (two columns from 720 px): Follow-ups, **Open mic** (the live state from the state file's `open_mic` as `s.vOpenMic`, a Turn on / Turn off button whose one entry is `toggleOpenMic()`, which checks the service and says why when it cannot), While it works, Talking over it (`bargeFactor` under Advanced); **Three different stops** (open mic, a reply, the service, each saying what it leaves); **A turn, start to end** (`ui/TurnTimeline` from the live values, the limit note with **Raise it →**, and the six timings under Advanced, which a deep link `focus` or the note opens, scrolls to and outlines); **Voice commands** (`commandsInSentences`, and every command from `agentvoice commands --json`: no phrase is written on the page, `tests/test_conversation_page.py` holds it). Every number goes through `num()`, which reads a stored string the way `Config.get_int` does. |
-| `OtherSettingsPage.qml` | M26 (`DisplayPage.qml` until then; `goTo("display")` is an alias for its id `other`): **On-screen readout** (`hud`, `hudLingerMs`, the four M3 keys, Preview, `agentsPanel`); **Privacy** (the "Saved chats → Go to Chats" pointer, `yieldToRecorders`, `logSpeech` with ⚠, whose switch writes false at once and true only through `turnOnSpeechLog()`, called from a `ToolConfirm`'s `onConfirmed`; `keepStats` and **Clear stats** (a `DangerButton`; `clearStats()` starts `agentvoice stats clear` from its `onConfirmed` only), the lock line); **Keys** (read live from `agentvoice keys --json`, read only, with the bar icon's own clicks and **Open bindings file**: `omarchy-launch-editor` on a path checked by `bindingsPath()`); **Maintenance** (Repair or Install and the two add-ons through `fetchNow`, Remove Agent Voice as a `DangerButton` into `removeEverything()`, moved from About). Writes exactly the keys Display did. |
+| `OtherSettingsPage.qml` | M26 (`DisplayPage.qml` until then; `goTo("display")` is an alias for its id `other`): **On-screen readout** (`hud`, `hudLingerMs`, multi-agent M2's `hudLayout` (Cards / Single), the four M3 keys, Preview, `agentsPanel`); **Privacy** (the "Saved chats → Go to Chats" pointer, `yieldToRecorders`, `logSpeech` with ⚠, whose switch writes false at once and true only through `turnOnSpeechLog()`, called from a `ToolConfirm`'s `onConfirmed`; `keepStats` and **Clear stats** (a `DangerButton`; `clearStats()` starts `agentvoice stats clear` from its `onConfirmed` only), the lock line); **Keys** (read live from `agentvoice keys --json`, read only, with the bar icon's own clicks and **Open bindings file**: `omarchy-launch-editor` on a path checked by `bindingsPath()`); **Maintenance** (Repair or Install and the two add-ons through `fetchNow`, Remove Agent Voice as a `DangerButton` into `removeEverything()`, moved from About). Writes exactly the keys Display did, and `hudLayout`. |
 | `AboutPage.qml` | M28: **Run setup again** (`s.runSetup("mic")`). M26: **This install** (`agentvoice about --json --plugin DIR`: the settings' build and the service's, commit, branch or "detached" or "unknown branch", install time, and whether their daemon files differ; the engine rows), **Copy diagnostics** (`agentvoice diagnostics copy`, and Show for the same report on the page), **Check for updates** (`about updates`, only from its button, naming the remote it asked); **Runs here, and what goes out** (`about backends`: what runs locally, each backend cloud/local with not found / installed / has answered a turn here, and who uses it; **Look**, `endpoint probe-local`, only from its button); **Voice commands** (the table from `agentvoice commands --json`, with the wake phrases); **Changes, license, README** (the newest `CHANGELOG.md` entry; each document opened read only in `less` with LESSSECURE through `omarchy-launch-tui`). Writes no setting. |
 
 ### 5.2 Building blocks (`ui/`)
@@ -563,6 +575,8 @@ Notes and collaboration exist only for Claude Code and Codex
 | `PromptPreview.qml` | What an agent is told, piece by piece, each labelled with its source (since M15 optionally with how it stands against the others and its size). Read only. |
 | `FileHistory.qml` | M15: a folder file's saved versions beside its editor: when, who, size; View (its text and a diff to now, `agents version`); Restore (`agents revert … --base` the editor's stamp, never while changed outside Settings) and Undo for ten seconds. |
 | `CommunalImport.qml` | M15: the import box: Check (the dry run, listed), Import… → a `ToolConfirm` whose `onConfirmed` alone calls `commitImport()` (the only place `--confirm` and the token are built), then Undo for ten seconds. |
+| `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. |
+| `AgentTint.js` | Multi-agent M2: an agent's colour from the theme accent and its id (main = the accent), moved out of `Settings.qml` so a chat bubble and a card cannot drift apart. |
 | `ReadoutLines.qml` | M3: the locked readout, two fixed-height slots (last answer, dim with an accent bar; what is being said now, bright), each showing the end of its text, PlainText. Used by the HUD and the popup. |
 | `SegmentedChoice.qml` | Segmented enum control; `wrap: true` (with a width set) lets the chips wrap in a half-width card. |
 | `SendSheet.qml` | "Send to another agent": target, editable brief, what goes with it; sends via `agentvoice pass`. |
