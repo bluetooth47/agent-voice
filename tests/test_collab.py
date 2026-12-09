@@ -4015,3 +4015,32 @@ def test_an_ask_is_a_caption_on_the_asker_and_still_puts_its_card_up(m4a, monkey
     assert not out["got"]["ok"]
     d.approvals_poll()
     assert not _hud_marks(_payload(d), "main", "approval")
+
+
+@pytest.mark.parametrize("step", ["the quarantine step", "the withdraw step"])
+def test_the_sweep_takes_a_message_back_even_when_an_earlier_step_raises(m4a, monkeypatch,
+                                                                        step):
+    """Review round 1: the shown-message drop and its publish run whatever
+    happened before them in the sweep. Driven through tick(), which catches
+    what the sweep raises: on an idle HUD nothing else would publish."""
+    d = m4a
+    _message(d)
+
+    def broken(*a, **k):
+        raise RuntimeError("an earlier step failed")
+    if step == "the quarantine step":
+        monkeypatch.setattr(d.collab, "_apply_quarantine", broken)
+    else:
+        # Work for the withdraw loop to reach: a delegation queued behind a
+        # busy Hazel, refused once the link goes.
+        monkeypatch.setattr(d.collab, "_withdraw", broken)
+    with in_turn(d, "hazel"):
+        if step == "the withdraw step":
+            assert act(d, "main", "hazel", "delegate")["ok"]
+            assert any(t.kind == "delegate" and t.state == "pending"
+                       for t in d.collab.board.open())
+        before = len(d.writes)
+        links(d, [])
+        d.collab.tick()
+        assert len(d.writes) > before, "the sweep still published the withdrawal"
+        assert BODY not in d.writes[-1] and BODY not in d.state.path.read_text()

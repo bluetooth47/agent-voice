@@ -46,8 +46,12 @@ recipient's card (`Runtime.card_marks`), and nowhere else in it. Its newest
 MESSAGE_SHOWN_MAX characters; judged with `crew_links.refusal` against
 settings read fresh every time a payload is composed, and dropped -- with a
 payload published then -- when the sweep or a delivery finds its link gone,
-either side quarantined or the settings unreadable; emptied with the readout
-(a lock, an idle expiry, a switch); never spoken and never a transcript. The
+either side quarantined or the settings unreadable; emptied whenever the
+readout is cleared (a lock, a switch, and the ten-minute expiry -- which
+only fires when the readout has words on it, so a message left on a blank
+readout stays until it is read, taken back, a lock or a switch, judged
+fresh at every compose all the while); never spoken and never a
+transcript. The
 session history gets a receipt ("Juno left Sora a message"), never the body.
 A brief or a request stays out of the state file entirely (D15): a task's
 mark names the sender and carries no words, and the target's card shows its
@@ -2077,22 +2081,29 @@ class Runtime:
         agent quarantined since the last poll is carried out (detach). A
         message, once left, is judged again when it is delivered."""
         crew = self._crew_seen()
-        self._apply_quarantine(self._seen_quarantine)
-        work = [t for t in self.board.open() if t.entry == "agent" and t.kind != "message"]
-        for t in work:
-            why, code = self._task_refusal(crew, t)
-            if not why:
-                continue
-            if not crew.ok:
-                self._crew_said(crew)
-            self._withdraw(t, why, code)
-        # M4a: a message drawn on its recipient's card whose link went, or
-        # whose sender or recipient was quarantined, or whose settings can no
-        # longer be read, comes off the screen now -- a payload is published
-        # here, not at whatever publishes next (finding 3).
-        if self._drop_shown(lambda m: crew_links.refusal(
-                crew, m["frm"], m["to"], "message", m["to"])[1], "the crew settings changed"):
-            self.publish()
+        try:
+            self._apply_quarantine(self._seen_quarantine)
+            work = [t for t in self.board.open() if t.entry == "agent" and t.kind != "message"]
+            for t in work:
+                why, code = self._task_refusal(crew, t)
+                if not why:
+                    continue
+                if not crew.ok:
+                    self._crew_said(crew)
+                self._withdraw(t, why, code)
+        finally:
+            # M4a: a message drawn on its recipient's card whose link went,
+            # or whose sender or recipient was quarantined, or whose settings
+            # can no longer be read, comes off the screen now -- a payload is
+            # published here, not at whatever publishes next (finding 3) --
+            # whatever happened above: on an idle HUD nothing else would.
+            try:
+                if self._drop_shown(lambda m: crew_links.refusal(
+                        crew, m["frm"], m["to"], "message", m["to"])[1],
+                        "the crew settings changed"):
+                    self.publish()
+            except Exception as e:      # noqa: BLE001 -- never what was raised above
+                print(f"  shown messages not swept: {type(e).__name__}", flush=True)
 
     def _withdraw(self, task: Task, why: str, code: str) -> None:
         """Refuse a queued task, or cancel a running one (and its turn, and
@@ -3140,8 +3151,9 @@ class Runtime:
         return bool(gone)
 
     def clear_shown(self) -> None:
-        """The readout was cleared (a lock, ten idle minutes, an agent or chat
-        switch): no message is drawn again, after an unlock or ever. Each is
+        """The readout was cleared (a lock, an agent or chat switch, or its
+        ten-minute expiry, which readout.expire skips when the readout is
+        blank): no message is drawn again, after an unlock or ever. Each is
         still in its recipient's inbox and handed over, with its checks, at
         its next turn. From Daemon._readout_cleared, which may run inside a
         compose, so it publishes nothing."""

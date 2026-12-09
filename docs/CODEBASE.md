@@ -253,7 +253,7 @@ This file is the entry point (`main()`), and its structure is:
   message mark is the only mark with words, judged with
   `crew_links.refusal` against fresh settings at every compose; the sweep
   and `deliveries()` drop one and publish then, and `_readout_cleared`
-  empties the buffer (`collab.clear_shown`). `approvals_poll()` (the run
+  empties the buffer (`collab.clear_shown`; the ten-minute expiry skips a blank readout, so a message alone on screen stays until read, taken back, a lock or a switch). `approvals_poll()` (the run
   loop, `poll_session`, and the desk's `on_up`) redraws when the waiting
   cards change.
 - **Rebuilds keep the conversation (M2, bug I).** `reconcile_agent` (main)
@@ -591,7 +591,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `SettingsSearch.qml`, `SettingsIndex.js` | M28: Settings search. The index is plain JSON between `BEGIN`/`END ENTRIES` (key, key + field, field or action; page, agent, tab, anchor, words, when, advanced); `search()` ranks label words, then synonyms, then the key, agent and page names, every query word required. The piece shows up to twelve results over the page and hands one to `Settings.reveal()`. |
 | `ToggleChips.qml` | Row of on/off (optionally inherit) chips; a disabled chip says why. |
 | `EndpointEditor.qml` | Endpoint URL/model/key/test editor. |
-| `ExchangeItem.qml` | One exchange as bubbles (M18): you on the right, the named agent on the left in its `tint`; thinking folded; failed / stopped under it; agent-to-agent questions folded to one line that opens to both agents' bubbles. |
+| `ExchangeItem.qml` | One exchange as bubbles (M18): you on the right, the named agent on the left in its `tint`; thinking folded; failed / stopped under it; agent-to-agent questions folded to one line that opens to both agents' bubbles. Multi-agent M4a: `note`, a crew line (a message receipt) drawn dim and centred with no bubble; `Settings.historyExchanges` counts the session's rows less receipts. |
 | `FileEditor.qml` | The one editor for each folder file; Keep/Revert for outside edits, base-stamp conflicts. Since M6: `sentChars` (agentfs.clean's count, checked against it in node), a `BudgetMeter`, `current` (the draft) and `fill(text)` (a starter or the chips' text, saved like typing). |
 | `BudgetMeter.qml` | M6: a thin bar and "used / limit", toned from 85% and past the budget. |
 | `StarterChips.qml` | M6: "Start from:" and one button per template; hands the text up. |

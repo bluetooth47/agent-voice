@@ -24,13 +24,21 @@ marks M1's cards and M2's drawing were built for.
   sender, never spoken. Judged against the crew links read fresh at every
   compose, and taken back *with a payload of its own* when the sweep finds
   its link deleted, either side quarantined or the settings unreadable,
-  and when its recipient reads it. Emptied with the readout (a lock, ten
-  idle minutes, a switch), so nothing comes back after an unlock; a
-  message left while locked is never drawn. Still delivered, with its
+  and when its recipient reads it. Emptied whenever the readout is
+  cleared (a lock, a switch, the ten-minute expiry), so nothing comes back
+  after an unlock; a message left while locked is never drawn. The expiry
+  only fires when the readout has words on it, so a message left on a
+  blank readout stays until it is read, taken back, a lock or a switch,
+  judged against fresh settings at every compose meanwhile. Still delivered, with its
   checks, at the recipient's next turn.
 - **"This session" keeps a receipt**, "Theo left Sora a message" with the
-  time, never the body (`History.receipt`, which takes no text). The send
-  sheet does not offer it as the last exchange.
+  time, never the body (`History.receipt`, which takes no text). It is
+  drawn as one dim crew line (`ExchangeItem.note`), not a bubble from the
+  sender; it is not counted as an exchange (`Settings.historyExchanges`),
+  does not end the "reply appears here" line, and the send sheet does not
+  offer it as the last exchange.
+- The sweep takes a withdrawn message off the cards, and publishes, even
+  when something before it in the sweep raises.
 - `collab.py`'s docstring says where the no-text rule is bent, for the
   message alone.
 - **A stop just before a question is sent sends nothing.** `_ask` checks

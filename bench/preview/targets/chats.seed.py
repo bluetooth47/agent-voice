@@ -129,5 +129,9 @@ if run:
             **({"thinking": "Synthetic thought."} if i % 11 == 0 else {})}))
     Path(run).mkdir(parents=True, exist_ok=True)
     (Path(run) / "history.jsonl").write_text("\n".join(lines) + "\n")
+    # Multi-agent M4a: a message receipt last, written by the real
+    # History.receipt -- a crew line, not an exchange.
+    from runtime import History  # noqa: E402
+    History(Path(run) / "history.jsonl").receipt("Theo", "Sora", "")
 
 print(a)
