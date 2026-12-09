@@ -2591,3 +2591,46 @@ fixed before the run, so it stands as written. Loosening it now would be
 choosing the answer after seeing it.
 Synthesized speech is not a person in a room: like §22-24, these numbers
 compare phrases with each other and are not detection rates.
+
+## 62. Multi-agent M1: what a card per agent costs the state file
+
+Measured 2026-12-08 on the i7-1185G7 (8 threads), the venv's Python, a
+scratch `XDG_RUNTIME_DIR`. The script lived in the session's scratch folder
+and is not kept: the real `Daemon._compose` and `StateFile`, four agents
+(the main one and three extras) held busy, and a scripted 74-second
+timeline on a simulated clock -- each agent starts thinking two seconds
+after the last (a 60-character request), says a progress line every four
+seconds while it waits, then speaks eight sentences two seconds apart (a
+reply growing to about 600 characters), one agent at a time. Writes are
+counted after `StateFile`'s own deduplication. "Before" is the same daemon
+with the card fields switched off, so the old fields are identical; the
+sticky fields (`crew`, `agent_files`, `model_lists`, about 4 KB in the live
+state file here, 7 KB in all) are the same in both and left out of the
+sizes.
+
+| | writes | per second | bytes p50 | bytes max | per publish call |
+|---|---|---|---|---|---|
+| quiet room, before | 42 | 0.6 | 517 | 798 | 86 µs |
+| quiet room, after | 70 | 0.9 | 2,248 | 3,854 | 200 µs |
+| quiet room, words ×3, before | 42 | 0.6 | 1,201 | 2,042 | 76 µs |
+| quiet room, words ×3, after | 70 | 0.9 | 4,707 | 8,158 | 225 µs |
+| level meter moving, before | 379 | 5.1 | 465 | 815 | 49 µs |
+| level meter moving, after | 407 | 5.5 | 2,267 | 3,871 | 95 µs |
+
+"Level meter moving" adds the run loop's meter publishes at its real rule
+(a frame every 100 ms, written when the level moves more than 1.5 dB) over
+a random walk between -70 and -20 dB: about five a second, the same before
+and after. The extra writes after are the sentences of the three agents
+not on the single line: before, their publishes changed nothing in the
+payload and were dropped as duplicates; now each one changes its card.
+
+The worst case is bounded by the cap: four cards each with a 1,200-character
+transcript and reply, and the shown one's 1,200-character kept answer, is
+about 11 KB of card text per payload, so at five writes a second about
+55 KB/s to tmpfs for as long as four agents talk at length. Nothing was
+throttled: the plan's rule was to throttle the level publishes, never a
+state change, if the numbers asked for it. Leaving out the sticky fields,
+the readout part goes from 0.3 to 2 KB/s in a quiet room and from 2.4 to
+12 KB/s with the meter moving; with them (about 4 KB on every write, before
+and after) from roughly 28 to 40 KB/s, at 0.1 to 0.2 ms of composing a
+publish. That did not ask for it.

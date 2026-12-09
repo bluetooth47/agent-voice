@@ -79,6 +79,7 @@ import omarchy_skill  # noqa: E402
 import agentvoice_skill  # noqa: E402
 import announce  # noqa: E402
 import readout  # noqa: E402
+import hud_cards  # noqa: E402
 import try_it  # noqa: E402
 import chat_names  # noqa: E402
 import sessions  # noqa: E402
@@ -2432,6 +2433,16 @@ class Daemon:
         except Exception:              # a readout aid must never stop a publish
             self._stale_lasts = []
 
+    def _is_stale(self, p) -> bool:
+        """Whether `p`'s cached turn was cleared from the readout and nothing
+        new has come since: `Persona.last` is the same object it was at the
+        clear (View.publish makes a new one for every publish). The one
+        verdict both the single line (`_compose_line`) and the cards
+        (`_cards_and_floor`) go by, so the two cannot disagree (multi-agent
+        M1, F30)."""
+        last = getattr(p, "last", None)
+        return bool(last) and any(last is d for d in getattr(self, "_stale_lasts", ()))
+
     def expire_readout(self) -> None:
         """Ten minutes with nothing new on the readout: both lines clear
         (readout.KEEP_S). From the run loop's unconditional 2 s poll."""
@@ -4391,19 +4402,40 @@ class Daemon:
                     self._floor.notify_all()
 
     def _take_floor(self, p: Persona) -> bool:
-        """Wait for a turn to speak. False if `p` was stopped meanwhile."""
-        with self._floor:
-            while True:
+        """Wait for a turn to speak. False if `p` was stopped meanwhile.
+
+        Multi-agent M1: while it waits, its card says "reply waiting"
+        (`Persona.waiting`), published the moment it starts waiting rather
+        than when the wait ends -- a ready reply otherwise looks like one
+        still being thought about (F11). The flag is set and cleared under
+        the floor, and published only after letting go of it: the floor is
+        the microphone's lock, publishing takes the state file's, and a
+        thread that waits for one lock while holding the other is how a
+        deadlock starts. One here would be the microphone open with nothing
+        reading the lock poll."""
+        while True:
+            news, taken = False, None
+            with self._floor:
                 if p.interrupt.is_set() or not self.may_speak:
-                    return False
-                owner = self._floor_owner
-                held = (owner is not None and owner is not p and owner.busy
-                        and time.time() < self._floor_until)
-                if not (held or self._speaking or self._hold_speech):
-                    self._floor_owner = p
-                    self._speaking = True
-                    return True
-                self._floor.wait(0.1)
+                    taken = False
+                else:
+                    owner = self._floor_owner
+                    held = (owner is not None and owner is not p and owner.busy
+                            and time.time() < self._floor_until)
+                    if not (held or self._speaking or self._hold_speech):
+                        self._floor_owner = p
+                        self._speaking = True
+                        taken = True
+                    elif not p.waiting:
+                        p.waiting = news = True
+                    else:
+                        self._floor.wait(0.1)
+                if taken is not None and p.waiting:
+                    p.waiting, news = False, True
+            if news:
+                self._recompose()
+            if taken is not None:
+                return taken
 
     def _hold(self, hold: bool) -> None:
         """Hold every reply while somebody is talking to an agent."""
@@ -5053,6 +5085,7 @@ class Daemon:
         elif self.chat_turn(text, last, out, tail_ms):
             return
         persona = self._persona()
+        persona.tool_started = False        # multi-agent M1: this turn's own
         open_turn = persona.open_turn and self.cfg.get_bool("openMicAddressedOnly")
         persona.open_turn = False
         if self.terminal_holds(persona):
@@ -5143,6 +5176,10 @@ class Daemon:
                 if chunk.tool:
                     print(f"  {DIM}[{chunk.tool}]{OFF}", flush=True)
                     tools_seen.append(chunk.tool)       # phase M16: the ring
+                    if not persona.tool_started:
+                        # Multi-agent M1: its card says "working" from now.
+                        persona.tool_started = True
+                        self._recompose()
                 if chunk.error:
                     error = chunk.error
                 if chunk.thinking:
@@ -5874,7 +5911,8 @@ class Daemon:
         """Listen without the wake word, for `p`, until told to stop or
         `openMicIdleMin` passes with nothing said."""
         fresh = self.open_mic is None
-        if self.open_mic is not p:
+        moved = self.open_mic is not p
+        if moved:
             self._open_mic_gen = getattr(self, "_open_mic_gen", 0) + 1
         self.open_mic, self.open_mic_until = p, time.time() + self.open_mic_idle_s()
         if fresh:
@@ -5882,8 +5920,10 @@ class Daemon:
             print(f"  {CYA}● open mic{OFF}  {DIM}({p.label or 'main'}; "
                   f"{mins} min after the last thing said){OFF}", flush=True)
             self.publish_agent()
-            if say:
-                self._say_for(p, "I'm listening. Say stop listening when you're done.")
+        if moved:
+            self._recompose()       # multi-agent M1: the floor, now
+        if fresh and say:
+            self._say_for(p, "I'm listening. Say stop listening when you're done.")
 
     def touch_open_mic(self) -> None:
         if self.open_mic is not None:
@@ -5899,6 +5939,13 @@ class Daemon:
         self._open_mic_why = why
         print(f"  {CYA}● open mic closed{OFF}  {DIM}({why}){OFF}", flush=True)
         self.publish_agent()
+        mic, shown = getattr(self, "_mic_shown", ("off", {}))
+        if not (mic == "followup" and shown.get("window") == "open"):
+            # Multi-agent M1: the floor, now. Not over an open-mic window
+            # nobody is speaking into: the run loop closes that on this very
+            # frame and publishes (phase M2, bug K), and a redraw of it here
+            # would put "listening" up again for an instant after the switch.
+            self._recompose()
         if say:
             self._say_for(p, "Okay. Say my name when you need me.")
 
@@ -5915,6 +5962,7 @@ class Daemon:
             print(f"  {CYA}● open mic{OFF}  {DIM}(now {p.label or 'main'}){OFF}",
                   flush=True)
             self.publish_agent()
+            self._recompose()       # multi-agent M1: the floor, now
 
     def apply_open_mic_command(self, cmd: str | None) -> bool:
         """`agentvoice open-mic on|off [AGENT]`, from the popup's toggle."""
@@ -7092,11 +7140,13 @@ class Daemon:
             # landed: nothing anybody said or any agent answered goes out
             # while the screen is locked. And what was on screen before it
             # stays gone after the unlock (phase M3).
+            # Multi-agent M1: an allow-list now (hud_cards.strip_for_lock),
+            # so `cards`, `floor` and whatever text key comes next are off
+            # the lock screen unless let in on purpose. The cards start again
+            # from nothing after the unlock.
             self.readout_for().lock()
-            return "locked", {k: v for k, v in extra.items()
-                              if k not in ("transcript", "reply", "partial", "thinking",
-                                           "who", "who_label", "collab", "tasks",
-                                           "last_reply", "preview", "unprompted")}
+            self._card_order = []
+            return "locked", hud_cards.strip_for_lock(extra)
         # phase M2, bug I: why a rebuild ended an agent's conversation, for
         # the HUD's extra line. Here rather than in the sticky fields so that
         # a lock, above, takes it off the screen with everything else.
@@ -7120,7 +7170,89 @@ class Daemon:
             for_whom = self.collab.working_for(shown) if shown is not None else ""
             if for_whom and extra.get("who_label"):
                 extra["who_label"] = f"{extra['who_label']} (for {for_whom})"
-        return state, extra
+        return state, {**extra, **self._card_fields(extra)}
+
+    def _card_fields(self, extra: dict) -> dict:
+        """`cards` and `floor` for an unlocked payload (multi-agent M1): one
+        card per agent with a reason to be on screen, built by hud_cards
+        from what the daemon already knows, and the floor from today's open
+        microphone and capture. `extra` is the payload as composed so far.
+        Never stops a publish: a failure gives no cards and says so in the
+        journal once."""
+        try:
+            return self._cards_and_floor(extra)
+        except Exception as e:          # noqa: BLE001 - a readout aid
+            self.say_once("hud-cards", f"  {YEL}hud cards: {type(e).__name__}: {e}{OFF}")
+            return {"cards": [], "floor": {}}
+
+    def _cards_and_floor(self, extra: dict) -> dict:
+        """The agent the single line shows takes its words from that line,
+        so its card says exactly what the old readout said, the readout's
+        own clearing included. Every other agent's words come from
+        `Persona.last`, judged by `_is_stale` exactly as the line judges a
+        cached turn: words cleared from the screen stay off every card,
+        before and after an unlock, until that agent says something new."""
+        crew = self.crew_mode
+        mic_state, mic_extra = getattr(self, "_mic_shown", ("off", {}))
+        who = str(extra.get("who", "") or "")
+        if not crew:
+            shown = self._main
+        elif who:
+            shown = self._persona_by_id(who)
+        else:
+            # The main agent is "" in crew mode, and so is nobody: the label
+            # tells them apart, as in readout.compose.
+            shown = self._main if extra.get("who_label") else None
+        preview = bool(extra.get("preview"))
+        if preview and shown is None:
+            shown = self._main
+        target = self._capture_for if crew else self._main
+        announcing = getattr(self, "_announcing", None)
+        records = []
+        for p in self.personas():
+            if p is shown and preview:
+                activity = "speaking"       # the sample turn is a real speaking payload
+            elif not crew:
+                # One agent: its turn runs on the run loop, and the payload
+                # is that turn's.
+                activity = mic_state if mic_state in ("thinking", "speaking") else "idle"
+            elif (p.busy or p is announcing) and p.state in ("thinking", "speaking"):
+                activity = p.state
+            else:
+                # Idle, or a turn in its last moments: _turn sets "idle"
+                # (and a turn's end publishes "listening") while its thread
+                # is still alive, and recomposes then, so the card goes at
+                # the turn's end rather than at whatever publishes next.
+                activity = "idle"
+            if p is shown:
+                transcript = str(extra.get("transcript", "") or "")
+                reply = str(extra.get("reply", "") or "")
+                kept = str(extra.get("last_reply", "") or "")
+                stale = False       # judged already, in _compose_line and the readout
+            else:
+                last = p.last or {}
+                transcript = str(last.get("transcript", "") or "")
+                reply = str(last.get("reply", "") or "")
+                kept, stale = "", self._is_stale(p)
+            records.append(hud_cards.Record(
+                id=collab.external(p.id),
+                label=p.label or ("Agent Voice" if p.main else p.id),
+                activity=activity, transcript=transcript, reply=reply, kept=kept,
+                stale=stale, waiting=bool(getattr(p, "waiting", False)),
+                working_for=self.collab.working_for(p) if p.busy else "",
+                tool=bool(getattr(p, "tool_started", False))))
+        mic = hud_cards.Mic(
+            state=mic_state,
+            target=collab.external(target.id) if target is not None else "",
+            window=str(mic_extra.get("window", "") or ""))
+        om = getattr(self, "open_mic", None)
+        open_mic = ({"id": collab.external(om.id), "label": om.label,
+                     "until": round(getattr(self, "open_mic_until", 0.0))}
+                    if om is not None else None)
+        out = hud_cards.compose(records, mic, open_mic,
+                                order=getattr(self, "_card_order", ()))
+        self._card_order = [c["id"] for c in out["cards"]]
+        return out
 
     def _compose_line(self, state: str, extra: dict) -> tuple[str, dict]:
         """What the one line on screen shows, given the microphone's state.
@@ -7163,13 +7295,18 @@ class Daemon:
             if shown is not None:
                 merged = {**shown.last, "who": shown.id, "who_label": shown.label,
                           "live": live}
+                if self._is_stale(shown):
+                    # A task that ran on through a lock and has said nothing
+                    # since: its words from before it stay off the screen
+                    # (multi-agent M1, finding 4), as for the cached turn below.
+                    merged.update(transcript="", reply="")
                 if "level_db" in extra:
                     merged["level_db"] = extra["level_db"]
                 return shown.state, merged
             recent = self._recent
             if recent is not None:
                 cached = recent.last or {}
-                if any(cached is d for d in getattr(self, "_stale_lasts", ())):
+                if self._is_stale(recent):
                     # Cleared from the readout since (phase M3).
                     cached = {k: v for k, v in cached.items()
                               if k not in ("transcript", "reply")}
@@ -7296,6 +7433,7 @@ class Daemon:
         p.follow_up = False
         p.ends_pending = False      # phase M4: about the turn before this one
         p.turn_error = ""           # collab: this turn's own, not the last one's
+        p.tool_started = False      # multi-agent M1: likewise
         turn = dict(last)
         p.last, p.state, p.started_at = turn, "thinking", time.time()
         self._last_target = p
@@ -7330,6 +7468,7 @@ class Daemon:
             p.turn_error = p.turn_error or type(e).__name__    # collab: not "completed"
         finally:
             p.state = "idle"
+            p.waiting = False       # multi-agent M1: never left saying "reply waiting"
             p.finished_at = time.time()
             with self._floor:
                 if self._floor_owner is p:
