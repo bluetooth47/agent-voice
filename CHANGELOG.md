@@ -5,6 +5,34 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Fix · A stop in the first instant of a question is not lost (2026-12-08)
+
+Not a milestone. "Sora, stop" while Sora's side turn for a question was
+just starting reached an adapter that had no CLI process yet: Claude
+Code's and Codex's `cancel()` kill a process that exists and leave no
+flag, so the CLI then started and ran its whole turn (up to
+`QUESTION_TIMEOUT_S`) after the person said stop. The answer was thrown
+away ("The question was stopped."), so nothing wrong was delivered, but
+the work ran. M4a closed the part of the window before `send()` was
+called; a stop between that check and the CLI starting inside `send()`
+was still lost.
+
+- **A watcher thread in place of the deadline timer** (`Runtime._ask`,
+  `ASK_WATCH_TICK_S` 0.1): every tick while the side turn is under way, a
+  question no longer active is cancelled again, so the first tick after
+  the CLI exists kills it. At the deadline it marks the answer late and
+  cancels, as the timer did, and keeps cancelling until the turn ends.
+  The turn's `finally` ends it and joins it (daemonised besides), so no
+  watcher outlives its question.
+- **Unchanged:** who may stop a question, what the asker is told, the
+  per-chunk check, the late check after registering, M4a's check before
+  `send()`, the deadline's wording and the audit.
+- Tests: a side adapter that ignores a cancel arriving before its process
+  exists, stopped inside `send()` at that moment, ends within a second
+  (five with the re-cancel removed); the deadline ends a turn that will
+  not answer near the deadline, not at the adapter's ceiling; no watcher
+  thread survives an answered, stopped or late question.
+
 ## Multi-agent M11 · The task cap follows the Crew map (2026-12-08)
 
 From the multi-agent plan (F28, D14, M11) and review finding 14. The
