@@ -1,0 +1,31 @@
+{
+ "_scene": "Unlocked again with nothing new: Hazel's delegated task kept running through the lock, so her card is back, with no words from before it. `tasks` and `collab` are what _compose writes today while a task runs (Task.public: names and ids, never the brief or the request), and who_label carries '(for Theo)' as it does.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "hazel",
+ "who_label": "Hazel (for Theo)",
+ "transcript": "",
+ "reply": "",
+ "collab": "Hazel (for Theo): working",
+ "tasks": [{"id": "d4e5f60718a1b2c3", "kind": "delegate", "from": "main", "to": "hazel", "from_label": "Theo", "to_label": "Hazel", "state": "active", "created": 1796731000.0}],
+ "live": {"": "idle", "hazel": "thinking", "sora": "idle", "juno": "idle"},
+ "crew": [{"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
+ "open_mic": {},
+ "floor": {},
+ "cards": [
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

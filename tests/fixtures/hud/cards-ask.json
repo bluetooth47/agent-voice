@@ -1,0 +1,29 @@
+{
+ "_scene": "Theo asked Sora. An ask's target gets no card: only 'asked Sora' on Theo's card shows it, while Sora's side turn shows in `live`. Open mic off, so nobody holds the floor.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "",
+ "who_label": "Theo",
+ "transcript": "Is the build green?",
+ "reply": "",
+ "live": {"": "thinking", "sora": "thinking"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
+ "open_mic": {},
+ "floor": {},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "Is the build green?", "reply": "", "kept": "", "for": "", "marks": [{"kind": "asked", "other": "Sora"}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

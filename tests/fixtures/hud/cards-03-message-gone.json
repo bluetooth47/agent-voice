@@ -1,0 +1,32 @@
+{
+ "_scene": "03 with the message mark gone (revoked): the erase. Nothing of the message may be left on the screen, on a hovered card either. Open mic is on, so the floor row the picture omits is drawn above the cards: with open mic off nobody holds the floor between windows.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "hazel",
+ "who_label": "Hazel",
+ "transcript": "",
+ "reply": "Drafting the new pop-up.",
+ "live": {"": "thinking", "sora": "thinking", "hazel": "thinking", "juno": "thinking"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
+ "open_mic": {"who": "Theo", "id": "main", "until": 1796731800},
+ "floor": {"id": "main", "label": "Theo", "open": true, "window": "", "until": 1796731800},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": true, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": []},
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "", "marks": []},
+  {"id": "juno", "label": "Juno", "state": "waiting", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "marks": []}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

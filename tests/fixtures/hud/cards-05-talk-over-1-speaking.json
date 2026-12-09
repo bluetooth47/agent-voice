@@ -1,0 +1,30 @@
+{
+ "_scene": "Talk-over frame 1: Theo speaking his answer, Sora holds the floor with the window open.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "speaking",
+ "who": "",
+ "who_label": "Theo",
+ "transcript": "How’s the rollout looking?",
+ "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.",
+ "live": {"": "speaking", "sora": "idle"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
+ "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 1796731800},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "speaking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "marks": []},
+  {"id": "sora", "label": "Sora", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "", "for": "", "marks": []}
+ ],
+ "talk_over": {"available": true, "why": "headset"}
+}
