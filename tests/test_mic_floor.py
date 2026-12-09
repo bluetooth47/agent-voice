@@ -63,10 +63,20 @@ class TestWhoHoldsIt:
 
     @pytest.mark.parametrize("how", sorted(HOWS))
     def test_nothing_moves_while_off(self, how):
+        """Nor is anything remembered: an agent addressed while open mic is
+        off is the daemon's "last spoken to", never the last holder."""
         f = floor()
         assert f.address(B, how) is False
         assert f.holder is None and not f.open
-        assert f.last is B, "what open-mic on with no agent picks"
+        assert f.last is None
+
+    def test_the_last_holder_is_one_that_held_it(self):
+        f = floor()
+        f.start(A)
+        f.address(B, "name")
+        f.end("turned off")
+        f.address(C, "wake")
+        assert f.last is B
 
     def test_the_holder_named_again_starts_the_idle_time_again(self):
         clock = Clock()
@@ -161,6 +171,37 @@ class TestWhoHoldsIt:
         assert f.unnamed() is B
 
 
+class TestOneAtATime:
+    def test_a_move_racing_a_close_leaves_it_closed(self):
+        """The run loop's address() and a lock seen on the speech watcher's
+        thread (end()) at once. address() reads the holder and then sets
+        it; without the floor's lock a close landing in between was undone
+        and the open mic reopened behind the lock."""
+        entered, go = threading.Event(), threading.Event()
+        blocking = []
+
+        def idle(holder):
+            if blocking:
+                entered.set()
+                go.wait(2.0)
+            return 60.0
+        f = MicFloor(clock=Clock(), idle_s=idle)
+        f.start(A)
+        blocking.append(True)
+        mover = threading.Thread(target=f.address, args=(B, "name"))
+        mover.start()
+        assert entered.wait(2.0)
+        blocking.clear()
+        closer = threading.Thread(target=f.end, args=("the screen locked",))
+        closer.start()
+        closer.join(0.2)        # with the lock it waits for the move
+        go.set()
+        mover.join(2.0)
+        closer.join(2.0)
+        assert not mover.is_alive() and not closer.is_alive()
+        assert not f.open and f.holder is None and f.why == "the screen locked"
+
+
 class TestRoutingTable:
     """Every combination of a name in the transcript, a wake hit, confirmed
     or not, and a holder: the one recipient M7's rules say, or none."""
@@ -189,6 +230,26 @@ class TestRoutingTable:
 class TestWhoTheSwitchPicks:
     def test_asked(self):
         assert pick(B, A, C, "main") is B
+
+    def test_off_wake_sora_type_to_hazel_switch_on_is_hazel(self, crew):
+        """The reviewer's case, through the daemon: with open mic off, Sora
+        woken and then a message typed to Hazel; the switch with no agent
+        opens it for Hazel, the last spoken to, because Sora never held the
+        floor. Had Sora held it before, she is the last holder."""
+        d = crew
+        d.enabled, d.locked, d.yielded = True, False, False
+        d.pipe = crew_pipe(heard="sora")
+        sora, hazel = d.crew["sora"], d.crew["hazel"]
+        d._send(d._woken(), "check the build", {}, {}, kind="wake", woken=sora)
+        d._send(hazel, "and the docs", {}, {}, typed=True)
+        assert d.sent == [("Sora", "check the build"), ("Hazel", "and the docs")]
+        d.apply_open_mic_command("open-mic on")
+        assert d.open_mic is hazel
+        d.start_open_mic(sora, say=False)
+        d.apply_open_mic_command("open-mic off")
+        d._send(hazel, "one more", {}, {}, typed=True)
+        d.apply_open_mic_command("open-mic on")
+        assert d.open_mic is sora
 
     def test_the_last_holder_then_the_last_spoken_to_then_main(self):
         assert pick(None, A, C, "main") is A
@@ -782,3 +843,176 @@ def test_one_verb_two_switches_one_door():
     assert len(re.findall(r'send_command "open-mic', cli)) == 2       # on, off
     calls = _calls_in(ROOT / "daemon" / "wake_listen.py", {"apply_open_mic_command"})
     assert calls == {("run", "apply_open_mic_command")}
+
+
+# --- review round 1: the real session polls, a removed holder, quarantine -----------
+
+def _counted(d, monkeypatch, name):
+    """Wrap the daemon's real `name` (a session poll) to count its calls and
+    say whether one is under way."""
+    real = getattr(d, name)
+    calls = {"n": 0, "inside": False}
+
+    def wrapped(*a, **k):
+        calls["n"] += 1
+        calls["inside"] = True
+        try:
+            return real(*a, **k)
+        finally:
+            calls["inside"] = False
+    monkeypatch.setattr(d, name, wrapped)
+    return calls
+
+
+def _closes(d, monkeypatch, calls):
+    """Record each close of the floor: (polls so far, inside a poll, why)."""
+    closed = []
+    real_end = d._mic_floor.end
+
+    def end(why):
+        if d._mic_floor.holder is not None:
+            closed.append((calls["n"], calls["inside"], why))
+        return real_end(why)
+    monkeypatch.setattr(d._mic_floor, "end", end)
+    return closed
+
+
+def _no_open_floor(payloads):
+    return all(not (p.get("floor") or {}).get("open") for _t, p in payloads)
+
+
+@pytest.mark.parametrize("poll,why", [
+    ("reconcile_lock", "the screen locked"),
+    ("reconcile_yield", "the microphone was lent to another program"),
+])
+def test_the_session_poll_closes_the_open_mic(crew, monkeypatch, poll, why):
+    """The real 2 s poll, not `agentvoice lock`: the session reports a lock
+    (or another program recording), and the open mic closes in the first
+    poll that sees it, saying why; when the lock (or the recording) ends,
+    nothing reopens it. Driven twice, because the stop that a lock or a
+    lent microphone makes drains the rest of the scripted queue as echo."""
+    import frame_loop
+    import wake_listen
+    d = crew
+    sora = d.crew["sora"]
+    session = {"on": False}
+    if poll == "reconcile_lock":
+        monkeypatch.setattr(wake_listen, "session_locked", lambda: session["on"])
+    else:
+        d.cfg._values["yieldToRecorders"] = True
+        monkeypatch.setattr(wake_listen, "other_recorders",
+                            lambda pid: ["obs"] if session["on"] else [])
+    calls = _counted(d, monkeypatch, poll)
+    closed = _closes(d, monkeypatch, calls)
+    seen = {}
+
+    def flip():
+        session["on"] = True
+        seen["polls"] = calls["n"]
+    items = [lambda: d.start_open_mic(sora, say=False)]
+    items += [frame_loop.QUIET] * 12 + [flip] + [frame_loop.QUIET] * 30
+    items += [frame_loop.stop()]
+    clock = frame_loop.Clock()
+    first, _ = frame_loop.drive(d, monkeypatch, items, pipe=crew_pipe(), clock=clock,
+                                keep=(poll,))
+    assert seen["polls"] >= 1, "the poll never ran before the flip"
+    assert closed == [(seen["polls"] + 1, True, why)], closed
+    assert d.open_mic is None and d._open_mic_why == why
+    # The session comes back: nothing reopens it.
+    session["on"] = False
+    back = calls["n"]
+    items = [frame_loop.QUIET] * 25 + [frame_loop.stop()]
+    more, _ = frame_loop.drive(d, monkeypatch, items, pipe=crew_pipe(), clock=clock,
+                               keep=(poll,))
+    assert calls["n"] > back and not d.locked and not d.yielded, "never came back"
+    assert d.open_mic is None and len(closed) == 1
+    assert _no_open_floor(more)
+
+
+def test_the_listening_gate_closes_it_when_nothing_told_it(crew, monkeypatch):
+    """The gate is the backstop: a lock that reaches `locked` without the
+    lock poll telling the floor (here set straight on the daemon) still
+    closes the open mic on the next frame, and the unlock reopens nothing."""
+    import frame_loop
+    d = crew
+    sora = d.crew["sora"]
+    clock = frame_loop.Clock()
+    closed, seen = [], {}
+    real_end = d._mic_floor.end
+    monkeypatch.setattr(d._mic_floor, "end",
+                        lambda why: closed.append((clock.now, why)) or real_end(why))
+
+    def lock():
+        d.locked = True
+        seen["lock"] = clock.now
+    items = [lambda: d.start_open_mic(sora, say=False)] + [frame_loop.QUIET] * 3
+    items += [lock] + [frame_loop.QUIET] * 3 + [lambda: setattr(d, "locked", False)]
+    items += [frame_loop.QUIET] * 8 + [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=crew_pipe(), clock=clock)
+    assert closed and closed[0][1] == "the screen locked", closed
+    assert closed[0][0] - seen["lock"] <= frame_loop.FRAME_S + 1e-6
+    assert d.open_mic is None
+    assert _no_open_floor([(t, p) for t, p in payloads if t > seen["lock"]])
+
+
+def test_push_to_talk_never_primes_a_removed_holder(crew, monkeypatch):
+    """A holder removed by a refresh outside the wake-phase poll is not
+    primed by push-to-talk (its old adapter started under its old flags,
+    around catch_up_flags): the open mic ends, saying why, and the key goes
+    to whoever it would have gone to with no open mic."""
+    import frame_loop
+    d = crew
+    sora = d.crew["sora"]
+    primed = []
+    monkeypatch.setattr(d, "prime_agent", lambda: primed.append(d._persona().label))
+    items = [lambda: d.start_open_mic(sora, say=False), lambda: d.busy(sora)]
+    items += [frame_loop.QUIET] * 2
+    items += [lambda: d.crew.pop("sora"), frame_loop.command("talk")]
+    items += [frame_loop.LOUD] * 4 + [frame_loop.command("talk-end")]
+    items += [frame_loop.QUIET] * 3 + [frame_loop.stop()]
+    frame_loop.drive(d, monkeypatch, items, pipe=crew_pipe("check the build"))
+    assert "Sora" not in primed, primed
+    assert d.open_mic is None and d._open_mic_why == "its agent is gone"
+    assert d.sent == [("Theo", "check the build")], d.sent
+
+
+def pipe_window_closed(payloads):
+    """The last payload is not an open-mic window."""
+    last = payloads[-1][1]
+    return not (last["state"] == "followup" and last.get("window") == "open")
+
+
+def test_a_quarantined_holder_closes_it_and_says_why(crew, monkeypatch):
+    """D4: quarantined, read fresh from the settings like every crew check.
+    The open mic closes within a poll, its open window with it, saying why;
+    a switch with
+    no agent passes over the quarantined agent; and push-to-talk does not
+    hand it the key as holder."""
+    import frame_loop
+    d = crew
+    sora = d.crew["sora"]
+    d.busy(d._main)
+    items = [lambda: d.start_open_mic(sora, say=False)] + [frame_loop.QUIET] * 2
+    items += [lambda: d.cfg._values.__setitem__("crewQuarantine", ["sora"])]
+    items += [frame_loop.QUIET] * 14 + [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=crew_pipe())
+    assert d.open_mic is None and d._open_mic_why == "its agent is quarantined"
+    assert pipe_window_closed(payloads), "its open window stayed up"
+    d._last_target = sora
+    d.apply_open_mic_command("open-mic on")
+    assert d.open_mic is d._main, "a switch handed it to a quarantined agent"
+    d.end_open_mic("turned off")
+    d.cfg._values["crewQuarantine"] = []
+    d.start_open_mic(sora, say=False)
+    d.cfg._values["crewQuarantine"] = ["sora"]
+    assert d._talk_target() is not sora or d.open_mic is None
+    assert d.open_mic is None and d._open_mic_why == "its agent is quarantined"
+
+
+def test_an_unreadable_quarantine_list_closes_it(crew):
+    """A guard that cannot tell closes."""
+    d = crew
+    d.start_open_mic(d.crew["sora"], say=False)
+    d.cfg._values["crewQuarantine"] = "nobody"
+    assert d._floor_refusal(d.crew["sora"]) == "the crew settings can't be read"
+    assert d._floor_refusal(d.crew["sora"], quarantine=False) == ""

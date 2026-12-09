@@ -36,6 +36,8 @@ prints, publishes and decides what "gone" means; this decides who.
 """
 from __future__ import annotations
 
+import functools
+import threading
 import time
 
 #: Every way a person addresses an agent. Nothing outside this set moves
@@ -69,10 +71,15 @@ def recipient(named, woken, confirmed: bool, holder):
 
 
 def pick(asked, last_holder, last_spoken, main, alive=lambda agent: True):
-    """Who `open-mic on` opens it for: the agent asked for; with none asked,
-    the floor's last holder, else the agent last spoken to, else the main
-    agent. `alive` says whether a remembered agent is still there to hold
-    it (deleted, switched off and the Guide's ended session are not)."""
+    """Who `open-mic on` opens it for, in the plan's order (M3, D10): the
+    agent asked for; with none asked, the floor's last holder -- an agent
+    that actually held the floor while open mic was on (`MicFloor.last`) --
+    else the agent last spoken to -- the one the person last addressed by
+    any means, a typed message included (the daemon's `_last_target`) --
+    else the main agent. A wake or a name while open mic is off makes an
+    agent the last spoken to, never the last holder. `alive` says whether a
+    remembered agent may still hold it (deleted, switched off, quarantined,
+    handed to a terminal and the Guide's ended session may not)."""
     if asked is not None:
         return asked
     for agent in (last_holder, last_spoken):
@@ -81,14 +88,28 @@ def pick(asked, last_holder, last_spoken, main, alive=lambda agent: True):
     return main
 
 
+def _locked(method):
+    """Run `method` under the floor's own lock: the run loop addresses it
+    while the speech watcher's lock poll may be ending it (M3 review)."""
+    @functools.wraps(method)
+    def run(self, *a, **k):
+        with self._lock:
+            return method(self, *a, **k)
+    return run
+
+
 class MicFloor:
     """The open microphone's holder, until when, and what it was last.
 
     `idle_s(holder)` is how long it stays open with nothing said, read each
     time it is started or touched so a changed setting applies at once.
+    Every method that reads and then changes it holds one re-entrant lock:
+    the run loop moves it while another thread (a lock seen mid-reply) may
+    be closing it, and a move must not reopen a floor that was just closed.
     """
 
     def __init__(self, clock=time.time, idle_s=None) -> None:
+        self._lock = threading.RLock()
         self._clock = clock
         self._idle_s = idle_s or (lambda holder: 600.0)
         #: The agent unnamed speech goes to while open mic is on; None off.
@@ -104,8 +125,8 @@ class MicFloor:
         self.gen = 0
         #: Why it last closed, for the Guide's summary.
         self.why = ""
-        #: The last agent that held it or was addressed, kept while it is
-        #: off: what `open-mic on` with no agent opens it for.
+        #: The last agent that held it while open mic was on (not the Guide),
+        #: kept while it is off: what `open-mic on` with no agent prefers.
         self.last = None
         self._woken = None          # (agent, until)
 
@@ -116,24 +137,27 @@ class MicFloor:
     def _idle(self, agent) -> float:
         return float(self._idle_s(agent))
 
+    @_locked
     def start(self, agent, pin: bool = False) -> tuple[bool, bool]:
         """Turn it on for `agent`, or hand it over if it is on. Returns
         (fresh, moved): whether it was off, whether the holder changed."""
         fresh = self.holder is None
         moved = self.holder is not agent
+        until = self._clock() + self._idle(agent)
         if moved:
             self.gen += 1
-        self.holder, self.pinned = agent, bool(pin)
-        self.until = self._clock() + self._idle(agent)
+        self.holder, self.pinned, self.until = agent, bool(pin), until
         if not pin:
             self.last = agent
         return fresh, moved
 
+    @_locked
     def touch(self) -> None:
         """Something was said: the idle time starts again."""
         if self.holder is not None:
             self.until = self._clock() + self._idle(self.holder)
 
+    @_locked
     def end(self, why: str):
         """Turn it off. Returns the holder it had, or None if it was off."""
         prev = self.holder
@@ -143,13 +167,15 @@ class MicFloor:
         self.holder, self.until, self.pinned, self.why = None, 0.0, False, why
         return prev
 
+    @_locked
     def expired(self) -> bool:
         return self.holder is not None and self._clock() >= self.until
 
+    @_locked
     def address(self, agent, how: str, expect: int | None = None) -> bool:
         """The person addressed `agent` by `how`. True when the floor moved
-        to it. With open mic off nothing moves, but the agent is what a
-        later `open-mic on` with no agent picks. Pinned, nothing moves.
+        to it. With open mic off nothing moves and nothing is remembered
+        (the daemon's "last spoken to" covers that). Pinned, nothing moves.
         `expect`, a generation: move only if the floor has not changed since
         it was read (M4b's pass)."""
         if how not in HOWS:
@@ -160,19 +186,17 @@ class MicFloor:
             self._woken = (agent, self._clock() + WOKEN_S)
         if expect is not None and expect != self.gen:
             return False
-        if self.pinned:
-            return False
-        self.last = agent
-        if self.holder is None:
+        if self.pinned or self.holder is None:
             return False
         if self.holder is agent:
             self.touch()
             return False
+        until = self._clock() + self._idle(agent)
         self.gen += 1
-        self.holder = agent
-        self.until = self._clock() + self._idle(agent)
+        self.holder, self.until, self.last = agent, until, agent
         return True
 
+    @_locked
     def gone(self, agent, why: str = "its agent is gone") -> bool:
         """`agent` was deleted, switched off or ended: it holds nothing and
         is remembered for nothing. True if it held the open mic, which is
@@ -192,6 +216,7 @@ class MicFloor:
         knows and this does not, so None."""
         return self.holder
 
+    @_locked
     def woken(self):
         """The agent whose name the wake engine heard in the last WOKEN_S,
         or None."""
@@ -200,6 +225,7 @@ class MicFloor:
             return None
         return w[0]
 
+    @_locked
     def expire_woken(self) -> bool:
         """Drop a `woken` mark whose time is up. True if one went, so the
         caller redraws."""
@@ -209,6 +235,7 @@ class MicFloor:
             return True
         return False
 
+    @_locked
     def forget_woken(self) -> None:
         """A lock: nothing about who was just heard stays."""
         self._woken = None

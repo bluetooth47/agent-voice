@@ -186,10 +186,13 @@ class Script:
         return len(self._items)
 
 
-def drive(daemon, monkeypatch, items, *, pipe=None, clock=None):
+def drive(daemon, monkeypatch, items, *, pipe=None, clock=None, keep=()):
     """Run `daemon.run()` over `items` until they run out (or an action
     raises Done). Returns (payloads, clock): every state-file payload as
-    (fake time, dict), in order."""
+    (fake time, dict), in order. `keep` names the session polls
+    (`reconcile_lock`, `reconcile_yield`) to leave real, for a test that
+    drives the 2 s poll itself with `session_locked` or `other_recorders`
+    stood in for."""
     import wake_listen
 
     clock = clock or Clock()
@@ -221,7 +224,8 @@ def drive(daemon, monkeypatch, items, *, pipe=None, clock=None):
     daemon.pipe = pipe or Pipe()
     daemon.enabled, daemon.locked, daemon.yielded = True, False, False
     for name in ("reconcile_lock", "reconcile_yield"):
-        monkeypatch.setattr(daemon, name, lambda *a, **k: None)
+        if name not in keep:
+            monkeypatch.setattr(daemon, name, lambda *a, **k: None)
     # The settings poll reads files and rebuilds agents; nothing here changes
     # a setting, so only the parts that matter to these tests run.
     monkeypatch.setattr(daemon, "refresh",

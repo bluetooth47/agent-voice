@@ -27,7 +27,8 @@ and speech with no name goes to the floor and nowhere else.
   Push-to-talk with no name goes to the holder.
 - **The switches** (finding 11): `agentvoice open-mic on` with no agent now
   reaches the daemon with no agent, and opens it for whoever had the floor
-  last, else the agent last spoken to, else the main agent. The popup's
+  last while it was on, else the agent last spoken to, else the main
+  agent. The popup's
   switch and the Conversation page's button both send no agent, so both
   used to open it for the main agent whatever you had been doing.
   `open-mic on main` is the main agent.
@@ -36,6 +37,10 @@ and speech with no name goes to the floor and nowhere else.
   the open mic survived a lock and was back on at the unlock. It now ends
   when the lock or the lent microphone is seen, and says which ("the
   screen locked").
+- **A holder that may no longer hold it closes it** (D4): deleted, switched
+  off, handed to a terminal or quarantined, checked every two seconds and
+  before push-to-talk would start its agent, which could otherwise have
+  run a deleted agent's old adapter.
 - The HUD card of an agent just woken says "Wake phrase detected" (the
   `woken` mark); the floor says `talk` while push-to-talk is held.
 - Wording: the Conversation page's open-mic paragraph, `openMicAuto`'s

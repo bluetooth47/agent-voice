@@ -6080,9 +6080,9 @@ class Daemon:
 
     def _floor_alive(self, p: Persona) -> bool:
         """Whether a remembered agent may still be handed the open mic: still
-        set up, not the Guide's ended session, not handed to a terminal."""
-        return ((p is self._main or self.crew.get(p.id) is p)
-                and not getattr(p, "guide", False) and not p.terminal)
+        set up, not handed to a terminal, not quarantined (D4), and not the
+        Guide's ended session."""
+        return not getattr(p, "guide", False) and not self._floor_refusal(p)
 
     def apply_open_mic_command(self, cmd: str | None) -> bool:
         """`agentvoice open-mic on [AGENT] | off`, from the popup's toggle
@@ -7488,8 +7488,17 @@ class Daemon:
         is on (multi-agent M3: unnamed speech goes to the floor and nowhere
         else), else whoever was spoken to last -- unless the sentence starts
         with somebody else's name."""
-        if self.open_mic is not None:
-            return self.open_mic
+        om = self.open_mic
+        if om is not None:
+            # Only a holder that may still hold it (M3 review): one deleted by
+            # a refresh outside the wake-phase poll would otherwise be primed
+            # -- its old adapter started under its old flags -- around
+            # catch_up_flags. Such a holder ends the open mic, and says why.
+            why = self._floor_refusal(om)
+            if not why:
+                return om
+            self.end_open_mic(why)
+            self._mic_floor.gone(om)
         p = self._last_target
         if p is None or (p is not self._main and self.crew.get(p.id) is not p):
             return self._main
@@ -7713,12 +7722,55 @@ class Daemon:
             return False
         if not crew:
             return True
-        if om is not self._main and self.crew.get(om.id) is not om:
-            self.end_open_mic("its agent is gone")
+        why = self._floor_refusal(om, quarantine=False)
+        if why:
+            self.end_open_mic(why)
             self._mic_floor.gone(om)        # and not what a switch picks next
             return False
-        return not (om.busy or om.follow_up or self._speaking or self._hold_speech
-                    or self._due_follow_up_blocked())
+        if om.busy or om.follow_up or self._speaking or self._hold_speech \
+                or self._due_follow_up_blocked():
+            return False
+        # D4: quarantined closes it too. Read fresh, as every crew check is,
+        # so only here, as a window is about to open for it -- not on every
+        # frame it is busy.
+        why = self._floor_refusal(om)
+        if why:
+            self.end_open_mic(why)
+            self._mic_floor.gone(om)
+            return False
+        return True
+
+    def _floor_poll(self) -> None:
+        """The 2 s poll's look at the floor's holder (D4): closes the open
+        mic, saying why, when it may no longer hold it. Not the Guide's."""
+        om = self.open_mic
+        if om is None or not self.crew_mode or getattr(om, "guide", False):
+            return
+        why = self._floor_refusal(om)
+        if why:
+            self.end_open_mic(why)
+            self._mic_floor.gone(om)
+
+    def _floor_refusal(self, p: Persona, quarantine: bool = True) -> str:
+        """Why `p` may not hold the open mic now, or "" (multi-agent M3, D4):
+        deleted or switched off, handed to a terminal, or -- read fresh from
+        the settings, as collaboration reads them -- quarantined, or the
+        quarantine list unreadable (a guard that cannot tell closes). The
+        Guide holds it by its own rules (end_guide)."""
+        if p is not self._main and self.crew.get(p.id) is not p:
+            return "its agent is gone"
+        if p.terminal:
+            return "moved to a terminal"
+        if quarantine and not getattr(p, "guide", False):
+            try:
+                q = self.collab._quarantine()
+            except Exception:           # noqa: BLE001 -- a guard closes
+                q = None
+            if q is None:
+                return "the crew settings can't be read"
+            if collab.external(p.id) in q:
+                return "its agent is quarantined"
+        return ""
 
     def _due_follow_up_blocked(self) -> bool:
         """Another agent is mid-reply: the open microphone waits for it."""
@@ -8006,6 +8058,11 @@ class Daemon:
                     # never run again and the microphone would stay lent
                     # forever. That exact bug shipped once already.
                     self.reconcile_yield()
+                    # Multi-agent M3, D4: a holder deleted, switched off,
+                    # handed to a terminal or quarantined since -- the crew
+                    # read fresh -- ends the open mic, even with its window
+                    # open, which closes on this frame (phase M2, bug K).
+                    self._floor_poll()
                     # phase M3: ten idle minutes and the readout clears --
                     # here, above the gate, so a muted or lent microphone
                     # does not keep the last exchange on screen for hours
@@ -8057,14 +8114,17 @@ class Daemon:
                     self._held_wake = None
                     self._talk_held = False
                     self._mic_floor.forget_woken()
-                    # Multi-agent M3: and the open mic closes here, on the
-                    # frame the lock or the lent microphone is first seen.
-                    # open_mic_due() is where a lock and a lent microphone
+                    # Multi-agent M3: and the open mic closes here too, the
+                    # backstop for a lock or a lent microphone that reached
+                    # these flags without the poll telling the floor
+                    # (_lock_ends_open_mic). open_mic_due() is where those
                     # end it and a mute holds it, and it was only ever asked
-                    # past this gate -- so behind a lock it was never asked,
-                    # and the open mic came back on by itself at the unlock
-                    # (found by test_mic_floor's frame-loop lock test).
-                    if self.open_mic is not None:
+                    # past this gate, so behind a lock it never was. The
+                    # locked payload goes out first: closing re-describes
+                    # the state file, which rewrites the last payload as it
+                    # stands, and that must not be one from before the lock.
+                    if self.open_mic is not None and (self.locked or self.yielded):
+                        self._publish(**last)
                         self.open_mic_due(crew)
                     # And a capture already underway is abandoned rather than
                     # suspended. Leaving the phase alone looked harmless --
