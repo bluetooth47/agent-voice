@@ -20,8 +20,8 @@
  "reply": "",
  "live": {"": "thinking", "sora": "capture"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
- "open_mic": {"who": "Sora", "id": "sora", "until": 1765238400},
- "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 1765238400},
+ "open_mic": {"who": "Sora", "id": "sora", "until": 4102444800},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 4102444800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "marks": [{"kind": "cut"}]},
   {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "And check the build too.", "reply": "", "kept": "", "for": "", "marks": []}

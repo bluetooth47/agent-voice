@@ -1,6 +1,5 @@
 {
- "_scene": "Locked: no cards, no floor, no text anywhere. A lock drops every card at once, with no linger.",
- "level_db": -44,
+ "_scene": "Locked: `cards` and `floor` removed (absent reads as empty), no text anywhere, every agent idle in `live`. A lock drops every card at once, with no linger.",
  "agent": "claude",
  "level": "edits",
  "levels": ["ask", "edits", "trusted"],
@@ -14,10 +13,8 @@
  "efforts": ["low", "medium", "high", "xhigh", "max"],
  "effort": "high",
  "state": "locked",
- "live": {},
+ "live": {"": "idle", "sora": "idle", "hazel": "idle", "juno": "idle"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
  "open_mic": {},
- "floor": {},
- "cards": [],
  "talk_over": {"available": false, "why": "off"}
 }

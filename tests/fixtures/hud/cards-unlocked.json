@@ -18,7 +18,7 @@
  "who_label": "Hazel",
  "transcript": "",
  "reply": "",
- "live": {"hazel": "thinking"},
+ "live": {"": "idle", "hazel": "thinking", "sora": "idle", "juno": "idle"},
  "crew": [{"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}, {"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
  "open_mic": {},
  "floor": {},

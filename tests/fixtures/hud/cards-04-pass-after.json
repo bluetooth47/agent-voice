@@ -20,8 +20,8 @@
  "reply": "",
  "live": {"": "idle", "sora": "idle"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
- "open_mic": {"who": "Sora", "id": "sora", "until": 1765238400},
- "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 1765238400},
+ "open_mic": {"who": "Sora", "id": "sora", "until": 4102444800},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 4102444800},
  "cards": [
   {"id": "main", "label": "Theo", "state": "idle", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "handed", "other": "Sora"}]},
   {"id": "sora", "label": "Sora", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "passed", "other": "Theo"}]}

@@ -1,18 +1,19 @@
 """The HUD's card contract, written down once as code (multi-agent plan M0).
 
-The state file gains `cards`, `floor` and `talk_over` (plan section 5). The
-daemon half (`hud_cards.py`, M1) and the QML half (`ui/HudCard.qml`, M2) are
-built in parallel against the payloads in `tests/fixtures/hud/`, so this file
-is where the vocabulary lives: the card states, the mark kinds, which fields
-carry words, how long they may be, and what a lock leaves. A payload that
-breaks it is a payload one half can produce and the other cannot draw.
+The state file gains `cards`, `floor` and `talk_over` (plan section 5, with
+its "Amendments after M0's review"). The daemon half (`hud_cards.py`, M1)
+and the QML half (`ui/HudCard.qml`, M2) are built in parallel against the
+payloads in `tests/fixtures/hud/`, so this file is where the vocabulary
+lives: the card states, the mark kinds, the id shapes, which fields carry
+words, how long they may be, and what a lock leaves. A payload that breaks
+it is a payload one half can produce and the other cannot draw.
 
 Each fixture is a whole state file, the old top-level fields included, so
 `bench/preview/preview.sh --state tests/fixtures/hud/cards-01-stacked.json`
-draws it. The mock-up fixtures hold exactly the agents, words and marks of
-the picture they are named for, in the order the cards arrived (D2), so a
-screenshot can be laid beside it. `_scene` is the one key no daemon writes:
-it says what the fixture is of.
+draws it. The mock-up fixtures hold the agents, words and marks of the
+picture they are named for, in the order the cards arrived (D2), so a
+screenshot can be laid beside it; where one differs from its picture its
+`_scene` says how. `_scene` is the one key no daemon writes.
 
 Two more assertions belong here and are added by the milestones that make
 them possible, failing until then: `hud_cards.CARD_STATES` and
@@ -25,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -51,7 +53,7 @@ MARKS = {
     "handed":     ({"other"}, set()),
     "task":       ({"other"}, set()),
     "woken":      (set(), set()),
-    "approval":   ({"card"}, {"count"}),
+    "approval":   ({"card", "count"}, set()),
     "cut":        (set(), set()),
     "next":       ({"other"}, set()),
     "result":     (set(), set()),
@@ -69,17 +71,32 @@ CARD_TEXT_MAX = 1200
 MESSAGE_TEXT_MAX = 600
 
 FLOOR_KEYS = frozenset({"id", "label", "open", "window"})
-FLOOR_WINDOWS = frozenset({"open", "followup", "capture", "talk", ""})
+#: With open mic off the floor names a holder only while a window is open for
+#: it; `open` and `""` exist only with open mic on.
+WINDOWS_OPEN_MIC_OFF = frozenset({"capture", "followup", "talk"})
+WINDOWS_OPEN_MIC_ON = frozenset({"open", "followup", "capture", "talk", ""})
 TALK_OVER_WHY = frozenset({"calibrated", "headset", "headset-off", "off", "unknown"})
 
-#: A mark's id is a short hex id the daemon made. It is the only thing from a
-#: mark that ever reaches a command line.
-MARK_ID = re.compile(r"^[0-9a-f]{8,32}$")
+#: Ids, matched whole. A mark's ids are the only thing from a mark that ever
+#: reaches a command line. `approval.card` is `cards.CARD_ID`, twelve hex;
+#: `message.id` is `collab.new_id()`, `token_hex(8)`.
+APPROVAL_ID = re.compile(r"[0-9a-f]{12}")
+MESSAGE_ID = re.compile(r"[0-9a-f]{16}")
+CARD_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
-#: What `_compose()` strips from a locked payload today (wake_listen.py, the
-#: `if self.locked:` branch); cards and floor go with them.
-LOCK_STRIPPED = ("transcript", "reply", "partial", "thinking", "who", "who_label",
-                 "collab", "tasks", "last_reply", "preview", "unprompted")
+#: Every top-level key a locked payload may carry: the daemon's sticky fields
+#: (`publish_agent` and `crew_fields`, none of them words anybody said), the
+#: microphone's state, `live` with every agent idle, and the empty or absent
+#: card fields. An allow-list, so a key nobody thought of fails here.
+LOCKED_KEYS = frozenset({
+    "_scene", "state", "muted", "live", "open_mic", "talk_over", "cards", "floor",
+    "agent", "level", "levels", "posture", "remembers", "overriding", "governed",
+    "takes_model", "model", "efforts", "effort", "model_lists", "verifier",
+    "crew", "guide", "agent_files", "limit_hits", "service", "wake_decision",
+})
+#: After the unlock, the same plus the old readout's fields, which must be
+#: empty or name an agent: nothing from before the lock.
+UNLOCKED_KEYS = LOCKED_KEYS | {"level_db", "who", "who_label", "transcript", "reply"}
 
 #: The fixtures M1 and M2 build against, named in M0 of the plan. One per
 #: mock-up first, then the scenes with no picture.
@@ -89,7 +106,7 @@ REQUIRED = (
     "05-open-mic-before", "05-open-mic-after",
     "05-talk-over-1-speaking", "05-talk-over-2-cut", "05-talk-over-3-text",
     "contract-example", "one-agent", "ask", "queued", "two-approvals",
-    "floor-speaking", "message-markup", "result-waiting", "many",
+    "floor-speaking", "message-markup", "followup", "result-waiting", "many",
     "locked", "unlocked",
 )
 
@@ -112,9 +129,9 @@ def _params() -> list:
 
 
 def _words(payload: dict) -> list[tuple[str, str]]:
-    """Every piece of text a fixture would put on the screen, with where."""
+    """Every piece of text a payload's cards would put on the screen."""
     out = []
-    for c in payload.get("cards", []):
+    for c in payload.get("cards") or []:
         for f in TEXT_FIELDS:
             if c.get(f):
                 out.append((f"{c['id']}.{f}", c[f]))
@@ -122,6 +139,17 @@ def _words(payload: dict) -> list[tuple[str, str]]:
             if m.get("text"):
                 out.append((f"{c['id']}.marks.{m['kind']}", m["text"]))
     return out
+
+
+def _strings(value) -> list[str]:
+    """Every string anywhere in a JSON value, keys included."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for k, v in value.items() for s in (k, *_strings(v))]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
 
 
 # --- the files --------------------------------------------------------------
@@ -145,32 +173,37 @@ def test_fixture_parses_as_a_state_file_object(path):
 
 @pytest.mark.parametrize("name,payload", _params())
 def test_cards_floor_and_talk_over_keep_to_the_contract(name, payload):
-    cards, floor, talk = payload["cards"], payload["floor"], payload["talk_over"]
+    if payload["state"] != "locked":
+        # Only a locked payload may leave them out (M1 removes them there).
+        assert "cards" in payload and "floor" in payload, name
+    cards, floor = payload.get("cards", []), payload.get("floor", {})
+    talk = payload["talk_over"]
     assert isinstance(cards, list) and isinstance(floor, dict)
 
     ids = [c["id"] for c in cards]
     assert len(ids) == len(set(ids)), f"{name}: an agent with two cards"
     for c in cards:
         assert set(c) == CARD_KEYS, f"{name}/{c.get('id')}: {sorted(set(c) ^ CARD_KEYS)}"
+        assert isinstance(c["id"], str) and CARD_ID.fullmatch(c["id"]), f"{name}: id {c['id']!r}"
         assert c["state"] in CARD_STATES, f"{name}/{c['id']}: state {c['state']!r}"
         assert isinstance(c["floor"], bool)
-        assert isinstance(c["id"], str) and c["id"]
         assert isinstance(c["label"], str) and c["label"]
         assert isinstance(c["for"], str)
         assert isinstance(c["marks"], list)
 
     if floor:
-        allowed = FLOOR_KEYS | ({"until"} if floor.get("open") else set())
+        allowed = FLOOR_KEYS | ({"until"} if floor.get("open") is True else set())
         assert FLOOR_KEYS <= set(floor) <= allowed, f"{name}: floor {sorted(floor)}"
-        assert isinstance(floor["open"], bool)
-        assert floor["window"] in FLOOR_WINDOWS
+        assert CARD_ID.fullmatch(floor["id"]), f"{name}: floor id {floor['id']!r}"
+        assert type(floor["open"]) is bool
+        windows = WINDOWS_OPEN_MIC_ON if floor["open"] else WINDOWS_OPEN_MIC_OFF
+        assert floor["window"] in windows, f"{name}: open={floor['open']} window={floor['window']!r}"
         if floor["open"]:
-            assert isinstance(floor.get("until"), int)
+            assert type(floor.get("until")) is int and floor["until"] > time.time(), name
         holders = [c["id"] for c in cards if c["floor"]]
-        assert holders in ([], [floor["id"]]), f"{name}: floor {floor['id']} vs {holders}"
-        assert holders, f"{name}: the floor's holder has no card"
+        assert holders == [floor["id"]], f"{name}: floor {floor['id']} vs cards {holders}"
     else:
-        assert not any(c["floor"] for c in cards), f"{name}: a card holds no floor"
+        assert not any(c["floor"] for c in cards), f"{name}: an outline with no floor"
 
     assert set(talk) == {"available", "why"}
     assert isinstance(talk["available"], bool)
@@ -179,7 +212,7 @@ def test_cards_floor_and_talk_over_keep_to_the_contract(name, payload):
 
 @pytest.mark.parametrize("name,payload", _params())
 def test_marks_are_the_fixed_vocabulary_and_only_a_message_has_words(name, payload):
-    for c in payload["cards"]:
+    for c in payload.get("cards", []):
         for m in c["marks"]:
             kind = m.get("kind")
             assert kind in MARK_KINDS, f"{name}/{c['id']}: mark {kind!r}"
@@ -188,12 +221,14 @@ def test_marks_are_the_fixed_vocabulary_and_only_a_message_has_words(name, paylo
             assert need <= keys <= need | may, f"{name}/{c['id']}/{kind}: {sorted(keys)}"
             if kind != "message":
                 assert "text" not in m, f"{name}/{c['id']}: words on a {kind} mark"
-            for key in ("id", "card"):
-                if key in m:
-                    assert MARK_ID.match(m[key]), f"{name}/{c['id']}/{kind}.{key}"
-            for key in ("other",):
-                if key in m:
-                    assert isinstance(m[key], str) and m[key]
+            if kind == "approval":
+                assert isinstance(m["card"], str) and APPROVAL_ID.fullmatch(m["card"]), (
+                    f"{name}/{c['id']}: approval card {m['card']!r}")
+            if kind == "message":
+                assert isinstance(m["id"], str) and MESSAGE_ID.fullmatch(m["id"]), (
+                    f"{name}/{c['id']}: message id {m['id']!r}")
+            if "other" in m:
+                assert isinstance(m["other"], str) and m["other"]
             for key in ("place", "count", "minutes"):
                 if key in m:
                     assert type(m[key]) is int and m[key] >= 1
@@ -204,7 +239,7 @@ def test_marks_are_the_fixed_vocabulary_and_only_a_message_has_words(name, paylo
 
 @pytest.mark.parametrize("name,payload", _params())
 def test_every_text_field_is_a_string_within_its_cap(name, payload):
-    for c in payload["cards"]:
+    for c in payload.get("cards", []):
         for f in TEXT_FIELDS:
             assert isinstance(c[f], str)
             assert len(c[f]) <= CARD_TEXT_MAX, f"{name}/{c['id']}.{f}: {len(c[f])}"
@@ -214,9 +249,20 @@ def test_every_text_field_is_a_string_within_its_cap(name, payload):
                 assert len(m["text"]) <= MESSAGE_TEXT_MAX, f"{name}/{c['id']}: message"
 
 
+@pytest.mark.parametrize("name,payload", _params())
+def test_a_card_on_a_task_shows_no_transcript(name, payload):
+    """D15 and the amendment: the `task` mark and `for` say whose task it is;
+    no "(task from Theo)" and never the request's words."""
+    for c in payload.get("cards", []):
+        if any(m["kind"] == "task" for m in c["marks"]):
+            assert c["transcript"] == "", f"{name}/{c['id']}: {c['transcript']!r}"
+            assert c["for"], f"{name}/{c['id']}: a task for nobody"
+
+
 def test_the_caps_are_exercised_at_the_boundary_not_only_below_it():
-    words = [t for _, p in _all() for t in (c[f] for c in p["cards"] for f in TEXT_FIELDS)]
-    notes = [m["text"] for _, p in _all() for c in p["cards"] for m in c["marks"]
+    words = [t for _, p in _all() for t in
+             (c[f] for c in p.get("cards", []) for f in TEXT_FIELDS)]
+    notes = [m["text"] for _, p in _all() for c in p.get("cards", []) for m in c["marks"]
              if m["kind"] == "message"]
     assert CARD_TEXT_MAX in map(len, words)
     assert MESSAGE_TEXT_MAX in map(len, notes)
@@ -224,13 +270,13 @@ def test_the_caps_are_exercised_at_the_boundary_not_only_below_it():
 
 # --- the vocabulary is drawn, not only declared --------------------------------
 
-def test_every_card_state_and_mark_kind_appears_in_some_fixture():
-    states = {c["state"] for _, p in _all() for c in p["cards"]}
-    kinds = {m["kind"] for _, p in _all() for c in p["cards"] for m in c["marks"]}
+def test_every_card_state_mark_kind_and_window_appears_in_some_fixture():
+    states = {c["state"] for _, p in _all() for c in p.get("cards", [])}
+    kinds = {m["kind"] for _, p in _all() for c in p.get("cards", []) for m in c["marks"]}
     assert states == CARD_STATES, sorted(CARD_STATES - states)
     assert kinds == MARK_KINDS, sorted(MARK_KINDS - kinds)
-    windows = {p["floor"]["window"] for _, p in _all() if p["floor"]}
-    assert {"open", "capture", ""} <= windows
+    windows = {(p["floor"]["open"], p["floor"]["window"]) for _, p in _all() if p.get("floor")}
+    assert {(True, "open"), (True, "capture"), (True, ""), (False, "followup")} <= windows
 
 
 # --- the old fields stay, so the popup and the preview still read them ---------
@@ -239,18 +285,20 @@ def test_every_card_state_and_mark_kind_appears_in_some_fixture():
 def test_the_old_top_level_fields_are_still_there(name, payload):
     import wake_listen
     assert payload["state"] in wake_listen.STATES
-    assert isinstance(payload["live"], dict)
     assert isinstance(payload["crew"], list)
     assert isinstance(payload["open_mic"], dict)
+    # `live` lists every agent, the main one as "", as _compose_line does.
+    crew = {a["id"] for a in payload["crew"]}
+    assert set(payload["live"]) == {""} | crew, f"{name}: live {sorted(payload['live'])}"
+    assert all(isinstance(v, str) for v in payload["live"].values())
     # The old open-mic field and the new floor say the same thing.
-    floor = payload["floor"]
+    floor = payload.get("floor") or {}
     if floor.get("open"):
         assert payload["open_mic"] == {"who": floor["label"], "id": floor["id"],
                                        "until": floor["until"]}
     else:
         assert payload["open_mic"] == {}
-    crew = {a["id"] for a in payload["crew"]}
-    for c in payload["cards"]:
+    for c in payload.get("cards", []):
         assert c["id"] == "main" or c["id"] in crew, f"{name}: {c['id']} not in crew"
     if payload["state"] != "locked":
         for key in ("who", "transcript", "reply"):
@@ -259,13 +307,20 @@ def test_the_old_top_level_fields_are_still_there(name, payload):
 
 # --- a lock, and what comes back after it ----------------------------------
 
-def test_the_locked_fixture_holds_no_text_field_at_all():
+def _texts_of_other_fixtures(but: str) -> set[str]:
+    return {t for n, p in _all() if n != but for _, t in _words(p)}
+
+
+def test_the_locked_payload_carries_only_what_a_lock_allows():
     payload = _load("locked")
     assert payload["state"] == "locked"
-    assert payload["cards"] == [] and payload["floor"] == {}
-    present = [k for k in LOCK_STRIPPED if k in payload]
-    assert not present, f"stripped by a lock but present: {present}"
+    extra = set(payload) - LOCKED_KEYS
+    assert not extra, f"not allowed on a locked payload: {sorted(extra)}"
+    # Removed or empty: a consumer reads absent as empty.
+    assert payload.get("cards", []) == [] and payload.get("floor", {}) == {}
+    # A lock ends open mic ("the microphone is off") and stops every turn.
     assert payload["open_mic"] == {}
+    assert set(payload["live"].values()) == {"idle"}, payload["live"]
 
 
 def test_unlocked_with_nothing_new_brings_no_words_back():
@@ -273,8 +328,19 @@ def test_unlocked_with_nothing_new_brings_no_words_back():
     from before it."""
     payload = _load("unlocked")
     assert payload["cards"], "the hard case is a card that is back"
+    extra = set(payload) - UNLOCKED_KEYS
+    assert not extra, f"not allowed after an unlock with nothing new: {sorted(extra)}"
     assert _words(payload) == []
     assert payload["transcript"] == "" and payload["reply"] == ""
+
+
+@pytest.mark.parametrize("name", ["locked", "unlocked"])
+def test_no_words_from_any_scene_reach_a_locked_or_unlocked_payload(name):
+    strings = _strings(_load(name))
+    texts = _texts_of_other_fixtures(name)
+    assert texts, "nothing to look for"
+    leaked = sorted({t for t in texts for s in strings if t in s})
+    assert not leaked, f"{name} carries {leaked}"
 
 
 def test_the_revoked_message_leaves_nothing_of_itself():
@@ -288,7 +354,7 @@ def test_the_revoked_message_leaves_nothing_of_itself():
     assert strip(before) == strip(after)
 
 
-# --- what the mock-ups decided ---------------------------------------------
+# --- what the mock-ups and the review decided ---------------------------------
 
 def test_cards_keep_their_places_when_the_floor_moves():
     """D2: the outline moves, the cards do not."""
@@ -301,19 +367,35 @@ def test_cards_keep_their_places_when_the_floor_moves():
     assert (holder("05-open-mic-before"), holder("05-open-mic-after")) == ("main", "sora")
 
 
+def test_naming_another_agent_does_not_stop_the_floor_holder():
+    """05: Theo is working before Sora is named and still working after."""
+    theo = lambda n: next(c for c in _load(n)["cards"] if c["id"] == "main")
+    assert theo("05-open-mic-before")["state"] == "thinking"
+    assert theo("05-open-mic-after")["state"] == "thinking"
+
+
 def test_a_new_card_arrives_at_the_bottom():
     before = [c["id"] for c in _load("02-delegation-before")["cards"]]
     after = [c["id"] for c in _load("02-delegation-after")["cards"]]
     assert after[:-1] == before and after[-1] == "hazel"
 
 
-def test_the_delegated_card_shows_no_task_wording():
-    """D15: "Delegated . for Theo" and Hazel's own progress line, never the
-    request's words."""
+def test_the_delegated_card_is_not_worded_like_the_task():
+    """D15: "Delegated . for Theo" and Hazel's own progress line. The picture
+    quotes the task ("Draft the new voice pop-up."); the fixture's line must
+    not read like it, or a preview beside the picture looks like a leak."""
     hazel = next(c for c in _load("02-delegation-after")["cards"] if c["id"] == "hazel")
     assert hazel["for"] == "Theo"
     assert hazel["marks"] == [{"kind": "task", "other": "Theo"}]
-    assert hazel["transcript"] == ""
+    assert "voice pop-up" not in hazel["reply"].lower()
+
+
+def test_an_ask_gives_its_target_no_card():
+    """M4a: an ask's side turn is not a card reason; the asker's mark shows it."""
+    payload = _load("ask")
+    assert [c["id"] for c in payload["cards"]] == ["main"]
+    assert payload["cards"][0]["marks"] == [{"kind": "asked", "other": "Sora"}]
+    assert payload["live"]["sora"] == "thinking"
 
 
 def test_markup_in_a_message_is_kept_as_its_literal_characters():

@@ -18,7 +18,7 @@
  "who_label": "",
  "transcript": "",
  "reply": "",
- "live": {"juno": "idle"},
+ "live": {"": "idle", "juno": "idle"},
  "crew": [{"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
  "open_mic": {},
  "floor": {},

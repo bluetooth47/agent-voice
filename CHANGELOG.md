@@ -11,18 +11,23 @@ From the multi-agent plan (`agent-voice-planning/multi-agent/01-plan.md`,
 section 5 and M0). No behaviour changes: nothing in the daemon or the QML
 reads these yet.
 
-- **`tests/fixtures/hud/cards-*.json`**, twenty-four state files with the
+- **`tests/fixtures/hud/cards-*.json`**, twenty-five state files with the
   new `cards`, `floor` and `talk_over` fields beside the old ones: one per
   mock-up frame (01 to 05, each named for its picture, cards in the order
   they arrived) and the hard cases with no picture (two approvals, a floor
   holder also speaking, markup in a message, a revoked message, the three
-  talk-over frames, locked, unlocked with nothing new, seven cards, the
-  text caps at their boundary). `preview.sh --state` draws any of them.
+  talk-over frames, a follow-up window with open mic off, locked, unlocked
+  with nothing new, seven cards, the text caps at their boundary).
+  `preview.sh --state` draws any of them.
 - **`tests/test_hud_contract.py`** writes the vocabulary down as code: the
   seven card states, the fourteen mark kinds and the keys each may carry,
-  words only in `transcript`, `reply`, `kept` and a message's `text`, 1,200
-  and 600 characters at most, nothing of a lock's words in the locked
-  payload or after the unlock, every state and kind used by some fixture.
+  ids matched whole (approval 12 hex, message 16 hex, card id), words only
+  in `transcript`, `reply`, `kept` and a message's `text`, 1,200 and 600
+  characters at most, no transcript on a card doing a task, no card for an
+  ask's target, a floor with open mic off only while a window is open, the
+  locked payload's keys an allow-list with no words from any scene in it or
+  in the first payload after the unlock, every state, kind and window used
+  by some fixture.
   M1 adds the producer half (`hud_cards`), M2 the consumer half
   (`ui/HudCard.qml`).
 

@@ -120,7 +120,7 @@ install.sh           installer/uninstaller (uv, venv, models pinned by models.lo
 models.lock          piper-voices revision + sha256 for every downloadable file
 samples/             <voice>.ogg: ten seconds of each offered voice, for ▶ on a voice not downloaded
 daemon/              the Python daemon (see section 4); daemon/templates/ seeds new folders
-tests/               pytest suite: 89 files, about 1840 test functions (about 2790 collected);
+tests/               pytest suite: 122 files, about 3650 test functions (about 5980 collected);
                      tests/fixtures/{agents,collab,preamble}; tests/fixtures/hud/cards-*.json are
                      the multi-agent HUD contract's payloads (test_hud_contract.py; each is a whole
                      state file, so `preview.sh --state` draws it)
