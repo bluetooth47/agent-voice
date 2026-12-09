@@ -412,3 +412,57 @@ def test_a_saved_chat_is_never_rendered_as_markup():
     assert len(shown) >= 5
     for block in shown:
         assert "textFormat: Text.PlainText" in block, block[:200]
+
+
+# --- a message is a receipt (multi-agent M4a, D9) ------------------------------------
+
+def test_a_message_is_recorded_as_a_receipt_with_no_room_for_its_body(tmp_path):
+    """"Juno left Sora a message", with the time. The method takes no text
+    at all, so there is nothing to pass it by mistake: this file has no crew
+    check, and the conversation view reads every line of it back."""
+    import inspect
+    h = History(tmp_path / "history.jsonl")
+    h.receipt("Juno", "Sora", "juno")
+    (row,) = [json.loads(line) for line in h.path.read_text().splitlines()]
+    assert row["reply"] == "Juno left Sora a message" and row["transcript"] == ""
+    assert row["receipt"] is True and row["agent"] == "Juno" and row["agent_id"] == "juno"
+    assert row["at"] > 0
+    assert list(inspect.signature(History.receipt).parameters) == [
+        "self", "sender", "recipient", "sender_id"]
+
+
+def test_the_view_keeps_the_receipt_flag_and_the_send_sheet_skips_it():
+    """The row is drawn like any line of the session, and never offered as
+    "the last exchange" to send to another agent."""
+    settings = _code(ROOT / "Settings.qml")
+    assert "receipt: e.receipt === true" in settings
+    sheet = _code(ROOT / "ui" / "SendSheet.qml")
+    body = sheet[sheet.index("function sessionBrief()"):]
+    body = body[:body.index("return sheet.briefOf")]
+    assert "if (r.receipt === true) continue" in body
+
+
+def test_a_receipt_is_not_a_reply_or_an_exchange_and_draws_as_a_crew_line():
+    """Review round 1 of M4a. A receipt row raises the row count, so nothing
+    that means "an exchange" may read the row count: the page's count, its
+    accessible name, and the pending "reply appears here" line all read
+    `historyExchanges`, which only non-receipt rows raise. And the row draws
+    as ExchangeItem's `note` (one dim line), never as a reply bubble from
+    the sender. Seen drawn: bench/preview chats --arg session --state."""
+    settings = _code(ROOT / "Settings.qml")
+    sync = settings[settings.index("function syncHistory("):]
+    sync = sync[:sync.index("FileView {")]
+    assert "root.historyExchanges = 0" in sync
+    assert "if (!row.receipt) root.historyExchanges++" in sync
+    chats = _code(ROOT / "Chats.qml")
+    assert "historyRows.count + (" not in chats and '"This session, " + view.s.historyRows' not in chats
+    assert 'view.s.historyExchanges + (view.s.historyExchanges === 1 ? " exchange"' in chats
+    assert '"This session, " + view.s.historyExchanges + " exchanges"' in chats
+    assert "replyArrived(view.s.historyRows.count)" not in chats
+    assert "function onHistoryExchangesChanged() { if (view.sessionOpen) " \
+           "view.replyArrived(view.s.historyExchanges) }" in chats
+    assert "view.pendingBase = view.savedChatOpen ? chatModel.count : view.s.historyExchanges" \
+        in chats
+    assert 'answer: receipt ? "" : reply' in chats and 'note: receipt ? reply : ""' in chats
+    item = _code(ROOT / "ui" / "ExchangeItem.qml")
+    assert 'property string note: ""' in item and 'visible: turn.note !== ""' in item

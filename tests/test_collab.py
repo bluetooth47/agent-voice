@@ -3758,3 +3758,400 @@ class TestM27CrewWork:
         t = _delegate(d)
         d.collab._announce_finish(t, "completed")     # reported twice
         assert d.announcer.pending() == 1
+
+
+# --- multi-agent M4a: the marks on the cards ------------------------------------
+#
+# Every case here drives the real crew call, the real sweep and the real
+# Daemon._compose, and reads what the StateFile wrote: `d.writes` holds every
+# payload actually written, in order (StateFile.mirror is handed each one
+# after the rename). Nothing reads collab's buffer directly.
+
+BODY = "quokka-message-body-sentinel"
+REQUEST = "pangolin-request-sentinel"
+BRIEFING = "axolotl-brief-sentinel"
+
+
+@pytest.fixture
+def m4a(agents):
+    """The crew at allow, Theo, Sora and Hazel linked every way, Theo's chat
+    saved, and every written payload recorded."""
+    d = agents
+    for ext in ("main", "sora", "hazel"):
+        level(d, ext, "allow")
+    _theo_chat(d)
+    links(d, crew_links.everyone(["main", "sora", "hazel"]))
+    d.writes = []
+    mirror = d.state.mirror
+
+    def record(payload):
+        d.writes.append(json.dumps(payload, ensure_ascii=False))
+        if mirror is not None:
+            mirror(payload)
+    d.state.mirror = record
+    return d
+
+
+def _payload(d) -> dict:
+    return json.loads(d.state.path.read_text())
+
+
+def _hud_card(payload: dict, ident: str):
+    return next((c for c in payload.get("cards", []) if c["id"] == ident), None)
+
+
+def _hud_marks(payload: dict, ident: str, kind: str) -> list:
+    c = _hud_card(payload, ident)
+    return [m for m in c["marks"] if m["kind"] == kind] if c else []
+
+
+def _strings(value, path="$"):
+    """Every string in a payload, with where it is."""
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(k, f"{path}.<key>")
+            yield from _strings(v, f"{path}.{k}")
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _strings(v, f"{path}[{i}]")
+
+
+def _message(d, text=f"the rollout notes are ready {BODY}") -> dict:
+    """Theo leaves Sora a message; the mark it puts on her card."""
+    assert act(d, "main", "sora", "message_agent", text=text)["ok"]
+    (mark,) = _hud_marks(_payload(d), "sora", "message")
+    return mark
+
+
+def test_a_message_shows_on_its_recipients_card_as_its_one_text_mark(m4a):
+    """D6: the words on Sora's card, under the daemon's own name for the
+    sender, with the daemon's id -- and in no other string of the payload,
+    never said aloud and never a transcript."""
+    d = m4a
+    mark = _message(d)
+    payload = _payload(d)
+    assert mark["other"] == "Theo" and mark["text"].endswith(BODY)
+    assert collab._MESSAGE_ID.fullmatch(mark["id"]) and set(mark) <= {
+        "kind", "id", "other", "text", "tainted"}
+    where = [p for p, s in _strings(payload) if BODY in s]
+    i = payload["cards"].index(_hud_card(payload, "sora"))
+    j = _hud_card(payload, "sora")["marks"].index(mark)
+    assert where == [f"$.cards[{i}].marks[{j}].text"], where
+    assert _hud_card(payload, "sora")["transcript"] == ""
+    assert payload.get("collab") == "Theo left Sora a message"
+    assert not [e for e in d.log if BODY in str(e)], "a message is shown, never spoken"
+
+
+def test_a_message_keeps_its_newest_characters(m4a):
+    mark = _message(m4a, "early words " + "x" * 700 + BODY)
+    assert len(mark["text"]) == collab.MESSAGE_SHOWN_MAX
+    assert mark["text"].endswith(BODY) and "early words" not in mark["text"]
+
+
+def _unreadable(d):
+    def broken():
+        raise OSError("mid-write")
+    d.fresh_config = d.watched_config = broken
+
+
+WITHDRAW = {
+    "the settings become unreadable": _unreadable,
+    "the crew links become unreadable": lambda d: links(d, "everyone"),
+    "the link is deleted": lambda d: links(d, crew_links.everyone(["sora", "hazel"])),
+    "the sender is quarantined": lambda d: quarantine(d, ["main"]),
+    "the recipient is quarantined": lambda d: quarantine(d, ["sora"]),
+}
+
+
+@pytest.mark.parametrize("how", sorted(WITHDRAW))
+def test_a_shown_message_is_taken_back_by_the_sweep_in_a_payload_of_its_own(m4a, how):
+    """Finding 3: with the message on screen, the settings move and the
+    sweep runs, and nothing else is fed in. A payload was written *because
+    of the sweep*, and it holds no mark with that id and no string with the
+    body in it."""
+    d = m4a
+    mark = _message(d)
+    before = len(d.writes)
+    WITHDRAW[how](d)
+    d.collab.sweep()
+    assert len(d.writes) > before, "the sweep published the withdrawal itself"
+    last = d.writes[-1]
+    assert last == d.state.path.read_text()
+    assert BODY not in last
+    assert not any(m.get("id") == mark["id"] for c in json.loads(last).get("cards", [])
+                   for m in c["marks"])
+    # And it stays gone when the settings come back: taken back is taken back.
+    d.fresh_config = d.watched_config = lambda: d.cfg
+    links(d, crew_links.everyone(["main", "sora", "hazel"]))
+    quarantine(d, [])
+    d._publish(level_db=-40.0)
+    assert BODY not in d.state.path.read_text()
+
+
+def test_a_message_is_judged_at_the_moment_it_is_composed(m4a, monkeypatch):
+    """With the sweep held off, the next unrelated payload already leaves it
+    out: the composer reads the links fresh, it does not wait for a poll."""
+    d = m4a
+    _message(d)
+    monkeypatch.setattr(d.collab, "sweep", lambda: None)
+    links(d, crew_links.everyone(["sora", "hazel"]))
+    d._publish(level_db=-40.0)
+    assert BODY not in d.state.path.read_text()
+    assert _hud_marks(_payload(d), "sora", "message") == []
+
+
+def test_a_message_read_by_its_recipient_leaves_the_card_at_once(m4a):
+    """deliveries() takes it, hands it to Sora's turn, and publishes then."""
+    d = m4a
+    _message(d)
+    before = len(d.writes)
+    handed = d.collab.deliveries(d.crew["sora"])
+    assert BODY in handed, "still delivered to the agent, with its checks"
+    assert len(d.writes) > before and BODY not in d.writes[-1]
+
+
+@pytest.mark.parametrize("revoked", [False, True], ids=["kept", "revoked"])
+def test_the_session_history_holds_a_receipt_and_never_the_body(m4a, revoked):
+    """D9: "Theo left Sora a message", with the time; the history view has no
+    crew check of its own, so the body is never written there."""
+    d = m4a
+    _message(d)
+    if revoked:
+        links(d, [])
+        d.collab.sweep()
+        assert BODY not in d.state.path.read_text()
+    text = d.history.path.read_text()
+    assert BODY not in text
+    rows = [json.loads(line) for line in text.splitlines()]
+    receipts = [r for r in rows if r.get("receipt")]
+    assert len(receipts) == 1
+    (r,) = receipts
+    assert r["reply"] == "Theo left Sora a message" and r["transcript"] == ""
+    assert r["agent"] == "Theo" and r["agent_id"] == "" and r["at"] > 0
+
+
+def test_no_receipt_when_the_session_is_not_kept(m4a):
+    d = m4a
+    d.cfg._values["keepHistory"] = False
+    _message(d)
+    assert not d.history.path.exists() or "left Sora" not in d.history.path.read_text()
+
+
+def test_no_request_and_no_brief_anywhere_and_a_message_is_the_one_exception(m4a):
+    """Finding 5, D15. One sentinel as the request and another as the brief,
+    through a delegation, a queued delegation, an ask and a pass: no payload
+    written from the first call to the last result holds either, a `task`
+    mark carries no words, and a card on a task shows no transcript (the
+    amendment: the mark and `for` say whose it is). The marks themselves
+    are there, so the walk is not over an empty screen."""
+    d = m4a
+    seen = {"task": [], "queued": [], "asked": [], "sora card during the ask": []}
+
+    def look():
+        p = _payload(d)
+        seen["task"] += _hud_marks(p, "sora", "task") + _hud_marks(p, "hazel", "task")
+        seen["queued"] += _hud_marks(p, "main", "queued")
+        seen["asked"] += _hud_marks(p, "main", "asked")
+    # A delegation, watched while Sora works on it.
+    gate = threading.Event()
+    d.crew["sora"].agent.wait = gate
+    assert act(d, "main", "sora", "delegate", task=f"rename {REQUEST}",
+               summary=f"the files {BRIEFING}")["ok"]
+    _release(d)
+    assert _until(lambda: d.crew["sora"].busy)
+    look()
+    sora = _hud_card(_payload(d), "sora")
+    assert sora["for"] == "Theo" and sora["transcript"] == ""
+    assert sora["state"] == "working"
+    gate.set()
+    _idle(d)
+    # A queued delegation: Hazel busy, so it waits on Theo's card.
+    with in_turn(d, "hazel"):
+        assert act(d, "main", "hazel", "delegate", task=f"draft {REQUEST}",
+                   summary=f"notes {BRIEFING}")["ok"]
+        d._publish(level_db=-41.0)
+        look()
+    _release(d)
+    _idle(d)
+    # An ask, watched while Sora's side turn answers it.
+    hold = threading.Event()
+    real = d.side_adapter
+
+    def side(p):
+        a = real(p)
+        a.wait = hold
+        return a
+    d.side_adapter = side
+    out = {}
+    th = threading.Thread(target=lambda: out.update(got=act(
+        d, "main", "sora", "ask_agent", question=f"when {REQUEST}",
+        context=f"because {BRIEFING}")))
+    th.start()
+    assert _until(lambda: any(t.kind == "ask" and t.state == "active"
+                              for t in d.collab.board.open()))
+    d._publish(level_db=-42.0)
+    look()
+    seen["sora card during the ask"].append(_hud_card(_payload(d), "sora"))
+    hold.set()
+    th.join(10)
+    assert out["got"]["ok"]
+    # A pass.
+    assert act(d, "main", "sora", "pass_conversation", request=f"take it {REQUEST}",
+               summary=f"so far {BRIEFING}")["ok"]
+    _release(d)
+    _idle(d)
+    # The one exception, said by name: a message's words are on a card.
+    _message(d)
+
+    assert seen["task"] and all(set(m) == {"kind", "other"} for m in seen["task"])
+    assert seen["queued"] and seen["queued"][0] == {"kind": "queued", "other": "Hazel",
+                                                    "place": 1}
+    assert seen["asked"] == [{"kind": "asked", "other": "Sora"}]
+    assert seen["sora card during the ask"] == [None], "an ask's target gets no card"
+    assert len(d.writes) > 10
+    for text in d.writes:
+        payload = json.loads(text)
+        for path, s in _strings(payload):
+            assert REQUEST not in s and BRIEFING not in s, (path, s)
+        for c in payload.get("cards", []):
+            for m in c["marks"]:
+                assert m["kind"] == "message" or "text" not in m, (c["id"], m)
+            if any(m["kind"] == "task" for m in c["marks"]):
+                assert c["transcript"] == "", c
+    assert BODY in d.writes[-1], "the message, and only the message, has words"
+
+
+def test_a_shown_message_is_gone_after_a_lock_and_an_unlock_and_still_delivered(m4a):
+    """Finding 4: on screen, a lock, an unlock, then unrelated publishes --
+    a level update and the floor moving onto Sora, which brings her card
+    back. The body is in none of the payloads from the lock on, and her next
+    turn is still handed the message."""
+    d = m4a
+    _message(d)
+    d.locked = True
+    d._publish()
+    after_lock = len(d.writes) - 1
+    assert BODY not in d.state.path.read_text()
+    d.locked = False
+    d._publish()
+    d._publish(level_db=-41.5)
+    d.start_open_mic(d.crew["sora"], say=False)
+    assert _hud_card(_payload(d), "sora") is not None, "her card is back, for the floor"
+    for text in d.writes[after_lock:]:
+        assert BODY not in text, text
+    assert BODY in d.collab.deliveries(d.crew["sora"])
+
+
+def test_each_agents_approval_mark_carries_its_own_oldest_card_and_a_count(m4a):
+    """Two agents with cards waiting on the daemon's real desk: each card's
+    mark names its own agent's oldest card, Sora's with `count: 2`. Up and
+    down both redraw: the desk's on_up, and the poll once they are gone."""
+    import cards
+    d = m4a
+    desk = cards.Desk(summon=lambda cid: None, is_locked=lambda: False)
+    desk.on_up = d.approvals_poll           # as main() wires it
+    d.cards = desk
+    done = threading.Event()
+    posts = []
+    for who in ("sora", "", "sora"):
+        th = threading.Thread(target=desk.post, args=({"tool": "Bash", "who": who},),
+                              kwargs={"timeout": 10, "stop": done.is_set}, daemon=True)
+        th.start()
+        posts.append(th)
+        n = len(posts)
+        assert _until(lambda: len(desk.pending()) == n)
+        time.sleep(0.01)                    # distinct asked_at, so oldest is defined
+    pending = desk.pending()
+    oldest_sora = next(c["id"] for c in pending if c["who"] == "sora")
+    mains = next(c["id"] for c in pending if c["who"] == "")
+    payload = _payload(d)
+    assert _hud_marks(payload, "sora", "approval") == [
+        {"kind": "approval", "card": oldest_sora, "count": 2}]
+    assert _hud_marks(payload, "main", "approval") == [
+        {"kind": "approval", "card": mains, "count": 1}]
+    assert _hud_card(payload, "hazel") is None
+    done.set()
+    for th in posts:
+        th.join(5)
+    assert desk.pending() == []
+    d.approvals_poll()
+    payload = _payload(d)
+    assert not _hud_marks(payload, "sora", "approval") and not _hud_marks(payload, "main", "approval")
+
+
+def test_a_message_left_while_the_screen_is_locked_is_never_drawn(m4a):
+    """Messages go on behind a lock (the guard lets them); none is drawn
+    then, and none appears after the unlock. Its recipient still reads it."""
+    d = m4a
+    d.locked = True
+    d._publish()
+    assert act(d, "main", "sora", "message_agent", text=f"while locked {BODY}")["ok"]
+    d.locked = False
+    d._publish()
+    d._publish(level_db=-41.5)
+    assert all(BODY not in text for text in d.writes)
+    assert BODY in d.collab.deliveries(d.crew["sora"])
+
+
+def test_an_ask_is_a_caption_on_the_asker_and_still_puts_its_card_up(m4a, monkeypatch):
+    """Sage's note on 03: an ask is quiet on the cards, not exempt from
+    asking. At Theo's level "ask" the question's permission card goes up on
+    the daemon's real desk and Theo's own card carries the `approval` mark
+    for it, like any other card; the `asked` caption comes only once it is
+    admitted (the walk above sees it then). Sora gets no card."""
+    import cards
+    d = m4a
+    level(d, "main", "ask")
+    desk = cards.Desk(summon=lambda cid: None, is_locked=lambda: False)
+    desk.on_up = d.approvals_poll
+    d.cards = desk
+    monkeypatch.setattr(cards, "LOCAL_DESK", desk)
+    out = {}
+    th = threading.Thread(target=lambda: out.update(got=act(
+        d, "main", "sora", "ask_agent", question=f"when {REQUEST}")))
+    th.start()
+    assert _until(lambda: len(desk.pending()) == 1)
+    (up,) = desk.pending()
+    payload = _payload(d)
+    assert _hud_marks(payload, "main", "approval") == [
+        {"kind": "approval", "card": up["id"], "count": 1}]
+    # Nothing is asked until the card says yes: no caption before that.
+    assert _hud_marks(payload, "main", "asked") == []
+    assert _hud_card(payload, "sora") is None
+    assert REQUEST not in d.state.path.read_text()
+    d._main.interrupt.set()                 # Theo stopped: the card comes down
+    th.join(10)
+    assert not out["got"]["ok"]
+    d.approvals_poll()
+    assert not _hud_marks(_payload(d), "main", "approval")
+
+
+@pytest.mark.parametrize("step", ["the quarantine step", "the withdraw step"])
+def test_the_sweep_takes_a_message_back_even_when_an_earlier_step_raises(m4a, monkeypatch,
+                                                                        step):
+    """Review round 1: the shown-message drop and its publish run whatever
+    happened before them in the sweep. Driven through tick(), which catches
+    what the sweep raises: on an idle HUD nothing else would publish."""
+    d = m4a
+    _message(d)
+
+    def broken(*a, **k):
+        raise RuntimeError("an earlier step failed")
+    if step == "the quarantine step":
+        monkeypatch.setattr(d.collab, "_apply_quarantine", broken)
+    else:
+        # Work for the withdraw loop to reach: a delegation queued behind a
+        # busy Hazel, refused once the link goes.
+        monkeypatch.setattr(d.collab, "_withdraw", broken)
+    with in_turn(d, "hazel"):
+        if step == "the withdraw step":
+            assert act(d, "main", "hazel", "delegate")["ok"]
+            assert any(t.kind == "delegate" and t.state == "pending"
+                       for t in d.collab.board.open())
+        before = len(d.writes)
+        links(d, [])
+        d.collab.tick()
+        assert len(d.writes) > before, "the sweep still published the withdrawal"
+        assert BODY not in d.writes[-1] and BODY not in d.state.path.read_text()

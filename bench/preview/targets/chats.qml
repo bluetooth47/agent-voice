@@ -392,6 +392,13 @@ ShellRoot {
             // exchanges were under the composer). Here, the same by hand.
             var sl = overlay.named("sessionList")
             overlay.check(sl !== null && sl.count > 3 && sl.atYEnd, "This session opens at its latest exchange")
+            // M4a: the seed's last row is a message receipt: a row, not an
+            // exchange, drawn as a crew line with no bubble.
+            overlay.check(overlay.historyRows.count === overlay.historyExchanges + 1,
+                          "a receipt is a row and not an exchange (" + overlay.historyRows.count
+                          + " rows, " + overlay.historyExchanges + " exchanges)")
+            overlay.check(overlay.textItem("Theo left Sora a message") !== null,
+                          "the receipt is drawn as a crew line")
             b.height = b.height - 150
           }
         },

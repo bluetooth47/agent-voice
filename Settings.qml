@@ -1818,6 +1818,9 @@ Item {
   ListModel { id: historyModel }
   // For the chats browser (Chats.qml), which shows this session first.
   property alias historyRows: historyModel
+  // The rows that are exchanges: a receipt ("Juno left Sora a message",
+  // multi-agent M4a) is a line in the session, not a reply or an exchange.
+  property int historyExchanges: 0
   function clearSession() { clearHistory.running = true }
   readonly property bool saveChats: setting("saveChats", false) === true
   // The saved chat open on the Chats page, kept for the session so leaving
@@ -1859,7 +1862,10 @@ Item {
       fresh: e["new"] === true,
       latency: Number(e.latency_ms) || 0,
       // Master plan M27: said by itself when background work finished.
-      unprompted: e.unprompted === true
+      unprompted: e.unprompted === true,
+      // Multi-agent M4a: "Juno left Sora a message", and never the body.
+      // Not an exchange: nothing offers it as one to send on.
+      receipt: e.receipt === true
     }
   }
 
@@ -1875,6 +1881,7 @@ Item {
     } else {
       // Cleared, or trimmed to its last turns: start again.
       historyModel.clear()
+      root.historyExchanges = 0
     }
     root.historyRaw = raw
     var lines = raw.slice(from).split("\n")
@@ -1883,7 +1890,11 @@ Item {
       if (line === "") continue
       try {
         var e = JSON.parse(line)
-        if (e && typeof e === "object") historyModel.append(root.historyEntry(e))
+        if (e && typeof e === "object") {
+          var row = root.historyEntry(e)
+          historyModel.append(row)
+          if (!row.receipt) root.historyExchanges++
+        }
       } catch (err) {}
     }
   }

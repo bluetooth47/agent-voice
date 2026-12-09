@@ -44,6 +44,9 @@ Column {
   property color askedTint: "transparent"
   property bool asideOpen: false
   readonly property bool folded: aside !== "" && !asideOpen
+  // A crew line ("Juno left Sora a message", multi-agent M4a): drawn as one
+  // dim centred line, no bubble and nobody's reply; "" otherwise.
+  property string note: ""
 
   property color foreground: Commons.Color.foreground
   property color background: Commons.Color.background
@@ -109,6 +112,18 @@ Column {
       cursorShape: Qt.PointingHandCursor
       onClicked: turn.asideOpen = !turn.asideOpen
     }
+  }
+
+  Text {
+    visible: turn.note !== ""
+    width: parent.width
+    horizontalAlignment: Text.AlignHCenter
+    wrapMode: Text.Wrap
+    text: turn.note + (turn.when !== "" ? " · " + turn.when : "")
+    textFormat: Text.PlainText
+    color: turn.dim
+    font.family: turn.fontFamily
+    font.pixelSize: Style.font.caption
   }
 
   // What you said; or, opened, the question one agent asked another.

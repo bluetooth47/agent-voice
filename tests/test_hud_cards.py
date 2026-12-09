@@ -134,6 +134,60 @@ def test_only_a_message_mark_carries_words_and_unknown_kinds_are_dropped():
     assert card["marks"] == [{"kind": "asked", "other": "Theo"}]
 
 
+def test_a_mark_whose_id_is_not_of_its_shape_is_not_drawn():
+    """M4a: a mark's ids are the only thing from it that reaches a command
+    line (M5 opens a card by id), so a message or approval mark with an id
+    of any other shape -- or no words, or no count -- is left off, whole."""
+    good_msg = {"kind": "message", "id": "9f2c41aa07d35e18", "other": "Juno", "text": "hi"}
+    good_card = {"kind": "approval", "card": "3b7e10c2f9a4", "count": 1}
+    bad = [{**good_msg, "id": "9f2c41aa07d35e18\n"}, {**good_msg, "id": "9F2C41AA07D35E18"},
+           {**good_msg, "id": "9f2c41aa07d3"}, {**good_msg, "id": 7}, {**good_msg, "text": ""},
+           {**good_card, "card": "3b7e10c2f9a4 --x"}, {**good_card, "card": "3b7e10c2f9a"},
+           {**good_card, "count": 0}, {**good_card, "count": True},
+           {**good_card, "count": "2"}, {"kind": "approval", "card": "3b7e10c2f9a4"}]
+    card = compose([Record(id="sora", label="Sora", marks=(good_msg, good_card, *bad))])
+    assert card["cards"][0]["marks"] == [good_msg, good_card]
+
+
+def test_the_ids_are_the_shapes_their_makers_make():
+    import cards
+    import collab
+    assert hud_cards.APPROVAL_ID.pattern == cards.CARD_ID.pattern
+    assert all(hud_cards.MESSAGE_ID.fullmatch(collab.new_id()) for _ in range(50))
+    assert hud_cards.MESSAGE_ID.pattern == collab._MESSAGE_ID.pattern
+    assert collab.MESSAGE_SHOWN_MAX == MESSAGE_TEXT_MAX
+
+
+def test_approval_marks_name_each_agents_oldest_card_and_count_them():
+    """Read from cards.Desk.pending(), oldest first: per agent its oldest
+    card's id (what M5 opens) and how many wait. The main agent's cards
+    carry `who` ""; anything of the wrong shape is left out."""
+    pending = [
+        {"id": "aaaaaaaaaaa1", "who": "sora", "tool": "Bash"},
+        {"id": "bbbbbbbbbbb2", "who": "", "tool": "Write"},
+        {"id": "ccccccccccc3", "who": "sora", "tool": "Edit"},
+        {"id": "not-an-id", "who": "hazel"},
+        {"id": "ddddddddddd4", "who": "Not An Id"},
+        {"id": "eeeeeeeeeee5", "who": None},
+        "not a card",
+    ]
+    assert hud_cards.approval_marks(pending) == {
+        "sora": {"kind": "approval", "card": "aaaaaaaaaaa1", "count": 2},
+        "main": {"kind": "approval", "card": "bbbbbbbbbbb2", "count": 1},
+    }
+    assert hud_cards.approval_marks([]) == {} and hud_cards.approval_marks(None) == {}
+
+
+def test_a_card_on_a_task_is_working_even_between_its_turns():
+    """The amendment after M1's review: a task card is `working`. The task
+    has gone active and its turn has not started, or has just ended: the
+    `task` mark from the board still says whose it is, with no transcript."""
+    out = compose([Record(id="hazel", label="Hazel", transcript="old words",
+                          marks=({"kind": "task", "other": "Theo"},))])
+    (card,) = out["cards"]
+    assert (card["state"], card["for"], card["transcript"]) == ("working", "Theo", "")
+
+
 @pytest.mark.parametrize("rec,mic,open_mic,state,floor", [
     # No reason: no card.
     (Record(id="sora", label="Sora"), Mic(), None, None, {}),

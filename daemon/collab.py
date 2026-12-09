@@ -40,6 +40,23 @@ missing or unreadable file means no chain text; it never changes a decision.
 Text never goes into argv, the state file or the audit log: a brief lives
 in memory for the turn and, when chats are saved, in the chat.
 
+**One exception, and only one** (multi-agent plan M4a, D6): the words of a
+`message` appear in the state file as the `text` of a `message` mark on the
+recipient's card (`Runtime.card_marks`), and nowhere else in it. Its newest
+MESSAGE_SHOWN_MAX characters; judged with `crew_links.refusal` against
+settings read fresh every time a payload is composed, and dropped -- with a
+payload published then -- when the sweep or a delivery finds its link gone,
+either side quarantined or the settings unreadable; emptied whenever the
+readout is cleared (a lock, a switch, and the ten-minute expiry -- which
+only fires when the readout has words on it, so a message left on a blank
+readout stays until it is read, taken back, a lock or a switch, judged
+fresh at every compose all the while); never spoken and never a
+transcript. The
+session history gets a receipt ("Juno left Sora a message"), never the body.
+A brief or a request stays out of the state file entirely (D15): a task's
+mark names the sender and carries no words, and the target's card shows its
+own progress. Do not "fix" either half to match the other.
+
 **Phase 16: collaboration started by agents.** The crew server
 (crew_mcp.py) gives Claude Code and Codex agents seven tools; each call
 reaches this daemon over the Unix socket `$RUNDIR/crew/calls.sock`, and the
@@ -144,6 +161,13 @@ QUESTION_TIMEOUT_S = 120.0
 #: Messages waiting for one agent, and the most one may say.
 INBOX_MAX = 20
 MESSAGE_MAX = 2000
+#: The newest characters of a message kept for its mark on the recipient's
+#: card (M4a, D6); equal to hud_cards.MESSAGE_TEXT_MAX by a test.
+MESSAGE_SHOWN_MAX = 600
+#: A message mark's id, as new_id() makes it: matched whole.
+_MESSAGE_ID = re.compile(r"[0-9a-f]{16}")
+#: The order a card's collaboration marks are listed in.
+_MARK_ORDER = ("task", "asked", "queued", "message")
 #: The most of one answer or one task's result handed back to an agent.
 ANSWER_MAX = 8000
 REPORT_MAX = 2000
@@ -363,6 +387,11 @@ class Board:
                 if t.state in OPEN and under(t) and self.move(t.id, "cancelled", "stopped"):
                     done.append(t)
         return done
+
+    def snapshot(self) -> list[Task]:
+        """Every task kept, open and recently finished, oldest first."""
+        with self._lock:
+            return sorted(self._tasks.values(), key=lambda t: t.created)
 
     def public(self) -> list[dict]:
         with self._lock:
@@ -1174,6 +1203,15 @@ class Runtime:
         #: The last time an unreadable crew list was said in the HUD, so a
         #: burst of refused calls is one line, not twelve.
         self._crew_flash_at = 0.0
+        #: Multi-agent M4a: the messages drawn on their recipients' cards,
+        #: message id -> what card_marks needs, oldest first. The only copy
+        #: of a message's words the display reads; handed to nothing else.
+        #: Filled by _message, emptied by deliveries, the sweep, a compose
+        #: that finds the link gone and clear_shown (the readout's clear).
+        self._shown: dict[str, dict] = {}
+        #: When a just-finished ask's mark is due to go, so the poll can
+        #: publish then (0: none waiting).
+        self._marks_due = 0.0
 
     # --- who is who ---------------------------------------------------------
 
@@ -1394,6 +1432,10 @@ class Runtime:
             expired = bool(text) and now >= until
             if expired:
                 self._flash = ("", 0.0)
+            # M4a: a just-finished ask's "asked" mark has had its time.
+            if self._marks_due and now >= self._marks_due:
+                self._marks_due = 0.0
+                expired = True
         if expired:
             self.publish()              # "Sora finished" goes from the readout
         if not getattr(d, "may_speak", True):
@@ -2041,15 +2083,29 @@ class Runtime:
         agent quarantined since the last poll is carried out (detach). A
         message, once left, is judged again when it is delivered."""
         crew = self._crew_seen()
-        self._apply_quarantine(self._seen_quarantine)
-        work = [t for t in self.board.open() if t.entry == "agent" and t.kind != "message"]
-        for t in work:
-            why, code = self._task_refusal(crew, t)
-            if not why:
-                continue
-            if not crew.ok:
-                self._crew_said(crew)
-            self._withdraw(t, why, code)
+        try:
+            self._apply_quarantine(self._seen_quarantine)
+            work = [t for t in self.board.open() if t.entry == "agent" and t.kind != "message"]
+            for t in work:
+                why, code = self._task_refusal(crew, t)
+                if not why:
+                    continue
+                if not crew.ok:
+                    self._crew_said(crew)
+                self._withdraw(t, why, code)
+        finally:
+            # M4a: a message drawn on its recipient's card whose link went,
+            # or whose sender or recipient was quarantined, or whose settings
+            # can no longer be read, comes off the screen now -- a payload is
+            # published here, not at whatever publishes next (finding 3) --
+            # whatever happened above: on an idle HUD nothing else would.
+            try:
+                if self._drop_shown(lambda m: crew_links.refusal(
+                        crew, m["frm"], m["to"], "message", m["to"])[1],
+                        "the crew settings changed"):
+                    self.publish()
+            except Exception as e:      # noqa: BLE001 -- never what was raised above
+                print(f"  shown messages not swept: {type(e).__name__}", flush=True)
 
     def _withdraw(self, task: Task, why: str, code: str) -> None:
         """Refuse a queued task, or cancel a running one (and its turn, and
@@ -2634,6 +2690,14 @@ class Runtime:
         with self._lock:
             self._flash = (f"{task.frm_label} left {task.to_label} a message",
                            time.time() + FLASH_S)
+            # M4a, D6: drawn on the recipient's card until it is read, taken
+            # back or the readout clears. Never while the screen is locked:
+            # the lock's clear has already happened.
+            if _MESSAGE_ID.fullmatch(task.id) and not getattr(self.d, "locked", False):
+                self._shown[task.id] = {"id": task.id, "frm": task.frm, "to": task.to,
+                                        "text": text.strip()[-MESSAGE_SHOWN_MAX:],
+                                        "tainted": bool(m["tainted"])}
+        self._receipt(task)
         print(f"  message {task.id}: {task.frm_label} → {task.to_label} ({n} waiting)",
               flush=True)
         self.publish()
@@ -2747,7 +2811,13 @@ class Runtime:
         timer.daemon = True
         timer.start()
         try:
-            for chunk in side.send(question_prompt(task.frm_label, T, question, context), None):
+            # A stop that landed while the origin was written and the cards
+            # redrawn (M4a made that publish longer) sends nothing: an
+            # adapter's send starts by clearing its own stop, so a cancel
+            # that reached it before the send would otherwise be lost.
+            asking = (side.send(question_prompt(task.frm_label, T, question, context), None)
+                      if task.state == "active" else ())
+            for chunk in asking:
                 if task.state != "active" or late.is_set():
                     break
                 if getattr(chunk, "text", ""):
@@ -2859,7 +2929,14 @@ class Runtime:
         # not delivered.
         crew = self._crew()
         messages = []
-        for m in inbox_take(me, self.root):
+        taken = inbox_take(me, self.root)
+        # M4a: what was waiting is taken now, delivered or not, so nothing of
+        # it stays drawn on this agent's card. All of its marks go: one
+        # left after the take is still in the inbox, and goes undrawn until
+        # it is read -- the safe side of the race.
+        if self._drop_shown(lambda m: m["to"] == me, "read"):
+            self.publish()
+        for m in taken:
             sig = m.get("sig")
             try:
                 if (isinstance(sig, str) and re.fullmatch(r"[0-9a-f]{64}", sig)
@@ -3001,6 +3078,109 @@ class Runtime:
 
     def fields(self) -> dict:
         return {"tasks": self.board.public(), "collab": self.line()}
+
+    # --- the marks on the cards (multi-agent M4a) -----------------------------------
+
+    def card_marks(self) -> dict:
+        """Each agent's collaboration marks for its card, by external id:
+
+        - `task` on a delegated task's target, naming the sender: built from
+          the task's kind and sender and nothing else (D15) -- no words;
+        - `asked` on an agent with a question open, or answered in the last
+          FLASH_S (its target gets no card: a side turn is not a reason);
+        - `queued` on an agent with a delegation waiting, with its place;
+        - `message` on its recipient, with the message's words: the one mark
+          that carries any, each judged against the crew links read fresh
+          now. One that fails is dropped from the buffer here and then.
+
+        Called from the daemon's compose, under the state file's lock, and
+        never while the screen is locked. Publishes nothing itself."""
+        out: dict[str, list] = {}
+        now = time.time()
+        due = 0.0
+        queued: set = set()
+        for t in self.board.snapshot():
+            if t.kind == "delegate" and t.state == "active":
+                out.setdefault(t.to, []).append(
+                    {"kind": "task", "other": t.frm_label or self.label(t.frm)})
+            elif t.kind == "delegate" and t.state == "pending":
+                if (t.frm, t.to) in queued:
+                    continue
+                queued.add((t.frm, t.to))
+                out.setdefault(t.frm, []).append(
+                    {"kind": "queued", "other": t.to_label or self.label(t.to),
+                     "place": max(1, self.board.position(t))})
+            elif t.kind == "ask":
+                fresh = t.state == "completed" and now - t.finished < FLASH_S
+                if t.state not in OPEN and not fresh:
+                    continue
+                if fresh:
+                    end = t.finished + FLASH_S
+                    due = end if not due else min(due, end)
+                other = t.to_label or self.label(t.to)
+                mine = out.setdefault(t.frm, [])
+                if not any(m["kind"] == "asked" and m["other"] == other for m in mine):
+                    mine.append({"kind": "asked", "other": other})
+        with self._lock:
+            if due and (not self._marks_due or due < self._marks_due):
+                self._marks_due = due
+            shown = list(self._shown.values())
+        if shown:
+            # The fourth place a message is delivered, judged as the others
+            # are: fresh settings, this moment (CLAUDE.md, "a link that was
+            # there when the work was asked for is not a link now").
+            crew = self._crew()
+            gone = {m["id"] for m in shown
+                    if crew_links.refusal(crew, m["frm"], m["to"], "message", m["to"])[1]}
+            if gone:
+                self._drop_shown(lambda m: m["id"] in gone, "the crew settings changed")
+            for m in shown:
+                if m["id"] in gone or not m["text"]:
+                    continue
+                mark = {"kind": "message", "id": m["id"],
+                        # The daemon's own name for the sender, never a label
+                        # from the inbox file (as deliveries() insists).
+                        "other": self.label(m["frm"]) or m["frm"], "text": m["text"]}
+                if m["tainted"]:
+                    mark["tainted"] = True
+                out.setdefault(m["to"], []).append(mark)
+        rank = {k: i for i, k in enumerate(_MARK_ORDER)}
+        return {a: sorted(ms, key=lambda m: rank[m["kind"]]) for a, ms in out.items()}
+
+    def _drop_shown(self, pick, why: str) -> bool:
+        """Take the shown messages `pick(entry)` chooses off the cards; True
+        when any went, so the caller publishes (a compose never does)."""
+        with self._lock:
+            gone = [k for k, m in self._shown.items() if pick(m)]
+            for k in gone:
+                del self._shown[k]
+        if gone:
+            print(f"  {len(gone)} message(s) taken off the cards ({why})", flush=True)
+        return bool(gone)
+
+    def clear_shown(self) -> None:
+        """The readout was cleared (a lock, an agent or chat switch, or its
+        ten-minute expiry, which readout.expire skips when the readout is
+        blank): no message is drawn again, after an unlock or ever. Each is
+        still in its recipient's inbox and handed over, with its checks, at
+        its next turn. From Daemon._readout_cleared, which may run inside a
+        compose, so it publishes nothing."""
+        with self._lock:
+            self._shown.clear()
+
+    def _receipt(self, task: Task) -> None:
+        """D9: "Juno left Sora a message" in the session history, with the
+        time, and never the body: the history has no crew check of its own,
+        so nothing that could be taken back is written there."""
+        d = self.d
+        history = getattr(d, "history", None)
+        try:
+            if history is None or not d.cfg.get_bool("keepHistory"):
+                return
+            history.receipt(task.frm_label or self.label(task.frm),
+                            task.to_label or self.label(task.to), internal(task.frm))
+        except Exception as e:          # noqa: BLE001 -- a readout, never the call
+            print(f"  message receipt not kept: {type(e).__name__}", flush=True)
 
     def publish(self) -> None:
         recompose = getattr(self.d, "_recompose", None)

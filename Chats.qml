@@ -658,7 +658,7 @@ Item {
     }
   }
   function sent() {
-    view.pendingBase = view.savedChatOpen ? chatModel.count : view.s.historyRows.count
+    view.pendingBase = view.savedChatOpen ? chatModel.count : view.s.historyExchanges
     view.sendState = "sent"
     view.sendNote = "Sent to " + (view.currentAgentName(view.pendingTo) || "the agent")
                     + ". The reply appears here when it is done."
@@ -682,9 +682,10 @@ Item {
       view.pendingBase = -1
     }
   }
+  // Exchanges, not rows: a receipt arriving is not the reply (M4a).
   Connections {
-    target: view.s.historyRows
-    function onCountChanged() { if (view.sessionOpen) view.replyArrived(view.s.historyRows.count) }
+    target: view.s
+    function onHistoryExchangesChanged() { if (view.sessionOpen) view.replyArrived(view.s.historyExchanges) }
   }
   // A new chat is saved when its first turn ends: open it then.
   onIndexChanged: {
@@ -893,7 +894,7 @@ Item {
       border.color: view.s.accent
       activeFocusOnTab: true
       Accessible.role: Accessible.Button
-      Accessible.name: "This session, " + view.s.historyRows.count + " exchanges"
+      Accessible.name: "This session, " + view.s.historyExchanges + " exchanges"
       Accessible.focusable: true
       Accessible.onPressAction: view.open("session")
       Keys.onReturnPressed: view.open("session")
@@ -914,7 +915,7 @@ Item {
         anchors.baseline: sessionName.baseline
         width: Math.min(implicitWidth, parent.width - sessionName.width - Style.space(24))
         elide: Text.ElideRight
-        text: view.s.historyRows.count + (view.s.historyRows.count === 1 ? " exchange" : " exchanges")
+        text: view.s.historyExchanges + (view.s.historyExchanges === 1 ? " exchange" : " exchanges")
         color: view.s.dim
         font.family: view.s.fontFamily
         font.pixelSize: Style.font.caption
@@ -1223,6 +1224,7 @@ Item {
         required property bool fresh
         required property int latency
         required property bool unprompted
+        required property bool receipt
         width: ListView.view ? ListView.view.width - Style.space(10) : 0
         when: view.s.timeOf(at)
         // Master plan M27: a line said with nobody asking is marked so.
@@ -1230,7 +1232,9 @@ Item {
         tint: view.s.agentTint(agentId)
         latencyMs: latency
         heard: transcript
-        answer: reply
+        // M4a: a receipt is a crew line, not a bubble from its sender.
+        answer: receipt ? "" : reply
+        note: receipt ? reply : ""
         thinking: thought
         failure: failed
         wasStopped: stopped

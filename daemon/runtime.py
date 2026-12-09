@@ -1564,6 +1564,19 @@ class History:
             # not cost the turn -- the same rule as the state file.
             pass
 
+    def receipt(self, sender: str, recipient: str, sender_id: str = "") -> None:
+        """One agent left another a message (multi-agent M4a, D9): a line
+        saying so, with the time, and nothing of what it said. This file has
+        no crew check and the conversation view reads all of it back, so a
+        body written here could never be taken back when its link goes.
+        `receipt` marks the row, so nothing offers it as an exchange."""
+        self.append({
+            "at": round(time.time(), 1), "agent": sender, "agent_id": sender_id,
+            "transcript": "", "reply": f"{sender} left {recipient} a message",
+            "error": "", "stopped": False, "new": False, "latency_ms": 0,
+            "receipt": True,
+        })
+
     def _trim(self) -> None:
         lines = self.path.read_text(encoding="utf-8").splitlines()
         if len(lines) <= HISTORY_MAX:
