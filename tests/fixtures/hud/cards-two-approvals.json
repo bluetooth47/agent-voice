@@ -1,0 +1,31 @@
+{
+ "_scene": "Two agents each waiting for approval; Hazel has two cards waiting. Opening one always passes its card id.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "hazel",
+ "who_label": "Hazel",
+ "transcript": "",
+ "reply": "Drafting the new pop-up.",
+ "live": {"": "thinking", "sora": "thinking", "hazel": "thinking"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}, {"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}],
+ "open_mic": {},
+ "floor": {"id": "main", "label": "Theo", "open": false, "window": ""},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": true, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": [{"kind": "approval", "card": "3b7e10c2f9a4"}]},
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}, {"kind": "approval", "card": "5d1a9e7b2c60", "count": 2}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

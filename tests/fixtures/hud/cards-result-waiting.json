@@ -1,0 +1,29 @@
+{
+ "_scene": "A result waiting on an otherwise idle card: nobody has heard or seen it yet, so it does not fade.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "listening",
+ "who": "",
+ "who_label": "",
+ "transcript": "",
+ "reply": "",
+ "live": {"juno": "idle"},
+ "crew": [{"id": "juno", "name": "juno", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Lessac"}],
+ "open_mic": {},
+ "floor": {},
+ "cards": [
+  {"id": "juno", "label": "Juno", "state": "idle", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "marks": [{"kind": "result"}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

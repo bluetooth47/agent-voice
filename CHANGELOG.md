@@ -5,6 +5,27 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M0 · The HUD card contract, as fixtures (2026-12-08)
+
+From the multi-agent plan (`agent-voice-planning/multi-agent/01-plan.md`,
+section 5 and M0). No behaviour changes: nothing in the daemon or the QML
+reads these yet.
+
+- **`tests/fixtures/hud/cards-*.json`**, twenty-four state files with the
+  new `cards`, `floor` and `talk_over` fields beside the old ones: one per
+  mock-up frame (01 to 05, each named for its picture, cards in the order
+  they arrived) and the hard cases with no picture (two approvals, a floor
+  holder also speaking, markup in a message, a revoked message, the three
+  talk-over frames, locked, unlocked with nothing new, seven cards, the
+  text caps at their boundary). `preview.sh --state` draws any of them.
+- **`tests/test_hud_contract.py`** writes the vocabulary down as code: the
+  seven card states, the fourteen mark kinds and the keys each may carry,
+  words only in `transcript`, `reply`, `kept` and a message's `text`, 1,200
+  and 600 characters at most, nothing of a lock's words in the locked
+  payload or after the unlock, every state and kind used by some fixture.
+  M1 adds the producer half (`hud_cards`), M2 the consumer half
+  (`ui/HudCard.qml`).
+
 ## W1–W6 · Walkthroughs: the tour and the guide (2026-12-06)
 
 From the walkthrough plan, one commit per milestone on the `walkthroughs`

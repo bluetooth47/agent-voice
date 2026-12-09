@@ -1,0 +1,30 @@
+{
+ "_scene": "04-pass-the-floor.png, before: open mic on, Theo has the floor, his kept reply on his card ('Last reply'); Sora thinking.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "sora",
+ "who_label": "Sora",
+ "transcript": "",
+ "reply": "Checking the rollout notes.",
+ "live": {"": "idle", "sora": "thinking"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
+ "open_mic": {"who": "Theo", "id": "main", "until": 1765238400},
+ "floor": {"id": "main", "label": "Theo", "open": true, "window": "open", "until": 1765238400},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "I can hand this to Sora.", "for": "", "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": []}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

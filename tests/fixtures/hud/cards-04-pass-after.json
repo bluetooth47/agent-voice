@@ -1,0 +1,30 @@
+{
+ "_scene": "04-pass-the-floor.png, after: the floor and outline on Sora, 'Passed from Theo'; Theo 'Passed the floor to Sora'. Cards keep their places.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "listening",
+ "who": "",
+ "who_label": "",
+ "transcript": "",
+ "reply": "",
+ "live": {"": "idle", "sora": "idle"},
+ "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
+ "open_mic": {"who": "Sora", "id": "sora", "until": 1765238400},
+ "floor": {"id": "sora", "label": "Sora", "open": true, "window": "open", "until": 1765238400},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "idle", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "handed", "other": "Sora"}]},
+  {"id": "sora", "label": "Sora", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "passed", "other": "Theo"}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

@@ -1,0 +1,30 @@
+{
+ "_scene": "Theo's second task for Hazel waits behind her first: 'task for Hazel waiting (2)'.",
+ "level_db": -44,
+ "agent": "claude",
+ "level": "edits",
+ "levels": ["ask", "edits", "trusted"],
+ "posture": "edits source files without asking",
+ "remembers": true,
+ "overriding": "",
+ "governed": true,
+ "verifier": false,
+ "takes_model": true,
+ "model": "opus",
+ "efforts": ["low", "medium", "high", "xhigh", "max"],
+ "effort": "high",
+ "state": "thinking",
+ "who": "hazel",
+ "who_label": "Hazel",
+ "transcript": "",
+ "reply": "Drafting the new pop-up.",
+ "live": {"": "idle", "hazel": "thinking"},
+ "crew": [{"id": "hazel", "name": "hazel", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Alba"}],
+ "open_mic": {},
+ "floor": {"id": "main", "label": "Theo", "open": false, "window": ""},
+ "cards": [
+  {"id": "main", "label": "Theo", "state": "idle", "floor": true, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "queued", "other": "Hazel", "place": 2}]},
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}]}
+ ],
+ "talk_over": {"available": false, "why": "off"}
+}

@@ -121,7 +121,9 @@ models.lock          piper-voices revision + sha256 for every downloadable file
 samples/             <voice>.ogg: ten seconds of each offered voice, for ▶ on a voice not downloaded
 daemon/              the Python daemon (see section 4); daemon/templates/ seeds new folders
 tests/               pytest suite: 89 files, about 1840 test functions (about 2790 collected);
-                     tests/fixtures/{agents,collab,preamble}
+                     tests/fixtures/{agents,collab,preamble}; tests/fixtures/hud/cards-*.json are
+                     the multi-agent HUD contract's payloads (test_hud_contract.py; each is a whole
+                     state file, so `preview.sh --state` draws it)
 bench/               benchmarks, FINDINGS.md (measured claims, through §53), baselines/phase8.json,
                      preview/ (QML renderer), latency/preamble/roster benches, install-in-a-box
 CHANGELOG.md         what each milestone changed, newest first
