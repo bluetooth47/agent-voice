@@ -526,9 +526,9 @@ def crew(daemon, tmp_path):
         d.events.append(("dispatch", p.id))
         return real_dispatch(p, text, last, clock, typed)
 
-    def say_for(p, line):
+    def say_for(p, line, **kw):            # M9 review: release_held's outcome
         d.events.append(("say", p.id, line))
-        return real_say(p, line)
+        return real_say(p, line, **kw)
     d.chats.share, d.dispatch, d._say_for = share, dispatch, say_for
     return d
 
@@ -1517,9 +1517,9 @@ def agents(crew, monkeypatch):
     monkeypatch.setattr(collab, "descends", lambda pid, anc: anc > 1 and anc == d.calling_from)
     real = type(d)._say_for.__get__(d)
 
-    def say_for(p, line, beside=False):
+    def say_for(p, line, beside=False, **kw):
         d.events.append(("say", p.id, line))
-        return real(p, line, beside=beside)
+        return real(p, line, beside=beside, **kw)
     d._say_for = say_for
     d.fresh_config = lambda: d.cfg
     d.adapter_stale = lambda p, cfg: False

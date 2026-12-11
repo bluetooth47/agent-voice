@@ -1203,6 +1203,9 @@ class Runtime:
         #: Replies from task turns that ended while the screen was locked
         #: or the microphone lent out: (persona, text), said on the way back.
         self.held: list = []
+        #: Whose held line `release_held` is saying now, else None: the stop
+        #: key and an agent's Stop cut it (multi-agent M9 review).
+        self.releasing = None
         self._flash = ("", 0.0)
         #: A stop from the signal handler left the readout to redraw.
         self._dirty = False
@@ -1938,35 +1941,55 @@ class Runtime:
         the cards' "result waiting" marks are drawn from this list, so they
         are redrawn once it is empty.
 
-        Said exactly once, not at most once (M9 review): a line the
-        microphone being lent again stopped -- cut part way, or never begun
-        -- goes back on the list with everything after it, in order and
-        ahead of anything held since, and its mark comes back. A lock, a
-        stop or a mute takes it as it always did: those are not put back."""
+        Said exactly once (M9 review). A line the microphone being lent
+        again kept from being heard -- by speak()'s own report, cut part way
+        or never begun, not by the flags read afterwards (a line that played
+        to its last sample is never said again) -- goes back on the list
+        with everything after it, in order and ahead of anything held since,
+        and its mark comes back; an ordinary turn's entries only while not
+        locked, the rule `hold()` keeps. The stop key cuts the line being
+        said and drops the rest (`releasing`, read by the key's handler);
+        an agent's own Stop does the same for its lines (`stop_agent`). A
+        lock, a stop or a mute takes a line as it always did."""
         with self._lock:
             waiting, self.held = self.held, []
         if waiting:
             self.publish()
         for i, entry in enumerate(waiting):
+            if self._stop_requested:
+                return                  # the stop key: the rest go with it
             p, text = entry
-            if self.d._say_for(p, text):
-                continue
-            if self._lent_again(p):
+            heard: list = []
+            self.releasing = p
+            try:
+                if self.d._say_for(p, text, outcome=heard):
+                    continue
+            finally:
+                self.releasing = None
+            if self._lent_again(p, heard[0] if heard else "unsaid"):
                 with self._lock:
-                    self.held = waiting[i:] + self.held
+                    locked = getattr(self.d, "locked", False)
+                    back = [h for h in waiting[i:]
+                            if not (locked and getattr(h, "ordinary", False))]
+                    self.held = back + self.held
                 self.publish()
                 return
 
-    def _lent_again(self, p) -> bool:
-        """Whether a held line just went unheard because the microphone was
-        lent once more, and for nothing else: not locked, not stopped (the
-        agent's own stop or the stop key's), still listening."""
+    def _lent_again(self, p, heard: str) -> bool:
+        """Whether a held line went unheard because the microphone was lent
+        once more, and for nothing else: speak() reported it cut or unsaid
+        (never "said"), the microphone is lent now and the screen not
+        locked, and nothing stopped it -- its agent's own Stop, the stop
+        key -- and the daemon is still on."""
         d = self.d
+        if heard == "said":
+            return False
         quiet = getattr(d, "quiet_reason", None)
         if not callable(quiet) or quiet() != "yield":
             return False
-        if self._stop_requested or getattr(p, "interrupt", None) is None \
-                or p.interrupt.is_set():
+        if p.interrupt.is_set():
+            return False
+        if self._stop_requested:
             return False
         return bool(getattr(d, "enabled", True))
 

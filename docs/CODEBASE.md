@@ -556,9 +556,14 @@ Notes and collaboration exist only for Claude Code and Codex
   on the loop's thread once the task's thread has exited. While the
   microphone is lent it stays waiting, mark and all. Otherwise
   `_waiting_refusal` checks it fresh: not locked and no lock at or after
-  `asked_at` (`_locked_at`, set by both lock transitions), so a request
-  filed as a lock landed never starts after the unlock; not muted unless
-  typed; `p.interrupt` clear; still the same Persona; no stop key pending.
+  `asked_at` (`_locked_at`, set by both lock transitions; both by
+  `time.monotonic()`, `asked_at` from the clock's `heard_mono` at the
+  endpoint), so a request filed as a lock landed never starts after the
+  unlock; not muted unless typed; `p.interrupt` clear; still the same
+  Persona; no stop key pending. A mute is looked at before the lent
+  microphone, and a request kept for a lent microphone goes after
+  `LENT_WAIT_MAX_S` (600 s from `lent_since`, the first drain that found
+  it ready and lent), with its own HUD note.
   Anything else drops it, named and not quoted; an interrupt found there is
   the task's being cancelled (`collab._stopped`: the Collaboration list, a
   link, a quarantine), and only that drop sets a HUD note,
@@ -572,7 +577,12 @@ Notes and collaboration exist only for Claude Code and Codex
   (`reconcile_lock`, `apply_lock_command`), `full_stop()`, the stop key
   (`_on_interrupt`, no publish from the signal) and `stop_agent()`. A
   capture opened for an agent on a delegated task neither clears its
-  interrupt nor primes its process.
+  interrupt (its end must read as stopped) nor primes its process;
+  `_capture_opens` notes the stop key's count (`_stop_keys`, from
+  `_on_interrupt`) instead, and the "interrupted before sending" discard
+  (`_stopped_since_capture`) takes such a capture's request only for a key
+  pressed since, so "Hazel, stop. Hazel, ..." sends the second request
+  while her task is still winding down.
   *A lent microphone:* `quiet_reason()` is the one answer to "why can
   nothing be said": `lock`, `yield` or "" (`may_speak` is its negation).
   `reconcile_yield` calls `yield_voices()` (every voice cancelled, the
@@ -589,9 +599,17 @@ Notes and collaboration exist only for Claude Code and Codex
   ordinary entry once locked, under the lock that drop takes, so a lock
   landing between answer()'s last look and the hold keeps nothing. A
   task's entries behave as before. `release_held()` puts a line the
-  microphone being lent again kept from being heard (`_lent_again`: quiet
-  for "yield", no stop, still on) back on the list with everything after
-  it, ahead of anything held since; a lock, a stop or a mute takes it.
+  microphone being lent again kept from being heard back on the list with
+  everything after it, ahead of anything held since, ordinary entries left
+  out if the screen locked meanwhile: `_lent_again` decides on speak()'s
+  own report through `_say_for(outcome=)` (never a line it said), quiet for
+  "yield", no stop of the agent, no stop key, still on. A lock, a stop or a
+  mute takes the line. `collab.releasing` names whose line is being said:
+  `_on_interrupt` cuts it (sets that agent's flag, cancels its voice) and
+  release_held drops the rest; `stop_agent` cuts it as it cuts an
+  announcement, and `poll_session`, which takes the command file between
+  two chunks while the loop is saying it, hands a `stop-agent` there to
+  `apply_stop_agent_command`.
   `arm_follow_up()` is false while lent. *A result nobody heard:* the `result` mark is drawn from
   `collab.held` itself (`_wait_marks`), so it goes when the words are said
   (`release_held` publishes as it takes them) or dropped by a stop.

@@ -25,10 +25,13 @@ something else, or started a dictation in another program.
   If her task is cancelled some other way (the Collaboration list, a crew
   link removed, a quarantine), the readout says "Hazel's request was
   dropped — its task was cancelled" for a few seconds. "Hazel, stop" and
-  then "Hazel, ..." straight after is a new request once she has stopped,
-  not one waiting behind the turn that is ending. A microphone lent to
-  another program when the task ends does not drop it: it waits, with its
-  mark, until the microphone is back. Its timings in the Overview count
+  then "Hazel, ..." straight after is a new request, sent once she has
+  stopped, even while her task is still winding down as you speak. A
+  microphone lent to another program when the task ends does not drop
+  it: it waits, with its mark, until the microphone is back, for up to ten
+  minutes ("Hazel's request was dropped — the microphone was in use too
+  long" after that). A mute still on when the task ends drops it, lent or
+  not. Its timings in the Overview count
   from when it started, not from when it was asked. It is kept in memory
   only: never on a command line, in the state file or in the journal.
 - **A microphone lent to another program stops the voice, not the work.**
@@ -38,13 +41,20 @@ something else, or started a dictation in another program.
   and it is said once, in order, when the other program stops recording.
   A sentence cut off by the dictation is said again whole, and so is one
   cut off by the microphone being lent again while it is being said: it
-  goes back to waiting, with everything after it. A stop given while the
-  microphone is lent is still a stop.
+  goes back to waiting, with everything after it; a line that played to
+  its end is never said again. The stop key, or an agent's own Stop,
+  pressed while held words are being said cuts the line at once and drops
+  the rest (the key: all of it; a Stop: that agent's). A stop given while
+  the microphone is lent is still a stop.
 - **A lock is unchanged,** except that it also drops what an ordinary
   turn was holding for a lent microphone, so the unlock says nothing that
   was waiting before it. It still stops every turn under way, holds
   nothing of an ordinary turn, and spares only a delegated task and
   background work, whose held reply is said after the unlock as before.
+  A conversation passed to an agent is a conversation when you name that
+  agent (a new request replaces its turn) and a task for the lock (its
+  turn runs on behind it and its held reply is said after the unlock), as
+  every bound task's is; whether that should change is an open question.
 - **"NAME, stop" stops that agent and the tasks it gave out that have not
   started.** Tasks of its already running on other agents carry on; each
   has its own Stop, and "full stop" and the stop key still stop everything.

@@ -674,7 +674,7 @@ def test_a_waiting_request_times_its_turn_from_when_it_starts(m9):
     clock = {"woke": now - 3, "voice_end": now - 2, "endpoint": now - 1.5,
              "transcribed": now - 1, "whisper_ms": 12.0, "kind": "wake", "turn": "t-1"}
     _waiting_behind_ended_task(d, hazel, clock=dict(clock))
-    hazel.next_request.stored_at = now - 30         # it waited half a minute
+    hazel.next_request.stored_at = time.monotonic() - 30    # it waited half a minute
     hazel.agent.gate.set()
     hazel.thread.join(5)
     got = {}
@@ -724,6 +724,89 @@ def test_a_request_starts_during_an_empty_follow_up_window(m9, monkeypatch):
     frame_loop.drive(d, monkeypatch, items, pipe=_pipe("unused", wakes=()))
     assert [(who, text) for who, text, _t in _started(d)] == [("Hazel", "what time is it")]
     assert phases == ["followup"], phases
+
+
+def test_her_stop_then_her_name_sends_the_second_request(m9, monkeypatch):
+    """M9 review round 2: "Hazel, stop" and then "Hazel, what time is it",
+    through a real capture, with her task's thread still winding down when
+    the capture opens and ending two frames into it. The capture cannot
+    clear her flag (the task must end stopped), and the request is sent all
+    the same, once she has stopped. Mutation, seen red: the discard back to
+    `stopped.is_set()` alone, which threw it away as "interrupted before
+    sending"."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    hazel.agent.cancel = lambda: None           # the turn takes a moment to go
+    d.stop_agent(hazel)
+    assert hazel.busy and hazel.interrupt.is_set()
+    items = (CAPTURE[:2] + [_end_task(d, hazel)] + CAPTURE[2:]
+             + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    hazel.thread.join(5)
+    assert [(who, text) for who, text, _t in _started(d)] == [("Hazel", "what time is it")]
+    assert hazel.agent.sent == ["Go ahead.", "what time is it"]
+
+
+def test_the_stop_key_during_that_capture_still_discards_it(m9, monkeypatch):
+    """The other half: the capture that could not clear her flag still
+    takes a stop given while it was made -- the stop key, the one stop that
+    can land then. Mutation, seen red: `_stopped_since_capture`'s noted
+    branch returning False."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    hazel.agent.cancel = lambda: None
+    d.stop_agent(hazel)
+    items = (CAPTURE[:2] + [_end_task(d, hazel), d._on_interrupt] + CAPTURE[2:]
+             + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    assert _started(d) == []
+    assert hazel.agent.sent == ["Go ahead."]
+
+
+def test_a_mute_drops_a_request_waiting_for_a_lent_microphone(m9):
+    """M9 review round 2: muted and lent when the task ends. The mute is
+    looked at first, so it is dropped, not started on unmute. Mutation,
+    seen red: `and (self.enabled or waiting.typed)` taken out of the
+    drain's lent test."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel)
+    d.yielded, d.enabled = True, False
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    d.drain_waiting()
+    assert hazel.next_request is None
+    d.yielded, d.enabled = False, True
+    d.drain_waiting()
+    assert _started(d) == []
+
+
+def test_a_request_waits_ten_minutes_for_a_lent_microphone_and_no_longer(m9):
+    """M9 review round 2: kept for a lent microphone, but not for ever.
+    Ten minutes after its task ended with the microphone lent, it is
+    dropped and the HUD says why in fixed words. Mutation, seen red: the
+    drain's `too_long` drop removed."""
+    import wake_listen
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel, "the combination is four four two")
+    d.yielded = True
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    d.drain_waiting()
+    waiting = hazel.next_request
+    assert waiting is not None and waiting.lent_since > 0
+    waiting.lent_since = time.monotonic() - wake_listen.LENT_WAIT_MAX_S + 5
+    d.drain_waiting()
+    assert hazel.next_request is waiting
+    waiting.lent_since = time.monotonic() - wake_listen.LENT_WAIT_MAX_S - 1
+    d.drain_waiting()
+    assert hazel.next_request is None and _started(d) == []
+    assert d.wake_note_line() == ("Hazel's request was dropped — the microphone "
+                                  "was in use too long")
+    assert wake_listen.LENT_WAIT_MAX_S == 600
 
 
 # --- nothing about the floor or the open mic stops a turn (M9, F23-F26) --------

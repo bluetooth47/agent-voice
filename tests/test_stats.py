@@ -246,8 +246,10 @@ def test_the_clock_handed_to_stats_holds_only_numbers_and_ids():
     keys = set(re.findall(r'clock\["([a-z_]+)"\]\s*=', src))
     start = src.index('clock = {"voice_end"')
     keys |= set(re.findall(r'"([a-z_]+)":', src[start:src.index("}", start)]))
+    # heard_mono (multi-agent M9 review): the endpoint again, by the
+    # monotonic clock a lock is timed on.
     assert keys <= {"sent", "first_text", "first_audio", "gaps", "transcribed", "whisper_ms",
-                    "woke", "voice_end", "endpoint", "kind", "turn"}, keys
+                    "woke", "voice_end", "endpoint", "kind", "turn", "heard_mono"}, keys
 
 
 # --- what never fails a turn -------------------------------------------------------------

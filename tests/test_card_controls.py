@@ -289,7 +289,11 @@ def test_every_way_in_to_stop_this_agent_reaches_one_function():
                                              # M6: a bare stop said over a reply is
                                              # for the voice that was cut off.
                                              ("run", "stop_agent")]
-    assert _calls_in(src, {"apply_stop_agent_command"}) == [("run", "apply_stop_agent_command")]
+    # Multi-agent M9 review: and the session poll, which takes the command
+    # file between two chunks while the run loop says held words -- the one
+    # time the loop cannot read it, and the Stop must cut the line now.
+    assert _calls_in(src, {"apply_stop_agent_command"}) == [
+        ("poll_session", "apply_stop_agent_command"), ("run", "apply_stop_agent_command")]
     # stop_from is reached for one agent only through stop_agent, besides the
     # bare "stop" in a pass's cancel window (which stops no turn).
     assert _calls_in(src, {"stop_from"}) == [("run", "stop_from"), ("stop_agent", "stop_from")]

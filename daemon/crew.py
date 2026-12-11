@@ -55,10 +55,12 @@ class Waiting:
     "next" mark; `typed` whether it was typed rather than said.
 
     `asked_at` (M9 review): when the request was heard (its capture's
-    endpoint) or typed, on the daemon's clock; a lock at or after it drops
+    endpoint) or typed, by `time.monotonic()`; a lock at or after it drops
     the request, so nothing recorded before a lock starts after the
-    unlock. `stored_at`: when it began to wait, so the turn's timings can
-    leave the wait out when it starts."""
+    unlock. `stored_at`: when it began to wait, monotonic too, so the
+    turn's timings can leave the wait out when it starts. `lent_since`:
+    when its task had ended and it was first kept waiting for a lent
+    microphone (0 while not), for the limit on that wait."""
 
     text: str = field(repr=False)
     last: dict = field(repr=False)
@@ -68,6 +70,7 @@ class Waiting:
     behind: str = ""
     asked_at: float = 0.0
     stored_at: float = 0.0
+    lent_since: float = 0.0
 
 
 class Persona:

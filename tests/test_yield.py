@@ -647,3 +647,136 @@ def test_the_rest_of_a_held_reply_is_held_in_order(lent, monkeypatch):
     assert _held_words(d) == [" ".join(SENTENCES)]
     d.collab.tick()
     assert d.speaker.said[1:] == [" ".join(SENTENCES)]
+
+
+# --- M9 review round 2: stops reach a held reply; once means once ---------------
+
+class Ending(Chunked):
+    """Chunked, with `at_end` run after the last chunk has played and before
+    say() reports it completed."""
+
+    def __init__(self, cue=None, at_end=None):
+        super().__init__(cue)
+        self.at_end = at_end
+        self.outcomes: list[str] = []
+
+    def say(self, text, watch=None):
+        out = super().say(text, watch)
+        if self.last_outcome == "completed" and self.at_end is not None:
+            self.at_end(text)
+        self.outcomes.append(self.last_outcome)
+        return out
+
+
+def test_the_stop_key_cuts_a_held_reply_and_drops_the_rest(lent):
+    """M9 review round 2: the key pressed in the middle of the first of two
+    held lines, with no turn busy. The line is cut and the next one, in
+    another agent's voice, is not said. Mutations, seen red: the handler's
+    cut of `collab.releasing` removed (the line plays to its end), and
+    release_held's `if self._stop_requested: return` removed (Sora's line
+    is said)."""
+    d = lent
+    sora = _sora(d, threading.Event())
+
+    def cue(text, i):
+        if text.startswith("First") and i == 2:
+            d._on_interrupt()
+    d.speaker = Ending(cue)
+    sora.speaker = Ending()
+    d.collab.hold(d._main, "First held line.", ordinary=True)
+    d.collab.hold(sora, "Sora's line.", ordinary=True)
+    d.collab.tick()
+    assert d.speaker.outcomes == ["stopped"], d.speaker.outcomes
+    assert sora.speaker.said == []
+    d.collab.tick()
+    assert d.collab.held == [] and sora.speaker.said == []
+
+
+def test_an_agents_stop_cuts_its_held_lines_and_no_others(lent, monkeypatch):
+    """M9 review round 2: the Stop on the main agent's card pressed while
+    its held line is being said. The command file is read by the session
+    poll between two chunks (the run loop is saying the line); it reaches
+    stop_agent(), which cuts that line, and the agent's next held line is
+    not said. Sora's is. Mutations, seen red: the poll's
+    `apply_stop_agent_command` removed (the command is dropped), and
+    stop_agent's `or p is collab.releasing` removed."""
+    import frame_loop
+    d = lent
+    sora = _sora(d, threading.Event())
+
+    def cue(text, i):
+        if text.startswith("First") and i == 2:
+            frame_loop.command("stop-agent main")()
+            d._last_session_poll = 0.0
+            t = threading.Thread(target=d.poll_session)    # as the watcher does
+            t.start()
+            t.join(5)
+    d.speaker = Ending(cue)
+    sora.speaker = Ending()
+    for p, text in ((d._main, "First held line."), (d._main, "Second held line."),
+                    (sora, "Sora's line.")):
+        d.collab.hold(p, text, ordinary=True)
+    d.collab.tick()
+    assert d.speaker.outcomes == ["stopped"], d.speaker.said
+    assert sora.speaker.said == ["Sora's line."]
+    assert d.collab.held == []
+
+
+def test_a_line_that_played_to_its_end_is_not_said_again(lent):
+    """M9 review round 2: the line plays to its last sample and the
+    microphone is lent before _say_for reads the flags. speak() said it, so
+    it does not go back. Mutation, seen red: `_lent_again`'s `if heard ==
+    "said": return False` removed."""
+    d = lent
+    d.speaker = Ending(at_end=lambda text: d.yielded or d.dictation(True))
+    d.collab.hold(d._main, "Only line.", ordinary=True)
+    d.collab.tick()
+    assert d.yielded and d.collab.held == []
+    d.dictation(False)
+    d.collab.tick()
+    assert d.speaker.said == ["Only line."]
+
+
+def test_a_put_back_after_the_screen_locked_keeps_no_ordinary_words(lent, monkeypatch):
+    """M9 review round 2: the lock lands after release_held decided to put
+    a line back and before it does. The lock's drop has run, so the
+    put-back leaves out an ordinary turn's words, as hold() does. Mutation,
+    seen red: the put-back's lock filter removed."""
+    d = lent
+    real = d.collab._lent_again
+
+    def lent_again(p, heard):
+        yes = real(p, heard)
+        d.apply_lock_command("lock")
+        return yes
+    monkeypatch.setattr(d.collab, "_lent_again", lent_again)
+    d.speaker = Ending(lambda text, i: i == 2 and not d.yielded and d.dictation(True))
+    d.collab.hold(d._main, "First held line.", ordinary=True)
+    d.collab.tick()
+    assert d.collab.held == []
+    d.apply_lock_command("unlock")
+    d.dictation(False)
+    d.collab.tick()
+    assert len(d.speaker.said) == 1
+
+
+@pytest.mark.parametrize("stop", ["its own", "the key's flag"])
+def test_a_stop_while_lent_again_puts_nothing_back(lent, stop):
+    """`_lent_again`'s two stop conditions, each alone: the line is cut by
+    the microphone being lent again and, at the same moment, the agent is
+    stopped (its flag) or the stop key's flag is up. Nothing goes back.
+    Mutations, seen red: `if p.interrupt.is_set(): return False` and `if
+    self._stop_requested: return False` removed, each failing its case."""
+    d = lent
+
+    def cue(text, i):
+        if i == 2 and not d.yielded:
+            d.dictation(True)
+            if stop == "its own":
+                d._main.interrupt.set()
+            else:
+                d.collab._stop_requested = True
+    d.speaker = Ending(cue)
+    d.collab.hold(d._main, "First held line.", ordinary=True)
+    d.collab.release_held()
+    assert d.collab.held == []
