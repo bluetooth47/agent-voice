@@ -504,10 +504,12 @@ Column {
                   ? "No default agent is set. Choose one with `omarchy default agent`."
                   : s.projectDir.trim() === "" && pg.mainLevel === "edits" && !pg.endpointChosen
                     ? "No project folder, so “edits are fine” has nothing to be inside: every change is asked about."
-                    : "")
+                    : s.nameProblem("main"))
                : String(info.problem || "") !== "" ? String(info.problem)
                : wake !== "" && !/^[a-z]+( [a-z]+){0,2}$/.test(wake)
-                 ? "A wake phrase is one to three plain words, letters only." : ""
+                 ? "A wake phrase is one to three plain words, letters only."
+                 // Multi-agent M7b: a name measured to be misheard in a window.
+                 : s.nameProblem(agentId)
     warning: on && !endpoint ? pg.ruleOfTwo(program, level, tools) : ""
     foreground: s.foreground
     fontFamily: s.fontFamily

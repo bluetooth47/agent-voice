@@ -413,6 +413,11 @@ Item {
   // chosen; `closed` that it is chosen anyway, so wakes are held closed.
   // Empty from a daemon that does not say.
   property var vWakeDecision: ({})
+  // {agent id: warning} for agents whose name was measured to be misheard
+  // inside an open window, "main" for the main agent (multi-agent M7b). Not
+  // an agent's `problem`: that one means it cannot be reached at all.
+  property var vNameProblems: ({})
+  function nameProblem(id) { return String(vNameProblems[id] || "") }
   // "Send to another agent" (ui/SendSheet.qml), from the conversation view
   // and a chat row. `fromId` is the source's external id ("main" for the
   // main agent), `chatId` a saved chat or "" for this session.
@@ -950,6 +955,11 @@ Item {
       var c = vCrew[i] || {}
       if (String(c.problem || "") !== "")
         out.push({ text: String(c.label || c.name) + ": " + String(c.problem), page: "agents", agent: String(c.id || "") })
+    }
+    for (var id in vNameProblems) {
+      if (nameProblem(id) === "") continue
+      var who = id === "main" ? mainLabel : String(crewInfo(id).label || crewInfo(id).name || id)
+      out.push({ text: who + ": " + nameProblem(id), page: "agents", agent: id })
     }
     if (setting("conversationMode", true) === true && !vRemembers && serviceActive)
       out.push({ text: (mainAgent || "This agent") + " starts fresh every turn, so follow-ups have no memory.",
@@ -2643,6 +2653,8 @@ Item {
         root.vService = (d.service && typeof d.service === "object") ? d.service : ({})
         root.vWakeDecision = (d.wake_decision && typeof d.wake_decision === "object")
                              ? d.wake_decision : ({})
+        root.vNameProblems = (d.name_problems && typeof d.name_problems === "object"
+                              && !Array.isArray(d.name_problems)) ? d.name_problems : ({})
       } catch (e) {}
     }
   }

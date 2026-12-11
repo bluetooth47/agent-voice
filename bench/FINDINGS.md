@@ -2785,6 +2785,10 @@ one: less room before the first word.
 
 **Recommendations, between the two remedies the plan allows:**
 
+(Superseded 2026-12-11. The person chose neither: M7b built the third
+remedy below, the names in the window's prompt, and flags only juno; see
+the follow-up at the end of this section. Kept as M7a wrote it.)
+
 | name  | M7b (spot with the wake engine in windows) | show a problem on its agent |
 |-------|--------------------------------------------|-----------------------------|
 | theo  | does not reach 69 even at its best (55-60) | **yes** |
@@ -2830,7 +2834,8 @@ and still "Juneau": a prompt makes Whisper prefer the spelling, it does not
 make a different sound. That change is in `wake_listen.py`, which M7a may
 not touch; it is written here so whoever writes M7b's hand-off can weigh
 it against the two remedies above, and the same person's-voice run should
-measure it.
+measure it. (2026-12-11: M7b built it; the follow-up below measures the
+daemon's own path, and agrees.)
 
 Not measured: anybody's own voice. On the person's microphone, from the
 clone (the room alone for five seconds, then about 220 short recordings,
@@ -2841,7 +2846,72 @@ never a clip's own quiet frames, which a follow-up clip hardly has:
     PY="env HF_HUB_OFFLINE=1 $HOME/.local/share/agentvoice/venv/bin/python -I -B"
     $PY bench/window_names.py --record ~/agentvoice-names
     $PY bench/window_names.py --corpus ~/agentvoice-names ~/agentvoice-names-out
-    $PY bench/window_names.py --corpus ~/agentvoice-names --names-in-prompt \
+    $PY bench/window_names.py --corpus ~/agentvoice-names --prompt wake \
         ~/agentvoice-names-out
 
+(Corrected 2026-12-11, M7b: `--names-in-prompt` is gone. The names in the
+prompt are now the daemon's own window path and the script's default;
+`--prompt wake` gives the vocabulary-only prompt every window had before.)
+
 Synthetic rows above stay as they are; a recorded run gets rows of its own.
+
+### Follow-up, 2026-12-11: M7b, the names in the window's prompt
+
+M7b ships the third remedy (the person's decision of 2026-12-11): an
+open-mic or follow-up window's capture is transcribed with every
+configured agent's name in front of the vocabulary, written as
+`_whisper_names` writes them ("Theo, Sora, Hazel, Juno, Sage.").
+`bench/window_names.py` now goes through the daemon's own code rather than
+the what-if: `Daemon.new_capture_utterance(kind)` with the clip's window
+kind, which calls `Daemon.window_names()` over agents built as
+`reconcile_crew` builds them from the person's settings, then
+`Pipeline.new_utterance(names)`. `--prompt wake` passes kind "wake"
+through the same function: the vocabulary-only prompt a wake word's
+capture still gets and every window got before, so "before" and "after"
+are the same WAV files through the same function, one argument apart.
+
+Same machine, model, settings and recipe as the rows above (eight Piper
+voices, three sentences, three levels, 72 clips per name per kind, 144
+with no name); two fresh draws, `--seed 0` and `--seed 1` (Piper is
+random, so these are new clips, not the rows above replayed); spotter not
+run (`--no-spot`). Pass rule unchanged: 69 of 72 in both kinds, in both
+draws.
+
+| name  | window    | before, seed 0 | before, seed 1 | after, seed 0 | after, seed 1 | verdict |
+|-------|-----------|----------------|----------------|---------------|---------------|---------|
+| theo  | open mic  | 58/72          | 56/72          | 71/72         | 71/72         | passes  |
+| theo  | follow-up | 54/72          | 59/72          | 70/72         | 72/72         | passes  |
+| sora  | open mic  | 66/72          | 64/72          | 72/72         | 72/72         | passes  |
+| sora  | follow-up | 65/72          | 61/72          | 72/72         | 72/72         | passes  |
+| hazel | open mic  | 62/72          | 61/72          | 72/72         | 72/72         | passes  |
+| hazel | follow-up | 64/72          | 63/72          | 72/72         | 72/72         | passes  |
+| juno  | open mic  | 45/72          | 37/72          | 68/72         | 68/72         | **fails** |
+| juno  | follow-up | 44/72          | 36/72          | 67/72         | 69/72         | **fails** |
+| sage  | open mic  | 69/72          | 68/72          | 72/72         | 72/72         | passes  |
+| sage  | follow-up | 68/72          | 68/72          | 71/72         | 71/72         | passes  |
+
+**No name said, 144 clips a draw:** 0 routed to an agent, before or
+after, in either draw -- with the names in the prompt, "So, ...", "Do you
+know ...", "Feel free ..." and "June is ..." included. Not one named clip
+went to a different agent either: every miss, before and after, was "no
+name", the whole sentence to the window's own agent.
+
+The "before" columns reproduce M7a's verdicts (every name fails; sage on
+the line) and the "after" columns the what-if's: theo, sora, hazel and
+sage pass in both kinds in both draws, juno does not. What juno's misses
+were written as, after: "Do you know" / "You know" / "QU know" (10 of 16),
+"June Oak" (2), "Juneauk", "Juneo", "Shunu", "Tumu". Theo's four were
+"Vito", "Cido", "See you" and "Fido"; sage's two "Teach" and "What's H?".
+
+**What is flagged, and how that is decided.** A name is flagged when it
+failed the pass rule through the daemon's path in either draw here --
+"passes on one draw and fails on the next is on the line, not past it",
+as above. That is juno alone: its agent's card on the Agents page and the
+Overview say "Its name is often misheard inside an open window, so what
+follows goes to whoever has the floor. Say it as a wake word with no
+window open, or pick another name." The list is `crew.WINDOW_MISHEARD`,
+written by hand from this table, matched on the name as the settings hold
+it; a name nobody has measured is not on it either way, and a new name
+gets a row here before it gets a verdict there.
+
+Still not measured: anybody's own voice, and any name but these five.

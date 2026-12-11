@@ -329,9 +329,9 @@ def test_the_floor_keeps_listening_while_the_speaker_works(talk, monkeypatch):
     texts = ["and check the build too", "and the docs"]
 
     class Pipe(frame_loop.Pipe):
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             self.said = texts.pop(0) if len(texts) > 1 else texts[0]
-            return super().new_utterance()
+            return super().new_utterance(names)
     pipe = Pipe()
     pipe.names, pipe.conversation, pipe.heard_phrase = ("theo", "sora", "hazel"), False, "theo"
     items = ([frame_loop.LOUD] * 3 + [frame_loop.QUIET] * 6

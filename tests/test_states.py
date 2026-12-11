@@ -634,7 +634,7 @@ def _drive_one_turn(daemon, monkeypatch, said, *, logs=False, on_answer=None):
         def transcribe(self, buf):
             return said, 12.0
 
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             return Utterance()
 
     class Utterance:

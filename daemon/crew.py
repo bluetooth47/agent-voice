@@ -234,3 +234,27 @@ def route(text: str, names) -> tuple[str, str]:
             if plain[start:end] == parts:
                 return name, " ".join(words[end:]).lstrip(",.:;!?-—– ")
     return "", text
+
+
+#: Names measured to be missed inside an open window even with the agents'
+#: names leading Whisper's prompt there (multi-agent M7b; bench/FINDINGS.md
+#: §63 and its M7b follow-up). A miss is never sent to the wrong agent --
+#: every one so far went to whoever the window was for, the name-shaped word
+#: and all -- but that is still the wrong agent for the sentence. Only names
+#: that were measured are judged: theo, sora, hazel and sage passed, and a
+#: name nobody has measured is not called either. Matched on the name as the
+#: settings hold it (lower case, single spaces).
+WINDOW_MISHEARD = frozenset({"juno"})
+
+#: What the agent's card says about such a name: fixed words, nothing heard.
+WINDOW_MISHEARD_PROBLEM = (
+    "Its name is often misheard inside an open window, so what follows "
+    "goes to whoever has the floor. Say it as a wake word with no window open, "
+    "or pick another name.")
+
+
+def window_name_problem(name: str) -> str:
+    """The card's warning for a name measured to be misheard inside an open
+    window (`WINDOW_MISHEARD`), or "" for any other name."""
+    return (WINDOW_MISHEARD_PROBLEM
+            if " ".join(str(name or "").lower().split()) in WINDOW_MISHEARD else "")

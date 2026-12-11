@@ -52,6 +52,7 @@ from adapters import (  # noqa: E402
 from adapters.base import Chunk, speech_safe  # noqa: E402
 from crew import (  # noqa: E402
     FLOOR_LEASE_S, FOLLOW_UP_STALE_S, Persona, View, Waiting, route,
+    window_name_problem,
 )
 from agents_panel import AgentsPanel, program_label, slug  # noqa: E402
 import crosscheck  # noqa: E402
@@ -161,6 +162,15 @@ def vocab_stamp() -> tuple[str, float]:
         return str(path), path.stat().st_mtime
     except OSError:
         return str(path), 0.0
+
+
+def names_prompt(names) -> str:
+    """Agents' names as a line of Whisper's prompt: "Theo, Sora, Hazel." --
+    the way the wake word's second check has always written them (FINDINGS
+    §24), and since multi-agent M7b the start of an open window's prompt
+    (§63). "" for none."""
+    names = [n for n in names if n]
+    return ", ".join(n.title() for n in names) + "." if names else ""
 
 
 def load_vocab() -> str | None:
@@ -1455,7 +1465,7 @@ class Pipeline:
         """Whisper's reading of a burst, prompted with the names -- the
         prompt measured in FINDINGS §24. Through the one Whisper worker, so
         it never runs beside a piece of an abandoned utterance."""
-        prompt = (", ".join(n.title() for n in names) + "."
+        prompt = (names_prompt(names) or None
                   if getattr(self, "cc_hint", True) else None)
         if self._pool is None:
             from concurrent.futures import ThreadPoolExecutor
@@ -1503,28 +1513,42 @@ class Pipeline:
         # argv where a leading hyphen would be read as a flag.
         return as_prompt(text), (time.perf_counter() - t0) * 1000
 
-    def transcribe_piece(self, pcm: bytes, context: str) -> str:
+    def transcribe_piece(self, pcm: bytes, context: str, names: str = "") -> str:
         """One piece of an utterance, with what was said before it.
 
         The vocabulary first, because it is the part measured to matter (41%
         fewer domain errors for 41ms), then the tail of the transcript so far,
-        so a sentence split at a pause is still heard as one.
+        so a sentence split at a pause is still heard as one. In an open
+        window the agents' names go in front of all of it (`names`, a
+        `names_prompt` line; multi-agent M7b).
         """
-        prompt = " ".join(p for p in (self._vocab, context) if p) or None
+        prompt = " ".join(p for p in (names, self._vocab, context) if p) or None
         return self._whisper_text(pcm, prompt)
 
-    def new_utterance(self) -> Utterance:
+    def new_utterance(self, names=()) -> Utterance:
         """A capture that transcribes itself at each pause. See eager.py.
 
         One worker for every utterance, so Whisper is never asked two things
         at once -- a piece still running from a capture that was abandoned
         simply finishes before the next one starts.
+
+        `names` lead every piece's prompt, ahead of the vocabulary: the
+        agents' names, which the daemon passes for an open-mic or follow-up
+        window only (`Daemon.new_capture_utterance`). Inside a window a name
+        is found only in the transcript, and Whisper wrote "Soar", "Azul"
+        and "Fido" until it was told the names (FINDINGS §63). Fixed here,
+        for this capture: the prompt is an argument to each call, never part
+        of the model, so a name that changes in the settings is in the next
+        window's prompt with nothing rebuilt.
         """
         if self._pool is None:
             from concurrent.futures import ThreadPoolExecutor
             self._pool = ThreadPoolExecutor(max_workers=1,
                                             thread_name_prefix="whisper")
-        return Utterance(self.transcribe_piece, self._pool.submit,
+        lead = names_prompt(names)
+        transcribe = (self.transcribe_piece if not lead else
+                      lambda pcm, context: self.transcribe_piece(pcm, context, lead))
+        return Utterance(transcribe, self._pool.submit,
                          bytes_per_s=RATE * 2, frame_bytes=CHUNK * 2)
 
 
@@ -2262,6 +2286,35 @@ class Daemon:
 
     def personas(self) -> list[Persona]:
         return [self._main, *self.crew.values()]
+
+    #: The captures that are windows: an open microphone's, and the
+    #: follow-up after a reply (or a Continue). Multi-agent M7b gives their
+    #: prompt the agents' names; a wake word's, push-to-talk's, a talk-over's
+    #: and the undo's seconds keep the prompt they had.
+    WINDOW_KINDS = frozenset({"open", "followup"})
+
+    def window_names(self) -> list[str]:
+        """The names that lead Whisper's prompt inside a window (multi-agent
+        M7b): every configured agent `route()` can hand a sentence to, the
+        main agent first, as `reconcile_crew` last left them. Read when the
+        window opens, so a name added, removed or renamed in Settings is in
+        the next window's prompt, and nothing is rebuilt for it.
+
+        None with no other agent: there is nobody to tell apart, and one
+        agent's prompt stays as it was. Never the Guide, whose id no setting
+        holds. Names from the settings only, never words from a chat."""
+        if not self.crew:
+            return []
+        return [p.name for p in self.personas()
+                if p.name and not getattr(p, "guide", False)]
+
+    def new_capture_utterance(self, kind: str):
+        """The capture's transcriber, for a capture of `kind` ("open",
+        "followup", "wake", "talk", "barge", "undo"): with the agents' names
+        in front of the prompt for a window, and without for anything else.
+        Every capture the run loop opens comes through here."""
+        return self.pipe.new_utterance(
+            names=self.window_names() if kind in self.WINDOW_KINDS else ())
 
     def _clear_interrupts(self) -> None:
         for p in self.personas():
@@ -7564,7 +7617,7 @@ class Daemon:
                            or (p.problem if p is not None else ""),
                 "voice": getattr(p.speaker, "name", "") if p and p.speaker else "",
             })
-        return {"crew": out, "open_mic": self.open_mic_field(),
+        fields = {"crew": out, "open_mic": self.open_mic_field(),
                 # W5: whether the Guide can be offered, and why not -- the
                 # program only: a lock or a mute is said when Start is
                 # pressed -- and whether one is running.
@@ -7580,6 +7633,29 @@ class Daemon:
                 # Master plan M22: which stages must agree, whether wakes are
                 # held closed, and why "both must agree" cannot run.
                 "wake_decision": self._shown_decision()}
+        if specs:
+            # Multi-agent M7b: agents whose name was measured to be misheard
+            # inside an open window. Absent with one agent, whose state file
+            # is what it was before (test_before_m1); absent reads as none.
+            fields["name_problems"] = self.name_problems(specs)
+        return fields
+
+    def name_problems(self, specs: list[dict]) -> dict:
+        """{agent id: warning} for each configured agent whose name is on
+        `crew.WINDOW_MISHEARD` ("main" for the main agent), drawn on its card
+        in Settings as an unreachable agent's problem is (multi-agent M7b).
+
+        Kept apart from an agent's `problem`, which means it cannot be
+        reached at all -- Agent details says "Cannot be reached" and the
+        send sheet leaves it out -- while this agent answers its wake word
+        and every message typed to it. Empty with no extra agent: alone,
+        nobody else can be handed its sentence (and crew_fields leaves the
+        key out)."""
+        if not specs:
+            return {}
+        names = [("main", getattr(self.pipe, "phrase", "") or self._main.name or "")]
+        names += [(spec["id"], spec["name"]) for spec in specs]
+        return {key: why for key, name in names if (why := window_name_problem(name))}
 
     def _shown_decision(self) -> dict:
         """decision_field(), noted as the one published (reconcile_decision)."""
@@ -8854,7 +8930,7 @@ class Daemon:
                     self._held_wake = None
                     self._talk_held = True
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("talk")
                     with self._as(capture_for):
                         self._capture_opens(capture_for)    # see the wake branch
                         self.prime_agent()
@@ -9032,7 +9108,7 @@ class Daemon:
                         if crew:
                             self._capture_for, self._recent = om, None
                         phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                        utt = self.pipe.new_utterance()
+                        utt = self.new_capture_utterance("open")
                         with self._as(capture_for):
                             self._capture_opens(capture_for)    # see the wake branch
                             self.prime_agent()
@@ -9056,7 +9132,7 @@ class Daemon:
                     if crew:
                         self._capture_for, self._recent = invited, None
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("followup")
                     with self._as(capture_for):
                         self._capture_opens(capture_for)    # see the wake branch
                         self.prime_agent()
@@ -9085,7 +9161,7 @@ class Daemon:
                         # must not take the last reply off the idle readout.
                         self._capture_for = undo_for
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("undo")
                     woke_at = last_voice = spoke_at = time.time()
                     heard = False
                     active_lead_in = self.undo_due()
@@ -9123,7 +9199,7 @@ class Daemon:
                         capture_for, capture_kind = reopen, kind
                         self._capture_for, self._recent = reopen, None
                         phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                        utt = self.pipe.new_utterance()
+                        utt = self.new_capture_utterance(kind)
                         with self._as(reopen):
                             self._capture_opens(reopen)     # see the wake branch
                             self.prime_agent()
@@ -9182,7 +9258,7 @@ class Daemon:
                         if self._main.follow_up and self.listening:
                             self._main.follow_up = False
                             phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                            utt = self.pipe.new_utterance()
+                            utt = self.new_capture_utterance("followup")
                             self._interrupt.clear()
                             self.prime_agent()
                             woke_at = last_voice = spoke_at = time.time()
@@ -9231,7 +9307,7 @@ class Daemon:
                             self._capture_for, self._recent = capture_for, None
                             self._hold(True)
                         phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                        utt = self.pipe.new_utterance()
+                        utt = self.new_capture_utterance("wake")
                         # A stop belongs to the turn it stopped. The flag
                         # outlived it: answer() clears it on entry, but the
                         # check for a stop pressed during transcription comes
@@ -9618,7 +9694,7 @@ class Daemon:
                     # reason a follow-up skips it -- the reply that was talked
                     # over came from a turn that passed it.
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("barge")
                     self._interrupt.clear()     # see the wake branch
                     self.prime_agent()
                     self._deaf_until = 0.0
@@ -9647,7 +9723,7 @@ class Daemon:
                     # actually make it Tuesday" -- and a bare wake word is a
                     # stop: the lead-in runs out on silence.
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("wake")
                     self._interrupt.clear()     # see the wake branch
                     self.prime_agent()
                     self._deaf_until = 0.0
@@ -9671,7 +9747,7 @@ class Daemon:
                     continue
                 if follow_up and self.listening:
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
-                    utt = self.pipe.new_utterance()
+                    utt = self.new_capture_utterance("followup")
                     self._interrupt.clear()     # see the wake branch
                     # Usually a no-op: the agent that just answered is still
                     # running. It matters after a stop or a failed turn, which

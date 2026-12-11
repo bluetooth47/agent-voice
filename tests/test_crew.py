@@ -1003,7 +1003,7 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
         def new_capture(self):
             return Capture()
 
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             return Utterance(said.pop(0))
 
     class Stream:

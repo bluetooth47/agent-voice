@@ -303,9 +303,9 @@ def crew_pipe(*said, feed_wake=None, heard="sora"):
     import frame_loop
 
     class Pipe(frame_loop.Pipe):
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             self.said = texts.pop(0) if len(texts) > 1 else texts[0]
-            return super().new_utterance()
+            return super().new_utterance(names)
     texts = list(said or ("what time is it",))
     pipe = Pipe(feed_wake=feed_wake)
     pipe.names = ("theo", "sora", "hazel")

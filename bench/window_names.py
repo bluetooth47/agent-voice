@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether each agent's name is found inside an open window (M7a).
+"""Whether each agent's name is found inside an open window (M7a, M7b).
 
 Inside an open-mic or follow-up window the wake engine is not fed (F7 of the
 multi-agent plan): a name moves the sentence only when `crew.route()` finds
@@ -12,16 +12,23 @@ the name, and keeps what was written every time it did not.
     PY="env HF_HUB_OFFLINE=1 $HOME/.local/share/agentvoice/venv/bin/python -I -B"
     $PY bench/window_names.py OUT_DIR                     # synthetic, seed 0
     $PY bench/window_names.py --seed 1 OUT_DIR2           # another draw
-    $PY bench/window_names.py --names-in-prompt OUT_DIR   # what-if, same clips
+    $PY bench/window_names.py --prompt wake OUT_DIR       # same clips, no names
 
 Writes OUT_DIR/*.wav, OUT_DIR/manifest.json and OUT_DIR/results.json (or
-results-names-in-prompt.json), and prints one row per name per window kind.
+results-wake.json), and prints one row per name per window kind.
+
+`--prompt` chooses which of the daemon's two capture prompts each clip is
+transcribed with, both through `Daemon.new_capture_utterance`: `window`
+(the default) is what an open-mic or follow-up window has had since M7b,
+the agents' names (`Daemon.window_names`) ahead of the vocabulary; `wake`
+is what a wake-word capture still gets, and what every window got before
+M7b -- the vocabulary and nothing else -- so it is the "before" column.
 
 The person's own voice, which is the measurement that counts:
 
     $PY bench/window_names.py --record REC                # opens the microphone
     $PY bench/window_names.py --corpus REC OUT
-    $PY bench/window_names.py --corpus REC --names-in-prompt OUT
+    $PY bench/window_names.py --corpus REC --prompt wake OUT
 
 `--record` first records the room alone (about five quiet seconds), then
 asks for each name in each window kind (`--per-kind`, 20) and twelve
@@ -40,11 +47,12 @@ What is the daemon's, and what is not:
   (`micThresholdDb`, `adaptiveGate`, `gateMarginDb`), `trailingSilenceMs`,
   `quickEndMs`, `minUtteranceMs`, `maxUtteranceMs`.
 - Both window kinds transcribe through the same path, so both use it here:
-  `Pipeline.new_utterance()` -- `eager.Utterance` over
-  `Pipeline.transcribe_piece`, i.e. faster-whisper `model` on the CPU, int8,
-  four threads, beam 1, language "en", the vocabulary file and the transcript
-  so far as the prompt -- built by `Pipeline._load_whisper`, the daemon's own
-  loader. Frames are judged by `Daemon.voiced` and the turn is ended by
+  `Daemon.new_capture_utterance(kind)` -> `Pipeline.new_utterance(names)` --
+  `eager.Utterance` over `Pipeline.transcribe_piece`, i.e. faster-whisper
+  `model` on the CPU, int8, four threads, beam 1, language "en", the
+  agents' names (`Daemon.window_names`, over the agents as the settings
+  name them), the vocabulary file and the transcript so far as the prompt
+  -- built by `Pipeline._load_whisper`, the daemon's own loader. Frames are judged by `Daemon.voiced` and the turn is ended by
   `Daemon.turn_ended`, the loop's own methods; the transcript goes through
   `as_prompt` and then `crew.route` over every name, as `_send()` does.
 - What differs between the kinds is when speech starts. A follow-up window
@@ -294,21 +302,14 @@ def record(out: Path, s: dict, per_kind: int, device: int | None) -> None:
 
 # ----------------------------------------------------------- the window ---
 
-def whisper_pipe(s: dict, names_in_prompt: bool = False):
+def whisper_pipe(s: dict):
     """A Pipeline holding only what a window's transcription touches, the
-    model built by the daemon's own loader.
-
-    `names_in_prompt` is NOT what the daemon does: it puts the names in front
-    of the vocabulary, written as `_whisper_names` writes them for the wake
-    word's second check (FINDINGS §24), to see what that would buy here."""
+    model built by the daemon's own loader."""
     import wake_listen
     pipe = object.__new__(wake_listen.Pipeline)
     pipe._whisper = None
     pipe._pool = None
     pipe._vocab = wake_listen.load_vocab()
-    if names_in_prompt:
-        names = ", ".join(n.title() for n in s["names"]) + "."
-        pipe._vocab = " ".join(p for p in (names, pipe._vocab) if p)
     pipe._load_whisper(s["model"])
     pipe.trailing_ms = s["trailing_ms"]
     pipe.quick_end_ms = s["quick_end_ms"]
@@ -316,14 +317,34 @@ def whisper_pipe(s: dict, names_in_prompt: bool = False):
     return pipe
 
 
-def window(pipe, pcm: bytes, s: dict, gate_db: float) -> dict:
+def daemon_for(pipe, s: dict):
+    """The daemon's own two methods that decide a capture's prompt
+    (`Daemon.new_capture_utterance`, `Daemon.window_names`), over the agents
+    as `reconcile_crew` builds them from these settings: the main agent
+    named by the wake phrase, an extra agent per configured name. Nothing
+    else of a Daemon is needed, so nothing else is built."""
+    import wake_listen
+    from crew import Persona
+    d = SimpleNamespace(pipe=pipe, WINDOW_KINDS=wake_listen.Daemon.WINDOW_KINDS)
+    d._main = Persona(s["main"])
+    d.crew = {n: Persona(n, {"id": n, "name": n, "label": n.title()}) for n in s["names"][1:]}
+    d.personas = lambda: wake_listen.Daemon.personas(d)
+    d.window_names = lambda: wake_listen.Daemon.window_names(d)
+    d.new_capture_utterance = lambda kind: wake_listen.Daemon.new_capture_utterance(d, kind)
+    return d
+
+
+def window(d, pcm: bytes, s: dict, gate_db: float, kind: str) -> dict:
     """One window, frame by frame, as the run loop's capture branch does it:
-    voiced -> Utterance.add -> turn_ended, then finish() and as_prompt()."""
+    voiced -> Utterance.add -> turn_ended, then finish() and as_prompt().
+    `kind` is the capture's, as the run loop passes it ("open", "followup",
+    or "wake" for the prompt without names)."""
     import wake_listen
     from speech_text import as_prompt
+    pipe = d.pipe
     loop = SimpleNamespace(pipe=pipe, _chime_until=0.0)
     pipe.threshold_db = gate_db
-    utt = pipe.new_utterance()
+    utt = d.new_capture_utterance(kind)
     now = 0.0
     heard, last_voice, spoke_at = False, 0.0, 0.0
     ended_at = None
@@ -462,8 +483,8 @@ def needed(n: int) -> int:
 
 
 def score(out: Path, manifest: list[dict], s: dict, with_spot: bool,
-          names_in_prompt: bool = False, room_db: float | None = None) -> list[dict]:
-    pipe = whisper_pipe(s, names_in_prompt)
+          prompt: str = "window", room_db: float | None = None) -> list[dict]:
+    d = daemon_for(whisper_pipe(s), s)
     sp = sherpa_pipe(s) if with_spot else None
     rows = []
     t0 = time.perf_counter()
@@ -475,7 +496,7 @@ def score(out: Path, manifest: list[dict], s: dict, with_spot: bool,
             gate = gate_for(s, room_db)
         else:
             gate = s["fixed_db"]
-        w = window(pipe, pcm, s, gate)
+        w = window(d, pcm, s, gate, m["kind"] if prompt == "window" else "wake")
         if "outcome" in w:
             outcome, got, rest = w["outcome"], "", ""
         else:
@@ -531,8 +552,10 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0,
                     help="another draw of rates, onsets and noise (same voices and words); "
                          "Piper is random itself, so even one seed is a new draw")
-    ap.add_argument("--names-in-prompt", action="store_true",
-                    help="what-if, not the daemon: the names in Whisper's prompt")
+    ap.add_argument("--prompt", choices=("window", "wake"), default="window",
+                    help="window: each clip's window prompt, names first (the daemon "
+                         "since M7b); wake: the wake-word capture's, no names (every "
+                         "window before M7b)")
     a = ap.parse_args()
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     s = settings()
@@ -561,14 +584,14 @@ def main() -> None:
             manifest = make(a.out, s, manifest, a.seed)
     print(f"{len(manifest)} clips", flush=True)
     rows = score(src, manifest, s, with_spot=not a.no_spot,
-                 names_in_prompt=a.names_in_prompt, room_db=room_db)
+                 prompt=a.prompt, room_db=room_db)
     t = table(rows, s)
     a.out.mkdir(parents=True, exist_ok=True)
-    result = a.out / ("results-names-in-prompt.json" if a.names_in_prompt else "results.json")
-    result.write_text(json.dumps({"settings": s, "names_in_prompt": a.names_in_prompt,
+    result = a.out / ("results.json" if a.prompt == "window" else "results-wake.json")
+    result.write_text(json.dumps({"settings": s, "prompt": a.prompt,
                                   "table": t, "rows": rows}, indent=1))
     neg = t.pop("")
-    print(f"\nprompt: {'names + vocabulary (NOT the daemon)' if a.names_in_prompt else 'vocabulary, as the daemon'}")
+    print(f"\nprompt: {'the window capture, names first (M7b)' if a.prompt == 'window' else 'the wake-word capture: vocabulary only (every window before M7b)'}")
     print(f"{'name':10} {'window':9} {'found':>9}  {'spotted':>8}  {'either':>7}  verdict")
     for name, r in t.items():
         for kind, v in r["kinds"].items():

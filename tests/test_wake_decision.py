@@ -495,7 +495,7 @@ def _frame_loop_pipe(spotter, said="what time is it", vosk="theo", whisper="Theo
         def new_capture(self):
             return None
 
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             u = frame_loop.Utterance(self.said)
             u.got = []
             real_add = u.add

@@ -5,6 +5,33 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M7b · Names inside a window (2026-12-11)
+
+From the multi-agent plan (F7, M7) and review finding 10, with the
+person's decisions of 2026-12-11. Inside an open-mic or follow-up window a
+name is found only in what Whisper wrote, and Whisper wrote "Soar",
+"Azul", "Fido" and "Juneau" often enough that a sentence for one agent went
+to whoever held the floor.
+
+- **Inside a window, Whisper is told the agents' names.** With more than
+  one agent, an open-mic or follow-up window's transcription starts its
+  prompt with every configured agent's name ("Theo, Sora, Hazel, Juno,
+  Sage."), ahead of your vocabulary, the way the wake word's second check
+  has always prompted. A wake word's capture, push-to-talk and talking over
+  a reply are unchanged, and so is a single agent. It is always on; there
+  is no setting. A name added, removed or renamed is in the next window
+  with no restart and nothing reloaded. Who a sentence goes to is decided
+  exactly as before: a name at the start wins, and a name heard and not
+  confirmed sends nothing.
+- **A name measured to be misheard even so says so.** Juno still failed
+  (bench/FINDINGS.md §63): its agent's card on the Agents page and the
+  Overview say its name is often misheard inside an open window, so what
+  follows goes to whoever has the floor, and to say it as a wake word with
+  no window open or pick another name. The agent still works: it answers
+  its wake word and anything typed to it.
+- Measured on synthetic speech only (eight Piper voices, base.en); nobody's
+  own voice yet. The numbers, before and after, are in §63.
+
 ## Multi-agent M9 · Work keeps running (2026-12-10)
 
 From the multi-agent plan (F23-F26, D11-D13, M9) and review findings 7
