@@ -116,6 +116,9 @@ Rectangle {
   property bool floor: false
   property string forLabel: ""
   property string marksJson: "[]"
+  // Multi-agent M6: this exchange was talked over -- shown, not said. Part
+  // of the exchange like its words, so a lingering row keeps it.
+  property bool cut: false
   // The card left the list and is lingering with its own exchange.
   property bool leaving: false
 
@@ -162,7 +165,6 @@ Rectangle {
     case "task": return "Delegated · for " + (card.forLabel !== "" ? card.forLabel : other)
     case "woken": return "Wake phrase detected"
     case "approval": return "Needs your approval" + (m.count > 1 ? " (" + m.count + ")" : "")
-    case "cut": return "Voice cut: text only"
     case "next": return "Next: after " + other + "'s task"
     case "result": return "Result waiting"
     case "quiet": return "Quiet for " + (m.minutes || 1) + " min"
@@ -441,6 +443,18 @@ Rectangle {
       }
 
       // --- stacked: the marks, then the body line -------------------------
+
+      // The exchange's own note, not a mark: it stays while the row lingers.
+      Text {
+        width: body.width
+        visible: card.stacked && card.cut
+        text: "Voice cut: text only"
+        textFormat: Text.PlainText
+        elide: Text.ElideRight          // fixed words: one line, never wrapped
+        color: card.tint
+        font.family: card.fontFamily
+        font.pixelSize: card.captionSize
+      }
 
       // Bound to the row's marks and nothing else (finding 3): no property
       // here or in Hud.qml holds what this reads.

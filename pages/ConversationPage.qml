@@ -167,6 +167,24 @@ Column {
              : openMicLeftS > 0 ? "under a minute left" : "closing"
     return "On" + (who !== "" ? " · " + who + " has the floor" : "") + " · " + left
   }
+  // --- talking over a reply (multi-agent M6) ------------------------------------
+  // From the state file's `talk_over` alone (plan section 5): whether it works
+  // now and why. The wording is M6's table; the switch names are this page's.
+  readonly property bool talkOverOn: s.serviceActive && s.vTalkOver.available === true
+  readonly property string talkOverLine: {
+    if (!s.serviceActive) return "The service is not running."
+    switch (String(s.vTalkOver.why || "")) {
+    case "calibrated": return "On: you can talk over a reply in this room."
+    case "headset": return "On while your headset is the output."
+    case "headset-off":
+      return "Off: \u201cInterrupt by talking, on a headset\u201d is switched off above."
+    case "off":
+      return "Off through these speakers. Run the check; if it passes, switch on the setting it names."
+    case "unknown": return "Cannot tell where the sound is going, so it is off."
+    }
+    return ""
+  }
+
   // What the last press said, if it could not do it. Cleared by the next press
   // and by the thing it complained about stopping being true.
   property string openMicNote: ""
@@ -648,6 +666,56 @@ Column {
         fontFamily: page.s.fontFamily
         onToggled: page.s.put("bargeIn", !checked)
         onReset: page.s.resetKey("bargeIn")
+      }
+
+      // Multi-agent M6, finding 13: what is true now, from the state file's
+      // `talk_over` and nothing else, and the check, which changes nothing
+      // by itself -- so the line under it says what to do after a pass.
+      Item {
+        objectName: "talkOverRow"
+        width: parent.width
+        height: Math.max(talkOverNow.implicitHeight, checkMicButton.implicitHeight)
+
+        Text {
+          id: talkOverNow
+          objectName: "talkOverNow"
+          anchors.left: parent.left
+          anchors.right: checkMicButton.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: page.talkOverLine
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          color: page.talkOverOn ? page.s.foreground : page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.body
+        }
+        ActionButton {
+          id: checkMicButton
+          objectName: "checkMicButton"
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Check microphone"
+          accessibleName: "Check microphone: can this room take talking over a reply"
+          tooltipText: "Runs agentvoice calibrate in a terminal: it speaks, then listens to you."
+          bordered: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onClicked: page.s.checkMicrophone()
+        }
+      }
+
+      Text {
+        objectName: "talkOverAfter"
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: page.s.micCheckNote !== "" ? page.s.micCheckNote
+              : "Passing the check switches nothing on. If it passes, switch on " +
+                "\u201cOn speakers too\u201d above and set the sensitivity it suggests."
+        textFormat: Text.PlainText
+        color: page.s.micCheckNote !== "" ? page.s.urgent : page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
 
       AdvancedSection {

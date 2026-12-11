@@ -72,7 +72,8 @@ def _inputs(payload: dict, *, stale: bool = False, words: str | None = None):
             id=c["id"], label=c["label"], activity=ACTIVITY[c["state"]],
             transcript=text("transcript"), reply=text("reply"), kept=text("kept"),
             stale=stale, waiting=c["state"] == "waiting", working_for=c["for"],
-            tool=c["state"] == "working" and not c["for"], marks=tuple(c["marks"])))
+            tool=c["state"] == "working" and not c["for"], cut=c["cut"],
+            marks=tuple(c["marks"])))
     # Agents with no card: idle, and they must stay without one.
     carded = {c["id"] for c in cards}
     for key in payload["live"]:
@@ -111,7 +112,8 @@ def test_a_stale_record_gives_a_card_with_no_words(payload):
     records, mic, open_mic = _inputs(payload, stale=True, words="SAID BEFORE THE LOCK")
     out = compose(records, mic, open_mic)
     assert "SAID BEFORE THE LOCK" not in json.dumps(out)
-    blank = [{**c, "transcript": "", "reply": "", "kept": ""} for c in payload["cards"]]
+    blank = [{**c, "transcript": "", "reply": "", "kept": "", "cut": False}
+             for c in payload["cards"]]
     assert out == {"cards": blank, "floor": payload["floor"]}
 
 

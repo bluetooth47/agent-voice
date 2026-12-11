@@ -23,10 +23,10 @@
  "open_mic": {"who": "Theo", "id": "main", "until": 1796731800},
  "floor": {"id": "main", "label": "Theo", "open": true, "window": "", "until": 1796731800},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "thinking", "floor": true, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "marks": []},
-  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": []},
-  {"id": "juno", "label": "Juno", "state": "waiting", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "marks": []},
-  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Laying out the pop-up's three rows.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}]}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": true, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "cut": false, "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "cut": false, "marks": []},
+  {"id": "juno", "label": "Juno", "state": "waiting", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "cut": false, "marks": []},
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Laying out the pop-up's three rows.", "kept": "", "for": "Theo", "cut": false, "marks": [{"kind": "task", "other": "Theo"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

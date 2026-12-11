@@ -21,6 +21,13 @@ The rules a reader needs:
   heard, has a window open for it, holds the floor, is waiting to speak, or
   carries a mark. When the reason ends the card leaves the list and QML
   lingers it.
+- **`cut`** (multi-agent M6) says the exchange on the card was shown and
+  not said: the person talked over it. It belongs to the exchange, like its
+  words, so a lingering row keeps it and it fades with the reply; it is not
+  a mark, because a mark is live state that goes the moment its payload
+  does (finding 3), and it is never by itself a reason to list a card. False
+  on a stale record and on a card with no reply, and absent with every card
+  from a locked payload.
 - **Stale words stay gone** (finding 4, F30). A record marked `stale` gives a
   card with empty `transcript`, `reply` and `kept`, until that agent
   publishes something new. The daemon decides staleness in one place
@@ -51,7 +58,7 @@ CARD_STATES = frozenset({"hearing", "listening", "thinking", "working",
 #: carries words. M1 makes `task` itself (from `Record.working_for`); the
 #: rest arrive in `Record.marks` from the milestones that own them.
 MARK_KINDS = frozenset({"asked", "queued", "passing", "message", "passed",
-                        "handed", "task", "woken", "approval", "cut", "next",
+                        "handed", "task", "woken", "approval", "next",
                         "result", "quiet", "unprompted"})
 
 #: The newest characters of each text field a card carries; the whole
@@ -101,6 +108,8 @@ class Record:
     working_for: str = ""
     #: It has started a tool this turn.
     tool: bool = False
+    #: Its exchange was talked over: shown, not said (multi-agent M6).
+    cut: bool = False
     marks: tuple = field(default=())
 
     @property
@@ -245,7 +254,9 @@ def _card(rec: Record, *, hearing: bool, listening: bool, floor: bool) -> dict:
     return {"id": rec.id, "label": rec.label, "state": state, "floor": floor,
             "transcript": newest(transcript), "reply": newest(reply),
             "kept": newest(kept), "for": task["other"] if task else "",
-            "marks": marks}
+            # Only on a card with a reply to have been cut: never an empty
+            # card saying "voice cut" (M6 review round 3).
+            "cut": bool(rec.cut and not rec.stale and reply), "marks": marks}
 
 
 def compose(records, mic: Mic = Mic(), open_mic: dict | None = None,

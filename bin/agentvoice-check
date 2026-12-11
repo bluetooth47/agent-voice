@@ -397,6 +397,11 @@ else say "every daemon state is drawn by the widget" "ok"; fi
 # qmllint's other categories are noisy against Quickshell's singletons
 # (170 unqualified accesses, all of them fine), so only missing-property is
 # gated. Verified by reintroducing the `suffix` bug: it is caught.
+# And since multi-agent M6, duplicated-name and duplicate-property-binding:
+# a property declared twice is a compile error that leaves the whole file
+# unloaded -- M6 shipped `micCheckNote` twice in Settings.qml to review, and
+# the overlay would not have opened at all. Zero of either against clean
+# sources when added; verified by reintroducing that duplicate: caught.
 QMLLINT="${AGENTVOICE_QMLLINT:-/usr/lib/qt6/bin/qmllint}"
 # Omarchy's own QML modules, when this runs on a machine that has them. They
 # are not needed for the check to bite: `unit` versus `suffix` is a property of
@@ -421,10 +426,11 @@ if [[ -x $QMLLINT ]]; then
     while IFS= read -r line; do
       out="$out\n    $line"
     done < <("$QMLLINT" "${QMLARGS[@]+"${QMLARGS[@]}"}" "$ROOT/$f" 2>&1 |
-             grep "\[missing-property\]" | grep -Ev "$QMLNOISE")
+             grep -E "\[(missing-property|duplicated-name|duplicate-property-binding)\]" |
+             grep -Ev "$QMLNOISE")
   done
   if [[ -n ${out//[$'\n' ]} ]]; then
-    say "QML references a property that does not exist" "FAIL"
+    say "a QML property is missing or declared twice" "FAIL"
     printf '%b\n' "$out"
     fail=1
   else

@@ -21,6 +21,9 @@
 //                her own exchange lingers, the message does not
 //   markup       a message whose text is markup, at rest, hovered, unfolded
 //   fade         Hazel's card leaves and fades; Juno's waiting reply stays
+//   cut-fade     05-talk-over-3-text, then Theo's turn ends and his card
+//                leaves: "Voice cut" lingers with his reply, then fades
+//                with it (multi-agent M6, review round 2)
 //   result       a result waiting on an idle card, held for a long while
 //   order-02     02-delegation before, after: the new card joins the bottom
 //   order-04     04-pass before, waiting, after: the outline moves, no card
@@ -72,6 +75,11 @@ ShellRoot {
                  ["unfold sora", "present markup"]],
       "fade": [["write 02-delegation-after"], ["write 02-delegation-before"], ["log"], ["log"],
                ["log", "present The implementation plan is ready."]],
+      "cut-fade": [["write 05-talk-over-3-text", "present Voice cut: text only"],
+                   ["write-without 05-talk-over-3-text main", "present Voice cut: text only",
+                    "present dashboard shows no errors"],
+                   ["log", "present Voice cut: text only"], ["log"], ["log"],
+                   ["log", "absent Voice cut: text only", "absent dashboard shows no errors"]],
       "result": [["write result-waiting"], ["log"], ["log"], ["log"],
                  ["present The implementation plan is ready."]],
       "order-02": [["write 02-delegation-before"], ["write 02-delegation-after"]],
@@ -95,7 +103,7 @@ ShellRoot {
     // path read back the previous file's text.
     readonly property var fixtureNames: ["01-stacked", "02-delegation-before", "02-delegation-after",
       "03-message", "03-message-gone", "04-pass-before", "04-pass-waiting", "04-pass-after",
-      "05-open-mic-before", "05-open-mic-after", "message-markup", "result-waiting", "locked", "unlocked",
+      "05-open-mic-before", "05-open-mic-after", "05-talk-over-3-text", "message-markup", "result-waiting", "locked", "unlocked",
       "one-agent", "many", "two-approvals"]
     Instantiator {
       id: fixtureFiles
@@ -358,6 +366,9 @@ ShellRoot {
       } else if (verb === "present") {
         var t = words(arg)
         check(onScreen().some(function(s) { return s.indexOf(t) >= 0 }), "on screen: " + t)
+      } else if (verb === "absent") {
+        var ta = words(arg)
+        check(!onScreen().some(function(s) { return s.indexOf(ta) >= 0 }), "off screen: " + ta)
       } else if (verb === "nothing") {
         voice.lockStart = Date.now()
         lockWatcher.restart()

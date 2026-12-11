@@ -312,3 +312,19 @@ def test_the_popups_agent_buttons_follow_their_chip_and_are_named():
         press = re.search(r"Accessible\.onPressAction: (.*)", block).group(1)
         click = re.search(r"onClicked: (.*)", block).group(1)
         assert press == click, name
+
+
+def test_the_check_microphone_button_is_reached_and_named():
+    """Multi-agent M6 (finding 12 asks for a keyboard route to the check):
+    the Conversation page's Check microphone is a ui/ActionButton -- so it
+    takes Tab -- with a name a screen reader says, not a pointer-only area."""
+    p = ROOT / "pages" / "ConversationPage.qml"
+    sc = scan(p)
+    m = re.search(r'objectName:\s*"checkMicButton"', sc.nocomment)
+    assert m, "no Check microphone button on the Conversation page"
+    brace, kind = _element_braces(sc, m.start())[0]
+    assert kind == "ActionButton", kind
+    own = _own(sc, brace)
+    assert re.search(r'^\s*text:\s*"Check microphone"\s*$', own, re.M)
+    assert re.search(r'^\s*accessibleName:\s*"[^"]+"\s*$', own, re.M)
+    assert re.search(r"^\s*onClicked:\s*page\.s\.checkMicrophone\(\)\s*$", own, re.M)

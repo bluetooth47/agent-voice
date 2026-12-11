@@ -2365,6 +2365,93 @@ class TestHeard:
         assert d.crew["sora"].agent.sent == []
 
 
+    # Multi-agent M6: the same two, cut by talking over the line through the
+    # real barge path -- the run loop's own detector watch (a stub detector,
+    # no audio, no numpy) fed a frame half-way through the line. With extra
+    # agents that cuts the voice and sets nothing else: no interrupt, no
+    # cancel. The line is still unheard, so the work is refused.
+
+    @staticmethod
+    def talked_over(d, monkeypatch):
+        import queue as _q
+
+        class Detector:
+            factor = 1.5
+
+            def reset(self):
+                pass
+
+            def feed(self, pcm):
+                return True
+        sp = TestHeard.voice(d, monkeypatch, cut=False)
+        d.cfg._values["bargeIn"] = True
+        d._frames = _q.Queue()
+        d._barge = Detector()
+        real = sp._wrote
+
+        def wrote():
+            real()
+            if sp.lines == 1 and sp.line_writes == sp.slices // 2:
+                d._frames.put(b"\x00\x40" * 3200)      # the person, half-way through
+        sp._wrote = wrote
+        return sp
+
+    def test_a_delegation_talked_over(self, agents, monkeypatch):
+        d = agents
+        cid = _theo_chat(d)
+        sp = self.talked_over(d, monkeypatch)
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "sora", "task": f"tidy {CALL_MARK}"})
+            assert d._main.voice_cut, "the barge did not fire"
+            assert not d._main.interrupt.is_set() and d._main.agent.cancelled == 0
+            _release(d)
+        assert 0 < len(sp.streams[0].writes) < sp.slices
+        assert not got["ok"] and "couldn't say that out loud" in got["text"]
+        assert refused_code(d) == "unheard"
+        assert not dispatched(d, "sora")
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
+    def test_a_voice_pass_talked_over(self, crew, monkeypatch):
+        """ "While Theo says 'Passing this chat to Sora', talk over it:
+        nothing is passed" -- and the refusal is on his card, not said over
+        the person still talking."""
+        d = crew
+        cid = _theo_chat(d)
+        sp = self.talked_over(d, monkeypatch)
+        d.pass_command(d._main, "pass this to sora")
+        assert d._main.voice_cut and d._barged is not None
+        assert not d._main.interrupt.is_set() and d._main.agent.cancelled == 0
+        _release(d)
+        assert sp.lines == 1, "the refusal was said over the person"
+        assert "nothing was passed" in d._main.last["reply"]
+        assert d.collab.board.public()[-1]["state"] == "refused"
+        assert not [e for e in d.events if e[0] == "dispatch"]
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
+    def test_a_delegation_after_the_voice_was_cut(self, agents, monkeypatch):
+        """Talked over earlier in the turn, the agent then delegates: its
+        disclosure is shown and never said (speak() returns "cut" before a
+        sound), so it is unheard and the work is refused -- through the real
+        delegate path, with nothing played at all (M6 review round 1)."""
+        d = agents
+        cid = _theo_chat(d)
+        sp = self.voice(d, monkeypatch, cut=False)
+        d._main.voice_cut = True
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "sora", "task": f"tidy {CALL_MARK}"})
+            assert not d._main.interrupt.is_set() and d._main.agent.cancelled == 0
+            _release(d)
+        assert sp.lines == 0 and sp.streams == [], "the disclosure was said"
+        assert not got["ok"] and "couldn't say that out loud" in got["text"]
+        assert refused_code(d) == "unheard"
+        assert [t["state"] for t in d.collab.board.public()] == ["refused"]
+        assert not dispatched(d, "sora")
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
+
 # --- delegation, passes and results ------------------------------------------------
 
 class TestDelegate:

@@ -107,6 +107,29 @@ class BargeIn:
         return False
 
 
+#: Where the switch is, as the Conversation page names it: the card's title,
+#: the switch's label and the slider's (test_barge reads them out of
+#: pages/ConversationPage.qml, so a rename there fails here).
+PAGE_CARD = "Talking over it"
+SWITCH_LABEL = "On speakers too"
+FACTOR_LABEL = "How much louder you must be"
+
+
+def advice_after_pass(factor: float) -> list[str]:
+    """What a passing check prints next (multi-agent M6, finding 13).
+    Passing changes nothing by itself: talking over a reply is on only
+    once `bargeIn` is, so this says where that switch is -- and what to set
+    the sensitivity to -- as well as the two commands that do the same."""
+    pct = int(factor * 100)
+    return [
+        "  Passing switches nothing on. To talk over a reply in this room, open",
+        f"  Settings > Conversation > {PAGE_CARD}, switch on \"{SWITCH_LABEL}\",",
+        f"  and set \"{FACTOR_LABEL}\" to {pct}%. Or from a terminal:",
+        f"    omarchy bar set duaneoca.agentvoice bargeFactor {pct} --json",
+        "    omarchy bar set duaneoca.agentvoice bargeIn true --json",
+    ]
+
+
 def calibrate(seconds: float = 8.0, device=None) -> int:
     """Measure whether barge-in can work here, and say so plainly.
 
@@ -176,8 +199,8 @@ def calibrate(seconds: float = 8.0, device=None) -> int:
     if headroom >= 9:
         factor = min(3.0, max(1.5, 10 ** (headroom / 40)))
         print(f"  Barge-in should work here. Suggested sensitivity: {factor:.1f}")
-        print(f"    omarchy bar set duaneoca.agentvoice bargeFactor {int(factor * 100)} --json")
-        print( "    omarchy bar set duaneoca.agentvoice bargeIn true --json")
+        for line in advice_after_pass(factor):
+            print(line)
         return 0
     print("  Barge-in will not work here. Your voice and ours arrive at the")
     print("  microphone at about the same level, so no threshold separates")

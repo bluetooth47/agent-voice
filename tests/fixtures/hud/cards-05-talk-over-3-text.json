@@ -1,5 +1,5 @@
 {
- "_scene": "Talk-over frame 3: Theo's answer as text, Sora thinking on the second sentence.",
+ "_scene": "Talk-over frame 3: Theo's answer as text while he keeps working, voice cut, Sora thinking on the second sentence. When his turn ends his card leaves the list and lingers with its exchange, cut included, then fades like any finished reply: the cut flag is never by itself a reason to list a card.",
  "level_db": -44,
  "agent": "claude",
  "level": "edits",
@@ -18,13 +18,13 @@
  "who_label": "Sora",
  "transcript": "And check the build too.",
  "reply": "",
- "live": {"": "idle", "sora": "thinking"},
+ "live": {"": "thinking", "sora": "thinking"},
  "crew": [{"id": "sora", "name": "sora", "efforts": [], "levels": ["ask", "edits", "trusted"], "takes_model": true, "posture": "asks before every change", "problem": "", "voice": "Amy"}],
  "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
  "floor": {"id": "sora", "label": "Sora", "open": true, "window": "", "until": 1796731800},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "idle", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "marks": [{"kind": "cut"}]},
-  {"id": "sora", "label": "Sora", "state": "thinking", "floor": true, "transcript": "And check the build too.", "reply": "", "kept": "", "for": "", "marks": []}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "cut": true, "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": true, "transcript": "And check the build too.", "reply": "", "kept": "", "for": "", "cut": false, "marks": []}
  ],
  "talk_over": {"available": true, "why": "headset"}
 }

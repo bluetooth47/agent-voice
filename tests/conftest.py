@@ -215,12 +215,16 @@ class FakeSpeaker:
         # M12): a speaker that reports nothing counts as unheard.
         self.said.append(text)
         self.last_outcome = "nothing"
+        self.last_played_share = 0.0
         for i in range(self.chunks):
             if watch is not None and watch():
                 self.stopped_early = True
                 self.last_outcome = "stopped" if i else "nothing"
                 return
             self.played += 1
+            # Multi-agent M6: how far through the line it got, as
+            # runtime.Speaker reports it (`played_share`).
+            self.last_played_share = (i + 1) / self.chunks
         self.last_outcome = "completed"
 
     def cancel(self):
