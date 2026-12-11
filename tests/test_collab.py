@@ -526,9 +526,9 @@ def crew(daemon, tmp_path):
         d.events.append(("dispatch", p.id))
         return real_dispatch(p, text, last, clock, typed)
 
-    def say_for(p, line):
+    def say_for(p, line, **kw):            # M9 review: release_held's outcome
         d.events.append(("say", p.id, line))
-        return real_say(p, line)
+        return real_say(p, line, **kw)
     d.chats.share, d.dispatch, d._say_for = share, dispatch, say_for
     return d
 
@@ -754,7 +754,11 @@ class TestSavingOff:
 
 
 class TestStopAndLock:
-    def test_stopping_the_source_stops_its_tasks(self, crew):
+    def test_stopping_the_source_leaves_its_running_task(self, crew):
+        """Multi-agent M9 (D12, F26): "Theo, stop" once the pass is running
+        on Sora stops Theo and not Sora. Until M9 it cancelled every task
+        Theo had started, running or not; her Stop, "full stop" and the stop
+        key still reach it (below)."""
         _theo_chat(crew)
         gate = threading.Event()
         sora = crew.crew["sora"]
@@ -763,6 +767,70 @@ class TestStopAndLock:
         _release(crew)
         assert _until(lambda: sora.agent.sent)
         crew._send(crew._main, "stop", {}, {})
+        assert not sora.interrupt.is_set() and sora.agent.cancelled == 0
+        gate.set()
+        _idle(crew)
+        assert crew.collab.board.public()[-1]["state"] == "completed"
+
+    @staticmethod
+    def _theo_running_sora_queued_hazel(crew):
+        """Theo on a turn of his own; a task of his running on Sora; another
+        of his waiting for Hazel (multi-agent M9, D12)."""
+        theo, sora, hazel = crew._main, crew.crew["sora"], crew.crew["hazel"]
+        gate = threading.Event()
+        theo.agent.wait = sora.agent.wait = gate
+        board = crew.collab.board
+
+        def task(to, label):
+            t = collab.Task(id=collab.new_id(), kind="delegate", frm="main", to=to,
+                            entry="agent", frm_label="Theo", to_label=label, level="ask",
+                            not_before=time.time() + 3600)
+            board.add(t)
+            return t
+        running, waiting = task("sora", "Sora"), task("hazel", "Hazel")
+        assert board.move(running.id, "active")
+        sora.task, sora.task_heard = running, "(task from Theo)"
+        assert crew.dispatch(sora, "Go ahead.", {"transcript": ""})
+        assert crew.dispatch(theo, "his own thing", {"transcript": "his own thing"})
+        assert _until(lambda: sora.agent.sent and theo.agent.sent)
+        return gate, running, waiting
+
+    def test_name_stop_stops_the_agent_and_its_unstarted_tasks_only(self, crew):
+        """"Theo, stop": Theo's own turn stops and his task still waiting
+        for Hazel is cancelled; his task already running on Sora carries
+        on. Mutation, seen red: stop_from's old `t.frm == me`, which
+        cancels Sora's too (F26)."""
+        theo, sora = crew._main, crew.crew["sora"]
+        gate, running, waiting = self._theo_running_sora_queued_hazel(crew)
+        crew._send(theo, "Theo, stop", {}, {})
+        assert theo.interrupt.is_set() and theo.agent.cancelled >= 1
+        assert waiting.state == "cancelled"
+        assert running.state == "active"
+        assert not sora.interrupt.is_set() and sora.agent.cancelled == 0
+        gate.set()
+        _idle(crew)
+        assert running.state == "completed"
+
+    def test_full_stop_stops_all_three(self, crew):
+        theo, sora = crew._main, crew.crew["sora"]
+        gate, running, waiting = self._theo_running_sora_queued_hazel(crew)
+        crew._send(theo, "full stop", {}, {})
+        assert theo.interrupt.is_set() and theo.agent.cancelled >= 1
+        assert sora.interrupt.is_set() and sora.agent.cancelled >= 1
+        assert waiting.state == "cancelled"
+        gate.set()
+        _idle(crew)
+        assert running.state == "cancelled"
+
+    def test_full_stop_still_stops_a_running_task(self, crew):
+        _theo_chat(crew)
+        gate = threading.Event()
+        sora = crew.crew["sora"]
+        sora.agent.wait = gate
+        crew.pass_command(crew._main, "pass this to sora")
+        _release(crew)
+        assert _until(lambda: sora.agent.sent)
+        crew._send(crew._main, "full stop", {}, {})
         gate.set()
         _idle(crew)
         assert crew.collab.board.public()[-1]["state"] == "cancelled"
@@ -1449,9 +1517,9 @@ def agents(crew, monkeypatch):
     monkeypatch.setattr(collab, "descends", lambda pid, anc: anc > 1 and anc == d.calling_from)
     real = type(d)._say_for.__get__(d)
 
-    def say_for(p, line, beside=False):
+    def say_for(p, line, beside=False, **kw):
         d.events.append(("say", p.id, line))
-        return real(p, line, beside=beside)
+        return real(p, line, beside=beside, **kw)
     d._say_for = say_for
     d.fresh_config = lambda: d.cfg
     d.adapter_stale = lambda p, cfg: False
@@ -4724,8 +4792,10 @@ def test_a_pass_whose_dispatch_failed_moves_nothing(m4b, tmp_path):
 
 
 def test_a_pass_cancelled_while_its_turn_was_starting_moves_nothing(m4b, tmp_path):
-    """Finding 9: dispatch() returned true, and "Theo, stop" landed while
-    the turn was being started."""
+    """Finding 9: dispatch() returned true, and a cancel landed while the
+    turn was being started. Multi-agent M9 (D12): the cancel is the task's
+    own (the Collaboration list's, `task-cancel ID`); "Theo, stop" no longer
+    reaches a pass that has gone active on Sora."""
     d = m4b
     _pass(d, tmp_path, "voice")
     real = d.dispatch
@@ -4733,7 +4803,7 @@ def test_a_pass_cancelled_while_its_turn_was_starting_moves_nothing(m4b, tmp_pat
     def dispatch(p, *a, **k):
         ok = real(p, *a, **k)
         if p is d.crew["sora"]:
-            d.collab.stop_from(d._main)
+            d.collab.cancel(_pass_task(d).id)
         return ok
     d.dispatch = dispatch
     _release(d)

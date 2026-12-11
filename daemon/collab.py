@@ -246,6 +246,25 @@ def internal(agent_id) -> str:
     return "" if agent_id == "main" else agent_id
 
 
+@dataclass(eq=False)
+class Held:
+    """What a turn could not say, kept to say later (`Runtime.hold`).
+    Unpacks as (persona, text), as the plain pair it replaced did.
+
+    `ordinary` (multi-agent M9 review): from a turn that was not a task --
+    one held for a lent microphone. A lock drops those at once
+    (`drop_ordinary_held`): nothing an ordinary turn was going to say before
+    the lock is said after it. A task's are said on the way back, as ever.
+    The text is out of the repr: it is what an agent said."""
+
+    p: object
+    text: str = field(repr=False)
+    ordinary: bool = False
+
+    def __iter__(self):
+        return iter((self.p, self.text))
+
+
 @dataclass
 class Task:
     id: str
@@ -1184,6 +1203,9 @@ class Runtime:
         #: Replies from task turns that ended while the screen was locked
         #: or the microphone lent out: (persona, text), said on the way back.
         self.held: list = []
+        #: Whose held line `release_held` is saying now, else None: the stop
+        #: key and an agent's Stop cut it (multi-agent M9 review).
+        self.releasing = None
         self._flash = ("", 0.0)
         #: A stop from the signal handler left the readout to redraw.
         self._dirty = False
@@ -1477,8 +1499,12 @@ class Runtime:
             return
 
         def busy(agent):
+            # Multi-agent M9: an agent with the person's request waiting
+            # (`next_request`) is taken by that request first. The run loop
+            # starts it just before this poll; one whose task ended between
+            # the two is not handed a queued task ahead of it.
             p = self.persona(agent)
-            return p is not None and p.busy
+            return p is not None and (p.busy or getattr(p, "next_request", None) is not None)
         for task in self.board.due(now, busy):
             self.start(task)
 
@@ -1878,34 +1904,136 @@ class Runtime:
         except Exception as e:          # noqa: BLE001 -- never the task's end
             print(f"  delegate {task.id}: not announced ({type(e).__name__})", flush=True)
 
-    def hold(self, p, text: str) -> None:
-        """What a task turn could not say (locked, or the microphone lent
-        out), kept to say on the way back."""
-        if text.strip():
-            with self._lock:
-                self.held.append((p, text))
+    def hold(self, p, text: str, ordinary: bool = False) -> bool:
+        """What a turn could not say (a task's behind a lock, or any turn's
+        while the microphone is lent out), kept to say on the way back.
+
+        `ordinary`: not a task's (multi-agent M9 review). Refused once the
+        screen is locked, judged under the same lock `drop_ordinary_held`
+        takes: a lock landing after the turn last looked and before this
+        line drops the words here, and one landing after it drops them
+        there (the lock flag is set before the transition drops). True when
+        kept."""
+        if not text.strip():
+            return False
+        with self._lock:
+            if ordinary and getattr(self.d, "locked", False):
+                return False
+            self.held.append(Held(p, text, ordinary))
+        return True
+
+    def drop_ordinary_held(self) -> None:
+        """A lock (multi-agent M9 review): an ordinary turn's held words go,
+        so the unlock says nothing that was waiting before it. A task's stay
+        and are said on the way back, as they always were."""
+        with self._lock:
+            kept = [h for h in self.held if not getattr(h, "ordinary", False)]
+            gone = len(kept) != len(self.held)
+            self.held = kept
+        if gone:
+            print("  (what a turn held for the microphone is dropped: the "
+                  "screen locked)", flush=True)
 
     def release_held(self) -> None:
-        """Say what waited for the unlock, from the run loop."""
+        """Say what waited for the unlock, from the run loop. Taken off the
+        list under the lock before a word is said, so nothing else says it
+        too. Multi-agent M9: and what any turn held for a lent microphone;
+        the cards' "result waiting" marks are drawn from this list, so they
+        are redrawn once it is empty.
+
+        Said exactly once (M9 review). A line the microphone being lent
+        again kept from being heard -- by speak()'s own report, cut part way
+        or never begun, not by the flags read afterwards (a line that played
+        to its last sample is never said again) -- goes back on the list
+        with everything after it, in order and ahead of anything held since,
+        and its mark comes back; an ordinary turn's entries only while not
+        locked, the rule `hold()` keeps. The stop key cuts the line being
+        said and drops the rest (`releasing`, read by the key's handler);
+        an agent's own Stop does the same for its lines (`stop_agent`). A
+        lock, a stop or a mute takes a line as it always did."""
         with self._lock:
             waiting, self.held = self.held, []
-        for p, text in waiting:
-            self.d._say_for(p, text)
+        if waiting:
+            self.publish()
+        for i, entry in enumerate(waiting):
+            if self._stop_requested:
+                return                  # the stop key: the rest go with it
+            p, text = entry
+            heard: list = []
+            self.releasing = p
+            try:
+                if self.d._say_for(p, text, outcome=heard):
+                    continue
+            finally:
+                self.releasing = None
+            if self._lent_again(p, heard[0] if heard else "unsaid"):
+                with self._lock:
+                    locked = getattr(self.d, "locked", False)
+                    back = [h for h in waiting[i:]
+                            if not (locked and getattr(h, "ordinary", False))]
+                    self.held = back + self.held
+                self.publish()
+                return
+
+    def _lent_again(self, p, heard: str) -> bool:
+        """Whether a held line went unheard because the microphone was lent
+        once more, and for nothing else: speak() reported it cut or unsaid
+        (never "said"), the microphone is lent now and the screen not
+        locked, and nothing stopped it -- its agent's own Stop, the stop
+        key -- and the daemon is still on."""
+        d = self.d
+        if heard == "said":
+            return False
+        quiet = getattr(d, "quiet_reason", None)
+        if not callable(quiet) or quiet() != "yield":
+            return False
+        if p.interrupt.is_set():
+            return False
+        if self._stop_requested:
+            return False
+        return bool(getattr(d, "enabled", True))
 
     # --- stopping ---------------------------------------------------------------
 
     def stop_from(self, p) -> None:
-        """"Sora, stop": every task Sora started, and anything still waiting
-        to reach her, or still waiting to be said in her voice."""
+        """"Sora, stop": every task Sora started that has not begun, her own
+        questions, anything still waiting to reach her, and anything still
+        waiting to be said in her voice.
+
+        Multi-agent M9 (D12, F26): not a task Sora started that is already
+        running on another agent. That is the other agent's work now, and
+        "Sora, stop" is said to Sora; it carries on, and its Stop, "full
+        stop" and the stop key still reach it (`stop_all`). Her own
+        questions (`ask`) go with her: their side turn exists only to
+        answer the turn being stopped."""
         me = external(p.id)
         with self._lock:
-            self.held = [(q, t) for q, t in self.held if q is not p]
+            self.held = [h for h in self.held if h.p is not p]
         # Master plan M27: and what waits to be said unprompted in its voice.
         drop = getattr(self.d, "drop_announcements", None)
         if callable(drop):
             drop(p)
-        self._stopped(self.board.cancel(
-            lambda t: t.frm == me or (t.to == me and t.state == "pending")
+        board = self.board
+
+        def unstarted_from_me(t) -> bool:
+            # Pending, and down from a task of hers with nothing running in
+            # between: queued work of a task of hers that has already
+            # finished goes too (the stop still runs down the chain), but
+            # not what a task running on another agent queued for itself.
+            if t.state != "pending":
+                return False
+            seen = 0
+            while t is not None and seen < 16:
+                if t.frm == me:
+                    return True
+                t = board.get(t.parent) if t.parent else None
+                if t is not None and t.state == "active":
+                    return False
+                seen += 1
+            return False
+        self._stopped(board.cancel(
+            lambda t: unstarted_from_me(t) or (t.frm == me and t.kind == "ask")
+            or (t.to == me and t.state == "pending")
             or (t.to == me and t.kind == "ask")))
 
     def stop_all(self, from_signal: bool = False) -> None:
