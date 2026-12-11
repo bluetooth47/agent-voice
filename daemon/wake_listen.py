@@ -2301,12 +2301,19 @@ class Daemon:
         the next window's prompt, and nothing is rebuilt for it.
 
         None with no other agent: there is nobody to tell apart, and one
-        agent's prompt stays as it was. Never the Guide, whose id no setting
-        holds. Names from the settings only, never words from a chat."""
-        if not self.crew:
-            return []
-        return [p.name for p in self.personas()
-                if p.name and not getattr(p, "guide", False)]
+        agent's prompt stays as it was. The Guide is not one: its id is in
+        no setting, and the first-install tour, nearly always one agent and
+        the Guide, keeps the prompt it had. Names from the settings only,
+        never words from a chat."""
+        return [p.name for p in self._window_agents() if p.name]
+
+    def _window_agents(self) -> list[Persona]:
+        """The agents whose names a window tells Whisper, main first: the
+        main agent and every extra agent `reconcile_crew` built -- so only
+        names the wake engine can hear -- or none when there is no extra
+        agent besides the Guide."""
+        extras = [p for p in self.crew.values() if not getattr(p, "guide", False)]
+        return [self._main, *extras] if extras else []
 
     def new_capture_utterance(self, kind: str):
         """The capture's transcriber, for a capture of `kind` ("open",
@@ -7633,29 +7640,30 @@ class Daemon:
                 # Master plan M22: which stages must agree, whether wakes are
                 # held closed, and why "both must agree" cannot run.
                 "wake_decision": self._shown_decision()}
-        if specs:
+        if self._window_agents():
             # Multi-agent M7b: agents whose name was measured to be misheard
             # inside an open window. Absent with one agent, whose state file
             # is what it was before (test_before_m1); absent reads as none.
-            fields["name_problems"] = self.name_problems(specs)
+            fields["name_problems"] = self.name_problems()
         return fields
 
-    def name_problems(self, specs: list[dict]) -> dict:
-        """{agent id: warning} for each configured agent whose name is on
-        `crew.WINDOW_MISHEARD` ("main" for the main agent), drawn on its card
-        in Settings as an unreachable agent's problem is (multi-agent M7b).
+    def name_problems(self) -> dict:
+        """{agent id: warning} for each agent whose name a window tells
+        Whisper (`_window_agents`) and is on `crew.WINDOW_MISHEARD` ("main"
+        for the main agent), drawn on its card in Settings as an unreachable
+        agent's problem is (multi-agent M7b).
 
-        Kept apart from an agent's `problem`, which means it cannot be
-        reached at all -- Agent details says "Cannot be reached" and the
-        send sheet leaves it out -- while this agent answers its wake word
-        and every message typed to it. Empty with no extra agent: alone,
-        nobody else can be handed its sentence (and crew_fields leaves the
-        key out)."""
-        if not specs:
-            return {}
-        names = [("main", getattr(self.pipe, "phrase", "") or self._main.name or "")]
-        names += [(spec["id"], spec["name"]) for spec in specs]
-        return {key: why for key, name in names if (why := window_name_problem(name))}
+        The same agents as the prompt, so the same rule: an agent the wake
+        engine cannot hear is not built, has its own `problem` already, and
+        its name is in no window's prompt -- calling it misheard there
+        would be a second, wrong line about it. Kept apart from `problem`,
+        which means it cannot be reached at all -- Agent details says
+        "Cannot be reached" and the send sheet leaves it out -- while this
+        agent answers its wake word and every message typed to it. Empty
+        with no extra agent: alone, nobody else can be handed its sentence
+        (and crew_fields leaves the key out)."""
+        return {p.id or "main": why for p in self._window_agents()
+                if (why := window_name_problem(p.name))}
 
     def _shown_decision(self) -> dict:
         """decision_field(), noted as the one published (reconcile_decision)."""

@@ -238,12 +238,21 @@ def route(text: str, names) -> tuple[str, str]:
 
 #: Names measured to be missed inside an open window even with the agents'
 #: names leading Whisper's prompt there (multi-agent M7b; bench/FINDINGS.md
-#: §63 and its M7b follow-up). A miss is never sent to the wrong agent --
-#: every one so far went to whoever the window was for, the name-shaped word
-#: and all -- but that is still the wrong agent for the sentence. Only names
-#: that were measured are judged: theo, sora, hazel and sage passed, and a
-#: name nobody has measured is not called either. Matched on the name as the
-#: settings hold it (lower case, single spaces).
+#: §63 and its M7b follow-up: synthetic Piper speech, base.en, two draws).
+#: A miss goes to whoever the window was for -- the sentence's wrong agent,
+#: name-shaped word and all; in those draws none of 1,440 named clips went
+#: to a different agent, which is a measurement, not a guarantee. Only
+#: names that were measured are judged: theo, sora, hazel and sage passed,
+#: and a name nobody has measured is not called either. Matched on the
+#: name as the settings hold it (lower case, single spaces).
+#:
+#: What the prompt costs, measured in the same section: told the names,
+#: Whisper also writes a name for things that only sound like one -- "Sorta."
+#: as "Sora." in 75 of 96 window clips, "Hey, so what now?" as "Hazel, what
+#: now?", "Say." as "Sage." -- 117 of 1,152 sound-alike clips routed to an
+#: agent with the prompt, 0 of the same clips without it. A bare name moves
+#: the floor to that agent (and with open mic off opens its window); a name
+#: with words after it sends them to that agent.
 WINDOW_MISHEARD = frozenset({"juno"})
 
 #: What the agent's card says about such a name: fixed words, nothing heard.

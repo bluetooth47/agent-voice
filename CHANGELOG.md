@@ -18,17 +18,32 @@ to whoever held the floor.
   prompt with every configured agent's name ("Theo, Sora, Hazel, Juno,
   Sage."), ahead of your vocabulary, the way the wake word's second check
   has always prompted. A wake word's capture, push-to-talk and talking over
-  a reply are unchanged, and so is a single agent. It is always on; there
+  a reply are unchanged, and so is a single agent, with or without the
+  Guide running. Only agents the wake engine can hear are named. It is always on; there
   is no setting. A name added, removed or renamed is in the next window
   with no restart and nothing reloaded. Who a sentence goes to is decided
   exactly as before: a name at the start wins, and a name heard and not
   confirmed sends nothing.
+- **What that costs: a word that sounds like a name can become one.** Told
+  the names, Whisper also writes them for things that only sound like
+  them. On synthetic speech, "Sorta." came out as "Sora." in 75 of 96
+  window clips and "Sort of." in 18 of 96; "Hey, so what now?" as "Hazel,
+  what now?" in 3 of 96; "Say." as "Sage.", "Though." and "See you." as
+  "Theo.", "You know." as "Juno." a few times each: 117 of 1,152
+  sound-alike clips in all, against 0 of the same clips without the names.
+  A bare name moves the floor to that agent (with open mic off it opens
+  that agent's window) and sends nothing; a name with words after it
+  ("Sora, yeah.") sends those words to that agent. Ordinary sentences with
+  no name-like word (the 144-clip set) were routed to nobody, with or
+  without the names.
 - **A name measured to be misheard even so says so.** Juno still failed
   (bench/FINDINGS.md §63): its agent's card on the Agents page and the
   Overview say its name is often misheard inside an open window, so what
   follows goes to whoever has the floor, and to say it as a wake word with
   no window open or pick another name. The agent still works: it answers
-  its wake word and anything typed to it.
+  its wake word and anything typed to it. An agent the wake engine cannot
+  hear is not flagged: its name is in no prompt, and its card already says
+  why it cannot be woken.
 - Measured on synthetic speech only (eight Piper voices, base.en); nobody's
   own voice yet. The numbers, before and after, are in §63.
 

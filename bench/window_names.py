@@ -17,6 +17,14 @@ the name, and keeps what was written every time it did not.
 Writes OUT_DIR/*.wav, OUT_DIR/manifest.json and OUT_DIR/results.json (or
 results-wake.json), and prints one row per name per window kind.
 
+    $PY bench/window_names.py --soundalikes OUT_DIR3          # the cost side
+    $PY bench/window_names.py --soundalikes --prompt wake OUT_DIR3
+
+makes SOUNDALIKES (whole utterances that sound like a name: "Sorta.",
+"Hey, so what now?") in both window kinds instead, and prints per phrase
+how often route() found a name, bare (moves the floor) or with words
+(sent to that agent), into results-soundalikes-PROMPT.json.
+
 `--prompt` chooses which of the daemon's two capture prompts each clip is
 transcribed with, both through `Daemon.new_capture_utterance`: `window`
 (the default) is what an open-mic or follow-up window has had since M7b,
@@ -114,6 +122,27 @@ SENTENCES = [
 #: -60, and the quieter one over a louder room.
 CONDITIONS = [(-20.0, -60.0), (-28.0, -60.0), (-28.0, -45.0)]
 
+#: Whole utterances that sound like a name, or open like one (M7b review
+#: round 1). With the names in the prompt Whisper may write the name itself
+#: -- "Sort of." as "Sora." -- and a bare name moves the floor (and with
+#: open mic off opens that agent's window) while "Sora, yeah." is sent to
+#: Sora. Said in BOTH window kinds, scored with and without the prompt:
+#: the cost side of M7b, which the nameless set above did not measure.
+SOUNDALIKES = [
+    "Sort of.",
+    "Sorta.",
+    "Sort of, yeah.",
+    "Hey, so what now?",
+    "Hazy.",
+    "Though.",
+    "Say.",
+    "Did you know?",
+    "June.",
+    "Sorry.",
+    "You know.",
+    "See you.",
+]
+
 #: Seconds of room before the first word, per window kind.
 ONSET = {"open": (0.6, 4.0), "followup": (0.0, 0.6)}
 
@@ -173,9 +202,12 @@ def gate_for(s: dict, noise_db: float) -> float:
 
 # ------------------------------------------------------------------ clips --
 
-def make(out: Path, s: dict, manifest: list[dict] | None = None, seed: int = 0) -> list[dict]:
+def make(out: Path, s: dict, manifest: list[dict] | None = None, seed: int = 0,
+         soundalikes: bool = False) -> list[dict]:
     """Every clip not yet in `manifest`: each name in each window kind, then
-    the negatives. Written as it goes; the manifest is saved at the end."""
+    the negatives -- or, with `soundalikes`, each of SOUNDALIKES in each
+    window kind and nothing else. Written as it goes; the manifest is saved
+    at the end."""
     from piper import PiperVoice
     from piper.config import SynthesisConfig
     out.mkdir(parents=True, exist_ok=True)
@@ -187,16 +219,21 @@ def make(out: Path, s: dict, manifest: list[dict] | None = None, seed: int = 0) 
         voice = PiperVoice.load(str(onnx))
         vname = onnx.stem.replace("en_US-", "").replace("en_GB-", "gb-")
         jobs = []
-        if not have_pos:
+        if soundalikes:
+            jobs += [("", si, text, kind) for si, text in enumerate(SOUNDALIKES)
+                     for kind in ONSET]
+        elif not have_pos:
             jobs += [(name, si, sentence.format(n=name.title()), kind)
                      for name in s["names"] for si, sentence in enumerate(SENTENCES)
                      for kind in ONSET]
-        if not have_neg:
+        if not have_neg and not soundalikes:
             jobs += [("", si, text, "open") for si, text in enumerate(NEGATIVES)]
         for name, si, text, kind in jobs:
             # One generator per clip, seeded by what it is: adding the
             # negatives later leaves every positive clip as it was.
-            rng = np.random.default_rng(_seed(vname, name, si, kind, *([seed] if seed else [])))
+            rng = np.random.default_rng(_seed(vname, name, si, kind,
+                                              *(["alike"] if soundalikes else []),
+                                              *([seed] if seed else [])))
             for speech_db, noise_db in CONDITIONS:
                 rate = float(rng.choice(RATES))
                 x = synth_rate(voice, text, rate, SynthesisConfig)
@@ -208,7 +245,8 @@ def make(out: Path, s: dict, manifest: list[dict] | None = None, seed: int = 0) 
                 y = np.concatenate([pad(onset), x, pad(tail_s)])
                 y = y + rng.standard_normal(len(y)) * 10 ** (noise_db / 20)
                 pcm = (np.clip(y, -1, 1) * 32767).astype(np.int16)
-                fname = (f"{name.replace(' ', '_') or 'none'}_{kind}_{vname}_s{si}"
+                stem = "alike" if soundalikes else (name.replace(' ', '_') or 'none')
+                fname = (f"{stem}_{kind}_{vname}_s{si}"
                          f"_{int(-speech_db)}_{int(-noise_db)}.wav")
                 with wave.open(str(out / fname), "wb") as w:
                     w.setnchannels(1)
@@ -219,7 +257,8 @@ def make(out: Path, s: dict, manifest: list[dict] | None = None, seed: int = 0) 
                     "file": fname, "name": name, "kind": kind, "text": text,
                     "voice": vname, "speech_db": speech_db, "noise_db": noise_db,
                     "rate": rate, "onset_s": round(onset, 2),
-                    "speech_s": round(len(x) / RATE, 2), "synthetic": True})
+                    "speech_s": round(len(x) / RATE, 2), "synthetic": True,
+                    **({"soundalike": True} if soundalikes else {})})
         print(f"  {vname}: done", flush=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return manifest
@@ -317,18 +356,21 @@ def whisper_pipe(s: dict):
     return pipe
 
 
-def daemon_for(pipe, s: dict):
+def daemon_for(pipe, s: dict, heard: list[str]):
     """The daemon's own two methods that decide a capture's prompt
     (`Daemon.new_capture_utterance`, `Daemon.window_names`), over the agents
-    as `reconcile_crew` builds them from these settings: the main agent
-    named by the wake phrase, an extra agent per configured name. Nothing
-    else of a Daemon is needed, so nothing else is built."""
+    `reconcile_crew` would build from these settings: the main agent named
+    by the wake phrase, and an extra agent for each configured name the wake
+    engine can hear (`heard`, from `hearable`) -- reconcile_crew builds no
+    other. Nothing else of a Daemon is needed, so nothing else is built."""
     import wake_listen
     from crew import Persona
     d = SimpleNamespace(pipe=pipe, WINDOW_KINDS=wake_listen.Daemon.WINDOW_KINDS)
     d._main = Persona(s["main"])
-    d.crew = {n: Persona(n, {"id": n, "name": n, "label": n.title()}) for n in s["names"][1:]}
+    d.crew = {n: Persona(n, {"id": n, "name": n, "label": n.title()})
+              for n in s["names"][1:] if n in heard}
     d.personas = lambda: wake_listen.Daemon.personas(d)
+    d._window_agents = lambda: wake_listen.Daemon._window_agents(d)
     d.window_names = lambda: wake_listen.Daemon.window_names(d)
     d.new_capture_utterance = lambda kind: wake_listen.Daemon.new_capture_utterance(d, kind)
     return d
@@ -407,15 +449,10 @@ def judge(text: str, want: str, names: list[str], split: bool) -> tuple[str, str
 
 # ----------------------------------------------- the wake engine, beside --
 
-def sherpa_pipe(s: dict):
-    """The installed keyword spotter on every name at the person's threshold:
-    whether M7b's in-window spot would even hear the name. Raw spotter output
-    -- the wake decision's second stage is not run. None without sherpa.
-
-    The "either" column (found, or spotted) counts a spotted miss as
-    delivered: plan rule 3 applied inside a window. Under rule 4 as written
-    -- an in-window spot the transcript does not bear out sends nothing --
-    such a clip is dropped instead, and only "found" is delivered."""
+def wake_pipe(s: dict, engine: str):
+    """The person's names in a wake engine built by the daemon's own
+    `Pipeline._build_wake`: its `names` are the extra agents it can hear,
+    which are the only ones `reconcile_crew` builds."""
     import vosk
     import wake_listen
     vosk.SetLogLevel(-1)
@@ -432,7 +469,26 @@ def sherpa_pipe(s: dict):
     pipe._vosk = vosk
     pipe._partials = "auto"
     pipe.refractory_ms, pipe._log_speech = 2000, False
-    pipe._build_wake(Cfg(phrase=names[0], sherpaThresholdPct=s["sherpa_pct"]), "sherpa")
+    pipe._build_wake(Cfg(phrase=names[0], sherpaThresholdPct=s["sherpa_pct"]), engine)
+    return pipe
+
+
+def hearable(s: dict) -> tuple[list[str], dict]:
+    """(names the person's wake engine hears, {name: why not} for the rest)."""
+    p = wake_pipe(s, s["engine"])
+    return list(getattr(p, "names", []) or []), dict(getattr(p, "unheard", {}) or {})
+
+
+def sherpa_pipe(s: dict):
+    """The installed keyword spotter on every name at the person's threshold:
+    whether M7b's in-window spot would even hear the name. Raw spotter output
+    -- the wake decision's second stage is not run. None without sherpa.
+
+    The "either" column (found, or spotted) counts a spotted miss as
+    delivered: plan rule 3 applied inside a window. Under rule 4 as written
+    -- an in-window spot the transcript does not bear out sends nothing --
+    such a clip is dropped instead, and only "found" is delivered."""
+    pipe = wake_pipe(s, "sherpa")
     if pipe._sherpa is None:
         return None
     return pipe
@@ -484,7 +540,11 @@ def needed(n: int) -> int:
 
 def score(out: Path, manifest: list[dict], s: dict, with_spot: bool,
           prompt: str = "window", room_db: float | None = None) -> list[dict]:
-    d = daemon_for(whisper_pipe(s), s)
+    heard, unheard = hearable(s)
+    print(f"wake engine {s['engine']} hears {heard or 'no extra agent'}"
+          + (f"; not {unheard}" if unheard else ""), flush=True)
+    d = daemon_for(whisper_pipe(s), s, heard)
+    print(f"window prompt names: {d.window_names()}", flush=True)
     sp = sherpa_pipe(s) if with_spot else None
     rows = []
     t0 = time.perf_counter()
@@ -500,7 +560,9 @@ def score(out: Path, manifest: list[dict], s: dict, with_spot: bool,
         if "outcome" in w:
             outcome, got, rest = w["outcome"], "", ""
         else:
-            outcome, got, rest = judge(w["text"], m["name"], s["names"], w["split"])
+            # route() over the agents _send() would offer it: the built ones.
+            outcome, got, rest = judge(w["text"], m["name"],
+                                       [q.name for q in d.personas() if q.name], w["split"])
         row = {**m, "gate_db": gate, "transcript": w["text"], "parts": w["parts"],
                "outcome": outcome, "routed_to": got, "rest": rest}
         if sp is not None:
@@ -538,6 +600,26 @@ def table(rows: list[dict], s: dict) -> dict:
     return out
 
 
+def alike_table(rows: list[dict], out: Path, prompt: str, s: dict) -> None:
+    """Per sound-alike phrase and window kind: how often route() found a
+    name in it, and what the daemon would then do -- a bare name moves the
+    floor to that agent and sends nothing (`_bare_name`; with open mic off
+    it opens that agent's window); a name with words after it sends those
+    words to that agent and moves the floor (`_send`, `address_floor`)."""
+    (out / f"results-soundalikes-{prompt}.json").write_text(
+        json.dumps({"settings": s, "prompt": prompt, "rows": rows}, indent=1))
+    print(f"\nprompt: {prompt}")
+    print(f"{'phrase':22} {'window':9} {'routed':>7}  {'bare':>5}  {'with words':>10}  written")
+    for text in SOUNDALIKES:
+        for kind in ONSET:
+            mine = [r for r in rows if r.get("text") == text and r["kind"] == kind]
+            routed = [r for r in mine if r["routed_to"]]
+            bare = sum(1 for r in routed if not r["rest"])
+            got = sorted({f"{r['transcript']!r} -> {r['routed_to']}" for r in routed})
+            print(f"{text:22} {kind:9} {len(routed):>3}/{len(mine):<3}  {bare:>5}  "
+                  f"{len(routed) - bare:>10}  {'; '.join(got)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=Path, nargs="?", help="where clips and results go")
@@ -552,6 +634,9 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0,
                     help="another draw of rates, onsets and noise (same voices and words); "
                          "Piper is random itself, so even one seed is a new draw")
+    ap.add_argument("--soundalikes", action="store_true",
+                    help="make and score SOUNDALIKES (whole phrases that sound like a "
+                         "name) in both window kinds, instead of the names")
     ap.add_argument("--prompt", choices=("window", "wake"), default="window",
                     help="window: each clip's window prompt, names first (the daemon "
                          "since M7b); wake: the wake-word capture's, no names (every "
@@ -580,11 +665,17 @@ def main() -> None:
         src = a.out
         made = a.out / "manifest.json"
         manifest = json.loads(made.read_text()) if made.exists() else []
-        if not (any(m["name"] for m in manifest) and any(not m["name"] for m in manifest)):
+        if a.soundalikes:
+            if not any(m.get("soundalike") for m in manifest):
+                manifest = make(a.out, s, [], a.seed, soundalikes=True)
+        elif not (any(m["name"] for m in manifest) and any(not m["name"] for m in manifest)):
             manifest = make(a.out, s, manifest, a.seed)
     print(f"{len(manifest)} clips", flush=True)
     rows = score(src, manifest, s, with_spot=not a.no_spot,
                  prompt=a.prompt, room_db=room_db)
+    if a.soundalikes:
+        alike_table(rows, a.out, a.prompt, s)
+        return
     t = table(rows, s)
     a.out.mkdir(parents=True, exist_ok=True)
     result = a.out / ("results.json" if a.prompt == "window" else "results-wake.json")

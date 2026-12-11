@@ -137,6 +137,19 @@ def test_one_agent_alone_gets_no_names(daemon):
     assert daemon.window_names() == []
 
 
+def test_one_agent_and_the_guide_get_no_names(daemon):
+    """The first-install tour: one agent, and the Guide in `self.crew`. The
+    Guide is not an agent to tell apart, so the window prompt is unchanged
+    and nothing is flagged. The mutation: `if not self.crew` in place of
+    counting agents that are not the Guide, which gave ["theo"]."""
+    from crew import Persona
+    daemon._main.name = "juno"
+    g = daemon.crew["guide"] = Persona("guide", {"id": "guide", "label": "Guide"})
+    g.guide = True
+    assert daemon.window_names() == []
+    assert "name_problems" not in daemon.crew_fields()
+
+
 def test_the_guide_is_not_a_name(crew):
     """The Guide's id is in no setting, so it is not told to Whisper."""
     from crew import Persona
@@ -273,6 +286,44 @@ def test_the_main_agent_is_flagged_too_but_only_with_another_agent(recon):
     recon.cfg._values["voiceAgents"] = [{"name": "hazel", "id": "h1"}]
     recon.reconcile_crew()
     assert recon.crew_fields()["name_problems"] == {"main": crew_mod.WINDOW_MISHEARD_PROBLEM}
+
+
+def test_an_agent_the_wake_engine_cannot_hear_is_not_called_misheard(recon):
+    """Juno configured, but not built: the wake engine cannot hear her
+    (`unheard`, as openWakeWord leaves every extra agent), so her name is in
+    no window's prompt and her card already says why she cannot be reached.
+    A second line calling her misheard in a window would be wrong. The
+    mutation: judging configured specs instead of the agents built."""
+    recon.pipe.names = ["hazel"]
+    recon.pipe.unheard = {"juno": "the openWakeWord engine hears only its own phrase"}
+    recon.cfg._values["voiceAgents"] = [{"name": "juno", "id": "j1"},
+                                        {"name": "hazel", "id": "h1"}]
+    recon.reconcile_crew()
+    assert recon.window_names() == ["theo", "hazel"]
+    fields = recon.crew_fields()
+    assert fields["name_problems"] == {}
+    assert {c["id"]: c["problem"] for c in fields["crew"]}["j1"].startswith("the openWakeWord")
+
+
+def test_a_locked_payload_with_a_flagged_name_is_allowed(recon):
+    """The locked payload's allow-list (test_hud_contract.LOCKED_KEYS) with
+    Juno built: `name_problems` is a sticky field and rides behind the lock
+    -- fixed words, nothing anybody said -- so the allow-list must name it.
+    Driven through the daemon's own publish, so taking it off the list
+    fails here."""
+    import json
+    from test_hud_contract import LOCKED_KEYS
+    recon.pipe.names = ["juno", "hazel"]
+    recon.cfg._values["voiceAgents"] = [{"name": "juno", "id": "j1"},
+                                        {"name": "hazel", "id": "h1"}]
+    recon.reconcile_crew()
+    recon.publish_agent()
+    recon.locked = True
+    recon._publish()
+    payload = json.loads(json.dumps(recon.state._last, default=str))
+    assert payload["state"] == "locked"
+    assert "j1" in payload["name_problems"]
+    assert not set(payload) - LOCKED_KEYS, sorted(set(payload) - LOCKED_KEYS)
 
 
 def test_the_agents_page_draws_it_where_a_wake_phrase_problem_is_drawn():

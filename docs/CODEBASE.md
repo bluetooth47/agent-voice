@@ -542,9 +542,10 @@ Notes and collaboration exist only for Claude Code and Codex
 - **Names inside a window** (multi-agent M7b, finding 10). Every capture
   the run loop opens goes through `new_capture_utterance(kind)` (an AST
   test holds it). For `WINDOW_KINDS` ("open", "followup") it passes
-  `window_names()` -- each configured agent's name, main first, as
-  `reconcile_crew` last left the personas; none with no extra agent; never
-  the Guide -- to `Pipeline.new_utterance(names)`, which puts
+  `window_names()` -- over `_window_agents()`: the main agent and each
+  extra agent `reconcile_crew` built (so only names the wake engine hears),
+  main first; none when no extra agent but the Guide is there; never the
+  Guide -- to `Pipeline.new_utterance(names)`, which puts
   `names_prompt(names)` ("Theo, Sora, Hazel.", the line `_whisper_names`
   writes for the wake word's second check) in front of the vocabulary and
   the transcript so far in every piece's prompt (`transcribe_piece`). A
@@ -552,9 +553,11 @@ Notes and collaboration exist only for Claude Code and Codex
   the prompt they had. Read when the window opens, an argument to each
   Whisper call, never part of the model: a rename reaches the next window
   with nothing rebuilt. Routing is unchanged (`_send`, `mic_floor.recipient`).
+  The cost, measured in §63: a word that sounds like a name ("Sorta.") can
+  be written as one, and then moves the floor or sends its tail there.
   A name measured to fail even so is on `crew.WINDOW_MISHEARD` (juno,
-  FINDINGS §63); `crew_fields()` publishes `name_problems` ({agent id or
-  "main": fixed words}; left out with no extra agent, so one agent's state file is unchanged), kept apart from an
+  FINDINGS §63); `crew_fields()` publishes `name_problems` over the same
+  `_window_agents()` ({agent id or "main": fixed words}; left out with no extra agent, so one agent's state file is unchanged), kept apart from an
   agent's `problem` (which means unreachable: "Cannot be reached", left out
   of the send sheet). Settings draws it as the card's problem line on the
   Agents page and in the Overview's list (`Settings.nameProblem`).

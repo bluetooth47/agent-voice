@@ -2863,9 +2863,14 @@ configured agent's name in front of the vocabulary, written as
 `_whisper_names` writes them ("Theo, Sora, Hazel, Juno, Sage.").
 `bench/window_names.py` now goes through the daemon's own code rather than
 the what-if: `Daemon.new_capture_utterance(kind)` with the clip's window
-kind, which calls `Daemon.window_names()` over agents built as
-`reconcile_crew` builds them from the person's settings, then
-`Pipeline.new_utterance(names)`. `--prompt wake` passes kind "wake"
+kind, which calls `Daemon.window_names()`, then
+`Pipeline.new_utterance(names)`. The agents it names are the main agent
+and an extra agent for each configured name the person's wake engine can
+hear, built by `Pipeline._build_wake` -- the agents `reconcile_crew`
+builds, and the names `route()` is given. (Corrected in review: the first
+version of this follow-up built every configured name and skipped the
+hearable filter. On this machine sherpa hears all four extra names, so
+the rows below are unchanged by it.) `--prompt wake` passes kind "wake"
 through the same function: the vocabulary-only prompt a wake word's
 capture still gets and every window got before, so "before" and "after"
 are the same WAV files through the same function, one argument apart.
@@ -2892,7 +2897,10 @@ draws.
 
 **No name said, 144 clips a draw:** 0 routed to an agent, before or
 after, in either draw -- with the names in the prompt, "So, ...", "Do you
-know ...", "Feel free ..." and "June is ..." included. Not one named clip
+know ...", "Feel free ..." and "June is ..." included. That set holds
+sentences that open on a word a miss was written as; it holds no
+utterance that sounds like a whole name, and it was said in the open-mic
+kind only. The sound-alike rows below are the cost it did not measure. Not one named clip
 went to a different agent either: every miss, before and after, was "no
 name", the whole sentence to the window's own agent.
 
@@ -2913,5 +2921,57 @@ window open, or pick another name." The list is `crew.WINDOW_MISHEARD`,
 written by hand from this table, matched on the name as the settings hold
 it; a name nobody has measured is not on it either way, and a new name
 gets a row here before it gets a verdict there.
+
+**What the prompt costs: sound-alikes (added in review, 2026-12-11).**
+Twelve whole utterances that sound like a name or open like one
+(`SOUNDALIKES`, `--soundalikes`), each by the eight voices at the three
+levels, in **both** window kinds: 24 clips per phrase per kind per draw,
+two draws, scored with the window's prompt (names) and with the wake
+capture's (no names). A clip is routed when `route()` finds a name in what
+was written. "Bare" is a name and nothing else: `_send` hands it to
+`_bare_name`, which moves the floor to that agent (`address_floor(p,
+"bare-name")`) and, with open mic off, opens its window; nothing is sent.
+"With words" is a name and more: the rest is sent to that agent with no
+SKIP preamble, and the floor moves (`address_floor(p, "name")`). Both move
+the floor. Counts are seed 0 + seed 1, out of 48:
+
+| said              | window    | routed, no names | routed, names | bare | with words | written as |
+|-------------------|-----------|------------------|---------------|------|------------|------------|
+| Sort of.          | open mic  | 0                | 10            | 9    | 1          | "Sora." / "Sora!", "Sora, no." |
+| Sort of.          | follow-up | 0                | 8             | 6    | 2          | "Sora.", "Sora, doh.", "Sora, though." |
+| Sorta.            | open mic  | 0                | **38**        | 36   | 2          | "Sora.", "Sora, tell me.", "Sora, tough." |
+| Sorta.            | follow-up | 0                | **37**        | 34   | 3          | "Sora.", "Sora, Toh.", "Sora tough.", "Sora, tell." |
+| Sort of, yeah.    | open mic  | 0                | 4             | 0    | 4          | "Sora, yeah.", "Sora of, yeah." |
+| Sort of, yeah.    | follow-up | 0                | 1             | 0    | 1          | "Sora, yeah." |
+| Hey, so what now? | open mic  | 0                | 1             | 0    | 1          | "Hazel, what now?" |
+| Hey, so what now? | follow-up | 0                | 2             | 0    | 2          | "Hazel, what now?" |
+| Hazy.             | open mic  | 0                | 0             | 0    | 0          | |
+| Hazy.             | follow-up | 0                | 3             | 3    | 0          | "Hazel." / "Hazel!" |
+| Though.           | open mic  | 0                | 3             | 3    | 0          | "Theo." (2), "Sora." |
+| Though.           | follow-up | 0                | 2             | 1    | 1          | "Theo.", "Sora, hello." |
+| Say.              | open mic  | 0                | 3             | 3    | 0          | "Sage." |
+| Say.              | follow-up | 0                | 1             | 1    | 0          | "Sage." |
+| Did you know?     | both      | 0                | 0             | 0    | 0          | |
+| June.             | both      | 0                | 0             | 0    | 0          | |
+| Sorry.            | both      | 0                | 0             | 0    | 0          | |
+| You know.         | open mic  | 0                | 0             | 0    | 0          | |
+| You know.         | follow-up | 0                | 3             | 3    | 0          | "Juno." / "Juno!" |
+| See you.          | open mic  | 0                | 1             | 1    | 0          | "Theo." |
+| See you.          | follow-up | 0                | 0             | 0    | 0          | |
+
+In all: **117 of 1,152 sound-alike clips routed to an agent with the
+names in the prompt, 0 of the same 1,152 without** -- 100 bare names that
+move the floor, 17 with words sent to that agent ("yeah", "what now?",
+"no.", "tell me.", "hello."). Neither draw routed one of them without the
+prompt. "Sorta." is the worst by far (75 of 96); "Sort of." 18 of 96.
+The reviewer's independent run of the daemon's Pipeline found the same
+shape: "Sort of." / "Sorta." / "Sort of, yeah." 21 of 96 with the names
+and 0 without, "Hey, so what now?" 2 of 16 for one voice, and 0 of 224
+for twelve ordinary openers and 0 of 45 for noise, silence and short
+words. So the names buy the rows above and cost these: a word shaped like
+a name, said on its own or to open a sentence, can now move the floor or
+send its tail to that agent. Whether to soften that (a bare name in a
+window held for a confirmation, for example) is the person's decision and
+is not in M7b.
 
 Still not measured: anybody's own voice, and any name but these five.
