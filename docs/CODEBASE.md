@@ -472,14 +472,34 @@ Notes and collaboration exist only for Claude Code and Codex
   refusal -- is heard (M12 refuses the work). The run loop opens the
   capture for the listener (`_talk_over_listener`; a holder that may no
   longer hold the floor closes the open mic, D4, and the speaker listens),
-  and `_send` routes it once: a name wins, else the listener. A new request
-  to the speaker replaces its turn through `dispatch()`, as ever; a bare
-  "stop" in that capture stops the speaker (`talked_over`); a transcript
-  that is only what was just said aloud (`_own_voice_back`) is dropped.
+  and `_send` routes it once: a name wins, else the listener. A holder
+  with a turn of its own under way (`busy`) has no window, so the speaker
+  takes the capture and the holder keeps the floor. A new request to the
+  speaker replaces its turn through `dispatch()`, as ever; a bare "stop" in
+  that capture stops the speaker (`talked_over`). After "stop" and "full
+  stop", never before, a transcript that is only what was just said aloud
+  (`_own_voice_back`) is dropped: it is judged against `_played_lately`,
+  which `note_played()` fills from speak()'s `finally` with what came out
+  of the speaker -- the whole line when said, the share that played when
+  cut (`Speaker.last_played_share`, from `runtime.played_share`), nothing
+  when unsaid or when the share is unknown -- and a capture of one or two
+  words counts only when it is exactly the last words that played
+  (`speech_text.heard_last`). A name in a barge capture is judged the same
+  way for the floor (`_name_heard_back(..., kind="barge")`), so a bare
+  "Hazel" over "Ask Hazel about it" moves the floor to Hazel.
   `voice_cut` clears at `dispatch()`, at the turn's end, and for an agent
-  with no turn at the run loop's next wake-phase pass. A cut owner's lease
-  holds no open-mic or follow-up window shut (`_due_follow_up_blocked`),
-  and no open-mic window opens while a barge waits (`open_mic_due`). Every
+  with no turn at the run loop's next wake-phase pass. The card's `cut`
+  mark outlasts it: `Persona.cut_shown`, set with `voice_cut`, keeps the
+  mark while that exchange is shown (never on a stale one) and is cleared
+  by the next `dispatch()` to that agent, `_readout_cleared()` and
+  `_forget_talk_over()`. That one runs from `_lock_ends_open_mic` and from
+  the run loop's not-listening branch, and drops a barge still waiting for
+  the loop (`_barged`, `_barged_by`, `_barged_listener`); a mute keeps the
+  marks. A cut agent's shown sentences publish "thinking", not "speaking"
+  (`_voice_state`). A cut owner's lease holds no open-mic or follow-up
+  window shut (`_due_follow_up_blocked`), and no open-mic, Continue or undo
+  window opens while a barge waits (`open_mic_due`, and `self._barged is
+  None` on the other two). Every
   unlocked payload carries `talk_over` (`talk_over_state`, pure: `bargeIn`
   -> calibrated; else the idle poll's `_output`: headset / headset-off /
   off / unknown); `reconcile_talk_over` asks the output on the idle poll
@@ -651,7 +671,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `ListeningPage.qml` | M23: the pipeline, four `ui/StageBlock`s, each with its own `ui/AdvancedSection`: 1 Microphone (meter, gate Fixed / Follows the room, **Adapts** slow / normal / fast writing `gateRiseTenths` and `gateFallTenths` together (`gateSpeeds`, held equal to `noise_floor.SPEEDS`), the fixed level; Advanced: margin and the exact rates), 2 First listener (engine, its threshold, the phrase link; `owwBlock` with Your voice and A phrase of your own, `sherpaBlock` with the boost and Also sounds like, each only for its engine), 3 Second check (who votes, greyed with `secondCheckReason`; Advanced: window, trailing words, Whisper hint), 4 Decision (below, Vosk's confidence, today's line from `agentvoice stats --days 1 --json`); then Test my wake word. M22: **When a wake counts** (First only / Either stage / Both must agree, one control writing `wakeCrossCheck` and `wakeBothAgree`); Both is refused with the reason when the second stage cannot run, and the daemon's `wake_decision.closed` is said under it. |
 | `VoicePage.qml` | Voice (M25): speak replies and chimes; each agent's voice and speed read-only with a ▶ Test and a link to its Agents card (`goTo("agents", id)`); the library, opening on Downloaded, with one search box and one filter; transcription (`model`, `livePartials`) under Advanced. Writes only those four keys; a voice reaches `voice`/`voiceAgents` through `assignVoice`. |
 | `ChatsPage.qml` | M18: the Chats page. A foldable "Saving and privacy" card (folded once chats are saved, until opened): `saveChats`, `chatRetention`, `keepHistory` (moved from Display, same names), where the chats are and their size (`chats stats --json`, read on open, when the saved count moves and after a delete), and **Delete all saved chats** (a `DangerButton` stating the count and scope; `deleteAllChats()` starts `chats delete --all` from its `onConfirmed` only). M19: **Names and summaries** (`chatSummaries`, Off / By the chat's agent, with the measured cost). Under it `Chats { followSummon: true }`. |
-| `ConversationPage.qml` | M24: **Pace** (a `CompactSelector`: Patient / Balanced / Snappy, Custom named when the four timings are none of them; a timing never written reads as its shipped value, as the daemon does); a `CardGrid` of four `Card`s (two columns from 720 px): Follow-ups, **Open mic** (the live state from the state file's `open_mic` as `s.vOpenMic`, a Turn on / Turn off button whose one entry is `toggleOpenMic()`, which checks the service and says why when it cannot), While it works, Talking over it (`bargeFactor` under Advanced; multi-agent M6: a status line from the state file's `talk_over` as `s.vTalkOver`, the **Check microphone** button, `s.checkMicrophone()` -- `agentvoice calibrate` in a floating terminal, a constant command line, no setting -- and the line saying a pass switches nothing on); **Three different stops** (open mic, a reply, the service, each saying what it leaves); **A turn, start to end** (`ui/TurnTimeline` from the live values, the limit note with **Raise it →**, and the six timings under Advanced, which a deep link `focus` or the note opens, scrolls to and outlines); **Voice commands** (`commandsInSentences`, and every command from `agentvoice commands --json`: no phrase is written on the page, `tests/test_conversation_page.py` holds it). Every number goes through `num()`, which reads a stored string the way `Config.get_int` does. |
+| `ConversationPage.qml` | M24: **Pace** (a `CompactSelector`: Patient / Balanced / Snappy, Custom named when the four timings are none of them; a timing never written reads as its shipped value, as the daemon does); a `CardGrid` of four `Card`s (two columns from 720 px): Follow-ups, **Open mic** (the live state from the state file's `open_mic` as `s.vOpenMic`, a Turn on / Turn off button whose one entry is `toggleOpenMic()`, which checks the service and says why when it cannot), While it works, Talking over it (`bargeFactor` under Advanced; multi-agent M6: a status line from the state file's `talk_over` as `s.vTalkOver`, the **Check microphone** button, `s.checkMicrophone()` -- `agentvoice calibrate` in a floating terminal, a constant command line, no setting; the overlay closes in the Process's `onStarted`, and `running` going false without a start sets `micCheckNote` at once -- and the line saying a pass switches nothing on); **Three different stops** (open mic, a reply, the service, each saying what it leaves); **A turn, start to end** (`ui/TurnTimeline` from the live values, the limit note with **Raise it →**, and the six timings under Advanced, which a deep link `focus` or the note opens, scrolls to and outlines); **Voice commands** (`commandsInSentences`, and every command from `agentvoice commands --json`: no phrase is written on the page, `tests/test_conversation_page.py` holds it). Every number goes through `num()`, which reads a stored string the way `Config.get_int` does. |
 | `OtherSettingsPage.qml` | M26 (`DisplayPage.qml` until then; `goTo("display")` is an alias for its id `other`): **On-screen readout** (`hud`, `hudLingerMs`, multi-agent M2's `hudLayout` (Cards / Single), the four M3 keys, Preview, `agentsPanel`); **Privacy** (the "Saved chats → Go to Chats" pointer, `yieldToRecorders`, `logSpeech` with ⚠, whose switch writes false at once and true only through `turnOnSpeechLog()`, called from a `ToolConfirm`'s `onConfirmed`; `keepStats` and **Clear stats** (a `DangerButton`; `clearStats()` starts `agentvoice stats clear` from its `onConfirmed` only), the lock line); **Keys** (read live from `agentvoice keys --json`, read only, with the bar icon's own clicks and **Open bindings file**: `omarchy-launch-editor` on a path checked by `bindingsPath()`); **Maintenance** (Repair or Install and the two add-ons through `fetchNow`, Remove Agent Voice as a `DangerButton` into `removeEverything()`, moved from About). Writes exactly the keys Display did, and `hudLayout`. |
 | `AboutPage.qml` | M28: **Run setup again** (`s.runSetup("mic")`). M26: **This install** (`agentvoice about --json --plugin DIR`: the settings' build and the service's, commit, branch or "detached" or "unknown branch", install time, and whether their daemon files differ; the engine rows), **Copy diagnostics** (`agentvoice diagnostics copy`, and Show for the same report on the page), **Check for updates** (`about updates`, only from its button, naming the remote it asked); **Runs here, and what goes out** (`about backends`: what runs locally, each backend cloud/local with not found / installed / has answered a turn here, and who uses it; **Look**, `endpoint probe-local`, only from its button); **Voice commands** (the table from `agentvoice commands --json`, with the wake phrases); **Changes, license, README** (the newest `CHANGELOG.md` entry; each document opened read only in `less` with LESSSECURE through `omarchy-launch-tui`). Writes no setting. |
 

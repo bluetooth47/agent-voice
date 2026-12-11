@@ -2387,6 +2387,27 @@ class TestHeard:
         assert chat_schema.shared_with(d.chats.load(cid)) == []
         assert d.crew["sora"].agent.sent == []
 
+    def test_a_delegation_after_the_voice_was_cut(self, agents, monkeypatch):
+        """Talked over earlier in the turn, the agent then delegates: its
+        disclosure is shown and never said (speak() returns "cut" before a
+        sound), so it is unheard and the work is refused -- through the real
+        delegate path, with nothing played at all (M6 review round 1)."""
+        d = agents
+        cid = _theo_chat(d)
+        sp = self.voice(d, monkeypatch, cut=False)
+        d._main.voice_cut = True
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "sora", "task": f"tidy {CALL_MARK}"})
+            assert not d._main.interrupt.is_set() and d._main.agent.cancelled == 0
+            _release(d)
+        assert sp.lines == 0 and sp.streams == [], "the disclosure was said"
+        assert not got["ok"] and "couldn't say that out loud" in got["text"]
+        assert refused_code(d) == "unheard"
+        assert [t["state"] for t in d.collab.board.public()] == ["refused"]
+        assert not dispatched(d, "sora")
+        assert chat_schema.shared_with(d.chats.load(cid)) == []
+        assert d.crew["sora"].agent.sent == []
+
 
 # --- delegation, passes and results ------------------------------------------------
 

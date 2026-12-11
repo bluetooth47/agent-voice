@@ -17,16 +17,35 @@ for. Now:
   working; the rest of its answer appears on its card marked "voice cut:
   text only", and nothing more of that turn is said aloud. Its turn ends
   only if you ask it something new ("Theo, never mind, do X") or say stop.
+  The mark stays on the card while that exchange is the one shown, after
+  the turn has finished too, and goes at your next request to that agent,
+  a lock, or when the readout clears it.
 - **Your words go to one agent**: the one you name, or with no name the
-  one with the floor (the outline), not the one that was talking. A cough
-  goes nowhere and cuts nothing else. The agents' own words heard back are
-  dropped.
+  one with the floor (the outline), not the one that was talking. If the
+  agent with the floor is busy with a turn of its own, unnamed words go to
+  the one you talked over, as with open mic off, and the floor stays put.
+  A cough goes nowhere and cuts nothing else.
+- **The agents' own words heard back are dropped, and nothing else is.**
+  What you said is compared with what actually came out of the speaker --
+  the part of a cut sentence that played, not the rest -- and "stop" and
+  "full stop" are taken before that comparison, so a reply that said "I
+  can stop the build" cannot turn your "stop" into an echo. A word or two
+  ("Hazel", "yes") counts as an echo only when it is exactly the last
+  thing the speaker said.
+- **A lock or a lent microphone ends a talk-over still waiting** to become
+  a capture: nothing recorded before the lock is heard after the unlock. A
+  mute ends it too, and keeps the card's mark.
 - **A disclosure talked over is not heard** (M12): "Passing this chat to
-  Sora" cut off passes nothing, and says so on the card.
+  Sora" cut off passes nothing, and says so on the card; one the agent
+  makes after its voice was cut is not said at all, and is refused too.
+- **The readout does not say "speaking"** for an agent talked over: the
+  sentences it shows and does not say publish "thinking".
 - **The Conversation page says whether it works now** ("On while your
   headset is the output", "Off through these speakers", ...) and has a
   **Check microphone** button that runs the check. A pass switches nothing
-  on, so the check now says where the switch is, and so does the page.
+  on, so the check now says where the switch is, and so does the page. The
+  overlay closes once the check's terminal has started; if it could not
+  start, the page says so at once instead of closing on nothing.
 - No setting was added, removed or renamed. With one agent nothing changed.
 
 ## Multi-agent M3 · One mic floor (2026-12-08)

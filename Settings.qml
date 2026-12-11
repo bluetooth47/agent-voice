@@ -2486,20 +2486,28 @@ Item {
   // from a setting, a label or the state file goes into it. Writes no
   // setting; passing the check switches nothing on, and says which switch.
   property string micCheckNote: ""
+  //
+  // The overlay closes only once the launcher has started (onStarted): closed
+  // at the click, a launcher that never began left its note on a page nobody
+  // could see. Quickshell's Process has no exitCode, and a spawn that never
+  // started emits no onExited -- `running` going false is emitted for both,
+  // so that is where the note is set, at once. A later start clears it.
+  property string micCheckNote: ""
   function checkMicrophone() {
-    micCheckNote = ""
     micChecker.began = false
     micChecker.command = ["omarchy-launch-floating-terminal-with-presentation",
                           "agentvoice calibrate"]
     micChecker.running = true
-    root.dismiss()
   }
   Process {
     id: micChecker
     property bool began: false
-    onStarted: began = true
-    // A control that does nothing must say why. `running` going false is
-    // emitted whether or not the spawn happened; onExited is not.
+    onStarted: {
+      began = true
+      root.micCheckNote = ""
+      root.dismiss()
+    }
+    // A control that does nothing must say why.
     onRunningChanged: if (!running && !began)
       root.micCheckNote = "The check could not be opened: no omarchy-launch-floating-terminal-with-presentation."
   }

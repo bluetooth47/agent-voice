@@ -7843,7 +7843,7 @@ class Daemon:
                 if typed:
                     print(f"  {DIM}(only a name — nothing to send){OFF}")
                 else:
-                    self._bare_name(p, heard_at)
+                    self._bare_name(p, heard_at, kind)
                 return
         if self.guide_persona() is not None and is_guide_end(text):
             self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
@@ -7859,7 +7859,7 @@ class Daemon:
                 p.stop()
                 print(f"  {DIM}(stopping {p.label}){OFF}")
             return
-        if name and not typed and not self._name_heard_back(name, heard_at):
+        if name and not typed and not self._name_heard_back(name, heard_at, kind):
             # Named on the open microphone: it is that agent's now.
             self.address_floor(p, "talk" if kind == "talk" else "name")
         if self.voice_command(p, text):
@@ -7884,12 +7884,26 @@ class Daemon:
         else:
             self.dispatch(p, text, last, clock)
 
-    def _name_heard_back(self, name: str, heard_at: float | None) -> bool:
+    def _name_heard_back(self, name: str, heard_at: float | None,
+                         kind: str = "") -> bool:
         """Whether a name may be the agent's own voice coming back to the
         microphone: "I'll ask Sora" said aloud, heard over a reply with a
         headset or barge-in. The same check `sentence_command` makes of a
-        command (`_command_refused`); such a name moves no floor."""
+        command (`_command_refused`); such a name moves no floor.
+
+        Words said over a reply (`kind` "barge", with extra agents) are
+        judged as `_own_voice_back` judged the whole capture: against what
+        actually played, and a name only when it is the last word that did
+        (multi-agent M6). "Hazel." said over "Ask Hazel about it" is the
+        person asking for Hazel, and the reply holding her name somewhere
+        does not make it an echo."""
         if heard_at is None:
+            return False
+        if kind == "barge" and self.crew:
+            if self._own_voice_back(name, heard_at):
+                print(f"  {DIM}(name not taken for the floor: its own voice){OFF}",
+                      flush=True)
+                return True
             return False
         for _began, ended, said in list(getattr(self, "_said_lately", ())):
             if ended >= heard_at - self.OWN_VOICE_S and heard_back(name, said):
@@ -7923,12 +7937,12 @@ class Daemon:
             return heard_last(text, max(recent, key=lambda e: e[0])[1])
         return any(heard_back(text, said) for _ended, said in recent)
 
-    def _bare_name(self, p: Persona, heard_at: float | None) -> None:
+    def _bare_name(self, p: Persona, heard_at: float | None, kind: str = "") -> None:
         """Only a name ("Sora."): nothing to send, and that agent is the one
         listening next (multi-agent M3, F9). With open mic on the floor
         moves to it and its window opens when it is free; with it off its
         window opens as after Continue."""
-        if self._name_heard_back(p.name, heard_at):
+        if self._name_heard_back(p.name, heard_at, kind):
             print(f"  {DIM}(only a name — nothing to send){OFF}")
             return
         print(f"  {DIM}(only a name — listening for {p.label or 'it'}){OFF}",

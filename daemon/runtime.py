@@ -2111,6 +2111,7 @@ class Speaker:
         self._stop.clear()
         self.first_audio_at = None
         self.last_outcome = "nothing"
+        self.last_played_share = None   # never the last line's, if this one raises
         total = 0.0
         ran_out = False     # the loop below reached the end of the last job
         slice_n = max(1, int(self._rate * SLICE_MS / 1000))
