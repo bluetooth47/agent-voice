@@ -52,7 +52,13 @@ class Waiting:
     (`Daemon.drain_waiting`). The person's own words, in memory only: never
     in argv, the state file or the journal, so none of them is in the repr.
     `behind` is the label of the agent the task is for, for the card's
-    "next" mark; `typed` whether it was typed rather than said."""
+    "next" mark; `typed` whether it was typed rather than said.
+
+    `asked_at` (M9 review): when the request was heard (its capture's
+    endpoint) or typed, on the daemon's clock; a lock at or after it drops
+    the request, so nothing recorded before a lock starts after the
+    unlock. `stored_at`: when it began to wait, so the turn's timings can
+    leave the wait out when it starts."""
 
     text: str = field(repr=False)
     last: dict = field(repr=False)
@@ -60,6 +66,8 @@ class Waiting:
     typed: bool = False
     command: object = field(default=None, repr=False)
     behind: str = ""
+    asked_at: float = 0.0
+    stored_at: float = 0.0
 
 
 class Persona:

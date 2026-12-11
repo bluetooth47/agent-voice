@@ -317,6 +317,7 @@ def m9(daemon, tmp_path):
     d.catch_up_flags = lambda p: True
     d.catch_up_one = lambda p: None
     d.collab = collab.Runtime(d, root=tmp_path / "crew")
+    d.pipe = type("P", (), {"conversation": False})()   # a drive brings its own
     d.real_dispatch = d.dispatch
     d.dispatches = []
 
@@ -332,11 +333,11 @@ def m9(daemon, tmp_path):
             p.thread.join(5)
 
 
-def _start_task(d, p):
+def _start_task(d, p, kind="delegate"):
     """`p` on a delegated task for Theo, as collab.start leaves it: the
     task active and bound, its turn running (and held open by the gate)."""
     import collab
-    t = collab.Task(id=collab.new_id(), kind="delegate", frm="main", to=p.id,
+    t = collab.Task(id=collab.new_id(), kind=kind, frm="main", to=p.id,
                     entry="agent", frm_label="Theo", to_label=p.label,
                     # Admitted under the strictest level, so the crew sweep
                     # each poll runs finds nothing stricter since.
@@ -458,9 +459,12 @@ def test_two_requests_while_it_works_start_only_the_newer_once(m9, monkeypatch):
     assert hazel.agent.sent[1:] == ["the date instead"]
 
 
+LOCK_RACE = [frame_loop.command("lock")]
+
+
 @pytest.mark.parametrize("race", [
     [frame_loop.command("stop-agent hazel")],
-    [frame_loop.command("lock")],
+    LOCK_RACE,
 ], ids=["NAME-stop", "lock"])
 def test_a_stop_or_lock_after_the_task_ends_and_before_the_drain_starts_nothing(
         m9, monkeypatch, race):
@@ -474,9 +478,18 @@ def test_a_stop_or_lock_after_the_task_ends_and_before_the_drain_starts_nothing(
     hazel = d.crew["hazel"]
     _start_task(d, hazel)
     items = (CAPTURE + [frame_loop.QUIET] * 2 + [_end_task(d, hazel, then=race)]
-             + [frame_loop.QUIET] * 4 + [frame_loop.command("unlock")]
              + [frame_loop.QUIET] * 4 + [frame_loop.stop()])
     frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    assert _started(d) == [], d.dispatches
+    # The lock's silence() drains the scripted queue (one spoken turn per
+    # drive), so the unlock is given here, after the drive, and the run
+    # loop's drain and tick are run as it would run them next.
+    if race is LOCK_RACE:
+        assert d.locked
+        d.apply_lock_command("unlock")
+        assert not d.locked
+    d.drain_waiting()
+    d.collab.tick()
     assert _started(d) == [], d.dispatches
     assert hazel.next_request is None
     assert hazel.agent.sent == ["Go ahead."]
@@ -496,6 +509,221 @@ def test_the_journal_names_the_agent_and_never_the_request(m9, monkeypatch, caps
     assert "this waits for it" in out.out and "Hazel" in out.out
     assert "combination" not in out.out + out.err
     assert "combination" not in repr(hazel.next_request)
+
+
+@pytest.mark.parametrize("unlock_first", [False, True], ids=["ends-locked", "unlocked-first"])
+def test_a_request_filed_as_the_screen_locks_never_starts(m9, monkeypatch, unlock_first):
+    """M9 review: the session watcher finds the screen locked while the run
+    loop is transcribing "Hazel, ...". silence() spares her task, and _send
+    files the request after the lock's own drop. It was heard before the
+    lock, so it starts neither behind it nor after the unlock -- whether her
+    task ends while locked or after. Mutation, seen red: the drain's lock
+    check removed (`self.locked or waiting.asked_at <= _locked_at`)."""
+    import wake_listen
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    screen = {"locked": False}
+    monkeypatch.setattr(wake_listen, "session_locked", lambda: screen["locked"])
+
+    class Pipe(frame_loop.Pipe):
+        def new_utterance(self):
+            u = super().new_utterance()
+            finish = u.finish
+
+            def locks_while_transcribing():
+                screen["locked"] = True
+                t = threading.Thread(target=d.reconcile_lock)  # as the watcher does
+                t.start()
+                t.join(5)
+                return finish()
+            u.finish = locks_while_transcribing
+            return u
+    pipe = Pipe("what time is it", feed_wake=frame_loop.wake_on(1))
+    pipe.names, pipe.conversation, pipe.heard_phrase = ("theo", "hazel"), False, "hazel"
+    filed = []
+    real = d.real_dispatch
+
+    def dispatch(p, text, last, clock=None, typed=False, command=None):
+        filed.append((d.locked, p.next_request))
+        return real(p, text, last, clock, typed=typed, command=command)
+    d.real_dispatch = dispatch
+    unlock = [lambda: screen.update(locked=False)] + [frame_loop.QUIET] * 12 \
+        if unlock_first else []
+    items = (CAPTURE + [frame_loop.QUIET] * 2 + unlock + [_end_task(d, hazel)]
+             + [frame_loop.QUIET] * 4 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=pipe, keep=("reconcile_lock",))
+    assert filed and filed[0][0] is True, "the request was not filed after the lock"
+    assert d.locked is (not unlock_first)
+    if not unlock_first:
+        d.apply_lock_command("unlock")
+    d.drain_waiting()
+    d.collab.tick()
+    assert _started(d) == [], d.dispatches
+    assert hazel.next_request is None
+    assert hazel.agent.sent == ["Go ahead."]
+
+
+def test_a_pass_is_replaced_not_waited_behind(m9):
+    """M9 review: a conversation the person passed to Hazel is theirs, so
+    naming her during its first turn replaces that turn, as for any
+    conversation turn. Mutation, seen red: `_on_task` back to any bound
+    task (`p.task is not None`)."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel, kind="pass")
+    assert d.dispatch(hazel, "what time is it", {"transcript": "what time is it"})
+    hazel.thread.join(5)
+    assert hazel.next_request is None
+    assert hazel.agent.cancelled >= 1, "the passed turn was not replaced"
+    assert hazel.agent.sent == ["Go ahead.", "what time is it"]
+
+
+def test_a_request_after_her_stop_is_a_fresh_one(m9):
+    """M9 review: "Hazel, stop" and then "Hazel, ..." while her task's
+    thread is still winding down. The new request starts once that turn
+    has gone, rather than waiting behind a turn that is ending and being
+    dropped with it. Mutation, seen red: `_waits_behind` without its
+    interrupt check."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    winding = hazel.agent.gate
+    hazel.agent.cancel = lambda: None           # the turn takes a moment to go
+    d.stop_agent(hazel)
+    assert hazel.busy and hazel.interrupt.is_set()
+    threading.Timer(0.2, winding.set).start()
+    assert d.dispatch(hazel, "what time is it", {"transcript": "what time is it"})
+    assert hazel.next_request is None
+    hazel.thread.join(5)
+    assert hazel.agent.sent[-1] == "what time is it"
+
+
+def _waiting_behind_ended_task(d, hazel, text="what time is it", clock=None):
+    task = _start_task(d, hazel)
+    assert d.real_dispatch(hazel, text, {"transcript": text}, clock)
+    assert hazel.next_request is not None
+    return task
+
+
+def test_a_task_cancelled_under_a_waiting_request_says_why(m9):
+    """M9 review: a request dropped by something the person did not do --
+    here the task cancelled from the Collaboration list, which stops its
+    turn -- says so on the HUD in fixed words, never the request's.
+    Mutation, seen red: the drain's `_note_request_dropped` removed."""
+    d = m9
+    hazel = d.crew["hazel"]
+    task = _waiting_behind_ended_task(d, hazel, "the combination is four four two")
+    assert d.collab.cancel(task.id)
+    hazel.thread.join(5)
+    d.drain_waiting()
+    assert _started(d) == []
+    assert hazel.next_request is None
+    note = d.wake_note_line()
+    assert note == "Hazel's request was dropped — its task was cancelled"
+
+
+@pytest.mark.parametrize("how", ["stop-agent", "full stop", "lock"])
+def test_a_drop_the_person_caused_shows_no_note(m9, how):
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel)
+    if how == "stop-agent":
+        d.stop_agent(hazel)
+    elif how == "full stop":
+        d.full_stop()
+    else:
+        d.apply_lock_command("lock")
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    d.drain_waiting()
+    assert hazel.next_request is None and _started(d) == []
+    assert d.wake_note_line() == ""
+
+
+def test_a_lent_microphone_keeps_the_request_waiting(m9):
+    """M9 review, D13: the microphone lent when the task ends does not drop
+    the request. It waits, its mark with it, and starts through the same
+    drain once the microphone is back. Mutation, seen red: the drain's
+    `if self.yielded and not self.locked: continue` removed."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel)
+    d.yielded = True
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    d.drain_waiting()
+    assert hazel.next_request is not None and _started(d) == []
+    assert {"kind": "next", "other": "Theo"} in d._wait_marks()[id(hazel)]
+    d.yielded = False
+    d.drain_waiting()
+    assert [(who, text) for who, text, _t in _started(d)] == [("Hazel", "what time is it")]
+    hazel.thread.join(5)
+    assert hazel.agent.sent[-1] == "what time is it"
+
+
+def test_a_waiting_request_times_its_turn_from_when_it_starts(m9):
+    """M9 review: the wait behind the task is not in the Overview's wake ->
+    reply or reply times. Every moment on the clock moves on by the wait;
+    durations and the turn's id do not. Mutation, seen red: the clock
+    handed on as it was."""
+    import wake_listen
+    d = m9
+    hazel = d.crew["hazel"]
+    now = wake_listen.time.time()
+    clock = {"woke": now - 3, "voice_end": now - 2, "endpoint": now - 1.5,
+             "transcribed": now - 1, "whisper_ms": 12.0, "kind": "wake", "turn": "t-1"}
+    _waiting_behind_ended_task(d, hazel, clock=dict(clock))
+    hazel.next_request.stored_at = now - 30         # it waited half a minute
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    got = {}
+    d.dispatch = lambda p, text, last, clock=None, **k: got.update(clock) or True
+    d.drain_waiting()
+    for k in ("woke", "voice_end", "endpoint", "transcribed"):
+        assert abs(got[k] - (clock[k] + 30)) < 1.0, (k, got[k] - clock[k])
+    assert got["whisper_ms"] == 12.0 and got["turn"] == "t-1" and got["kind"] == "wake"
+
+
+def test_the_stop_key_while_a_waiting_request_starts_stops_it(m9):
+    """M9 review: the stop key's handler runs on the run loop's thread,
+    between any two lines, and stops only turns already busy. Forced here
+    inside dispatch(), after the drain's own look and before the turn's
+    thread exists: the turn it starts is stopped all the same. Mutation,
+    seen red: the drain's check after dispatch() removed."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel)
+    hazel.agent.gate.set()
+    hazel.thread.join(5)
+    hazel.agent.gate.clear()
+    d.catch_up_one = lambda p: d._on_interrupt()
+    d.drain_waiting()
+    assert hazel.interrupt.is_set(), "a turn started after the stop key runs on"
+    hazel.thread.join(5)
+    assert hazel.agent.cancelled >= 1
+
+
+def test_a_request_starts_during_an_empty_follow_up_window(m9, monkeypatch):
+    """The drain before the follow-up branch's tick: Hazel's task ends while
+    a follow-up window is open for Theo and nobody speaks into it. Her
+    request starts then, not when the window closes. Mutation, seen red:
+    that drain removed."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _waiting_behind_ended_task(d, hazel)
+    phases = []
+    real = d.real_dispatch
+
+    def dispatch(p, text, last, clock=None, typed=False, command=None):
+        phases.append(d.state.current)
+        return real(p, text, last, clock, typed=typed, command=command)
+    d.real_dispatch = dispatch
+    items = ([lambda: d.invite(d._main, why="test"), frame_loop.QUIET, frame_loop.QUIET]
+             + [_end_task(d, hazel)] + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("unused", wakes=()))
+    assert [(who, text) for who, text, _t in _started(d)] == [("Hazel", "what time is it")]
+    assert phases == ["followup"], phases
 
 
 # --- nothing about the floor or the open mic stops a turn (M9, F23-F26) --------

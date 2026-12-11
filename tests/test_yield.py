@@ -396,9 +396,12 @@ def test_dictation_starting_mid_sentence_stops_the_voice_not_the_turn(lent, monk
     d = lent
     monkeypatch.setattr(d, "poll_session", lambda: None)
 
+    once = []
+
     def cue(text, i):
-        if text.startswith("The build") and i == 2 and not d.yielded:
-            d.dictation(True)
+        if i == 2 and not once:
+            once.append(text)
+            d.dictation(True)               # once: not in the held reply
     d.speaker = Chunked(cue)
     d.agent = Talker()
     d.answer("how is the build", {"transcript": "how is the build"})
@@ -504,3 +507,143 @@ def test_a_stop_while_lent_holds_nothing(lent, monkeypatch):
     d.answer("how is the build", {"transcript": "how is the build"})
     d.collab.tick()
     assert d.collab.held == [] and d.speaker.said == []
+
+
+# --- M9 review: held words and a lock; said exactly once ------------------------
+
+def _sora(d, wait, task=False):
+    import collab
+    from crew import Persona
+    sora = d.crew["sora"] = Persona("sora", {"name": "sora", "id": "sora",
+                                             "label": "Sora"})
+    sora.agent, sora.speaker = Talker(wait=wait), Chunked()
+    if task:
+        t = collab.Task(id=collab.new_id(), kind="delegate", frm="main", to="sora",
+                        entry="agent", frm_label="Theo", to_label="Sora", level="ask")
+        d.collab.board.add(t)
+        assert d.collab.board.move(t.id, "active")
+        sora.task = t
+    d.catch_up_flags = lambda p: True
+    d.catch_up_one = lambda p: None
+    return sora
+
+
+@pytest.mark.parametrize("how", ["command", "poll"])
+@pytest.mark.parametrize("task", [False, True], ids=["ordinary", "task"])
+def test_a_lock_drops_what_an_ordinary_turn_held_for_a_lent_microphone(
+        lent, monkeypatch, task, how):
+    """M9 review, finding 1: Sora is thinking when a dictation starts; her
+    whole reply is held and her turn ends. Then the screen locks with the
+    microphone still lent, unlocks, and the recorder stops: nothing of it
+    is said and no result mark is left -- a lock keeps no stored copy for
+    the unlock to replay. A task's held reply is said, as it always was.
+    Mutation, seen red: the lock transition's `drop_ordinary_held()`."""
+    d = lent
+    go = threading.Event()
+    sora = _sora(d, go, task=task)
+    assert d.dispatch(sora, "how is the build", {"transcript": "how is the build"})
+    d.dictation(True)
+    go.set()
+    sora.thread.join(5)
+    assert sora.task is None
+    assert [(p.id, t) for p, t in d.collab.held] == [("sora", " ".join(SENTENCES))]
+    if how == "command":
+        d.apply_lock_command("lock")
+        d.apply_lock_command("unlock")
+    else:                                   # the 2 s poll finding it
+        import wake_listen
+        monkeypatch.setattr(wake_listen, "session_locked", lambda: True)
+        d.reconcile_lock()
+        monkeypatch.setattr(wake_listen, "session_locked", lambda: False)
+        d._lock_hold_until = 0.0
+        d.reconcile_lock()
+    assert d.locked is False
+    d.dictation(False)
+    d.collab.tick()
+    d.collab.tick()
+    cards = {c["id"]: c for c in d._compose("listening", {})[1].get("cards", [])}
+    marks = cards.get("sora", {}).get("marks", [])
+    if task:
+        assert len(sora.speaker.said) == 1, "a task's held reply was not said once"
+        return
+    assert sora.speaker.said == [], "words held before the lock were said after it"
+    assert d.collab.held == []
+    assert {"kind": "result"} not in marks
+
+
+def test_a_lock_landing_just_before_the_hold_keeps_nothing(lent, monkeypatch):
+    """M9 review: the lock lands between answer()'s last look (`if unsaid
+    and not interrupt`) and `collab.hold`. The lock's drop has already run,
+    so hold itself refuses an ordinary turn's words once locked. Mutation,
+    seen red: hold's `if ordinary and locked` refusal removed."""
+    d = lent
+    monkeypatch.setattr(d, "poll_session", lambda: None)
+    real = d.collab.hold
+
+    def hold(p, text, ordinary=False):
+        d.apply_lock_command("lock")        # the lock, just before the line
+        return real(p, text, ordinary=ordinary)
+    monkeypatch.setattr(d.collab, "hold", hold)
+    d.speaker = Chunked()
+    d.agent = Talker(before=lambda: d.dictation(True))
+    d.answer("how is the build", {"transcript": "how is the build"})
+    assert d.collab.held == []
+    d.apply_lock_command("unlock")
+    d.dictation(False)
+    d.collab.tick()
+    assert d.speaker.said == []
+
+
+def test_a_held_reply_cut_by_the_microphone_lent_again_goes_back(lent):
+    """M9 review, finding 3: "said exactly once", not at most once. The
+    first held line is being said when the microphone is lent again: it and
+    the line after it go back on the list, in order, with their mark, and
+    are each said once when it is back. Mutation, seen red: release_held's
+    put-back removed."""
+    d = lent
+    once = []
+
+    def cue(text, i):
+        if text.startswith("First") and i == 2 and not once:
+            once.append(text)
+            d.dictation(True)
+    d.speaker = Chunked(cue)
+    assert d.collab.hold(d._main, "First held line.", ordinary=True)
+    assert d.collab.hold(d._main, "Second held line.", ordinary=True)
+    d.collab.tick()
+    assert d.yielded and len(d.speaker.said) == 1
+    assert [t for _p, t in d.collab.held] == ["First held line.", "Second held line."]
+    cards = {c["id"]: c for c in d._compose("yielded", {})[1]["cards"]}
+    assert {"kind": "result"} in cards["main"]["marks"]
+    d.dictation(False)
+    d.collab.tick()
+    d.collab.tick()
+    assert d.speaker.said[1:] == ["First held line.", "Second held line."]
+    assert d.collab.held == []
+
+
+def test_the_rest_of_a_held_reply_is_held_in_order(lent, monkeypatch):
+    """The microphone is lent during the first sentence and back before the
+    second: the second and third are held behind the first, not said
+    ahead of it, and the reply is said once, in order. Mutation, seen red:
+    `held_rest or` taken out of the reply loop's hold branch."""
+    d = lent
+    cut = []
+
+    def poll():
+        if cut and d.yielded:
+            d.dictation(False)              # back before the next sentence
+    monkeypatch.setattr(d, "poll_session", poll)
+
+    def cue(text, i):
+        if i == 2 and not cut:
+            cut.append(text)
+            d.dictation(True)
+    d.speaker = Chunked(cue)
+    d.agent = Talker()
+    d.answer("how is the build", {"transcript": "how is the build"})
+    assert not d.yielded
+    assert len(d.speaker.said) == 1, f"said ahead of what was held: {d.speaker.said}"
+    assert _held_words(d) == [" ".join(SENTENCES)]
+    d.collab.tick()
+    assert d.speaker.said[1:] == [" ".join(SENTENCES)]

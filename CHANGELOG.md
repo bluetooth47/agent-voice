@@ -16,24 +16,44 @@ something else, or started a dictation in another program.
   something Theo gave her: the task carries on, her card says "Next: after
   Theo's task", and she answers once the task has finished. One request
   waits per agent; a second replaces the first. Her own conversation turn
-  is still replaced by a new request, as before. A waiting request is
-  dropped, never started, by a lock, "full stop", the stop key, "Hazel,
-  stop" (or her Stop), a mute still on when the task ends, or the agent
-  being removed or switched off. It is kept in memory only: never on a
-  command line, in the state file or in the journal.
+  is still replaced by a new request, as before, and so is the turn of a
+  conversation you passed to her: only a delegated task is waited behind.
+  A waiting request is dropped, never started, by a lock (one heard before
+  a lock never starts after the unlock, even if it was filed as the lock
+  landed), "full stop", the stop key, "Hazel, stop" (or her Stop), a mute
+  still on when the task ends, or the agent being removed or switched off.
+  If her task is cancelled some other way (the Collaboration list, a crew
+  link removed, a quarantine), the readout says "Hazel's request was
+  dropped — its task was cancelled" for a few seconds. "Hazel, stop" and
+  then "Hazel, ..." straight after is a new request once she has stopped,
+  not one waiting behind the turn that is ending. A microphone lent to
+  another program when the task ends does not drop it: it waits, with its
+  mark, until the microphone is back. Its timings in the Overview count
+  from when it started, not from when it was asked. It is kept in memory
+  only: never on a command line, in the state file or in the journal.
 - **A microphone lent to another program stops the voice, not the work.**
   Starting a dictation or a call used to stop an agent mid-answer, and one
   that was still thinking was stopped by its own first sentence. Now it
   goes on; what it would have said waits, its card says "Result waiting",
   and it is said once, in order, when the other program stops recording.
-  A sentence cut off by the dictation is said again whole. A stop given
-  while the microphone is lent is still a stop.
-- **A lock is unchanged.** It still stops every turn under way, holds
+  A sentence cut off by the dictation is said again whole, and so is one
+  cut off by the microphone being lent again while it is being said: it
+  goes back to waiting, with everything after it. A stop given while the
+  microphone is lent is still a stop.
+- **A lock is unchanged,** except that it also drops what an ordinary
+  turn was holding for a lent microphone, so the unlock says nothing that
+  was waiting before it. It still stops every turn under way, holds
   nothing of an ordinary turn, and spares only a delegated task and
-  background work, as before.
+  background work, whose held reply is said after the unlock as before.
 - **"NAME, stop" stops that agent and the tasks it gave out that have not
   started.** Tasks of its already running on other agents carry on; each
   has its own Stop, and "full stop" and the stop key still stop everything.
+- **Departures from the plan's text.** An agent counts as rebuilt for a
+  waiting request when it is replaced or removed; a level changed while the
+  request waited is applied when it starts (it runs on the new level),
+  rather than dropping it. The "Result waiting" mark is drawn from the
+  words still waiting to be said and goes when they are said or dropped;
+  it does not clear when the card is opened or the agent is named.
 - No setting was added, removed or renamed.
 
 ## Multi-agent M6 · Talking over a reply cuts the voice, never the work (2026-12-08)

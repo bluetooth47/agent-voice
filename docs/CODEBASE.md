@@ -542,21 +542,37 @@ Notes and collaboration exist only for Claude Code and Codex
 - **Work keeps running** (multi-agent M9, D11-D13, findings 7 and 8).
   Only an explicit stop, a lock, the person replacing that same agent's own
   conversation turn, a rebuild and a real failure end a turn.
-  *Named again:* `_woken()` and `dispatch()` leave a turn that is a task
-  for another agent (`_on_task`: busy with `p.task` set) running; the
-  person's request goes into `Persona.next_request`, a `crew.Waiting` (one
-  slot, the newest replaces the older; the words in memory only, out of its
-  repr and never printed), and the card gets `next` ("Next: after Theo's
-  task"). The run loop's `drain_waiting()`, called just before both
-  `collab.tick()`s, starts it through `dispatch()` on the loop's thread
-  once the task's thread has exited, after fresh checks (not locked, not
-  lent, not muted unless typed, no stop: `p.interrupt` clear, still the
-  same Persona); anything else drops it, named and not quoted. `collab.tick`
-  counts an agent with a waiting request as busy, so a queued task never
-  takes it first. `drop_waiting()` is called by a lock (`reconcile_lock`,
-  `apply_lock_command`), `full_stop()`, the stop key (`_on_interrupt`, no
-  publish from the signal) and `stop_agent()`. A capture opened for an
-  agent on a task neither clears its interrupt nor primes its process.
+  *Named again:* `_woken()` and `dispatch()` leave a turn that is a
+  delegated task for another agent running (`_waits_behind`: `_on_task`,
+  busy with a `delegate` bound, and not already told to stop; a pass is the
+  person's conversation and is replaced as ever, and "NAME, stop" then
+  "NAME, ..." is a fresh request after the stop); the person's request
+  goes into `Persona.next_request`, a `crew.Waiting` (one slot, the newest
+  replaces the older; the words in memory only, out of its repr and never
+  printed; `asked_at` from the capture's endpoint, `stored_at`), and the
+  card gets `next` ("Next: after Theo's task"). The run loop's
+  `drain_waiting()`, called just before both `collab.tick()`s (the wake
+  phase's and an empty follow-up window's), starts it through `dispatch()`
+  on the loop's thread once the task's thread has exited. While the
+  microphone is lent it stays waiting, mark and all. Otherwise
+  `_waiting_refusal` checks it fresh: not locked and no lock at or after
+  `asked_at` (`_locked_at`, set by both lock transitions), so a request
+  filed as a lock landed never starts after the unlock; not muted unless
+  typed; `p.interrupt` clear; still the same Persona; no stop key pending.
+  Anything else drops it, named and not quoted; an interrupt found there is
+  the task's being cancelled (`collab._stopped`: the Collaboration list, a
+  link, a quarantine), and only that drop sets a HUD note,
+  `_note_request_dropped` ("Hazel's request was dropped — its task was
+  cancelled", the `_wake_note` slot). `_start_waiting` moves the clock's
+  `TURN_MOMENTS` on by the wait, so the Overview's timings leave it out,
+  and stops the new turn if the stop key's handler ran while it was being
+  started (`collab._stop_requested`; the handler stops only busy turns).
+  `collab.tick` counts an agent with a waiting request as busy, so a
+  queued task never takes it first. `drop_waiting()` is called by a lock
+  (`reconcile_lock`, `apply_lock_command`), `full_stop()`, the stop key
+  (`_on_interrupt`, no publish from the signal) and `stop_agent()`. A
+  capture opened for an agent on a delegated task neither clears its
+  interrupt nor primes its process.
   *A lent microphone:* `quiet_reason()` is the one answer to "why can
   nothing be said": `lock`, `yield` or "" (`may_speak` is its negation).
   `reconcile_yield` calls `yield_voices()` (every voice cancelled, the
@@ -567,8 +583,16 @@ Notes and collaboration exist only for Claude Code and Codex
   that meets a lent microphone -- before `speak()` or inside it, whole when
   it was cut -- is held, and so is the rest of that reply (`held_rest`), so
   `collab.hold` keeps it in order and `release_held()` says it once from
-  the run loop when the microphone is back. `arm_follow_up()` is false
-  while lent. *A result nobody heard:* the `result` mark is drawn from
+  the run loop when the microphone is back. Each entry is a `collab.Held`
+  (unpacks as persona, text) with `ordinary` (no task): both lock
+  transitions call `drop_ordinary_held()`, and `hold()` refuses an
+  ordinary entry once locked, under the lock that drop takes, so a lock
+  landing between answer()'s last look and the hold keeps nothing. A
+  task's entries behave as before. `release_held()` puts a line the
+  microphone being lent again kept from being heard (`_lent_again`: quiet
+  for "yield", no stop, still on) back on the list with everything after
+  it, ahead of anything held since; a lock, a stop or a mute takes it.
+  `arm_follow_up()` is false while lent. *A result nobody heard:* the `result` mark is drawn from
   `collab.held` itself (`_wait_marks`), so it goes when the words are said
   (`release_held` publishes as it takes them) or dropped by a stop.
   *"NAME, stop":* `collab.stop_from` cancels that agent's pending tasks

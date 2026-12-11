@@ -443,7 +443,7 @@ class TestReviewPassOne:
         gate = threading.Event()
         p.thread = threading.Thread(target=gate.wait, args=(5,), daemon=True)
         p.thread.start()
-        p.task = types.SimpleNamespace(frm_label="Theo")   # a task for Theo
+        p.task = types.SimpleNamespace(kind="delegate", frm_label="Theo")   # for Theo
         FakeClaude.turns.clear()
         assert crew.dispatch(p, "do it", {})
         assert p.next_request is not None and FakeClaude.turns == []

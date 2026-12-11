@@ -246,6 +246,25 @@ def internal(agent_id) -> str:
     return "" if agent_id == "main" else agent_id
 
 
+@dataclass(eq=False)
+class Held:
+    """What a turn could not say, kept to say later (`Runtime.hold`).
+    Unpacks as (persona, text), as the plain pair it replaced did.
+
+    `ordinary` (multi-agent M9 review): from a turn that was not a task --
+    one held for a lent microphone. A lock drops those at once
+    (`drop_ordinary_held`): nothing an ordinary turn was going to say before
+    the lock is said after it. A task's are said on the way back, as ever.
+    The text is out of the repr: it is what an agent said."""
+
+    p: object
+    text: str = field(repr=False)
+    ordinary: bool = False
+
+    def __iter__(self):
+        return iter((self.p, self.text))
+
+
 @dataclass
 class Task:
     id: str
@@ -1882,25 +1901,74 @@ class Runtime:
         except Exception as e:          # noqa: BLE001 -- never the task's end
             print(f"  delegate {task.id}: not announced ({type(e).__name__})", flush=True)
 
-    def hold(self, p, text: str) -> None:
-        """What a task turn could not say (locked, or the microphone lent
-        out), kept to say on the way back."""
-        if text.strip():
-            with self._lock:
-                self.held.append((p, text))
+    def hold(self, p, text: str, ordinary: bool = False) -> bool:
+        """What a turn could not say (a task's behind a lock, or any turn's
+        while the microphone is lent out), kept to say on the way back.
+
+        `ordinary`: not a task's (multi-agent M9 review). Refused once the
+        screen is locked, judged under the same lock `drop_ordinary_held`
+        takes: a lock landing after the turn last looked and before this
+        line drops the words here, and one landing after it drops them
+        there (the lock flag is set before the transition drops). True when
+        kept."""
+        if not text.strip():
+            return False
+        with self._lock:
+            if ordinary and getattr(self.d, "locked", False):
+                return False
+            self.held.append(Held(p, text, ordinary))
+        return True
+
+    def drop_ordinary_held(self) -> None:
+        """A lock (multi-agent M9 review): an ordinary turn's held words go,
+        so the unlock says nothing that was waiting before it. A task's stay
+        and are said on the way back, as they always were."""
+        with self._lock:
+            kept = [h for h in self.held if not getattr(h, "ordinary", False)]
+            gone = len(kept) != len(self.held)
+            self.held = kept
+        if gone:
+            print("  (what a turn held for the microphone is dropped: the "
+                  "screen locked)", flush=True)
 
     def release_held(self) -> None:
         """Say what waited for the unlock, from the run loop. Taken off the
-        list under the lock before a word is said, so each is said once.
-        Multi-agent M9: and what an ordinary turn held for a lent
-        microphone; the cards' "result waiting" marks are drawn from this
-        list, so they are redrawn once it is empty."""
+        list under the lock before a word is said, so nothing else says it
+        too. Multi-agent M9: and what any turn held for a lent microphone;
+        the cards' "result waiting" marks are drawn from this list, so they
+        are redrawn once it is empty.
+
+        Said exactly once, not at most once (M9 review): a line the
+        microphone being lent again stopped -- cut part way, or never begun
+        -- goes back on the list with everything after it, in order and
+        ahead of anything held since, and its mark comes back. A lock, a
+        stop or a mute takes it as it always did: those are not put back."""
         with self._lock:
             waiting, self.held = self.held, []
         if waiting:
             self.publish()
-        for p, text in waiting:
-            self.d._say_for(p, text)
+        for i, entry in enumerate(waiting):
+            p, text = entry
+            if self.d._say_for(p, text):
+                continue
+            if self._lent_again(p):
+                with self._lock:
+                    self.held = waiting[i:] + self.held
+                self.publish()
+                return
+
+    def _lent_again(self, p) -> bool:
+        """Whether a held line just went unheard because the microphone was
+        lent once more, and for nothing else: not locked, not stopped (the
+        agent's own stop or the stop key's), still listening."""
+        d = self.d
+        quiet = getattr(d, "quiet_reason", None)
+        if not callable(quiet) or quiet() != "yield":
+            return False
+        if self._stop_requested or getattr(p, "interrupt", None) is None \
+                or p.interrupt.is_set():
+            return False
+        return bool(getattr(d, "enabled", True))
 
     # --- stopping ---------------------------------------------------------------
 
@@ -1917,7 +1985,7 @@ class Runtime:
         answer the turn being stopped."""
         me = external(p.id)
         with self._lock:
-            self.held = [(q, t) for q, t in self.held if q is not p]
+            self.held = [h for h in self.held if h.p is not p]
         # Master plan M27: and what waits to be said unprompted in its voice.
         drop = getattr(self.d, "drop_announcements", None)
         if callable(drop):
