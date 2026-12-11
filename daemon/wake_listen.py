@@ -6100,6 +6100,55 @@ class Daemon:
         Guide's ended session."""
         return not getattr(p, "guide", False) and not self._floor_refusal(p)
 
+    def stop_agent(self, p: Persona) -> None:
+        """Stop one agent and nothing else: its window closes, every task it
+        started (or still waiting to reach it) is cancelled, and its turn --
+        thinking, working or speaking -- is cut. The others carry on.
+
+        Multi-agent M5: the one function every "stop this agent" reaches.
+        Two ways in on the daemon's side: a spoken "Sora, stop" (`_send`)
+        and `agentvoice stop-agent sora` (`apply_stop_agent_command`), which
+        is what the Stop on Sora's card and the popup's "Stop Sora" run.
+        tests/test_card_controls.py counts the callers."""
+        p.follow_up = False
+        # collab: and every task it started, or still waiting for it.
+        self.collab.stop_from(p)
+        if p is self._announcing:
+            # Master plan M27: a line it is saying unprompted runs on an
+            # announce thread, not p.thread, so p.busy is False and nothing
+            # below would reach it. The line is cut, as _on_interrupt cuts
+            # it, and nothing else: its adapter is never cancelled, because
+            # its process may still be doing other background work.
+            p.interrupt.set()
+            if p.speaker:
+                p.speaker.cancel()
+            print(f"  {DIM}(cutting {p.label or 'the main agent'}'s line){OFF}", flush=True)
+        if p.busy:
+            p.stop()
+            print(f"  {DIM}(stopping {p.label or 'the main agent'}){OFF}", flush=True)
+
+    def apply_stop_agent_command(self, cmd: str | None) -> bool:
+        """`agentvoice stop-agent AGENT_ID`, from the Stop on an agent's card
+        and the popup's "Stop NAME" (multi-agent M5). True if `cmd` was one.
+
+        The id is checked again here, whole, though the CLI checked it:
+        anything running as the user can write the command file. An id with
+        no agent behind it is said and ignored -- never taken as the main
+        agent or as everyone."""
+        if not cmd or cmd.split(" ", 1)[0] != "stop-agent":
+            return False
+        arg = cmd[len("stop-agent"):].removeprefix(" ")
+        if not hud_cards.AGENT_ID.fullmatch(arg):
+            # Not echoed: it came from a file anything can write.
+            print(f"  {YEL}stop-agent: not an agent id{OFF}", flush=True)
+            return True
+        p = self._main if arg == "main" else self.crew.get(arg)
+        if p is None:
+            print(f"  {YEL}stop-agent: no such agent{OFF}", flush=True)
+            return True
+        self.stop_agent(p)
+        return True
+
     def apply_open_mic_command(self, cmd: str | None) -> bool:
         """`agentvoice open-mic on [AGENT] | off`, from the popup's toggle
         and the Conversation page's button, which both send no agent.
@@ -7644,12 +7693,7 @@ class Daemon:
             self.full_stop()
             return
         if is_stop_command(text):
-            p.follow_up = False
-            # collab: and every task it started, or still waiting for it.
-            self.collab.stop_from(p)
-            if p.busy:
-                p.stop()
-                print(f"  {DIM}(stopping {p.label}){OFF}")
+            self.stop_agent(p)
             return
         if name and not typed and not self._name_heard_back(name, heard_at):
             # Named on the open microphone: it is that agent's now.
@@ -8069,6 +8113,9 @@ class Daemon:
                     self._publish(**last)
                     continue
                 if mic_cmd:
+                    continue
+                # Multi-agent M5: Stop on one agent's card, or the popup's.
+                if self.apply_stop_agent_command(cmd):
                     continue
                 if self.apply_guide_command(cmd):
                     continue

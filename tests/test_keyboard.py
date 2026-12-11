@@ -190,10 +190,14 @@ KEYBOARD_ELSEWHERE = {
     ("ui/SearchField.qml", "search.clear()"): "Escape clears the box",
     ("ui/CompactSelector.qml", "sel.open()"): "Enter, Space or Down on the selector",
     # The readout never takes the keyboard (Hud.qml: WlrKeyboardFocus.None).
-    ("ui/HudCard.qml", "card.stopTurn()"): "the popup's STOP (s in its cursor), the stop keybind, "
-                                           "or saying “full stop”",
+    # Each of its actions is a real control in the popup's cursor instead
+    # (multi-agent M5; HUD_ACTIONS below holds which).
+    ("ui/HudCard.qml", "card.pressStop()"): "the popup's “Stop NAME” under that agent's chip, or STOP "
+                                            "(s) for the one readout; arrows and Enter",
     ("ui/HudCard.qml", "card.expanded = !card.expanded"): "the popup's LAST HEARD more (Enter), or the "
                                                           "conversation view, which shows it whole",
+    ("ui/HudCard.qml", "card.reviewRequest(card.approvalId(markItem.modelData))"): "the popup's “Review request” under "
+                                                                  "that agent's chip; arrows and Enter",
     ("ui/TourMark.qml", "mark.passThrough(mouse)"): "it only swallows a press beside the lit control; "
                                                     "the tour card takes Enter, Left and Escape",
 }
@@ -242,3 +246,69 @@ def test_every_text_says_its_size():
             if not re.search(r"\bfont\.(pixelSize|pointSize)\s*:|\bfont\s*:", own):
                 bad.append(f"{_rel(p)}:{sc.lineno(m.start())}")
     assert not bad, "no font size:\n" + "\n".join(bad)
+
+
+# --- the readout's pointer actions, and the popup controls that do the same --------------
+
+#: Each thing a card in the readout does on a click, the popup's cursor
+#: target that does the same from the keyboard, and the function both call.
+#: A control, never a spoken command (finding 12: a voice route does not
+#: exercise keyboard navigation).
+HUD_ACTIONS = {
+    "card.pressStop()": ("agent-stop", "voice.stopAgent("),
+    "card.reviewRequest(card.approvalId(markItem.modelData))": ("agent-review", "voice.reviewRequest("),
+    "card.openAgentChat(card.agentId)": ("agent-chat", "voice.openAgentChat("),
+    "card.expanded = !card.expanded": ("more", "voice.lastExpanded = !voice.lastExpanded"),
+}
+
+
+def test_every_pointer_action_on_a_card_has_a_popup_control():
+    """Every MouseArea and TapHandler on a card is one of HUD_ACTIONS, and
+    each maps to a target in the popup's cursor list, with a control drawn
+    for it (`hasCursor: voice.cursorOn(target)`) whose press runs the same
+    function."""
+    card = scan(ROOT / "ui" / "HudCard.qml")
+    found = set()
+    for m in re.finditer(r"\b(MouseArea|TapHandler)\s*\{", card.clean):
+        brace = m.end() - 1
+        body = card.nocomment[brace + 1:card.closes[brace]]
+        act = re.search(r"\bon(Clicked|Tapped)\s*:\s*([^\n]*)", body)
+        if not act:
+            continue
+        hit = [k for k in HUD_ACTIONS if k in act.group(2)]
+        assert hit, f"ui/HudCard.qml:{card.lineno(m.start())} {act.group(2).strip()} has no popup control"
+        found.update(hit)
+    assert found == set(HUD_ACTIONS), set(HUD_ACTIONS) - found
+
+    panel = (ROOT / "Panel.qml").read_text()
+    targets = panel[panel.index("readonly property var targets:"):]
+    targets = targets[:targets.index("return out")]
+    activate = panel[panel.index("function activate(name)"):]
+    activate = activate[:activate.index("\n  }")]
+    for target, call in HUD_ACTIONS.values():
+        assert f'out.push("{target}")' in targets, target
+        assert f'voice.cursorOn("{target}")' in panel, target
+        line = next(ln for ln in activate.splitlines() if f'"{target}"' in ln)
+        assert call in line, (target, line)
+
+
+def test_the_popups_agent_buttons_follow_their_chip_and_are_named():
+    """Stop NAME, Open chat and Review request sit right after the chosen
+    agent's chip in the cursor order, and each is named for a screen reader
+    with the agent's name and has a press action that does what Enter does."""
+    panel = (ROOT / "Panel.qml").read_text()
+    targets = panel[panel.index("readonly property var targets:"):]
+    targets = targets[:targets.index("return out")]
+    chip = targets.index('out.push("agent:" + voice.agentKeys[c])')
+    order = [targets.index(f'out.push("{t}")') for t in ("agent-stop", "agent-chat", "agent-review")]
+    assert chip < order[0] < order[1] < order[2] < targets.index('out.push("agent-settings")')
+    for name, target in (("popupAgentStop", "agent-stop"), ("popupAgentChat", "agent-chat"),
+                         ("popupAgentReview", "agent-review")):
+        at = panel.index(f'objectName: "{name}"')
+        block = panel[at:panel.index("\n          }", at)]
+        assert f'voice.cursorOn("{target}")' in block, name
+        assert re.search(r"Accessible\.name: .*voice\.actionLabel", block), name
+        assert "Accessible.onPressAction:" in block and "onClicked:" in block, name
+        press = re.search(r"Accessible\.onPressAction: (.*)", block).group(1)
+        click = re.search(r"onClicked: (.*)", block).group(1)
+        assert press == click, name

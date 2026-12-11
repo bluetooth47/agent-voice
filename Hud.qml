@@ -313,6 +313,24 @@ PanelWindow {
   property bool stoppable: false
   signal stopTurn()
 
+  // A card's own controls (multi-agent M5), each carrying an id and nothing
+  // a card says: Stop on that agent alone, a click for that agent's chat,
+  // and its approval mark for that card's request, by id. The widget owns
+  // all three (Panel.qml: stopAgent, openAgentChat, reviewRequest), the
+  // same functions the popup's buttons call, so a guard there covers both.
+  // Nothing here answers a card.
+  signal stopAgent(string agentId)
+  signal openAgentChat(string agentId)
+  signal reviewRequest(string cardId)
+  // The card states in which there is a turn to stop: the agent is
+  // thinking, on a task, speaking, or has a reply waiting to be said.
+  readonly property var busyStates: ["thinking", "working", "speaking", "waiting"]
+  // The state file's `talk_over` (M6): whether talking over a reply works
+  // now. Absent (a daemon from before M6) is "no", so a speaking card
+  // offers Stop and never suggests saying a name.
+  property var talkOver: ({})
+  readonly property bool talkOverAvailable: !!talkOver && talkOver.available === true
+
   // The tour (walkthrough plan W2): "try-it" or "readout" while one of its
   // stops is about this readout, else "". It holds the readout on screen
   // with nothing being said, and shows Stop and more for stop 7 to light.
@@ -661,10 +679,13 @@ PanelWindow {
         bodySize: hud.bodySize
         captionSize: hud.captionSize
         pad: hud.pad
-        stoppable: hud.stoppable
+        // Its own agent, while busy and still in the list (M5).
+        stoppable: !row.model.leaving && hud.busyStates.indexOf(row.model.cardState) >= 0
+        talkOver: hud.talkOverAvailable
         tour: designated ? hud.tour : ""
-        onOpenConversation: hud.openConversation()
-        onStopTurn: hud.stopTurn()
+        onOpenAgentChat: function(agentId) { hud.openAgentChat(agentId) }
+        onStopAgent: function(agentId) { hud.stopAgent(agentId) }
+        onReviewRequest: function(cardId) { hud.reviewRequest(cardId) }
         onImplicitHeightChanged: Qt.callLater(hud.refold)
         onExpandedChanged: Qt.callLater(hud.refold)
 

@@ -274,10 +274,11 @@ def test_the_readout_no_longer_cuts_the_text_off():
     assert "ElideRight" not in dynamic
     # Before the fixed lines: the header's one line, and a stacked card's
     # folded parts (a mark's caption, a message folded to two lines, the
-    # body line), each of which shows in full once the card is unfolded.
+    # body line), each of which shows in full once the card is unfolded;
+    # and (M5) the one-line "Say “Sora, stop”" hint, fixed words and a name.
     header = CARD[CARD.index("id: headerLabel"):CARD.index("id: rightSide")]
     assert header.count("maximumLineCount: 1") == 1
-    assert CARD.count("maximumLineCount") == 4
+    assert CARD.count("maximumLineCount") == 5
     assert "maximumLineCount: card.expanded ? 1000 : 2" in CARD
     body = CARD[CARD.index("id: bodyLine"):CARD.index("ReadoutLines {")]
     assert "visible: card.stacked && !card.expanded" in body
@@ -318,7 +319,11 @@ def test_hovering_holds_it_open_but_a_lock_still_does_not_wait():
 def test_a_click_on_the_readout_opens_the_conversation():
     assert "signal openConversation()" in HUD and "signal openConversation()" in CARD
     assert "card.openConversation()" in CARD
-    assert HUD.count("hud.openConversation()") == 2, "the readout and each card"
+    # The one readout opens the conversation; a card (multi-agent M5) opens
+    # its own agent's chat, through the widget's openAgentChat.
+    assert HUD.count("hud.openConversation()") == 1, "the one readout"
+    assert "card.stacked ? card.openAgentChat(card.agentId) : card.openConversation()" in CARD
+    assert "onOpenAgentChat: function(agentId) { hud.openAgentChat(agentId) }" in HUD
     block = PANEL[PANEL.index("  Hud {"):]
     block = block[:block.index("\n  }") + 4]
     assert "onOpenConversation: conversation.running = true" in block

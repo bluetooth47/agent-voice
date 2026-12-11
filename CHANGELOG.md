@@ -5,6 +5,38 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M5 · Card controls (2026-12-08)
+
+From the multi-agent plan (M5, finding 12). Each agent can be stopped on
+its own, its chat opened and its waiting request opened, by pointer on its
+card and by keyboard in the popup.
+
+- **`agentvoice stop-agent AGENT_ID`** stops one agent, as a spoken "Sora,
+  stop" does: its turn and every task it started, nobody else. The id is
+  checked whole in the CLI and again in the daemon, and an id with no agent
+  behind it is ignored. Both reach one function, `Daemon.stop_agent`.
+- **On each card:** Stop while that agent is busy; a click that opens that
+  agent's chats (Agent details → Chats; the Guide gets the Chats page); and
+  "Needs your approval · Review ›", which opens that card's own request by
+  its id. With no id the overlay shows the newest request, which with two
+  agents waiting is somebody else's.
+- **In the popup:** under the agent chips, for the chip the cursor is on,
+  "Stop NAME", "Open chat" and "Review request", in the cursor right after
+  that chip: arrows to the chip, Down, Enter. "Stop NAME" is offered with a
+  crew only: with one agent its turn runs where `stop-agent` cannot reach
+  it, and the big STOP is the stop. The cursor now stays on the
+  control it was on when one appears or goes above it.
+- **Stop cuts an announcement.** An agent saying a background-finished
+  line (M27) is drawn speaking with Stop; Stop cuts the line and leaves its
+  agent's process alone, as the global stop does.
+- **With a crew the popup's big STOP says "STOP all"**: it stops every busy
+  agent, and sits above the new one-agent "Stop NAME".
+- **Nothing answers a request** from the readout or the popup; they open
+  the overlay, whose allows stay pointer-only.
+- **Talking over a reply:** a speaking card suggests saying its name only
+  when the state file's `talk_over.available` is true (M6 publishes it);
+  until then, and with it off, the card offers Stop.
+
 ## Multi-agent M4b · A pass moves the floor (2026-12-08)
 
 From the multi-agent plan (F18, M4b, review finding 9). Until now a pass
