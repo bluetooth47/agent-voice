@@ -539,6 +539,44 @@ Notes and collaboration exist only for Claude Code and Codex
   that leaves them all clear refuses all the same. A speaker that reports
   no outcome counts as unheard. `tests/cut_speaker.py` drives the real
   `Speaker.say()` with no numpy or sound card.
+- **Work keeps running** (multi-agent M9, D11-D13, findings 7 and 8).
+  Only an explicit stop, a lock, the person replacing that same agent's own
+  conversation turn, a rebuild and a real failure end a turn.
+  *Named again:* `_woken()` and `dispatch()` leave a turn that is a task
+  for another agent (`_on_task`: busy with `p.task` set) running; the
+  person's request goes into `Persona.next_request`, a `crew.Waiting` (one
+  slot, the newest replaces the older; the words in memory only, out of its
+  repr and never printed), and the card gets `next` ("Next: after Theo's
+  task"). The run loop's `drain_waiting()`, called just before both
+  `collab.tick()`s, starts it through `dispatch()` on the loop's thread
+  once the task's thread has exited, after fresh checks (not locked, not
+  lent, not muted unless typed, no stop: `p.interrupt` clear, still the
+  same Persona); anything else drops it, named and not quoted. `collab.tick`
+  counts an agent with a waiting request as busy, so a queued task never
+  takes it first. `drop_waiting()` is called by a lock (`reconcile_lock`,
+  `apply_lock_command`), `full_stop()`, the stop key (`_on_interrupt`, no
+  publish from the signal) and `stop_agent()`. A capture opened for an
+  agent on a task neither clears its interrupt nor primes its process.
+  *A lent microphone:* `quiet_reason()` is the one answer to "why can
+  nothing be said": `lock`, `yield` or "" (`may_speak` is its negation).
+  `reconcile_yield` calls `yield_voices()` (every voice cancelled, the
+  queue drained, no turn stopped, no interrupt set) instead of `silence()`,
+  and the way back clears no interrupts. `speak()` returns `unsaid` for
+  `yield` without stopping anything; for `lock` it does exactly what it
+  did. In `answer()` a lock still stops an ordinary turn, and a sentence
+  that meets a lent microphone -- before `speak()` or inside it, whole when
+  it was cut -- is held, and so is the rest of that reply (`held_rest`), so
+  `collab.hold` keeps it in order and `release_held()` says it once from
+  the run loop when the microphone is back. `arm_follow_up()` is false
+  while lent. *A result nobody heard:* the `result` mark is drawn from
+  `collab.held` itself (`_wait_marks`), so it goes when the words are said
+  (`release_held` publishes as it takes them) or dropped by a stop.
+  *"NAME, stop":* `collab.stop_from` cancels that agent's pending tasks
+  (and pending work further down a chain of its that has already finished,
+  but not under a task running on another agent), its own questions, and
+  what waits for it or in its voice; a task of its already running on
+  another agent carries on. `stop_all` (full stop, the stop key) is
+  unchanged.
 - Nothing one agent says is the user's approval; returned text is wrapped
   with its source and a web-taint warning when relevant.
 - **Crew links and quarantine** (M8, `crew_links.py`, `crewLinks` and

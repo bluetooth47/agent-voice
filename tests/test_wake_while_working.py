@@ -236,3 +236,319 @@ def test_the_run_loop_opens_the_next_turn(daemon, monkeypatch):
     sent = _drive_one_turn(daemon, monkeypatch, "actually make it Tuesday",
                            on_answer=on_answer)
     assert sent == ["actually make it Tuesday"] * 2
+
+
+# --- multi-agent M9: naming an agent on a task does not stop the task ----------
+#
+# D11, F23, review finding 8. B (Hazel) is doing a task for A (Theo); the
+# wake engine hears Hazel and a request follows. The task runs on, the
+# request waits in Hazel's one slot with a "next" mark on her card, and the
+# run loop starts it -- on its own thread -- once the task's thread has
+# ended, after fresh checks. Driven through the real frame loop
+# (tests/frame_loop.py), one spoken turn per capture.
+
+import frame_loop  # noqa: E402
+
+
+class _Gated:
+    """Works until its gate opens (or it is cancelled); records each prompt."""
+
+    name = "claude"
+    remembers = True
+    levels = ("ask", "edits", "trusted")
+
+    def __init__(self):
+        self.sent: list[str] = []
+        self.cancelled = 0
+        self.gate = threading.Event()
+        self.working = threading.Event()
+
+    def send(self, text, session_id=None):
+        from adapters.base import Chunk
+        self.sent.append(text)
+        self.working.set()
+        self.gate.wait(10)
+        yield Chunk(text="Done. ", session_id="s-1")
+
+    def posture(self, level):
+        return level
+
+    def cancel(self):
+        self.cancelled += 1
+        self.gate.set()
+
+    def prepare(self, *a, **k):
+        pass
+
+
+class _Voice:
+    name = "stub"
+
+    def __init__(self):
+        self.said: list[str] = []
+        self.cancelled = 0
+
+    def say(self, text, watch=None):
+        self.said.append(text)
+        self.last_outcome = "completed"
+        return 0.0
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+@pytest.fixture
+def m9(daemon, tmp_path):
+    """Theo (main) and Hazel, linked both ways. Every dispatch is recorded
+    with the thread it ran on and whether Hazel was busy at that moment."""
+    import collab
+    import crew_links
+    from crew import Persona
+    d = daemon
+    specs = [{"id": "hazel", "name": "hazel", "label": "Hazel", "agent": "claude",
+              "level": "ask"}]
+    d.cfg._values.update(voiceAgents=specs, mainName="Theo",
+                         crewLinks=crew_links.everyone(["main", "hazel"]))
+    d.enabled, d.locked, d.yielded = True, False, False
+    d._main.name, d._main.label = "theo", "Theo"
+    d._main.agent, d._main.speaker = _Gated(), _Voice()
+    hazel = d.crew["hazel"] = Persona("hazel", specs[0])
+    hazel.agent, hazel.speaker = _Gated(), _Voice()
+    d.catch_up_flags = lambda p: True
+    d.catch_up_one = lambda p: None
+    d.collab = collab.Runtime(d, root=tmp_path / "crew")
+    d.real_dispatch = d.dispatch
+    d.dispatches = []
+
+    def dispatch(p, text, last, clock=None, typed=False, command=None):
+        d.dispatches.append((p.label, text, threading.current_thread(), p.busy))
+        return d.real_dispatch(p, text, last, clock, typed=typed, command=command)
+    d.dispatch = dispatch
+    yield d
+    for p in d.personas():
+        p.agent.gate.set()
+    for p in d.personas():
+        if p.thread is not None:
+            p.thread.join(5)
+
+
+def _start_task(d, p):
+    """`p` on a delegated task for Theo, as collab.start leaves it: the
+    task active and bound, its turn running (and held open by the gate)."""
+    import collab
+    t = collab.Task(id=collab.new_id(), kind="delegate", frm="main", to=p.id,
+                    entry="agent", frm_label="Theo", to_label=p.label,
+                    # Admitted under the strictest level, so the crew sweep
+                    # each poll runs finds nothing stricter since.
+                    level="ask")
+    d.collab.board.add(t)
+    assert d.collab.board.move(t.id, "active")
+    p.task, p.task_heard = t, "(task from Theo)"
+    assert d.real_dispatch(p, "Go ahead.", {"transcript": "", "reply": ""})
+    assert p.agent.working.wait(5)
+    d.dispatches.clear()
+    return t
+
+
+def _pipe(*said, wakes=(1,)):
+    texts = list(said)
+
+    class Pipe(frame_loop.Pipe):
+        def new_utterance(self):
+            self.said = texts.pop(0) if len(texts) > 1 else texts[0]
+            return super().new_utterance()
+    pipe = Pipe(feed_wake=frame_loop.wake_on(*wakes))
+    pipe.names, pipe.conversation, pipe.heard_phrase = ("theo", "hazel"), False, "hazel"
+    return pipe
+
+
+CAPTURE = [frame_loop.LOUD] * 3 + [frame_loop.QUIET] * 6
+
+
+def _end_task(d, p, then=()):
+    """An action: the task's turn finishes and its thread exits, then each
+    of `then` runs -- all before the run loop's next drain. Run between two
+    frames, as a real thread ends: a script action runs inside the loop's
+    frame read, under the microphone's lock, which the turn's last steps
+    (its floor) need, so the lock is let go while the thread finishes."""
+    def act():
+        p.agent.gate.set()
+        d._mic_lock.release()
+        try:
+            p.thread.join(5)
+        finally:
+            d._mic_lock.acquire()
+        assert not p.busy
+        for f in then:
+            f()
+    return act
+
+
+def _started(d):
+    """The dispatches that started a turn: Hazel was free when it ran."""
+    return [(who, text, thread) for who, text, thread, busy in d.dispatches if not busy]
+
+
+def _marks(payload, agent):
+    return [m for c in payload.get("cards", []) if c["id"] == agent for m in c["marks"]]
+
+
+def test_a_task_runs_on_and_the_request_waits_for_it(m9, monkeypatch):
+    """Mutations, each seen red: restore the unconditional `p.stop()` in
+    `_woken` (the task is cancelled), and call `dispatch()` from `_turn`'s
+    finally instead of the drain (it runs on the task's thread)."""
+    d = m9
+    hazel = d.crew["hazel"]
+    task = _start_task(d, hazel)
+    task_thread = hazel.thread
+    loop_thread = threading.current_thread()
+    seen = {}
+
+    def while_it_works():
+        seen["busy"] = hazel.busy
+        seen["state"] = task.state
+        seen["stopped"] = (hazel.interrupt.is_set(), hazel.agent.cancelled)
+        seen["waiting"] = hazel.next_request is not None
+    items = (CAPTURE + [while_it_works] + [frame_loop.QUIET] * 2
+             + [_end_task(d, hazel)] + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    hazel.thread.join(5)
+
+    assert seen == {"busy": True, "state": "active", "stopped": (False, 0), "waiting": True}
+    assert any({"kind": "next", "other": "Theo"} in _marks(p, "hazel") for _, p in payloads), \
+        "no next mark was published"
+    assert _started(d) == [("Hazel", "what time is it", loop_thread)], d.dispatches
+    assert _started(d)[0][2] is not task_thread
+    assert task.state == "completed", "the task did not finish as itself"
+    assert hazel.agent.sent[-1] == "what time is it"
+    assert hazel.next_request is None
+    assert not any(m["kind"] == "next" for m in _marks(payloads[-1][1], "hazel"))
+
+
+def test_its_own_conversation_turn_is_still_replaced(m9, monkeypatch):
+    d = m9
+    hazel = d.crew["hazel"]
+    assert d.real_dispatch(hazel, "her own thing", {"transcript": "her own thing"})
+    assert hazel.agent.working.wait(5)
+    d.dispatches.clear()
+    items = CAPTURE + [frame_loop.QUIET] * 2 + [frame_loop.stop()]
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    hazel.thread.join(5)
+    assert hazel.agent.cancelled >= 1, "her own turn was not stopped"
+    assert hazel.next_request is None
+    assert hazel.agent.sent == ["her own thing", "what time is it"]
+
+
+def test_two_requests_while_it_works_start_only_the_newer_once(m9, monkeypatch):
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    loop_thread = threading.current_thread()
+    # Wake-phase frames are counted over every frame fed to the engine: the
+    # first capture's wake is frame 1, the second's the third fed after it.
+    items = (CAPTURE + [frame_loop.QUIET, frame_loop.QUIET] + CAPTURE
+             + [frame_loop.QUIET] * 2 + [_end_task(d, hazel)] + [frame_loop.QUIET] * 6
+             + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items,
+                     pipe=_pipe("what time is it", "the date instead", wakes=(1, 3)))
+    hazel.thread.join(5)
+    queued = [text for who, text, _t, busy in d.dispatches if busy]
+    assert queued == ["what time is it", "the date instead"], d.dispatches
+    assert _started(d) == [("Hazel", "the date instead", loop_thread)]
+    assert hazel.agent.sent[1:] == ["the date instead"]
+
+
+@pytest.mark.parametrize("race", [
+    [frame_loop.command("stop-agent hazel")],
+    [frame_loop.command("lock")],
+], ids=["NAME-stop", "lock"])
+def test_a_stop_or_lock_after_the_task_ends_and_before_the_drain_starts_nothing(
+        m9, monkeypatch, race):
+    """The two races of finding 8: the task's thread has exited, and before
+    the run loop drains, "Hazel, stop" (her card's Stop runs the same
+    `stop-agent`) or a lock lands. Nothing is started -- and, for the lock,
+    nothing on the unlock either. Mutation, seen red: drop the drop in
+    `stop_agent` / the lock transition and keep only the drain's checks
+    for the stop, which then starts the request."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    items = (CAPTURE + [frame_loop.QUIET] * 2 + [_end_task(d, hazel, then=race)]
+             + [frame_loop.QUIET] * 4 + [frame_loop.command("unlock")]
+             + [frame_loop.QUIET] * 4 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    assert _started(d) == [], d.dispatches
+    assert hazel.next_request is None
+    assert hazel.agent.sent == ["Go ahead."]
+    assert not hazel.busy
+
+
+def test_the_journal_names_the_agent_and_never_the_request(m9, monkeypatch, capsys):
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    d.cfg._values["logSpeech"] = False
+    secret = "the combination is four four two"
+    items = (CAPTURE + [frame_loop.QUIET] * 2 + [_end_task(d, hazel)]
+             + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe(secret))
+    out = capsys.readouterr()
+    assert "this waits for it" in out.out and "Hazel" in out.out
+    assert "combination" not in out.out + out.err
+    assert "combination" not in repr(hazel.next_request)
+
+
+# --- nothing about the floor or the open mic stops a turn (M9, F23-F26) --------
+
+def _busy(d):
+    """Hazel working on a turn of her own, with nothing to say yet."""
+    hazel = d.crew["hazel"]
+    assert d.real_dispatch(hazel, "keep at it", {"transcript": "keep at it"})
+    assert hazel.agent.working.wait(5)
+    return hazel
+
+
+@pytest.mark.parametrize("how", sorted(__import__("mic_floor").HOWS))
+def test_every_way_the_floor_moves_stops_no_turn(m9, how):
+    d = m9
+    hazel = _busy(d)
+    d.start_open_mic(hazel, say=False)
+    d.address_floor(d._main, how)
+    d.address_floor(hazel, how)
+    assert not hazel.interrupt.is_set() and hazel.agent.cancelled == 0
+    assert hazel.busy
+
+
+#: Every reason the open mic is ended with. The literal ones are checked
+#: against the source below, so a new reason has to be added here.
+END_REASONS = ("turned off", "asked to", "undone", "moved to a terminal", "goodbye",
+               "the screen locked", "the microphone was lent to another program",
+               "the microphone is off", "nothing said for 10 min", "its agent is gone",
+               "its agent is quarantined", "the crew settings can't be read",
+               "full stop", "you said so")
+
+
+def test_the_end_reasons_table_is_every_literal_reason():
+    import ast
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "daemon" / "wake_listen.py").read_text()
+    said = set()
+    for node in ast.walk(ast.parse(src)):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "end_open_mic" and node.args
+                and isinstance(node.args[0], ast.Constant)):
+            said.add(node.args[0].value)
+    assert said <= set(END_REASONS), said - set(END_REASONS)
+
+
+@pytest.mark.parametrize("why", END_REASONS)
+def test_every_way_open_mic_ends_stops_no_turn(m9, why):
+    """Ending the open mic changes who listens; it stops nobody's turn. (A
+    full stop stops turns by its own hand, in full_stop(), not here.)"""
+    d = m9
+    hazel = _busy(d)
+    d.start_open_mic(hazel, say=False)
+    d.end_open_mic(why)
+    assert d.open_mic is None
+    assert not hazel.interrupt.is_set() and hazel.agent.cancelled == 0
+    assert hazel.busy

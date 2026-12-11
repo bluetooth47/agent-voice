@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import threading
+from dataclasses import dataclass, field
 
 #: How long an agent keeps the floor after a sentence, waiting for its next
 #: one, before another agent may start. Long enough to cover the gap between
@@ -41,6 +42,24 @@ FOLLOW_UP_STALE_S = 2.0
 _GREETINGS = ("hey", "okay", "ok", "hi")
 
 _EDGE = re.compile(r"^[^\w']+|[^\w']+$")
+
+
+@dataclass
+class Waiting:
+    """A request the person gave an agent while it was busy on a task for
+    another agent (multi-agent M9, D11): kept, one per agent, until that
+    task's thread has ended, then started by the run loop
+    (`Daemon.drain_waiting`). The person's own words, in memory only: never
+    in argv, the state file or the journal, so none of them is in the repr.
+    `behind` is the label of the agent the task is for, for the card's
+    "next" mark; `typed` whether it was typed rather than said."""
+
+    text: str = field(repr=False)
+    last: dict = field(repr=False)
+    clock: dict | None = field(default=None, repr=False)
+    typed: bool = False
+    command: object = field(default=None, repr=False)
+    behind: str = ""
 
 
 class Persona:
@@ -135,6 +154,12 @@ class Persona:
         #: lent microphone, and when the readout clears; never on an
         #: exchange gone stale.
         self.cut_shown = False
+        #: Multi-agent M9 (D11): what the person asked it while it was busy on
+        #: a task for another agent, a `Waiting`, or None. One slot: a newer
+        #: request replaces an older one. Its card shows "next" while set.
+        #: Dropped, never started, by a stop of any kind, a lock, and the
+        #: run loop's fresh checks; started only through `Daemon.dispatch`.
+        self.next_request: Waiting | None = None
 
     @property
     def main(self) -> bool:

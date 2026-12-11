@@ -170,10 +170,14 @@ class TestTheLoop:
 
     def test_it_stops_a_reply_in_progress(self):
         """That audio is what lands in somebody's dictation, so it is the
-        whole point rather than a nicety."""
+        whole point rather than a nicety. Multi-agent M9 (D13): it stops the
+        voice and never the work -- `yield_voices()`, not `silence()`, which
+        cancelled every ordinary turn. The behaviour is driven below
+        (TestLendingStopsNoTurn)."""
         body = DAEMON[DAEMON.index("def reconcile_yield"):]
         body = body[:body.index("\n    def ")]
-        assert "self.silence()" in body
+        assert "self.yield_voices()" in body
+        assert "self.silence()" not in body
 
     def test_not_being_able_to_tell_is_said_out_loud(self, daemon, monkeypatch,
                                                     capsys):
@@ -273,3 +277,230 @@ class TestAnotherAppStartingMidReply:
         assert daemon.yielded, "it never noticed the other application"
         assert len(spoken) < 40, \
             f"it talked over the other application for the whole reply: {len(spoken)}"
+
+
+# --- multi-agent M9: a lent microphone silences and never cancels --------------
+#
+# D13, F25, review finding 7. Two ways in: the recorder appearing
+# (reconcile_yield, from the run loop's poll or the reply's own watcher),
+# and a sentence becoming ready while the microphone is already lent. Both
+# stop the voice and no turn; what was not said is held and said exactly
+# once when the microphone is back (collab.hold -> release_held, from the
+# run loop's tick). The same two cases with a lock are in test_lock.py.
+
+import threading  # noqa: E402
+
+SENTENCES = ["The build is green.", "Two tests were slow.", "Nothing else changed."]
+
+
+class Talker:
+    """A CLI that thinks, writes its sentences, and records how it ended."""
+
+    name = "stub"
+
+    def __init__(self, before=None, wait=None, after=None):
+        self.before, self.wait, self.after = before, wait, after
+        self.cancelled = 0
+        self.finished = False
+
+    def send(self, text, session_id=None):
+        from adapters.base import Chunk
+        if self.wait is not None:
+            self.wait.wait(5)
+        if self.before is not None:
+            self.before()
+        for s in SENTENCES:
+            yield Chunk(text=s + " ", session_id="s-1")
+        self.finished = True
+        if self.after is not None:
+            self.after()
+
+    def cancel(self):
+        self.cancelled += 1
+
+    def prepare(self, *a, **k):
+        pass
+
+
+class Chunked:
+    """A speaker that calls the watch between its chunks and reports how
+    each line ended, as runtime.Speaker does. `cue(text, i)` runs before
+    chunk i: where a test starts the dictation."""
+
+    name = "stub"
+    chunks = 5
+
+    def __init__(self, cue=None):
+        self.said: list[str] = []
+        self.cancelled = 0
+        self.cue = cue
+        self.last_outcome = "nothing"
+
+    def say(self, text, watch=None):
+        self.said.append(text)
+        for i in range(self.chunks):
+            if self.cue is not None:
+                self.cue(text, i)
+            if watch is not None and watch():
+                self.last_outcome = "stopped"
+                return 0.0
+        self.last_outcome = "completed"
+        return 0.0
+
+    def cancel(self):
+        self.cancelled += 1
+
+
+@pytest.fixture
+def lent(daemon, monkeypatch, tmp_path):
+    """The microphone lent by the real reconcile_yield, to a recorder this
+    test starts and stops."""
+    import collab
+    import wake_listen
+    recorders: list[str] = []
+    monkeypatch.setattr(wake_listen, "other_recorders", lambda pid: list(recorders))
+    monkeypatch.setattr(wake_listen, "session_locked", lambda: False)
+    daemon.cfg._values["yieldToRecorders"] = True
+    daemon.enabled, daemon.locked, daemon.yielded = True, False, False
+    daemon.collab = collab.Runtime(daemon, root=tmp_path / "crew")
+    daemon.pipe = type("P", (), {"conversation": True})()
+
+    def dictation(on: bool):
+        recorders[:] = ["Dictation"] if on else []
+        daemon.reconcile_yield()
+    daemon.dictation = dictation
+    return daemon
+
+
+def _held_words(d):
+    return [t for _p, t in d.collab.held]
+
+
+def _comes_back_and_says_it_once(d, speaker):
+    """The recorder stops; the run loop's tick says what was held, once."""
+    before = len(speaker.said)
+    d.dictation(False)
+    assert not d.yielded
+    d.collab.tick()
+    d.collab.tick()                         # and not again
+    new = speaker.said[before:]
+    assert len(new) == 1, f"said {len(new)} times: {new}"
+    for s in SENTENCES:
+        assert s in new[0]
+    assert d.collab.held == []
+
+
+def test_dictation_starting_mid_sentence_stops_the_voice_not_the_turn(lent, monkeypatch):
+    """Case 1: the recorder appears two chunks into the first sentence.
+    Mutation, seen red: `silence()` back in reconcile_yield."""
+    d = lent
+    monkeypatch.setattr(d, "poll_session", lambda: None)
+
+    def cue(text, i):
+        if text.startswith("The build") and i == 2 and not d.yielded:
+            d.dictation(True)
+    d.speaker = Chunked(cue)
+    d.agent = Talker()
+    d.answer("how is the build", {"transcript": "how is the build"})
+
+    assert d.yielded
+    assert d.agent.finished and d.agent.cancelled == 0, "the turn was stopped"
+    assert not d._interrupt.is_set()
+    assert len(d.speaker.said) == 1 and d.speaker.said[0].startswith("The build"), \
+        f"it kept talking over the dictation: {d.speaker.said}"
+    assert d.speaker.cancelled >= 1, "the voice was not stopped"
+    # The sentence cut off is held whole, with the rest, in order.
+    assert _held_words(d) == [" ".join(SENTENCES)]
+    assert not d.arm_follow_up(), "a lent microphone opens no window"
+    _comes_back_and_says_it_once(d, d.speaker)
+
+
+def test_a_turn_thinking_when_dictation_begins_is_not_killed_by_its_first_sentence(
+        lent, monkeypatch):
+    """Case 2, finding 7's path: thinking when the recorder appears, its
+    first sentence ready while the microphone is lent. Not stopped; the
+    result waits on its card and is said exactly once when the microphone
+    comes back. Mutation, seen red: the reply loop's old check (`not
+    may_speak and task is None` -> silence, break)."""
+    d = lent
+    monkeypatch.setattr(d, "poll_session", lambda: None)
+    d.speaker = Chunked()
+    d.agent = Talker(before=lambda: d.dictation(True))
+    d.answer("how is the build", {"transcript": "how is the build"})
+
+    assert d.agent.finished and d.agent.cancelled == 0
+    assert not d._interrupt.is_set()
+    assert d.speaker.said == []
+    assert _held_words(d) == [" ".join(SENTENCES)]
+    cards = {c["id"]: c for c in d._compose("yielded", {})[1]["cards"]}
+    assert {"kind": "result"} in cards["main"]["marks"]
+    _comes_back_and_says_it_once(d, d.speaker)
+    cards = {c["id"]: c for c in d._compose("listening", {})[1].get("cards", [])}
+    assert "main" not in cards or {"kind": "result"} not in cards["main"]["marks"]
+
+
+def test_a_sentence_handed_to_speak_as_the_recorder_appears_is_held(lent, monkeypatch):
+    """Case 2, the other half: the recorder appears between the reply
+    loop's look and speak()'s own (its second poll of the session), so it
+    is speak() that finds the microphone lent. Mutation, seen red:
+    speak()'s yield branch removed, so speak() calls silence() as before
+    M9 and the turn is cancelled."""
+    d = lent
+    main = threading.current_thread()
+    polls = []
+
+    def poll():
+        if threading.current_thread() is main:
+            polls.append(1)
+            if len(polls) == 2:             # speak()'s, for the first sentence
+                d.dictation(True)
+    monkeypatch.setattr(d, "poll_session", poll)
+    d.speaker = Chunked()
+    d.agent = Talker()
+    d.answer("how is the build", {"transcript": "how is the build"})
+
+    assert d.agent.finished and d.agent.cancelled == 0
+    assert not d._interrupt.is_set()
+    assert d.speaker.said == []
+    assert _held_words(d) == [" ".join(SENTENCES)]
+    _comes_back_and_says_it_once(d, d.speaker)
+
+
+def test_beside_the_run_loop_too(lent):
+    """With a crew, the turn runs on its own thread and the run loop's poll
+    lends the microphone. The same outcome, in the agent's own voice."""
+    from crew import Persona
+    d = lent
+    go = threading.Event()
+    sora = d.crew["sora"] = Persona("sora", {"name": "sora", "id": "sora",
+                                             "label": "Sora"})
+    sora.agent, sora.speaker = Talker(wait=go), Chunked()
+    d.catch_up_flags = lambda p: True
+    d.catch_up_one = lambda p: None
+    assert d.dispatch(sora, "how is the build", {"transcript": "how is the build"})
+    d.dictation(True)                       # as the run loop's 2 s poll does
+    go.set()
+    sora.thread.join(5)
+    assert sora.agent.finished and sora.agent.cancelled == 0
+    assert not sora.interrupt.is_set()
+    assert sora.speaker.said == []
+    assert [(p.id, t) for p, t in d.collab.held] == [("sora", " ".join(SENTENCES))]
+    _comes_back_and_says_it_once(d, sora.speaker)
+
+
+def test_a_stop_while_lent_holds_nothing(lent, monkeypatch):
+    """The microphone coming back clears no interrupt: a stop given while
+    it was lent is still a stop when the turn ends, and a stopped turn's
+    words are not said later. Mutation, seen red: `_clear_interrupts()`
+    back on the way out of a yield."""
+    d = lent
+    monkeypatch.setattr(d, "poll_session", lambda: None)
+
+    def after():
+        d._interrupt.set()                  # the stop key, while lent
+        d.dictation(False)                  # and then the recorder stops
+    d.speaker = Chunked()
+    d.agent = Talker(before=lambda: d.dictation(True), after=after)
+    d.answer("how is the build", {"transcript": "how is the build"})
+    d.collab.tick()
+    assert d.collab.held == [] and d.speaker.said == []

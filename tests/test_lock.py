@@ -656,3 +656,115 @@ class TestStopMeansStopListeningToo:
         assert "self.arm_follow_up()" in body
         assert "follow_up = self.pipe.conversation" not in body, \
             "the loop decided this inline again"
+
+
+# --- multi-agent M9: a lock still stops every turn under way -------------------
+#
+# M9 made a lent microphone stop the voice and never the turn. A lock is the
+# other answer of the same decision (`Daemon.quiet_reason`) and must do
+# exactly what it did: the same two cases test_yield.py drives for a lent
+# microphone, with a lock, stop the ordinary turn and hold nothing; and a
+# delegated task and tracked background work are still spared.
+
+class TestALockStillStopsWhatALentMicrophoneDoesNot:
+    @pytest.fixture
+    def locking(self, daemon, monkeypatch, tmp_path):
+        import collab
+        daemon.enabled, daemon.locked, daemon.yielded = True, False, False
+        daemon.collab = collab.Runtime(daemon, root=tmp_path / "crew")
+        daemon.pipe = type("P", (), {"conversation": True})()
+        monkeypatch.setattr(daemon, "poll_session", lambda: None)
+        return daemon
+
+    @staticmethod
+    def _after_the_unlock_nothing_is_said(d, speaker):
+        before = len(speaker.said)
+        d.apply_lock_command("unlock")
+        d.collab.tick()
+        assert speaker.said[before:] == [], "words from before the lock were said after it"
+        assert d.collab.held == []
+
+    @staticmethod
+    def _lock(d, how):
+        """The lock as the transition sees it (`agentvoice lock`, which
+        silences), or only as the reply's own look between sentences and
+        chunks finds it (the flag): each path has to stop the turn alone."""
+        if how == "transition":
+            d.apply_lock_command("lock")
+        else:
+            d.locked = True
+
+    @pytest.mark.parametrize("how", ["transition", "flag"])
+    def test_a_lock_mid_sentence_stops_the_turn(self, locking, how):
+        from test_yield import Chunked, Talker
+        d = locking
+
+        def cue(text, i):
+            if text.startswith("The build") and i == 2 and not d.locked:
+                self._lock(d, how)
+        d.speaker = Chunked(cue)
+        d.agent = Talker()
+        d.answer("how is the build", {"transcript": "how is the build"})
+        assert d.agent.cancelled >= 1 and d._interrupt.is_set(), "the turn ran on behind a lock"
+        assert not d.agent.finished
+        assert len(d.speaker.said) == 1
+        assert d.collab.held == []
+        self._after_the_unlock_nothing_is_said(d, d.speaker)
+
+    @pytest.mark.parametrize("how", ["transition", "flag"])
+    def test_a_lock_while_thinking_stops_the_turn_at_its_first_sentence(self, locking, how):
+        from test_yield import Chunked, Talker
+        d = locking
+        d.speaker = Chunked()
+        d.agent = Talker(before=lambda: self._lock(d, how))
+        d.answer("how is the build", {"transcript": "how is the build"})
+        assert d.agent.cancelled >= 1 and d._interrupt.is_set()
+        assert not d.agent.finished
+        assert d.speaker.said == []
+        assert d.collab.held == []
+        self._after_the_unlock_nothing_is_said(d, d.speaker)
+
+    def test_a_task_and_background_work_are_still_spared(self, daemon):
+        import threading
+
+        from crew import Persona
+
+        class Agent:
+            def __init__(self, background=False):
+                self.cancelled = 0
+                self._background = background
+
+            def cancel(self):
+                self.cancelled += 1
+
+            def background_running(self):
+                return self._background
+
+        class Voice:
+            cancelled = 0
+
+            def cancel(self):
+                self.cancelled += 1
+
+        gate = threading.Event()
+        d = daemon
+        d.enabled, d.locked, d.yielded = True, False, False
+        d._main.agent, d._main.speaker = Agent(), Voice()
+        d._main.thread = threading.Thread(target=gate.wait, args=(5,), daemon=True)
+        sora = d.crew["sora"] = Persona("sora", {"id": "sora", "name": "sora"})
+        sora.agent, sora.speaker, sora.task = Agent(), Voice(), object()
+        sora.thread = threading.Thread(target=gate.wait, args=(5,), daemon=True)
+        hazel = d.crew["hazel"] = Persona("hazel", {"id": "hazel", "name": "hazel"})
+        hazel.agent, hazel.speaker = Agent(background=True), Voice()
+        for t in (d._main.thread, sora.thread):
+            t.start()
+        try:
+            d.apply_lock_command("lock")
+            assert d._main.interrupt.is_set() and d._main.agent.cancelled == 1
+            assert not sora.interrupt.is_set() and sora.agent.cancelled == 0, \
+                "a delegated task was stopped by the lock"
+            assert hazel.agent.cancelled == 0, "background work was stopped by the lock"
+            assert all(p.speaker.cancelled for p in (d._main, sora, hazel)), \
+                "a voice went on behind the lock"
+        finally:
+            gate.set()

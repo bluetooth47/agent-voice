@@ -1477,8 +1477,12 @@ class Runtime:
             return
 
         def busy(agent):
+            # Multi-agent M9: an agent with the person's request waiting
+            # (`next_request`) is taken by that request first. The run loop
+            # starts it just before this poll; one whose task ended between
+            # the two is not handed a queued task ahead of it.
             p = self.persona(agent)
-            return p is not None and p.busy
+            return p is not None and (p.busy or getattr(p, "next_request", None) is not None)
         for task in self.board.due(now, busy):
             self.start(task)
 
@@ -1886,17 +1890,31 @@ class Runtime:
                 self.held.append((p, text))
 
     def release_held(self) -> None:
-        """Say what waited for the unlock, from the run loop."""
+        """Say what waited for the unlock, from the run loop. Taken off the
+        list under the lock before a word is said, so each is said once.
+        Multi-agent M9: and what an ordinary turn held for a lent
+        microphone; the cards' "result waiting" marks are drawn from this
+        list, so they are redrawn once it is empty."""
         with self._lock:
             waiting, self.held = self.held, []
+        if waiting:
+            self.publish()
         for p, text in waiting:
             self.d._say_for(p, text)
 
     # --- stopping ---------------------------------------------------------------
 
     def stop_from(self, p) -> None:
-        """"Sora, stop": every task Sora started, and anything still waiting
-        to reach her, or still waiting to be said in her voice."""
+        """"Sora, stop": every task Sora started that has not begun, her own
+        questions, anything still waiting to reach her, and anything still
+        waiting to be said in her voice.
+
+        Multi-agent M9 (D12, F26): not a task Sora started that is already
+        running on another agent. That is the other agent's work now, and
+        "Sora, stop" is said to Sora; it carries on, and its Stop, "full
+        stop" and the stop key still reach it (`stop_all`). Her own
+        questions (`ask`) go with her: their side turn exists only to
+        answer the turn being stopped."""
         me = external(p.id)
         with self._lock:
             self.held = [(q, t) for q, t in self.held if q is not p]
@@ -1904,8 +1922,27 @@ class Runtime:
         drop = getattr(self.d, "drop_announcements", None)
         if callable(drop):
             drop(p)
-        self._stopped(self.board.cancel(
-            lambda t: t.frm == me or (t.to == me and t.state == "pending")
+        board = self.board
+
+        def unstarted_from_me(t) -> bool:
+            # Pending, and down from a task of hers with nothing running in
+            # between: queued work of a task of hers that has already
+            # finished goes too (the stop still runs down the chain), but
+            # not what a task running on another agent queued for itself.
+            if t.state != "pending":
+                return False
+            seen = 0
+            while t is not None and seen < 16:
+                if t.frm == me:
+                    return True
+                t = board.get(t.parent) if t.parent else None
+                if t is not None and t.state == "active":
+                    return False
+                seen += 1
+            return False
+        self._stopped(board.cancel(
+            lambda t: unstarted_from_me(t) or (t.frm == me and t.kind == "ask")
+            or (t.to == me and t.state == "pending")
             or (t.to == me and t.kind == "ask")))
 
     def stop_all(self, from_signal: bool = False) -> None:

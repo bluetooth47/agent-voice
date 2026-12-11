@@ -426,6 +426,45 @@ class TestReviewPassOne:
         assert sent_to is not trusted and sent_to.ask_permission is True
         assert sid == SID, "and the conversation came with it"
 
+    def test_a_request_that_waited_behind_a_task_runs_on_the_level_set_meanwhile(
+            self, crew, monkeypatch, cfg_factory):
+        """Multi-agent M9: Sora named while on a task for Theo, and lowered
+        to Ask before the task ended. The request waited, and the run loop
+        started it through dispatch(), which applies the new level first:
+        it is not sent to the process started under Trusted."""
+        import threading
+        import types
+        crew.cfg._values["voiceAgents"] = [{"name": "sora", "agent": "claude",
+                                            "level": "trusted"}]
+        crew.reconcile_crew()
+        crew.enabled, crew.locked, crew.yielded = True, False, False
+        p = crew.crew["sora"]
+        trusted = p.agent
+        gate = threading.Event()
+        p.thread = threading.Thread(target=gate.wait, args=(5,), daemon=True)
+        p.thread.start()
+        p.task = types.SimpleNamespace(frm_label="Theo")   # a task for Theo
+        FakeClaude.turns.clear()
+        assert crew.dispatch(p, "do it", {})
+        assert p.next_request is not None and FakeClaude.turns == []
+        lowered = [{"name": "sora", "agent": "claude", "level": "ask"}]
+        monkeypatch.setattr(crew, "fresh_config",
+                            lambda: cfg_factory(voiceAgents=lowered))
+
+        def refresh():
+            crew.cfg._values["voiceAgents"] = lowered
+            crew.reconcile_crew()
+        monkeypatch.setattr(crew, "refresh", refresh)
+        monkeypatch.setattr(crew, "publish_agent", lambda: None)
+        gate.set()
+        p.thread.join(5)
+        p.task = None                       # as turn_ended leaves it
+        crew.drain_waiting()                # the run loop, before its tick
+        p.thread.join(timeout=5)
+        sent_to, _sid = FakeClaude.turns[-1]
+        assert sent_to is not trusted and sent_to.ask_permission is True
+        assert p.next_request is None
+
     def test_an_unchanged_level_refreshes_nothing(self, crew, monkeypatch, cfg_factory):
         spec = [{"name": "sora", "agent": "claude"}]
         monkeypatch.setattr(crew, "fresh_config", lambda: cfg_factory(voiceAgents=spec))

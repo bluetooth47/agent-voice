@@ -5,6 +5,37 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M9 · Work keeps running (2026-12-10)
+
+From the multi-agent plan (F23-F26, D11-D13, M9) and review findings 7
+and 8. An agent's work is no longer stopped because you talked to it about
+something else, or started a dictation in another program.
+
+- **Naming an agent that is working on a task for another agent does not
+  stop the task.** "Hazel, what time is it" while Hazel is drafting
+  something Theo gave her: the task carries on, her card says "Next: after
+  Theo's task", and she answers once the task has finished. One request
+  waits per agent; a second replaces the first. Her own conversation turn
+  is still replaced by a new request, as before. A waiting request is
+  dropped, never started, by a lock, "full stop", the stop key, "Hazel,
+  stop" (or her Stop), a mute still on when the task ends, or the agent
+  being removed or switched off. It is kept in memory only: never on a
+  command line, in the state file or in the journal.
+- **A microphone lent to another program stops the voice, not the work.**
+  Starting a dictation or a call used to stop an agent mid-answer, and one
+  that was still thinking was stopped by its own first sentence. Now it
+  goes on; what it would have said waits, its card says "Result waiting",
+  and it is said once, in order, when the other program stops recording.
+  A sentence cut off by the dictation is said again whole. A stop given
+  while the microphone is lent is still a stop.
+- **A lock is unchanged.** It still stops every turn under way, holds
+  nothing of an ordinary turn, and spares only a delegated task and
+  background work, as before.
+- **"NAME, stop" stops that agent and the tasks it gave out that have not
+  started.** Tasks of its already running on other agents carry on; each
+  has its own Stop, and "full stop" and the stop key still stop everything.
+- No setting was added, removed or renamed.
+
 ## Multi-agent M6 · Talking over a reply cuts the voice, never the work (2026-12-08)
 
 From the multi-agent plan (F13, F24, D7, M6) and review findings 2 and 13.
