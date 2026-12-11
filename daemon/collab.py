@@ -33,6 +33,15 @@ own session *for that chat* (`chat.sessions[target]`, new if absent), never
 the session of its own conversation, so the "allow all in this chat"
 grants of another conversation do not come with it (A15-3).
 
+A pass also moves the mic floor (multi-agent M4b): with open mic on, the
+person's unnamed words go to the target from then on. Only once its turn
+has really started -- one point in `Runtime.start()`, after `dispatch()`
+returned true and after the cancelled-while-starting check -- and only if
+the floor's generation is still the one recorded when the pass was asked
+for (`Task.floor_gen`), so a refused, cancelled, rolled-back, failed or
+still-queued pass moves nothing, an old pass never undoes a newer choice
+by the person, and the Guide's pin holds (`Runtime._pass_floor`).
+
 While a target works on a task, `$RUNDIR/crew/origin/<id>.json` names who
 it is for, so the permission prompt can say "Sora, for Theo, for you". A
 missing or unreadable file means no chain text; it never changes a decision.
@@ -174,6 +183,8 @@ QUEUED_PER_AGENT_MAX = 3
 RATE_PER_MIN = 6
 #: How long a question may take, waiting for a busy target included.
 QUESTION_TIMEOUT_S = 120.0
+#: How often a side turn's watcher looks for a stop or the deadline (Runtime._ask).
+ASK_WATCH_TICK_S = 0.1
 #: Messages waiting for one agent, and the most one may say.
 INBOX_MAX = 20
 MESSAGE_MAX = 2000
@@ -183,7 +194,7 @@ MESSAGE_SHOWN_MAX = 600
 #: A message mark's id, as new_id() makes it: matched whole.
 _MESSAGE_ID = re.compile(r"[0-9a-f]{16}")
 #: The order a card's collaboration marks are listed in.
-_MARK_ORDER = ("task", "asked", "queued", "message")
+_MARK_ORDER = ("task", "passed", "handed", "passing", "asked", "queued", "message")
 #: The most of one answer or one task's result handed back to an agent.
 ANSWER_MAX = 8000
 REPORT_MAX = 2000
@@ -267,6 +278,11 @@ class Task:
     # whose target's quarantine changed since does not go ahead.
     into_quarantine: bool = False
     q_epoch: int = 0                # Runtime._q_epoch of the target then
+    # Multi-agent M4b: the mic floor's generation when a pass was asked for
+    # (MicFloor.gen; None for any other kind, or no floor to read). A pass
+    # that starts moves the floor only if it is still this, so an old pass
+    # never undoes a newer choice by the person (Runtime._pass_floor).
+    floor_gen: int | None = None
 
     def public(self, position: int = 0) -> dict:
         """What the state file shows: never the brief or the request."""
@@ -1313,7 +1329,8 @@ class Runtime:
                     chain=[frm], entry=entry if entry in ENTRIES else "cli",
                     request=str(request or "").strip()[:REQUEST_MAX],
                     frm_label=source.label or self.label(frm),
-                    to_label=self.label(target) if target else "")
+                    to_label=self.label(target) if target else "",
+                    floor_gen=self._floor_gen())
         have = self.board.get(task.id)
         if have is not None or self.board.seen(task.id):
             return have                 # the same action, arriving again
@@ -1576,9 +1593,52 @@ class Runtime:
             # the interrupt, so it is stopped again now. Not a turn that has
             # already finished on its own.
             target.stop()
+        if task.kind == "pass":
+            # Multi-agent M4b: the one place a pass moves the mic floor, for
+            # every entry kind. Not where the task went active: it could
+            # still be rolled back, dispatch() could still fail, and a cancel
+            # could still land while the turn started (review finding 9).
+            self._pass_floor(task, target)
         print(f"  {task.kind} {task.id}: {task.to_label} has the floor ({how})", flush=True)
         self.publish()
         return True
+
+    def _floor_gen(self) -> int | None:
+        """The mic floor's generation now (`Daemon._open_mic_gen`), or None
+        when the daemon has no floor to read."""
+        gen = getattr(self.d, "_open_mic_gen", None)
+        return gen if isinstance(gen, int) else None
+
+    def _pass_floor(self, task: Task, target) -> None:
+        """Multi-agent M4b: a pass whose turn has really started moves the
+        mic floor to its target, through `Daemon.address_floor(..., "pass",
+        expect=task.floor_gen)`, which moves it only if nothing has moved it
+        since the pass was asked for (a newer choice by the person wins), not
+        while the Guide pins it, and not with open mic off (there is no
+        holder; the target's follow-up window is what it was).
+
+        Only from start(), after dispatch() returned true and after the
+        cancelled-while-starting check, and only for a task still `active`
+        -- or already `completed`: a turn may finish on its own thread before
+        this line runs, and that pass did start. Cancelled, failed, refused,
+        rolled back or still queued moves nothing, and nothing moves while
+        the daemon may not speak (a lock, a lent microphone), the rule
+        tick() applies before it starts anything."""
+        if (task.floor_gen is None or target is None
+                or task.state not in ("active", "completed")):
+            return
+        if not getattr(self.d, "may_speak", True):
+            # A lock (or a lent microphone) landed after tick() looked: the
+            # floor is not moved, nor its last holder remembered, behind it.
+            print(f"  pass {task.id}: the mic floor stays (locked)", flush=True)
+            return
+        try:
+            # Named in test_mic_floor.FLOOR_MOVERS: the one floor mover here.
+            if self.d.address_floor(target, "pass", expect=task.floor_gen):
+                print(f"  pass {task.id}: the mic floor is {task.to_label}'s", flush=True)
+        except Exception as e:          # noqa: BLE001 -- the turn has started; never its end
+            print(f"  pass {task.id}: the mic floor did not move ({type(e).__name__})",
+                  flush=True)
 
     def _roll_back(self, task: Task, target, prior) -> None:
         """Undo _prepare for a task stopped before its turn was sent: the
@@ -2589,7 +2649,8 @@ class Runtime:
                     to_label=self.label(target) if target else "",
                     parent=mine.id if mine is not None else "",
                     report_back=report_back and kind == "delegate",
-                    wait_for=me if kind == "pass" else "", turn=turn)
+                    wait_for=me if kind == "pass" else "", turn=turn,
+                    floor_gen=self._floor_gen() if kind == "pass" else None)
         # Phase M8, the first check: the links as they are now, read once
         # for the guard and the level, and again after any wait.
         crew = self._crew()
@@ -2834,13 +2895,27 @@ class Runtime:
         parts, error = [], ""
         t0 = time.monotonic()
         late = threading.Event()
+        done = threading.Event()
+        limit = max(1.0, deadline - t0)
 
-        def expire():
-            late.set()
-            side.cancel()
-        timer = threading.Timer(max(1.0, deadline - t0), expire)
-        timer.daemon = True
-        timer.start()
+        def watch():
+            # In place of a one-shot timer. A stop can land after the checks
+            # above and before send() has a process to kill (a generator's
+            # body runs only on its first next()): a real adapter's cancel()
+            # then finds nothing and leaves no flag, and the side turn would
+            # run to its end after the person said stop. So a stopped
+            # question, or one past its deadline, is cancelled again every
+            # tick until the turn's finally says it is over.
+            while not done.wait(ASK_WATCH_TICK_S):
+                if time.monotonic() - t0 >= limit:
+                    late.set()
+                if late.is_set() or task.state != "active":
+                    try:
+                        side.cancel()
+                    except Exception:   # noqa: BLE001
+                        pass
+        watcher = threading.Thread(target=watch, name=f"ask-watch-{task.id}", daemon=True)
+        watcher.start()
         try:
             # A stop that landed while the origin was written and the cards
             # redrawn (M4a made that publish longer) sends nothing: an
@@ -2858,7 +2933,8 @@ class Runtime:
         except Exception as e:          # noqa: BLE001
             error = type(e).__name__
         finally:
-            timer.cancel()
+            done.set()
+            watcher.join(2.0)               # no watcher outlives its side turn
             try:
                 side.cancel()               # thrown away: no process left behind
             except Exception:
@@ -3129,7 +3205,13 @@ class Runtime:
         - `queued` on an agent with a delegation waiting, with its place;
         - `message` on its recipient, with the message's words: the one mark
           that carries any, each judged against the crew links read fresh
-          now. One that fails is dropped from the buffer here and then.
+          now. One that fails is dropped from the buffer here and then;
+        - M4b, for a pass: `passing` on its source while it waits for a busy
+          target (queued: the outline stays on the source); once its turn has
+          started, `passed` on the target and `handed` on the source, while
+          it runs and for FLASH_S after it completed -- whether or not the
+          floor moved with it (a newer choice by the person keeps the floor).
+          A refused, cancelled or failed pass marks nothing.
 
         Called from the daemon's compose, under the state file's lock, and
         never while the screen is locked. Publishes nothing itself."""
@@ -3137,8 +3219,26 @@ class Runtime:
         now = time.time()
         due = 0.0
         queued: set = set()
+
+        def add_mark(agent: str, kind: str, other: str) -> None:
+            mine = out.setdefault(agent, [])
+            if not any(m["kind"] == kind and m["other"] == other for m in mine):
+                mine.append({"kind": kind, "other": other})
         for t in self.board.snapshot():
-            if t.kind == "delegate" and t.state == "active":
+            if t.kind == "pass":
+                if t.state == "pending":
+                    if self._target_busy(t.to):
+                        add_mark(t.frm, "passing", t.to_label or self.label(t.to))
+                    continue
+                fresh = t.state == "completed" and now - t.finished < FLASH_S
+                if t.state != "active" and not fresh:
+                    continue
+                if fresh:
+                    end = t.finished + FLASH_S
+                    due = end if not due else min(due, end)
+                add_mark(t.to, "passed", t.frm_label or self.label(t.frm))
+                add_mark(t.frm, "handed", t.to_label or self.label(t.to))
+            elif t.kind == "delegate" and t.state == "active":
                 out.setdefault(t.to, []).append(
                     {"kind": "task", "other": t.frm_label or self.label(t.frm)})
             elif t.kind == "delegate" and t.state == "pending":
@@ -3184,6 +3284,16 @@ class Runtime:
                 out.setdefault(m["to"], []).append(mark)
         rank = {k: i for i, k in enumerate(_MARK_ORDER)}
         return {a: sorted(ms, key=lambda m: rank[m["kind"]]) for a, ms in out.items()}
+
+    def _target_busy(self, agent: str) -> bool:
+        """Whether a pass to `agent` waits for it (M4b's `passing`): its own
+        turn, or any task active for it on the board (a question it is
+        answering included), exactly what holds a pass back in Board.due and
+        what pass_conversation() says "is busy" for. A side turn only
+        reserved in `self.side`, its question not yet active, holds no pass
+        back, so it is not counted: "when she is free" would be untrue."""
+        p = self.persona(agent)
+        return bool((p is not None and p.busy) or self.board.active_for(agent))
 
     def _drop_shown(self, pick, why: str) -> bool:
         """Take the shown messages `pick(entry)` chooses off the cards; True

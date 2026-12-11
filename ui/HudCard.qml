@@ -57,8 +57,16 @@ Rectangle {
   property string transcript: ""
   property string reply: ""
   property string keptReply: ""
-  // Stop, beside more: the same stopTurn() as the popup's STOP.
+  // Stop, beside more. Single: the same stopTurn() as the popup's STOP,
+  // while a turn runs. Stacked (multi-agent M5): this agent alone, while
+  // it is busy (Hud.qml decides from the card's state), through
+  // stopAgent(id) -- `agentvoice stop-agent ID`, what "Sora, stop" does.
   property bool stoppable: false
+  // Whether talking over a reply works now (the state file's `talk_over`,
+  // M6). Only then does a speaking card suggest saying its name; otherwise
+  // its Stop is the way, and nothing on it asks for words that would not
+  // be heard over its own voice.
+  property bool talkOver: false
   // The tour (walkthrough plan W2) on this card: "try-it" or "readout".
   property string tour: ""
   // Whether this card answers to the tour's names (hudReadout, hudStop,
@@ -66,6 +74,26 @@ Rectangle {
   property bool designated: !stacked
   signal openConversation()
   signal stopTurn()
+  // Stacked (multi-agent M5), each with this card's own id and nothing it
+  // says: Stop, the click that opens this agent's chat, and the approval
+  // mark, which opens that card's request by its id -- never "the" prompt,
+  // because with no id the desk shows the newest (finding 12). None of the
+  // three answers anything: the overlay's allows stay pointer-only.
+  signal stopAgent(string agentId)
+  signal openAgentChat(string agentId)
+  signal reviewRequest(string cardId)
+  function pressStop() {
+    if (!card.stoppable) return
+    if (card.stacked) card.stopAgent(card.agentId)
+    else card.stopTurn()
+  }
+  // The card id an approval mark carries, when it is one the daemon made:
+  // 12 lower-case hex, matched whole (plan section 5). "" otherwise, and
+  // then the mark is drawn but opens nothing.
+  function approvalId(m) {
+    var id = m && m.kind === "approval" ? String(m.card || "") : ""
+    return /^[0-9a-f]{12}$/.test(id) ? id : ""
+  }
   readonly property alias hovered: hover.hovered
   // For the tour's mark (Hud.tourItem): the parts stop 7 lights.
   readonly property Item stopItem: stopToggle
@@ -227,8 +255,9 @@ Rectangle {
   HoverHandler {
     id: hover
   }
+  // Single: the whole conversation. A card: that agent's chat (M5).
   TapHandler {
-    onTapped: card.openConversation()
+    onTapped: card.stacked ? card.openAgentChat(card.agentId) : card.openConversation()
   }
 
   Flickable {
@@ -337,14 +366,17 @@ Rectangle {
           }
 
           // Stop cuts the reply off (walkthrough plan, stop 7). Pointer-only
-          // like "more": the popup's STOP and its "s", "full stop" and the
-          // keybind are the ways in from a keyboard or a voice. On the
-          // designated card only, until each card has its own (M5).
+          // like "more": this surface never takes the keyboard. The keyboard
+          // way is a real control in the popup -- STOP (and "s") for the one
+          // readout; for a card, "Stop NAME" under that agent's chip -- and
+          // "full stop" and the keybind stop everything. On every card whose
+          // agent is busy since M5; the tour's name stays on the designated
+          // one.
           Text {
             id: stopToggle
             objectName: card.designated ? "hudStop" : ""
             anchors.verticalCenter: parent.verticalCenter
-            visible: card.designated && (card.stoppable || card.tour === "readout")
+            visible: card.stoppable || (card.designated && card.tour === "readout")
             text: "■ Stop"
             textFormat: Text.PlainText
             color: stopArea.containsMouse ? Commons.Color.urgent : card.dim
@@ -367,7 +399,7 @@ Rectangle {
               anchors.margins: -Style.space(6)
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onClicked: if (card.stoppable) card.stopTurn()
+              onClicked: card.pressStop()
             }
           }
 
@@ -436,13 +468,29 @@ Rectangle {
           spacing: Style.space(2)
           Text {
             width: parent.width
+            // An approval opens its own card (M5): said with a word that it
+            // can be pressed. The mark's words themselves stay markWords(),
+            // and its id is read from the row each time, never kept.
             text: card.markWords(markItem.modelData)
+                  + (card.approvalId(markItem.modelData) !== "" ? " · Review ›" : "")
             textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
             color: card.tint
             font.family: card.fontFamily
             font.pixelSize: card.captionSize
+            font.underline: reviewArea.containsMouse
+            // A MouseArea, as for more: the press stops here and does not
+            // also open the agent's chat. Opens the request; answers nothing.
+            MouseArea {
+              id: reviewArea
+              objectName: enabled ? "hudReview" : ""
+              anchors.fill: parent
+              enabled: card.approvalId(markItem.modelData) !== ""
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: card.reviewRequest(card.approvalId(markItem.modelData))
+            }
           }
           // A message's own words (D6): never spoken, quoted under its
           // caption, folded to two lines and in full when unfolded.
@@ -459,6 +507,22 @@ Rectangle {
             font.pixelSize: card.bodySize
           }
         }
+      }
+
+      // Speaking, and talking over a reply works now (M6's `talk_over`):
+      // the words that stop it. Without that, nothing here suggests saying
+      // a name -- it would not be heard over this voice -- and Stop is the
+      // way.
+      Text {
+        width: parent.width
+        visible: card.stacked && card.cardState === "speaking" && card.talkOver
+        text: "Say “" + card.label + ", stop” to cut in"
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        maximumLineCount: 1
+        color: card.dim
+        font.family: card.fontFamily
+        font.pixelSize: card.captionSize
       }
 
       // Folded: one body line of the newest words, at least a line tall so

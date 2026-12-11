@@ -899,3 +899,44 @@ def test_the_journal_says_why_a_card_came_down():
     down = [ln.split(":", 1)[1].strip() if " down:" not in ln else ln.split("down:")[1].strip()
             for ln in lines if " down:" in ln or "locked" in ln]
     assert down == ["nobody answered", "the asker stopped waiting", "the screen locked; denied"]
+
+
+# --- two requests waiting, for two agents (multi-agent M5, finding 12) -------------------
+
+def test_two_agents_waiting_each_mark_opens_its_own_request(tmp_path, daemon):
+    """Hazel asks first, Sora second. Each card in the state file carries its
+    own agent's request id, and opening Hazel's mark -- the overlay runs
+    `agentvoice pending ID` with it (Settings.qml), against the real socket
+    -- shows Hazel's request, though Sora's is newer and is what a summons
+    with no id would show. Mutation: approval_marks without the card id."""
+    from crew import Persona
+    d = daemon
+    d._main.name, d._main.label = "theo", "Theo"
+    d.agent.posture = lambda level: f"{level} here"
+    for name in ("sora", "hazel"):
+        d.crew[name] = Persona(name, {"name": name, "id": name, "label": name.title()})
+    with cardhelp.live_desk(tmp_path) as desk:
+        d.cards = desk
+        th, hazel = cardhelp.post_async(desk, {"tool": "Bash", "summary": "hazel-canary", "who": "hazel"})
+        time.sleep(0.01)                    # distinct asked_at: Sora's is newer
+        ts, sora = cardhelp.post_async(desk, {"tool": "Write", "summary": "sora-canary", "who": "sora"})
+        d.approvals_poll()
+        d._publish()
+        payload = json.loads(d.state.path.read_text())
+        marks = {c["id"]: [m for m in c["marks"] if m["kind"] == "approval"]
+                 for c in payload["cards"]}
+        assert marks.get("hazel") == [{"kind": "approval", "card": hazel["id"], "count": 1}], marks
+        assert marks.get("sora") == [{"kind": "approval", "card": sora["id"], "count": 1}], marks
+        assert "main" not in marks or marks["main"] == []
+
+        opened = cardhelp.cli(tmp_path, "pending", marks["hazel"][0]["card"])
+        shown = json.loads(opened.stdout)
+        assert (shown["id"], shown["who"], shown["summary"]) == (hazel["id"], "hazel", "hazel-canary")
+        newest = json.loads(cardhelp.cli(tmp_path, "pending").stdout)
+        assert newest["who"] == "sora", "the reason the id is passed: no id shows the newest"
+        # And Sora's own mark opens hers.
+        assert json.loads(cardhelp.cli(tmp_path, "pending", marks["sora"][0]["card"]).stdout)["who"] == "sora"
+        for c in (hazel, sora):
+            desk.answer(c["id"], "deny")
+        th.join(5)
+        ts.join(5)

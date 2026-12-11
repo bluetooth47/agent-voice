@@ -646,9 +646,16 @@ def test_the_readouts_stop_only_stops_and_never_takes_the_keyboard():
     card = scan(CARD).src
     stop = card[card.index('objectName: card.designated ? "hudStop" : ""'):]
     stop = stop[:stop.index("\n          }\n")]
-    assert "onClicked: if (card.stoppable) card.stopTurn()" in stop
+    assert "onClicked: card.pressStop()" in stop
+    # Stop stops: the one readout's turn, or (multi-agent M5) that card's
+    # agent alone -- and only while there is something to stop.
+    press = card[card.index("function pressStop()"):]
+    press = press[:press.index("\n  }")]
+    assert "if (!card.stoppable) return" in press
+    assert "card.stopAgent(card.agentId)" in press and "card.stopTurn()" in press
     assert "signal stopTurn()" in hud and "signal stopTurn()" in card
-    assert hud.count("onStopTurn: hud.stopTurn()") == 2, "the readout and each card"
+    assert hud.count("onStopTurn: hud.stopTurn()") == 1, "the one readout"
+    assert hud.count("onStopAgent: function(agentId) { hud.stopAgent(agentId) }") == 1, "each card"
     assert "WlrLayershell.keyboardFocus: WlrKeyboardFocus.None" in hud
     assert "onStopTurn: voice.stopTurn()" in PANEL.read_text()
     assert "stoppable: voice.vTurnRunning" in PANEL.read_text()

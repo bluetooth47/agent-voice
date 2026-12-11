@@ -13,6 +13,8 @@
 #                                  it is polled by the widget twice a second,
 #                                  where a nonzero exit is journal noise.
 #   agentvoice interrupt           stop the reply in progress, keep listening
+#   agentvoice stop-agent AGENT_ID stop that one agent (main: the main one),
+#                                  as "NAME, stop" does; the others carry on
 #   agentvoice hud-preview         sample text on the readout for 4s
 #   agentvoice talk                push-to-talk pressed: listen now, or, if it
 #                                  is mid-reply, stop it
@@ -136,6 +138,16 @@ case "${1:-status}" in
       echo "daemon not running" >&2
       exit 1
     fi
+    ;;
+  stop-agent)
+    # One agent, by id (multi-agent M5): the Stop on its card, the popup's
+    # "Stop NAME". What a spoken "Sora, stop" does -- its turn and every
+    # task it started -- and nothing to the others. Only the id travels,
+    # checked whole here and again by the daemon; never a label or a word.
+    usage="usage: agentvoice stop-agent AGENT_ID  (main: the main agent)"
+    [[ $# -eq 2 && $2 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "$usage" >&2; exit 2; }
+    active || { echo "agentvoice is not running" >&2; exit 1; }
+    send_command "stop-agent $2"
     ;;
   talk)
     # The push-to-talk key going down. Mid-reply that means "stop talking";
@@ -648,7 +660,7 @@ case "${1:-status}" in
     active && echo yes || echo no
     ;;
   *)
-    echo "usage: agentvoice [start|stop|toggle|mic|lock|unlock|locked|talk|talk-end|type|try|interrupt|hud-preview|monitor|calibrate|voice|permit|pending|history|chats|pass|tasks|crew|tools|skills|notes|agents|endpoint|open-mic|guide|commands|stats|about|diagnostics|keys|wake-test|status|is-active]" >&2
+    echo "usage: agentvoice [start|stop|toggle|mic|lock|unlock|locked|talk|talk-end|type|try|interrupt|stop-agent|hud-preview|monitor|calibrate|voice|permit|pending|history|chats|pass|tasks|crew|tools|skills|notes|agents|endpoint|open-mic|guide|commands|stats|about|diagnostics|keys|wake-test|status|is-active]" >&2
     exit 2
     ;;
 esac

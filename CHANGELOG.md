@@ -60,6 +60,98 @@ for. Now:
   overlay from loading at all.
 - No setting was added, removed or renamed. With one agent nothing changed.
 
+## Multi-agent M5 · Card controls (2026-12-08)
+
+From the multi-agent plan (M5, finding 12). Each agent can be stopped on
+its own, its chat opened and its waiting request opened, by pointer on its
+card and by keyboard in the popup.
+
+- **`agentvoice stop-agent AGENT_ID`** stops one agent, as a spoken "Sora,
+  stop" does: its turn and every task it started, nobody else. The id is
+  checked whole in the CLI and again in the daemon, and an id with no agent
+  behind it is ignored. Both reach one function, `Daemon.stop_agent`.
+- **On each card:** Stop while that agent is busy; a click that opens that
+  agent's chats (Agent details → Chats; the Guide gets the Chats page); and
+  "Needs your approval · Review ›", which opens that card's own request by
+  its id. With no id the overlay shows the newest request, which with two
+  agents waiting is somebody else's.
+- **In the popup:** under the agent chips, for the chip the cursor is on,
+  "Stop NAME", "Open chat" and "Review request", in the cursor right after
+  that chip: arrows to the chip, Down, Enter. "Stop NAME" is offered with a
+  crew only: with one agent its turn runs where `stop-agent` cannot reach
+  it, and the big STOP is the stop. The cursor now stays on the
+  control it was on when one appears or goes above it.
+- **Stop cuts an announcement.** An agent saying a background-finished
+  line (M27) is drawn speaking with Stop; Stop cuts the line and leaves its
+  agent's process alone, as the global stop does.
+- **With a crew the popup's big STOP says "STOP all"**: it stops every busy
+  agent, and sits above the new one-agent "Stop NAME".
+- **Nothing answers a request** from the readout or the popup; they open
+  the overlay, whose allows stay pointer-only.
+- **Talking over a reply:** a speaking card suggests saying its name only
+  when the state file's `talk_over.available` is true (M6 publishes it);
+  until then, and with it off, the card offers Stop.
+
+## Multi-agent M4b · A pass moves the floor (2026-12-08)
+
+From the multi-agent plan (F18, M4b, review finding 9). Until now a pass
+switched off the source's follow-up window and left the open mic with the
+source, so after "pass this to Sora" the next unnamed sentence still went
+to Theo.
+
+- **A pass that has really started moves the mic floor to its target**,
+  whoever started it: voice, the Send sheet, `agentvoice pass` or an agent.
+  One point in `collab.Runtime.start()` (`_pass_floor`), after `dispatch()`
+  returned true and after the cancelled-while-starting check, for a task
+  still active (or already completed: a turn can finish on its own thread
+  first). Not where the task goes active, which is before the rollback
+  points: a refused, cancelled, rolled-back, failed or still-queued pass
+  moves nothing and the person's holder keeps the floor.
+- **An old pass never undoes a newer choice.** `Task.floor_gen` records the
+  floor's generation when the pass is asked for (`pass_conversation()` for
+  voice, the sheet and the CLI; `_act()` for an agent), and the move is
+  `Daemon.address_floor(target, "pass", expect=floor_gen)`, which does
+  nothing if anything moved the floor since. The Guide's pin holds; with
+  open mic off nothing moves, as before; and nothing moves while the
+  daemon may not speak (a lock or a lent microphone landing as the pass
+  starts), so no last holder is left behind a lock either.
+- **Marks** (`card_marks()`): `passing` on the source while the pass waits
+  for a busy target, meaning exactly what holds it back in `Board.due`
+  (the outline stays on the source); `passed` on the
+  target and `handed` on the source once its turn has started, while it
+  runs and for six seconds after it completed, whether or not the floor
+  moved with it. Built from the board alone, no words.
+- `test_mic_floor`'s list of floor movers names `Runtime._pass_floor` as
+  collab's one caller of `address_floor`.
+
+## Fix · A stop in the first instant of a question is not lost (2026-12-08)
+
+Not a milestone. "Sora, stop" while Sora's side turn for a question was
+just starting reached an adapter that had no CLI process yet: Claude
+Code's and Codex's `cancel()` kill a process that exists and leave no
+flag, so the CLI then started and ran its whole turn (up to
+`QUESTION_TIMEOUT_S`) after the person said stop. The answer was thrown
+away ("The question was stopped."), so nothing wrong was delivered, but
+the work ran. M4a closed the part of the window before `send()` was
+called; a stop between that check and the CLI starting inside `send()`
+was still lost.
+
+- **A watcher thread in place of the deadline timer** (`Runtime._ask`,
+  `ASK_WATCH_TICK_S` 0.1): every tick while the side turn is under way, a
+  question no longer active is cancelled again, so the first tick after
+  the CLI exists kills it. At the deadline it marks the answer late and
+  cancels, as the timer did, and keeps cancelling until the turn ends.
+  The turn's `finally` ends it and joins it (daemonised besides), so no
+  watcher outlives its question.
+- **Unchanged:** who may stop a question, what the asker is told, the
+  per-chunk check, the late check after registering, M4a's check before
+  `send()`, the deadline's wording and the audit.
+- Tests: a side adapter that ignores a cancel arriving before its process
+  exists, stopped inside `send()` at that moment, ends within a second
+  (five with the re-cancel removed); the deadline ends a turn that will
+  not answer near the deadline, not at the adapter's ceiling; no watcher
+  thread survives an answered, stopped or late question.
+
 ## Multi-agent M3 · One mic floor (2026-12-08)
 
 From the multi-agent plan (F5 to F10, D3, D4, D5, D8, D10, finding 11).
