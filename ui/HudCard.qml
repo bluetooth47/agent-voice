@@ -418,8 +418,7 @@ Rectangle {
         visible: card.stacked && card.cut
         text: "Voice cut: text only"
         textFormat: Text.PlainText
-        elide: Text.ElideRight
-        maximumLineCount: 1
+        elide: Text.ElideRight          // fixed words: one line, never wrapped
         color: card.tint
         font.family: card.fontFamily
         font.pixelSize: card.captionSize
