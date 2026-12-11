@@ -430,3 +430,49 @@ def test_a_transcription_with_no_turn_is_not_an_agent_to_stop():
     panel = (ROOT / "Panel.qml").read_text()
     body = re.search(r"function agentBusy\(agentKey\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
     assert 'st !== "transcribing"' in body
+
+
+def test_with_one_agent_the_popup_offers_no_stop_name():
+    """Round 2: with no crew the main turn runs on the run loop, where
+    `stop-agent main` is never read and the turn is not p.busy, so "Stop
+    Theo" would do nothing beside the big STOP. Its cursor target and its
+    button both hang on actionBusy, which needs a crew (more than one chip:
+    agentKeys is the main agent plus each enabled crew member); with a crew
+    and the agent busy, both are there."""
+    panel = (ROOT / "Panel.qml").read_text()
+    busy = re.search(r"readonly property bool actionBusy: (.*?)\n  readonly", panel, re.S).group(1)
+    assert " ".join(busy.split()) == ("voice.serviceActive && voice.agentKeys.length > 1 "
+                                      "&& voice.agentBusy(voice.actionAgent)"), busy
+    assert 'readonly property var agentKeys: [""].concat(voice.crew.map(' in panel
+    targets = panel[panel.index("readonly property var targets:"):]
+    targets = targets[:targets.index("return out")]
+    assert targets.count('"agent-stop"') == 1
+    assert 'if (voice.actionBusy) out.push("agent-stop")' in targets
+    at = panel.index('objectName: "popupAgentStop"')
+    assert "visible: voice.actionBusy" in panel[at:panel.index("\n          }", at)]
+    # The big STOP stays for one agent: it is the stop there.
+    assert 'if (voice.vTurnRunning) out.push("stop")' in targets
+
+
+def test_cutting_an_announcement_reaches_only_the_agent_named(crew, monkeypatch, tmp_path):
+    """Round 2: Sora is saying a background-finished line; Stop on Hazel's
+    card stops Hazel. Sora's speaker is not cancelled and her line runs on."""
+    from conftest import FakeSpeaker
+    d = crew
+    sora = d.crew["sora"]
+    sora.interrupt.set()
+    sora.thread.join(5)
+    sora.interrupt.clear()
+    sora.speaker = FakeSpeaker()
+    line = threading.Thread(target=sora.interrupt.wait, args=(30,),
+                            name="announce-sora", daemon=True)
+    d._announcing = sora
+    sora.state = "speaking"
+    line.start()
+    try:
+        _drive(d, monkeypatch, tmp_path, "stop-agent", "hazel")
+        assert _stopped(d) == {"Hazel"}
+        assert sora.speaker.cancelled == 0 and not sora.interrupt.is_set()
+        assert line.is_alive(), "Sora's line was cut by a stop for Hazel"
+    finally:
+        sora.interrupt.set()

@@ -1213,7 +1213,13 @@ Panel {
     var e = voice.crewEntry(voice.actionAgent)
     return e && e.name ? voice.agentLabel(e) : voice.mainLabel
   }
-  readonly property bool actionBusy: voice.serviceActive && voice.agentBusy(voice.actionAgent)
+  // "Stop NAME" is for a crew only. With one agent its turn runs on the
+  // daemon's run loop, which `stop-agent` cannot reach (a command read
+  // mid-turn is only a lock's, and the turn is not p.busy), so the button
+  // would do nothing under the big STOP that does -- the one the single
+  // readout's Stop uses too.
+  readonly property bool actionBusy: voice.serviceActive && voice.agentKeys.length > 1
+                                     && voice.agentBusy(voice.actionAgent)
   readonly property string actionCard: voice.approvalCard(voice.actionAgent)
   onTypeTargetChanged: actionAgent = typeTarget
   readonly property var targets: {

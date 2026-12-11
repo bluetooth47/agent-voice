@@ -22,7 +22,9 @@ card and by keyboard in the popup.
   agents waiting is somebody else's.
 - **In the popup:** under the agent chips, for the chip the cursor is on,
   "Stop NAME", "Open chat" and "Review request", in the cursor right after
-  that chip: arrows to the chip, Down, Enter. The cursor now stays on the
+  that chip: arrows to the chip, Down, Enter. "Stop NAME" is offered with a
+  crew only: with one agent its turn runs where `stop-agent` cannot reach
+  it, and the big STOP is the stop. The cursor now stays on the
   control it was on when one appears or goes above it.
 - **Stop cuts an announcement.** An agent saying a background-finished
   line (M27) is drawn speaking with Stop; Stop cuts the line and leaves its
