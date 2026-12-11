@@ -285,7 +285,10 @@ def test_every_way_in_to_stop_this_agent_reaches_one_function():
     makes someone re-read this."""
     src = ROOT / "daemon" / "wake_listen.py"
     assert _calls_in(src, {"stop_agent"}) == [("_send", "stop_agent"),
-                                             ("apply_stop_agent_command", "stop_agent")]
+                                             ("apply_stop_agent_command", "stop_agent"),
+                                             # M6: a bare stop said over a reply is
+                                             # for the voice that was cut off.
+                                             ("run", "stop_agent")]
     assert _calls_in(src, {"apply_stop_agent_command"}) == [("run", "apply_stop_agent_command")]
     # stop_from is reached for one agent only through stop_agent, besides the
     # bare "stop" in a pass's cancel window (which stops no turn).

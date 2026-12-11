@@ -9116,11 +9116,12 @@ class Daemon:
                             # explicit stop, which is what ends its turn --
                             # and not for whoever holds the floor. Before
                             # M6 the barge itself had already stopped it.
-                            self.collab.stop_from(talked_over)
-                            if talked_over.busy:
-                                talked_over.stop()
-                                print(f"  {DIM}(stopping {talked_over.label}){OFF}",
-                                      flush=True)
+                            # Through M5's one stop_agent(), so it also cuts
+                            # a line it was saying unprompted.
+                            print(f"  {DIM}(talked over: stop is for "
+                                  f"{talked_over.label or 'the main agent'}){OFF}",
+                                  flush=True)
+                            self.stop_agent(talked_over)
                         else:
                             self.collab.stop_from(capture_for or self._main)
                         follow_up = False

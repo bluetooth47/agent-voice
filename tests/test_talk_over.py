@@ -726,6 +726,32 @@ def test_a_mute_forgets_the_talk_over_and_keeps_the_mark(talk, monkeypatch):
     assert d.sent == []
 
 
+def test_a_stop_said_over_an_announcement_cuts_it(talk, monkeypatch, capsys):
+    """M5's one stop_agent() (review round 4): a bare "stop" said over a
+    line Sora is saying unprompted cuts that line -- interrupt and speaker
+    -- and never her adapter, as the Stop on her card does. Mutation: put
+    back the inline stop_from and stop(), which reach only a busy turn, and
+    the announcement plays on."""
+    d = talk
+    sora = d.crew["sora"]
+    monkeypatch.setattr(d, "_announcing", sora)
+    d._frames = queue.Queue()
+    d._frames.put(frame_loop.LOUD)
+    d._barge = StubBarge(fire_on=1)
+    with d._as(sora):
+        assert d.speak("My background task has finished.", 0) == "cut"
+    assert d._barged_by is sora and not sora.busy
+    stopped = []
+    monkeypatch.setattr(d.collab, "stop_from", lambda p: stopped.append(p.label))
+    record_dispatches(d, monkeypatch)
+    drive_capture(d, monkeypatch, "stop")
+    assert d.sent == [] and stopped == ["Sora"]
+    assert sora.interrupt.is_set() and sora.speaker.cancelled == 1
+    assert sora.agent.cancelled == 0
+    out = capsys.readouterr().out
+    assert "(talked over: stop is for Sora)" in out and "cutting Sora's line" in out
+
+
 def test_the_journal_says_who_it_went_to_and_not_what(talk, monkeypatch, capsys):
     d = talk
     d.start_open_mic(d.crew["sora"], say=False)

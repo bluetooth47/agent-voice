@@ -488,7 +488,8 @@ Notes and collaboration exist only for Claude Code and Codex
   with a turn of its own under way (`busy`) has no window, so the speaker
   takes the capture and the holder keeps the floor. A new request to the
   speaker replaces its turn through `dispatch()`, as ever; a bare "stop" in
-  that capture stops the speaker (`talked_over`). After "stop" and "full
+  that capture stops the speaker (`talked_over`), through M5's
+  `stop_agent()`, so a line it is saying unprompted is cut too. After "stop" and "full
   stop", never before, a transcript that is only what was just said aloud
   (`_own_voice_back`) is dropped: it is judged against `_played_lately`,
   which `note_played()` fills from speak()'s `finally` with what came out
