@@ -23,8 +23,8 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "idle", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "", "marks": [{"kind": "queued", "other": "Hazel", "place": 2}]},
-  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}]}
+  {"id": "main", "label": "Theo", "state": "idle", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "", "cut": false, "marks": [{"kind": "queued", "other": "Hazel", "place": 2}]},
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "Drafting the new pop-up.", "kept": "", "for": "Theo", "cut": false, "marks": [{"kind": "task", "other": "Theo"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

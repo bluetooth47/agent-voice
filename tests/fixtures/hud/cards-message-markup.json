@@ -23,8 +23,8 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "marks": []},
-  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "marks": [{"kind": "message", "id": "4c8e2a9b1d07f3a6", "other": "Juno", "text": "<b>bold</b> <img src=x>"}]}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "", "kept": "", "for": "", "cut": false, "marks": []},
+  {"id": "sora", "label": "Sora", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout notes.", "kept": "", "for": "", "cut": false, "marks": [{"kind": "message", "id": "4c8e2a9b1d07f3a6", "other": "Juno", "text": "<b>bold</b> <img src=x>"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

@@ -127,11 +127,13 @@ class Persona:
         #: by the run loop for an agent with no turn under way (a line the
         #: loop said in its voice, an announcement).
         self.voice_cut = False
-        #: Multi-agent M6: its card keeps the `cut` mark while the exchange
-        #: it was talked over in is still the one shown -- after the turn has
-        #: ended too, which `voice_cut` does not outlast. Cleared by the next
-        #: dispatch to it, a lock or a lent microphone, and when the readout
-        #: clears; never drawn on an exchange gone stale.
+        #: Multi-agent M6: its card carries `cut` while the exchange it was
+        #: talked over in is still the one shown -- after the turn has ended
+        #: too, which `voice_cut` does not outlast. Never a reason to list a
+        #: card: a finished one leaves the list and lingers with it, fading
+        #: with the reply. Cleared by the next dispatch to it, a lock or a
+        #: lent microphone, and when the readout clears; never on an
+        #: exchange gone stale.
         self.cut_shown = False
 
     @property

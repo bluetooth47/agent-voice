@@ -52,7 +52,6 @@ MARKS = {
     "task":       ({"other"}, set()),
     "woken":      (set(), set()),
     "approval":   ({"card", "count"}, set()),
-    "cut":        (set(), set()),
     "next":       ({"other"}, set()),
     "result":     (set(), set()),
     "quiet":      ({"minutes"}, set()),
@@ -61,7 +60,7 @@ MARKS = {
 MARK_KINDS = frozenset(MARKS)
 
 CARD_KEYS = frozenset({"id", "label", "state", "floor", "transcript", "reply",
-                       "kept", "for", "marks"})
+                       "kept", "for", "cut", "marks"})
 #: The fields that carry words: each is plain text in QML, gone from a locked
 #: payload, and empty once the readout has been cleared.
 TEXT_FIELDS = ("transcript", "reply", "kept")
@@ -199,6 +198,13 @@ def test_cards_floor_and_talk_over_keep_to_the_contract(name, payload):
         assert isinstance(c["floor"], bool)
         assert isinstance(c["label"], str) and c["label"]
         assert isinstance(c["for"], str)
+        # Multi-agent M6, review round 2: the exchange was talked over. A
+        # flag on the card, not a mark -- it lingers and fades with the
+        # reply, where a mark goes with its payload (finding 3) -- and never
+        # on a card with no words to have been cut.
+        assert type(c["cut"]) is bool
+        if c["cut"]:
+            assert c["reply"], f"{name}/{c['id']}: cut with no reply"
         assert isinstance(c["marks"], list)
 
     if floor:

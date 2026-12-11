@@ -23,7 +23,7 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "Is the build green?", "reply": "", "kept": "", "for": "", "marks": [{"kind": "asked", "other": "Sora"}]}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "Is the build green?", "reply": "", "kept": "", "for": "", "cut": false, "marks": [{"kind": "asked", "other": "Sora"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

@@ -23,8 +23,8 @@
  "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
  "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 1796731800},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "marks": [{"kind": "cut"}]},
-  {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "And check the build too.", "reply": "", "kept": "", "for": "", "marks": []}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "How’s the rollout looking?", "reply": "The rollout is on track. Two hosts are left, both scheduled for tonight, and the dashboard shows no errors since this morning.", "kept": "", "for": "", "cut": true, "marks": []},
+  {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "And check the build too.", "reply": "", "kept": "", "for": "", "cut": false, "marks": []}
  ],
  "talk_over": {"available": true, "why": "headset"}
 }

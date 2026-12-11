@@ -23,7 +23,7 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "speaking", "floor": false, "transcript": "What's on my calendar this afternoon?", "reply": "Two things: the design review at two, and a call with the printer at four thirty.", "kept": "", "for": "", "marks": []}
+  {"id": "main", "label": "Theo", "state": "speaking", "floor": false, "transcript": "What's on my calendar this afternoon?", "reply": "Two things: the design review at two, and a call with the printer at four thirty.", "kept": "", "for": "", "cut": false, "marks": []}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

@@ -145,7 +145,9 @@ PanelWindow {
   // Every payload, in place. New ids are appended; a row is never moved. A
   // row whose card left the list keeps only its own exchange, to linger:
   // its marks, its outline and its state go now, and a row with no words of
-  // its own goes with them.
+  // its own goes with them. `cut` (multi-agent M6: that exchange was talked
+  // over, shown and not said) is part of the exchange, so it stays and
+  // fades with the reply.
   function syncCards() {
     if (hud.vState === "locked" || !hud.enabled) { hud.dropAll(); return }
     var list = Array.isArray(hud.cards) ? hud.cards : []
@@ -165,6 +167,7 @@ PanelWindow {
         reply: String(c.reply || ""),
         kept: String(c.kept || ""),
         forLabel: String(c["for"] || ""),
+        cut: c.cut === true,
         marksJson: JSON.stringify(Array.isArray(c.marks) ? c.marks : []),
         leaving: false
       }
@@ -652,6 +655,7 @@ PanelWindow {
         reply: row.model.reply
         keptReply: row.model.kept
         forLabel: row.model.forLabel
+        cut: row.model.cut
         marksJson: row.model.marksJson
         leaving: row.model.leaving
         designated: hud.designatedId === row.model.cardId

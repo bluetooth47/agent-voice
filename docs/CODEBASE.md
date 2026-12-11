@@ -346,7 +346,7 @@ This file is the entry point (`main()`), and its structure is:
 | `permission_hook.py` | Claude Code **PreToolUse hook**. Posts the card to the daemon over `cards/cards.sock` (M7; `ask_card` → `cards.ask`, or `LOCAL_DESK` in-process) and waits on the same connection. Levels: `ask` / `edits` / `trusted`. Fails *closed*; hook settings use `onFailure: "block"`. Crew rules: notes reads allowed, notes writes asked at Ask and refused when `notesWrite` is deny; collaboration tools pass (the daemon asks). Loading the agent's own skill is a read. **Found tools** (M10, `detected_refusal`): a call to an MCP server that is not Agent Voice's own is refused unless this agent's switch for it is on now (read fresh; unreadable settings, an agent not configured or on another program, any failure: refused), before any grant; one that is on is asked below Trusted. **Orders guard** (`orders_write`, 92c71ff): see section 8. Since M16 each decision that is not simply a free tool gets one `permission` audit line (`_record_decision`: agent, tool name, allow/deny, how — asked, unanswered, refused, level, chat, failed — and level), written after the decision is on stdout, outside main()'s catch and inside its own, with a half-second lock budget; `_HOW` is set where decide() and _ask() reach a decision and read only by main(). M20: `CREW_CHATS` (`chats_search`, `chats_read`) pass at every level, as reads (the daemon decides which chats); a direct read of the saved-chats folder (`_saved_chat`: Read, Glob, a Grep rooted there or whose pre-search would read a chat file, a link into it) is asked below Trusted, as another agent's folder is. Security-critical. |
 | `announce.py` | M27: agents speak up when background work finishes. `Event` (agent, `source` crew/background, `key`, `status` completed/failed, `text` for background only, `label`/`other` the daemon's names; `problem()` refuses a forged or malformed one); `fixed_line` (crew: "The task I gave Sora is done, and I have the result."; background with no words: "My background task has finished."), `notification_text` (fixed words around the agents' names, never model text: it goes in `notify-send`'s argv), `hud_note`, `spoken_part` (`speech_text.make_speakable`, at most `SPOKEN_MAX` 300, cut after a sentence else at a word), `what_is_said` (spoken, kept for the chat). `Announcer`: thread-safe queue; `offer` (dedupe by agent+source+key for `SEEN_KEEP_S`, `QUEUE_MAX` 16), `next_due(ready)` (FIFO, `RATE_S` 120 per agent, an agent's lines keep their order, `ready` says go/wait/off/gone), `expired` (`STALE_S` 300), `take_all`, `drop`, `may_notify` (same rate). `notify()` (`notify-send --app-name=Agent Voice -- TEXT`, stdin closed, 5 s, never raises: "missing"/"failed"), `silenced()` (`omarchy-shell notifications isDnd`, then `$XDG_STATE_HOME/omarchy/notifications/quiet.json`; no file off, unreadable on). |
 | `mic_floor.py` | Multi-agent M3: the mic floor, pure on an injectable clock. `MicFloor` (`holder`, `until`, `pinned` for the Guide, `gen`, `why`, `last`; `start`, `touch`, `end`, `address(agent, how, expect=None)` with `how` in `HOWS` and nothing else, `gone`, `woken` for the card mark), `recipient(named, woken, confirmed, holder)` (M7's five routing rules: one agent or None, never two) and `pick` (who `open-mic on` with no agent opens it for: last holder, else last spoken to, else main). One re-entrant lock makes each method atomic. Imports nothing of the daemon. |
-| `hud_cards.py` | Multi-agent M1: one card per agent with a reason to be on screen, and `floor`, for every unlocked payload (contract: `tests/test_hud_contract.py`, fixtures in `tests/fixtures/hud/`). Pure: `Daemon._cards_and_floor` hands it a `Record` per agent (its words, whether they are stale, `waiting`, `working_for`, a tool started) and a `Mic`, and the card order last published (cards keep the order they arrived in, D2). Owns `CARD_STATES`, `MARK_KINDS`, `CARD_TEXT_MAX` (1,200, newest end; 600 for a message) and `strip_for_lock`, the locked payload's allow-list (`muted`, and `live` as ids and states). M4a: `approval_marks` (per agent, the oldest pending card's id and a count) and the id shapes `APPROVAL_ID`, `MESSAGE_ID`, matched whole; a mark with an id of any other shape is not drawn. |
+| `hud_cards.py` | Multi-agent M1: one card per agent with a reason to be on screen, and `floor`, for every unlocked payload (contract: `tests/test_hud_contract.py`, fixtures in `tests/fixtures/hud/`). Pure: `Daemon._cards_and_floor` hands it a `Record` per agent (its words, whether they are stale, `waiting`, `working_for`, a tool started) and a `Mic`, and the card order last published (cards keep the order they arrived in, D2). Owns `CARD_STATES`, `MARK_KINDS`, the card's `cut` flag (M6: its exchange was talked over; not a reason to list a card, false when stale), `CARD_TEXT_MAX` (1,200, newest end; 600 for a message) and `strip_for_lock`, the locked payload's allow-list (`muted`, and `live` as ids and states). M4a: `approval_marks` (per agent, the oldest pending card's id and a count) and the id shapes `APPROVAL_ID`, `MESSAGE_ID`, matched whole; a mark with an id of any other shape is not drawn. |
 | `readout.py` | M3, bug B: the readout's kept reply (`last_reply`), when both lines clear and stay cleared (`gone`: lock, agent or chat switch, `KEEP_S` 600 s idle), and the 4 s preview. Pure, on an injectable clock; `Daemon._compose` calls it for every unlocked payload. |
 | `sessions.py` | M2, bug I: the pure rule for whether a conversation survives an adapter rebuild (`carry`, `spec_changes`, `why`). |
 | `crew.py` | Multiple agents: `Persona` (own adapter/session/voice, plus `task`, `saved_conversation`, `turn_id`, `answering` for collaboration), `route()` picks who was addressed by wake name. With extra agents, each turn runs on its own thread. |
@@ -467,8 +467,8 @@ Notes and collaboration exist only for Claude Code and Codex
   two things: `_barged_by` (who was speaking) and `_barged_listener` (the
   mic floor's holder, else the speaker). It sets no interrupt and cancels no
   adapter. `speak()` returns `cut` for an agent with `voice_cut` before the
-  floor, so the rest of its turn is published as text (the `cut` mark, its
-  card "thinking"/"working") and nothing it says later -- a disclosure, a
+  floor, so the rest of its turn is published as text (the card's `cut`
+  flag, its state "thinking"/"working") and nothing it says later -- a disclosure, a
   refusal -- is heard (M12 refuses the work). The run loop opens the
   capture for the listener (`_talk_over_listener`; a holder that may no
   longer hold the floor closes the open mic, D4, and the speaker listens),
@@ -480,22 +480,28 @@ Notes and collaboration exist only for Claude Code and Codex
   stop", never before, a transcript that is only what was just said aloud
   (`_own_voice_back`) is dropped: it is judged against `_played_lately`,
   which `note_played()` fills from speak()'s `finally` with what came out
-  of the speaker -- the whole line when said, the share that played when
-  cut (`Speaker.last_played_share`, from `runtime.played_share`), nothing
-  when unsaid or when the share is unknown -- and a capture of one or two
-  words counts only when it is exactly the last words that played
-  (`speech_text.heard_last`). A name in a barge capture is judged the same
-  way for the floor (`_name_heard_back(..., kind="barge")`), so a bare
-  "Hazel" over "Ask Hazel about it" moves the floor to Hazel.
+  of the speaker -- the whole line when said, nothing when unsaid or when
+  the share is unknown, and when cut the share that played
+  (`Speaker.last_played_share`, from `runtime.played_share`, a share of
+  characters), cut at that many characters and carried to the end of the
+  word under way -- and a capture of one or two words counts only when it
+  is exactly the last words that played (`speech_text.heard_last`). That
+  rule routes; it never moves the floor. Whether a name moves the floor is
+  M3's `_name_heard_back`, unchanged: a name found in any line said lately
+  moves nothing, so "Hazel, check the docs" said over "Ask Hazel about it"
+  goes to Hazel and Sora keeps the floor.
   `voice_cut` clears at `dispatch()`, at the turn's end, and for an agent
   with no turn at the run loop's next wake-phase pass. The card's `cut`
-  mark outlasts it: `Persona.cut_shown`, set with `voice_cut`, keeps the
-  mark while that exchange is shown (never on a stale one) and is cleared
-  by the next `dispatch()` to that agent, `_readout_cleared()` and
-  `_forget_talk_over()`. That one runs from `_lock_ends_open_mic` and from
+  flag (`Record.cut`, a card field beside `marks`, not a mark) outlasts it:
+  `Persona.cut_shown`, set with `voice_cut`, keeps it while that exchange
+  is shown (never on a stale one) and is cleared by the next `dispatch()`
+  to that agent, `_readout_cleared()` and `_forget_talk_over()`. It is
+  never a reason to list a card: a finished turn's card leaves the list
+  like any other, and the HUD lingers the row with its exchange, `cut`
+  included, for `hudLingerMs` and fades it. That one runs from `_lock_ends_open_mic` and from
   the run loop's not-listening branch, and drops a barge still waiting for
-  the loop (`_barged`, `_barged_by`, `_barged_listener`); a mute keeps the
-  marks. A cut agent's shown sentences publish "thinking", not "speaking"
+  the loop (`_barged`, `_barged_by`, `_barged_listener`); a mute keeps
+  `cut`. A cut agent's shown sentences publish "thinking", not "speaking"
   (`_voice_state`). A cut owner's lease holds no open-mic or follow-up
   window shut (`_due_follow_up_blocked`), and no open-mic, Continue or undo
   window opens while a barge waits (`open_mic_due`, and `self._barged is
@@ -711,7 +717,7 @@ Notes and collaboration exist only for Claude Code and Codex
 | `PromptPreview.qml` | What an agent is told, piece by piece, each labelled with its source (since M15 optionally with how it stands against the others and its size). Read only. |
 | `FileHistory.qml` | M15: a folder file's saved versions beside its editor: when, who, size; View (its text and a diff to now, `agents version`); Restore (`agents revert … --base` the editor's stamp, never while changed outside Settings) and Undo for ten seconds. |
 | `CommunalImport.qml` | M15: the import box: Check (the dry run, listed), Import… → a `ToolConfirm` whose `onConfirmed` alone calls `commitImport()` (the only place `--confirm` and the token are built), then Undo for ten seconds. |
-| `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. |
+| `HudCard.qml` | Multi-agent M2: one box of the readout. `stacked: false` is the one readout as before (icon, header, Stop, more, collaboration line, ReadoutLines when locked, the full texts when not, `objectName`s for the tour); `stacked: true` is one agent's card: its glyph and label in its `AgentTint` colour, "Has the floor" beside (never instead of) the state word, a line per mark (fixed words per kind, `markWords()`; a message's own text quoted, two lines, all when unfolded), the newest words in two lines with more ▾. Marks come in as the row's `marksJson` and are parsed in the Repeater's model only: no property keeps a mark's text. M6: `cut` draws "Voice cut: text only" above the marks; a lingering row keeps it, as it keeps its words, where its marks go at once. Its states and kinds equal the contract's (`tests/test_hud_contract.py`). Every Text is PlainText. `inputRegion` is its share of the HUD's mask. |
 | `AgentTint.js` | Multi-agent M2: an agent's colour from the theme accent and its id (main = the accent, others one of seven hue steps), its lightness moved until it reaches 4.5:1 against the surface each caller passes (the card's `tooltip.background`, the overlay's `menu.background`); moved out of `Settings.qml` so a chat bubble and a card cannot drift apart. `tests/test_agent_tint.py` checks every step on every shipped theme. |
 | `ReadoutLines.qml` | M3: the locked readout, two fixed-height slots (last answer, dim with an accent bar; what is being said now, bright), each showing the end of its text, PlainText. Used by the HUD and the popup. |
 | `SegmentedChoice.qml` | Segmented enum control; `wrap: true` (with a width set) lets the chips wrap in a half-width card. |
@@ -951,7 +957,8 @@ Summarized from CLAUDE.md; read the full text there.
   work").
 - **Before any commit:** run `./bin/agentvoice-check`: static checks
   (settings ↔ UI, parse, shellcheck-ish, pinned downloads, QML property
-  lint, states drawn) then pytest, then a check that the run wrote nothing
+  lint -- qmllint's `missing-property`, and since M6 `duplicated-name` and
+  `duplicate-property-binding` -- states drawn) then pytest, then a check that the run wrote nothing
   in the tree. `AGENTVOICE_BOX=1` for real installs under
   bubblewrap when `install.sh` changes. CI (`.github/workflows/check.yml`)
   runs `check` and `full` (`AGENTVOICE_NO_SKIPS=1`).

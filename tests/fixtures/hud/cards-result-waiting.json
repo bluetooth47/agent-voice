@@ -23,7 +23,7 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "juno", "label": "Juno", "state": "idle", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "marks": [{"kind": "result"}]}
+  {"id": "juno", "label": "Juno", "state": "idle", "floor": false, "transcript": "", "reply": "The implementation plan is ready.", "kept": "", "for": "", "cut": false, "marks": [{"kind": "result"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

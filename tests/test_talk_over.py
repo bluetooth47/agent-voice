@@ -103,6 +103,9 @@ class Voice:
         #: Called as (text, chunk) before each chunk's watch: where a test
         #: puts the person's voice into the microphone.
         self.cue = None
+        #: The share a cut line reports, when a test needs one to the
+        #: character rather than a whole number of chunks.
+        self.cut_share = None
 
     def say(self, text, watch=None):
         self.said.append(text)
@@ -114,6 +117,8 @@ class Voice:
                 self.cue(text, i)
             if watch is not None and watch():
                 self.last_outcome = "stopped"
+                if self.cut_share is not None:
+                    self.last_played_share = self.cut_share
                 return 0.0
             self.last_played_share = (i + 1) / self.chunks
         self.last_outcome = "completed"
@@ -308,7 +313,7 @@ def test_the_capture_is_opened_for_the_listener(talk, monkeypatch):
     cards = {c["id"]: c for c in hearing[0]["cards"]}
     assert cards["sora"]["state"] == "hearing" and cards["sora"]["floor"]
     assert cards["main"]["state"] in ("thinking", "working")
-    assert {"kind": "cut"} in cards["main"]["marks"]
+    assert cards["main"]["cut"] is True
 
 
 def test_the_floor_keeps_listening_while_the_speaker_works(talk, monkeypatch):
@@ -342,11 +347,12 @@ def test_the_floor_keeps_listening_while_the_speaker_works(talk, monkeypatch):
 def test_our_own_voice_heard_back_is_not_sent(talk, monkeypatch, capsys, heard):
     """Echo that slipped past the detector: the transcript is what Theo
     actually said -- his first sentence whole, and of his second the
-    "Two hosts" that played before he was cut as its third chunk of six was
-    about to. Dropped, as M3 drops a name heard back."""
+    "Two hosts" that played before he was cut after one chunk of six (a
+    sixth of its characters, carried to the end of the word under way).
+    Dropped, as M3 drops a name heard back."""
     d = talk
     d.start_open_mic(d.crew["sora"], say=False)
-    theo = talk_over_theo(d, at=(1, 2))
+    theo = talk_over_theo(d, at=(1, 1))
     assert theo.speaker.said[0] == THEO_SAYS[0] and len(theo.speaker.said) == 2
     assert [w for _, w in d._played_lately] == [THEO_SAYS[0], "Two hosts"]
     record_dispatches(d, monkeypatch)
@@ -377,8 +383,9 @@ def test_a_bare_stop_said_over_the_reply_stops_the_speaker(talk, monkeypatch):
 # echo only when it is exactly the last words that played (`heard_last`).
 # Mutations, each seen red once: the filter moved back above the stop
 # branches (the two "ends on it" cases); `heard_back` in place of the
-# short-word rule (the bare name and the "yes"); the whole text stored for a
-# cut line in note_played (words past the part that played).
+# short-word rule (the bare name and the "yes"); the whole text, or a word
+# count, stored for a cut line in note_played (words past the part that
+# played, and the two long-word sentences).
 
 def theo_will_say(d, sentences):
     d._main.agent = GatedAgent(sentences)
@@ -418,24 +425,53 @@ def test_full_stop_said_over_a_reply_that_said_it_still_stops_everyone(
     assert called == [1] and d.sent == []
 
 
-def test_a_bare_name_the_reply_held_is_the_persons(talk, monkeypatch, capsys):
-    """ "Hazel." over a reply that said "Ask Hazel about it": routed to
-    Hazel, and the floor moves to her. Neither the capture nor the name is
-    an echo for occurring somewhere in a line said (mutation: judge the name
-    by `_said_lately` again, as `_name_heard_back` does elsewhere, and the
-    floor stays on Sora)."""
+ASK_HAZEL = ["Ask Hazel about it when she is free.", "Two hosts are left tonight."]
+NO_HAZEL = ["The rollout is on track for this evening.", "Two hosts are left tonight."]
+
+
+@pytest.mark.parametrize("heard,want", [
+    ("Hazel, check the docs", [("Hazel", "check the docs")]),
+    ("Hazel", []),                              # a bare name sends nothing
+], ids=["named-request", "bare-name"])
+def test_a_name_the_reply_held_is_routed_and_moves_no_floor(talk, monkeypatch, capsys,
+                                                            heard, want):
+    """Route, don't move (the person's choice, M6 review round 2). Over a
+    reply that said "Ask Hazel about it", the person's "Hazel, ..." is not an
+    echo -- the filter judges what played, and a short capture only by the
+    last words out -- so it is routed to Hazel. But M3's rule decides the
+    floor: a name found in what the agents just said moves nothing, so Sora
+    keeps it. Mutations: `heard_back` in place of the short-word rule (the
+    bare name is dropped as an echo before it is routed); the round-1
+    played-only judgement of the name for the floor (the floor moves)."""
     d = talk
-    theo_will_say(d, ["Ask Hazel about it when she is free.", "Two hosts are left tonight."])
+    theo_will_say(d, ASK_HAZEL)
     d.start_open_mic(d.crew["sora"], say=False)
     talk_over_theo(d, at=(1, 2))
     record_dispatches(d, monkeypatch)
-    drive_capture(d, monkeypatch, "Hazel")
+    drive_capture(d, monkeypatch, heard)
     out = capsys.readouterr().out
     assert "only our own voice" not in out
     assert "(talked over: for Hazel, by name)" in out
-    assert "its own voice" not in out
+    assert d.sent == want, d.sent
+    assert d.open_mic is d.crew["sora"], "the floor moved on a name the reply held"
+
+
+@pytest.mark.parametrize("heard,want", [
+    ("Hazel, check the docs", [("Hazel", "check the docs")]),
+    ("Hazel", []),
+], ids=["named-request", "bare-name"])
+def test_a_name_the_agents_did_not_say_moves_the_floor(talk, monkeypatch, heard, want):
+    """The other half of M3's rule, over a reply with no "Hazel" in it.
+    Mutation: let every name over a reply leave the floor alone and it
+    stays on Sora."""
+    d = talk
+    theo_will_say(d, NO_HAZEL)
+    d.start_open_mic(d.crew["sora"], say=False)
+    talk_over_theo(d, at=(1, 2))
+    record_dispatches(d, monkeypatch)
+    drive_capture(d, monkeypatch, heard)
+    assert d.sent == want, d.sent
     assert d.open_mic is d.crew["hazel"]
-    assert d.sent == []                         # a bare name sends nothing
 
 
 def test_a_bare_name_that_was_the_last_word_out_is_an_echo(talk, monkeypatch, capsys):
@@ -467,11 +503,54 @@ def test_words_past_the_part_that_played_are_the_persons(talk, monkeypatch):
     the whole text of a cut line and it is dropped as an echo)."""
     d = talk
     d.start_open_mic(d.crew["sora"], say=False)
-    talk_over_theo(d, at=(1, 2))
+    talk_over_theo(d, at=(1, 1))
     assert [w for _, w in d._played_lately][-1] == "Two hosts"
     record_dispatches(d, monkeypatch)
     drive_capture(d, monkeypatch, "two hosts are left")
     assert d.sent == [("Sora", "two hosts are left")], d.sent
+
+
+ASK_SORA_LATE = ("Okay so I will ask Sora about it, and then the deployment "
+                 "documentation is regenerated.")
+ASK_SORA_EARLY = "Unfortunately the comprehensive infrastructure migration means: ask Sora to fix it."
+
+
+@pytest.mark.parametrize("line,upto,heard,want", [
+    # Cut after "it,": a real echo of the part that played is dropped. Counted
+    # in words, the share remembered only "Okay so I will ask Sora" and this
+    # went to Sora as a request.
+    (ASK_SORA_LATE, "Okay so I will ask Sora about it,", "ask Sora about it", []),
+    # Cut after "migration": the person's own "ask Sora" is sent. Counted in
+    # words, the share remembered "...means: ask Sora" and this was dropped.
+    (ASK_SORA_EARLY, "Unfortunately the comprehensive infrastructure migration",
+     "ask Sora", [("Sora", "ask Sora")]),
+], ids=["long-words-after-the-cut", "long-words-before-it"])
+def test_what_played_is_cut_by_characters_not_words(talk, monkeypatch, line, upto, heard, want):
+    """The speaker's share is of characters, so the part remembered as
+    played is cut in characters and carried to the end of the word under way
+    (M6 review round 2). Mutation: count it in words again
+    (`words[:math.ceil(part * len(words))]`) and both go the wrong way."""
+    d = talk
+    theo_will_say(d, ["The rollout is on track for this evening.", line,
+                      "Both hosts go tonight after the backups."])
+    d._main.speaker.cut_share = len(upto) / len(line)
+    d.start_open_mic(d.crew["sora"], say=False)
+    talk_over_theo(d, at=(1, 1))
+    played = [w for _, w in d._played_lately][-1]
+    record_dispatches(d, monkeypatch)
+    drive_capture(d, monkeypatch, heard)
+    assert d.sent == want, (d.sent, played)
+    assert played == upto
+
+
+def test_the_cut_is_carried_to_the_end_of_the_word_under_way(daemon):
+    d = daemon
+    d._played_lately.clear()
+    d.note_played(ASK_SORA_LATE, "cut", len("Okay so I will ask So") / len(ASK_SORA_LATE))
+    d.note_played(ASK_SORA_EARLY, "cut", len("Unfortunately ") / len(ASK_SORA_EARLY))
+    d.note_played("one two", "cut", 1.0)
+    assert [w for _, w in d._played_lately] == [
+        "Okay so I will ask Sora", "Unfortunately", "one two"]
 
 
 def test_heard_last():
@@ -522,7 +601,7 @@ def test_what_played_is_remembered_by_outcome(daemon):
     d = daemon
     d._played_lately.clear()
     d.note_played("one two three four", "said")
-    d.note_played("five six seven eight", "cut", 0.5)
+    d.note_played("five six seven eight", "cut", 0.3)    # "five s" of 20
     d.note_played("nine ten", "cut", None)          # cannot say how far: nothing
     d.note_played("eleven twelve", "unsaid")
     d.note_played("thirteen", "cut", 0.0)
@@ -662,68 +741,127 @@ def test_the_journal_says_who_it_went_to_and_not_what(talk, monkeypatch, capsys)
 
 # --- the speaker's later sentences --------------------------------------------------
 
-def cut_marks(d):
+def cut_cards(d):
+    """The ids of the cards listed now whose exchange is marked cut."""
     _, extra = d._compose("listening", {})
-    return [c["id"] for c in extra.get("cards", ()) if {"kind": "cut"} in c["marks"]]
+    return [c["id"] for c in extra.get("cards", ()) if c["cut"]]
 
 
-def test_the_rest_is_shown_not_said_and_the_mark_lasts_the_exchange(talk):
-    """The rest of the answer is on the card, not said. The `cut` mark stays
-    while that exchange is the one shown -- after the turn too, which
-    `voice_cut` itself does not outlast -- and goes at the next request to
-    him (manager's decision, M6 review round 1). Mutation: drop the
-    `cut_shown` half of the card's condition and the mark is gone at the
-    turn's end."""
+def listed(d):
+    _, extra = d._compose("listening", {})
+    return [c["id"] for c in extra.get("cards", ())]
+
+
+def record_cards(d, monkeypatch):
+    """Every payload's cards as written to the state file, by id."""
+    got = []
+    real = d.state._write
+
+    def write(state, extra):
+        real(state, extra)
+        got.append({c["id"]: c for c in (d.state._last.get("cards") or [])})
+    monkeypatch.setattr(d.state, "_write", write)
+    return got
+
+
+def test_the_rest_is_shown_not_said_and_cut_fades_with_the_reply(talk, monkeypatch):
+    """The rest of the answer is on the card, not said, flagged `cut`. When
+    the turn ends the card leaves the list like any finished reply -- `cut`
+    is never by itself a reason to list it -- and its last listing carried
+    the whole reply and `cut`, which is what the HUD lingers for hudLingerMs
+    and fades (the person's choice in review round 2: fade with the reply;
+    `test_a_lingering_row_keeps_cut` holds the QML half). Mutation: make
+    `cut` a reason to list a card and Theo stays listed after his turn."""
     d = talk
     d.pipe.conversation = True      # follow-up windows on: none opens for him
+    payloads = record_cards(d, monkeypatch)
     theo = talk_over_theo(d)
     assert theo.speaker.said == [THEO_SAYS[0]]
     assert theo.last["reply"] == " ".join(THEO_SAYS)
     _, extra = d._compose("listening", {})
     main = next(c for c in extra["cards"] if c["id"] == "main")
-    assert {"kind": "cut"} in main["marks"]
+    assert main["cut"] is True and main["marks"] == []
     assert main["state"] in ("thinking", "working")
     assert "Both tonight." in main["reply"]
     theo.agent.gate.set()
     theo.thread.join(5)
     assert not theo.voice_cut
     assert not theo.follow_up, "a reply talked over opened a window for itself"
-    assert cut_marks(d) == ["main"], "the mark went with the turn"
-    # The next request to him: a new exchange, with its voice and no mark.
-    theo.agent = GatedAgent(["Fresh answer."])
-    theo.agent.gate.set()
-    d._frames = queue.Queue()
-    assert d.real_dispatch(theo, "again", {"transcript": "again"})
-    assert cut_marks(d) == []
-    theo.thread.join(5)
-    assert theo.speaker.said[-1] == "Fresh answer."
-    assert cut_marks(d) == []
+    # Gone from the list at the turn's end, as any finished reply is ...
+    assert "main" not in listed(d), "cut kept a finished card listed"
+    assert payloads and "main" not in payloads[-1]
+    # ... and the listing it left from carried the whole reply, cut.
+    last = [p["main"] for p in payloads if "main" in p][-1]
+    assert last["cut"] is True and "Both tonight." in last["reply"]
 
 
-def test_the_mark_is_not_on_the_lock_screen_nor_after_it(talk):
+def test_cut_stays_with_the_exchange_while_it_is_shown(talk):
+    """Listed again for another reason -- here the floor -- while that
+    exchange is still the one shown, the card still says cut; the next
+    request to him is a new exchange, with its voice and no `cut`.
+    Mutations: drop the `cut_shown` half of the condition, or its clearing
+    in dispatch(), and one of the two asserts goes."""
     d = talk
     theo = talk_over_theo(d)
     theo.agent.gate.set()
     theo.thread.join(5)
-    assert cut_marks(d) == ["main"]
+    d.start_open_mic(theo, say=False)
+    assert cut_cards(d) == ["main"]
+    theo.agent = GatedAgent(["Fresh answer."])
+    theo.agent.gate.set()
+    d._frames = queue.Queue()
+    assert d.real_dispatch(theo, "again", {"transcript": "again"})
+    assert cut_cards(d) == []
+    theo.thread.join(5)
+    assert theo.speaker.said[-1] == "Fresh answer."
+    assert cut_cards(d) == []
+
+
+def test_cut_is_not_on_the_lock_screen_nor_after_it(talk):
+    d = talk
+    theo = talk_over_theo(d)
+    assert cut_cards(d) == ["main"]
     assert d.apply_lock_command("lock")
     state, extra = d._compose("listening", {})
     assert state == "locked" and "cards" not in extra
     assert "cut" not in str(extra)
     assert d.apply_lock_command("unlock")
-    assert cut_marks(d) == []
+    theo.agent.gate.set()
+    theo.thread.join(5)
+    d.start_open_mic(theo, say=False)
+    assert "main" in listed(d) and cut_cards(d) == []
 
 
-def test_the_mark_goes_when_the_readout_clears(talk):
-    """An exchange cleared from the readout is stale: its mark goes with
-    its words."""
+def test_cut_goes_when_the_readout_clears(talk):
+    """An exchange cleared from the readout is stale: `cut` goes with its
+    words."""
     d = talk
     theo = talk_over_theo(d)
     theo.agent.gate.set()
     theo.thread.join(5)
-    assert cut_marks(d) == ["main"]
+    d.start_open_mic(theo, say=False)
+    assert cut_cards(d) == ["main"]
     d._readout_cleared()
-    assert not theo.cut_shown and cut_marks(d) == []
+    assert not theo.cut_shown and cut_cards(d) == []
+
+
+def test_a_lingering_row_keeps_cut():
+    """The QML half of "fade with the reply": syncCards copies the card's
+    `cut` into its row, the leaving branch -- which drops marks, outline and
+    state at once (finding 3) -- leaves `cut` alone, and the card draws the
+    note from its own `cut` in fixed words, not through the marks."""
+    hud = (ROOT / "Hud.qml").read_text()
+    sync = hud[hud.index("function syncCards()"):]
+    sync = sync[:sync.index("\n  }\n")]
+    assert "cut: c.cut === true," in sync
+    leaving = sync[sync.index("if (seen[r.cardId] === true) continue"):]
+    assert "cut" not in leaving
+    assert "cut: row.model.cut" in hud
+    card = (ROOT / "ui" / "HudCard.qml").read_text()
+    assert "property bool cut: false" in card
+    note = card[card.index("visible: card.stacked && card.cut"):]
+    assert note.index('text: "Voice cut: text only"') < note.index("}")
+    assert '"cut"' not in card[card.index("function markWords("):card.index("function markRows(")]
 
 
 def test_cut_sentences_publish_thinking_not_speaking(talk, monkeypatch):
@@ -919,6 +1057,27 @@ def test_the_overlay_closes_only_once_the_check_has_started():
     assert re.search(r"onRunningChanged: if \(!running && !began\)\s*\n\s*"
                      r"root\.micCheckNote = \"The check could not be opened", proc), proc
     assert "exitCode" not in proc
+    # Declared once: twice is a compile error that leaves the whole overlay
+    # unloaded (M6 review round 2).
+    assert len(re.findall(r"^\s*property string micCheckNote\b", src, re.M)) == 1
+
+
+def test_a_second_click_while_the_check_is_open_says_so():
+    """With the first launcher still running, `running = true` does nothing
+    (no onStarted), and resetting `began` made its later end read as "the
+    launcher is missing". So the function says the check is open and
+    returns before touching anything; the note goes when the launcher does
+    (M6 review round 2)."""
+    src = (ROOT / "Settings.qml").read_text()
+    body = _function(src, "checkMicrophone")
+    guard = re.search(r"if \(micChecker\.running\) \{\s*micCheckNote = micCheckOpenNote\s*"
+                      r"return\s*\}", body)
+    assert guard, body
+    assert guard.end() < body.index("micChecker.began = false")
+    assert 'readonly property string micCheckOpenNote: "The check is already open."' in src
+    proc = re.search(r"Process \{\s*id: micChecker\b(.*?)\n  \}", src, re.S).group(1)
+    assert re.search(r"else if \(!running && root\.micCheckNote === root\.micCheckOpenNote\)"
+                     r"\s*root\.micCheckNote = \"\"", proc), proc
 
 
 def test_the_page_draws_every_why_and_the_line_after_a_pass():

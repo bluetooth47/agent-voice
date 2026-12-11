@@ -23,7 +23,7 @@
  "open_mic": {},
  "floor": {"id": "main", "label": "Theo", "open": false, "window": "followup"},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "The build is green.", "for": "", "marks": []}
+  {"id": "main", "label": "Theo", "state": "listening", "floor": true, "transcript": "", "reply": "", "kept": "The build is green.", "for": "", "cut": false, "marks": []}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

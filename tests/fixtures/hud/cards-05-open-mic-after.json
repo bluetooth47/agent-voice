@@ -23,8 +23,8 @@
  "open_mic": {"who": "Sora", "id": "sora", "until": 1796731800},
  "floor": {"id": "sora", "label": "Sora", "open": true, "window": "capture", "until": 1796731800},
  "cards": [
-  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout.", "kept": "", "for": "", "marks": []},
-  {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "Sora, check the rollout notes.", "reply": "", "kept": "", "for": "", "marks": [{"kind": "woken"}]}
+  {"id": "main", "label": "Theo", "state": "thinking", "floor": false, "transcript": "", "reply": "Checking the rollout.", "kept": "", "for": "", "cut": false, "marks": []},
+  {"id": "sora", "label": "Sora", "state": "hearing", "floor": true, "transcript": "Sora, check the rollout notes.", "reply": "", "kept": "", "for": "", "cut": false, "marks": [{"kind": "woken"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }

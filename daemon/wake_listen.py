@@ -6810,15 +6810,23 @@ class Daemon:
         played = getattr(self, "_played_lately", None)
         if played is None:
             played = self._played_lately = collections.deque(maxlen=24)
-        words = str(text or "").split()
+        line = str(text or "")
         if outcome == "cut":
             try:
                 part = max(0.0, min(1.0, float(share)))
             except (TypeError, ValueError):
                 part = 0.0
-            words = words[:math.ceil(part * len(words))]
+            # The share is of characters (the speaker measures it by text
+            # length), so the cut is made in characters and carried to the
+            # end of the word under way -- never counted in words, which
+            # long and short words make wrong both ways (M6 review round 2).
+            head = line[:math.ceil(part * len(line))]
+            if head and not head[-1].isspace():
+                head += re.match(r"\S*", line[len(head):]).group(0)
+            line = head
         elif outcome != "said":
-            words = []
+            line = ""
+        words = line.split()
         if words:
             played.append((time.time(), " ".join(words)))
 
@@ -7587,15 +7595,17 @@ class Daemon:
                 transcript = str(last.get("transcript", "") or "")
                 reply = str(last.get("reply", "") or "")
                 kept, stale = "", self._is_stale(p)
-            # The mark stays with the exchange it belongs to (`cut_shown`),
-            # after the turn too, and never on one cleared from the readout.
+            # Multi-agent M6: `cut` goes with the exchange it belongs to
+            # (`cut_shown`, after the turn too), never on one cleared from
+            # the readout. A card flag rather than a mark (review round 2,
+            # "fade with the reply"): it lists no card by itself, and a card
+            # that leaves the list lingers with it and fades with the reply.
             cut = bool(crew and getattr(p, "voice_cut", False))
-            cut_mark = bool(crew and not stale
-                            and (cut or getattr(p, "cut_shown", False)))
+            exchange_cut = bool(crew and not stale
+                                and (cut or getattr(p, "cut_shown", False)))
             if cut and activity == "speaking":
-                # Multi-agent M6: talked over, it is still working and says
-                # nothing more; its card says so, and the words keep coming
-                # as text under the `cut` mark.
+                # Talked over, it is still working and says nothing more; its
+                # card says so, and the words keep coming as text under `cut`.
                 activity = "thinking"
             records.append(hud_cards.Record(
                 id=collab.external(p.id),
@@ -7604,9 +7614,9 @@ class Daemon:
                 stale=stale, waiting=bool(getattr(p, "waiting", False)),
                 working_for=self.collab.working_for(p) if p.busy else "",
                 tool=bool(getattr(p, "tool_started", False)),
+                cut=exchange_cut,
                 marks=(tuple(marks.get(collab.external(p.id), ()))
                        + (({"kind": "woken"},) if p is woken else ())
-                       + (({"kind": "cut"},) if cut_mark else ())
                        + self._quiet_marks(p))))
         mic = hud_cards.Mic(
             state=mic_state,
@@ -7843,7 +7853,7 @@ class Daemon:
                 if typed:
                     print(f"  {DIM}(only a name — nothing to send){OFF}")
                 else:
-                    self._bare_name(p, heard_at, kind)
+                    self._bare_name(p, heard_at)
                 return
         if self.guide_persona() is not None and is_guide_end(text):
             self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
@@ -7859,7 +7869,7 @@ class Daemon:
                 p.stop()
                 print(f"  {DIM}(stopping {p.label}){OFF}")
             return
-        if name and not typed and not self._name_heard_back(name, heard_at, kind):
+        if name and not typed and not self._name_heard_back(name, heard_at):
             # Named on the open microphone: it is that agent's now.
             self.address_floor(p, "talk" if kind == "talk" else "name")
         if self.voice_command(p, text):
@@ -7884,26 +7894,19 @@ class Daemon:
         else:
             self.dispatch(p, text, last, clock)
 
-    def _name_heard_back(self, name: str, heard_at: float | None,
-                         kind: str = "") -> bool:
+    def _name_heard_back(self, name: str, heard_at: float | None) -> bool:
         """Whether a name may be the agent's own voice coming back to the
         microphone: "I'll ask Sora" said aloud, heard over a reply with a
         headset or barge-in. The same check `sentence_command` makes of a
         command (`_command_refused`); such a name moves no floor.
 
-        Words said over a reply (`kind` "barge", with extra agents) are
-        judged as `_own_voice_back` judged the whole capture: against what
-        actually played, and a name only when it is the last word that did
-        (multi-agent M6). "Hazel." said over "Ask Hazel about it" is the
-        person asking for Hazel, and the reply holding her name somewhere
-        does not make it an echo."""
+        Kept as M3 wrote it for words said over a reply too (multi-agent M6,
+        the person's choice in review round 2: route, don't move). What a
+        capture is *routed* by is `_own_voice_back`, judged against what
+        actually played, so "Hazel, check the docs" said over "Ask Hazel
+        about it" goes to Hazel; whether her name moves the floor is judged
+        here against every line said lately, so it does not."""
         if heard_at is None:
-            return False
-        if kind == "barge" and self.crew:
-            if self._own_voice_back(name, heard_at):
-                print(f"  {DIM}(name not taken for the floor: its own voice){OFF}",
-                      flush=True)
-                return True
             return False
         for _began, ended, said in list(getattr(self, "_said_lately", ())):
             if ended >= heard_at - self.OWN_VOICE_S and heard_back(name, said):
@@ -7937,12 +7940,12 @@ class Daemon:
             return heard_last(text, max(recent, key=lambda e: e[0])[1])
         return any(heard_back(text, said) for _ended, said in recent)
 
-    def _bare_name(self, p: Persona, heard_at: float | None, kind: str = "") -> None:
+    def _bare_name(self, p: Persona, heard_at: float | None) -> None:
         """Only a name ("Sora."): nothing to send, and that agent is the one
         listening next (multi-agent M3, F9). With open mic on the floor
         moves to it and its window opens when it is free; with it off its
         window opens as after Continue."""
-        if self._name_heard_back(p.name, heard_at, kind):
+        if self._name_heard_back(p.name, heard_at):
             print(f"  {DIM}(only a name — nothing to send){OFF}")
             return
         print(f"  {DIM}(only a name — listening for {p.label or 'it'}){OFF}",

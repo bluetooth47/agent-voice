@@ -17,9 +17,10 @@ for. Now:
   working; the rest of its answer appears on its card marked "voice cut:
   text only", and nothing more of that turn is said aloud. Its turn ends
   only if you ask it something new ("Theo, never mind, do X") or say stop.
-  The mark stays on the card while that exchange is the one shown, after
-  the turn has finished too, and goes at your next request to that agent,
-  a lock, or when the readout clears it.
+  When its turn ends the card lingers and fades like any finished reply,
+  still saying "voice cut", and then goes; the mark never keeps a card on
+  screen by itself. It goes at once at a lock, at your next request to that
+  agent, or when the readout clears it.
 - **Your words go to one agent**: the one you name, or with no name the
   one with the floor (the outline), not the one that was talking. If the
   agent with the floor is busy with a turn of its own, unnamed words go to
@@ -27,11 +28,14 @@ for. Now:
   A cough goes nowhere and cuts nothing else.
 - **The agents' own words heard back are dropped, and nothing else is.**
   What you said is compared with what actually came out of the speaker --
-  the part of a cut sentence that played, not the rest -- and "stop" and
-  "full stop" are taken before that comparison, so a reply that said "I
-  can stop the build" cannot turn your "stop" into an echo. A word or two
-  ("Hazel", "yes") counts as an echo only when it is exactly the last
-  thing the speaker said.
+  the part of a cut sentence that played, measured in characters to the
+  end of the word under way, not the rest -- and "stop" and "full stop" are
+  taken before that comparison, so a reply that said "I can stop the
+  build" cannot turn your "stop" into an echo. A word or two ("Hazel",
+  "yes") counts as an echo only when it is exactly the last thing the
+  speaker said. A name the agents just said still does not move the open
+  mic's floor: "Hazel, check the docs" said over "Ask Hazel about it" goes
+  to Hazel, and the floor stays where it was.
 - **A lock or a lent microphone ends a talk-over still waiting** to become
   a capture: nothing recorded before the lock is heard after the unlock. A
   mute ends it too, and keeps the card's mark.
@@ -45,7 +49,12 @@ for. Now:
   **Check microphone** button that runs the check. A pass switches nothing
   on, so the check now says where the switch is, and so does the page. The
   overlay closes once the check's terminal has started; if it could not
-  start, the page says so at once instead of closing on nothing.
+  start, the page says so at once instead of closing on nothing, and a
+  second click while the check is still open says that it is.
+- `./bin/agentvoice-check` now also fails on a QML property declared twice
+  (qmllint's `duplicated-name` and `duplicate-property-binding`): one
+  reached review in this milestone, and it would have stopped the settings
+  overlay from loading at all.
 - No setting was added, removed or renamed. With one agent nothing changed.
 
 ## Multi-agent M3 · One mic floor (2026-12-08)

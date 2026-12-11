@@ -25,7 +25,7 @@
  "open_mic": {},
  "floor": {},
  "cards": [
-  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "Theo", "marks": [{"kind": "task", "other": "Theo"}]}
+  {"id": "hazel", "label": "Hazel", "state": "working", "floor": false, "transcript": "", "reply": "", "kept": "", "for": "Theo", "cut": false, "marks": [{"kind": "task", "other": "Theo"}]}
  ],
  "talk_over": {"available": false, "why": "off"}
 }
