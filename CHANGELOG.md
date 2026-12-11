@@ -19,7 +19,9 @@ for. Now:
   only if you ask it something new ("Theo, never mind, do X") or say stop.
   When its turn ends the card lingers and fades like any finished reply,
   still saying "voice cut", and then goes; the mark never keeps a card on
-  screen by itself. It goes at once at a lock, at your next request to that
+  screen by itself, and is never on a card with no reply, nor on an earlier
+  exchange when a line said in that agent's voice afterwards is talked
+  over. It goes at once at a lock, at your next request to that
   agent, or when the readout clears it.
 - **Your words go to one agent**: the one you name, or with no name the
   one with the floor (the outline), not the one that was talking. If the
@@ -35,7 +37,8 @@ for. Now:
   "yes") counts as an echo only when it is exactly the last thing the
   speaker said. A name the agents just said still does not move the open
   mic's floor: "Hazel, check the docs" said over "Ask Hazel about it" goes
-  to Hazel, and the floor stays where it was.
+  to Hazel, and the floor stays where it was. "Hazel" alone there does
+  nothing, and the readout says so: "heard Hazel — say what it's for".
 - **A lock or a lent microphone ends a talk-over still waiting** to become
   a capture: nothing recorded before the lock is heard after the unlock. A
   mute ends it too, and keeps the card's mark.

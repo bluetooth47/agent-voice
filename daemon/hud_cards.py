@@ -26,7 +26,8 @@ The rules a reader needs:
   words, so a lingering row keeps it and it fades with the reply; it is not
   a mark, because a mark is live state that goes the moment its payload
   does (finding 3), and it is never by itself a reason to list a card. False
-  on a stale record, and absent with every card from a locked payload.
+  on a stale record and on a card with no reply, and absent with every card
+  from a locked payload.
 - **Stale words stay gone** (finding 4, F30). A record marked `stale` gives a
   card with empty `transcript`, `reply` and `kept`, until that agent
   publishes something new. The daemon decides staleness in one place
@@ -253,7 +254,9 @@ def _card(rec: Record, *, hearing: bool, listening: bool, floor: bool) -> dict:
     return {"id": rec.id, "label": rec.label, "state": state, "floor": floor,
             "transcript": newest(transcript), "reply": newest(reply),
             "kept": newest(kept), "for": task["other"] if task else "",
-            "cut": bool(rec.cut and not rec.stale), "marks": marks}
+            # Only on a card with a reply to have been cut: never an empty
+            # card saying "voice cut" (M6 review round 3).
+            "cut": bool(rec.cut and not rec.stale and reply), "marks": marks}
 
 
 def compose(records, mic: Mic = Mic(), open_mic: dict | None = None,

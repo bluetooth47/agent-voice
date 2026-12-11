@@ -489,12 +489,16 @@ Notes and collaboration exist only for Claude Code and Codex
   rule routes; it never moves the floor. Whether a name moves the floor is
   M3's `_name_heard_back`, unchanged: a name found in any line said lately
   moves nothing, so "Hazel, check the docs" said over "Ask Hazel about it"
-  goes to Hazel and Sora keeps the floor.
+  goes to Hazel and Sora keeps the floor; a bare "Hazel" there sends and
+  moves nothing and says so on the HUD (`_note_bare_name`: "heard Hazel —
+  say what it's for", the label in fixed words, the `_wake_note` slot).
   `voice_cut` clears at `dispatch()`, at the turn's end, and for an agent
   with no turn at the run loop's next wake-phase pass. The card's `cut`
   flag (`Record.cut`, a card field beside `marks`, not a mark) outlasts it:
-  `Persona.cut_shown`, set with `voice_cut`, keeps it while that exchange
-  is shown (never on a stale one) and is cleared by the next `dispatch()`
+  `Persona.cut_shown`, set with `voice_cut` only for a sentence of that
+  agent's own running turn (`busy` and `_in_turn()`: a line the loop says
+  in an idle agent's voice is cut and marks nothing), keeps it while that
+  exchange is shown (never on a stale one) and is cleared by the next `dispatch()`
   to that agent, `_readout_cleared()` and `_forget_talk_over()`. It is
   never a reason to list a card: a finished turn's card leaves the list
   like any other, and the HUD lingers the row with its exchange, `cut`

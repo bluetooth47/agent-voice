@@ -908,6 +908,92 @@ def test_a_cut_line_said_by_the_run_loop_lasts_only_that_moment(talk, monkeypatc
     assert sora.speaker.said == ["Okay."]
 
 
+def talk_over_a_loop_line(d, monkeypatch, who):
+    """The run loop says a line in `who`'s voice with no turn of its own
+    under way (as _say_for says "Passing this chat to Hazel."), the person
+    talks over it, and the loop takes its next look."""
+    d._frames = queue.Queue()
+    d._frames.put(frame_loop.LOUD)
+    d._barge = StubBarge(fire_on=1)
+    with d._as(who):
+        assert d.speak("Passing this chat to Hazel.", 0) == "cut"
+    assert who.voice_cut and not who.busy
+    # Before the loop's next look too: a voice cut with no turn under way
+    # marks no card (mutation: drop `p.busy` from the card's condition).
+    if d.open_mic is who:
+        assert card_of(d, who.id)["cut"] is False
+    record_dispatches(d, monkeypatch)
+    frame_loop.drive(d, monkeypatch, [frame_loop.QUIET, frame_loop.stop()],
+                     pipe=crew_pipe(""))
+    assert not who.voice_cut
+
+
+def card_of(d, ident):
+    _, extra = d._compose("listening", {})
+    return next(c for c in extra["cards"] if c["id"] == ident)
+
+
+def test_a_loop_line_talked_over_does_not_mark_the_last_exchange(talk, monkeypatch):
+    """Review round 3: Sora's last exchange was heard in full; a line the loop
+    said in her voice afterwards was talked over. That line is cut, her
+    exchange is not, and her card (listed for the floor) says no `cut`.
+    Mutation: set `cut_shown` for any talk-over again (drop `who.busy and
+    self._in_turn()`) and the card says cut."""
+    d = talk
+    sora = d.crew["sora"]
+    d.start_open_mic(sora, say=False)
+    sora.last = {"transcript": "is the build green", "reply": "The build is green."}
+    talk_over_a_loop_line(d, monkeypatch, sora)
+    assert d.open_mic is sora
+    card = card_of(d, "sora")
+    assert card["reply"] == "The build is green."
+    assert card["cut"] is False and not sora.cut_shown
+
+
+def test_an_empty_card_never_says_cut(talk, monkeypatch):
+    """Review round 3: Sora with no exchange, holding the floor, a loop line
+    in her voice talked over: her card is idle with no reply, and no `cut`
+    -- the HUD would draw "Voice cut: text only" on an empty card."""
+    d = talk
+    sora = d.crew["sora"]
+    d.start_open_mic(sora, say=False)
+    talk_over_a_loop_line(d, monkeypatch, sora)
+    assert d.open_mic is sora
+    card = card_of(d, "sora")
+    assert (card["state"], card["reply"], card["cut"]) == ("idle", "", False)
+
+
+def test_the_composer_gives_cut_only_with_a_reply():
+    """The contract's rule, in the composer and not only in the fixtures.
+    Mutation: drop the `and reply` and the empty card says cut."""
+    from hud_cards import Mic, Record, compose
+    open_mic = {"id": "sora", "label": "Sora", "until": 9}
+    for reply, want in (("", False), ("The build is green.", True)):
+        out = compose([Record(id="main", label="Theo"),
+                       Record(id="sora", label="Sora", reply=reply, cut=True)],
+                      Mic(), open_mic)
+        sora = next(c for c in out["cards"] if c["id"] == "sora")
+        assert sora["cut"] is want, (reply, sora)
+
+
+def test_a_bare_name_the_reply_held_says_why_it_did_nothing(talk, monkeypatch, capsys):
+    """Review round 3: "Hazel" over "Ask Hazel about it" moves nothing by
+    M3's rule; a control that does nothing must say why. The HUD's note is
+    fixed words around her label, and the journal gets no words of it.
+    Mutation: drop the `_note_bare_name` call and there is no notice."""
+    d = talk
+    theo_will_say(d, ASK_HAZEL)
+    d.start_open_mic(d.crew["sora"], say=False)
+    talk_over_theo(d, at=(1, 2))
+    record_dispatches(d, monkeypatch)
+    payloads, _ = drive_capture(d, monkeypatch, "Hazel")
+    notes = [p.get("notice", "") for _, p in payloads if p.get("notice")]
+    assert "heard Hazel — say what it's for" in notes, notes
+    assert d.wake_note_line() == "heard Hazel — say what it's for"
+    assert d.sent == [] and d.open_mic is d.crew["sora"]
+    assert "say what it" not in capsys.readouterr().out
+
+
 def test_with_one_agent_nothing_changes(daemon):
     """No crew: the barge watch interrupts and cancels as it always did, and
     voice_cut is never set."""

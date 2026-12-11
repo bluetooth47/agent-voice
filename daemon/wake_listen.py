@@ -4808,7 +4808,15 @@ class Daemon:
                         # stops this sentence; `voice_cut` makes speak()
                         # show the rest of the turn and say none of it.
                         self._barged_listener = self.open_mic or who
-                        who.voice_cut = who.cut_shown = True
+                        who.voice_cut = True
+                        # The card's `cut` belongs to an exchange: only a
+                        # sentence of this agent's own running turn marks
+                        # it. A line the loop said in its voice with no turn
+                        # under way ("Passing this chat to Hazel.") is cut
+                        # and nothing more; its last exchange, heard in
+                        # full, is not touched (M6 review round 3).
+                        if who.busy and self._in_turn():
+                            who.cut_shown = True
                         print(f"  {YEL}heard you over us — voice cut, "
                               f"{who.label or 'the agent'} keeps working{OFF}",
                               flush=True)
@@ -5032,6 +5040,15 @@ class Daemon:
 
     def _note_unconfirmed(self, label: str) -> None:
         self._wake_note = (f"{label}: heard, not confirmed", time.time() + WAKE_NOTE_S)
+        if getattr(self, "_mic_shown", None) is not None:
+            self._recompose()
+
+    def _note_bare_name(self, label: str) -> None:
+        """"heard Hazel — say what it's for" on the HUD for WAKE_NOTE_S: a
+        bare name that the agents had just said themselves sends nothing
+        and moves no floor (M3's rule), and says so (multi-agent M6). The
+        same slot, lifetime and lock handling as `_note_unconfirmed`."""
+        self._wake_note = (f"heard {label} — say what it's for", time.time() + WAKE_NOTE_S)
         if getattr(self, "_mic_shown", None) is not None:
             self._recompose()
 
@@ -7601,8 +7618,11 @@ class Daemon:
             # "fade with the reply"): it lists no card by itself, and a card
             # that leaves the list lingers with it and fades with the reply.
             cut = bool(crew and getattr(p, "voice_cut", False))
+            # A voice cut marks the card only for a turn under way (review
+            # round 3): a line the loop said for an idle agent was cut, and
+            # its last exchange was not.
             exchange_cut = bool(crew and not stale
-                                and (cut or getattr(p, "cut_shown", False)))
+                                and ((cut and p.busy) or getattr(p, "cut_shown", False)))
             if cut and activity == "speaking":
                 # Talked over, it is still working and says nothing more; its
                 # card says so, and the words keep coming as text under `cut`.
@@ -7947,6 +7967,10 @@ class Daemon:
         window opens as after Continue."""
         if self._name_heard_back(p.name, heard_at):
             print(f"  {DIM}(only a name — nothing to send){OFF}")
+            # A control that does nothing must say why (M6 review round 3):
+            # the name was in what the agents just said, so by M3's rule it
+            # moves nothing. Fixed words around the label, never the words.
+            self._note_bare_name(p.label or (p.name or "").title())
             return
         print(f"  {DIM}(only a name — listening for {p.label or 'it'}){OFF}",
               flush=True)
