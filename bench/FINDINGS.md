@@ -2986,3 +2986,40 @@ floor, because a name followed by words is exactly what "Sora, check the
 build" is, and the routing rules send it.
 
 Still not measured: anybody's own voice, and any name but these five.
+
+## 64. The multi-agent redesign: what was recorded, and what nobody has measured
+
+Written 2026-12-11 for M8 of the multi-agent plan, from the recordings the
+milestones committed and their own sections above (§62, §63). Nothing new
+was run for it.
+
+**What a quiet turn looks like on the wire** (M10, recorded 2026-12-08 on
+the i7-1185G7, `tests/fixtures/quiet/`, each replayed by the tests on a
+fake clock). These are why "quiet" and "hung" are now two limits:
+
+| recording | CLI | what the stream showed |
+|---|---|---|
+| `claude-quiet-150.json` | claude 2.1.337 | a 150 s foreground command (`python3 -c 'import time; time.sleep(150)'`; a bare `sleep 150` is refused by the CLI): a `tool_progress` heartbeat every 30 s until the result, so no gap longer than 30 s. The old 90 s idle limit already survived it |
+| `codex-sleep-150.json` | codex-cli 0.174.0 | `sleep 150`: `item.started`, then nothing at all for 149.9 s, then `item.completed`. The 90 s idle limit would have killed it; an item started and not completed is now "in flight" |
+| `codex-image.json` | codex-cli 0.174.0 | an image: the image call is not in `codex exec --json`'s stream at all, 23.2 s of silence with nothing in flight. Only a delegated task's working limit covers it; in an ordinary turn it keeps the idle limit |
+| `codex-plan.json` | codex-cli 0.174.0 | asked for a plan: no `todo_list` item (its plan tool was unavailable), every item started and completed together, nothing in flight between them |
+
+One recording each, one evening, two CLI versions: a later CLI may write
+something else, and the replay tests are what will say so.
+
+**What the redesign rests on and nobody has measured** (each is a step in
+`docs/multi-agent-hand-test.md`):
+
+- **Names inside a window, in a person's voice.** §63 is synthetic speech
+  only. `bench/window_names.py --record` is written and has not been run.
+- **Talking over a reply with a crew, on a real headset.** M6's echo filter
+  compares what you said with what the speaker had played, in characters.
+  It was tested on scripted text. Nobody has measured how often a real
+  headset's leftover echo, or a real voice over a reply, reaches it. §21's
+  "the headset cancels its own echo" is one headset, measured before M6.
+- **The six acting calls a minute** (`RATE_PER_MIN`, unchanged by M11):
+  whether it ever refuses a manager briefing four agents in ordinary use.
+- **The state file with real agents.** §62 is a scripted timeline. Nobody
+  has watched a live payload's size or write rate with a real crew talking.
+- **The readout's click-through on live Hyprland.** M2 proved the mask under
+  a headless sway with a virtual pointer only.

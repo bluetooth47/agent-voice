@@ -5,6 +5,61 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M8 · Wrap-up (2026-12-11)
+
+The last milestone of the multi-agent plan: what a person reads and what an
+agent is told now match what M0 to M12 built. No behaviour changed.
+
+- **The Agent Voice skill** (`agentvoice_skill.py`) now explains the cards,
+  every way the floor moves (`mic_floor.HOWS`, a pass and Continue
+  included), that a name on its own inside an open window moves nothing,
+  stopping one agent (by voice, its card, and `agentvoice stop-agent ID`
+  among the commands to suggest, with where the id is), and talking over a
+  reply with a crew: with open mic off, or the floor's holder busy, unnamed
+  words go to the agent talked over and replace its turn. M3 and M9 had
+  already brought in the floor and "work keeps running". The new settings
+  come in from the manifest and pages as before. The skill is cut to fit
+  20,000 characters by shortening the settings' notes (90, 60, 40, then 20
+  characters). Measured with plain-word wake phrases: one, three or five
+  agents still fit at 40, as before M8 (one agent with a 40-character
+  label 19,659; five such agents 19,935). Nine agents fit at 40 only with
+  labels of 16 characters or less (with the suite's three-word phrase);
+  with 20-character labels they need 20 (20,031 at 40), and the suite's
+  worst case, nine agents with 40-character labels, is 20,211 at 40 and
+  builds at 20 (18,735). Before M8 every one of
+  these fitted at 40 (that worst case 19,601).
+- **The tour's stops 6 and 7** call the readout a card, say that each agent
+  gets one with its own Stop, and say what "Has the floor" means. They
+  already lit the floor's card (M2).
+- **README**: the cards and what their marks mean, stopping one agent, the
+  floor, a name inside a window, talking over one agent of several, the task
+  bounds. New pictures, made with `bench/preview/preview.sh` on Tokyo Night
+  from synthetic data: the hero (the popup now says who has the floor and
+  offers Open chat), the readout as cards (fixture
+  `cards-contract-example`), the Conversation page with open mic on, and
+  Chats (the agents' colours changed in M2). They have new file names, except
+  the hero, because CLAUDE.md names `hero.png`. Every one, and the
+  mock-up frames, was rendered from a scratch copy of the worktree in which
+  `bench/preview/targets/Backdrop.qml` was moved from layer `Top` to
+  `Overlay`, so no live notification shows through; the tracked file is
+  unchanged.
+- **`docs/CODEBASE.md`**: the redesign in section 1, both sockets, and a
+  list in section 12 of the eighteen gaps the milestones' reviews left,
+  each checked against the code, and two more from M8's review
+  (`agentvoice stop-agent` is not asked about by the hook; the preview's
+  backdrop lets notifications through), with M10's open questions. One was a docstring alone and is fixed:
+  `Daemon._capture_opens` said a card's Stop is read after a capture, when
+  it is read during one. The behaviour that docstring hid stays on the list.
+- **`bench/FINDINGS.md` §64**: M10's four recordings, and what the redesign
+  rests on that nobody has measured.
+- **`docs/multi-agent-hand-test.md`**: the deploy steps and the hand test,
+  24 steps, for the person, each that changes a link, a level or a
+  setting saying how to put it back. Nothing has been deployed.
+- Settings: `bench/key-inventory.py` against the list taken before M1 shows
+  exactly `hudLayout`, `workTimeoutS` and `mainWorkTimeoutS` added, each
+  with one page and one control. `nameSpotInWindow` was never added (M7b
+  shipped none), and `talkOverOther` exists nowhere.
+
 ## Multi-agent M7b · Names inside a window (2026-12-11)
 
 From the multi-agent plan (F7, M7) and review finding 10, with the
@@ -565,7 +620,8 @@ reads these yet.
   with nothing new, seven cards, the text caps at their boundary).
   `preview.sh --state` draws any of them.
 - **`tests/test_hud_contract.py`** writes the vocabulary down as code: the
-  seven card states, the fourteen mark kinds and the keys each may carry,
+  seven card states, the fourteen mark kinds (thirteen since M6 made `cut`
+  a field of the card) and the keys each may carry,
   ids matched whole (approval 12 hex, message 16 hex, card id), words only
   in `transcript`, `reply`, `kept` and a message's `text`, 1,200 and 600
   characters at most, no transcript on a card doing a task, no card for an

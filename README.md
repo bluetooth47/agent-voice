@@ -8,7 +8,7 @@ something, and the agent on your machine (Claude Code, Codex, Gemini,
 Antigravity, Copilot, or a model behind an OpenAI-compatible endpoint) does
 it and answers out loud.
 
-![The bar popup beside the settings' Overview: the service switch, the microphone level, the agents, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero.png)
+![The bar popup beside the settings' Overview: the service switch, the microphone level, open mic, the agents with Open chat for the one picked, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero.png)
 
 - **Local first.** The wake word, transcription and speech all run on your
   machine, CPU only. Only the agent's own call leaves it, if your agent does.
@@ -116,9 +116,10 @@ press Enter, and it opens the page and puts the keyboard on the control.
 | Ask something | Say the wake phrase, then your request: "hey computer, what's on my calendar?" |
 | Ask without the wake word | Hold F8 and talk. Best in a noisy room. |
 | Follow up | Just keep talking. It listens for a few seconds after each answer. |
-| Keep talking for a while | Say "keep listening", or use **Open mic** in the popup. It stops after ten quiet minutes. |
+| Keep talking for a while | Say "keep listening", or use **Open mic** in the popup. It stops after ten quiet minutes. With several agents, what you say goes to whoever has the floor; start a sentence with another name to hand it over. |
 | Stop the answer | Press F8 or Super+Ctrl+Space, or click Stop. On a headset, just talk over it. |
-| Interrupt while it works | Say the wake phrase again, then the new request. |
+| Stop one agent | Say "Sora, stop", or press Stop on its card. The others carry on. |
+| Interrupt while it works | Say the wake phrase again, then the new request. An agent busy with a task another agent gave it finishes that first, then answers. |
 | Stop every agent at once | Say "full stop". |
 | End a conversation | Say "goodbye", "stop" or "never mind". |
 | Go quiet for a while | Mute: Super+Alt+Space, or **Mute mic** in the popup. |
@@ -136,6 +137,18 @@ full, or click the readout to open the whole conversation.
 
 ![The readout unfolded: the question in full, then the whole answer, with "less" in its header](docs/images/readout-more.png)
 
+With more than one agent the readout becomes a column of cards, one for
+each agent with something under way, in the order you called them. Each
+says what that agent is doing, shows its own words, and has its own Stop.
+The outlined card **has the floor**: with open mic on, anything you say
+without a name goes there. Marks on a card say the rest: a task it is doing
+for another agent, a question it asked, a message left for it, a request
+waiting for your approval (click it to review), a reply waiting its turn to
+be spoken, or how long it has been quiet on a long step. A card fades a
+while after its agent finishes, and a locked screen clears them all.
+
+![The readout as cards: open mic with Sora holding the floor; Theo speaking, having asked Sora something; Sora with a reply waiting; Hazel working on a task for Theo, with a message from Juno and a request waiting for approval](docs/images/readout-cards.png)
+
 **Mute or switch off?** Mute releases the microphone and keeps everything
 loaded, so it is back the moment you unmute. The service switch unloads
 about 600MB and takes three or four seconds to come back. Use mute for a call
@@ -149,7 +162,20 @@ its own name, wake phrase, program and model, voice, permission level,
 project folder and conversation. Say "hey computer" for one and "jarvis" for
 another, or start a sentence with a name ("Sora, check the build") to reach
 that agent from anywhere. They can work at the same time and take turns to
-speak.
+speak. Inside an open window (open mic, or the few seconds after a reply), say
+the name with the request: "Sora, check the build" goes to Sora, while
+"Sora" on its own only puts a note on the readout. If a name is often
+misheard inside a window, its card on the Agents page says so.
+
+With more than one agent, talking over one on a headset stops its voice, not
+its work: the rest of its answer appears on its card marked "voice cut".
+What you said goes to the agent you name. With no name, it goes to the agent
+with the floor if open mic is on and that agent is free. Otherwise (open mic
+off, which is the default, or the floor's agent busy) it goes to the agent
+you talked over, as a new request that replaces its turn: say a name to
+leave its work running. A dictation or a call in another program stops the
+voices too: the agents keep working, and what they would have said waits
+until the microphone is back.
 
 ![The Agents page with the main agent open: its Identity, Permissions, Voice and Tools cards](docs/images/agents.png)
 
@@ -172,7 +198,10 @@ are kept in a private file, never in the settings.
 questions, hand each other tasks, pass on a conversation or leave a
 message, but only along a link you draw on the **Crew map**. A link goes one
 way, can ask you first, and can be deleted while work is under way.
-Quarantine holds an agent apart from the rest.
+Quarantine holds an agent apart from the rest. An agent may have one task
+open with each agent it has a delegate link to, and the work it hands out
+shows up as cards ("Delegated · for Theo"), so you can see who is doing
+what for whom.
 
 ![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](docs/images/crew-map.png)
 
@@ -232,9 +261,11 @@ sherpa-onnx catches short names with the fewest false wakes.
 ![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](docs/images/listening.png)
 
 **Conversation** sets the pace (Patient, Balanced or Snappy), the follow-up
-window, open mic, talking while it works, and talking over an answer.
+window, open mic, talking while it works, and talking over an answer. It
+says whether talking over an answer works right now, with your current
+output, and **Check microphone** tests your room for it.
 
-![The Conversation page: the pace, follow-ups and open mic](docs/images/conversation.png)
+![The Conversation page: the pace, follow-ups, and open mic switched on with Theo holding the floor](docs/images/conversation-open-mic.png)
 
 **Voice and sounds** gives each agent its own voice and speed. Every voice
 can be heard before you download it, and **Test** plays one you have.
@@ -246,7 +277,7 @@ on, it also keeps past chats you can search, continue, rename, pin, export
 or pass to another agent. "Theo, continue the chat about the garden" works
 by voice too.
 
-![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats.png)
+![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats-crew.png)
 
 The rest: **Overview** (what it is doing and how it has been going),
 **Agents**, **Agent details**, **Communal**, **Crew map**, **Other
@@ -322,7 +353,7 @@ cache. It names each one on the way out, with the command to remove it.
 
 ```bash
 VIRTUAL_ENV=~/.local/share/agentvoice/venv uv pip install -r requirements-dev.txt
-./bin/agentvoice-check          # fourteen static checks, then about 5,800 tests
+./bin/agentvoice-check          # fourteen static checks, then about 6,600 tests
 ```
 
 The check takes about a minute and writes nothing in the tree. Work in a
