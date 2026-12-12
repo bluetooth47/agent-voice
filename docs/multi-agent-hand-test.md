@@ -74,10 +74,16 @@ out by name. Merge it, or deploy it by name.
      daemon stayed busy for 300s; deployed but not installed (run
      ./install.sh --yes in …)". The plugin checkout is deployed; the
      service still runs the old build. Let the work finish (or stop it),
-     then run `./install.sh --yes` in the folder it names
-     (`~/.local/share/agentvoice-plugin`).
+     then run the installer **in the deploy checkout itself**:
+
+     ```bash
+     cd ~/.local/share/agentvoice-plugin && ./install.sh --yes
+     ```
+
+     Not in the path the script prints: that is the symlink under
+     `~/.config/omarchy/plugins`, which is never worked through (CLAUDE.md).
    - If you answered no, it says "not installed: the daemon still runs the
-     previous build". Run the same command when you are ready.
+     previous build". Run the same two commands when you are ready.
    - Do not go on to step 4 until the installer has run.
 
 4. **Restart the shell.** QML changed (the readout, the popup, several
@@ -160,15 +166,20 @@ to him. Turn open mic off and on again from the popup, then off and on
 again from Settings → Conversation. **Expect:** both times it comes back on
 Theo, the last holder, not on the main agent by default.
 
-**Then: a wake heard and not confirmed sends nothing (M3).** Listening →
-When a wake counts → **Both must agree**. With open mic on Theo, say a
-near-miss of another name with a request after it, softly ("Soda, check the
+**Then: a wake heard and not confirmed sends nothing (M3).** Note the
+setting first, then Listening → When a wake counts → **Both must agree**.
+The wake engine listens only while no window is capturing, so make Theo
+busy first: with open mic on and the floor on Theo, ask him something long
+("Theo, explain the build in detail"). While he is still thinking, say a
+near-miss of Sora's name with a request after it, softly ("Soda, check the
 build"), until the wake engine fires for Sora and the second check turns it
-down. **Expect:** nothing is sent to anyone, Theo included. The readout
-says "Sora: heard, not confirmed" for a few seconds; the journal says
-"(heard Sora, not confirmed — nothing sent)". It may take several tries to
-provoke; say so if it never happened. **Put it back:** When a wake counts
-to what it was.
+down. **Expect:** nothing is sent to anyone: not to Sora, and not to Theo
+when he finishes and his window opens on the rest of what you said. The
+floor stays on Theo. The readout says "Sora: heard, not confirmed" for a
+few seconds; the journal says "(heard Sora, not confirmed — nothing
+sent)". With open mic off and everyone idle the same near-miss shows only
+that notice. It may take several tries to provoke; say so if it never
+happened. **Put it back:** When a wake counts to what you noted.
 
 ### 4. A name inside a window (M7b)
 
@@ -283,8 +294,9 @@ the Theo → Sora link still carries what Part 2 says.
 
 ### 12. Talking over a reply, on a headset (M6)
 
-Headset as the output. Conversation → "Interrupt by talking, on a headset"
-on.
+Headset as the output. Note whether Conversation → "Interrupt by talking,
+on a headset" is on, then switch it on. **Put it back** after step 14: to
+what you noted.
 
 - **a.** Open mic on, floor on Sora ("Sora, hello" moves it there).
   "Theo, tell me a long story about the rollout". While he reads, say "and
@@ -327,11 +339,13 @@ Sora" before it ends.
 **Expect:** nothing is passed. Theo's card says it couldn't say that out
 loud. Journal: "pass … refused".
 
-**Then:** the same for a delegation at the "Announce" level: set Theo's
-collaboration level to Announce (Agent details → Notes and other agents),
-ask him to give Hazel a task, and talk over the announcement. **Expect:**
-the delegation is refused ("I couldn't say that out loud…"). **Put it
-back:** Theo's collaboration level to what it was.
+**Then:** the same for a delegation at the "Announce" level. Theo's
+collaboration level is set on the Agents page, on his card under
+"Collaboration, notes & chats" → Collaboration (or on the Crew map). The
+main agent's default is already Announce, so note what it is and set it to
+Announce only if it is not. Ask him to give Hazel a task, and talk over the
+announcement. **Expect:** the delegation is refused ("I couldn't say that
+out loud…"). **Put it back:** Theo's collaboration level to what you noted.
 
 ### 14. When talking over is off, it says so (M6, M5)
 
@@ -340,7 +354,8 @@ back:** Theo's collaboration level to what it was.
   card offers Stop, not "Say NAME, stop", and each card's Stop works.
 - **Headset, "Interrupt by talking, on a headset" off.** **Expect:** within
   about ten seconds the line names that switch. Switch it on, and it reads
-  "On while your headset is the output".
+  "On while your headset is the output". **Put it back:** the switch to the
+  value you noted at step 12.
 - **Check microphone.** Press it with the mouse, then reach it with Tab
   and press Enter. **Expect:** a terminal runs `agentvoice calibrate`, and
   the overlay closes once it has started. If the room passes, the check

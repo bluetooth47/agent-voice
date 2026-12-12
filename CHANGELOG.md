@@ -18,10 +18,16 @@ agent is told now match what M0 to M12 built. No behaviour changed.
   reply with a crew: with open mic off, or the floor's holder busy, unnamed
   words go to the agent talked over and replace its turn. M3 and M9 had
   already brought in the floor and "work keeps running". The new settings
-  come in from the manifest and pages as before. The text was kept short
-  enough that the settings' notes stay at 40 characters, as before M8, for
-  one to nine agents (measured: one agent 19,611 characters at 40, nine
-  with long names 19,603; the limit is 20,000).
+  come in from the manifest and pages as before. The skill is cut to fit
+  20,000 characters by shortening the settings' notes (90, 60, 40, then 20
+  characters). Measured with plain-word wake phrases: one, three or five
+  agents still fit at 40, as before M8 (one agent with a 40-character
+  label 19,659; five such agents 19,935). Nine agents fit at 40 only with
+  labels of 16 characters or less (with the suite's three-word phrase);
+  with 20-character labels they need 20 (20,031 at 40), and the suite's
+  worst case, nine agents with 40-character labels, is 20,211 at 40 and
+  builds at 20 (18,735). Before M8 every one of
+  these fitted at 40 (that worst case 19,601).
 - **The tour's stops 6 and 7** call the readout a card, say that each agent
   gets one with its own Stop, and say what "Has the floor" means. They
   already lit the floor's card (M2).
@@ -32,7 +38,11 @@ agent is told now match what M0 to M12 built. No behaviour changed.
   offers Open chat), the readout as cards (fixture
   `cards-contract-example`), the Conversation page with open mic on, and
   Chats (the agents' colours changed in M2). They have new file names, except
-  the hero, because CLAUDE.md names `hero.png`.
+  the hero, because CLAUDE.md names `hero.png`. Every one, and the
+  mock-up frames, was rendered from a scratch copy of the worktree in which
+  `bench/preview/targets/Backdrop.qml` was moved from layer `Top` to
+  `Overlay`, so no live notification shows through; the tracked file is
+  unchanged.
 - **`docs/CODEBASE.md`**: the redesign in section 1, both sockets, and a
   list in section 12 of the eighteen gaps the milestones' reviews left,
   each checked against the code, and two more from M8's review
