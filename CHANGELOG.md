@@ -31,11 +31,18 @@ to whoever held the floor.
   what now?" in 3 of 96; "Say." as "Sage.", "Though." and "See you." as
   "Theo.", "You know." as "Juno." a few times each: 117 of 1,152
   sound-alike clips in all, against 0 of the same clips without the names.
-  A bare name moves the floor to that agent (with open mic off it opens
-  that agent's window) and sends nothing; a name with words after it
-  ("Sora, yeah.") sends those words to that agent. Ordinary sentences with
-  no name-like word (the 144-clip set) were routed to nobody, with or
-  without the names.
+  Ordinary sentences with no name-like word (the 144-clip set) were routed
+  to nobody, with or without the names.
+- **So a name on its own inside a window moves nothing.** 100 of those 117
+  were a bare name ("Sora."), which until now moved the floor to that
+  agent, or opened its window with open mic off. Inside an open-mic or
+  follow-up window it now moves no floor, opens no window and sends
+  nothing; the readout says "heard Sora — say what it's for" for a few
+  seconds, gone at a lock. A name said as the wake word, with push-to-talk
+  or over a reply works as before. **What remains:** a name with words
+  after it still goes to that agent, as it must for "Sora, check the
+  build": "Sort of, yeah." written "Sora, yeah." sends "yeah" to Sora.
+  That was 17 of the 1,152 sound-alike clips.
 - **A name measured to be misheard even so says so.** Juno still failed
   (bench/FINDINGS.md §63): its agent's card on the Agents page and the
   Overview say its name is often misheard inside an open window, so what

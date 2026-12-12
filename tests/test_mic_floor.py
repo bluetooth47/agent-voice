@@ -342,10 +342,13 @@ def test_a_wake_for_b_while_a_holds_the_open_mic_moves_it(crew, monkeypatch):
     assert d.open_mic is d.crew["sora"]
 
 
-def test_a_bare_name_moves_the_floor_and_sends_nothing(crew, monkeypatch):
-    """F9: "Sora." alone was dropped before anything looked at it. Now it
-    moves the floor and sends nothing; the next unnamed sentence is
-    Sora's."""
+def test_a_bare_name_in_an_open_window_moves_nothing(crew, monkeypatch):
+    """F9 made "Sora." alone move the floor from anywhere. Multi-agent M7b
+    took that back inside a window (the person's decision, 2026-12-11):
+    told the agents' names, Whisper writes "Sorta." as "Sora." (FINDINGS
+    §63), so a bare name in Theo's open-mic window moves nothing and sends
+    nothing, and the next unnamed sentence is still Theo's. A bare name as
+    a wake word still moves it (the next test, and test_window_names)."""
     import frame_loop
     d = crew
     pipe = crew_pipe("Sora.", "check the build")
@@ -353,8 +356,8 @@ def test_a_bare_name_moves_the_floor_and_sends_nothing(crew, monkeypatch):
     items += [frame_loop.QUIET] * 2 + utterance() + [frame_loop.QUIET] * 2 + utterance()
     items += [frame_loop.stop()]
     frame_loop.drive(d, monkeypatch, items, pipe=pipe)
-    assert d.sent == [("Sora", "check the build")], d.sent
-    assert d.open_mic is d.crew["sora"]
+    assert d.sent == [("Theo", "check the build")], d.sent
+    assert d.open_mic is d._main
 
 
 def test_a_bare_name_with_open_mic_off_opens_that_agents_window(crew, monkeypatch, capsys):

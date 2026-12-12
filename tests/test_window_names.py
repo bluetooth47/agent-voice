@@ -191,6 +191,71 @@ def test_a_follow_up_window_has_the_names_and_a_wake_capture_does_not(crew, monk
     assert d.sent == [("Hazel", "check the docs")], d.sent
 
 
+# --- a bare name inside a window moves nothing -------------------------------------
+
+NOTICE = "heard Sora — say what it's for"
+
+
+@pytest.mark.parametrize("window", ["open", "followup"])
+def test_a_bare_name_inside_a_window_moves_nothing(crew, monkeypatch, capsys, window):
+    """The person's decision of 2026-12-11 on the sound-alike cost: inside
+    an open-mic or follow-up window, "Sora." alone ("Sorta." as Whisper
+    writes it, told the names) moves no floor, opens no window and sends
+    nothing. M6's notice says so, and a lock takes it off the screen. The
+    journal has only the fixed "(only a name ...)" line. Mutation: remove
+    the WINDOW_KINDS branch in _bare_name, and the floor moves to Sora (open
+    mic) or her window opens (follow-up)."""
+    import frame_loop
+    d = crew
+    pipe = crew_pipe("Sora.", "and the docs")
+    if window == "open":
+        first = [lambda: d.start_open_mic(d._main, say=False)]
+    else:
+        first = [lambda: d.invite(d.crew["hazel"])]     # Continue: a follow-up
+    opened = []
+    items = first + [frame_loop.QUIET] * 2
+    items += [lambda: opened.append(d._capture_for)] + utterance()
+    items += [frame_loop.QUIET] * 8
+    items += [lambda: setattr(d, "locked", True), lambda: d._publish()]
+    items += [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=pipe)
+    holder = d._main if window == "open" else d.crew["hazel"]
+    assert opened == [holder]
+    assert d.sent == [], d.sent
+    assert d.open_mic is (d._main if window == "open" else None)
+    # No window of Sora's ever opened, and the floor never named her.
+    assert all(p.get("who") != "sora" for _, p in payloads if p["state"] == "followup")
+    assert all((p.get("floor") or {}).get("id") != "sora" for _, p in payloads)
+    assert len(pipe.utterances) == 1 + (window == "open"), "a window of hers opened"
+    notes = [p.get("notice") for _, p in payloads if p["state"] != "locked"]
+    assert NOTICE in notes, notes
+    locked = [p for _, p in payloads if p["state"] == "locked"]
+    assert locked and all(NOTICE not in json_dump(p) for p in locked)
+    out = capsys.readouterr().out
+    assert "(only a name — nothing to send)" in out and "say what it" not in out
+
+
+def json_dump(p) -> str:
+    import json
+    return json.dumps(p, ensure_ascii=False)
+
+
+def test_a_bare_name_as_the_wake_word_still_listens_for_that_agent(crew, monkeypatch, capsys):
+    """Outside a window nothing changed: the wake word opens a capture, and
+    "Sora." in it opens her window (open mic off), so what is said next is
+    hers. No notice."""
+    import frame_loop
+    d = crew
+    pipe = crew_pipe("Sora.", "check the build", feed_wake=frame_loop.wake_on(3),
+                     heard="theo")
+    items = [frame_loop.QUIET] * 2 + utterance() + [frame_loop.QUIET] * 2 + utterance()
+    items += [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=pipe)
+    assert d.sent == [("Sora", "check the build")], d.sent
+    assert "listening for Sora" in capsys.readouterr().out
+    assert NOTICE not in [p.get("notice") for _, p in payloads]
+
+
 # --- reconciled, never constructed once -------------------------------------------
 
 @pytest.fixture

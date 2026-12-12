@@ -554,7 +554,11 @@ Notes and collaboration exist only for Claude Code and Codex
   Whisper call, never part of the model: a rename reaches the next window
   with nothing rebuilt. Routing is unchanged (`_send`, `mic_floor.recipient`).
   The cost, measured in §63: a word that sounds like a name ("Sorta.") can
-  be written as one, and then moves the floor or sends its tail there.
+  be written as one. So `_send` hands `_bare_name` the capture's kind, and
+  a bare name in a window kind moves no floor, opens no window and sends
+  nothing (the fixed "(only a name — nothing to send)" line and M6's
+  `_note_bare_name` notice); as a wake word, push-to-talk or a talk-over
+  it moves the floor as M3 made it. A name with words still routes.
   A name measured to fail even so is on `crew.WINDOW_MISHEARD` (juno,
   FINDINGS §63); `crew_fields()` publishes `name_problems` over the same
   `_window_agents()` ({agent id or "main": fixed words}; left out with no extra agent, so one agent's state file is unchanged), kept apart from an

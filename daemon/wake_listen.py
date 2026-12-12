@@ -8195,7 +8195,7 @@ class Daemon:
                 if typed:
                     print(f"  {DIM}(only a name — nothing to send){OFF}")
                 else:
-                    self._bare_name(p, heard_at)
+                    self._bare_name(p, heard_at, kind)
                 return
         if self.guide_persona() is not None and is_guide_end(text):
             self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
@@ -8277,11 +8277,22 @@ class Daemon:
             return heard_last(text, max(recent, key=lambda e: e[0])[1])
         return any(heard_back(text, said) for _ended, said in recent)
 
-    def _bare_name(self, p: Persona, heard_at: float | None) -> None:
+    def _bare_name(self, p: Persona, heard_at: float | None, kind: str = "") -> None:
         """Only a name ("Sora."): nothing to send, and that agent is the one
         listening next (multi-agent M3, F9). With open mic on the floor
         moves to it and its window opens when it is free; with it off its
-        window opens as after Continue."""
+        window opens as after Continue.
+
+        Except inside a window (`kind` "open" or "followup"; multi-agent
+        M7b, the person's decision of 2026-12-11): there Whisper is told the
+        agents' names, and writes "Sorta." as "Sora." often enough (FINDINGS
+        §63) that a bare name moves nothing. It says so on the HUD, as a
+        name heard back does. A wake word's capture, push-to-talk and a
+        talk-over keep the rule above."""
+        if kind in self.WINDOW_KINDS:
+            print(f"  {DIM}(only a name — nothing to send){OFF}")
+            self._note_bare_name(p.label or (p.name or "").title())
+            return
         if self._name_heard_back(p.name, heard_at):
             print(f"  {DIM}(only a name — nothing to send){OFF}")
             # A control that does nothing must say why (M6 review round 3):

@@ -2928,12 +2928,13 @@ Twelve whole utterances that sound like a name or open like one
 levels, in **both** window kinds: 24 clips per phrase per kind per draw,
 two draws, scored with the window's prompt (names) and with the wake
 capture's (no names). A clip is routed when `route()` finds a name in what
-was written. "Bare" is a name and nothing else: `_send` hands it to
-`_bare_name`, which moves the floor to that agent (`address_floor(p,
-"bare-name")`) and, with open mic off, opens its window; nothing is sent.
-"With words" is a name and more: the rest is sent to that agent with no
-SKIP preamble, and the floor moves (`address_floor(p, "name")`). Both move
-the floor. Counts are seed 0 + seed 1, out of 48:
+was written. "Bare" is a name and nothing else: when this was measured
+`_bare_name` moved the floor to that agent (`address_floor(p,
+"bare-name")`) and, with open mic off, opened its window; nothing was
+sent. Since the person's decision on these rows (below) a bare name inside
+a window moves nothing. "With words" is a name and more: the rest is sent
+to that agent with no SKIP preamble, and the floor moves
+(`address_floor(p, "name")`). Counts are seed 0 + seed 1, out of 48:
 
 | said              | window    | routed, no names | routed, names | bare | with words | written as |
 |-------------------|-----------|------------------|---------------|------|------------|------------|
@@ -2969,9 +2970,17 @@ shape: "Sort of." / "Sorta." / "Sort of, yeah." 21 of 96 with the names
 and 0 without, "Hey, so what now?" 2 of 16 for one voice, and 0 of 224
 for twelve ordinary openers and 0 of 45 for noise, silence and short
 words. So the names buy the rows above and cost these: a word shaped like
-a name, said on its own or to open a sentence, can now move the floor or
-send its tail to that agent. Whether to soften that (a bare name in a
-window held for a confirmation, for example) is the person's decision and
-is not in M7b.
+a name, said on its own or to open a sentence, can be written as the name.
+
+**The person's decision (2026-12-11): keep the names; a bare name inside a
+window moves nothing.** `_send` passes the capture's kind to `_bare_name`,
+and for "open" or "followup" it moves no floor, opens no window and sends
+nothing, with M6's notice ("heard Sora — say what it's for"). So the 100
+bare-name clips above now do nothing but put up that notice. A bare name
+as the wake word, with push-to-talk or over a reply keeps M3's handling.
+**The cost that remains is the 17 "with words" clips of 1,152**: "Sort
+of, yeah." written "Sora, yeah." still sends "yeah" to Sora and moves the
+floor, because a name followed by words is exactly what "Sora, check the
+build" is, and the routing rules send it.
 
 Still not measured: anybody's own voice, and any name but these five.

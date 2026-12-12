@@ -250,9 +250,10 @@ def route(text: str, names) -> tuple[str, str]:
 #: Whisper also writes a name for things that only sound like one -- "Sorta."
 #: as "Sora." in 75 of 96 window clips, "Hey, so what now?" as "Hazel, what
 #: now?", "Say." as "Sage." -- 117 of 1,152 sound-alike clips routed to an
-#: agent with the prompt, 0 of the same clips without it. A bare name moves
-#: the floor to that agent (and with open mic off opens its window); a name
-#: with words after it sends them to that agent.
+#: agent with the prompt, 0 of the same clips without it. 100 of them were
+#: a bare name, which inside a window now moves nothing (`_bare_name`, the
+#: person's decision); the other 17, a name with words after it, still send
+#: those words to that agent.
 WINDOW_MISHEARD = frozenset({"juno"})
 
 #: What the agent's card says about such a name: fixed words, nothing heard.
