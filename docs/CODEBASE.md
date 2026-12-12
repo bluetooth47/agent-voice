@@ -30,12 +30,20 @@ With extra agents (the multi-agent redesign), the readout is a column of
 cards, one per agent with a reason to be on screen (`hud_cards.py` writes
 `cards` and `floor` into the state file, `ui/HudCard.qml` draws them; the
 contract is `tests/test_hud_contract.py` and `tests/fixtures/hud/`). One
-**mic floor** (`mic_floor.py`) decides who gets speech with no name; every
-way of naming an agent moves it, nothing an agent says does. Each agent can
-be stopped alone (`Daemon.stop_agent`, `agentvoice stop-agent`, its card's
-Stop). Talking over a reply cuts that agent's voice and never its work, a
-microphone lent to another program does the same, and naming an agent on a
-delegated task queues the request behind the task. A turn is stopped for
+**mic floor** (`mic_floor.py`) decides who gets speech with no name. It
+moves only by the ways in `mic_floor.HOWS`: the wake engine, a name and a
+request at the start of a sentence, a bare name (but not inside a window
+whose prompt had the names, M7b), push-to-talk with a name, a pass once its
+turn has started (the person's or an agent's, M4b), and Continue on the
+Chats page. A reply, an announcement, a delegated result or a typed message
+never moves it. Each agent can be stopped alone (`Daemon.stop_agent`,
+`agentvoice stop-agent`, its card's Stop). Talking over a reply cuts that
+agent's voice and not its work. The words go to the agent named; unnamed,
+to the floor's holder while open mic is on and it is free, else to the agent
+talked over, as a new request that replaces its turn (`_barged_listener`,
+`_talk_over_listener`). A microphone lent to another program stops the
+voices and not the work, and naming an agent on a delegated task queues the
+request behind the task. A turn is stopped for
 silence on one limit, or on a longer one while something it started is in
 flight (the adapters' `Watchdog`).
 
@@ -303,7 +311,9 @@ This file is the entry point (`main()`), and its structure is:
   how)`: `_woken` (the wake engine), `_send` (a name at the start of the
   transcript, or with push-to-talk; never a typed one, D5, nor a name found
   in `_said_lately`), `_bare_name` (a name alone: the floor moves, and with
-  open mic off that agent's window opens through `invite`), and `invite`
+  open mic off that agent's window opens through `invite`; since M7b not
+  inside an open-mic or follow-up window whose prompt had the names, where
+  it moves nothing and shows "heard NAME — say what it's for"), and `invite`
   (Continue); since M4b also `collab.Runtime._pass_floor`, once a pass's
   turn has started. An AST test (`test_mic_floor.FLOOR_MOVERS`) lists every
   caller. `_send` asks `mic_floor.recipient` for the one recipient: a name
@@ -1165,7 +1175,7 @@ hand test, and `bench/FINDINGS.md` section 64 what nobody has measured.
 ### Known gaps after the multi-agent redesign
 
 Found in the milestones' reviews and checked against the code at M8
-(2026-12-11). Each is bounded, and none lets anything run that the person
+(2026-12-11), with two added in M8's review. Each is bounded, and none lets anything run that the person
 did not allow, but each still needs a change and its own review. One line
 each, by where the gap is.
 
@@ -1219,9 +1229,28 @@ each, by where the gap is.
   a stop while held words are being released leaves an idle agent's
   interrupt set until its next turn, so its lines are silenced and later
   held ones dropped until then.
+- `permission_hook.py` (`CREW_WORDS`): `agentvoice stop-agent` is not on
+  the list, so the hook does not ask about it. An agent that ignores the
+  skill's "suggest, do not run" could stop a peer it has no crew link to.
+  A stop only (M5), never a start; `agentvoice interrupt`, which stops
+  everything, was already unasked before the redesign.
+- `bench/preview/targets/Backdrop.qml`: sits on layer `Top`, so a live
+  notification (layer `Overlay`) shows through a render. The M2 mock-up
+  frames and M8's pictures were rendered from a scratch copy with the
+  backdrop on `Overlay`. Look at every render before using it.
 
-Open questions for the person, not gaps: a lock spares a passed chat's turn
-and says its held words after the unlock; whether a pass should keep the
-short hung-turn limit; whether an agent's pass may take the floor from
-someone other than itself; whether six acting calls a minute and three
-queued tasks per recipient are the right bounds.
+Open questions for the person, not gaps:
+
+- A lock spares a passed chat's turn and says its held words after the
+  unlock (M9).
+- Whether a pass should keep the short hung-turn limit, where the person may
+  be waiting to hear it (M10, a).
+- A Codex image asked for in an ordinary conversation turn is still stopped
+  at the short limit, because its stream is silent with nothing in flight
+  (M10, b; `tests/fixtures/quiet/codex-image.json`).
+- If a planning Codex turn keeps an item open all turn, a real hang there
+  waits the long limit (15 minutes by default) instead of 90 s (M10, c).
+- Whether an agent's pass may take the floor from someone other than itself
+  (M4b).
+- Whether six acting calls a minute and three queued tasks per recipient
+  are the right bounds (M11).

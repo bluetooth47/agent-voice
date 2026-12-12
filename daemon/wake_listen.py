@@ -8171,7 +8171,9 @@ class Daemon:
         A name said aloud moves the floor (`kind` "talk" is push-to-talk);
         a typed one never does (D5), nor one the agent's own voice may have
         put in the transcript. A bare name moves it and opens that agent's
-        window instead of being dropped.
+        window instead of being dropped -- except inside an open-mic or
+        follow-up window whose prompt had the agents' names (multi-agent
+        M7b), where a bare name moves nothing and says so (`_bare_name`).
         """
         names = {q.name: q for q in self.personas() if q.name}
         name, rest = route(text, names)

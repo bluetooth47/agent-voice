@@ -11,11 +11,17 @@ The last milestone of the multi-agent plan: what a person reads and what an
 agent is told now match what M0 to M12 built. No behaviour changed.
 
 - **The Agent Voice skill** (`agentvoice_skill.py`) now explains the cards,
-  that a name on its own inside an open window moves nothing, stopping one
-  agent (by voice, its card, the popup, and `agentvoice stop-agent ID` among
-  the commands to suggest), talking over a reply with a crew, and the
-  working limit. M3 and M9 had already brought in the floor and "work keeps
-  running". The new settings come in from the manifest and pages as before.
+  every way the floor moves (`mic_floor.HOWS`, a pass and Continue
+  included), that a name on its own inside an open window moves nothing,
+  stopping one agent (by voice, its card, and `agentvoice stop-agent ID`
+  among the commands to suggest, with where the id is), and talking over a
+  reply with a crew: with open mic off, or the floor's holder busy, unnamed
+  words go to the agent talked over and replace its turn. M3 and M9 had
+  already brought in the floor and "work keeps running". The new settings
+  come in from the manifest and pages as before. The text was kept short
+  enough that the settings' notes stay at 40 characters, as before M8, for
+  one to nine agents (measured: one agent 19,611 characters at 40, nine
+  with long names 19,603; the limit is 20,000).
 - **The tour's stops 6 and 7** call the readout a card, say that each agent
   gets one with its own Stop, and say what "Has the floor" means. They
   already lit the floor's card (M2).
@@ -29,13 +35,16 @@ agent is told now match what M0 to M12 built. No behaviour changed.
   the hero, because CLAUDE.md names `hero.png`.
 - **`docs/CODEBASE.md`**: the redesign in section 1, both sockets, and a
   list in section 12 of the eighteen gaps the milestones' reviews left,
-  each checked against the code. One was a docstring alone and is fixed:
+  each checked against the code, and two more from M8's review
+  (`agentvoice stop-agent` is not asked about by the hook; the preview's
+  backdrop lets notifications through), with M10's open questions. One was a docstring alone and is fixed:
   `Daemon._capture_opens` said a card's Stop is read after a capture, when
   it is read during one. The behaviour that docstring hid stays on the list.
 - **`bench/FINDINGS.md` §64**: M10's four recordings, and what the redesign
   rests on that nobody has measured.
 - **`docs/multi-agent-hand-test.md`**: the deploy steps and the hand test,
-  23 steps, for the person. Nothing has been deployed.
+  24 steps, for the person, each that changes a link, a level or a
+  setting saying how to put it back. Nothing has been deployed.
 - Settings: `bench/key-inventory.py` against the list taken before M1 shows
   exactly `hudLayout`, `workTimeoutS` and `mainWorkTimeoutS` added, each
   with one page and one control. `nameSpotInWindow` was never added (M7b

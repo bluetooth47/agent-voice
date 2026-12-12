@@ -168,10 +168,14 @@ the name with the request: "Sora, check the build" goes to Sora, while
 misheard inside a window, its card on the Agents page says so.
 
 With more than one agent, talking over one on a headset stops its voice, not
-its work: the rest of its answer appears on its card marked "voice cut", and
-what you said goes to the agent you named, or to the one with the floor. A
-dictation or a call in another program does the same: the agents keep
-working, and what they would have said waits until the microphone is back.
+its work: the rest of its answer appears on its card marked "voice cut".
+What you said goes to the agent you name. With no name, it goes to the agent
+with the floor if open mic is on and that agent is free. Otherwise (open mic
+off, which is the default, or the floor's agent busy) it goes to the agent
+you talked over, as a new request that replaces its turn: say a name to
+leave its work running. A dictation or a call in another program stops the
+voices too: the agents keep working, and what they would have said waits
+until the microphone is back.
 
 ![The Agents page with the main agent open: its Identity, Permissions, Voice and Tools cards](docs/images/agents.png)
 
