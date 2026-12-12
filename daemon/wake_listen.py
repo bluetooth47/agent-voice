@@ -2312,7 +2312,9 @@ class Daemon:
         main agent and every extra agent `reconcile_crew` built -- so only
         names the wake engine can hear -- or none when there is no extra
         agent besides the Guide."""
-        extras = [p for p in self.crew.values() if not getattr(p, "guide", False)]
+        # A copy first: publish_agent calls this off the run loop's thread
+        # too, while reconcile_crew or end_guide may drop an agent.
+        extras = [p for p in list(self.crew.values()) if not getattr(p, "guide", False)]
         return [self._main, *extras] if extras else []
 
     def new_capture_utterance(self, kind: str):
@@ -8288,8 +8290,12 @@ class Daemon:
         agents' names, and writes "Sorta." as "Sora." often enough (FINDINGS
         §63) that a bare name moves nothing. It says so on the HUD, as a
         name heard back does. A wake word's capture, push-to-talk and a
-        talk-over keep the rule above."""
-        if kind in self.WINDOW_KINDS:
+        talk-over keep the rule above, and so does a window whose prompt had
+        no names (`_window_agents` empty: one agent, with or without the
+        Guide), where a bare "Theo." in the Guide's tour goes to
+        `address_floor` as M3 made it (which leaves the Guide's open mic
+        where it is, W5) and puts up no notice."""
+        if kind in self.WINDOW_KINDS and self._window_agents():
             print(f"  {DIM}(only a name — nothing to send){OFF}")
             self._note_bare_name(p.label or (p.name or "").title())
             return

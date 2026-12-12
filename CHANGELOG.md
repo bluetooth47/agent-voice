@@ -39,7 +39,10 @@ to whoever held the floor.
   follow-up window it now moves no floor, opens no window and sends
   nothing; the readout says "heard Sora — say what it's for" for a few
   seconds, gone at a lock. A name said as the wake word, with push-to-talk
-  or over a reply works as before. **What remains:** a name with words
+  or over a reply works as before, and so does a window whose prompt had
+  no names: with one agent and the Guide's tour running, a bare "Theo."
+  is handled as it was, with no notice (the tour keeps the open mic, as
+  it always has). **What remains:** a name with words
   after it still goes to that agent, as it must for "Sora, check the
   build": "Sort of, yeah." written "Sora, yeah." sends "yeah" to Sora.
   That was 17 of the 1,152 sound-alike clips.

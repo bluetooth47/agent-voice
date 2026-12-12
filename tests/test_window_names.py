@@ -240,6 +240,40 @@ def json_dump(p) -> str:
     return json.dumps(p, ensure_ascii=False)
 
 
+def test_a_bare_name_in_a_window_with_no_names_keeps_m3s_rule(daemon, monkeypatch, capsys):
+    """One agent and the Guide's tour: the Guide holds the open mic, and no
+    names were in its window's prompt (`_window_agents` is empty), so the
+    sound-alike reason for the M7b rule does not apply and a bare "Theo."
+    is handled as M3 made it -- handed to `address_floor(main,
+    "bare-name")` (which the Guide's open mic keeps, W5), no notice. The
+    mutation: drop `and self._window_agents()` from _bare_name's branch,
+    and the name is answered with the notice instead."""
+    import frame_loop
+    from crew import Persona
+    d = daemon
+    d._main.name, d._main.label = "theo", "Theo"
+    d.agent.posture = lambda level: f"{level} here"
+    g = d.crew["guide"] = Persona("guide", {"id": "guide", "label": "Guide"})
+    g.guide, g.agent = True, d.agent
+    d.sent, addressed = [], []
+    monkeypatch.setattr(d, "dispatch", lambda p, text, *a, **k: d.sent.append((p.label, text)))
+    real = d.address_floor
+    monkeypatch.setattr(d, "address_floor",
+                        lambda p, how, expect=None: (addressed.append((p, how)),
+                                                     real(p, how, expect))[1])
+    pipe = frame_loop.Pipe("Theo.")
+    pipe.names, pipe.conversation = (), False
+    items = [lambda: d.start_open_mic(g, say=False)]
+    items += [frame_loop.QUIET] * 2 + [frame_loop.LOUD] * 4 + [frame_loop.QUIET] * 6
+    items += [frame_loop.stop()]
+    payloads, _ = frame_loop.drive(d, monkeypatch, items, pipe=pipe)
+    assert pipe.utterances[0].names == ()
+    assert (d._main, "bare-name") in addressed, addressed
+    assert d.sent == []
+    assert "heard Theo — say what it's for" not in [p.get("notice") for _, p in payloads]
+    assert "(only a name — listening for Theo)" in capsys.readouterr().out
+
+
 def test_a_bare_name_as_the_wake_word_still_listens_for_that_agent(crew, monkeypatch, capsys):
     """Outside a window nothing changed: the wake word opens a capture, and
     "Sora." in it opens her window (open mic off), so what is said next is

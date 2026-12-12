@@ -124,9 +124,10 @@ CONDITIONS = [(-20.0, -60.0), (-28.0, -60.0), (-28.0, -45.0)]
 
 #: Whole utterances that sound like a name, or open like one (M7b review
 #: round 1). With the names in the prompt Whisper may write the name itself
-#: -- "Sort of." as "Sora." -- and a bare name moves the floor (and with
-#: open mic off opens that agent's window) while "Sora, yeah." is sent to
-#: Sora. Said in BOTH window kinds, scored with and without the prompt:
+#: -- "Sort of." as "Sora." When this was measured a bare name moved the
+#: floor (and with open mic off opened that agent's window); since 4f746fe
+#: a bare name inside a window moves nothing. "Sora, yeah." is sent to Sora
+#: either way. Said in BOTH window kinds, scored with and without the prompt:
 #: the cost side of M7b, which the nameless set above did not measure.
 SOUNDALIKES = [
     "Sort of.",
@@ -602,10 +603,12 @@ def table(rows: list[dict], s: dict) -> dict:
 
 def alike_table(rows: list[dict], out: Path, prompt: str, s: dict) -> None:
     """Per sound-alike phrase and window kind: how often route() found a
-    name in it, and what the daemon would then do -- a bare name moves the
-    floor to that agent and sends nothing (`_bare_name`; with open mic off
-    it opens that agent's window); a name with words after it sends those
-    words to that agent and moves the floor (`_send`, `address_floor`)."""
+    name in it, and what the daemon would then do -- a bare name sends
+    nothing, and when this was measured moved the floor to that agent
+    (with open mic off, opened its window); since 4f746fe a bare name
+    inside a window moves nothing either (`_bare_name`). A name with words
+    after it sends those words to that agent and moves the floor (`_send`,
+    `address_floor`)."""
     (out / f"results-soundalikes-{prompt}.json").write_text(
         json.dumps({"settings": s, "prompt": prompt, "rows": rows}, indent=1))
     print(f"\nprompt: {prompt}")

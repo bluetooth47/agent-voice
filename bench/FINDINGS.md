@@ -2967,9 +2967,11 @@ move the floor, 17 with words sent to that agent ("yeah", "what now?",
 prompt. "Sorta." is the worst by far (75 of 96); "Sort of." 18 of 96.
 The reviewer's independent run of the daemon's Pipeline found the same
 shape: "Sort of." / "Sorta." / "Sort of, yeah." 21 of 96 with the names
-and 0 without, "Hey, so what now?" 2 of 16 for one voice, and 0 of 224
-for twelve ordinary openers and 0 of 45 for noise, silence and short
-words. So the names buy the rows above and cost these: a word shaped like
+and 0 without, "Hey, so what now?" 2 of 16 for one voice, and 0 of 240
+clips over fifteen ordinary openers (8 voices x 2 levels, "Hey, so what
+now?" and "Hey, so the build is green" among them), with the names and
+without, and 0 of 45 for noise, silence and short words. (Corrected in
+review: this first said 0 of 224 for twelve openers.) So the names buy the rows above and cost these: a word shaped like
 a name, said on its own or to open a sentence, can be written as the name.
 
 **The person's decision (2026-12-11): keep the names; a bare name inside a
