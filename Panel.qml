@@ -1253,7 +1253,7 @@ Panel {
   readonly property string targetId: typeTarget === "" ? "main" : typeTarget
   readonly property string targetCard: voice.approvalCard(voice.typeTarget)
   readonly property var targets: {
-    // The header: the picked agent's chats and settings, then the switch.
+    // The header: the picked agent's chats, the settings, then the switch.
     var out = []
     out.push("agent-chat")
     out.push("agent-settings")
@@ -1295,7 +1295,7 @@ Panel {
     else if (name === "stop") voice.stopTurn()
     else if (name === "openmic") voice.toggleOpenMic()
     else if (name === "more") voice.lastExpanded = !voice.lastExpanded
-    else if (name === "agent-settings") voice.openAgentSettings()
+    else if (name === "agent-settings") voice.openSettings()
     else if (name.indexOf("agent-stop:") === 0) voice.pressChipStop(name.slice(11))
     else if (name.indexOf("agent-bgstop:") === 0) voice.pressChipStop(name.slice(13))
     else if (name === "agent-chat") voice.openAgentChat(voice.targetId)
@@ -1332,8 +1332,10 @@ Panel {
     voice.close()
   }
 
-  function openAgentSettings() {
-    voice.summon({ page: "agents", agent: voice.typeTarget || "main" })
+  // The header's gear: the settings from the top, on Overview, as the old
+  // "All settings" footer did. One agent's settings are a click away there.
+  function openSettings() {
+    voice.summon({})
   }
 
   component SectionLabel: PanelSectionHeader {
@@ -1564,11 +1566,11 @@ Panel {
             font.pixelSize: Style.font.display
           }
         }
-        // The picked agent's chats and settings, as two icons by the
+        // The picked agent's chats and the settings, as two icons by the
         // service switch: one of each in the popup, where there used to be
         // an icon beside the agents and a button in a footer for each.
-        // Both open on the agent the chips have picked, and the overlay's
-        // own list is a click from there.
+        // Chats open on the agent the chips have picked; the gear opens
+        // the settings on Overview, as the old All settings did.
         trailingControl: Component {
           Row {
             spacing: Style.space(4)
@@ -1593,14 +1595,14 @@ Panel {
               anchors.verticalCenter: parent.verticalCenter
               iconText: "\u{f0493}"
               bordered: true
-              tooltipText: voice.typeTargetLabel + "'s settings"
+              tooltipText: "Settings"
               hasCursor: voice.cursorOn("agent-settings")
               foreground: voice.fg
               fontFamily: voice.fontFamily
               Accessible.role: Accessible.Button
-              Accessible.name: voice.typeTargetLabel + "'s settings"
-              Accessible.onPressAction: voice.openAgentSettings()
-              onClicked: voice.openAgentSettings()
+              Accessible.name: "Settings"
+              Accessible.onPressAction: voice.openSettings()
+              onClicked: voice.openSettings()
             }
             Grid {
               objectName: "popupService"

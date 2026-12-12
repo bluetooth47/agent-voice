@@ -15,7 +15,8 @@
 // "bgconfirm" (Hazel's background Stop pressed: the confirm under the
 // chips, armed), and the keyboard walks "keys-stop", "keys-bgstop",
 // "keys-bgconfirm" (that, then Tab and Enter in the confirm),
-// "keys-chat" and "keys-review" (keyboard only, the cursor walked down
+// "keys-chat", "keys-settings" (the header's gear: Overview, not the
+// picked agent) and "keys-review" (keyboard only, the cursor walked down
 // with the Down key one press per tick to Sora's chip Stop, Hazel's
 // background Stop, or -- with Sora picked -- the chat or request icon on
 // the Type line, then Enter; every step and what the cursor is on is
@@ -94,13 +95,14 @@ ShellRoot {
       property int held: 0
       readonly property string goal: voice.arg === "keys-stop" ? "agent-stop:sora"
                                      : voice.arg === "keys-bgstop" || voice.arg === "keys-bgconfirm" ? "agent-bgstop:hazel"
-                                     : voice.arg === "keys-chat" ? "agent-chat" : "agent-review"
+                                     : voice.arg === "keys-chat" ? "agent-chat"
+                                     : voice.arg === "keys-settings" ? "agent-settings" : "agent-review"
       function here() { return String(voice.targets[voice.cursor] || "") + (voice.cursorActive ? "" : " (cursor off)") }
       Timer {
         id: keyWalk
         interval: 250
         repeat: true
-        running: ["keys-review", "keys-stop", "keys-bgstop", "keys-bgconfirm", "keys-chat"].indexOf(voice.arg) >= 0
+        running: ["keys-review", "keys-stop", "keys-bgstop", "keys-bgconfirm", "keys-chat", "keys-settings"].indexOf(voice.arg) >= 0
         onTriggered: {
           var content = voice.popupContent()
           if (!content || !voice.opened) return

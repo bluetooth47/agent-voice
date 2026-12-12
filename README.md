@@ -8,7 +8,7 @@ something, and the agent on your machine (Claude Code, Codex, Gemini,
 Antigravity, Copilot, or a model behind an OpenAI-compatible endpoint) does
 it and answers out loud.
 
-![The bar popup beside the settings' Overview: the picked agent's chats and settings by the service switch, the microphone level with open mic and Mute beside it, the agents with Stop all, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero-popup.png)
+![The bar popup beside the settings' Overview: the picked agent's chats and the settings by the service switch, the microphone level with open mic and Mute beside it, the agents with Stop all, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero-popup.png)
 
 - **Local first.** The wake word, transcription and speech all run on your
   machine, CPU only. Only the agent's own call leaves it, if your agent does.

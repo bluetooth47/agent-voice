@@ -297,9 +297,11 @@ def test_every_pointer_action_on_a_card_has_a_popup_control():
 def test_the_popups_agent_controls_are_in_reading_order_and_named():
     """Each chip's Stop comes right after its chip in the cursor order (the
     turn's, or the background one); the request icon comes after the Type
-    field it sits beside, and the picked agent's chats and settings lead
-    the order, in the header. Each is named for a screen reader with its
-    agent's name, and its press action does what its click does."""
+    field it sits beside, and the picked agent's chats and the settings lead
+    the order, in the header. Each is named for a screen reader (the agent
+    ones with its agent's name), and its press action does what its click
+    does. The gear is the whole settings, on Overview, not the picked agent's
+    page: summon({}), as the old All settings did."""
     panel = (ROOT / "Panel.qml").read_text()
     targets = panel[panel.index("readonly property var targets:"):]
     targets = targets[:targets.index("return out")]
@@ -315,10 +317,15 @@ def test_the_popups_agent_controls_are_in_reading_order_and_named():
         at = panel.index(f'objectName: "{name}"')
         block = panel[at:panel.index("\n            }", at)]
         assert f'voice.cursorOn("{target}")' in block, name
-        assert re.search(r"Accessible\.name: .*voice\.typeTargetLabel", block), name
+        if name == "popupAgentSettings":
+            assert 'Accessible.name: "Settings"' in block, name
+        else:
+            assert re.search(r"Accessible\.name: .*voice\.typeTargetLabel", block), name
         press = re.search(r"Accessible\.onPressAction: (.*)", block).group(1)
         click = re.search(r"onClicked: (.*)", block).group(1)
         assert press == click, name
+    opener = panel[panel.index("function openSettings()"):]
+    assert opener[:opener.index("\n  }")].count("voice.summon({})") == 1
     at = panel.index("id: stopBox")
     block = panel[at:panel.index("\n    }\n  }", at)]
     chip = panel[panel.index("component AgentChip: Item {"):at]

@@ -9,8 +9,8 @@ told apart by commit (About shows both the settings' and the service's).
 
 From using the multi-agent build, and the mock-ups of 2026-12-12.
 
-- **Popup.** The picked agent's chats and settings are two icons by the
-  service switch, replacing the gear, the chat icon and the Chats / All
+- **Popup.** The picked agent's chats and the settings (on Overview) are
+  two icons by the service switch, replacing the gear, the chat icon and the Chats / All
   settings footer. Open mic is an icon beside Mute, with the minutes left
   on a badge. STOP is a small "Stop all" in the agents' header. Each busy
   chip has its own stop; once only background work is left it asks first
