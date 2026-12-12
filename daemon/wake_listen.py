@@ -8335,10 +8335,13 @@ class Daemon:
         with her task's thread still winding down when the capture opens
         discarded the second request as "interrupted before sending"; now
         only a stop given after the capture opened does
-        (`_stopped_since_capture`). The key is the one stop that can land
-        then: a spoken stop or a card's is read by the run loop, after the
-        capture; the task's own end stopping its turn is not a stop of
-        this request."""
+        (`_stopped_since_capture`). Only the stop key is counted. A spoken
+        stop is read after the capture; a card's Stop (`stop_agent`) is
+        read by the run loop on every frame, during the capture too, and
+        is not counted, so a card Stop given while a request for an agent
+        on a task is being captured lets that request through (a known
+        gap, docs/CODEBASE.md section 12). The task's own end stopping its
+        turn is not a stop of this request."""
         if self._on_task(p):
             self._capture_stops = (p, getattr(self, "_stop_keys", 0))
         else:

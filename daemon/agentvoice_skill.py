@@ -75,6 +75,8 @@ SUGGEST = (
                                "(off: back to the wake word)"),
     ("agentvoice mic", "mute or unmute the microphone, the service stays up"),
     ("agentvoice interrupt", "stop the reply in progress"),
+    ("agentvoice stop-agent ID", "stop one agent (`main` or its id) and the tasks it gave out "
+                                 "that have not started, as its card's Stop does"),
     ("agentvoice monitor", "live wake-word scores, for tuning"),
     ("agentvoice calibrate", "can this room support talking over a reply?"),
     ("agentvoice hud-preview", "show sample text on the readout for four seconds"),
@@ -331,23 +333,42 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
         "there is a short follow-up window where the phrase is not needed.",
         "- **Open mic:** one switch for the room. While it is on, speech without a "
         "wake phrase goes to whoever has the floor, and naming an agent -- by its wake "
-        "phrase, at the start of a sentence, or with a name alone -- gives that agent "
+        "phrase, or at the start of a sentence with the request -- gives that agent "
         "the floor. A reply, a finished task or a typed message never moves it. Ends "
         "when nothing is said for a while, or with “stop listening”, “goodbye”, "
         "“full stop”, a screen lock or the microphone lent to another program; a mute "
         "only pauses it.",
+        "- **A name inside an open window** (open mic, or the follow-up after a reply) "
+        "needs the request with it: “Sora, check the build” goes to Sora, but “Sora.” on "
+        "its own moves nothing and the readout says “heard Sora — say what it's for”. "
+        "A name a card on the Agents page flags as often misheard is safer said as the "
+        "wake phrase with no window open.",
+        "- **The readout** shows a card per busy agent: what it is doing, “Has the "
+        "floor” on the one unnamed speech goes to, its words, and marks (a task for "
+        "another agent, a message, an approval waiting, “Quiet for N min”). Each has "
+        "its own Stop; a click opens that agent's chats. One agent: one readout.",
         "- **Push to talk:** hold the key (F8 by default), speak, release. It also "
         "stops a reply.",
         "- **Mute** releases the microphone and keeps the service warm; the switch "
         "in the panel stops the whole service, which takes a few seconds to come back. "
         "To hold the microphone off for a moment, mute.",
         "- **Locked screen:** the microphone is closed, whatever else is set.",
-        "- **Stopping:** “NAME, stop” stops that agent and the tasks it gave out that "
+        "- **Stopping:** “NAME, stop”, its card's Stop, or “Stop NAME” in the bar popup "
+        "stops that agent and the tasks it gave out that "
         "have not started; its tasks already running on other agents carry on. "
         "“Full stop” and the stop key stop everything. Naming an agent that is doing "
         "a task for another does not stop the task: the request waits until it is "
         "done. A microphone lent to another program stops the voice, not the work; "
         "what was not said is said when it comes back.",
+        "- **Talking over a reply** (on a headset, or a room that passed the "
+        "microphone check): with more than one agent it stops that agent's voice, not "
+        "its work. The rest of its answer appears on its card marked “voice cut”, and "
+        "what was said goes to the agent named, or with no name to the one with the "
+        "floor. A sentence an agent must say out loud before it passes the conversation "
+        "or hands out a task counts only if it was heard to the end. The Conversation "
+        "page says whether it works right now.",
+        "- **A long step is not a hang:** while something an agent started is still "
+        "running, the longer working limit applies (Agent details → Advanced).",
         "- A spoken command counts only as the whole sentence, or, where the table "
         f"below allows, at its start or end. Right now commands inside a sentence "
         f"are set to **{mode}** (Conversation → Commands inside a sentence: "

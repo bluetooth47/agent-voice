@@ -6,7 +6,9 @@ you will touch. Every module in `daemon/` opens with a long docstring
 explaining why it exists. Read that docstring before changing the module.
 Where a docstring and the code disagree, the code wins. (The `collab.py`
 and `crew_mcp.py` docstrings that said crew calls travel as files were
-corrected in M8: they use a Unix socket, see 4.4.)
+corrected in M8: they use a Unix socket, see 4.4.) Brought in line with the
+multi-agent redesign (its M0 to M12, merged into `multi-agent`) on
+2026-12-11; the gaps that redesign left are listed in section 12.
 
 ---
 
@@ -24,6 +26,19 @@ its own (role, personality, instructions, skills, notes) and all share a
 communal folder. Claude Code and Codex agents can collaborate: ask each
 other questions, delegate tasks, pass the conversation, leave messages.
 
+With extra agents (the multi-agent redesign), the readout is a column of
+cards, one per agent with a reason to be on screen (`hud_cards.py` writes
+`cards` and `floor` into the state file, `ui/HudCard.qml` draws them; the
+contract is `tests/test_hud_contract.py` and `tests/fixtures/hud/`). One
+**mic floor** (`mic_floor.py`) decides who gets speech with no name; every
+way of naming an agent moves it, nothing an agent says does. Each agent can
+be stopped alone (`Daemon.stop_agent`, `agentvoice stop-agent`, its card's
+Stop). Talking over a reply cuts that agent's voice and never its work, a
+microphone lent to another program does the same, and naming an agent on a
+delegated task queues the request behind the task. A turn is stopped for
+silence on one limit, or on a longer one while something it started is in
+flight (the adapters' `Watchdog`).
+
 It has two halves:
 
 | Half | Language | Runs as | Lives in |
@@ -32,9 +47,10 @@ It has two halves:
 | **Desktop UI** | QML (Quickshell plugin) | loaded by Omarchy's shell | `*.qml`, `pages/`, `ui/` |
 
 They talk through files in `$XDG_RUNTIME_DIR/agentvoice/`, Unix signals and the
-`bin/agentvoice` CLI. There is no socket between the UI and the daemon. The
-one socket is `$RUNDIR/crew/calls.sock`, between the crew MCP server (run
-inside an agent's CLI) and the daemon.
+`bin/agentvoice` CLI. The UI reaches the daemon over no socket of its own.
+There are two sockets: `$RUNDIR/crew/calls.sock`, between the crew MCP
+server (run inside an agent's CLI) and the daemon, and
+`$RUNDIR/cards/cards.sock`, which holds the permission cards (section 2).
 
 ---
 
@@ -1126,7 +1142,10 @@ Summarized from CLAUDE.md; read the full text there.
 ## 11. Current state
 
 `CHANGELOG.md` says what each milestone built, newest first, and what was
-checked. Measured claims are in `bench/FINDINGS.md`.
+checked. Measured claims are in `bench/FINDINGS.md`. The multi-agent
+redesign is built and merged into `multi-agent`; nobody has run it as the
+service yet. `docs/multi-agent-hand-test.md` holds the deploy steps and the
+hand test, and `bench/FINDINGS.md` section 64 what nobody has measured.
 
 ---
 
@@ -1142,3 +1161,67 @@ checked. Measured claims are in `bench/FINDINGS.md`.
   shell's folder, injected input through the virtual keyboard or pointer,
   or a race on the overlay's pipes through `/proc/PID/fd` all still get a
   yes. Hence "advisory for Trusted agents".
+
+### Known gaps after the multi-agent redesign
+
+Found in the milestones' reviews and checked against the code at M8
+(2026-12-11). Each is bounded, and none lets anything run that the person
+did not allow, but each still needs a change and its own review. One line
+each, by where the gap is.
+
+- `adapters/base.py:hung_error` (with `Watchdog.check`): if a step ends at
+  the exact moment the working limit fires, a conversation turn's stop
+  message says "on a task". It should add that only when `dog.unattended`.
+- `tests/test_quiet.py:test_a_delegated_turn_reaches_the_watchdog_as_unattended`:
+  each case builds a new adapter and runs one turn, so it cannot catch an
+  `unattended` flag left set from an earlier turn.
+- `wake_listen.py:Daemon.open_mic_due`: no test reaches its quarantine
+  check alone. The two-second `_floor_poll` closes the open mic first, so
+  the check can be deleted with every test still green.
+- `wake_listen.py:Daemon.open_mic_field` / `end_open_mic`: why an open mic
+  closed (quarantined, removed, the screen locked) reaches only the journal.
+  The popup's switch just turns off.
+- `wake_listen.py:Daemon._floor_refusal`: an unreadable quarantine list
+  closes the main agent's open mic too. Only the Guide is exempt.
+- `Chats.qml:sessionSpeaker`: reads the last row even when it is a message
+  receipt, so Send can go to the receipt's sender.
+- `Chats.qml` (the "Nothing yet this session" line and `sessionActions`):
+  goes by `historyRows.count`, not `historyExchanges`. With only receipts,
+  "Nothing yet" is hidden and Send is offered.
+- `bin/agentvoice` (`history)`): prints a receipt as an exchange, with an
+  empty "you:" line.
+- `collab.py:Runtime.tick` (its `busy()`, with `Board.due`): a pass or a
+  delegation can start on an agent reserved for a question's side turn.
+  This is older than M4b.
+- `collab.py:Runtime._pass_floor` with `mic_floor.py:MicFloor.address`:
+  `may_speak` is checked outside the floor's lock, so a lock landing
+  between the check and `address()` leaves the target as `MicFloor.last`.
+- `Panel.qml:actionBusy`: counts the agents in the settings, not the
+  daemon's live crew. It should gate on `agentLive`.
+- `wake_listen.py:Daemon._announce_done`: a Stop between the end of an
+  announcement and `_announce_done` is lost, and the follow-up window opens
+  anyway.
+- `ui/HudCard.qml` (the talk-over hint): says "Say “LABEL, stop”" with the
+  agent's label, which can differ from the name its wake engine hears.
+- `Panel.qml` (`AgentChip` and the `agentActions` row): no chip marks which
+  agent Open chat and Review request act on. Only "Stop NAME" names it on
+  screen.
+- `tests/test_collab.py` (the three `_watchers()` tests): would still pass
+  with the `watcher.join` in `Runtime._ask` removed.
+- `wake_listen.py:Daemon._capture_opens` / `_stopped_since_capture`: a card
+  Stop given while a request for an agent on a delegated task is being
+  captured is not counted, so the request goes through. (The docstring that
+  said otherwise was corrected at M8.)
+- `wake_listen.py:Daemon.run` (the `capture_kind = "undo"` branch): opens
+  its capture without `_capture_opens`, so the previous capture's stop
+  state carries over.
+- `wake_listen.py:Daemon.stop_agent` with `collab.py:Runtime.release_held`:
+  a stop while held words are being released leaves an idle agent's
+  interrupt set until its next turn, so its lines are silenced and later
+  held ones dropped until then.
+
+Open questions for the person, not gaps: a lock spares a passed chat's turn
+and says its held words after the unlock; whether a pass should keep the
+short hung-turn limit; whether an agent's pass may take the floor from
+someone other than itself; whether six acting calls a minute and three
+queued tasks per recipient are the right bounds.
