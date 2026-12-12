@@ -591,7 +591,7 @@ def test_with_one_agent_the_popup_offers_no_turn_stop_on_its_chip():
     assert "readonly property string stopKind: voice.chipStop(agentKey)" in panel
     assert 'visible: chip.stopKind !== ""' in panel
     # The big STOP stays for one agent: it is the stop there.
-    assert 'if (voice.vTurnRunning) out.push("stop")' in targets
+    assert 'if (voice.serviceActive && voice.vTurnRunning) out.push("stop")' in targets
     src = (ROOT / "daemon" / "wake_listen.py").read_text()
     field = src[src.index("    def stops_field(self)"):src.index("    def stops_poll(self)")]
     assert "if self.crew_mode and (" in field

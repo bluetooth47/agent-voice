@@ -1261,7 +1261,7 @@ Panel {
     if (voice.serviceActive) out.push("openmic", "mic")
     if (voice.engineInstalled) {
       // STOP, in the agents' header, while there is something to stop.
-      if (voice.vTurnRunning) out.push("stop")
+      if (voice.serviceActive && voice.vTurnRunning) out.push("stop")
       for (var c = 0; c < voice.agentKeys.length; c++) {
         var key = voice.agentKeys[c]
         out.push("agent:" + key)
@@ -1906,22 +1906,27 @@ Panel {
           }
         }
 
-        // Up to four chips share a row; five or more wrap into two rows
-        // split as evenly as they go (5 as 3 + 2, 7 as 4 + 3, 8 as 4 + 4),
+        // Up to four chips share a row; five or more wrap into rows split
+        // as evenly as they go (5 as 3 + 2, 7 as 4 + 3, 8 as 4 + 4),
         // because five in one row left a name two letters long beside its
         // Stop (mock-ups, 2026-12-12). Each row's chips share that row's
-        // width, so a shorter second row has wider chips, not a gap.
+        // width, so a shorter row has wider chips, not a gap. A narrow
+        // popup fits fewer to a row, and the rows still come out even
+        // (7 at three a row is 3 + 2 + 2, never 3 + 3 + 1).
         Flow {
           id: agentGrid
           objectName: "popupAgents"
           width: parent.width
           spacing: Style.space(4)
           readonly property int count: voice.agentKeys.length
-          readonly property int columns: Math.max(1, Math.min(count <= 4 ? count : Math.ceil(count / 2),
-                                                              Math.floor(width / Style.space(62))))
+          readonly property int fits: Math.max(1, Math.min(4, Math.floor(width / Style.space(62))))
+          readonly property int rows: count <= 4 && count <= fits ? 1 : Math.max(2, Math.ceil(count / fits))
+          // How many chips share the row the chip at `index` is on: the
+          // first count % rows rows take one more than the rest.
           function rowLength(index) {
-            var row = Math.floor(index / columns)
-            return Math.min(columns, count - row * columns)
+            var base = Math.floor(count / rows), extra = count % rows
+            var big = extra * (base + 1)
+            return index < big ? base + 1 : base
           }
           Repeater {
             model: voice.agentKeys
