@@ -176,7 +176,7 @@ def test_an_open_chats_header_is_two_rows():
     assert "elide: Text.ElideRight" in title and "wrapMode" not in title
     assert "Tip { tipText: view.openTitle" in title, "a title cut short is whole under the pointer"
     for name, said in (("findToggle", 'tooltipText: "Find in this conversation"'),
-                       ("chatActions", 'tooltipText: "Chat actions: rename, pin, export or delete"')):
+                       ("chatActions", 'tooltipText: "Chat actions: rename, pin, export, find, pass, add an agent or delete"')):
         button = head[head.index(f'objectName: "{name}"'):]
         assert said in button[:400], name          # an icon alone still says what it is
     # Continue, who is in it and Add agent share the next row.
@@ -243,3 +243,27 @@ def test_the_sidebar_folds_to_a_rail_and_comes_back():
     assert ctrl_f.index("root.navCompact = false") < ctrl_f.index("settingsSearch.focusField()")
     # Folded, what went wrong is still reachable.
     assert 'objectName: "railProblem"' in s
+
+
+def test_every_chat_action_is_in_its_menu():
+    """The ⋯ menu holds everything that can be done to a saved chat -- what
+    it held from M18 on (rename, pin, export, delete) and, since, the
+    buttons over the thread too (find, pass, add an agent) -- and This
+    session has a menu of its own (send, a new chat, saving and privacy,
+    clear). More ways in, never fewer."""
+    menu = CHATS[CHATS.index('objectName: "chatActionsMenu"'):]
+    menu = menu[:menu.index("id: deleteButton") + 400]
+    for said in ('text: "Rename"', 'view.chat.pinned === true ? "Unpin" : "Pin to the top"',
+                 'text: "Export as Markdown"', 'text: "Find in this conversation"',
+                 'text: "Pass to another agent…"', 'text: "Add an agent to this chat"',
+                 'text: "Delete chat"'):
+        assert said in menu, said
+    session = CHATS[CHATS.index('objectName: "sessionActionsMenu"'):CHATS.index('objectName: "chatActionsMenu"')]
+    for said in ('text: "Send to another agent…"', 'text: "Start a new chat"',
+                 'text: "Saving and privacy…"', 'text: "Clear this session"'):
+        assert said in session, said
+    assert "onConfirmed: {" in session and "view.s.clearSession()" in session
+    head = CHATS[CHATS.index("      id: sessionHead"):]
+    head = head[:head.index('objectName: "sessionActions"') + 600]
+    assert 'accessibleName: "Session actions"' in head and "view.sessionMenuOpen = !view.sessionMenuOpen" in head
+    assert "view.sessionMenuOpen = false" in _fn(CHATS, "open")

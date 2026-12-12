@@ -12,8 +12,8 @@ import "ui"
 // by agent; the open chat on the right, drawn as a messaging app draws one,
 // with continuation, sharing and conversation management controls.
 //
-// One component, three places (phase M18): the Chats page (every chat, this
-// session first), Agent details → Chats (`scope: "agent"`, one agent's) and
+// One component, two places (phase M18): the Chats page (every chat, this
+// session first; an agent's Open chat sets its filter to that agent), and
 // Communal → Chats (`scope: "multi"`, those more than one agent spoke in).
 //
 // Read straight from ~/.local/share/agentvoice/chats/, the way the state
@@ -294,17 +294,26 @@ Item {
     return n + (n === 1 ? " turn" : " turns")
   }
 
-  // Asked for by the summon payload: {"page":"chats","chat":ID}.
+  // Asked for by the summon payload: {"page":"chats","chat":ID}, and
+  // {"page":"chats","agent":ID} (an agent's Open chat), which sets the
+  // filter to that agent -- only if the filter lists it; an id it does not
+  // list leaves the filter as it was.
   Connections {
     target: view.s
     enabled: view.followSummon
     function onOpenChatChanged() {
       if (view.s.openChat !== "" && view.s.openChat !== view.selected) view.open(view.s.openChat)
     }
+    function onChatsAgentChanged() { view.filterToAgent(view.s.chatsAgent) }
+  }
+  function filterToAgent(id) {
+    if (id === "" || view.scope !== "all") return
+    if (view.filterChips.some(function(c) { return c.id === id && c.id !== "multi" })) view.agentFilter = id
   }
   Component.onCompleted: {
     view.adoptPane()
     if (view.followSummon && view.s.openChat !== "") view.open(view.s.openChat)
+    if (view.followSummon) view.filterToAgent(view.s.chatsAgent)
   }
 
   function open(id) {
@@ -318,6 +327,7 @@ Item {
     view.findOpen = false
     view.renaming = false
     view.menuOpen = false
+    view.sessionMenuOpen = false
     view.addOpen = false
     deleteButton.disarm()
     view.note = ""
@@ -535,6 +545,8 @@ Item {
   property string resumeNote: ""
   property string resumeFor: ""
   property bool menuOpen: false
+  // This session's ⋯ menu, as menuOpen is the saved chat's.
+  property bool sessionMenuOpen: false
   property bool addOpen: false
   // Find in conversation is behind its button in the title row, and its
   // box under that row only while it is open.
@@ -1306,6 +1318,23 @@ Item {
             fontFamily: view.s.fontFamily
             onConfirmed: view.s.clearSession()
           }
+          // This session's actions, the saved chat's way: everything that
+          // can be done to it, in one menu under this button.
+          ActionButton {
+            id: sessionActionsButton
+            objectName: "sessionActions"
+            iconText: "\u{f01d8}"
+            tooltipText: "Session actions: send, start a new chat, saving and privacy, or clear"
+            accessibleName: "Session actions"
+            bordered: true
+            selected: view.sessionMenuOpen
+            fontFamily: view.s.fontFamily
+            foreground: view.s.foreground
+            onClicked: {
+              view.sessionMenuOpen = !view.sessionMenuOpen
+              if (view.sessionMenuOpen) Qt.callLater(sessionSendAction.forceActiveFocus)
+            }
+          }
         }
       }
       Text {
@@ -1435,7 +1464,7 @@ Item {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           iconText: "\u{f01d8}"
-          tooltipText: "Chat actions: rename, pin, export or delete"
+          tooltipText: "Chat actions: rename, pin, export, find, pass, add an agent or delete"
           bordered: true
           selected: view.menuOpen
           fontFamily: view.s.fontFamily
@@ -1670,6 +1699,88 @@ Item {
       }
     }
 
+    // This session's actions, over the thread under their button.
+    Rectangle {
+      id: sessionMenu
+      objectName: "sessionActionsMenu"
+      visible: view.sessionMenuOpen && view.sessionOpen
+      z: 20
+      anchors.right: parent.right
+      y: sessionHead.y + sessionActionsButton.height + Style.space(4)
+      width: Math.min(parent.width, Style.space(260))
+      height: sessionColumn.implicitHeight + Style.space(16)
+      radius: Style.cornerRadius
+      color: view.solid
+      border.width: 1
+      border.color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.3)
+      Keys.onEscapePressed: { view.sessionMenuOpen = false; sessionActionsButton.forceActiveFocus() }
+      Column {
+        id: sessionColumn
+        x: Style.space(8)
+        y: Style.space(8)
+        width: parent.width - Style.space(16)
+        spacing: Style.space(4)
+        ActionButton {
+          id: sessionSendAction
+          width: parent.width
+          enabled: view.s.historyRows.count > 0
+          text: "Send to another agent…"
+          tooltipText: enabled ? "" : "Nothing said yet this session"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.sessionMenuOpen = false; sessionActionsButton.forceActiveFocus() }
+          onClicked: {
+            view.sessionMenuOpen = false
+            view.s.openSendSheet(view.sessionSpeaker(), view.currentOf(view.sessionSpeaker()))
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: "Start a new chat"
+          tooltipText: "Start a new conversation; every saved chat stays here"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.sessionMenuOpen = false; sessionActionsButton.forceActiveFocus() }
+          onClicked: {
+            view.sessionMenuOpen = false
+            view.startNew()
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: "Saving and privacy…"
+          tooltipText: "What is kept, for how long, and Delete all"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.sessionMenuOpen = false; sessionActionsButton.forceActiveFocus() }
+          onClicked: {
+            view.sessionMenuOpen = false
+            view.settingsOpen = true
+          }
+        }
+        Rectangle {
+          width: parent.width
+          height: 1
+          color: Qt.rgba(view.s.foreground.r, view.s.foreground.g, view.s.foreground.b, 0.2)
+        }
+        DangerButton {
+          enabled: view.s.historyRows.count > 0
+          text: "Clear this session"
+          tooltipText: enabled ? "" : "Nothing to clear yet"
+          question: "Clear this session's conversation?"
+          confirmText: "Clear"
+          maxWidth: sessionColumn.width
+          foreground: view.s.foreground
+          urgent: view.s.urgent
+          fontFamily: view.s.fontFamily
+          onConfirmed: {
+            view.sessionMenuOpen = false
+            view.s.clearSession()
+          }
+        }
+      }
+    }
+
     // The chat actions, over the thread under their button.
     Rectangle {
       id: actionsMenu
@@ -1727,6 +1838,42 @@ Item {
           onClicked: {
             view.menuOpen = false
             view.run("export", [view.chat.id])
+          }
+        }
+        // The same as the buttons over the thread, here too: one place that
+        // holds everything that can be done to this chat.
+        ActionButton {
+          width: parent.width
+          text: "Find in this conversation"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.findOpen = true
+            Qt.callLater(findField.forceActiveFocus)
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: "Pass to another agent…"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.s.openSendSheet(view.lastSpeaker(), view.chat.id)
+          }
+        }
+        ActionButton {
+          width: parent.width
+          text: "Add an agent to this chat"
+          fontFamily: view.s.fontFamily
+          foreground: view.s.foreground
+          Keys.onEscapePressed: { view.menuOpen = false; actionsButton.forceActiveFocus() }
+          onClicked: {
+            view.menuOpen = false
+            view.addOpen = true
           }
         }
         Rectangle {

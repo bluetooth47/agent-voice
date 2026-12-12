@@ -1,0 +1,119 @@
+{
+  "_scene": "Chip stops: Theo and Sora each on a turn (each chip has its Stop), Sora waiting for an approval, Hazel's turn over but her background work still running (the smaller background Stop). Open mic on.",
+  "level_db": -44,
+  "agent": "claude",
+  "level": "edits",
+  "levels": [
+    "ask",
+    "edits",
+    "trusted"
+  ],
+  "posture": "edits source files without asking",
+  "remembers": true,
+  "overriding": "",
+  "governed": true,
+  "verifier": false,
+  "takes_model": true,
+  "model": "opus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "high",
+  "state": "thinking",
+  "who": "sora",
+  "who_label": "Sora",
+  "transcript": "",
+  "reply": "Checking the rollout notes.",
+  "live": {
+    "": "thinking",
+    "sora": "thinking",
+    "hazel": "idle"
+  },
+  "crew": [
+    {
+      "id": "sora",
+      "name": "sora",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Amy"
+    },
+    {
+      "id": "hazel",
+      "name": "hazel",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Alba"
+    }
+  ],
+  "open_mic": {
+    "who": "Theo",
+    "id": "main",
+    "until": 1796731800
+  },
+  "floor": {
+    "id": "main",
+    "label": "Theo",
+    "open": true,
+    "window": "",
+    "until": 1796731800
+  },
+  "cards": [
+    {
+      "id": "main",
+      "label": "Theo",
+      "state": "thinking",
+      "floor": true,
+      "transcript": "How’s the rollout looking?",
+      "reply": "",
+      "kept": "",
+      "for": "",
+      "cut": false,
+      "marks": []
+    },
+    {
+      "id": "sora",
+      "label": "Sora",
+      "state": "thinking",
+      "floor": false,
+      "transcript": "",
+      "reply": "Checking the rollout notes.",
+      "kept": "",
+      "for": "",
+      "cut": false,
+      "marks": [
+        {
+          "kind": "approval",
+          "card": "3b7e10c2f9a4",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "talk_over": {
+    "available": false,
+    "why": "off"
+  },
+  "stops": {
+    "main": "turn",
+    "sora": "turn",
+    "hazel": "background"
+  }
+}

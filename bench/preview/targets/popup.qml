@@ -10,12 +10,17 @@
 // PREVIEW_ARG picks a state the state file cannot: "muted" (the microphone
 // released), "openmic" (open for a few minutes), "off" (the service shown
 // stopped; with --service-off instead of --state), "more" (Last heard
-// unfolded, by a synthetic click on its control), "keys-review" and
-// "keys-stop" or "keys-chat" (multi-agent M5: keyboard only, the cursor walked down with
-// the Down key one press per tick to Hazel's chip and on to her Review
-// request, her Stop or her Open chat, then Enter; every step and what the cursor is on
-// is logged, and what Enter ran lands in <out>.writes). Use the
-// cards-two-approvals fixture as --state.
+// unfolded, by a synthetic click on its control), "chips" (Sora picked,
+// so the Type line shows her request icon beside her chat icon),
+// "bgconfirm" (Hazel's background Stop pressed: the confirm under the
+// chips, armed), and the keyboard walks "keys-stop", "keys-bgstop",
+// "keys-bgconfirm" (that, then Tab and Enter in the confirm),
+// "keys-chat" and "keys-review" (keyboard only, the cursor walked down
+// with the Down key one press per tick to Sora's chip Stop, Hazel's
+// background Stop, or -- with Sora picked -- the chat or request icon on
+// the Type line, then Enter; every step and what the cursor is on is
+// logged, and what Enter ran lands in <out>.writes). Use
+// bench/preview/states/chip-stops.json as --state.
 import QtQuick
 import QtTest
 import Quickshell
@@ -61,10 +66,13 @@ ShellRoot {
         interval: 300
         running: true
         onTriggered: {
+          if (["chips", "keys-chat", "keys-review"].indexOf(voice.arg) >= 0) voice.widget.typeTarget = "sora"
           if (voice.arg === "muted") voice.widget.vState = "off"
           if (voice.arg === "openmic")
             voice.widget.openMic = { until: Date.now() / 1000 + 4 * 60, agent: "" }
           voice.open()
+          if (voice.arg === "bgconfirm")
+            Qt.callLater(function() { voice.pressChipStop("hazel") })
         }
       }
       // The state file is re-read on a poll; hold the poked state across it.
@@ -84,14 +92,15 @@ ShellRoot {
       property var keyInput: null
       property int keyStep: 0
       property int held: 0
-      readonly property string goal: voice.arg === "keys-stop" ? "agent-stop"
+      readonly property string goal: voice.arg === "keys-stop" ? "agent-stop:sora"
+                                     : voice.arg === "keys-bgstop" || voice.arg === "keys-bgconfirm" ? "agent-bgstop:hazel"
                                      : voice.arg === "keys-chat" ? "agent-chat" : "agent-review"
       function here() { return String(voice.targets[voice.cursor] || "") + (voice.cursorActive ? "" : " (cursor off)") }
       Timer {
         id: keyWalk
         interval: 250
         repeat: true
-        running: voice.arg === "keys-review" || voice.arg === "keys-stop" || voice.arg === "keys-chat"
+        running: ["keys-review", "keys-stop", "keys-bgstop", "keys-bgconfirm", "keys-chat"].indexOf(voice.arg) >= 0
         onTriggered: {
           var content = voice.popupContent()
           if (!content || !voice.opened) return
@@ -103,21 +112,39 @@ ShellRoot {
           }
           voice.keyStep++
           var name = voice.targets[voice.cursor]
-          // Hazel's control only: Sora has a request waiting too, and the
-          // walk goes past hers.
-          if (voice.cursorActive && name === voice.goal && voice.actionAgentId === "hazel") {
+          if (voice.cursorActive && name === voice.goal) {
             // Held there a moment first, so a screenshot shows the cursor on it.
             if (voice.held++ < 8) return
-            console.warn("PREVIEW key Return on " + voice.here() + " for " + voice.actionAgentId
-                         + (voice.goal === "agent-review" ? " card " + voice.actionCard : ""))
+            console.warn("PREVIEW key Return on " + voice.here() + " for " + voice.targetId
+                         + (voice.goal === "agent-review" ? " card " + voice.targetCard : ""))
             voice.keyInput.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
             stop()
+            if (voice.arg === "keys-bgconfirm") confirmByKeys.start()
             return
           }
           if (voice.keyStep > 40) { console.warn("PREVIEW FAIL keys: never reached " + voice.goal); stop(); return }
           voice.keyInput.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
           Qt.callLater(function() { console.warn("PREVIEW key Down -> " + voice.here()
-                                                 + " | buttons for " + voice.actionLabel) })
+                                                 + " | Type line for " + voice.typeTargetLabel) })
+        }
+      }
+      // keys-bgconfirm: the confirm armed by Enter has Cancel focused; Tab
+      // to its action and Enter, all from the keyboard. <out>.writes then
+      // holds the background stop, and the cursor has the keys back.
+      Timer {
+        id: confirmByKeys
+        interval: 700
+        property int step: 0
+        repeat: true
+        onTriggered: {
+          step++
+          if (step === 1) { voice.keyInput.keyClick(Qt.Key_Tab, Qt.NoModifier, -1); console.warn("PREVIEW key Tab in the confirm") }
+          else if (step === 2) { voice.keyInput.keyClick(Qt.Key_Return, Qt.NoModifier, -1); console.warn("PREVIEW key Return in the confirm") }
+          else {
+            stop()
+            voice.keyInput.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
+            Qt.callLater(function() { console.warn("PREVIEW after the confirm, Down -> " + voice.here()) })
+          }
         }
       }
       Timer {

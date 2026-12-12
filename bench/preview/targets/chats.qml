@@ -9,7 +9,8 @@
 //   session: "This session" open: 200 synthetic exchanges (with --state the
 //     seed writes them into the scratch runtime folder, never the real one).
 //   html: the chat whose text looks like HTML, open.
-//   details: Sora's Chats tab on Agent details. communal: Communal → Chats.
+//   details: Sora's chats, the Chats page filtered to her. communal: Communal → Chats.
+//   sessionmenu: This session with its ⋯ menu open.
 //   drive: clicks and keys, each check a PREVIEW PASS or FAIL line --
 //     eleven pages and their shortcuts; HTML-looking text drawn as text;
 //     the search box asks `chats search` with the words on stdin (OUT.chats
@@ -354,9 +355,10 @@ ShellRoot {
           if (overlay.narrow) overlay.setNarrow()
           if (want === "rail") overlay.poke("navCompact", true)
           var c = want === "html" ? overlay.chatTitled("bold?") : overlay.chatTitled("synthetic garden")
-          if (want === "details") overlay.goTo("agentdetails", "sora", "chats")
+          // Sora's chats: the Chats page filtered to her, as her Open chat asks.
+          if (want === "details") overlay.goTo("chats", "sora")
           else if (want === "communal") overlay.goTo("communal", "", "chats")
-          else if (want === "session") overlay.goTo("chats", "")
+          else if (want === "session" || want === "sessionmenu") overlay.goTo("chats", "")
           else if (c) overlay.showChat(c.id)
           console.warn("PREVIEW showing " + want + " on page " + overlay.page)
         },
@@ -365,6 +367,7 @@ ShellRoot {
           var b = overlay.browser()
           if (!b) return
           if (want === "menu") overlay.click(overlay.named("chatActions"), "Chat actions")
+          else if (want === "sessionmenu") overlay.click(overlay.named("sessionActions"), "Session actions")
           else if (want === "add") overlay.click(overlay.named("addAgent"), "Add agent")
           else if (want === "ready" || want === "resumefail") overlay.click(overlay.named("continueChat"), "Continue")
           else if (want === "sent" || want === "sendfail" || want === "new") {

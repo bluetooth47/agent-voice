@@ -69,10 +69,20 @@ def test_the_cli_refuses_a_malformed_id_and_writes_nothing(tmp_path, bad):
     assert not (tmp_path / "pwned").exists()
 
 
-@pytest.mark.parametrize("argv", [(), ("sora", "hazel"), ("sora", "--force")])
+@pytest.mark.parametrize("argv", [(), ("sora", "hazel"), ("sora", "--force"),
+                                  ("--background", "sora"), ("sora", "--background", "x"),
+                                  ("sora", "--Background"), ("sora", "--background=1")])
 def test_the_cli_takes_exactly_one_id(tmp_path, argv):
     out = _cli(tmp_path, "stop-agent", *argv)
     assert out.returncode == 2 and not _command(tmp_path).exists()
+
+
+def test_the_cli_writes_the_background_stop_as_one_line(tmp_path):
+    """`stop-agent ID --background`, from the chip's background Stop once it
+    is confirmed: the same one line, with the flag after the id."""
+    out = _cli(tmp_path, "stop-agent", "sora", "--background")
+    assert out.returncode == 0, out.stderr
+    assert _command(tmp_path).read_text() == "stop-agent sora --background"
 
 
 def test_the_cli_says_when_the_service_is_not_running(tmp_path):
@@ -87,7 +97,10 @@ def test_the_cli_hands_the_id_to_nothing_but_the_command_file():
     block = re.search(r"^  stop-agent\)\n(.*?)\n    ;;", CLI.read_text(), re.M | re.S).group(1)
     code = [ln.strip() for ln in block.splitlines() if ln.strip() and not ln.strip().startswith("#")]
     assert any("^[a-z0-9][a-z0-9-]{0,47}$" in ln and "$# -eq 2" in ln for ln in code), code
-    assert [ln for ln in code if "$2" in ln and "=~" not in ln] == ['send_command "stop-agent $2"']
+    # The flag is matched as one literal word, and only the literal is sent.
+    assert any("$# -eq 3 && $3 == --background" in ln for ln in code), code
+    assert [ln for ln in code if "$2" in ln and "=~" not in ln] == [
+        'send_command "stop-agent $2${3:+ --background}"']
     assert not re.search(r"\b(eval|exec|bash -c|sh -c)\b", "\n".join(code))
 
 
@@ -239,6 +252,110 @@ def test_stop_cuts_an_announcement_and_leaves_its_agent_running(crew, monkeypatc
     assert d._main.agent.cancelled == 0 and d.crew["hazel"].agent.cancelled == 0
 
 
+class _Background:
+    """An agent whose process is still running background work it started:
+    background_running() says so until cancel() ends the process."""
+
+    def __init__(self, running=True):
+        self.running = running
+        self.cancelled = 0
+
+    def background_running(self):
+        return self.running
+
+    def cancel(self):
+        self.cancelled += 1
+        self.running = False
+
+
+def _idle(p):
+    p.interrupt.set()
+    p.thread.join(5)
+    p.interrupt.clear()
+    p.state = "idle"
+
+
+def test_the_state_file_says_which_stop_each_chip_offers(crew, monkeypatch, tmp_path):
+    """`stops`: "turn" while an agent has a turn (stop-agent ends it),
+    "background" for one whose turn is over and whose process still runs
+    background work, and nothing for an idle one."""
+    d = crew
+    _idle(d.crew["sora"])
+    d.crew["sora"].agent = _Background()
+    _idle(d.crew["hazel"])
+    d.publish_agent()
+    d._publish()
+    state = json.loads(d.state.path.read_text())
+    assert state["stops"] == {"main": "turn", "sora": "background"}, state.get("stops")
+
+
+def test_queued_work_is_a_turn_stop(crew):
+    """Idle, but with work stop-agent would cancel: what it queued counts as
+    busy, by the same predicate stop_from() uses."""
+    import collab
+    d = crew
+    _idle(d.crew["hazel"])
+    assert "hazel" not in d.stops_field()
+    t = collab.Task(id="t1", frm="hazel", to="sora", kind="delegate", state="pending")
+    d.collab.board._tasks[t.id] = t
+    assert d.stops_field()["hazel"] == "turn"
+
+
+def test_with_no_stop_the_state_file_reads_as_before(crew):
+    d = crew
+    for p in d.personas():
+        _idle(p)
+    d.publish_agent()
+    d._publish()
+    assert "stops" not in json.loads(d.state.path.read_text())
+
+
+def test_a_locked_payload_carries_no_stops(crew):
+    d = crew
+    d.locked = True
+    d.publish_agent()
+    d._publish()
+    assert "stops" not in json.loads(d.state.path.read_text())
+
+
+def test_stopping_background_work_ends_that_agents_process_alone(crew, monkeypatch, tmp_path):
+    """`stop-agent sora --background`: Sora's process is stopped (cancel),
+    which ends the work it left running; no turn is cut, no task cancelled,
+    and Theo and Hazel carry on."""
+    d = crew
+    _idle(d.crew["sora"])
+    sora = d.crew["sora"].agent = _Background()
+    _drive(d, monkeypatch, tmp_path, "stop-agent", "sora", "--background")
+    assert sora.cancelled == 1 and not sora.running
+    assert d.stops_from == [] and _stopped(d) == set()
+    assert d._main.agent.cancelled == 0 and d.crew["hazel"].agent.cancelled == 0
+
+
+def test_the_background_stop_never_cuts_a_turn(crew, monkeypatch, tmp_path, capsys):
+    """Confirmed for background work, but the agent has a turn again by the
+    time it lands: said, and nothing is ended -- the turn's Stop is the
+    other control."""
+    d = crew
+    busy = d.crew["sora"].agent = _Background()
+    assert d.apply_stop_agent_command("stop-agent sora --background") is True
+    assert busy.cancelled == 0 and _stopped(d) == set() and d.stops_from == []
+    assert "no background work" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("line", [
+    "stop-agent ../x --background", "stop-agent Sora --background",
+    "stop-agent  sora --background", "stop-agent sora --background --background",
+    "stop-agent --background", "stop-agent sora  --background",
+])
+def test_the_daemon_checks_the_background_lines_id_itself(crew, monkeypatch, tmp_path, line, capsys):
+    d = crew
+    _idle(d.crew["sora"])
+    bg = d.crew["sora"].agent = _Background()
+    assert _from_file(d, monkeypatch, tmp_path, line) is True
+    assert bg.cancelled == 0 and _stopped(d) == set()
+    assert "stop-agent: not an agent id" in capsys.readouterr().out
+
+
 def test_other_commands_are_not_taken_for_it(crew):
     for line in (None, "", "stop", "stop-agents sora", "open-mic off", "interrupt"):
         assert crew.apply_stop_agent_command(line) is False
@@ -278,7 +395,7 @@ def _calls_in(path: Path, names: set[str]) -> list[tuple[str, str]]:
 
 def test_every_way_in_to_stop_this_agent_reaches_one_function():
     """CLAUDE.md, "one guard, not one each". Three ways in: a voice ("Sora,
-    stop"), the Stop on her card, the popup's "Stop Sora". The two controls
+    stop"), the Stop on her card, the Stop on her chip in the popup. The two controls
     call the widget's one stopAgent(), which runs the one CLI verb; the
     daemon reads it in one function, which calls the same stop_agent() the
     spoken stop does. Each count is exact, so adding or dropping a way in
@@ -297,6 +414,9 @@ def test_every_way_in_to_stop_this_agent_reaches_one_function():
     # stop_from is reached for one agent only through stop_agent, besides the
     # bare "stop" in a pass's cancel window (which stops no turn).
     assert _calls_in(src, {"stop_from"}) == [("run", "stop_from"), ("stop_agent", "stop_from")]
+    # The background stop has one way in on the daemon's side.
+    assert _calls_in(src, {"stop_agent_background"}) == [
+        ("apply_stop_agent_command", "stop_agent_background")]
 
     qml = {p.relative_to(ROOT).as_posix(): p.read_text()
            for p in ROOT.rglob("*.qml") if "bench" not in p.parts}
@@ -305,27 +425,40 @@ def test_every_way_in_to_stop_this_agent_reaches_one_function():
     panel = qml["Panel.qml"]
     body = re.search(r"function stopAgent\(agentId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
     assert '"stop-agent"' in body
-    # The widget's callers: the readout's signal, the popup button's click and
-    # its screen reader action, and Enter on it in the cursor.
-    assert len(re.findall(r"voice\.stopAgent\(", panel)) == 4
+    # The widget's callers: the readout's signal and the chip Stop's one
+    # press, pressChipStop(), which only a turn's Stop sends here.
+    assert len(re.findall(r"voice\.stopAgent\(", panel)) == 2
     assert "onStopAgent: function(agentId) { voice.stopAgent(agentId) }" in panel
-    assert 'name === "agent-stop") voice.stopAgent(voice.actionAgentId)' in panel
+    press = re.search(r"function pressChipStop\(agentKey\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
+    assert 'if (kind === "turn") voice.stopAgent(' in press
+    assert 'else if (kind === "background") voice.askStopBackground(agentKey)' in press
+    # And its callers: the chip Stop's click, its screen reader action, and
+    # Enter on it in the cursor (its turn and its background targets).
+    assert len(re.findall(r"voice\.pressChipStop\(", panel)) == 4
+    assert 'name.indexOf("agent-stop:") === 0) voice.pressChipStop(name.slice(11))' in panel
+    assert 'name.indexOf("agent-bgstop:") === 0) voice.pressChipStop(name.slice(13))' in panel
     # The readout passes its card's press up, and a card has one press.
     assert len(re.findall(r"hud\.stopAgent\(", qml["Hud.qml"])) == 1
     assert len(re.findall(r"card\.stopAgent\(", qml["ui/HudCard.qml"])) == 1
     assert len(re.findall(r"card\.pressStop\(\)", qml["ui/HudCard.qml"])) == 1
     cli = CLI.read_text()
     assert len(re.findall(r'send_command "stop-agent', cli)) == 1
+    # The background stop runs only from its confirm (tests/test_confirms.py).
+    assert len(re.findall(r"voice\.stopAgentBackground\(", panel)) == 1
+    assert len(re.findall(r"voice\.askStopBackground\(", panel)) == 1
 
 
 def test_the_guard_is_in_the_function_not_a_caller():
     """The engine check, the service check and the id's shape sit in
-    stopAgent() itself, before the command is built."""
+    stopAgent() and stopAgentBackground() themselves, before the command is
+    built."""
     panel = (ROOT / "Panel.qml").read_text()
-    body = re.search(r"function stopAgent\(agentId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
-    at = body.index('agentStopper.command')
-    for guard in ("voice.engineInstalled", "voice.serviceActive", "^[a-z0-9][a-z0-9-]{0,47}$"):
-        assert -1 < body.index(guard) < at, guard
+    for fn, built in (("stopAgent", "agentStopper.command"),
+                      ("stopAgentBackground", "backgroundStopper.command")):
+        body = re.search(r"function " + fn + r"\(agentId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
+        at = body.index(built)
+        for guard in ("voice.engineInstalled", "voice.serviceActive", "^[a-z0-9][a-z0-9-]{0,47}$"):
+            assert -1 < body.index(guard) < at, (fn, guard)
 
 
 # --- opening a request: always by its id, and never answering it ------------------------
@@ -361,7 +494,7 @@ def test_every_summons_for_a_request_carries_its_id():
     body = re.search(r"function reviewRequest\(cardId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
     assert body.index("^[0-9a-f]{12}$") < body.index("voice.summon(")
     # One summons for a request, and two ways to it: the card's mark and the
-    # popup's button (its click, its screen reader action, Enter on it).
+    # popup's icon (its click, its screen reader action, Enter on it).
     assert len(re.findall(r'mode:\s*"permission"', panel)) == 1
     assert len(re.findall(r"voice\.reviewRequest\(", panel)) == 4
     card = (ROOT / "ui" / "HudCard.qml").read_text()
@@ -370,11 +503,12 @@ def test_every_summons_for_a_request_carries_its_id():
 
 def test_the_popups_review_opens_the_agents_oldest_card():
     """Read from that agent's own `approval` mark in the newest payload --
-    its oldest card (Desk.pending order, M4a) -- never kept in a property."""
+    its oldest card (Desk.pending order, M4a) -- never kept in a property.
+    The agent is the one the Type field beside the icon names."""
     panel = (ROOT / "Panel.qml").read_text()
     body = re.search(r"function approvalCard\(agentId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
     assert "voice.hudCards" in body and 'm.kind === "approval"' in body and "m.card" in body
-    assert "readonly property string actionCard: voice.approvalCard(voice.actionAgent)" in panel
+    assert "readonly property string targetCard: voice.approvalCard(voice.typeTarget)" in panel
 
 
 # --- where talking over a reply is not available ------------------------------------
@@ -439,26 +573,30 @@ def test_a_transcription_with_no_turn_is_not_an_agent_to_stop():
     assert 'st !== "transcribing"' in body
 
 
-def test_with_one_agent_the_popup_offers_no_stop_name():
+def test_with_one_agent_the_popup_offers_no_turn_stop_on_its_chip():
     """Round 2: with no crew the main turn runs on the run loop, where
-    `stop-agent main` is never read and the turn is not p.busy, so "Stop
-    Theo" would do nothing beside the big STOP. Its cursor target and its
-    button both hang on actionBusy, which needs a crew (more than one chip:
-    agentKeys is the main agent plus each enabled crew member); with a crew
-    and the agent busy, both are there."""
+    `stop-agent main` is never read and the turn is not p.busy, so a chip's
+    turn Stop would do nothing beside the big STOP. chipStop() gives "turn"
+    only with a crew (more than one chip: agentKeys is the main agent plus
+    each enabled crew member), and the daemon says "turn" only in crew mode;
+    its cursor target and its drawn Stop both come from chipStop()."""
     panel = (ROOT / "Panel.qml").read_text()
-    busy = re.search(r"readonly property bool actionBusy: (.*?)\n  readonly", panel, re.S).group(1)
-    assert " ".join(busy.split()) == ("voice.serviceActive && voice.agentKeys.length > 1 "
-                                      "&& voice.agentBusy(voice.actionAgent)"), busy
+    body = re.search(r"function chipStop\(agentKey\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
+    assert 'if (!voice.serviceActive) return ""' in body
+    assert 'if (v === "turn" && voice.agentKeys.length > 1) return "turn"' in body
     assert 'readonly property var agentKeys: [""].concat(voice.crew.map(' in panel
     targets = panel[panel.index("readonly property var targets:"):]
     targets = targets[:targets.index("return out")]
-    assert targets.count('"agent-stop"') == 1
-    assert 'if (voice.actionBusy) out.push("agent-stop")' in targets
-    at = panel.index('objectName: "popupAgentStop"')
-    assert "visible: voice.actionBusy" in panel[at:panel.index("\n          }", at)]
+    assert 'var stop = voice.chipStop(key)' in targets
+    assert 'if (stop === "turn") out.push("agent-stop:" + key)' in targets
+    assert 'else if (stop === "background") out.push("agent-bgstop:" + key)' in targets
+    assert "readonly property string stopKind: voice.chipStop(agentKey)" in panel
+    assert 'visible: chip.stopKind !== ""' in panel
     # The big STOP stays for one agent: it is the stop there.
     assert 'if (voice.vTurnRunning) out.push("stop")' in targets
+    src = (ROOT / "daemon" / "wake_listen.py").read_text()
+    field = src[src.index("    def stops_field(self)"):src.index("    def stops_poll(self)")]
+    assert "if self.crew_mode and (" in field
 
 
 def test_cutting_an_announcement_reaches_only_the_agent_named(crew, monkeypatch, tmp_path):

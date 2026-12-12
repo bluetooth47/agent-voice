@@ -1426,6 +1426,129 @@ Column {
     }
   }
 
+  // --- the work going along the links -----------------------------------------------
+  // Tasks between agents (collab.py): what one asked, delegated or passed
+  // to another, open first, then the last few finished. Here because a task
+  // only travels along a link above and is judged against it at every step;
+  // until the Chats tab went it sat on each agent's Agent details → Chats,
+  // filtered to that agent. Read from the state file's `tasks` (s.vTasks);
+  // Cancel is `agentvoice tasks cancel ID`, the one the CLI offers.
+  readonly property var collaborationTasks: {
+    var open = [], finished = []
+    for (var task of (s.vTasks || [])) {
+      if (!task) continue
+      if (task.state === "pending" || task.state === "active") open.push(task)
+      else if (["completed", "cancelled", "failed", "refused"].indexOf(task.state) >= 0) finished.push(task)
+    }
+    // The daemon publishes tasks oldest first.
+    return open.concat(finished.reverse().slice(0, 5))
+  }
+  function taskCaption(task) {
+    var status = task.state
+    if (task.state === "active") {
+      status = "working"
+    } else if (task.state === "pending") {
+      status = task.kind === "pass" ? "passing" : "queued"
+      var place = Number(task.position) || 0
+      if (place > 0) {
+        var suffix = place % 100 >= 11 && place % 100 <= 13 ? "th"
+                     : (["th", "st", "nd", "rd"][place % 10] || "th")
+        status += " (" + place + suffix + " in line)"
+      }
+    }
+    return (task.from_label || task.from) + " → " + (task.to_label || task.to) + " · "
+           + (task.kind && status.indexOf("passing") !== 0 ? task.kind + " · " : "") + status
+           + (task.reason ? " · " + task.reason : "")
+  }
+
+  Process {
+    id: taskCanceller
+    property string note: ""
+    property bool launched: false
+    onStarted: launched = true
+    onRunningChanged: if (!running && !launched) note = "Could not start agentvoice."
+    stderr: StdioCollector {
+      onStreamFinished: {
+        var message = text.trim()
+        if (message !== "") taskCanceller.note = message
+      }
+    }
+  }
+
+  Card {
+    objectName: "crewTasks"
+    width: parent.width
+    title: "Collaboration"
+    subtitle: "Tasks between agents: asked, delegated or passed along a link above."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+
+    Text {
+      width: parent.width
+      visible: page.collaborationTasks.length === 0
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: "No tasks between agents right now. Passing a chat to another agent shows here."
+      color: page.s.dim
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.body
+    }
+    Repeater {
+      model: page.collaborationTasks
+      Item {
+        id: taskRow
+        required property var modelData
+        readonly property bool isOpen: modelData.state === "pending" || modelData.state === "active"
+        width: parent ? parent.width : 0
+        height: Math.max(taskText.implicitHeight, isOpen ? cancelTask.implicitHeight : 0)
+
+        Text {
+          id: taskText
+          anchors.left: parent.left
+          anchors.right: taskRow.isOpen ? cancelTask.left : parent.right
+          anchors.rightMargin: taskRow.isOpen ? Style.space(8) : 0
+          anchors.verticalCenter: parent.verticalCenter
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: page.taskCaption(taskRow.modelData)
+          color: taskRow.isOpen ? page.s.foreground : page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        ActionButton {
+          id: cancelTask
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: taskRow.isOpen
+          enabled: !taskCanceller.running
+          text: "Cancel"
+          bordered: true
+          focusable: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          tooltipText: "Cancel this task: " + page.taskCaption(taskRow.modelData)
+          onClicked: {
+            taskCanceller.note = ""
+            taskCanceller.launched = false
+            taskCanceller.command = ["agentvoice", "tasks", "cancel", String(taskRow.modelData.id)]
+            taskCanceller.running = true
+          }
+        }
+      }
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: taskCanceller.note
+      color: page.s.urgent
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+
   // One link's abilities, Ask me first and what it amounts to: a table row
   // and the map's inspector both draw this, and both edit through `pg`.
   component LinkEditor: Column {

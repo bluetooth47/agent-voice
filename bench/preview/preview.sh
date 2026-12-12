@@ -515,7 +515,15 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
     sleep "\${PREVIEW_TYPE_DELAY:-0}"
     if [ "\${PREVIEW_TYPE:-}" = refuse ]; then echo "agentvoice is not running" >&2; exit 1; fi
     exit 0 ;;
-  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|stop-agent|lock|unlock|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview|guide)
+  stop-agent)
+    # A chip's Stop, and its background Stop once confirmed (`stop-agent ID
+    # --background`, which ends a real process): never the real daemon.
+    # Logged as given, and the background stop on a line of its own in
+    # <out>.writes too, so a target can tell which of the two a click ran.
+    printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+    if [ "\${3:-}" = --background ]; then printf 'background stop %s\n' "\$2" >> '$out.writes'; fi
+    exit 0 ;;
+  start|stop|restart|toggle|enable|disable|mic|open-mic|interrupt|lock|unlock|talk|talk-end|wake-test|calibrate|pass|tasks|hud-preview|guide)
     printf 'agentvoice %s\n' "\$*" >> '$out.writes'; exit 0 ;;
 esac
 exec '$tmp/bin/agentvoice.rest' "\$@"

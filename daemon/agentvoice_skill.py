@@ -348,7 +348,7 @@ def markdown(table: dict, wake: list[dict], settings: list[dict],
         "in the panel stops the whole service, which takes a few seconds to come back. "
         "To hold the microphone off for a moment, mute.",
         "- **Locked screen:** the microphone is closed, whatever else is set.",
-        "- **Stopping:** “NAME, stop” or its card's Stop stops that agent and the tasks "
+        "- **Stopping:** “NAME, stop”, or the Stop on its card or popup chip, stops that agent and the tasks "
         "it gave out not yet started; its tasks running elsewhere carry on. “Full stop” "
         "and the stop key stop everything. Naming an agent busy on another's task queues "
         "the request until the task is done. A microphone lent elsewhere stops the "

@@ -98,6 +98,13 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
     # DangerButton's onConfirmed calls.
     "stats clear": ({"OtherSettingsPage.qml": ["Process"]},
                     [call("clearStats"), start("statsClearer")]),
+    # The background work an agent's process is still running once its turn
+    # is over (a command, a helper it started), ended from the popup's small
+    # background Stop on its chip -- which only arms the DangerButton under
+    # the chips. Built by stopAgentBackground(), which only that button's
+    # onConfirmed calls, and run by a Process only it starts.
+    "stop-agent --background": ({"Panel.qml": ["stopAgentBackground"]},
+                                [call("stopAgentBackground"), start("backgroundStopper")]),
 }
 
 # How each verb looks where it is built.
@@ -117,6 +124,7 @@ SPELLING = {
     "agents env unset": '"unset", name]',
     "agents env clear": '"env", page.target, "clear"]',
     "stats clear": '"stats", "clear"',
+    "stop-agent --background": '"--background"]',
 }
 
 # Functions a call may sit in without a confirmation of its own, because
@@ -131,7 +139,8 @@ WRAPPERS = {("AgentFolders.qml", "function remove"), ("AgentFolders.qml", "funct
             ("pages/CrewMapPage.qml", "function quarantineAgent"),
             ("AgentFolders.qml", "function resetAgent"),
             ("pages/ChatsPage.qml", "function deleteAllChats"),
-            ("pages/OtherSettingsPage.qml", "function clearStats")}
+            ("pages/OtherSettingsPage.qml", "function clearStats"),
+            ("Panel.qml", "function stopAgentBackground")}
 
 
 def _built_in(scanned, spelling):
@@ -277,8 +286,11 @@ def test_the_scanner_sees_a_confirmation_go_missing():
     hacked = scanned(chats[:chats.rindex("}")] + extra + "}\n")
     runs = [hacked.handler_of(p) for p in hacked.calls(call("run", "delete"))]
     assert runs.count("onClicked") == 2, runs
+    # Chats.qml's own: Clear beside This session and Clear this session in
+    # its menu, both confirmed; then the one added above.
+    own = len(scanned(chats).calls(call("clearSession")))
     clears = [hacked.handler_of(p) for p in hacked.calls(call("clearSession"))]
-    assert clears.count("onConfirmed") == 1 and len(clears) == 2, clears
+    assert own == 2 and clears.count("onConfirmed") == own and len(clears) == own + 1, clears
 
     # A brace inside a string in ${...} does not end the expression, and
     # a handler is the last one started before the call on its line
@@ -288,7 +300,7 @@ def test_the_scanner_sees_a_confirmation_go_missing():
             "\n  DangerButton { onConfirmed: x() } Button { onClicked: view.s.clearSession() }\n")
     hacked = scanned(chats[:chats.rindex("}")] + more + "}\n")
     clears = [hacked.handler_of(p) for p in hacked.calls(call("clearSession"))]
-    assert clears == ["onConfirmed", "", "onConfirmed", "onClicked"], clears
+    assert clears == ["onConfirmed"] * own + ["", "onConfirmed", "onClicked"], clears
 
 
 def test_no_building_block_writes_a_setting_by_name():

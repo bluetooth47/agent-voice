@@ -2013,6 +2013,12 @@ class Runtime:
         drop = getattr(self.d, "drop_announcements", None)
         if callable(drop):
             drop(p)
+        self._stopped(self.board.cancel(self._stop_pick(me)))
+
+    def _stop_pick(self, me: str):
+        """Which open tasks "NAME, stop" cancels, NAME being `me` (external
+        id): one predicate for stop_from() and queued_for(), so the chip's
+        Stop is shown exactly when it has something of these to cancel."""
         board = self.board
 
         def unstarted_from_me(t) -> bool:
@@ -2031,10 +2037,19 @@ class Runtime:
                     return False
                 seen += 1
             return False
-        self._stopped(board.cancel(
-            lambda t: unstarted_from_me(t) or (t.frm == me and t.kind == "ask")
-            or (t.to == me and t.state == "pending")
-            or (t.to == me and t.kind == "ask")))
+        return (lambda t: unstarted_from_me(t) or (t.frm == me and t.kind == "ask")
+                or (t.to == me and t.state == "pending")
+                or (t.to == me and t.kind == "ask"))
+
+    def queued_for(self, p) -> bool:
+        """Whether stop_from(p) would cancel or drop anything: an open task
+        it picks, or a line held for p. Read for the popup's per-agent Stop
+        (the state file's `stops`), never to decide a stop itself."""
+        with self._lock:
+            if any(h.p is p for h in self.held):
+                return True
+        pick = self._stop_pick(external(p.id))
+        return any(t.state in OPEN and pick(t) for t in self.board.snapshot())
 
     def stop_all(self, from_signal: bool = False) -> None:
         """The global stop and `agentvoice interrupt`: everything, the

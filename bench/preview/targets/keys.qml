@@ -42,7 +42,7 @@ ShellRoot {
     tourDrawn: ["overlay"]
     readonly property var plan: {
       var all = [["overview"], ["agents"], ["agentdetails", "main", "prompt"], ["agentdetails", "main", "tools"],
-                 ["agentdetails", "main", "notes"], ["agentdetails", "main", "chats"], ["agentdetails", "main", "advanced"],
+                 ["agentdetails", "main", "notes"], ["agentdetails", "main", "advanced"],
                  ["communal", "", "rules"], ["communal", "", "who"], ["communal", "", "preview"], ["communal", "", "tools"],
                  ["communal", "", "skills"], ["communal", "", "notes"], ["communal", "", "chats"],
                  ["crew"], ["chats"], ["listening"], ["conversation"], ["voice"], ["other"], ["about"]]

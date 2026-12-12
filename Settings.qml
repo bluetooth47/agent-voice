@@ -1121,6 +1121,11 @@ Item {
     // Master plan M26: Display became Other settings. Its old id is kept as
     // an alias, so a deep link or a bookmark written before still lands.
     if (pageId === "display") pageId = "other"
+    // Agent details lost its Chats tab: an agent's chats are the Chats page
+    // filtered to it. A link to the old tab (a bookmark, an older bar) still
+    // lands there.
+    if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }
+    if (pageId === "chats" && agent) { filterChatsTo(agent); agent = "" }
     var known = false
     for (var i = 0; i < pages.length; i++) if (pages[i].id === pageId) known = true
     page = known ? pageId : "overview"
@@ -1132,7 +1137,7 @@ Item {
     // {"page": "agentdetails", "agent": "sora"} opens that agent's details,
     // on its first tab unless "tab" names another.
     if (page === "agentdetails") {
-      var validTab = /^(prompt|tools|notes|chats|advanced)$/.test(String(tab || ""))
+      var validTab = /^(prompt|tools|notes|advanced)$/.test(String(tab || ""))
       if (agent) { detailsAgent = agent; detailsTab = validTab ? tab : "prompt" }
       else if (validTab) detailsTab = tab
       focusAgent = ""
@@ -1841,6 +1846,18 @@ Item {
   // The saved chat open on the Chats page, kept for the session so leaving
   // the page and coming back finds it open; set to open one from elsewhere.
   property string openChat: ""
+  // The agent whose chats the Chats page's filter is set to, from a summons
+  // ({"page":"chats","agent":ID}: the popup's and the readout's Open chat)
+  // or an old link to Agent details → Chats; an id checked whole, as the
+  // chat id is, and set through "" so the same agent twice is heard twice.
+  // Chats.qml takes it only if its filter lists that agent.
+  property string chatsAgent: ""
+  function filterChatsTo(agent) {
+    var id = String(agent || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    chatsAgent = ""
+    chatsAgent = id
+  }
   // UI plan: the page list folded to a rail of icons, for a page that wants
   // the width (the Chats thread). Kept for the session, like the above.
   property bool navCompact: false

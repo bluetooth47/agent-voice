@@ -255,7 +255,9 @@ def test_every_text_says_its_size():
 #: A control, never a spoken command (finding 12: a voice route does not
 #: exercise keyboard navigation).
 HUD_ACTIONS = {
-    "card.pressStop()": ("agent-stop", "voice.stopAgent("),
+    # A card's Stop is its agent's; in the popup each chip has its own,
+    # "agent-stop:" + the chip's key, pressed through pressChipStop().
+    "card.pressStop()": ("agent-stop:", "voice.pressChipStop("),
     "card.reviewRequest(card.approvalId(markItem.modelData))": ("agent-review", "voice.reviewRequest("),
     "card.openAgentChat(card.agentId)": ("agent-chat", "voice.openAgentChat("),
     "card.expanded = !card.expanded": ("more", "voice.lastExpanded = !voice.lastExpanded"),
@@ -286,32 +288,49 @@ def test_every_pointer_action_on_a_card_has_a_popup_control():
     activate = panel[panel.index("function activate(name)"):]
     activate = activate[:activate.index("\n  }")]
     for target, call in HUD_ACTIONS.values():
-        assert f'out.push("{target}")' in targets, target
-        assert f'voice.cursorOn("{target}")' in panel, target
+        assert f'out.push("{target}"' in targets, target
+        assert re.search(r'voice\.cursorOn\([^\n]*"' + re.escape(target) + '"', panel), target
         line = next(ln for ln in activate.splitlines() if f'"{target}"' in ln)
         assert call in line, (target, line)
 
 
-def test_the_popups_agent_buttons_follow_their_chip_and_are_named():
-    """Stop NAME, Open chat and Review request sit right after the chosen
-    agent's chip in the cursor order, and each is named for a screen reader
-    with the agent's name and has a press action that does what Enter does."""
+def test_the_popups_agent_controls_are_in_reading_order_and_named():
+    """Each chip's Stop comes right after its chip in the cursor order (the
+    turn's, or the background one); the chat and request icons come after
+    the Type field they sit beside. Each is named for a screen reader with
+    its agent's name, and its press action does what its click does."""
     panel = (ROOT / "Panel.qml").read_text()
     targets = panel[panel.index("readonly property var targets:"):]
     targets = targets[:targets.index("return out")]
-    chip = targets.index('out.push("agent:" + voice.agentKeys[c])')
-    order = [targets.index(f'out.push("{t}")') for t in ("agent-stop", "agent-chat", "agent-review")]
-    assert chip < order[0] < order[1] < order[2] < targets.index('out.push("agent-settings")')
-    for name, target in (("popupAgentStop", "agent-stop"), ("popupAgentChat", "agent-chat"),
-                         ("popupAgentReview", "agent-review")):
+    chip = targets.index('out.push("agent:" + key)')
+    stop = targets.index('out.push("agent-stop:" + key)')
+    bg = targets.index('out.push("agent-bgstop:" + key)')
+    order = [targets.index(f'out.push("{t}")') for t in ("agent-settings", "type", "agent-chat", "agent-review")]
+    assert chip < stop < bg < order[0] < order[1] < order[2] < order[3]
+    for name, target in (("popupAgentChat", "agent-chat"), ("popupAgentReview", "agent-review")):
         at = panel.index(f'objectName: "{name}"')
-        block = panel[at:panel.index("\n          }", at)]
+        block = panel[at:panel.index("\n            }", at)]
         assert f'voice.cursorOn("{target}")' in block, name
-        assert re.search(r"Accessible\.name: .*voice\.actionLabel", block), name
-        assert "Accessible.onPressAction:" in block and "onClicked:" in block, name
+        assert re.search(r"Accessible\.name: .*voice\.typeTargetLabel", block), name
         press = re.search(r"Accessible\.onPressAction: (.*)", block).group(1)
         click = re.search(r"onClicked: (.*)", block).group(1)
         assert press == click, name
+    at = panel.index("id: stopBox")
+    block = panel[at:panel.index("\n    }\n  }", at)]
+    chip = panel[panel.index("component AgentChip: Item {"):at]
+    assert '"agent-bgstop:" : "agent-stop:") + chip.agentKey' in block
+    assert ('Accessible.name: stopBox.background ? "Stop " + chip.agentName + "\'s background work"'
+            in block)
+    assert ': "Stop " + chip.agentName' in block
+    assert "Accessible.onPressAction: voice.pressChipStop(chip.agentKey)" in block
+    assert "onClicked: voice.pressChipStop(chip.agentKey)" in block
+    # One box: the Stop sits inside the chip's Button, the name gives it room,
+    # and a picked chip is drawn at the same size (no tick, no bold label).
+    assert "anchors.fill: parent" in chip[chip.index("id: chipButton"):]
+    assert 'anchors.right: chip.stopKind !== "" ? stopBox.left : parent.right' in chip
+    assert 'Accessible.name: chip.agentName' in chip
+    assert "iconText" not in chip and "font.bold" not in chip
+    assert 'text: "Background"' in block and "visible: stopBox.background" in block
 
 
 def test_the_check_microphone_button_is_reached_and_named():

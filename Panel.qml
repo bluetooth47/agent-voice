@@ -102,6 +102,11 @@ Panel {
   // Whether talking over a reply works now (`talk_over`, M6): {} when the
   // daemon does not say, which the HUD reads as "no".
   property var hudTalkOver: ({})
+  // What each agent chip's Stop does now: the state file's `stops`, {agent
+  // id ("main" for the main agent): "turn" | "background"}, {} when absent.
+  // From the daemon (Runtime.stops_field), because only it knows an agent's
+  // queued tasks and its background work.
+  property var agentStops: ({})
   // Whether the daemon publishes cards at all (a build from before them
   // does not): without, the HUD draws the one readout.
   property bool hudCardsPublished: false
@@ -114,6 +119,7 @@ Panel {
   function forgetCards() {
     voice.hudCards = []
     voice.hudFloor = ({})
+    voice.agentStops = ({})
     readout.dropAll()
   }
   onServiceActiveChanged: if (!serviceActive) forgetCards()
@@ -285,8 +291,9 @@ Panel {
   // --- one agent's controls (multi-agent M5) ---------------------------------
   // Stop one agent, open its chat, open the request it is waiting on. Two
   // ways in to each: the controls on that agent's card in the readout
-  // (Hud.qml, pointer only) and the three buttons under the agent chips
-  // here (the keyboard's way, in the popup's cursor). Both call these, so
+  // (Hud.qml, pointer only) and, here, the Stop on its agent chip and the
+  // chat and request icons beside the Type field (in the popup's cursor
+  // too, the keyboard's way). Both call these, so
   // each guard below is the one guard (tests/test_card_controls.py counts
   // the callers). Only ids travel: an agent id or a card id, each matched
   // whole; never a label, never anything a card says. And nothing here
@@ -309,17 +316,18 @@ Panel {
     agentStopper.command = ["agentvoice", "stop-agent", id]
     agentStopper.running = true
   }
-  // That agent's own chats: Agent details → Chats for the main agent or a
-  // crew member (in the settings, or in the daemon's own `crew`). An agent
-  // with no details page (the Guide, never in `crew`) gets the Chats page,
-  // which shows this session whole.
+  // That agent's own chats: the Chats page with its agent filter set to the
+  // main agent or a crew member (in the settings, or in the daemon's own
+  // `crew`); the overlay checks the id's shape again. An agent the filter
+  // does not list (the Guide, never in `crew`) gets the Chats page as it
+  // is, which shows this session whole.
   function openAgentChat(agentId) {
     var id = String(agentId || "")
     if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
     var known = id === "main" || String(voice.crewEntry(id).name || "") !== ""
                 || voice.agentDetails.some(function(a) { return a && a.id === id })
     if (known)
-      voice.summon({ page: "agentdetails", agent: id, tab: "chats" })
+      voice.summon({ page: "chats", agent: id })
     else
       voice.summon({ page: "chats" })
   }
@@ -367,6 +375,44 @@ Panel {
     return st !== "idle" && st !== "off" && st !== "paused" && st !== "listening" && st !== "transcribing"
   }
   Process { id: agentStopper }
+  // `agentvoice stop-agent ID --background`: the background work an agent's
+  // process is still running once its turn is over (a command, a helper it
+  // started), and nothing else; tasks running on other agents carry on.
+  // Destructive, so it runs only from the DangerButton's onConfirmed under
+  // the chips (tests/test_confirms.py); the daemon checks the id again and
+  // refuses it while the agent has a turn or queued work.
+  function stopAgentBackground(agentId) {
+    if (!voice.engineInstalled || !voice.serviceActive) return
+    var id = String(agentId || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    voice.note = ""
+    backgroundStopper.command = ["agentvoice", "stop-agent", id, "--background"]
+    backgroundStopper.running = true
+  }
+  Process { id: backgroundStopper }
+  // What a chip's Stop does now, "turn", "background" or "" (none shown).
+  // "turn" needs a crew: with one agent its turn runs on the run loop,
+  // which stop-agent cannot reach, and STOP is that control (the daemon
+  // never says "turn" then either).
+  function chipStop(agentKey) {
+    if (!voice.serviceActive) return ""
+    var v = voice.agentStops[agentKey === "" ? "main" : String(agentKey)]
+    if (v === "turn" && voice.agentKeys.length > 1) return "turn"
+    if (v === "background") return "background"
+    return ""
+  }
+  // A chip's Stop, from its click, its screen reader action or Enter on it
+  // in the cursor: the turn's stop at once; the background stop only asks,
+  // through the confirm under the chips.
+  function pressChipStop(agentKey) {
+    var kind = voice.chipStop(agentKey)
+    if (kind === "turn") voice.stopAgent(agentKey === "" ? "main" : agentKey)
+    else if (kind === "background") voice.askStopBackground(agentKey)
+  }
+  // The confirm lives in the popup's content, out of reach by id from
+  // here, so asking is a signal it listens for.
+  signal stopBackgroundAsked(string agentKey)
+  function askStopBackground(agentKey) { voice.stopBackgroundAsked(String(agentKey || "")) }
 
   function toggleService() {
     if (!voice.engineInstalled) {
@@ -433,11 +479,7 @@ Panel {
     return e && e.name ? voice.agentLabel(e) : voice.mainLabel
   }
   readonly property var agentKeys: [""].concat(voice.crew.map(function(a) { return voice.agentId(a) }))
-  onAgentKeysChanged: {
-    if (agentKeys.indexOf(typeTarget) < 0) typeTarget = ""
-    // The popup's three agent buttons (M5) never act on an agent gone.
-    if (agentKeys.indexOf(actionAgent) < 0) actionAgent = typeTarget
-  }
+  onAgentKeysChanged: if (agentKeys.indexOf(typeTarget) < 0) typeTarget = ""
   property var typedQueue: []
   function sendTyped(t) {
     voice.typedQueue = voice.typedQueue.concat([{ to: voice.typeTarget || "main", text: t }])
@@ -621,6 +663,9 @@ Panel {
         voice.hudCards = Array.isArray(d.cards) ? d.cards : []
         voice.hudFloor = (d.floor && typeof d.floor === "object" && !Array.isArray(d.floor)) ? d.floor : ({})
         voice.hudTalkOver = (d.talk_over && typeof d.talk_over === "object" && !Array.isArray(d.talk_over)) ? d.talk_over : ({})
+        // Every payload, whole: absent means nothing to stop, and a locked
+        // payload never carries it.
+        voice.agentStops = (d.stops && typeof d.stops === "object" && !Array.isArray(d.stops)) ? d.stops : ({})
         if (voice.vState !== "locked") voice.hudCardsPublished = Array.isArray(d.cards)
         if (voice.vState === "locked") {
           voice.lastTranscript = ""
@@ -1202,26 +1247,11 @@ Panel {
   // (STOP appearing as a turn starts, an agent's Stop as it finishes) the
   // cursor stays on the same control rather than on whatever slid under it.
   property string cursorName: ""
-  // The agent the three buttons under the chips act on (multi-agent M5):
-  // the chip the keyboard cursor is on, else the chip last picked. Its
-  // buttons follow its chip in the cursor order, so Down from Hazel's chip
-  // is "Stop Hazel", then "Open chat", then "Review request".
-  property string actionAgent: ""
-  readonly property string actionAgentId: actionAgent === "" ? "main" : actionAgent
-  readonly property string actionLabel: {
-    if (voice.actionAgent === "") return voice.mainLabel
-    var e = voice.crewEntry(voice.actionAgent)
-    return e && e.name ? voice.agentLabel(e) : voice.mainLabel
-  }
-  // "Stop NAME" is for a crew only. With one agent its turn runs on the
-  // daemon's run loop, which `stop-agent` cannot reach (a command read
-  // mid-turn is only a lock's, and the turn is not p.busy), so the button
-  // would do nothing under the big STOP that does -- the one the single
-  // readout's Stop uses too.
-  readonly property bool actionBusy: voice.serviceActive && voice.agentKeys.length > 1
-                                     && voice.agentBusy(voice.actionAgent)
-  readonly property string actionCard: voice.approvalCard(voice.actionAgent)
-  onTypeTargetChanged: actionAgent = typeTarget
+  // The agent the chat and request icons act on: the one the Type field
+  // beside them names (the chip picked), so the line never says one agent
+  // and opens another's.
+  readonly property string targetId: typeTarget === "" ? "main" : typeTarget
+  readonly property string targetCard: voice.approvalCard(voice.typeTarget)
   readonly property var targets: {
     var out = []
     if (voice.engineInstalled) out.push("service")
@@ -1231,17 +1261,20 @@ Panel {
     }
     if (voice.engineInstalled) {
       for (var c = 0; c < voice.agentKeys.length; c++) {
-        out.push("agent:" + voice.agentKeys[c])
-        // Its agent's three controls, right after its chip (M5): Stop
-        // while it is busy, its chat, its request while one waits.
-        if (voice.agentKeys[c] === voice.actionAgent) {
-          if (voice.actionBusy) out.push("agent-stop")
-          out.push("agent-chat")
-          if (voice.actionCard !== "") out.push("agent-review")
-        }
+        var key = voice.agentKeys[c]
+        out.push("agent:" + key)
+        // Its Stop, right after its chip, while it has one: the turn's, or
+        // the smaller one for background work left running.
+        var stop = voice.chipStop(key)
+        if (stop === "turn") out.push("agent-stop:" + key)
+        else if (stop === "background") out.push("agent-bgstop:" + key)
       }
       out.push("agent-settings")
+      // The Type field's line, in reading order: the field, its agent's
+      // chats, its request while one waits.
       if (voice.serviceActive) out.push("type")
+      out.push("agent-chat")
+      if (voice.targetCard !== "") out.push("agent-review")
     }
     for (var i = 0; i < voice.quickToggles.length; i++) out.push("toggle:" + voice.quickToggles[i].key)
     if (voice.engineInstalled && voice.lastHasText) out.push("more")
@@ -1256,14 +1289,7 @@ Panel {
     } else {
       voice.cursor = Math.max(0, Math.min(voice.targets.length - 1, voice.cursor + d))
     }
-    var name = String(voice.targets[voice.cursor] || "")
-    // Onto another agent's chip: its buttons move to follow it, and the
-    // cursor is put back on the chip wherever that leaves it.
-    if (name.indexOf("agent:") === 0 && name.slice(6) !== voice.actionAgent) {
-      voice.actionAgent = name.slice(6)
-      voice.cursor = Math.max(0, voice.targets.indexOf(name))
-    }
-    voice.cursorName = name
+    voice.cursorName = String(voice.targets[voice.cursor] || "")
   }
   function activate(name) {
     if (name === "service") voice.toggleService()
@@ -1274,9 +1300,10 @@ Panel {
     else if (name === "conversation") { conversation.running = true; voice.close() }
     else if (name === "settings") voice.summon({})
     else if (name === "agent-settings") voice.openAgentSettings()
-    else if (name === "agent-stop") voice.stopAgent(voice.actionAgentId)
-    else if (name === "agent-chat") voice.openAgentChat(voice.actionAgentId)
-    else if (name === "agent-review") voice.reviewRequest(voice.actionCard)
+    else if (name.indexOf("agent-stop:") === 0) voice.pressChipStop(name.slice(11))
+    else if (name.indexOf("agent-bgstop:") === 0) voice.pressChipStop(name.slice(13))
+    else if (name === "agent-chat") voice.openAgentChat(voice.targetId)
+    else if (name === "agent-review") voice.reviewRequest(voice.targetCard)
     else if (name.indexOf("agent:") === 0) voice.typeTarget = name.slice(6)
     else if (name.indexOf("toggle:") === 0) {
       var key = name.slice(7)
@@ -1297,7 +1324,7 @@ Panel {
     }
   }
   onOpenedChanged: {
-    if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false; actionAgent = typeTarget }
+    if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false }
     voice.tourOpened()
   }
 
@@ -1334,33 +1361,129 @@ Panel {
     fontFamily: voice.fontFamily
   }
 
-  component AgentChip: Button {
+  // An agent's chip: one box, the grid's cell, the same size picked or not
+  // and busy or not. The name on the left; while the agent has something to
+  // stop, its Stop inside the same box on the right -- the red square for
+  // its turn and queued work, the red square and "Background" once only its
+  // background work is left. The Button draws the box and its states (the
+  // keyboard cursor, hover, picked) and takes the click that picks the
+  // agent; the name is drawn here rather than as the Button's label, so it
+  // gives the Stop room, and with no tick and no bold the picked chip is
+  // not taller or wider than the rest: being picked is the fill and the
+  // accent-coloured name.
+  component AgentChip: Item {
     id: chip
     required property string agentKey
     readonly property var entry: voice.crewEntry(agentKey)
     readonly property string status: voice.agentState(agentKey)
     readonly property string agentName: agentKey === "" ? voice.mainLabel : voice.agentLabel(entry)
-    text: agentName
-    iconText: selected ? "✓" : ""
-    bordered: true
-    selected: voice.typeTarget === agentKey
-    hasCursor: voice.cursorOn("agent:" + agentKey)
-    foreground: voice.fg
-    fontFamily: voice.fontFamily
-    fontSize: Style.font.caption
-    horizontalPadding: Style.space(3)
-    tooltipText: agentKey === ""
-                 ? voice.mainLabel + " · " + status + " · Wake phrase: " + voice.activePhrase
-                   + (voice.usingEndpoint ? " · Endpoint" : " · " + (voice.programLabel(voice.mainAgent) || "No agent"))
-                   + (voice.serviceActive && voice.mainAgent !== "" ? " · " + voice.mainPosture : "")
-                 : agentName + " · " + status + " · Wake phrase: " + String(entry.name || "")
-                   + " · " + voice.programLabel(String(entry.agent || "claude"))
-    Accessible.role: Accessible.RadioButton
-    Accessible.name: agentName
-    Accessible.description: tooltipText
-    Accessible.checked: selected
-    Accessible.onPressAction: clicked()
-    onClicked: { voice.typeTarget = agentKey; voice.actionAgent = agentKey }
+    readonly property string stopKind: voice.chipStop(agentKey)
+    readonly property bool picked: voice.typeTarget === agentKey
+    implicitHeight: chipButton.implicitHeight
+    height: implicitHeight
+
+    Button {
+      id: chipButton
+      anchors.fill: parent
+      // An empty label, sized by a hidden caption: the box is as tall as
+      // every other chip's, picked or not.
+      text: " "
+      bordered: true
+      selected: chip.picked
+      hasCursor: voice.cursorOn("agent:" + chip.agentKey)
+      foreground: voice.fg
+      fontFamily: voice.fontFamily
+      fontSize: Style.font.caption
+      horizontalPadding: Style.space(3)
+      tooltipText: chip.agentKey === ""
+                   ? voice.mainLabel + " · " + chip.status + " · Wake phrase: " + voice.activePhrase
+                     + (voice.usingEndpoint ? " · Endpoint" : " · " + (voice.programLabel(voice.mainAgent) || "No agent"))
+                     + (voice.serviceActive && voice.mainAgent !== "" ? " · " + voice.mainPosture : "")
+                   : chip.agentName + " · " + chip.status + " · Wake phrase: " + String(chip.entry.name || "")
+                     + " · " + voice.programLabel(String(chip.entry.agent || "claude"))
+      Accessible.role: Accessible.RadioButton
+      Accessible.name: chip.agentName
+      Accessible.description: tooltipText
+      Accessible.checked: selected
+      Accessible.onPressAction: clicked()
+      onClicked: voice.typeTarget = chip.agentKey
+    }
+
+    Text {
+      id: chipName
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(6)
+      anchors.right: chip.stopKind !== "" ? stopBox.left : parent.right
+      anchors.rightMargin: Style.space(chip.stopKind !== "" ? 3 : 6)
+      anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: chip.stopKind !== "" ? Text.AlignLeft : Text.AlignHCenter
+      elide: Text.ElideRight
+      text: chip.agentName
+      textFormat: Text.PlainText
+      color: chip.picked ? Commons.Color.accent : voice.fg
+      font.family: voice.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    // The Stop, inside the box: its own MouseArea over the Button's, so a
+    // click here is the Stop and does not pick the chip. In the cursor right
+    // after the chip ("agent-stop:" or "agent-bgstop:" + its key), named for
+    // a screen reader, and pressed through the one pressChipStop().
+    Rectangle {
+      id: stopBox
+      readonly property bool background: chip.stopKind === "background"
+      readonly property bool hasCursor: voice.cursorOn((background ? "agent-bgstop:" : "agent-stop:") + chip.agentKey)
+      visible: chip.stopKind !== ""
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(3)
+      anchors.verticalCenter: parent.verticalCenter
+      width: stopRow.implicitWidth + Style.space(6)
+      height: chipButton.height - Style.space(8)
+      radius: Style.cornerRadius
+      color: hasCursor || stopMouse.containsMouse ? Qt.rgba(voice.urgent.r, voice.urgent.g, voice.urgent.b, 0.22)
+                                                  : "transparent"
+      border.width: hasCursor ? 1 : 0
+      border.color: voice.urgent
+      Row {
+        id: stopRow
+        anchors.centerIn: parent
+        spacing: Style.space(2)
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: "\u{f04db}"
+          textFormat: Text.PlainText
+          color: voice.urgent
+          font.family: voice.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: stopBox.background
+          text: "Background"
+          textFormat: Text.PlainText
+          color: voice.urgent
+          font.family: voice.fontFamily
+          font.pixelSize: Math.round(Style.font.caption * 0.85)
+        }
+      }
+      MouseArea {
+        id: stopMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: voice.pressChipStop(chip.agentKey)
+      }
+      PanelToolTip {
+        visible: stopMouse.containsMouse
+        text: stopBox.background ? chip.agentName + "'s background work is still running. Stop it…"
+                                  : "Stop " + chip.agentName + ": its turn and the work it queued. The others carry on."
+        fontFamily: voice.fontFamily
+      }
+      Accessible.role: Accessible.Button
+      Accessible.name: stopBox.background ? "Stop " + chip.agentName + "'s background work"
+                                           : "Stop " + chip.agentName
+      Accessible.onPressAction: voice.pressChipStop(chip.agentKey)
+    }
   }
 
   // The popup's loaded contents, for bench/preview to find a control in.
@@ -1685,7 +1808,7 @@ Panel {
           enabled: voice.vTurnRunning
           opacity: enabled ? 1.0 : 0.35
           // With a crew it stops every busy agent (`interrupt`), so it says
-          // so: "Stop NAME" under the agent chips is the one-agent stop
+          // so: the Stop on an agent's chip is the one-agent stop
           // (multi-agent M5), and "STOP  Hazel" above it read as the same.
           readonly property bool everyone: voice.agentKeys.length > 1
           text: !voice.vTurnRunning ? "STOP · nothing running"
@@ -1708,10 +1831,19 @@ Panel {
 
       PanelSeparator { width: parent.width; foreground: voice.fg; visible: voice.engineInstalled }
 
+      // The agents, and over them for a moment the question before an
+      // agent's background work is stopped: a cover the size of the section,
+      // so asking adds nothing to the popup's height.
+      Item {
+        id: agentsSection
+        width: parent.width
+        height: agentsColumn.implicitHeight
+        visible: voice.engineInstalled
+
       Column {
+        id: agentsColumn
         width: parent.width
         spacing: Style.space(6)
-        visible: voice.engineInstalled
 
         Item {
           width: parent.width
@@ -1778,113 +1910,135 @@ Panel {
           }
         }
 
-        // The chosen agent's controls (multi-agent M5): the keyboard's way
-        // to what the readout's cards offer the pointer. In the cursor right
-        // after that agent's chip, so arrows to Hazel's chip, then Down,
-        // reach "Stop Hazel", "Open chat" and "Review request" in turn, and
-        // Enter acts. Stop only while it is busy and Review request only
-        // while a request waits (a control that does nothing is not shown).
-        // None of them answers a request: Review request opens that one by
+        // The Type field, and on its line the two things about the agent it
+        // names: that agent's chats, and the request it is waiting on while
+        // one waits (only then is it drawn, and only then does the field
+        // give it room). Icons, so the line costs no more height than the
+        // field did. Neither answers a request: Review opens that one by
         // its id, and the overlay's allows stay pointer-only.
-        Row {
-          id: agentActions
-          objectName: "popupAgentActions"
+        Item {
+          id: typeLine
           width: parent.width
-          spacing: Style.space(4)
-          readonly property int shown: (voice.actionBusy ? 1 : 0) + 1 + (voice.actionCard !== "" ? 1 : 0)
-          readonly property real each: Math.floor((width - (shown - 1) * spacing) / shown)
+          height: Math.max(typeField.visible ? typeField.implicitHeight : 0, lineIcons.implicitHeight)
 
-          Button {
-            objectName: "popupAgentStop"
-            width: agentActions.each
-            visible: voice.actionBusy
-            text: "Stop " + voice.actionLabel
-            iconText: "\u{f04db}"
-            bordered: true
-            hasCursor: voice.cursorOn("agent-stop")
-            foreground: voice.urgent
-            accent: voice.urgent
-            fontFamily: voice.fontFamily
-            fontSize: Style.font.caption
-            horizontalPadding: Style.space(3)
-            Accessible.role: Accessible.Button
-            Accessible.name: "Stop " + voice.actionLabel
-            Accessible.onPressAction: voice.stopAgent(voice.actionAgentId)
-            onClicked: voice.stopAgent(voice.actionAgentId)
-          }
-          Button {
-            objectName: "popupAgentChat"
-            width: agentActions.each
-            text: "Open chat"
-            iconText: "\u{f0822}"
-            bordered: true
-            hasCursor: voice.cursorOn("agent-chat")
+          TextField {
+            id: typeField
+            objectName: "popupType"
+            anchors.left: parent.left
+            anchors.right: lineIcons.left
+            anchors.rightMargin: Style.space(4)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: voice.serviceActive
             foreground: voice.fg
-            fontFamily: voice.fontFamily
-            fontSize: Style.font.caption
-            horizontalPadding: Style.space(3)
-            tooltipText: voice.actionLabel + "'s chats"
-            Accessible.role: Accessible.Button
-            Accessible.name: "Open " + voice.actionLabel + "'s chat"
-            Accessible.onPressAction: voice.openAgentChat(voice.actionAgentId)
-            onClicked: voice.openAgentChat(voice.actionAgentId)
-          }
-          Button {
-            objectName: "popupAgentReview"
-            width: agentActions.each
-            visible: voice.actionCard !== ""
-            readonly property int waiting: voice.approvalCount(voice.actionAgent)
-            // The count is in its tooltip and description: in the label it
-            // squeezed the words out of a third of the popup's width.
-            text: "Review request"
-            iconText: "\u{f0026}"
-            bordered: true
-            hasCursor: voice.cursorOn("agent-review")
-            foreground: voice.fg
-            fontFamily: voice.fontFamily
-            fontSize: Style.font.caption
-            horizontalPadding: Style.space(3)
-            tooltipText: waiting > 1 ? "The oldest of " + waiting + " waiting for " + voice.actionLabel
-                                     : "What " + voice.actionLabel + " is waiting for you to approve"
-            Accessible.role: Accessible.Button
-            Accessible.name: "Review " + voice.actionLabel + "'s request"
-            Accessible.description: tooltipText
-            Accessible.onPressAction: voice.reviewRequest(voice.actionCard)
-            onClicked: voice.reviewRequest(voice.actionCard)
-          }
-        }
-
-        TextField {
-          id: typeField
-          objectName: "popupType"
-          width: parent.width
-          visible: voice.serviceActive
-          foreground: voice.fg
-          font.family: voice.fontFamily
-          hasCursor: voice.cursorOn("type")
-          placeholderText: "Type to " + voice.typeTargetLabel + "…"
-          Accessible.name: placeholderText
-          property string draftTarget: voice.typeTarget
-          property string draftOwner: ""
-          property var drafts: ({})
-          onDraftTargetChanged: {
-            if (draftTarget === draftOwner) return
-            drafts["agent:" + draftOwner] = text
-            draftOwner = draftTarget
-            text = drafts["agent:" + draftOwner] || ""
-          }
-          onAccepted: {
-            var t = text.trim()
-            if (t === "") return
-            voice.sendTyped(t)
-            text = ""
-            delete drafts["agent:" + draftTarget]
-          }
-          Keys.onEscapePressed: {
-            if (text !== "") {
+            font.family: voice.fontFamily
+            hasCursor: voice.cursorOn("type")
+            placeholderText: "Type to " + voice.typeTargetLabel + "…"
+            Accessible.name: placeholderText
+            property string draftTarget: voice.typeTarget
+            property string draftOwner: ""
+            property var drafts: ({})
+            onDraftTargetChanged: {
+              if (draftTarget === draftOwner) return
+              drafts["agent:" + draftOwner] = text
+              draftOwner = draftTarget
+              text = drafts["agent:" + draftOwner] || ""
+            }
+            onAccepted: {
+              var t = text.trim()
+              if (t === "") return
+              voice.sendTyped(t)
               text = ""
               delete drafts["agent:" + draftTarget]
-            } else voice.close()
+            }
+            Keys.onEscapePressed: {
+              if (text !== "") {
+                text = ""
+                delete drafts["agent:" + draftTarget]
+              } else voice.close()
+            }
+          }
+          Row {
+            id: lineIcons
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(2)
+            PanelActionButton {
+              id: reviewIcon
+              objectName: "popupAgentReview"
+              visible: voice.targetCard !== ""
+              readonly property int waiting: voice.approvalCount(voice.typeTarget)
+              iconText: "\u{f0026}"
+              tooltipText: waiting > 1 ? "Review the oldest of " + waiting + " requests waiting for " + voice.typeTargetLabel
+                                       : "Review what " + voice.typeTargetLabel + " is waiting for you to approve"
+              hasCursor: voice.cursorOn("agent-review")
+              foreground: voice.urgent
+              fontFamily: voice.fontFamily
+              Accessible.role: Accessible.Button
+              Accessible.name: "Review " + voice.typeTargetLabel + "'s request"
+              Accessible.description: tooltipText
+              Accessible.onPressAction: voice.reviewRequest(voice.targetCard)
+              onClicked: voice.reviewRequest(voice.targetCard)
+            }
+            PanelActionButton {
+              id: chatIcon
+              objectName: "popupAgentChat"
+              iconText: "\u{f0822}"
+              tooltipText: "Open " + voice.typeTargetLabel + "'s chats"
+              hasCursor: voice.cursorOn("agent-chat")
+              foreground: voice.fg
+              fontFamily: voice.fontFamily
+              Accessible.role: Accessible.Button
+              Accessible.name: "Open " + voice.typeTargetLabel + "'s chat"
+              Accessible.onPressAction: voice.openAgentChat(voice.targetId)
+              onClicked: voice.openAgentChat(voice.targetId)
+            }
+          }
+        }
+      }
+
+        // Stopping an agent's background work asks first (a ui/DangerButton,
+        // tests/test_confirms.py): the "Background" Stop on its chip arms
+        // this, and it is drawn only while armed, over the agents, on the
+        // popup's own background -- never under them, where it would make
+        // the popup taller. Cancel takes the keyboard; when it is done the
+        // popup's cursor gets the keys back.
+        Rectangle {
+          id: backgroundCover
+          anchors.fill: parent
+          z: 10
+          visible: backgroundConfirm.armed
+          // Opaque: a theme's popup colour can be translucent, and the chips
+          // would show through the question.
+          color: Qt.rgba(Commons.Color.popups.background.r, Commons.Color.popups.background.g,
+                         Commons.Color.popups.background.b, 1)
+          // The pointer stops here: nothing under the question is clicked.
+          MouseArea { anchors.fill: parent; hoverEnabled: true }
+          DangerButton {
+            id: backgroundConfirm
+            objectName: "popupBackgroundConfirm"
+            anchors.centerIn: parent
+            property string agentKey: ""
+            readonly property string agentName: agentKey === "" ? voice.mainLabel
+                                                : voice.agentLabel(voice.crewEntry(agentKey))
+            text: "Stop background work"
+            question: "Stop " + agentName + "'s background work?"
+            confirmText: "Stop it"
+            maxWidth: backgroundCover.width
+            foreground: voice.fg
+            urgent: voice.urgent
+            fontFamily: voice.fontFamily
+            onConfirmed: {
+              voice.stopAgentBackground(agentKey === "" ? "main" : agentKey)
+              keyCatcher.forceActiveFocus()
+            }
+            onCancelled: keyCatcher.forceActiveFocus()
+            Connections {
+              target: voice
+              function onStopBackgroundAsked(agentKey) {
+                backgroundConfirm.agentKey = agentKey
+                backgroundConfirm.arm()
+              }
+            }
           }
         }
       }

@@ -207,11 +207,9 @@ ShellRoot {
         case 17:
           overlay.check(p.tab === "tools" && overlay.find(overlay.content(), function(i) { return i.text === "Desktop tools" }) !== null,
                         "a click opens Tools & skills")
-          overlay.click(overlay.button("Chats"), "Chats tab")
+          overlay.check(p.tabs.every(function(t) { return t.id !== "chats" }), "Agent details has no Chats tab (its chats are the Chats page's filter)")
           break
         case 18:
-          overlay.check(p.tab === "chats", "a click opens Chats")
-          overlay.check(overlay.s_saveText(), "Chats says what it shows (" + (overlay.saveChats ? "saving on" : "saving off") + ")")
           overlay.click(overlay.button("Advanced"), "Advanced tab")
           break
         case 19:

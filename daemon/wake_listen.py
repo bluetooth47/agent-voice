@@ -2792,6 +2792,7 @@ class Daemon:
         # Multi-agent M4a: one agent's turn holds the run loop, so a card
         # answered while it runs is noticed here.
         self.approvals_poll()
+        self.stops_poll()
         if time.time() - self._last_session_poll < 1.0:
             return
         self._last_session_poll = time.time()
@@ -6495,7 +6496,7 @@ class Daemon:
         Multi-agent M5: the one function every "stop this agent" reaches.
         Two ways in on the daemon's side: a spoken "Sora, stop" (`_send`)
         and `agentvoice stop-agent sora` (`apply_stop_agent_command`), which
-        is what the Stop on Sora's card and the popup's "Stop Sora" run.
+        is what the Stop on Sora's card and on her chip in the popup run.
         tests/test_card_controls.py counts the callers."""
         p.follow_up = False
         # Multi-agent M9: what it was asked while it worked never starts.
@@ -6523,7 +6524,9 @@ class Daemon:
 
     def apply_stop_agent_command(self, cmd: str | None) -> bool:
         """`agentvoice stop-agent AGENT_ID`, from the Stop on an agent's card
-        and the popup's "Stop NAME" (multi-agent M5). True if `cmd` was one.
+        and on its chip in the popup (multi-agent M5), and with ` --background`
+        the confirmed background Stop on that chip (stop_agent_background).
+        True if `cmd` was one.
 
         The id is checked again here, whole, though the CLI checked it:
         anything running as the user can write the command file. An id with
@@ -6532,6 +6535,9 @@ class Daemon:
         if not cmd or cmd.split(" ", 1)[0] != "stop-agent":
             return False
         arg = cmd[len("stop-agent"):].removeprefix(" ")
+        background = arg.endswith(" --background")
+        if background:
+            arg = arg[:-len(" --background")]
         if not hud_cards.AGENT_ID.fullmatch(arg):
             # Not echoed: it came from a file anything can write.
             print(f"  {YEL}stop-agent: not an agent id{OFF}", flush=True)
@@ -6540,8 +6546,32 @@ class Daemon:
         if p is None:
             print(f"  {YEL}stop-agent: no such agent{OFF}", flush=True)
             return True
-        self.stop_agent(p)
+        if background:
+            self.stop_agent_background(p)
+        else:
+            self.stop_agent(p)
         return True
+
+    def stop_agent_background(self, p: Persona) -> None:
+        """End the background work one agent's process is still running (a
+        command or helper it started), and nothing else: `agentvoice
+        stop-agent ID --background`, from the popup's background Stop on its
+        chip, which asks first (tests/test_confirms.py).
+
+        Only while that is all it is doing: a turn under way, or work stop-agent
+        would end, means the person is looking at a different Stop than the
+        one they confirmed, so it is said and nothing is ended. Its process is
+        stopped (`cancel`), which ends the background work with it; its next
+        turn starts a fresh one with --resume. Tasks running on other agents
+        carry on: this touches no task and no other agent."""
+        name = p.label or "the main agent"
+        if self.stops_field().get(p.id or "main") != "background":
+            print(f"  {YEL}stop-agent --background: {name} has no background work "
+                  f"to stop on its own{OFF}", flush=True)
+            return
+        p.agent.cancel()
+        print(f"  {DIM}(stopping {name}'s background work){OFF}", flush=True)
+        self._stops_seen = None         # redraw the chip on the next poll
 
     def apply_open_mic_command(self, cmd: str | None) -> bool:
         """`agentvoice open-mic on [AGENT] | off`, from the popup's toggle
@@ -7822,6 +7852,12 @@ class Daemon:
             lines.append(note)
         if lines:
             extra = {**extra, "notice": " · ".join(lines)}
+        # The popup's per-agent Stop on each chip: absent when no agent has
+        # anything to stop, so the state file reads as before. After the lock
+        # return above, so a locked payload never carries it.
+        stops = self.stops_field()
+        if stops:
+            extra = {**extra, "stops": stops}
         fields = self.collab.fields()
         if fields["tasks"] or fields["collab"]:
             extra = {**extra, **fields}
@@ -8039,6 +8075,47 @@ class Daemon:
         ids = tuple(c.get("id") for c in self._pending_cards())
         if ids != getattr(self, "_approvals_seen", ()):
             self._approvals_seen = ids
+            self._recompose()
+
+    def stops_field(self) -> dict:
+        """{agent id ("main" for the main agent): "turn" | "background"} for
+        the Stop on each of the popup's agent chips; agents with nothing to
+        stop are left out.
+
+        "turn": what `agentvoice stop-agent ID` would end -- its turn, a line
+        it is saying unprompted or held, a request waiting for it, or a task
+        it queued (`collab.queued_for`, the same predicate stop_from() uses).
+        With one agent never this: its turn runs on the run loop, which
+        stop-agent cannot reach, and the popup's STOP is that control.
+        "background": none of that, but its process is still running work it
+        started in the background (Adapter.background_running), which only
+        `stop-agent ID --background` ends."""
+        out: dict = {}
+        for p in self.personas():
+            if getattr(p, "guide", False):
+                continue
+            key = p.id or "main"
+            if self.crew_mode and (
+                    p.busy or p is self._announcing
+                    or p is getattr(self.collab, "releasing", None)
+                    or getattr(p, "next_request", None) is not None
+                    or self.collab.queued_for(p)):
+                out[key] = "turn"
+                continue
+            running = getattr(p.agent, "background_running", None) if p.agent else None
+            try:
+                if callable(running) and not p.busy and running():
+                    out[key] = "background"
+            except Exception:           # noqa: BLE001 -- a readout, not a guard
+                pass
+        return out
+
+    def stops_poll(self) -> None:
+        """Redraw when an agent's chip Stop would change: background work
+        starts or ends with no publish of its own (approvals_poll's way)."""
+        stops = self.stops_field()
+        if stops != getattr(self, "_stops_seen", {}):
+            self._stops_seen = stops
             self._recompose()
 
     def _compose_line(self, state: str, extra: dict) -> tuple[str, dict]:
@@ -8923,6 +9000,7 @@ class Daemon:
                 # Multi-agent M4a: an approval card answered or gone takes
                 # its mark off the card it was on.
                 self.approvals_poll()
+                self.stops_poll()
                 if phase == "wake":
                     # Only between captures: a message typed while somebody
                     # is talking waits for them to finish.

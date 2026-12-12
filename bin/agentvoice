@@ -15,6 +15,8 @@
 #   agentvoice interrupt           stop the reply in progress, keep listening
 #   agentvoice stop-agent AGENT_ID stop that one agent (main: the main one),
 #                                  as "NAME, stop" does; the others carry on
+#     ... AGENT_ID --background    end only the background work it is still
+#                                  running once its turn is over
 #   agentvoice hud-preview         sample text on the readout for 4s
 #   agentvoice talk                push-to-talk pressed: listen now, or, if it
 #                                  is mid-reply, stop it
@@ -144,10 +146,15 @@ case "${1:-status}" in
     # "Stop NAME". What a spoken "Sora, stop" does -- its turn and every
     # task it started -- and nothing to the others. Only the id travels,
     # checked whole here and again by the daemon; never a label or a word.
-    usage="usage: agentvoice stop-agent AGENT_ID  (main: the main agent)"
-    [[ $# -eq 2 && $2 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "$usage" >&2; exit 2; }
+    # With --background: only the background work its process is still
+    # running (a command, a helper it started) once no turn is under way,
+    # from the popup's background Stop on its chip, which asks first. The
+    # daemon checks the id again and refuses it while there is a turn.
+    usage="usage: agentvoice stop-agent AGENT_ID [--background]  (main: the main agent)"
+    [[ ($# -eq 2 || ($# -eq 3 && $3 == --background)) && $2 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] ||
+      { echo "$usage" >&2; exit 2; }
     active || { echo "agentvoice is not running" >&2; exit 1; }
-    send_command "stop-agent $2"
+    send_command "stop-agent $2${3:+ --background}"
     ;;
   talk)
     # The push-to-talk key going down. Mid-reply that means "stop talking";

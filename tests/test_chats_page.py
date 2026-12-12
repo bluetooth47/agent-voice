@@ -375,7 +375,7 @@ def test_every_way_in_reaches_the_page():
     assert '\\"page\\":\\"chats\\"' in panel
     assert 'text: "Chats"' in panel
     assert 'showChat("")' in (ROOT / "pages" / "OverviewPage.qml").read_text()
-    for page in ("OtherSettingsPage", "AgentDetailsPage", "CommunalPage"):
+    for page in ("OtherSettingsPage", "CommunalPage"):
         src = (ROOT / "pages" / f"{page}.qml").read_text()
         assert 'goTo("chats", "")' in src, page
         assert 'showPage("history")' not in src and 'goTo("display"' not in src, page
@@ -388,13 +388,56 @@ def test_the_three_privacy_settings_moved_with_their_names():
         assert f'"{key}"' not in display, key
 
 
-def test_one_browser_in_three_places():
+def test_one_browser_in_two_places():
+    """The Chats page and Communal → Chats. Agent details lost its Chats tab:
+    one agent's chats are the Chats page with its filter set to that agent."""
     agent = (ROOT / "pages" / "AgentDetailsPage.qml").read_text()
     communal = (ROOT / "pages" / "CommunalPage.qml").read_text()
     assert "Chats {" in PAGE and "followSummon: true" in PAGE
-    assert re.search(r'Chats \{[^}]*scope: "agent"[^}]*scopeAgent: page\.target', agent)
+    assert "Chats {" not in agent and '{ id: "chats"' not in agent
     assert re.search(r'Chats \{[^}]*scope: "multi"', communal)
-    assert "followSummon" not in agent + communal, "an embedded browser leaves the page's chat alone"
+    assert "followSummon" not in communal, "an embedded browser leaves the page's chat alone"
+
+
+SETTINGS = (ROOT / "Settings.qml").read_text()
+
+
+def test_a_summons_for_an_agents_chats_sets_the_filter_to_it():
+    """{"page":"chats","agent":ID} -- the popup's and the readout's Open chat
+    -- reaches the Chats page with its filter on that agent. The id is
+    checked whole in the overlay, as the chat id is, before it is kept, and
+    the browser takes it only if its own filter lists that agent."""
+    go = SETTINGS[SETTINGS.index("function goTo(pageId, agent, tab)"):]
+    go = go[:go.index("\n  }")]
+    assert 'if (pageId === "chats" && agent) { filterChatsTo(agent); agent = "" }' in go
+    keep = SETTINGS[SETTINGS.index("function filterChatsTo(agent)"):]
+    keep = keep[:keep.index("\n  }")]
+    assert keep.index("^[a-z0-9][a-z0-9-]{0,47}$") < keep.index('chatsAgent = ""') < keep.index("chatsAgent = id")
+    take = CHATS[CHATS.index("function filterToAgent(id)"):]
+    take = take[:take.index("\n  }")]
+    assert "view.filterChips.some(" in take and 'c.id !== "multi"' in take
+    assert "view.agentFilter = id" in take
+    assert "function onChatsAgentChanged() { view.filterToAgent(view.s.chatsAgent) }" in CHATS
+    panel = (ROOT / "Panel.qml").read_text()
+    body = re.search(r"function openAgentChat\(agentId\)\s*\{(.*?)\n  \}", panel, re.S).group(1)
+    assert body.index("^[a-z0-9][a-z0-9-]{0,47}$") < body.index('voice.summon({ page: "chats", agent: id })')
+    assert '"agentdetails"' not in body
+
+
+def test_no_link_into_agent_details_chats_is_left():
+    """Every way to an agent's chats lands on the Chats page; a link to the
+    old tab (a bookmark, an older bar) is turned there in goTo()."""
+    go = SETTINGS[SETTINGS.index("function goTo(pageId, agent, tab)"):]
+    go = go[:go.index("\n  }")]
+    assert 'if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }' in go
+    assert "/^(prompt|tools|notes|advanced)$/" in go
+    for path in ROOT.rglob("*.qml"):
+        if "bench" in path.parts:
+            continue
+        text = path.read_text().replace(
+            'if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }', "")
+        assert not re.search(r'"agentdetails"[^\n]*"chats"', text), path
+        assert not re.search(r'goTo\("agentdetails",[^)]*"chats"\)', text), path
 
 
 def test_search_and_rename_go_on_stdin():

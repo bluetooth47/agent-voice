@@ -123,7 +123,7 @@ var STEPS = [
 {"id": "agent-details", "surface": "overlay", "page": "agentdetails", "agent": "main", "tab": "prompt",
  "targets": [["detailsTabs"]],
  "kicker": "Tour · Agent details", "title": "Who it is, and what it knows",
- "body": "Each agent has a page like this. Personality is how it talks. Tools and skills are what it can use. Notes are what it remembers. Chats are your past conversations with it.",
+ "body": "Each agent has a page like this. Personality is how it talks. Tools and skills are what it can use. Notes are what it remembers. Its past conversations are on the Chats page.",
  "more": "Advanced holds launch options. You will rarely need it.",
  "advance": "next", "recap": "Your agent, and adding another"},
 {"id": "listening", "surface": "overlay", "page": "listening",

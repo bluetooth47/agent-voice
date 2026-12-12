@@ -6,8 +6,9 @@
 //
 // --arg chat (the default): a chat passed from the main agent to Sora, each
 // reply labelled. sheet: the Send to another agent sheet over it. communal:
-// Communal's Chats tab. details: Sora's Chats tab on Agent details, with the
-// Collaboration list from the state file. send: the sheet, its Send button
+// Communal's Chats tab. details: Sora's chats, the Chats page with its filter
+// set to her (her Open chat). crew: the Crew map, with the Collaboration
+// list from the state file at its foot. send: the sheet, its Send button
 // clicked with a synthetic mouse event; `agentvoice pass ...` is logged to
 // OUT.writes rather than run, so nothing is sent.
 import QtQuick
@@ -59,12 +60,25 @@ ShellRoot {
     // Which view, from --arg: chat (default), sheet, send, communal, details.
     readonly property string want: Quickshell.env("PREVIEW_ARG") || "chat"
     onPassedChanged: if (passed !== "") show.restart()
+    // The Collaboration card is the Crew map's last: scrolled to, once the
+    // page has drawn and goTo() has put the scroll back at the top.
+    Timer {
+      id: toFoot
+      interval: 800
+      onTriggered: {
+        var f = overlay.pageScroll
+        if (f) f.contentY = Math.max(0, f.contentHeight - f.height)
+        console.warn("PREVIEW scrolled to the Crew map's foot")
+      }
+    }
     Timer {
       id: show
       interval: 600
       onTriggered: {
         if (overlay.want === "communal") overlay.goTo("communal", "", "chats")
-        else if (overlay.want === "details") overlay.goTo("agentdetails", "sora", "chats")
+        // Sora's chats: the Chats page filtered to her (Agent details lost its Chats tab).
+        else if (overlay.want === "details") overlay.goTo("chats", "sora")
+        else if (overlay.want === "crew") { overlay.goTo("crew", ""); toFoot.start() }
         else {
           overlay.showChat(overlay.passed)
           if (overlay.want === "sheet" || overlay.want === "send")
