@@ -373,7 +373,10 @@ def test_chats_is_a_sidebar_page_and_the_top_row_button_is_gone():
 def test_every_way_in_reaches_the_page():
     panel = (ROOT / "Panel.qml").read_text()
     assert '\\"page\\":\\"chats\\"' in panel
-    assert 'text: "Chats"' in panel
+    # The popup's one chat icon, in its header: the picked agent's chats.
+    at = panel.index('objectName: "popupAgentChat"')
+    assert "onClicked: voice.openAgentChat(voice.targetId)" in panel[at:at + 900]
+    assert 'voice.summon({ page: "chats", agent: id })' in panel
     assert 'showChat("")' in (ROOT / "pages" / "OverviewPage.qml").read_text()
     for page in ("OtherSettingsPage", "CommunalPage"):
         src = (ROOT / "pages" / f"{page}.qml").read_text()

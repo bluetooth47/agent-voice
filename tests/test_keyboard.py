@@ -296,18 +296,22 @@ def test_every_pointer_action_on_a_card_has_a_popup_control():
 
 def test_the_popups_agent_controls_are_in_reading_order_and_named():
     """Each chip's Stop comes right after its chip in the cursor order (the
-    turn's, or the background one); the chat and request icons come after
-    the Type field they sit beside. Each is named for a screen reader with
-    its agent's name, and its press action does what its click does."""
+    turn's, or the background one); the request icon comes after the Type
+    field it sits beside, and the picked agent's chats and settings lead
+    the order, in the header. Each is named for a screen reader with its
+    agent's name, and its press action does what its click does."""
     panel = (ROOT / "Panel.qml").read_text()
     targets = panel[panel.index("readonly property var targets:"):]
     targets = targets[:targets.index("return out")]
     chip = targets.index('out.push("agent:" + key)')
     stop = targets.index('out.push("agent-stop:" + key)')
     bg = targets.index('out.push("agent-bgstop:" + key)')
-    order = [targets.index(f'out.push("{t}")') for t in ("agent-settings", "type", "agent-chat", "agent-review")]
-    assert chip < stop < bg < order[0] < order[1] < order[2] < order[3]
-    for name, target in (("popupAgentChat", "agent-chat"), ("popupAgentReview", "agent-review")):
+    head = [targets.index(f'out.push("{t}")') for t in ("agent-chat", "agent-settings")]
+    service = targets.index('out.push("service")')
+    order = [targets.index(f'out.push("{t}")') for t in ("type", "agent-review")]
+    assert head[0] < head[1] < service < chip < stop < bg < order[0] < order[1]
+    for name, target in (("popupAgentChat", "agent-chat"), ("popupAgentSettings", "agent-settings"),
+                         ("popupAgentReview", "agent-review")):
         at = panel.index(f'objectName: "{name}"')
         block = panel[at:panel.index("\n            }", at)]
         assert f'voice.cursorOn("{target}")' in block, name
@@ -324,13 +328,19 @@ def test_the_popups_agent_controls_are_in_reading_order_and_named():
     assert ': "Stop " + chip.agentName' in block
     assert "Accessible.onPressAction: voice.pressChipStop(chip.agentKey)" in block
     assert "onClicked: voice.pressChipStop(chip.agentKey)" in block
-    # One box: the Stop sits inside the chip's Button, the name gives it room,
-    # and a picked chip is drawn at the same size (no tick, no bold label).
+    # One box: the Stop sits inside the chip's Button, and a picked chip is
+    # drawn at the same size (no tick, no bold label). The name is centred
+    # with the Stop's room kept on both sides, busy or not, so it does not
+    # move when a turn starts (2026-12-12).
     assert "anchors.fill: parent" in chip[chip.index("id: chipButton"):]
-    assert 'anchors.right: chip.stopKind !== "" ? stopBox.left : parent.right' in chip
+    assert "anchors.leftMargin: chip.stopRoom" in chip and "anchors.rightMargin: chip.stopRoom" in chip
+    assert "horizontalAlignment: Text.AlignHCenter" in chip
+    assert "stopKind" not in chip[chip.index("id: chipName"):]
     assert 'Accessible.name: chip.agentName' in chip
     assert "iconText" not in chip and "font.bold" not in chip
-    assert 'text: "Background"' in block and "visible: stopBox.background" in block
+    # Background work: the same square, hollow, so the chip keeps its shape.
+    assert 'color: stopBox.background ? "transparent" : voice.urgent' in block
+    assert 'text: "Background"' not in block
 
 
 def test_the_check_microphone_button_is_reached_and_named():

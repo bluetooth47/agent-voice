@@ -1253,13 +1253,15 @@ Panel {
   readonly property string targetId: typeTarget === "" ? "main" : typeTarget
   readonly property string targetCard: voice.approvalCard(voice.typeTarget)
   readonly property var targets: {
+    // The header: the picked agent's chats and settings, then the switch.
     var out = []
+    out.push("agent-chat")
+    out.push("agent-settings")
     if (voice.engineInstalled) out.push("service")
-    if (voice.serviceActive) {
-      out.push("mic", "openmic")
-      if (voice.vTurnRunning) out.push("stop")
-    }
+    if (voice.serviceActive) out.push("openmic", "mic")
     if (voice.engineInstalled) {
+      // STOP, in the agents' header, while there is something to stop.
+      if (voice.vTurnRunning) out.push("stop")
       for (var c = 0; c < voice.agentKeys.length; c++) {
         var key = voice.agentKeys[c]
         out.push("agent:" + key)
@@ -1269,17 +1271,13 @@ Panel {
         if (stop === "turn") out.push("agent-stop:" + key)
         else if (stop === "background") out.push("agent-bgstop:" + key)
       }
-      out.push("agent-settings")
-      // The Type field's line, in reading order: the field, its agent's
-      // chats, its request while one waits.
+      // The Type field's line, in reading order: the field, then its
+      // agent's request while one waits.
       if (voice.serviceActive) out.push("type")
-      out.push("agent-chat")
       if (voice.targetCard !== "") out.push("agent-review")
     }
     for (var i = 0; i < voice.quickToggles.length; i++) out.push("toggle:" + voice.quickToggles[i].key)
     if (voice.engineInstalled && voice.lastHasText) out.push("more")
-    out.push("conversation")
-    out.push("settings")
     return out
   }
   function cursorOn(name) { return voice.cursorActive && voice.targets[voice.cursor] === name }
@@ -1297,8 +1295,6 @@ Panel {
     else if (name === "stop") voice.stopTurn()
     else if (name === "openmic") voice.toggleOpenMic()
     else if (name === "more") voice.lastExpanded = !voice.lastExpanded
-    else if (name === "conversation") { conversation.running = true; voice.close() }
-    else if (name === "settings") voice.summon({})
     else if (name === "agent-settings") voice.openAgentSettings()
     else if (name.indexOf("agent-stop:") === 0) voice.pressChipStop(name.slice(11))
     else if (name.indexOf("agent-bgstop:") === 0) voice.pressChipStop(name.slice(13))
@@ -1362,15 +1358,16 @@ Panel {
   }
 
   // An agent's chip: one box, the grid's cell, the same size picked or not
-  // and busy or not. The name on the left; while the agent has something to
-  // stop, its Stop inside the same box on the right -- the red square for
-  // its turn and queued work, the red square and "Background" once only its
-  // background work is left. The Button draws the box and its states (the
-  // keyboard cursor, hover, picked) and takes the click that picks the
-  // agent; the name is drawn here rather than as the Button's label, so it
-  // gives the Stop room, and with no tick and no bold the picked chip is
-  // not taller or wider than the rest: being picked is the fill and the
-  // accent-coloured name.
+  // and busy or not. The name in the middle, always: the room the Stop
+  // takes on the right is kept on the left as well, busy or not, so the
+  // name does not move when a turn starts. While the agent has something to
+  // stop, its Stop sits in that room -- a red square for its turn and
+  // queued work, a hollow one once only its background work is left. The
+  // Button draws the box and its states (the keyboard cursor, hover,
+  // picked) and takes the click that picks the agent; the name is drawn
+  // here rather than as the Button's label, and with no tick and no bold
+  // the picked chip is not taller or wider than the rest: being picked is
+  // the fill and the accent-coloured name.
   component AgentChip: Item {
     id: chip
     required property string agentKey
@@ -1409,14 +1406,17 @@ Panel {
       onClicked: voice.typeTarget = chip.agentKey
     }
 
+    // The room kept on each side of the name: the Stop and a gap either side.
+    readonly property real stopRoom: stopBox.width + Style.space(3) * 2
+
     Text {
       id: chipName
       anchors.left: parent.left
-      anchors.leftMargin: Style.space(6)
-      anchors.right: chip.stopKind !== "" ? stopBox.left : parent.right
-      anchors.rightMargin: Style.space(chip.stopKind !== "" ? 3 : 6)
+      anchors.right: parent.right
+      anchors.leftMargin: chip.stopRoom
+      anchors.rightMargin: chip.stopRoom
       anchors.verticalCenter: parent.verticalCenter
-      horizontalAlignment: chip.stopKind !== "" ? Text.AlignLeft : Text.AlignHCenter
+      horizontalAlignment: Text.AlignHCenter
       elide: Text.ElideRight
       text: chip.agentName
       textFormat: Text.PlainText
@@ -1437,34 +1437,22 @@ Panel {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(3)
       anchors.verticalCenter: parent.verticalCenter
-      width: stopRow.implicitWidth + Style.space(6)
-      height: chipButton.height - Style.space(8)
+      height: Math.round(Style.font.caption * 1.4)
+      width: height
       radius: Style.cornerRadius
       color: hasCursor || stopMouse.containsMouse ? Qt.rgba(voice.urgent.r, voice.urgent.g, voice.urgent.b, 0.22)
                                                   : "transparent"
       border.width: hasCursor ? 1 : 0
       border.color: voice.urgent
-      Row {
-        id: stopRow
+      // Filled for a turn, hollow for background work: the same place and
+      // size, so the chip does not change shape between the two.
+      Rectangle {
         anchors.centerIn: parent
-        spacing: Style.space(2)
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: "\u{f04db}"
-          textFormat: Text.PlainText
-          color: voice.urgent
-          font.family: voice.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          visible: stopBox.background
-          text: "Background"
-          textFormat: Text.PlainText
-          color: voice.urgent
-          font.family: voice.fontFamily
-          font.pixelSize: Math.round(Style.font.caption * 0.85)
-        }
+        width: Math.round(parent.height * 0.5)
+        height: width
+        color: stopBox.background ? "transparent" : voice.urgent
+        border.width: stopBox.background ? Math.max(1, Math.round(width / 6)) : 0
+        border.color: voice.urgent
       }
       MouseArea {
         id: stopMouse
@@ -1576,44 +1564,83 @@ Panel {
             font.pixelSize: Style.font.display
           }
         }
+        // The picked agent's chats and settings, as two icons by the
+        // service switch: one of each in the popup, where there used to be
+        // an icon beside the agents and a button in a footer for each.
+        // Both open on the agent the chips have picked, and the overlay's
+        // own list is a click from there.
         trailingControl: Component {
-          Grid {
-            objectName: "popupService"
-            visible: voice.engineInstalled
-            columns: panel.compact ? 1 : 2
-            columnSpacing: Style.space(4)
-            Item {
-              width: serviceState.implicitWidth
-              height: panel.compact ? serviceState.implicitHeight : serviceSwitch.implicitHeight
-              Text {
-                id: serviceState
-                anchors.verticalCenter: parent.verticalCenter
-                text: voice.busy ? (voice.serviceActive ? "Stopping…" : "Starting…")
-                      : voice.serviceActive ? "Service on" : "Service off"
-                textFormat: Text.PlainText
-                color: voice.dim
-                font.family: voice.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-            }
-            ToggleSwitch {
-              id: serviceSwitch
-              trackHeight: Style.space(22)
-              checked: voice.serviceActive
-              busy: voice.busy
-              hasCursor: voice.cursorOn("service")
+          Row {
+            spacing: Style.space(4)
+            PanelActionButton {
+              id: chatIcon
+              objectName: "popupAgentChat"
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: "\u{f0822}"
+              bordered: true
+              tooltipText: "Open " + voice.typeTargetLabel + "'s chats"
+              hasCursor: voice.cursorOn("agent-chat")
               foreground: voice.fg
-              Accessible.role: Accessible.CheckBox
-              Accessible.name: "Voice service"
-              Accessible.checked: checked
-              Accessible.description: "Controls all listening and loads or unloads the voice models"
-              Accessible.onToggleAction: voice.toggleService()
-              onToggled: voice.toggleService()
-              PanelToolTip {
-                visible: parent.containsMouse
-                text: voice.serviceActive ? "Turn off the voice service and unload the models"
-                                           : "Start the voice service"
-                fontFamily: voice.fontFamily
+              fontFamily: voice.fontFamily
+              Accessible.role: Accessible.Button
+              Accessible.name: "Open " + voice.typeTargetLabel + "'s chat"
+              Accessible.onPressAction: voice.openAgentChat(voice.targetId)
+              onClicked: voice.openAgentChat(voice.targetId)
+            }
+            PanelActionButton {
+              id: agentSettings
+              objectName: "popupAgentSettings"
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: "\u{f0493}"
+              bordered: true
+              tooltipText: voice.typeTargetLabel + "'s settings"
+              hasCursor: voice.cursorOn("agent-settings")
+              foreground: voice.fg
+              fontFamily: voice.fontFamily
+              Accessible.role: Accessible.Button
+              Accessible.name: voice.typeTargetLabel + "'s settings"
+              Accessible.onPressAction: voice.openAgentSettings()
+              onClicked: voice.openAgentSettings()
+            }
+            Grid {
+              objectName: "popupService"
+              anchors.verticalCenter: parent.verticalCenter
+              visible: voice.engineInstalled
+              columns: panel.compact ? 1 : 2
+              columnSpacing: Style.space(4)
+              Item {
+                width: serviceState.implicitWidth
+                height: panel.compact ? serviceState.implicitHeight : serviceSwitch.implicitHeight
+                Text {
+                  id: serviceState
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: voice.busy ? (voice.serviceActive ? "Stopping…" : "Starting…")
+                        : voice.serviceActive ? "Service on" : "Service off"
+                  textFormat: Text.PlainText
+                  color: voice.dim
+                  font.family: voice.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+              ToggleSwitch {
+                id: serviceSwitch
+                trackHeight: Style.space(22)
+                checked: voice.serviceActive
+                busy: voice.busy
+                hasCursor: voice.cursorOn("service")
+                foreground: voice.fg
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: "Voice service"
+                Accessible.checked: checked
+                Accessible.description: "Controls all listening and loads or unloads the voice models"
+                Accessible.onToggleAction: voice.toggleService()
+                onToggled: voice.toggleService()
+                PanelToolTip {
+                  visible: parent.containsMouse
+                  text: voice.serviceActive ? "Turn off the voice service and unload the models"
+                                             : "Start the voice service"
+                  fontFamily: voice.fontFamily
+                }
               }
             }
           }
@@ -1692,6 +1719,55 @@ Panel {
             anchors.verticalCenter: parent.verticalCenter
             text: "MIC LEVEL"
           }
+          // Open mic, as an icon beside Mute rather than a row of its own:
+          // lit in the accent while it is on, with the minutes left on a
+          // badge; who has the floor is its tooltip.
+          PanelActionButton {
+            id: openMicIcon
+            objectName: "popupOpenMic"
+            anchors.right: micButton.left
+            anchors.rightMargin: Style.space(4)
+            anchors.verticalCenter: parent.verticalCenter
+            size: micButton.height
+            iconText: "\u{f05cb}"
+            bordered: true
+            foreground: voice.openMicOn ? Commons.Color.accent : voice.fg
+            fontFamily: voice.fontFamily
+            hasCursor: voice.cursorOn("openmic")
+            readonly property string floor: String(voice.openMic.who || "")
+            tooltipText: voice.openMicOn
+                         ? "Open mic on · " + voice.openMicMinutes + " min left"
+                           + (floor !== "" ? " · " + floor + " has the floor" : "")
+                           + " · click to close it"
+                         : "Open mic: speech without a wake phrase goes to whoever has the floor"
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: "Open mic"
+            Accessible.checked: voice.openMicOn
+            Accessible.description: tooltipText
+            Accessible.onToggleAction: voice.toggleOpenMic()
+            onClicked: voice.toggleOpenMic()
+            Rectangle {
+              visible: voice.openMicOn
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.rightMargin: -Style.space(4)
+              anchors.topMargin: -Style.space(5)
+              width: badge.implicitWidth + Style.space(4)
+              height: badge.implicitHeight
+              radius: Style.cornerRadius
+              color: Commons.Color.accent
+              Text {
+                id: badge
+                anchors.centerIn: parent
+                text: voice.openMicMinutes + "m"
+                textFormat: Text.PlainText
+                color: Commons.Color.popups.background
+                font.family: voice.fontFamily
+                font.pixelSize: Math.round(Style.font.caption * 0.8)
+                font.bold: true
+              }
+            }
+          }
           Button {
             id: micButton
             objectName: "popupMute"
@@ -1742,91 +1818,6 @@ Panel {
           }
         }
 
-        Item {
-          objectName: "popupOpenMic"
-          width: parent.width
-          height: Math.max(openMicLabel.implicitHeight, openMicControl.implicitHeight)
-          Column {
-            id: openMicLabel
-            anchors.left: parent.left
-            anchors.right: openMicControl.left
-            anchors.rightMargin: Style.space(6)
-            anchors.verticalCenter: parent.verticalCenter
-            Text {
-              text: "Open mic"
-              textFormat: Text.PlainText
-              color: voice.fg
-              font.family: voice.fontFamily
-              font.pixelSize: Style.font.body
-            }
-            Text {
-              width: parent.width
-              wrapMode: Text.WordWrap
-              // Multi-agent M3: who the next unnamed words go to. Wording
-              // from the mock-ups: "Open mic · Sora has the floor · 9 min left".
-              text: voice.openMicOn && String(voice.openMic.who || "") !== ""
-                    ? String(voice.openMic.who) + " has the floor"
-                    : "Speech without a wake phrase goes to whoever has the floor"
-              textFormat: Text.PlainText
-              color: voice.dim
-              font.family: voice.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-          Row {
-            id: openMicControl
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(4)
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: voice.openMicOn ? "On · " + voice.openMicMinutes + " min left" : "Off"
-              textFormat: Text.PlainText
-              color: voice.dim
-              font.family: voice.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            ToggleSwitch {
-              anchors.verticalCenter: parent.verticalCenter
-              trackHeight: Style.space(22)
-              checked: voice.openMicOn
-              hasCursor: voice.cursorOn("openmic")
-              foreground: voice.fg
-              Accessible.role: Accessible.CheckBox
-              Accessible.name: "Open mic"
-              Accessible.checked: checked
-              Accessible.onToggleAction: voice.toggleOpenMic()
-              onToggled: voice.toggleOpenMic()
-            }
-          }
-        }
-
-        // Keep the stop control in place when the readout is locked.
-        Button {
-          width: parent.width
-          visible: voice.vTurnRunning || voice.readoutLocked
-          enabled: voice.vTurnRunning
-          opacity: enabled ? 1.0 : 0.35
-          // With a crew it stops every busy agent (`interrupt`), so it says
-          // so: the Stop on an agent's chip is the one-agent stop
-          // (multi-agent M5), and "STOP  Hazel" above it read as the same.
-          readonly property bool everyone: voice.agentKeys.length > 1
-          text: !voice.vTurnRunning ? "STOP · nothing running"
-                : everyone ? "STOP all"
-                : "STOP" + (voice.lastWho !== "" ? "  " + voice.lastWho : "")
-          Accessible.role: Accessible.Button
-          Accessible.name: !voice.vTurnRunning ? "Stop: nothing running"
-                           : everyone ? "Stop every agent" : "Stop the reply"
-          Accessible.onPressAction: voice.stopTurn()
-          iconText: "\u{f06d7}"
-          bordered: true
-          hasCursor: voice.cursorOn("stop")
-          foreground: voice.urgent
-          accent: voice.urgent
-          fontFamily: voice.fontFamily
-          fontSize: Math.round(Style.font.body * 1.15)
-          onClicked: voice.stopTurn()
-        }
       }
 
       PanelSeparator { width: parent.width; foreground: voice.fg; visible: voice.engineInstalled }
@@ -1847,7 +1838,8 @@ Panel {
 
         Item {
           width: parent.width
-          height: Math.max(agentsTitle.implicitHeight, targetInfo.implicitHeight, agentSettings.implicitHeight)
+          height: Math.max(agentsTitle.implicitHeight, targetInfo.implicitHeight,
+                           stopAll.visible ? stopAll.implicitHeight : 0)
 
           SectionLabel {
             id: agentsTitle
@@ -1859,8 +1851,8 @@ Panel {
             id: targetInfo
             anchors.left: agentsTitle.right
             anchors.leftMargin: Style.space(6)
-            anchors.right: agentSettings.left
-            anchors.rightMargin: Style.space(6)
+            anchors.right: stopAll.visible ? stopAll.left : parent.right
+            anchors.rightMargin: stopAll.visible ? Style.space(6) : 0
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight
@@ -1877,44 +1869,76 @@ Panel {
               fontFamily: voice.fontFamily
             }
           }
-          PanelActionButton {
-            id: agentSettings
+          // STOP, in the agents' own header: small, in the alarm colour,
+          // and drawn the whole time the service runs -- dimmed with nothing
+          // running -- so the line beside it never shifts as turns start
+          // and end. It used to be a button the width of the popup; the red
+          // square in each busy chip is the one-agent stop, and this one is
+          // every agent (`interrupt`), so with a crew it says "all".
+          Button {
+            id: stopAll
+            objectName: "popupStop"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            iconText: "\u{f0493}"
-            tooltipText: "Selected agent settings"
-            hasCursor: voice.cursorOn("agent-settings")
-            foreground: voice.fg
-            fontFamily: voice.fontFamily
+            visible: voice.serviceActive
+            enabled: voice.vTurnRunning
+            opacity: enabled ? 1.0 : 0.35
+            readonly property bool everyone: voice.agentKeys.length > 1
+            text: everyone ? "Stop all" : "Stop"
+            tooltipText: !voice.vTurnRunning ? "Nothing running to stop"
+                         : everyone ? "Stop every agent: their turns and the work they queued (s)"
+                         : "Stop the reply (s)"
             Accessible.role: Accessible.Button
-            Accessible.name: tooltipText
-            Accessible.onPressAction: voice.openAgentSettings()
-            onClicked: voice.openAgentSettings()
+            Accessible.name: !voice.vTurnRunning ? "Stop: nothing running"
+                             : everyone ? "Stop every agent" : "Stop the reply"
+            Accessible.onPressAction: voice.stopTurn()
+            iconText: "\u{f04db}"
+            iconSize: Style.font.caption
+            bordered: true
+            hasCursor: voice.cursorOn("stop")
+            foreground: voice.urgent
+            accent: voice.urgent
+            fontFamily: voice.fontFamily
+            fontSize: Style.font.caption
+            horizontalPadding: Style.space(5)
+            verticalPadding: Style.space(2)
+            onClicked: voice.stopTurn()
           }
         }
 
-        Grid {
+        // Up to four chips share a row; five or more wrap into two rows
+        // split as evenly as they go (5 as 3 + 2, 7 as 4 + 3, 8 as 4 + 4),
+        // because five in one row left a name two letters long beside its
+        // Stop (mock-ups, 2026-12-12). Each row's chips share that row's
+        // width, so a shorter second row has wider chips, not a gap.
+        Flow {
           id: agentGrid
           objectName: "popupAgents"
           width: parent.width
           spacing: Style.space(4)
-          columns: Math.min(voice.agentKeys.length, 4, Math.max(1, Math.floor(width / Style.space(62))))
+          readonly property int count: voice.agentKeys.length
+          readonly property int columns: Math.max(1, Math.min(count <= 4 ? count : Math.ceil(count / 2),
+                                                              Math.floor(width / Style.space(62))))
+          function rowLength(index) {
+            var row = Math.floor(index / columns)
+            return Math.min(columns, count - row * columns)
+          }
           Repeater {
             model: voice.agentKeys
             AgentChip {
               required property string modelData
+              required property int index
               agentKey: modelData
-              width: Math.floor((agentGrid.width - (agentGrid.columns - 1) * agentGrid.spacing)
-                                / agentGrid.columns)
+              readonly property int perRow: agentGrid.rowLength(index)
+              width: Math.floor((agentGrid.width - (perRow - 1) * agentGrid.spacing) / perRow)
             }
           }
         }
 
-        // The Type field, and on its line the two things about the agent it
-        // names: that agent's chats, and the request it is waiting on while
-        // one waits (only then is it drawn, and only then does the field
-        // give it room). Icons, so the line costs no more height than the
-        // field did. Neither answers a request: Review opens that one by
+        // The Type field, and on its line the request the agent it names
+        // is waiting on, while one waits (only then is it drawn, and only
+        // then does the field give it room). Its chats are the header's
+        // chat icon. Review does not answer a request: it opens that one by
         // its id, and the overlay's allows stay pointer-only.
         Item {
           id: typeLine
@@ -1926,7 +1950,7 @@ Panel {
             objectName: "popupType"
             anchors.left: parent.left
             anchors.right: lineIcons.left
-            anchors.rightMargin: Style.space(4)
+            anchors.rightMargin: reviewIcon.visible ? Style.space(4) : 0
             anchors.verticalCenter: parent.verticalCenter
             visible: voice.serviceActive
             foreground: voice.fg
@@ -1978,19 +2002,6 @@ Panel {
               Accessible.description: tooltipText
               Accessible.onPressAction: voice.reviewRequest(voice.targetCard)
               onClicked: voice.reviewRequest(voice.targetCard)
-            }
-            PanelActionButton {
-              id: chatIcon
-              objectName: "popupAgentChat"
-              iconText: "\u{f0822}"
-              tooltipText: "Open " + voice.typeTargetLabel + "'s chats"
-              hasCursor: voice.cursorOn("agent-chat")
-              foreground: voice.fg
-              fontFamily: voice.fontFamily
-              Accessible.role: Accessible.Button
-              Accessible.name: "Open " + voice.typeTargetLabel + "'s chat"
-              Accessible.onPressAction: voice.openAgentChat(voice.targetId)
-              onClicked: voice.openAgentChat(voice.targetId)
             }
           }
         }
@@ -2213,41 +2224,6 @@ Panel {
           color: voice.dim
           font.family: voice.fontFamily
           font.pixelSize: Style.font.caption
-        }
-      }
-
-      PanelSeparator { width: parent.width; foreground: voice.fg }
-
-      // Real buttons, where there used to be two words in the caption
-      // colour that few people noticed were links.
-      Row {
-        width: parent.width
-        spacing: Style.space(8)
-
-        Button {
-          width: (parent.width - parent.spacing) / 2
-          // "Chats" since phase M18: the page it opens, and no longer the
-          // name of the Conversation settings page as well.
-          text: "Chats"
-          iconText: "\u{f0822}"
-          bordered: true
-          hasCursor: voice.cursorOn("conversation")
-          foreground: voice.fg
-          fontFamily: voice.fontFamily
-          onClicked: {
-            conversation.running = true
-            voice.close()
-          }
-        }
-        Button {
-          width: (parent.width - parent.spacing) / 2
-          text: "All settings"
-          iconText: "\u{f0493}"
-          bordered: true
-          hasCursor: voice.cursorOn("settings")
-          foreground: voice.fg
-          fontFamily: voice.fontFamily
-          onClicked: voice.summon({})
         }
       }
 

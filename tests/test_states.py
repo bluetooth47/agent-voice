@@ -882,27 +882,32 @@ def test_the_stop_is_the_loudest_thing_in_the_panel():
     like I have a stop button." The capability was always there -- it kills
     the agent's process group, not just the talking -- and it was drawn as
     the word "stop" in the dimmed caption colour, on the left, among the
-    readouts. Nothing about that said what it was for. Now it is a button the
+    readouts. Nothing about that said what it was for. It became a button the
     width of the panel, in the alarm colour.
+
+    Since 2026-12-12 it is smaller, at the user's request (it took a row of
+    its own, and each busy chip has its own red stop now): a bordered button
+    with a word on it, still in the alarm colour, at the right of the
+    agents' header, and drawn the whole time the service runs so it is
+    always in the same place to reach for.
     """
     panel = _uncommented(PANEL)
 
-    at = panel.index('"STOP · nothing running"')
+    at = panel.index('objectName: "popupStop"')
     block = panel[panel.rindex("Button {", 0, at):]
-    block = block[:block.index("\n        }")]
-    assert "voice.urgent" in block, \
+    block = block[:block.index("\n          }")]
+    assert "foreground: voice.urgent" in block and "accent: voice.urgent" in block, \
         "the stop is drawn in a status colour like everything around it"
-    assert "width: parent.width" in block, "it should span the panel"
     assert "bordered: true" in block, "a button, not a word"
-    # Shown during a turn; since M3 also kept in place, inert, between turns
-    # when the readout is locked, so the popup does not bounce (bug B).
-    assert "visible: voice.vTurnRunning || voice.readoutLocked" in block
+    assert 'text: everyone ? "Stop all" : "Stop"' in block, "it says what it is"
+    assert "anchors.right: parent.right" in block
+    # Always there while the service runs, inert between turns, so the
+    # agents' header does not shift as turns start and end (bug B).
+    assert "visible: voice.serviceActive" in block
     assert "enabled: voice.vTurnRunning" in block
     assert "voice.stopTurn()" in block
-    assert "\\u{f06d7}" in block, \
-        "no stop sign -- the octagon is from the same Material Design set " \
-        "as the bar icon, so it renders wherever those do"
-
+    header = panel[panel.rindex("id: agentsTitle", 0, at) - 400:at]
+    assert 'text: "AGENTS"' in header, "it sits in the agents' header"
 
 def test_the_stop_has_one_guard_and_two_ways_in():
     """The panel's STOP and the popup's 's' key (plus the IPC "stop"). Same
@@ -1167,8 +1172,11 @@ def test_the_popup_says_what_the_microphone_open_mic_and_service_are_doing():
     panel = (ROOT / "Panel.qml").read_text()
     assert 'text: voice.micOff ? "Unmute mic" : "Mute mic"' in panel
     assert "meta: voice.serviceActive ? voice.micStatusText" in panel
-    assert '"On · " + voice.openMicMinutes + " min left" : "Off"' in panel
-    assert 'checked: voice.openMicOn' in panel
+    # Open mic is an icon beside Mute since 2026-12-12: lit while on, the
+    # minutes on its badge, who has the floor in its tooltip.
+    assert '"Open mic on · " + voice.openMicMinutes + " min left"' in panel
+    assert 'text: voice.openMicMinutes + "m"' in panel
+    assert 'Accessible.checked: voice.openMicOn' in panel
     assert 'Accessible.name: "Open mic"' in panel
     assert 'voice.serviceActive ? "Service on" : "Service off"' in panel
     assert 'Accessible.name: "Voice service"' in panel

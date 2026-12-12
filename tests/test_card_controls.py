@@ -542,18 +542,16 @@ def test_stop_on_a_card_is_for_its_own_agent_while_it_is_busy():
 # --- the popup around the new buttons (review round 1) -----------------------------
 
 def test_with_a_crew_the_big_stop_says_it_stops_everyone():
-    """STOP runs `interrupt`, which stops every busy agent; drawn above
-    "Stop Hazel" it must not read as the same thing. One agent keeps its
-    label."""
+    """STOP runs `interrupt`, which stops every busy agent; drawn beside
+    each chip's own stop it must not read as the same thing. With one agent
+    it is plain "Stop"."""
     panel = (ROOT / "Panel.qml").read_text()
-    at = panel.index('text: !voice.vTurnRunning ? "STOP · nothing running"')
-    block = panel[panel.rindex("Button {", 0, at):panel.index("\n        }", at)]
+    at = panel.index('objectName: "popupStop"')
+    block = panel[panel.rindex("Button {", 0, at):panel.index("\n          }", at)]
     assert "readonly property bool everyone: voice.agentKeys.length > 1" in block
-    assert ': everyone ? "STOP all"' in block
+    assert 'text: everyone ? "Stop all" : "Stop"' in block
     assert re.search(r'Accessible\.name: .*\n\s*: everyone \? "Stop every agent"', block)
-    assert '"STOP" + (voice.lastWho !== "" ? "  " + voice.lastWho : "")' in block
     assert "onClicked: voice.stopTurn()" in block
-
 
 def test_the_cursor_forgets_a_control_that_went():
     """When the control the cursor was on goes (Stop, as the agent finishes),

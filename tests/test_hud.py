@@ -346,9 +346,12 @@ def test_the_popup_keeps_its_last_heard_slot_and_its_stop_button():
     last = last[:last.index("\n        Item {")]
     assert "visible: voice.engineInstalled" in last
     assert "lastTranscript" not in last
-    at = panel.index('"STOP · nothing running"')
-    stop = panel[at - 500:at]
-    assert "visible: voice.vTurnRunning || voice.readoutLocked" in stop
+    # Since 2026-12-12 the stop is a small button in the agents' header,
+    # there the whole time the service runs (not only while the readout is
+    # locked), so nothing moves when a turn starts or ends.
+    at = panel.index('objectName: "popupStop"')
+    stop = panel[at:at + 500]
+    assert "visible: voice.serviceActive" in stop
     assert "enabled: voice.vTurnRunning" in stop
 
 
