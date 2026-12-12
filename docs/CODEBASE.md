@@ -123,9 +123,12 @@ Panel.qml            bar icon + its popup: STOP, level meter, agent chips, 5 qui
                      last heard (no permission picker since M3); passes the readout to the HUD,
                      and since multi-agent M2 the state file's `cards` and `floor` (absent = empty,
                      emptied on locked); M5: one agent's controls -- stopAgent, openAgentChat,
-                     reviewRequest (by card id only) -- shared by the HUD's cards and three popup
-                     buttons that follow the chosen chip in the cursor (Stop NAME, Open chat,
-                     Review request); `talk_over` handed on
+                     reviewRequest (by card id only) -- shared by the HUD's cards and the popup;
+                     `talk_over` handed on. Popup since the 2026-12-12 tidy: the picked agent's
+                     chats and settings as header icons, open mic as an icon beside Mute, a small
+                     "Stop all" in the agents' header, a stop inside each busy chip (`stops` in the
+                     state file; background work asks first, `stop-agent ID --background`), chips
+                     four to a row and split evenly past that
 Hud.qml              layer-shell readout beside the bar during a turn (hidden at once on lock);
                      multi-agent M2: with a crew and hudLayout "cards", a column of ui/HudCard
                      (one per agent, a ListModel keyed by id: appended, never reordered; each

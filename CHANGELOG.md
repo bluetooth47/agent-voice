@@ -5,6 +5,26 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Popup tidy (2026-12-12)
+
+From using the multi-agent build, and the mock-ups of 2026-12-12.
+
+- **Popup.** The picked agent's chats and settings are two icons by the
+  service switch, replacing the gear, the chat icon and the Chats / All
+  settings footer. Open mic is an icon beside Mute, with the minutes left
+  on a badge. STOP is a small "Stop all" in the agents' header. Each busy
+  chip has its own stop; once only background work is left it asks first
+  and runs `agentvoice stop-agent ID --background`. Chips go four to a row
+  and split evenly past that.
+- **Settings.** Open chat goes to the Chats page filtered to that agent;
+  Agent details loses its Chats tab. The Collaboration list moves to the
+  Crew map.
+- **Docs.** The README's table and hero picture (now `hero-popup.png`),
+  the codebase map and the hand test describe the new popup.
+
+Not verified: the background stop against a real Claude process with
+background work running.
+
 ## Multi-agent M8 · Wrap-up (2026-12-11)
 
 The last milestone of the multi-agent plan: what a person reads and what an

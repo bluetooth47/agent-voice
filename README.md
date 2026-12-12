@@ -8,7 +8,7 @@ something, and the agent on your machine (Claude Code, Codex, Gemini,
 Antigravity, Copilot, or a model behind an OpenAI-compatible endpoint) does
 it and answers out loud.
 
-![The bar popup beside the settings' Overview: the service switch, the microphone level, open mic, the agents with Open chat for the one picked, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero.png)
+![The bar popup beside the settings' Overview: the picked agent's chats and settings by the service switch, the microphone level with open mic and Mute beside it, the agents with Stop all, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero-popup.png)
 
 - **Local first.** The wake word, transcription and speech all run on your
   machine, CPU only. Only the agent's own call leaves it, if your agent does.
@@ -116,11 +116,11 @@ press Enter, and it opens the page and puts the keyboard on the control.
 | Ask something | Say the wake phrase, then your request: "hey computer, what's on my calendar?" |
 | Ask without the wake word | Hold F8 and talk. Best in a noisy room. |
 | Follow up | Just keep talking. It listens for a few seconds after each answer. |
-| Keep talking for a while | Say "keep listening", or use **Open mic** in the popup. It stops after ten quiet minutes. With several agents, what you say goes to whoever has the floor; start a sentence with another name to hand it over. |
+| Keep talking for a while | Say "keep listening", or click the open-mic icon beside Mute in the popup. It stops after ten quiet minutes. With several agents, what you say goes to whoever has the floor; start a sentence with another name to hand it over. |
 | Stop the answer | Press F8 or Super+Ctrl+Space, or click Stop. On a headset, just talk over it. |
-| Stop one agent | Say "Sora, stop", or press Stop on its card. The others carry on. |
+| Stop one agent | Say "Sora, stop", press the stop inside its name in the popup, or press Stop on its card. The others carry on. |
 | Interrupt while it works | Say the wake phrase again, then the new request. An agent busy with a task another agent gave it finishes that first, then answers. |
-| Stop every agent at once | Say "full stop". |
+| Stop every agent at once | Say "full stop", or click **Stop all** in the popup. |
 | End a conversation | Say "goodbye", "stop" or "never mind". |
 | Go quiet for a while | Mute: Super+Alt+Space, or **Mute mic** in the popup. |
 | Carry on typing | Say "move this to a terminal". The chat opens there, ready to resume. |

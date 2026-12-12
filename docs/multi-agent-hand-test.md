@@ -340,8 +340,7 @@ Sora" before it ends.
 loud. Journal: "pass … refused".
 
 **Then:** the same for a delegation at the "Announce" level. Theo's
-collaboration level is set on the Agents page, on his card under
-"Collaboration, notes & chats" → Collaboration (or on the Crew map). The
+collaboration level is set on the Crew map, in its Collaboration list. The
 main agent's default is already Announce, so note what it is and set it to
 Announce only if it is not. Ask him to give Hazel a task, and talk over the
 announcement. **Expect:** the delegation is refused ("I couldn't say that
@@ -374,9 +373,9 @@ first). Click Hazel's "Needs your approval · Review ›".
 **Expect:** the overlay opens Hazel's request, not Sora's, though Sora's
 is newer.
 
-**Then:** keyboard only. Open the popup, arrow to Hazel's chip, press Down
-to Stop Hazel, Open chat and Review request, and press Enter on each in
-turn. **Expect:** each does what it says, for Hazel. The allow buttons on
+**Then:** keyboard only. Open the popup and arrow to Hazel's chip. Press
+Enter on the stop right after it, then on the chats icon in the header and
+the request icon at the end of the Type line, all of which now name Hazel. **Expect:** each does what it says, for Hazel. The allow buttons on
 the request still need the pointer: no key approves it.
 
 **Put it back:** answer or deny both requests, and set Hazel and Sora back
