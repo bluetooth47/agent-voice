@@ -97,6 +97,7 @@ LOCKED_KEYS = frozenset({
     "agent", "level", "levels", "posture", "remembers", "overriding", "governed",
     "takes_model", "model", "efforts", "effort", "model_lists", "verifier",
     "crew", "guide", "agent_files", "limit_hits", "service", "wake_decision",
+    "name_problems",
 })
 #: After the unlock, the same plus the old readout's fields, which must be
 #: empty or name an agent: nothing from before the lock.

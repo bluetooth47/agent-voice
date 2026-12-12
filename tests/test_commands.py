@@ -718,7 +718,7 @@ def test_the_frame_loop_opens_the_mic_and_sends_the_rest_once(daemon, monkeypatc
     class Pipe(frame_loop.Pipe):
         said_list = ["Take notes, and keep listening.", "No."]
 
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             u = frame_loop.Utterance(self.said_list[len(self.utterances)])
             self.utterances.append(u)
             return u
@@ -991,7 +991,7 @@ def test_the_frame_loop_listens_a_moment_for_no_after_stop_listening(daemon,
 
     def pipe_saying(*said):
         class Pipe(frame_loop.Pipe):
-            def new_utterance(self):
+            def new_utterance(self, names=()):
                 u = frame_loop.Utterance(said[min(len(self.utterances), len(said) - 1)])
                 self.utterances.append(u)
                 return u
@@ -1143,7 +1143,7 @@ def test_the_undo_window_keeps_nothing_it_drops_and_lets_a_full_stop_through(
 
     def run(second):
         class Pipe(frame_loop.Pipe):
-            def new_utterance(self):
+            def new_utterance(self, names=()):
                 said = ("Remind me at five, and stop listening.", second)
                 u = frame_loop.Utterance(said[min(len(self.utterances), 1)])
                 self.utterances.append(u)

@@ -139,8 +139,9 @@ class Pipe:
     def new_capture(self):
         return None                         # live partials off
 
-    def new_utterance(self):
+    def new_utterance(self, names=()):
         u = Utterance(self.said)
+        u.names = tuple(names)              # what led its prompt (M7b)
         self.utterances.append(u)
         return u
 

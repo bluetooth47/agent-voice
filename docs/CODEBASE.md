@@ -361,7 +361,7 @@ This file is the entry point (`main()`), and its structure is:
 | `hud_cards.py` | Multi-agent M1: one card per agent with a reason to be on screen, and `floor`, for every unlocked payload (contract: `tests/test_hud_contract.py`, fixtures in `tests/fixtures/hud/`). Pure: `Daemon._cards_and_floor` hands it a `Record` per agent (its words, whether they are stale, `waiting`, `working_for`, a tool started) and a `Mic`, and the card order last published (cards keep the order they arrived in, D2). Owns `CARD_STATES`, `MARK_KINDS`, the card's `cut` flag (M6: its exchange was talked over; not a reason to list a card, false when stale), `CARD_TEXT_MAX` (1,200, newest end; 600 for a message) and `strip_for_lock`, the locked payload's allow-list (`muted`, and `live` as ids and states). M4a: `approval_marks` (per agent, the oldest pending card's id and a count) and the id shapes `APPROVAL_ID`, `MESSAGE_ID`, matched whole; a mark with an id of any other shape is not drawn. |
 | `readout.py` | M3, bug B: the readout's kept reply (`last_reply`), when both lines clear and stay cleared (`gone`: lock, agent or chat switch, `KEEP_S` 600 s idle), and the 4 s preview. Pure, on an injectable clock; `Daemon._compose` calls it for every unlocked payload. |
 | `sessions.py` | M2, bug I: the pure rule for whether a conversation survives an adapter rebuild (`carry`, `spec_changes`, `why`). |
-| `crew.py` | Multiple agents: `Persona` (own adapter/session/voice, plus `task`, `saved_conversation`, `turn_id`, `answering` for collaboration), `route()` picks who was addressed by wake name. With extra agents, each turn runs on its own thread. |
+| `crew.py` | Multiple agents: `Persona` (own adapter/session/voice, plus `task`, `saved_conversation`, `turn_id`, `answering` for collaboration), `route()` picks who was addressed by wake name; multi-agent M7b: `WINDOW_MISHEARD`, the names measured to be misheard inside an open window even with the names in Whisper's prompt, and `window_name_problem()`, the fixed words for one. With extra agents, each turn runs on its own thread. |
 | `chats.py` | Saved conversations (opt-in `saveChats`), 0600, `index.json`. Shared chats (Phase 15): `owner`, `participants`, `shared_with`, per-speaker `sessions`; `may_replay`, `may_continue`. CLI includes `may-continue`. M18: `delete_all` (only `<id>.json` files and their temporaries directly in the folder; a link removed as a link, never followed or counted; the index rewritten with `purged`), `delete` remembers the id an hour in `deleted` and then, since multi-agent M10, its time in `deleted_before` (a turn is not bounded by an hour), and `record(began=)` refuses a turn that began before either (or, for a chat whose file is gone, before `deleted_before`) (the daemon passes the time the turn was sent), so a save in flight never restores deleted history; `stats` (lstat, creates nothing); `search` (the `find` scorer, `score()`, with the last word also a prefix; every chat or one agent's). `rename ID` with no title and `search` read stdin. M19: `instant_title` (the first-sentence title, stored at creation), `renamed` (set by `rename`), `auto_title` / `summary` / `named_for` / `named_at` (`set_name`, which never touches `title` and never recreates a deleted chat); `user_renamed` (the flag, or a title that is not the instant one: a rename from before M19 or by an older build) and `display_title` (rename > written name > first sentence), which is the index's `title`; `score()` counts every name as a title and the summary at 1.5; `parse_query` / `parse_date` / `agent_matches` give `search` its `agent:`, `before:`, `after:` filters (an unreadable one is reported, `left out:` on stderr). M20: `search(may_see=)` judges each chat (index entry, then file) before any filter, score or count; `expired(retention)` is what the next prune would delete (`_doomed`, shared with `prune`). M27: an exchange may be `kind: "unprompted"` (no transcript; what an agent said by itself), shown "NAME (unprompted)". |
 | `chat_search.py` | M20: chat search as an agent tool, the daemon's side. `scope()` (settings unreadable → `unreadable`; `crew_links.search_refusal`: crew settings unreadable or quarantined; `off`; else `own`/`all`), `visible()` (the `may_see` for `ChatStore.search`: `own` = `chats.may_replay`, `all` = every chat; never one `ChatStore.expired` lists), `answer()` (no work another agent asked for (`for-agent`); the first check; `saveChats` off = no saved chats; the search or the read; the last check with settings read again, the turn still live, every chat reloaded and judged under both readings; one audit line and one journal line of numbers). What is handed back: `search_text` / `hit_text` (id, title, dates, speakers, summary, a snippet, quarantined speakers marked; `HITS_MAX` 10), `read_text` (fenced, `READ_MAX` 8000, where to go on). `plain()` strips control and format characters. |
 | `chat_names.py` | M19: names and summaries. `mode()` (owner only with saving on and readable settings), `due()` / `pick()` (quiet `IDLE_S` 120 s, used within `FRESH_S` a day, `named_for` != `updated`), `Budget` (`PER_HOUR` 10, seeded from the index's `named_at`), `refusal()` (off, locked or undetermined, unreadable crew settings, quarantined owner, owner gone, no program, a different program from the chat's, a backend `try_it.backend_refusal` refuses, busy), `prompt()` (fenced, first exchange plus the newest, `TRANSCRIPT_MAX` 6000), `parse()` / `clean()` (control and format characters out, caps 60 / 160), `make_side()` (level ask, `no_tools`, `ephemeral`, no parts or instructions, not spoken). The daemon's half is `Daemon.name_chats` (the idle poll, below the listening gate, every `LOOK_EVERY_S`) and `_name_one` (a thread; journal gets seconds and lengths). |
@@ -539,6 +539,32 @@ Notes and collaboration exist only for Claude Code and Codex
   that leaves them all clear refuses all the same. A speaker that reports
   no outcome counts as unheard. `tests/cut_speaker.py` drives the real
   `Speaker.say()` with no numpy or sound card.
+- **Names inside a window** (multi-agent M7b, finding 10). Every capture
+  the run loop opens goes through `new_capture_utterance(kind)` (an AST
+  test holds it). For `WINDOW_KINDS` ("open", "followup") it passes
+  `window_names()` -- over `_window_agents()`: the main agent and each
+  extra agent `reconcile_crew` built (so only names the wake engine hears),
+  main first; none when no extra agent but the Guide is there; never the
+  Guide -- to `Pipeline.new_utterance(names)`, which puts
+  `names_prompt(names)` ("Theo, Sora, Hazel.", the line `_whisper_names`
+  writes for the wake word's second check) in front of the vocabulary and
+  the transcript so far in every piece's prompt (`transcribe_piece`). A
+  wake word's, push-to-talk's, a talk-over's and the undo's captures keep
+  the prompt they had. Read when the window opens, an argument to each
+  Whisper call, never part of the model: a rename reaches the next window
+  with nothing rebuilt. Routing is unchanged (`_send`, `mic_floor.recipient`).
+  The cost, measured in §63: a word that sounds like a name ("Sorta.") can
+  be written as one. So `_send` hands `_bare_name` the capture's kind, and
+  a bare name in a window kind, while `_window_agents()` names anyone,
+  moves no floor, opens no window and sends nothing (the fixed "(only a name — nothing to send)" line and M6's
+  `_note_bare_name` notice); as a wake word, push-to-talk or a talk-over
+  it moves the floor as M3 made it. A name with words still routes.
+  A name measured to fail even so is on `crew.WINDOW_MISHEARD` (juno,
+  FINDINGS §63); `crew_fields()` publishes `name_problems` over the same
+  `_window_agents()` ({agent id or "main": fixed words}; left out with no extra agent, so one agent's state file is unchanged), kept apart from an
+  agent's `problem` (which means unreachable: "Cannot be reached", left out
+  of the send sheet). Settings draws it as the card's problem line on the
+  Agents page and in the Overview's list (`Settings.nameProblem`).
 - **Work keeps running** (multi-agent M9, D11-D13, findings 7 and 8).
   Only an explicit stop, a lock, the person replacing that same agent's own
   conversation turn, a rebuild and a real failure end a turn.

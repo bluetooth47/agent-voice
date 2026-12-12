@@ -5,6 +5,58 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Multi-agent M7b · Names inside a window (2026-12-11)
+
+From the multi-agent plan (F7, M7) and review finding 10, with the
+person's decisions of 2026-12-11. Inside an open-mic or follow-up window a
+name is found only in what Whisper wrote, and Whisper wrote "Soar",
+"Azul", "Fido" and "Juneau" often enough that a sentence for one agent went
+to whoever held the floor.
+
+- **Inside a window, Whisper is told the agents' names.** With more than
+  one agent, an open-mic or follow-up window's transcription starts its
+  prompt with every configured agent's name ("Theo, Sora, Hazel, Juno,
+  Sage."), ahead of your vocabulary, the way the wake word's second check
+  has always prompted. A wake word's capture, push-to-talk and talking over
+  a reply are unchanged, and so is a single agent, with or without the
+  Guide running. Only agents the wake engine can hear are named. It is always on; there
+  is no setting. A name added, removed or renamed is in the next window
+  with no restart and nothing reloaded. Who a sentence goes to is decided
+  exactly as before: a name at the start wins, and a name heard and not
+  confirmed sends nothing.
+- **What that costs: a word that sounds like a name can become one.** Told
+  the names, Whisper also writes them for things that only sound like
+  them. On synthetic speech, "Sorta." came out as "Sora." in 75 of 96
+  window clips and "Sort of." in 18 of 96; "Hey, so what now?" as "Hazel,
+  what now?" in 3 of 96; "Say." as "Sage.", "Though." and "See you." as
+  "Theo.", "You know." as "Juno." a few times each: 117 of 1,152
+  sound-alike clips in all, against 0 of the same clips without the names.
+  Ordinary sentences with no name-like word (the 144-clip set) were routed
+  to nobody, with or without the names.
+- **So a name on its own inside a window moves nothing.** 100 of those 117
+  were a bare name ("Sora."), which until now moved the floor to that
+  agent, or opened its window with open mic off. Inside an open-mic or
+  follow-up window it now moves no floor, opens no window and sends
+  nothing; the readout says "heard Sora — say what it's for" for a few
+  seconds, gone at a lock. A name said as the wake word, with push-to-talk
+  or over a reply works as before, and so does a window whose prompt had
+  no names: with one agent and the Guide's tour running, a bare "Theo."
+  is handled as it was, with no notice (the tour keeps the open mic, as
+  it always has). **What remains:** a name with words
+  after it still goes to that agent, as it must for "Sora, check the
+  build": "Sort of, yeah." written "Sora, yeah." sends "yeah" to Sora.
+  That was 17 of the 1,152 sound-alike clips.
+- **A name measured to be misheard even so says so.** Juno still failed
+  (bench/FINDINGS.md §63): its agent's card on the Agents page and the
+  Overview say its name is often misheard inside an open window, so what
+  follows goes to whoever has the floor, and to say it as a wake word with
+  no window open or pick another name. The agent still works: it answers
+  its wake word and anything typed to it. An agent the wake engine cannot
+  hear is not flagged: its name is in no prompt, and its card already says
+  why it cannot be woken.
+- Measured on synthetic speech only (eight Piper voices, base.en); nobody's
+  own voice yet. The numbers, before and after, are in §63.
+
 ## Multi-agent M9 · Work keeps running (2026-12-10)
 
 From the multi-agent plan (F23-F26, D11-D13, M9) and review findings 7

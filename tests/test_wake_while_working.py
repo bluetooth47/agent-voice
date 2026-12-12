@@ -355,9 +355,9 @@ def _pipe(*said, wakes=(1,)):
     texts = list(said)
 
     class Pipe(frame_loop.Pipe):
-        def new_utterance(self):
+        def new_utterance(self, names=()):
             self.said = texts.pop(0) if len(texts) > 1 else texts[0]
-            return super().new_utterance()
+            return super().new_utterance(names)
     pipe = Pipe(feed_wake=frame_loop.wake_on(*wakes))
     pipe.names, pipe.conversation, pipe.heard_phrase = ("theo", "hazel"), False, "hazel"
     return pipe
@@ -527,8 +527,8 @@ def test_a_request_filed_as_the_screen_locks_never_starts(m9, monkeypatch, unloc
     monkeypatch.setattr(wake_listen, "session_locked", lambda: screen["locked"])
 
     class Pipe(frame_loop.Pipe):
-        def new_utterance(self):
-            u = super().new_utterance()
+        def new_utterance(self, names=()):
+            u = super().new_utterance(names)
             finish = u.finish
 
             def locks_while_transcribing():

@@ -2785,6 +2785,10 @@ one: less room before the first word.
 
 **Recommendations, between the two remedies the plan allows:**
 
+(Superseded 2026-12-11. The person chose neither: M7b built the third
+remedy below, the names in the window's prompt, and flags only juno; see
+the follow-up at the end of this section. Kept as M7a wrote it.)
+
 | name  | M7b (spot with the wake engine in windows) | show a problem on its agent |
 |-------|--------------------------------------------|-----------------------------|
 | theo  | does not reach 69 even at its best (55-60) | **yes** |
@@ -2830,7 +2834,8 @@ and still "Juneau": a prompt makes Whisper prefer the spelling, it does not
 make a different sound. That change is in `wake_listen.py`, which M7a may
 not touch; it is written here so whoever writes M7b's hand-off can weigh
 it against the two remedies above, and the same person's-voice run should
-measure it.
+measure it. (2026-12-11: M7b built it; the follow-up below measures the
+daemon's own path, and agrees.)
 
 Not measured: anybody's own voice. On the person's microphone, from the
 clone (the room alone for five seconds, then about 220 short recordings,
@@ -2841,7 +2846,143 @@ never a clip's own quiet frames, which a follow-up clip hardly has:
     PY="env HF_HUB_OFFLINE=1 $HOME/.local/share/agentvoice/venv/bin/python -I -B"
     $PY bench/window_names.py --record ~/agentvoice-names
     $PY bench/window_names.py --corpus ~/agentvoice-names ~/agentvoice-names-out
-    $PY bench/window_names.py --corpus ~/agentvoice-names --names-in-prompt \
+    $PY bench/window_names.py --corpus ~/agentvoice-names --prompt wake \
         ~/agentvoice-names-out
 
+(Corrected 2026-12-11, M7b: `--names-in-prompt` is gone. The names in the
+prompt are now the daemon's own window path and the script's default;
+`--prompt wake` gives the vocabulary-only prompt every window had before.)
+
 Synthetic rows above stay as they are; a recorded run gets rows of its own.
+
+### Follow-up, 2026-12-11: M7b, the names in the window's prompt
+
+M7b ships the third remedy (the person's decision of 2026-12-11): an
+open-mic or follow-up window's capture is transcribed with every
+configured agent's name in front of the vocabulary, written as
+`_whisper_names` writes them ("Theo, Sora, Hazel, Juno, Sage.").
+`bench/window_names.py` now goes through the daemon's own code rather than
+the what-if: `Daemon.new_capture_utterance(kind)` with the clip's window
+kind, which calls `Daemon.window_names()`, then
+`Pipeline.new_utterance(names)`. The agents it names are the main agent
+and an extra agent for each configured name the person's wake engine can
+hear, built by `Pipeline._build_wake` -- the agents `reconcile_crew`
+builds, and the names `route()` is given. (Corrected in review: the first
+version of this follow-up built every configured name and skipped the
+hearable filter. On this machine sherpa hears all four extra names, so
+the rows below are unchanged by it.) `--prompt wake` passes kind "wake"
+through the same function: the vocabulary-only prompt a wake word's
+capture still gets and every window got before, so "before" and "after"
+are the same WAV files through the same function, one argument apart.
+
+Same machine, model, settings and recipe as the rows above (eight Piper
+voices, three sentences, three levels, 72 clips per name per kind, 144
+with no name); two fresh draws, `--seed 0` and `--seed 1` (Piper is
+random, so these are new clips, not the rows above replayed); spotter not
+run (`--no-spot`). Pass rule unchanged: 69 of 72 in both kinds, in both
+draws.
+
+| name  | window    | before, seed 0 | before, seed 1 | after, seed 0 | after, seed 1 | verdict |
+|-------|-----------|----------------|----------------|---------------|---------------|---------|
+| theo  | open mic  | 58/72          | 56/72          | 71/72         | 71/72         | passes  |
+| theo  | follow-up | 54/72          | 59/72          | 70/72         | 72/72         | passes  |
+| sora  | open mic  | 66/72          | 64/72          | 72/72         | 72/72         | passes  |
+| sora  | follow-up | 65/72          | 61/72          | 72/72         | 72/72         | passes  |
+| hazel | open mic  | 62/72          | 61/72          | 72/72         | 72/72         | passes  |
+| hazel | follow-up | 64/72          | 63/72          | 72/72         | 72/72         | passes  |
+| juno  | open mic  | 45/72          | 37/72          | 68/72         | 68/72         | **fails** |
+| juno  | follow-up | 44/72          | 36/72          | 67/72         | 69/72         | **fails** |
+| sage  | open mic  | 69/72          | 68/72          | 72/72         | 72/72         | passes  |
+| sage  | follow-up | 68/72          | 68/72          | 71/72         | 71/72         | passes  |
+
+**No name said, 144 clips a draw:** 0 routed to an agent, before or
+after, in either draw -- with the names in the prompt, "So, ...", "Do you
+know ...", "Feel free ..." and "June is ..." included. That set holds
+sentences that open on a word a miss was written as; it holds no
+utterance that sounds like a whole name, and it was said in the open-mic
+kind only. The sound-alike rows below are the cost it did not measure. Not one named clip
+went to a different agent either: every miss, before and after, was "no
+name", the whole sentence to the window's own agent.
+
+The "before" columns reproduce M7a's verdicts (every name fails; sage on
+the line) and the "after" columns the what-if's: theo, sora, hazel and
+sage pass in both kinds in both draws, juno does not. What juno's misses
+were written as, after: "Do you know" / "You know" / "QU know" (10 of 16),
+"June Oak" (2), "Juneauk", "Juneo", "Shunu", "Tumu". Theo's four were
+"Vito", "Cido", "See you" and "Fido"; sage's two "Teach" and "What's H?".
+
+**What is flagged, and how that is decided.** A name is flagged when it
+failed the pass rule through the daemon's path in either draw here --
+"passes on one draw and fails on the next is on the line, not past it",
+as above. That is juno alone: its agent's card on the Agents page and the
+Overview say "Its name is often misheard inside an open window, so what
+follows goes to whoever has the floor. Say it as a wake word with no
+window open, or pick another name." The list is `crew.WINDOW_MISHEARD`,
+written by hand from this table, matched on the name as the settings hold
+it; a name nobody has measured is not on it either way, and a new name
+gets a row here before it gets a verdict there.
+
+**What the prompt costs: sound-alikes (added in review, 2026-12-11).**
+Twelve whole utterances that sound like a name or open like one
+(`SOUNDALIKES`, `--soundalikes`), each by the eight voices at the three
+levels, in **both** window kinds: 24 clips per phrase per kind per draw,
+two draws, scored with the window's prompt (names) and with the wake
+capture's (no names). A clip is routed when `route()` finds a name in what
+was written. "Bare" is a name and nothing else: when this was measured
+`_bare_name` moved the floor to that agent (`address_floor(p,
+"bare-name")`) and, with open mic off, opened its window; nothing was
+sent. Since the person's decision on these rows (below) a bare name inside
+a window moves nothing. "With words" is a name and more: the rest is sent
+to that agent with no SKIP preamble, and the floor moves
+(`address_floor(p, "name")`). Counts are seed 0 + seed 1, out of 48:
+
+| said              | window    | routed, no names | routed, names | bare | with words | written as |
+|-------------------|-----------|------------------|---------------|------|------------|------------|
+| Sort of.          | open mic  | 0                | 10            | 9    | 1          | "Sora." / "Sora!", "Sora, no." |
+| Sort of.          | follow-up | 0                | 8             | 6    | 2          | "Sora.", "Sora, doh.", "Sora, though." |
+| Sorta.            | open mic  | 0                | **38**        | 36   | 2          | "Sora.", "Sora, tell me.", "Sora, tough." |
+| Sorta.            | follow-up | 0                | **37**        | 34   | 3          | "Sora.", "Sora, Toh.", "Sora tough.", "Sora, tell." |
+| Sort of, yeah.    | open mic  | 0                | 4             | 0    | 4          | "Sora, yeah.", "Sora of, yeah." |
+| Sort of, yeah.    | follow-up | 0                | 1             | 0    | 1          | "Sora, yeah." |
+| Hey, so what now? | open mic  | 0                | 1             | 0    | 1          | "Hazel, what now?" |
+| Hey, so what now? | follow-up | 0                | 2             | 0    | 2          | "Hazel, what now?" |
+| Hazy.             | open mic  | 0                | 0             | 0    | 0          | |
+| Hazy.             | follow-up | 0                | 3             | 3    | 0          | "Hazel." / "Hazel!" |
+| Though.           | open mic  | 0                | 3             | 3    | 0          | "Theo." (2), "Sora." |
+| Though.           | follow-up | 0                | 2             | 1    | 1          | "Theo.", "Sora, hello." |
+| Say.              | open mic  | 0                | 3             | 3    | 0          | "Sage." |
+| Say.              | follow-up | 0                | 1             | 1    | 0          | "Sage." |
+| Did you know?     | both      | 0                | 0             | 0    | 0          | |
+| June.             | both      | 0                | 0             | 0    | 0          | |
+| Sorry.            | both      | 0                | 0             | 0    | 0          | |
+| You know.         | open mic  | 0                | 0             | 0    | 0          | |
+| You know.         | follow-up | 0                | 3             | 3    | 0          | "Juno." / "Juno!" |
+| See you.          | open mic  | 0                | 1             | 1    | 0          | "Theo." |
+| See you.          | follow-up | 0                | 0             | 0    | 0          | |
+
+In all: **117 of 1,152 sound-alike clips routed to an agent with the
+names in the prompt, 0 of the same 1,152 without** -- 100 bare names that
+move the floor, 17 with words sent to that agent ("yeah", "what now?",
+"no.", "tell me.", "hello."). Neither draw routed one of them without the
+prompt. "Sorta." is the worst by far (75 of 96); "Sort of." 18 of 96.
+The reviewer's independent run of the daemon's Pipeline found the same
+shape: "Sort of." / "Sorta." / "Sort of, yeah." 21 of 96 with the names
+and 0 without, "Hey, so what now?" 2 of 16 for one voice, and 0 of 240
+clips over fifteen ordinary openers (8 voices x 2 levels, "Hey, so what
+now?" and "Hey, so the build is green" among them), with the names and
+without, and 0 of 45 for noise, silence and short words. (Corrected in
+review: this first said 0 of 224 for twelve openers.) So the names buy the rows above and cost these: a word shaped like
+a name, said on its own or to open a sentence, can be written as the name.
+
+**The person's decision (2026-12-11): keep the names; a bare name inside a
+window moves nothing.** `_send` passes the capture's kind to `_bare_name`,
+and for "open" or "followup" it moves no floor, opens no window and sends
+nothing, with M6's notice ("heard Sora — say what it's for"). So the 100
+bare-name clips above now do nothing but put up that notice. A bare name
+as the wake word, with push-to-talk or over a reply keeps M3's handling.
+**The cost that remains is the 17 "with words" clips of 1,152**: "Sort
+of, yeah." written "Sora, yeah." still sends "yeah" to Sora and moves the
+floor, because a name followed by words is exactly what "Sora, check the
+build" is, and the routing rules send it.
+
+Still not measured: anybody's own voice, and any name but these five.
