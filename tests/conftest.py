@@ -103,6 +103,21 @@ def _no_real_cli_settings(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_model_list_refresh(monkeypatch, tmp_path_factory):
+    """Antigravity's and Gemini's model lists come from running the CLI
+    (listed_models.py), which asks Google's server. Without this, any test
+    that publishes the daemon's state would start `agy models` on the
+    developer's machine and read their cached list. Nothing is run and the
+    cache is empty; a test that wants either sets its own."""
+    from adapters import listed_models
+    # The module's own folder, not XDG_CACHE_HOME: mise keeps its cache there,
+    # and an empty one made every `node` the page tests run take 30 s.
+    cache = tmp_path_factory.mktemp("cache")
+    monkeypatch.setattr(listed_models, "cache_dir", lambda: cache)
+    monkeypatch.setattr(listed_models.ListedModels, "_spawn", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_desktop_notifications(monkeypatch):
     """Notifications are the person's desktop, not the suite's (master plan
     M27). Without this every collaboration test whose delegation finished

@@ -7482,6 +7482,20 @@ class Daemon:
             elif p.spec != spec:
                 self._rebuild_persona(p, spec)
                 changed = True
+            elif p.agent is None and spec.get("agent") not in ("", "endpoint"):
+                # A program installed or signed in since the agent was built
+                # changes no setting, so the spec check above never sees it:
+                # Gemini installed with the panel open still said "not
+                # installed" until something unrelated was touched. Its
+                # availability is a fact on disk, reconciled on every poll
+                # like the agent folders.
+                now = explain_agent(spec["agent"])
+                if not now:
+                    self._build_persona(p, spec)
+                    changed = True
+                elif now != p.problem:
+                    p.problem = now
+                    changed = True
             if self._reconcile_persona_voice(p):
                 changed = True
         if changed:

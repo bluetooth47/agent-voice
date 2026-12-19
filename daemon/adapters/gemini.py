@@ -60,6 +60,10 @@ from .base import (
     Adapter, Chunk, Drain, Watchdog, feed, installed,
     stop_tree,
 )
+from .listed_models import ListedModels, parse_gemini
+
+#: `gemini --list-models`, read through a file kept fresh on a thread.
+MODELS = ListedModels("gemini", ["gemini", "--list-models"], parse_gemini)
 
 
 #: What `gemini -p` exits with in a folder it does not trust. Observed, not
@@ -191,6 +195,11 @@ class Gemini(Adapter):
             return False
         # An unauthenticated Gemini fails on every turn, so treat it as absent
         # rather than as a backend that errors once per sentence.
+        return self.signed_in()
+
+    @classmethod
+    def signed_in(cls) -> bool:
+        """Whether Gemini has a sign-in that can still answer a turn."""
         if any(os.environ.get(k) for k in
                ("GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA")):
             return True
@@ -202,7 +211,16 @@ class Gemini(Adapter):
             return False
         auth = ((data.get("security") or {}).get("auth") or {})
         chosen = auth.get("selectedType") or data.get("selectedAuthType")
-        return bool(chosen) and chosen not in self.DEAD_AUTH
+        return bool(chosen) and chosen not in cls.DEAD_AUTH
+
+    @classmethod
+    def models(cls) -> list[dict]:
+        """Gemini's own list, offered only once Gemini can run a turn here:
+        a list for a CLI that cannot sign in would invite a choice that does
+        nothing."""
+        if not installed("gemini") or not cls.signed_in():
+            return []
+        return MODELS.get()
 
     def _trusted(self) -> bool:
         return folder_trust(self.cwd or os.getcwd())[0]

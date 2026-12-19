@@ -45,6 +45,11 @@ from .base import (
     Adapter, Chunk, Drain, Watchdog, feed, installed,
     stop_tree,
 )
+from .listed_models import ListedModels, parse_agy
+
+#: `agy models` asks Google's server, so it is read through a file kept
+#: fresh on a thread (listed_models.py), never on the publish path.
+MODELS = ListedModels("agy", ["agy", "models"], parse_agy)
 
 
 class Antigravity(Adapter):
@@ -80,6 +85,13 @@ class Antigravity(Adapter):
 
     def available(self) -> bool:
         return installed("agy")
+
+    @classmethod
+    def models(cls) -> list[dict]:
+        """The models this account may use, as `agy models` lists them."""
+        if not installed("agy"):
+            return []
+        return MODELS.get()
 
     def why_unavailable(self) -> str:
         if not installed("agy"):
