@@ -22,6 +22,22 @@ here; the exit code carries no information.
 `conversation_id` is returned in every output format and `--conversation`
 resumes it, so conversation mode works without the process staying alive.
 
+Since agy 1.6.1 a turn at "ask" runs through `agy acp` instead (the Agent
+Client Protocol over stdio), because that is the one channel where agy asks
+its client before a command or an edit and *waits*: `session/request_permission`
+names the tool call and offers `allow_once` and `reject_once`, and the tool
+runs only on the first. Each question becomes a card on the desk (cards.py),
+and anything but a checked yes from the overlay -- silence, a lock, a stop,
+an error here -- is answered with the reject option. "allow_always" is never
+picked: it would be saved in agy's own settings, past anything Agent Voice
+can take back. What agy does not ask about is not asked: an allow rule
+or an "always allow" saved in agy's own settings runs silently, as it would
+in agy's own terminal. Recorded on 2026-12-18 against 1.6.1, both answers, in
+tests/fixtures/acp/. Print mode is kept for "trusted", whose flags were
+recorded first, and for a turn with no tools (a chat's name), which must
+never put a card up: plan mode in print soft-denies every tool and reports
+it in `denied_actions`.
+
 "edits" is *not* offered here, and `levels` is the authority on that. The
 pieces look as though it could be: `--mode accept-edits` and `--add-dir`
 describe a scope declaratively, ahead of time, which is roughly what the
@@ -55,8 +71,8 @@ MODELS = ListedModels("agy", ["agy", "models"], parse_agy)
 class Antigravity(Adapter):
     name = "agy"
     remembers = True          # --conversation <id>, verified across two turns
-    # No hook that can grant, so nothing can be asked mid-call.
-    guards_permissions = False
+    # At "ask" every command and edit agy asks about is a card (`agy acp`).
+    guards_permissions = True
     # "edits" is deliberately absent, and it was offered here until it was
     # tested. Our "edits" means files *inside the project* change without
     # asking. `--mode accept-edits --add-dir <project>` does not mean that:
@@ -71,8 +87,12 @@ class Antigravity(Adapter):
 
     def __init__(self, model: str | None = None, cwd: str | None = None,
                  spoken: bool = True, ask_permission: bool = True,
-                 level: str = "ask"):
+                 level: str = "ask", named: str = ""):
         self.model = model
+        #: The extra agent this is, or "" for the main one: whose name goes
+        #: on a card. Words on the card only; it never decides anything.
+        self.named = named
+        self._cancelled = False
         self.spoken = spoken
         self.cwd = cwd or os.getcwd()
         self.ask_permission = ask_permission
@@ -101,7 +121,7 @@ class Antigravity(Adapter):
     def posture(self, level: str) -> str:
         if level == "trusted":
             return "trusted — never asks, not confined to the project"
-        return "read-only — agy plans but does not act"
+        return "asks before commands and edits — agy decides which tools those are"
 
     def prompt_line(self, text: str) -> str:
         """The turn, as one NDJSON message for `--input-format stream-json`.
@@ -120,10 +140,20 @@ class Antigravity(Adapter):
                                        "content": [{"type": "text",
                                                     "text": prompt}]}}) + "\n"
 
-    #: One stream-json line on stdin, which is then closed.
-    prompt_channel = "as one stream-json line on stdin, which is then closed"
+    #: A JSON-RPC prompt on stdin (`agy acp`, at "ask"), or one stream-json
+    #: line on stdin, which is then closed (print mode).
+    prompt_channel = "on stdin, as a JSON-RPC prompt or one stream-json line"
+
+    def _asks(self) -> bool:
+        """Whether this turn goes through `agy acp`, where a tool is a card.
+        A turn with no tools never does: nothing may put a card up for it."""
+        return self.level != "trusted" and not self.no_tools
 
     def _argv(self, text: str, session_id: str | None) -> list[str]:
+        if self._asks():
+            # The prompt, the model, the mode and the session all travel as
+            # JSON-RPC on stdin; nothing of the turn is in argv.
+            return ["agy", "acp"]
         # `-p=` with an empty attached value, because `-p` followed by a flag
         # takes that flag as the prompt and says so.
         argv = ["agy", "-p=",
@@ -145,12 +175,15 @@ class Antigravity(Adapter):
                 # nothing to poke the watchdog with in between. Raise
                 # idle_timeout_s if agy is the backend doing real work.
                 "--print-timeout", f"{int(self.idle_timeout_s)}s"]
-        if self.level == "trusted":
+        if self.level == "trusted" and not self.no_tools:
+            # A turn with no tools (a chat's name) is held in plan mode even
+            # for a trusted agent: nothing it is asked may run anything.
             argv.append("--dangerously-skip-permissions")
         else:
             # accept-edits only if this adapter still claims to support it.
             # It does not today, so this is the second lock on the same door.
-            accepts = self.level == "edits" and "edits" in self.levels
+            accepts = (self.level == "edits" and "edits" in self.levels
+                       and not self.no_tools)
             argv += ["--mode", "accept-edits" if accepts else "plan"]
         if self.model:
             argv += ["--model", self.model]
@@ -159,6 +192,10 @@ class Antigravity(Adapter):
         return argv
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
+        self._cancelled = False
+        if self._asks():
+            yield from self._send_acp(text, session_id)
+            return
         argv = self._argv(text, session_id)
         try:
             proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE,
@@ -237,9 +274,17 @@ class Antigravity(Adapter):
         response = str(payload.get("response") or "").strip()
         if response:
             yield Chunk(text=response)
+        elif not self.no_tools:
+            # A refused tool ends the turn with an empty reply and the
+            # refusal only here; spoken as nothing, it sounded like the
+            # agent giving up mid-sentence (seen 2026-12-18).
+            what = refused_words(payload.get("denied_actions"))
+            if what:
+                yield Chunk(text=f"Antigravity was not allowed to {what}, so nothing ran.")
         yield Chunk(done=True)
 
     def cancel(self) -> None:
+        self._cancelled = True
         with self._lock:
             proc = self._proc
         if proc and proc.poll() is None:
@@ -247,3 +292,332 @@ class Antigravity(Adapter):
                 stop_tree(proc, signal.SIGTERM)
             except Exception:
                 pass
+
+    # --- at "ask": `agy acp`, where a tool is a card --------------------------
+
+    def _send_acp(self, text: str, session_id: str | None) -> Iterator[Chunk]:
+        argv = self._argv(text, session_id)
+        try:
+            proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE,
+                                    start_new_session=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, bufsize=1)
+        except OSError as e:
+            yield Chunk(error=f"could not start agy: {e}")
+            return
+        self._launched(argv, proc)
+        Drain(proc.stderr)
+        with self._lock:
+            self._proc = proc
+        dog = Watchdog(proc, self.idle_timeout_s)
+        rpc = _Rpc(proc, dog)
+        # `heard`: whether anything was said since the last refusal. "Let me
+        # check" followed by a refused command is a turn that stops short.
+        turn = {"talking": False, "heard": False, "denied": []}
+        try:
+            yield from self._acp_turn(rpc, proc, dog, text, session_id, turn)
+        except (OSError, ValueError):
+            # A pipe that broke under us: the process is gone or going. The
+            # reading side reports how; a stop says nothing.
+            if not self._cancelled:
+                yield Chunk(error="agy stopped before the turn ended")
+        finally:
+            dog.stop()
+            # The process first, then its pipes: closing stderr while the
+            # drain thread is blocked reading it waits on that read, which a
+            # live agy never ends.
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+            if proc.poll() is None:
+                try:
+                    stop_tree(proc, signal.SIGTERM)
+                    proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        stop_tree(proc)
+                    except Exception:
+                        pass
+            for stream in (proc.stdout, proc.stderr):
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+            with self._lock:
+                self._proc = None
+
+    def _acp_turn(self, rpc, proc, dog, text, session_id, turn) -> Iterator[Chunk]:
+        call = lambda method, params, quiet=False: self._call(  # noqa: E731
+            rpc, proc, dog, method, params, turn, quiet)
+        # fs and terminal off: agy reads and runs things itself, and asks.
+        if (yield from call("initialize", {"protocolVersion": 1,
+                                           "clientCapabilities": {}})) is None:
+            return
+        sid = None
+        if session_id:
+            # A chat agy no longer has (cleaned up, another account) starts
+            # a new one rather than failing every turn after it.
+            loaded = yield from call("session/load", {
+                "sessionId": session_id, "cwd": self.cwd, "mcpServers": []}, quiet=True)
+            if loaded is not None:
+                sid = session_id
+            elif self._cancelled or proc.poll() is not None:
+                return
+        if sid is None:
+            made = yield from call("session/new", {"cwd": self.cwd, "mcpServers": []})
+            if made is None:
+                return
+            sid = made.get("sessionId")
+            if not isinstance(sid, str) or not sid:
+                yield Chunk(error="agy started no conversation")
+                return
+        yield Chunk(session_id=sid)
+        if self.model:
+            if (yield from call("session/set_model",
+                                {"sessionId": sid, "modelId": self.model})) is None:
+                return
+        # Always set, never assumed: a saved `agentMode` of "auto" approves
+        # commands it judges safe without asking anyone. If agy will not
+        # take "default", the turn does not run in whatever mode it has.
+        if (yield from call("session/set_mode",
+                            {"sessionId": sid, "modeId": "default"})) is None:
+            return
+        turn["talking"] = True
+        done = yield from call("session/prompt", {
+            "sessionId": sid,
+            "prompt": [{"type": "text", "text": self.with_preamble(text)}]})
+        if done is None:
+            return
+        if turn["denied"] and not turn["heard"]:
+            what = turn["denied"][-1]
+            yield Chunk(text=f"I needed your permission to {what}, and did not get it, "
+                             "so I stopped.")
+        yield Chunk(done=True)
+
+    def _call(self, rpc, proc, dog, method, params, turn, quiet=False) -> Iterator[Chunk]:
+        """Send one request and read until its answer: the result (a dict,
+        {} when empty), or None once the turn cannot go on, having said why
+        unless `quiet` or stopped. Every notification and request agy sends
+        meanwhile is handled on the way."""
+        rid = rpc.request(method, params)
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                proc.wait()
+                if self._cancelled:
+                    return None
+                if dog.fired:
+                    yield Chunk(error=f"agy stopped responding after {dog.idle_s:.0f}s")
+                else:
+                    yield Chunk(error="agy stopped before the turn ended")
+                return None
+            msg = _parse(line)
+            if msg is None:
+                continue
+            # Only a message is a sign of life: chatter on stdout must not
+            # keep an unanswered request waiting for ever.
+            dog.poke()
+            if msg.get("id") == rid and "method" not in msg:
+                if "error" in msg:
+                    if not quiet and not self._cancelled:
+                        yield Chunk(error=_error_text(msg["error"], method))
+                    return None
+                result = msg.get("result")
+                return result if isinstance(result, dict) else {}
+            name = msg.get("method")
+            if name == "session/update":
+                if turn["talking"]:
+                    for chunk in _update_chunks(msg.get("params")):
+                        turn["heard"] = turn["heard"] or bool(chunk.text.strip())
+                        yield chunk
+            elif name is not None and "id" in msg:
+                if name == "session/request_permission":
+                    rpc.reply(msg["id"], self._permission(msg.get("params"), proc, dog, turn))
+                else:
+                    rpc.refuse(msg["id"], name)
+
+    def _permission(self, params, proc, dog, turn) -> dict:
+        """agy's question as a card, answered with the option it offered:
+        allow_once on a checked yes from the overlay, reject_once on
+        anything else. Never raises; every failure is the refusal."""
+        refuse = {"outcome": {"outcome": "cancelled"}}
+        what = "use a tool"
+        try:
+            params = params if isinstance(params, dict) else {}
+            options = [o for o in params.get("options") or []
+                       if isinstance(o, dict) and isinstance(o.get("optionId"), str)]
+
+            def offered(kind):
+                return next((o["optionId"] for o in options if o.get("kind") == kind), None)
+
+            no = offered("reject_once")
+            if no:
+                refuse = {"outcome": {"outcome": "selected", "optionId": no}}
+            call = params.get("toolCall")
+            call = call if isinstance(call, dict) else {}
+            what = refused_words([{"kind": call.get("kind"), "display_name": call.get("name")}]) \
+                or what
+            yes = offered("allow_once")
+            card = self._card(call)
+            if not card["summary"].strip():
+                # Nothing to show the person: a yes would approve a call
+                # nobody saw. Refused without a card.
+                yes = None
+            if not yes:
+                turn["denied"].append(what)
+                turn["heard"] = False
+                return refuse
+
+            def stop() -> bool:
+                dog.poke()              # a card waiting is not a hung agy
+                return self._cancelled or proc.poll() is not None
+
+            import permission_hook
+            answer = permission_hook.ask_card(card, stop=stop)
+            dog.poke()
+            if isinstance(answer, dict) and answer.get("allow") is True:
+                return {"outcome": {"outcome": "selected", "optionId": yes}}
+        except Exception:               # noqa: BLE001 -- every failure is a no
+            pass
+        turn["denied"].append(what)
+        turn["heard"] = False
+        return refuse
+
+    def _card(self, call: dict) -> dict:
+        """The card for one of agy's tool calls. `input` is the call as agy
+        sent it, kept by the daemon; the summary is what the person reads."""
+        raw = call.get("rawInput")
+        raw = raw if isinstance(raw, dict) else {}
+        summary = ""
+        for key in ("CommandLine", "AbsolutePath", "TargetFile", "Path", "File",
+                    "DirectoryPath", "SearchPath", "Url"):
+            if isinstance(raw.get(key), str) and raw[key]:
+                summary = raw[key]
+                break
+        if not summary:
+            summary = str(call.get("title") or "")
+        # Cut, but never silently: a long command shown short is a card that
+        # lies about what it asks (the hook's rule).
+        shown, cut = summary[:400], max(0, len(summary) - 400)
+        if cut:
+            shown += f"… (+{cut} more characters, {summary.count(chr(10)) + 1} lines)"
+        return {"tool": str(call.get("name") or call.get("kind") or "agy tool"),
+                "who": self.named,
+                "label": self._label(),
+                "summary": shown,
+                "truncated": cut,
+                "length": len(summary),
+                "input": raw,
+                # "Allow everything in this chat" is the hook's, kept per
+                # agent in files only it reads; not offered here.
+                "sessionWide": False}
+
+    def _label(self) -> str:
+        try:
+            from runtime import Config
+            cfg = Config()
+            if not self.named:
+                return cfg.main_label()
+            spec = cfg.agent_by_id(self.named)
+            return spec["label"] if spec else self.named
+        except Exception:               # noqa: BLE001 -- words on a card
+            return self.named
+
+
+class _Rpc:
+    """The writing half of one `agy acp` process: requests out, answers to
+    agy's own requests back. One line of JSON each."""
+
+    def __init__(self, proc, dog) -> None:
+        self._proc = proc
+        self._dog = dog
+        self._next = 0
+
+    def _write(self, msg: dict) -> None:
+        self._proc.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
+        self._proc.stdin.flush()
+
+    def request(self, method: str, params: dict) -> int:
+        self._next += 1
+        self._write({"jsonrpc": "2.0", "id": self._next, "method": method, "params": params})
+        self._dog.poke()
+        return self._next
+
+    def reply(self, rid, result: dict) -> None:
+        self._write({"jsonrpc": "2.0", "id": rid, "result": result})
+
+    def refuse(self, rid, method: str) -> None:
+        """A request this client does not serve (file system, terminal):
+        refused at once, so agy is never left waiting on it."""
+        self._write({"jsonrpc": "2.0", "id": rid,
+                     "error": {"code": -32601, "message": f"{method} is not offered"}})
+
+
+def _parse(line: str) -> dict | None:
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg if isinstance(msg, dict) else None
+
+
+def _error_text(error, method: str) -> str:
+    if isinstance(error, dict) and isinstance(error.get("message"), str) and error["message"]:
+        return error["message"]
+    return f"agy refused {method}"
+
+
+def _update_chunks(params) -> list[Chunk]:
+    """What one `session/update` adds to the turn: words, thinking, and a
+    tool marker when a tool call starts. Everything else is agy's own
+    bookkeeping (usage, titles, commands)."""
+    update = params.get("update") if isinstance(params, dict) else None
+    if not isinstance(update, dict):
+        return []
+    kind = update.get("sessionUpdate")
+    content = update.get("content")
+    words = content.get("text") if isinstance(content, dict) else None
+    if kind == "agent_message_chunk" and isinstance(words, str) and words:
+        return [Chunk(text=words)]
+    if kind == "agent_thought_chunk" and isinstance(words, str) and words:
+        return [Chunk(thinking=words)]
+    if kind == "tool_call":
+        name = update.get("name") or update.get("kind")
+        if isinstance(name, str) and name:
+            return [Chunk(tool=name)]
+    return []
+
+
+#: What a refused tool would have done, for a sentence said out loud. By
+#: ACP's tool kind first, then by the names print mode reports.
+_KIND_WORDS = {"execute": "run a command", "read": "read a file",
+               "edit": "change a file", "delete": "delete a file",
+               "move": "move a file", "search": "search the files",
+               "fetch": "fetch a web page"}
+_NAME_WORDS = {"run_command": "run a command", "readfile": "read a file",
+               "read_file": "read a file", "write_file": "write a file",
+               "writefile": "write a file", "bash": "run a command"}
+
+
+def refused_words(denied) -> str:
+    """The first refused action as words ("run a command"), or "" for
+    none. Never quotes the tool's own text: that is the model's, and this
+    is spoken."""
+    if not isinstance(denied, list):
+        return ""
+    for item in denied:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        if isinstance(kind, str) and kind in _KIND_WORDS:
+            return _KIND_WORDS[kind]
+        for key in ("display_name", "action"):
+            name = item.get(key)
+            if isinstance(name, str) and name.lower() in _NAME_WORDS:
+                return _NAME_WORDS[name.lower()]
+        return "use one of its tools"
+    return ""

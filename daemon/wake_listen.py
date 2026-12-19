@@ -3769,7 +3769,8 @@ class Daemon:
                   f"{OFF}")
         who = f"{self.agent.name}" if self.agent else "nobody (echo mode)"
         # A setting called "ask before it changes anything" must not quietly
-        # mean nothing. Only Claude Code can raise a prompt from here; the
+        # mean nothing. Claude Code (its hook) and Antigravity (`agy acp`)
+        # raise a prompt from here; the
         # others are held in whatever read-only or ask-first mode their CLI
         # has, which is weaker and worth saying out loud.
         if self.agent and not getattr(self.agent, "has_tools", True):
