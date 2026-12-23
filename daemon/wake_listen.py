@@ -3219,6 +3219,7 @@ class Daemon:
         if texts is None:
             return                  # nothing read yet: the old preamble
         import agentfs
+        import notes as notes_store
         main = self._main
         # Who can be woken now: the settings switch it on and the wake
         # engine hears its name. Not the crew as it stands, which still
@@ -3268,7 +3269,8 @@ class Daemon:
                 reach = crew.reach(fid) if crew is not None else {}
                 mine = [a for a in live if a["id"] == fid or a["id"] in reach]
                 want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
-                                          self.skills_off_for(p), self.takes_communal(p))
+                                          self.skills_off_for(p), self.takes_communal(p),
+                                          notes_store.index_for(fid))
             if getattr(agent, "parts", None) == want:
                 continue
             try:

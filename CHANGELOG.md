@@ -14,6 +14,9 @@ told apart by commit (About shows both the settings' and the service's).
   Apps and the background. Now Super+Alt+X stops and Super+Alt+M mutes; the
   installer looks at Omarchy's bindings as well as yours, and Other settings
   → Keys says when a key runs two things.
+- **Every agent knows its own name**, and the names of the notes it can
+  read. Its name was told only with a personality; a note was found only by
+  looking. Names alone: a note's text never goes in a prompt.
 - **A stop ends in time.** Twice at logout the daemon was still there after
   Omarchy's two seconds. It now writes where each thread was, cleans up and
   leaves after 1.3 s. What held it those two times is not known; the next

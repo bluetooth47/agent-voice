@@ -360,7 +360,7 @@ def test_the_preview_names_where_each_piece_comes_from(cfg_factory, monkeypatch)
     agentfs.write("main", "instructions.md", "Be brief.")
     got = agentfs.prompt("main", cfg)
     keys = [p["key"] for p in got["pieces"]]
-    assert keys == ["style", "rules", "instructions", "skill_text", "clis"]
+    assert keys == ["style", "rules", "name", "instructions", "skill_text", "clis"]
     by = {p["key"]: p for p in got["pieces"]}
     assert by["rules"]["source"] == "communal/rules.md"
     assert by["instructions"]["source"] == "agents/main/instructions.md"

@@ -2078,7 +2078,7 @@ def roster_lines(texts: dict, me: str, live: list[dict]) -> list[str]:
 
 
 def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(),
-               communal_on: bool = True) -> dict:
+               communal_on: bool = True, notes: dict | None = None) -> dict:
     """The folder pieces of one agent's prompt (merged plan, section 3.6),
     each already within its budget, from folder texts as snapshot() gives
     them. Pure: the daemon calls it with what it last read, the bench and
@@ -2095,7 +2095,9 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
 
     `communal_on` False is an agent opted out of Communal (phase M15,
     `communalOff`): no rules, no defaults and no communal skill in its index
-    -- exactly what it would be told were the communal folder empty."""
+    -- exactly what it would be told were the communal folder empty. Its
+    `notes` (notes.index_for: names only, told where it has the notes tools)
+    keep the communal ones, as the tools do."""
     comm = (texts.get(COMMUNAL, {}) if isinstance(texts, dict) and communal_on else {})
     own = texts.get(me, {}) if isinstance(texts, dict) else {}
     roster = roster_lines(texts, me, live)
@@ -2107,7 +2109,7 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
     return {"rules": comm.get("rules.md", ""),
             "defaults": comm.get("defaults.md", ""),
             "personality": own.get("personality.md", ""),
-            "name": name, "roster": roster,
+            "name": name, "roster": roster, "notes": notes or {},
             # Told only by a backend that loads no skills itself (Phase 13).
             "skills": index}
 
@@ -2515,7 +2517,12 @@ def parts(agent_id: str, cfg, live_ids=None) -> dict:
                 or (not mine_is_app and (not a.get("app") or a["id"] in reach))]
     return parts_from(snapshot()[1], me, name, live,
                       cfg.skills_off_for("" if me == MAIN else me),
-                      cfg.takes_communal(me))
+                      cfg.takes_communal(me), _notes_index(me))
+
+
+def _notes_index(me: str) -> dict:
+    import notes                # it imports this module
+    return notes.index_for(me)
 
 
 def preview(agent_id: str, cfg, live_ids=None) -> list[dict]:
@@ -2542,6 +2549,10 @@ def preview(agent_id: str, cfg, live_ids=None) -> list[dict]:
     if p["defaults"]:
         out.append({"label": "Defaults", "source": "communal/defaults.md",
                     "text": p["defaults"]})
+    if p["name"]:
+        from adapters.base import name_line
+        out.append({"label": "Its name", "source": "its name in the settings",
+                    "text": name_line(p["name"])})
     if p["personality"]:
         out.append({"label": f"About you, {p['name']}",
                     "source": f"agents/{me}/personality.md", "text": p["personality"]})
@@ -2575,6 +2586,11 @@ def preview(agent_id: str, cfg, live_ids=None) -> list[dict]:
     # Phase M14: how Agent Voice itself works, when switched on for it.
     if cfg.tools_for(agent_id if me != MAIN else "")["agentvoiceSkill"] and not endpoint:
         out.append({"label": "How Agent Voice works", "source": "built in", "text": ""})
+    if not endpoint and program in NOTES_PROGRAMS:
+        from adapters.base import notes_text
+        index = notes_text(p["notes"])
+        if index:
+            out.append({"label": "Notes", "source": "the notes folders", "text": index})
     if p["roster"]:
         out.append({"label": "Other agents here", "source": "each agent's role.md",
                     "text": "\n".join(p["roster"])})
@@ -2594,6 +2610,7 @@ PIECES = {
               "Told as rules for every agent. Nothing later in the prompt is said to override them."),
     "defaults": ("Defaults", "communal/defaults.md",
                  "Told that its own standing instructions win where the two differ."),
+    "name": ("Its name", "its name in the settings", "Told to every agent."),
     "personality": ("About it", "personality.md", "Who it is: its name and manner."),
     "instructions": ("Standing instructions", "instructions.md",
                      "From you, for every reply. They win over the communal defaults."),
@@ -2603,6 +2620,8 @@ PIECES = {
                    "Reference: what it may suggest or look up."),
     "clis": ("Command-line tools", "Communal → Tools and its own Tools & skills",
              "Which found tools it may use and which are switched off: told, not enforced."),
+    "notes": ("Notes", "the notes folders",
+              "The names of the notes it can read, never their text."),
     "roster": ("Other agents here", "each agent's role.md",
                "Information about the agents its crew links let it reach, never instructions."),
     "where": ("Where it writes", "its approved manifest's changes",
@@ -2660,12 +2679,13 @@ def prompt(agent_id: str, cfg, live_ids=None) -> dict:
         name = spec["label"] if spec else me
     mine = [a for a in live if a["id"] == me or a["id"] in reach]
     parts_now = parts_from(snapshot()[1], me, name, mine,
-                           cfg.skills_off_for(aid), communal_on)
+                           cfg.skills_off_for(aid), communal_on, _notes_index(me))
     legacy = cfg["agentInstructions"] if me == MAIN else (spec or {}).get("instructions", "")
     told = type("Told", (_Told, Adapter), {
         "available": lambda self: True, "send": lambda self, text, session_id=None: iter(()),
         "takes_skill_text": bool(getattr(cls, "takes_skill_text", True)) if cls else False,
-        "has_tools": has_tools})()
+        "has_tools": has_tools,
+        "crew_tools": not endpoint and program in NOTES_PROGRAMS})()
     told.spoken = True
     told.parts = parts_now
     told.instructions = instructions_for(aid, legacy)

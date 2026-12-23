@@ -85,14 +85,16 @@ def test_no_parts_is_the_old_preamble(key):
 
 
 @pytest.mark.parametrize("key", sorted(GOLDEN["preambles"]))
-def test_empty_folders_and_no_other_agent_are_the_old_preamble(key):
+def test_empty_folders_and_no_other_agent_add_only_its_name(key):
     """The templates as created: every file holds only its starter comment,
-    which reads as empty, so nothing at all is added."""
+    which reads as empty, so nothing is added but who it is."""
     agentfs.ensure_communal()
     agentfs.create("main")
     ad = make(key)
     ad.parts = agentfs.parts_from(agentfs.snapshot()[1], "main", "Theo", ME)
-    assert ad.parts["roster"] == []
+    assert ad.parts["roster"] == [] and ad.parts["notes"] == {}
+    assert ("name", "Your name is Theo.") in ad.preamble_pieces()
+    ad.parts["name"] = ""
     assert ad.preamble() == GOLDEN["preambles"][key]
 
 
@@ -292,13 +294,13 @@ def test_a_change_lets_the_idle_process_go_and_keeps_the_session(daemon, monkeyp
     daemon._folder_texts = {}
     daemon.reconcile_parts()
     main = daemon._main.agent
-    assert main.cancelled == 0               # empty parts: the same preamble
+    told = main.cancelled                    # its name, the first time
     daemon.reconcile_parts()
-    assert main.cancelled == 0               # nothing changed: nothing done
+    assert main.cancelled == told            # nothing changed: nothing done
     agentfs.write("main", "personality.md", "Dry humour.")
     daemon.reconcile_agent_files()
     daemon.reconcile_parts()
-    assert main.cancelled == 1 and daemon.session_id == "keep"
+    assert main.cancelled == told + 1 and daemon.session_id == "keep"
     assert "Dry humour." in main.preamble()
 
 
@@ -410,12 +412,12 @@ def test_the_cli_preview_names_each_piece_and_its_source(cfg_factory, monkeypatc
     agentfs.write("sora", "instructions.md", "Be brief.")
     got = agentfs.preview("sora", cfg)
     assert [x["label"] for x in got] == ["Spoken style", "Rules for every agent",
-                                          "Standing instructions",
+                                          "Its name", "Standing instructions",
                                           "Omarchy commands and keybindings",
                                           "How Agent Voice works",
                                           "Other agents here"]
     assert got[-1]["text"] == R("Theo", "theo")
-    assert got[2]["source"] == "agents/sora/instructions.md"
+    assert got[3]["source"] == "agents/sora/instructions.md"
     # Given in full: it is what most often explains how an agent answered.
     from adapters.base import SPOKEN_STYLE
     assert got[0]["text"] == SPOKEN_STYLE
@@ -532,3 +534,62 @@ def test_a_list_that_could_not_be_saved_moves_the_folder_back():
     assert "af.rollback = null" in saved and "af.release()" in saved
     assert 'af.op(["restore", r.name]' in conn
     assert 'af.op(["trash", r.id, "--line"]' in conn
+
+
+# --- who it is, and which notes there are ------------------------------------------
+
+def test_an_agent_with_no_personality_is_told_its_name():
+    """Its name was only in the personality's header, so an agent with none
+    knew every other agent's name and not its own."""
+    for make_one in MAKERS.values():
+        ad = make_one()
+        ad.parts = agentfs.parts_from({}, "sora", "Sora", ME)
+        assert "Your name is Sora." in ad.preamble()
+
+
+def test_a_rename_reaches_the_next_turn_with_the_chat_kept(daemon, monkeypatch):
+    crew_daemon(daemon, monkeypatch, [])
+    daemon.session_id = "keep"
+    daemon._folder_texts = {}
+    daemon.reconcile_parts()
+    main = daemon._main.agent
+    before = main.cancelled
+    daemon._main.label = "Ada"
+    daemon.reconcile_parts()
+    assert "Your name is Ada." in main.preamble()
+    assert main.cancelled == before + 1 and daemon.session_id == "keep"
+
+
+def test_an_agent_is_told_which_notes_exist_and_none_of_their_text(daemon, monkeypatch):
+    """The desktop-windows note said not to go full screen; the agent did not
+    know the note was there. Text can come from a web page, so only names."""
+    import notes
+    crew_daemon(daemon, monkeypatch, [])
+    daemon._folder_texts = {}
+    daemon.reconcile_parts()
+    main = daemon._main.agent
+    assert "Notes you can read" not in main.preamble()
+    notes.write("communal", "desktop-windows", "SECRET-TEXT")
+    notes.write("main", "my-plans", "MORE-TEXT")
+    daemon.reconcile_parts()
+    text = main.preamble()
+    assert "- Communal: desktop-windows\n- Your own: my-plans" in text
+    assert "SECRET-TEXT" not in text and "MORE-TEXT" not in text
+    told = main.cancelled
+    notes.append("communal", "desktop-windows", "more")
+    daemon.reconcile_parts()
+    assert main.cancelled == told, "a note's text changing restarts nobody"
+
+
+def test_notes_are_named_only_to_an_agent_with_the_notes_tools():
+    for key, make_one in MAKERS.items():
+        ad = make_one()
+        ad.parts = {**FULL, "notes": {"communal": ["a-note"], "own": []}}
+        assert ("a-note" in ad.preamble()) == (key in agentfs.NOTES_PROGRAMS), key
+
+
+def test_a_long_list_of_notes_is_cut_and_counted():
+    from adapters.base import NOTES_NAMED, notes_text
+    text = notes_text({"communal": [f"n{i}" for i in range(NOTES_NAMED + 5)]})
+    assert f"n{NOTES_NAMED - 1}, and 5 more (notes_list)" in text
+    assert f"n{NOTES_NAMED}," not in text

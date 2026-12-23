@@ -376,6 +376,22 @@ def _gone(d: Path, live) -> list[dict]:
     return out
 
 
+def names(target: str) -> list[str]:
+    """The names of a folder's notes and nothing of what is in them, for the
+    index in an agent's prompt. A folder that cannot be read has none. No
+    lock: it reads no note and no record, and runs at every idle poll."""
+    try:
+        return _note_names(notes_dir(target))
+    except (OSError, AgentFsError):
+        return []
+
+
+def index_for(agent: str) -> dict:
+    """What agentfs.parts_from takes as `notes` for the agent whose folder
+    id is `agent`: the communal names and its own."""
+    return {"communal": names(agentfs.COMMUNAL), "own": names(agent)}
+
+
 def list_notes(target: str) -> dict:
     """Every note with its record, the other files in the folder (which the
     page opens with xdg-open), and the folder's problem if any. Under the
