@@ -82,6 +82,9 @@ else:
     os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", _GIVEN_TMP)
 os.environ["TMPDIR"] = str(_PRIVATE)
 tempfile.tempdir = str(_PRIVATE)
+# Node 26 can leave a `node-compile-cache` folder in TMPDIR after a test runs
+# it, which the end-of-run check counts as left behind (2026-12-22).
+os.environ["NODE_DISABLE_COMPILE_CACHE"] = "1"
 
 _SANDBOX = Path(tempfile.mkdtemp(prefix="agentvoice-tests-", dir=SHORT_ROOT))
 # Removed when this process ends. Without it every run left one per xdist

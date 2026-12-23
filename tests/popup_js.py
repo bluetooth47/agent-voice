@@ -84,7 +84,7 @@ def _prelude(text: str) -> str:
              """Object.assign(voice, {
   typeTarget: "", appPublished: [], appTyping: "", serviceActive: true,
   appSeenRun: -1, appStaleRun: -1, crew: [], agentStops: {}, typedQueue: [], note: "",
-  appFits: 4, appsUnfolded: false, cursorActive: false, cursorName: "", mainLabel: "Main",
+  appsUnfolded: false, cursorActive: false, cursorName: "", mainLabel: "Main",
   hudCards: [], opened: true, engineInstalled: true,
 });"""]
     for f in FUNCS:

@@ -1562,21 +1562,17 @@ Panel {
     { key: "bargeOnHeadset",   label: "Headset interrupt",  fallback: true }
   ]
 
-  // The application agents' chips fold to two rows: past that, the last
-  // cell is a "more" chip that unfolds the rest (and then folds them again).
-  // `appFits` is how many chips a row holds at the popup's width, the same
-  // rule as the voice agents' (set by the grid that draws them). Folded, the
-  // picked one is never hidden: it takes the last shown place.
-  property int appFits: 4
+  // The application agents are seldom used, so they fold to one line (the
+  // person, 2026-12-22): a single "Application agents · N ▾" chip that
+  // unfolds every one of them (and then folds them again). Folded, the
+  // picked one and any with a Stop to show stay beside it, so a running
+  // turn or the agent the Type line names is never hidden.
   property bool appsUnfolded: false
-  readonly property bool appsFold: voice.appKeys.length > 2 * Math.max(1, voice.appFits)
+  readonly property bool appsFold: voice.appKeys.length > 0
   readonly property var appShown: {
     var keys = voice.appKeys
-    if (!voice.appsFold || voice.appsUnfolded) return keys
-    var shown = keys.slice(0, 2 * Math.max(1, voice.appFits) - 1)
-    if (voice.isApp(voice.typeTarget) && shown.indexOf(voice.typeTarget) < 0)
-      shown[shown.length - 1] = voice.typeTarget
-    return shown
+    if (voice.appsUnfolded) return keys
+    return keys.filter(function(k) { return k === voice.typeTarget || voice.chipStop(k) !== "" })
   }
   function toggleAppsFold() {
     if (!voice.appsFold) return
@@ -1625,8 +1621,8 @@ Panel {
         else if (stop === "background") out.push("agent-bgstop:" + key)
         else out.push("agent-talk:" + key)
       }
-      // The application agents' chips, as drawn: folded to two rows with
-      // the "more" chip last while there are more than fit.
+      // The application agents' chips, as drawn: folded to the ones kept in
+      // sight, with the fold chip last.
       for (var a = 0; a < voice.appShown.length; a++) {
         var akey = voice.appShown[a]
         out.push("agent:" + akey)
@@ -2371,15 +2367,16 @@ Panel {
         }
 
         // The application agents (EP): a group of their own under the voice
-        // agents, drawn only while the daemon publishes at least one. The
-        // same chips, rows split the same even way, at most two rows while
-        // folded: then the last cell is a "more" chip, the same size, that
-        // the cursor reaches like any chip.
+        // agents, drawn only while the daemon publishes at least one. Folded
+        // it is one line, the fold chip naming the group (and any chip kept
+        // in sight beside it); unfolded, this title and the same chips, rows
+        // split the same even way, the fold chip last. The cursor reaches it
+        // like any chip.
         Text {
           id: appsTitle
           objectName: "popupAppAgentsTitle"
           width: parent.width
-          visible: voice.appKeys.length > 0
+          visible: voice.appKeys.length > 0 && voice.appsUnfolded
           text: "Application agents"
           textFormat: Text.PlainText
           elide: Text.ElideRight
@@ -2397,8 +2394,6 @@ Panel {
           // than a wake name, and at four to a row "File agent" read "File a…".
           // Two to a row in the popup's usual width, more where it is wider.
           readonly property int fits: Math.max(1, Math.min(4, Math.floor(width / Style.space(120))))
-          onFitsChanged: voice.appFits = fits
-          Component.onCompleted: voice.appFits = fits
           readonly property int count: voice.appShown.length + (voice.appsFold ? 1 : 0)
           readonly property int rows: count <= 4 && count <= fits ? 1 : Math.max(2, Math.ceil(count / fits))
           function rowLength(index) {
@@ -2425,19 +2420,22 @@ Panel {
             visible: voice.appsFold
             width: appGrid.cellWidth(voice.appShown.length)
             readonly property int hidden: voice.appKeys.length - voice.appShown.length
-            // The chevron is Last heard's "more ▾": it unfolds, it picks no one.
-            text: voice.appsUnfolded ? "Fewer ▴" : hidden + " more ▾"
+            // The chevron is Last heard's "more ▾": it unfolds, it picks no
+            // one. Sharing the line with a chip kept in sight, the short name.
+            text: voice.appsUnfolded ? "Fewer ▴"
+                  : (voice.appShown.length > 0 ? "Apps" : "Application agents")
+                    + " · " + voice.appKeys.length + " ▾"
             bordered: true
             hasCursor: voice.cursorOn("apps-more")
             foreground: voice.fg
             fontFamily: voice.fontFamily
             fontSize: Style.font.caption
             horizontalPadding: Style.space(3)
-            tooltipText: voice.appsUnfolded ? "Fold the application agents back to two rows"
-                                            : "Show the other " + hidden + " application agents"
+            tooltipText: voice.appsUnfolded ? "Fold the application agents back to one line"
+                                            : "Show all " + voice.appKeys.length + " application agents"
             Accessible.role: Accessible.Button
             Accessible.name: voice.appsUnfolded ? "Show fewer application agents"
-                                                : "Show " + hidden + " more application agents"
+                                                : "Show all " + voice.appKeys.length + " application agents"
             Accessible.onPressAction: voice.toggleAppsFold()
             onClicked: voice.toggleAppsFold()
           }

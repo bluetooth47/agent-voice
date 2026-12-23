@@ -3,20 +3,22 @@
 //
 //   preview.sh --config bench/preview/configs/crew3.json \
 //     --state bench/preview/states/apps20.json --corner top-left \
-//     --size 460x900 --arg keys --wait 8 --out /tmp/appkeys appchips
+//     --size 460x900 --arg keys --wait 12 --out /tmp/appkeys appchips
 //   grep PREVIEW /tmp/appkeys.log; cat /tmp/appkeys.writes /tmp/appkeys.typed
 //
 // PREVIEW_ARG:
-//   ""       opened, nothing picked
-//   pick     Visualizer picked (by its chip's click), so the Type line names it
+//   ""       opened, nothing picked: the group folded to its one chip
+//   pick     Visualizer picked (by its chip's click, the group unfolded for
+//            it and folded again), so the Type line names it and its chip
+//            stays beside the fold chip
 //   hover    the pointer on Visualizer's chip: its tooltip says it is not
 //            listened for (a synthetic move, the real pointer never moves)
 //   unfold   the "more" chip clicked: every application agent shown
 //   keys     keyboard only, one key per 100 ms tick: Down to the "more" chip
 //            and Enter (it unfolds, the cursor on the first chip it brought),
 //            Down to Backups and Enter (picked), Down to the Type field and
-//            Enter, the line typed into it, Return. About five seconds in
-//            all, so it ends inside --wait 8. Then it reads back what the
+//            Enter, the line typed into it, Return. About nine seconds in
+//            all, so it ends inside --wait 12. Then it reads back what the
 //            preview's stub recorded and says PREVIEW PASS or PREVIEW FAIL:
 //            the one command run must be exactly `agentvoice type backups
 //            --line` (<out>.writes) and the words must be the typed line, on
@@ -85,6 +87,18 @@ ShellRoot {
             console.warn("PREVIEW clicked more, shown " + voice.widget.appShown.length + " of " + voice.widget.appKeys.length)
             return
           }
+          // The group is folded to one line: unfold it so the chip is drawn.
+          if (!voice.appsUnfolded) voice.toggleAppsFold()
+          chipStep.start()
+        }
+      }
+      // A tick later, once the unfolded chips are laid out. A pick or a
+      // refusal folds the group again afterwards, so the shot shows the
+      // picked chip kept in sight beside the fold chip.
+      Timer {
+        id: chipStep
+        interval: 300
+        onTriggered: {
           var key = voice.arg === "refused" ? "file-agent" : "visualizer"
           var chip = voice.chipFor(key)
           if (!chip) { console.warn("PREVIEW FAIL no chip for " + key); return }
@@ -94,8 +108,10 @@ ShellRoot {
             return
           }
           input.mouseClick(chip, chip.width / 2, chip.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+          voice.toggleAppsFold()
           console.warn("PREVIEW clicked " + key + ": Type line for " + voice.typeTargetLabel
-                       + (voice.widget.typingRefused ? " (refused: " + voice.widget.appTyping + ")" : ""))
+                       + (voice.widget.typingRefused ? " (refused: " + voice.widget.appTyping + ")" : "")
+                       + ", folded with " + JSON.stringify(voice.widget.appShown) + " in sight")
         }
       }
 
@@ -143,7 +159,7 @@ ShellRoot {
             console.warn("PREVIEW keys: focus on the popup's key catcher " + content.activeFocus)
             return
           }
-          if (++voice.keyStep > 70) { console.warn("PREVIEW FAIL keys: stuck in phase " + voice.phase + " at " + voice.here()); stop(); return }
+          if (++voice.keyStep > 120) { console.warn("PREVIEW FAIL keys: stuck in phase " + voice.phase + " at " + voice.here()); stop(); return }
           if (voice.phase === 3) {
             if (voice.typed < voice.line.length) {
               // Key by key, four to a tick.

@@ -318,21 +318,19 @@ def test_every_text_the_application_agents_bring_is_plain_text():
 
 
 def test_the_fold_is_reached_by_the_cursor_and_keeps_the_picked_one_in_sight():
-    """With more than two rows hold, the last cell is "more", in the cursor
+    """The group folds to one line: the fold chip is last, in the cursor
     after the chips shown, and Enter on it runs what its click runs. Folded,
-    the picked application agent takes the last place shown rather than
-    hiding behind "more"."""
+    the picked application agent and any with a Stop stay in sight beside it."""
     s = PANEL.read_text()
     targets = s[s.index("readonly property var targets:"):]
     targets = targets[:targets.index("return out")]
     assert targets.index("voice.appShown[a]") < targets.index('if (voice.appsFold) out.push("apps-more")') \
         < targets.index('out.push("type")')
     assert 'else if (name === "apps-more") voice.toggleAppsFold()' in s
-    assert "readonly property bool appsFold: voice.appKeys.length > 2 * Math.max(1, voice.appFits)" in s
+    assert "readonly property bool appsFold: voice.appKeys.length > 0" in s
     shown = s[s.index("readonly property var appShown: {"):]
     shown = shown[:shown.index("\n  }")]
-    assert "if (voice.isApp(voice.typeTarget) && shown.indexOf(voice.typeTarget) < 0)" in shown
-    assert "shown[shown.length - 1] = voice.typeTarget" in shown
+    assert 'k === voice.typeTarget || voice.chipStop(k) !== ""' in shown
     more = s[s.index('objectName: "popupAppAgentsMore"'):]
     more = more[:more.index("\n          }")]
     assert 'hasCursor: voice.cursorOn("apps-more")' in more
@@ -518,24 +516,28 @@ result = {{ tts: tts, app: app, sora: sora, fell: voice.typeTarget, label: voice
 
 @needs_node
 def test_the_fold_keeps_the_picked_one_and_more_picks_no_one():
+    """Folded to one line: none shown but the picked one and any with a Stop;
+    the fold chip unfolds all of them and picks no one."""
     apps = [entry(f"agent-{i}") for i in range(20)]
     got = js.run(f"""
-read({live(apps)}); setProp("appFits", 2);
+read({live(apps)});
 var plain = voice.appShown.slice();
 pick("agent-17");
 var folded = voice.appShown.slice();
+setProp("agentStops", {{"agent-3": "turn", "agent-9": "background"}});
+var busy = voice.appShown.slice();
 voice.activate("apps-more"); settle();
 var open = voice.appShown.length;
 voice.toggleAppsFold(); settle();
-result = {{ fold: voice.appsFold, plain: plain, folded: folded, open: open,
+result = {{ fold: voice.appsFold, plain: plain, folded: folded, busy: busy, open: open,
            closed: voice.appShown.length, tt: voice.typeTarget }};
 """)
-    assert got["fold"] is True and got["plain"] == ["agent-0", "agent-1", "agent-2"]
-    assert got["folded"] == ["agent-0", "agent-1", "agent-17"]
+    assert got["fold"] is True and got["plain"] == []
+    assert got["folded"] == ["agent-17"]
+    assert got["busy"] == ["agent-3", "agent-9", "agent-17"]
     assert got["open"] == 20 and got["closed"] == 3 and got["tt"] == "agent-17"
-    few = js.run(f'read({live(apps[:4])}); setProp("appFits", 2); '
-                 f'result = [voice.appsFold, voice.appShown.length];')
-    assert few == [False, 4]
+    none = js.run('result = [voice.appsFold, voice.appShown.length];')
+    assert none == [False, 0]
 
 
 @needs_node
