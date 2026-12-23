@@ -52,6 +52,9 @@ KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
 READ = json.loads((ROOT / "tests" / "fixtures" / "app-agents" / "claude-read.json").read_text())
+#: A voice agent's turn: started without `--tools`, so its init offers all.
+VOICE = json.loads((ROOT / "tests" / "fixtures" / "app-agents" / "claude"
+                    / "ask-up-front.json").read_text())
 
 #: Every rule enforced: what the table says once G1 item 26 is recorded.
 SUPPORTED = {"person": {r: "enforced" for r in appagents.RULES["person"]},
@@ -511,19 +514,20 @@ def test_the_instruction_files_are_the_hooks():
 
 
 def test_the_recorded_launch_without_tools_would_be_stopped_at_init(world):
-    """E2a's recording was made before `--tools`: its init offers Task,
-    Bash, Write and the rest. Replayed against this launch's check, a
+    """A voice agent's launch carries no `--tools`: its recorded init offers
+    Task, Bash, Write and the rest. Replayed against this launch's check, a
     read-only agent's turn ends there, before any tool runs -- which is
     what a CLI that ignored `--tools` would get."""
     a = _app(world)
     a.crew_tools = True                 # the recording had the crew server
-    why = a._init_refusal(READ["init"])
-    assert why                          # (its socket and missing lists alone refuse it)
-    # Its tools by themselves: the socket and the lists that CLI did not
-    # report yet set aside, the tools are what stops it.
-    rec = {k: v for k, v in READ["init"].items() if k != "messaging_socket_path"}
-    why = a._init_refusal({"slash_commands": [], "additional_directories": [], **rec})
-    assert why and "nobody approved" in why
+    init = VOICE["init"]
+    assert {"Bash", "Write"} <= set(init["tools"])
+    assert a._init_refusal(init)        # (its socket alone refuses it)
+    # Its tools by themselves: the socket and its skills set aside, the
+    # tools are what stops it.
+    rec = {k: v for k, v in init.items() if k != "messaging_socket_path"}
+    why = a._init_refusal({**rec, "skills": [], "slash_commands": []})
+    assert "a tool nobody approved" in why
 
 
 # --- nothing of a turn before a checked init (fix round 1, item 1) -------------------

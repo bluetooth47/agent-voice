@@ -254,8 +254,10 @@ level, Trusted included.
   are refused the crew and typed folders, other agents' folders, the saved
   chats, the skills' copies, and each agent program's own record of
   conversations, which holds every agent's chats too (under every Claude
-  Code home Agent Voice knows, `projects/`, the prompt history, todos,
-  plans, debug logs and `.claude.json`; Codex's `sessions/`, history,
+  Code home Agent Voice knows, `projects/`, the prompt history, pastes and
+  attachments, task lists, plans, logs, `.claude.json` and its `backups/`,
+  background sessions (`jobs/`, `daemon/`), `/feedback`'s bundles and
+  drafts and `/insights`' reports; Codex's `sessions/`, history,
   thread stores and log; Gemini's and Antigravity's under `.gemini/`;
   Copilot's), at
   every level, by name, through a link or by a search from at or above
@@ -413,11 +415,13 @@ go -- after a success, a refusal or a stop -- once every process it
 started has ended (SIGTERM, 5 s, then SIGKILL and 5 s more); one that has
 still not ended keeps the record, so what it writes later is the start-up
 sweep's. After a crash the start-up sweep removes it from the record,
-transcript or none. Recorded on Claude Code 2.1.337
+transcript or none. Recorded on Claude Code 2.1.356
 (`tests/fixtures/app-agents/claude/tools/session-id-turn.json`): its init
 and every line carried the id given; with `--no-session-persistence` it
-wrote nothing on disk under that id (no transcript, checkpoints, todo
-list or debug log). A record G1 wrote (signed as version 1, its ids said
+wrote no transcript, todo list or debug log, and two small files under that
+id (`file-history/ID/starter.json`, `session-env/ID/starter`), neither with
+a word of what was asked or answered, both gone once the throwaway was let
+go. A record G1 wrote (signed as version 1, its ids said
 by the child) gives its settings folder and no id: the version is inside
 the signed payload, so a record of the new kind cannot be passed off as
 one. The record is written under a random name made new
@@ -425,8 +429,8 @@ one. The record is written under a random name made new
 place, so a name planted there is never written through; it is read
 without waiting or following a link, and only when it is a plain file, so
 a FIFO at its name cannot hold the sweep. For each recorded id,
-that session's transcript, file checkpoints (`file-history/ID`), todo list
-and debug log go, each by its exact name, never through a link; its
+that session's transcript, file checkpoints (`file-history/ID`), todo list,
+debug log and environment folder (`session-env/ID`) go, each by its exact name, never through a link; its
 `projects/<key>/` entry only once it is empty, since the key is lossy and
 another folder's sessions can share it. No id is read from disk, so a name
 planted in that entry deletes nothing. The start-up sweep does the same
@@ -462,8 +466,7 @@ and a record whose settings folder is not known at this start deletes
 nothing and stays (one whose folder never comes back stays for good,
 deleting nothing). An agent with a shell can delete a record, and a crash
 then leaves that session's files behind. The shared files
-(`history.jsonl`, `.claude.json`) and `session-env/` keep their lines and
-folders. The sweep runs one at a time: a second run while one holds its
+(`history.jsonl`, `.claude.json`) keep their lines. The sweep runs one at a time: a second run while one holds its
 lock (`app-sweep.lock` in the runtime folder) does nothing and says so,
 and no agent may name that file, so none can hold it to stop the sweep
 (a program the person runs can).

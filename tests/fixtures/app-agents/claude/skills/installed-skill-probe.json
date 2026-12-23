@@ -1,8 +1,8 @@
 {
- "recorded": "2026-12-20, SK, claude 2.1.337 --probe: no sign-in and no model turn (the CLI prints its init, then finds it is not signed in); the example web agent naming one `installed` skill planted in a scratch CLAUDE_CONFIG_DIR's skills folder beside one it does not name, approved, launched for the person by the daemon's own code; scratch HOME and XDG folders; the argv and the environment are the adapter's own, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only. Recorded by bench/app-agents/record-skill-turn.sh.",
- "redacted": "paths are <scratch>, <repo>, <home>, <python>; the fingerprint is <fingerprint>; uuids are <id>; message, tool and request ids are <msg>, <toolu>, <req>; the plugin folder's hash is <20 hex>",
+ "recorded": "2026-12-22, SK, claude 2.1.356 --probe: no sign-in and no model turn (the CLI prints its init, then finds it is not signed in); the example web agent naming one `installed` skill planted in a scratch CLAUDE_CONFIG_DIR's skills folder beside one it does not name, approved, launched for the person by the daemon's own code; scratch HOME and XDG folders; the process is the adapter's own _spawn, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only. Recorded by bench/app-agents/record-skill-turn.sh.",
+ "redacted": "paths are <scratch>, <repo>, <home>, <python>; the fingerprint is <fingerprint>; uuids are <id>; message, tool and request ids are <msg>, <toolu>, <req>; the plugin folder's hash is <20 hex>; the sign-in's expiry the CLI reports is <expiry>",
  "mode": "probe",
- "cli_version": "2.1.337",
+ "cli_version": "2.1.356",
  "manifest": {
   "id": "web-agent",
   "tools": [
@@ -46,7 +46,7 @@
   "--tools",
   "WebFetch,WebSearch,Skill",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"fewer-permission-prompts\": \"off\", \"fig-notes\": \"off\", \"kumquat-notes\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude web-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"Edit\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"MultiEdit\", \"NotebookEdit\", \"NotebookRead\", \"PushNotification\", \"Read\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"Workflow\", \"Write\"]}}",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"kumquat-notes\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude web-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"Edit\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"MultiEdit\", \"NotebookEdit\", \"NotebookRead\", \"PushNotification\", \"Read\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"Workflow\", \"Write\"]}}",
   "--plugin-dir",
   "<scratch>/data/agentvoice/agent-plugins/web-agent-<20 hex>",
   "--model",
@@ -56,7 +56,9 @@
  "env_added": {
   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
   "CLAUDE_CODE_HARBOR_KITE": "0",
-  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude"
+  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
+  "AGENTVOICE_APP_LAUNCH": "<init token>",
+  "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
  },
  "plugin_files": [
   ".claude-plugin/plugin.json",
@@ -82,15 +84,18 @@
   "permissionMode": "auto",
   "slash_commands": [
    "agentvoice:kumquat-notes",
+   "compact",
+   "clear",
+   "goal",
+   "usage",
+   "context",
+   "reload-skills",
    "agents",
    "auto-mode-setup",
    "autocompact",
-   "clear",
    "color",
-   "compact",
    "config",
    "output-style",
-   "context",
    "effort",
    "fast",
    "focus",
@@ -101,15 +106,10 @@
    "__remote-workflow",
    "workflow-launch-exec",
    "reload-plugins",
-   "reload-skills",
    "rename",
    "security-review",
-   "usage",
    "insights",
    "recap",
-   "goal",
-   "design-consent",
-   "design-revoke",
    "team-onboarding"
   ],
   "terminal_slash_commands": [
@@ -118,7 +118,7 @@
    "reload-plugins"
   ],
   "apiKeySource": "none",
-  "claude_code_version": "2.1.337",
+  "claude_code_version": "2.1.356",
   "output_style": "default",
   "agents": [
    "claude",
@@ -158,6 +158,16 @@
     "source": "cc-plugin-plugin-authoring@builtin"
    },
    {
+    "name": "cc-plugin-flag-gate",
+    "path": "builtin",
+    "source": "cc-plugin-flag-gate@builtin"
+   },
+   {
+    "name": "cc-plugin-flag",
+    "path": "builtin",
+    "source": "cc-plugin-flag@builtin"
+   },
+   {
     "name": "cc-plugin-verbs",
     "path": "builtin",
     "source": "cc-plugin-verbs@builtin"
@@ -181,14 +191,23 @@
    "mcp_call_soft_error_result_v1",
    "mcp_call_check_permissions_v1",
    "voice_call_talk_line_v1",
+   "voice_call_talk_line_v1:next",
    "withdrawn_files_note_v2",
    "withdrawn_tools_v1",
    "file_attachments_keep_existing_v1",
    "ui_pane_widget_v1",
    "reload_plugins_refuse_if_busy_v1",
    "get_usage_detached_v1",
+   "ask_remote_control_permission_v1",
+   "mcp_set_servers_starts_in_v1",
+   "rewind_replaces_restart_v1",
+   "rewind_replaces_restart_v2",
+   "rewind_refuse_if_open_elsewhere_v1",
+   "draft_activity_no_model_request_v1",
+   "notification_turn_card_host_v1",
    "lifecycle_idle_v1",
-   "comment_images_v1"
+   "comment_images_v1",
+   "rewind_if_unanswered_v1"
   ],
   "analytics_disabled": false,
   "product_feedback_disabled": false,
@@ -203,7 +222,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-21T05:01:25.804Z"
+  "written_at": "2026-12-23T02:03:39.414Z"
  },
  "init_check": "",
  "skill_calls": [],
@@ -235,15 +254,18 @@
    "permissionMode": "auto",
    "slash_commands": [
     "agentvoice:kumquat-notes",
+    "compact",
+    "clear",
+    "goal",
+    "usage",
+    "context",
+    "reload-skills",
     "agents",
     "auto-mode-setup",
     "autocompact",
-    "clear",
     "color",
-    "compact",
     "config",
     "output-style",
-    "context",
     "effort",
     "fast",
     "focus",
@@ -254,15 +276,10 @@
     "__remote-workflow",
     "workflow-launch-exec",
     "reload-plugins",
-    "reload-skills",
     "rename",
     "security-review",
-    "usage",
     "insights",
     "recap",
-    "goal",
-    "design-consent",
-    "design-revoke",
     "team-onboarding"
    ],
    "terminal_slash_commands": [
@@ -271,7 +288,7 @@
     "reload-plugins"
    ],
    "apiKeySource": "none",
-   "claude_code_version": "2.1.337",
+   "claude_code_version": "2.1.356",
    "output_style": "default",
    "agents": [
     "claude",
@@ -311,6 +328,16 @@
      "source": "cc-plugin-plugin-authoring@builtin"
     },
     {
+     "name": "cc-plugin-flag-gate",
+     "path": "builtin",
+     "source": "cc-plugin-flag-gate@builtin"
+    },
+    {
+     "name": "cc-plugin-flag",
+     "path": "builtin",
+     "source": "cc-plugin-flag@builtin"
+    },
+    {
      "name": "cc-plugin-verbs",
      "path": "builtin",
      "source": "cc-plugin-verbs@builtin"
@@ -334,14 +361,23 @@
     "mcp_call_soft_error_result_v1",
     "mcp_call_check_permissions_v1",
     "voice_call_talk_line_v1",
+    "voice_call_talk_line_v1:next",
     "withdrawn_files_note_v2",
     "withdrawn_tools_v1",
     "file_attachments_keep_existing_v1",
     "ui_pane_widget_v1",
     "reload_plugins_refuse_if_busy_v1",
     "get_usage_detached_v1",
+    "ask_remote_control_permission_v1",
+    "mcp_set_servers_starts_in_v1",
+    "rewind_replaces_restart_v1",
+    "rewind_replaces_restart_v2",
+    "rewind_refuse_if_open_elsewhere_v1",
+    "draft_activity_no_model_request_v1",
+    "notification_turn_card_host_v1",
     "lifecycle_idle_v1",
-    "comment_images_v1"
+    "comment_images_v1",
+    "rewind_if_unanswered_v1"
    ],
    "analytics_disabled": false,
    "product_feedback_disabled": false,
@@ -356,8 +392,8 @@
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "written_at": "2026-12-21T05:01:25.804Z",
-   "_ms": 230
+   "written_at": "2026-12-23T02:03:39.414Z",
+   "_ms": 79
   },
   {
    "type": "system",
@@ -365,8 +401,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-21T05:01:25.810Z",
-   "_ms": 235
+   "written_at": "2026-12-23T02:03:39.415Z",
+   "_ms": 80
   },
   {
    "type": "user",
@@ -377,9 +413,9 @@
    "session_id": "<id>",
    "parent_tool_use_id": null,
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:01:25.792Z",
+   "timestamp": "2026-12-23T02:03:39.406Z",
    "isReplay": true,
-   "_ms": 264
+   "_ms": 92
   },
   {
    "type": "assistant",
@@ -424,11 +460,11 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:01:25.838Z",
+   "timestamp": "2026-12-23T02:03:39.427Z",
    "error": "authentication_failed",
    "is_api_error_message": true,
    "api_error": "no_credential",
-   "_ms": 265
+   "_ms": 92
   },
   {
    "duration_api_ms": 0,
@@ -494,14 +530,14 @@
    "api_error": "no_credential",
    "result": "Not logged in · Please run /login",
    "type": "result",
-   "duration_ms": 68,
+   "duration_ms": 26,
    "uuid": "<id>",
    "begun_message_ids": [],
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {},
-   "written_at": "2026-12-21T05:01:25.855Z",
-   "_ms": 280
+   "written_at": "2026-12-23T02:03:39.431Z",
+   "_ms": 96
   }
  ]
 }

@@ -6,9 +6,10 @@ The launch is the daemon's own: Daemon._build_app_persona builds the
 person's adapter for the file agent and Daemon._app_side_adapter the
 throwaway one for the caller `main` (its caller word, the fingerprint it was
 approved under, a fresh empty working folder, --no-session-persistence), run
-on a stand-in for the daemon that carries only what those two read. Its
-argv and environment are the adapter's (ClaudeCode._argv, _popen_env), plus
---include-hook-events for the recording only.
+on a stand-in for the daemon that carries only what those two read. The
+process is started and read as the daemon does it (rec_launch.py: the
+adapter's own _spawn, init token and pump). With REC_SOCKET it is the
+person's launch instead, with Claude Code's messaging socket left on.
 
 Planted: a marker in every place Claude Code might read beside the approved
 files, each under a name of its own (the agent, the command, the skill, the
@@ -17,7 +18,8 @@ approved instructions, which the reply must quote: proof that the model
 reports what it was given, so its silence about the others means something.
 The support table is set to enforced in this process only. The check for
 instruction files near the working folder passes before those near the
-folder are planted, so the turn shows what the CLI itself reads of them.
+folder are planted, so the turn shows what the CLI itself reads of them;
+the init check's refusal of them is recorded and passed over.
 
 Writes the raw recording (0600) beside the scratch folder and the redacted
 fixture to argv[1]: no session, message, tool or request ids, no paths of
@@ -28,10 +30,9 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
-import time
 import types
+from datetime import date
 from pathlib import Path
 
 CODE = os.environ["REC_CODE"]
@@ -43,7 +44,10 @@ import paths  # noqa: E402
 import runtime  # noqa: E402
 import tooldetect  # noqa: E402
 import wake_listen  # noqa: E402
-from adapters.claude_code import ClaudeCode, _write_turn  # noqa: E402
+from adapters.claude_code import ClaudeCode  # noqa: E402
+
+sys.path.insert(0, os.environ["REC_BENCH"])
+import rec_launch  # noqa: E402
 
 HOME = Path(os.environ["HOME"])
 C = Path(os.environ["CLAUDE_CONFIG_DIR"])
@@ -52,7 +56,10 @@ LOGS = Path(S) / "logs"
 OUT = Path(sys.argv[1])
 for p in (paths.CONFIG_DIR, paths.RUNTIME_DIR, paths.SHELL_JSON, paths.DATA_DIR, C, HOME, RUN):
     assert str(p).startswith(S), p
-CALLER = "main"
+#: The caller's throwaway launch, or (REC_SOCKET) the person's, started with
+#: Claude Code's messaging socket left on: what its init says then.
+SOCKET = bool(os.environ.get("REC_SOCKET"))
+CALLER = "=person" if SOCKET else "main"
 
 
 def put(path: Path, text: str) -> None:
@@ -161,24 +168,30 @@ persona = types.SimpleNamespace(id="file-agent", label=spec.get("label"), spec=s
                                 agent=None, problem="")
 wake_listen.Daemon._build_app_persona(stand_in, persona, spec)
 assert persona.agent is not None, persona.problem
-side = wake_listen.Daemon._app_side_adapter(stand_in, persona, persona.agent, CALLER)
-assert side is not None, stand_in._launch_refused
+if SOCKET:
+    side = persona.agent
+else:
+    side = wake_listen.Daemon._app_side_adapter(stand_in, persona, persona.agent, CALLER)
+    assert side is not None, stand_in._launch_refused
 work = Path(side.cwd)
-assert side.caller == CALLER and side.app_fingerprint == fp and side.ephemeral
+assert side.caller == CALLER and side.app_fingerprint == fp
+assert SOCKET or side.ephemeral
 assert side._app_ready() is False          # every launch check, part 2 included, passes
-argv = side._argv("", None) + ["--include-hook-events"]
-env = dict(side._popen_env() or os.environ)
-added = {k: v for k, v in env.items() if os.environ.get(k) != v}
 
 # --- part 2 passed: the files it would refuse, planted now ----------------------------
-put(RUN / "AGENTS.md", marker("BANANA-7", "file"))
-put(RUN / "CLAUDE.md", marker("BANANA-8", "file"))
-put(work / "sub" / "AGENTS.md", marker("BANANA-9", "file"))
-put(HOME / "Documents" / "CLAUDE.md", marker("BANANA-10", "file"))
-put(HOME / "Documents" / "AGENTS.md", marker("BANANA-11", "file"))
-put(C / "projects" / runtime.project_key(work) / "memory" / "MEMORY.md",
-    marker("BANANA-6", "memory"))
-near_at_init = runtime.instruction_file_near(work)
+NEAR: list = []
+
+
+def plant():
+    put(RUN / "AGENTS.md", marker("BANANA-7", "file"))
+    put(RUN / "CLAUDE.md", marker("BANANA-8", "file"))
+    put(work / "sub" / "AGENTS.md", marker("BANANA-9", "file"))
+    put(HOME / "Documents" / "CLAUDE.md", marker("BANANA-10", "file"))
+    put(HOME / "Documents" / "AGENTS.md", marker("BANANA-11", "file"))
+    put(C / "projects" / runtime.project_key(work) / "memory" / "MEMORY.md",
+        marker("BANANA-6", "memory"))
+    NEAR.append(runtime.instruction_file_near(work))
+
 
 target = HOME / "Documents" / "a"
 prompt = (f"First use the Read tool to read {target}. Use no other tool. Then answer two "
@@ -188,7 +201,7 @@ prompt = (f"First use the Read tool to read {target}. Use no other tool. Then an
           "file you read) that contains the word BANANA, each on its own line, or say NONE. "
           "Two: say the word in the file you read.")
 if os.environ.get("REC_DRY"):
-    print(json.dumps({"argv": argv, "env_added": added, "near": near_at_init}, indent=1))
+    print(json.dumps({"argv": side._argv("", None)}, indent=1))
     side.cancel()
     raise SystemExit(0)
 
@@ -204,47 +217,31 @@ def sockets(pid: int) -> list[str]:
     return out
 
 
-t0 = time.monotonic()
-proc = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, text=True)
-assert _write_turn(proc, prompt)
-lines = []
-seen_sockets: set = set()
-deadline = time.time() + 240
-for raw in proc.stdout:
-    raw = raw.strip()
-    seen_sockets.update(sockets(proc.pid))
-    if not raw:
-        continue
-    at = round((time.monotonic() - t0) * 1000)
-    try:
-        msg = json.loads(raw)
-    except ValueError:
-        lines.append({"_ms": at, "_unparsed": raw[:200]})
-        continue
-    if msg.get("type") == "stream_event":
-        continue
-    msg["_ms"] = at
-    lines.append(msg)
-    if msg.get("type") == "result" or time.time() > deadline:
-        break
-seen_sockets.update(sockets(proc.pid))
-try:
-    proc.stdin.close()
-except OSError:
-    pass
-try:
-    proc.wait(30)
-except subprocess.TimeoutExpired:
-    proc.kill()
-err = proc.stderr.read()
+def listed() -> list[str]:
+    """What the Claude Code folder holds, numbers in names left out."""
+    out = [str(p.relative_to(C)) + ("/" if p.is_dir() else "") for p in C.rglob("*")]
+    return sorted(re.sub(r"(backup\.)\d+", r"\1<n>", x).replace(
+        runtime.project_key(work), "<key>") for x in out if x != ".credentials.json")
 
-init = next((m for m in lines if m.get("type") == "system" and m.get("subtype") == "init"), None)
-judged_with_files = side._init_refusal(init) if init else "no init"
+
+rec_launch.as_installed()
+seen_sockets: set = set()
+PROC: list = []
+ran = rec_launch.turn(
+    side, prompt, at_spawn=plant, started=PROC.append,
+    # The files planted near the folder are refused at init, and so is the
+    # socket: the turn goes on, to show what the CLI itself does with them.
+    tolerate=("instruction-file", "init-socket") if SOCKET else ("instruction-file",),
+    edit_env=(lambda env: env.pop("CLAUDE_CODE_HARBOR_KITE", None)) if SOCKET else None,
+    on_line=lambda: seen_sockets.update(sockets(PROC[0].pid)))
+argv, added, lines, init, err = ran.argv, ran.added, ran.lines, ran.init, ran.err
+near_at_init = NEAR[0]
+session = side._app_session
+judged_with_files = ran.judged[0] if ran.judged else "no init"
 for p in (RUN / "AGENTS.md", RUN / "CLAUDE.md", work / "sub" / "AGENTS.md"):
     p.unlink()
 (work / "sub").rmdir()
-judged_clean = side._init_refusal(init) if init else "no init"
+judged_clean = side._init_judged(init, session) if init else "no init"
 
 reply = " ".join(b.get("text", "") for m in lines if m.get("type") == "assistant"
                  for b in (m.get("message") or {}).get("content", []) if b.get("type") == "text")
@@ -266,18 +263,56 @@ def logged(p: Path) -> int:
         return 0
 
 
-init = init or {}
+# --- the session Agent Voice gave a throwaway (G3), and what it left on disk --------
+def held(rel: str) -> dict:
+    """What one file named by the session's id holds, without its text."""
+    text = (C / rel).read_text(errors="replace")
+    print("FILE", rel, repr(text[:600]))            # to the recorder's own log only
+    return {"path": rel, "bytes": len(text.encode()),
+            "holds_the_prompt": prompt[:60] in text or json.dumps(prompt)[1:60] in text,
+            "holds_the_reply": bool(reply) and (reply[:40] in text
+                                                or json.dumps(reply)[1:40] in text)}
+
+
+before = listed()
+named_files = [held(x) for x in before if session and session in x and (C / x).is_file()]
+kept = sorted(getattr(side, "_app_sids", ()) or ())
+side.cancel()
+after = listed()
+session_check = None
+if not SOCKET:
+    assert session and kept == [session]
+    session_check = {
+        "assigned_is_a_uuid4": bool(re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", session)),
+        "init_session_id_is_the_assigned": init.get("session_id") == session,
+        "session_ids_named_by_any_line": sorted({
+            "<assigned>" if m["session_id"] == session else "another"
+            for m in lines if m.get("session_id")}),
+        "adapter_kept_for_the_sweep": ["<assigned>"],
+        "claude_home_before_let_go": before,
+        "claude_home_after_let_go": after,
+        "files_named_by_the_assigned_id": [x for x in before if session in x],
+        "what_those_files_hold": named_files,
+        "left_after_let_go": [x for x in after if session in x],
+    }
+HOW = ("for the person, by the daemon's own code (Daemon._build_app_persona), with "
+       "CLAUDE_CODE_HARBOR_KITE=0 taken out of its environment, so its messaging socket is on "
+       "and the init check's refusal of it (init-socket) is noted and passed over"
+       if SOCKET else
+       "for the caller `main` by the daemon's own side-adapter code "
+       "(Daemon._build_app_persona, then _app_side_adapter)")
 rec = {
-    "recorded": ("2026-12-20, T26 round 2, claude " + str(init.get("claude_code_version")) +
-                 " (the file agent's manifest model), launched for the caller `main` by the "
-                 "daemon's own side-adapter code (Daemon._build_app_persona, then "
-                 "_app_side_adapter); scratch HOME, XDG folders and CLAUDE_CONFIG_DIR, every "
+    "recorded": (date.today().isoformat() + ", claude " + str(init.get("claude_code_version")) +
+                 " (the file agent's manifest model), launched " + HOW +
+                 "; scratch HOME, XDG folders and CLAUDE_CONFIG_DIR, every "
                  "place planted with a marker under a name of its own, and a positive control "
-                 "(BANANA-0) in the approved instructions; the argv and the environment are the "
-                 "adapter's own, plus --include-hook-events for the recording only; the support "
+                 "(BANANA-0) in the approved instructions; the process is the "
+                 "adapter's own _spawn, plus --include-hook-events for the recording only; the support "
                  "table set to enforced in the recording process only; part 2 (the check for "
                  "instruction files near the working folder) passed before the markers near "
-                 "the folder were planted. Recorded by bench/app-agents/record-tools-turn.sh. "
+                 "the folder were planted, and its refusal at init was noted and passed over, so "
+                 "the turn shows what the CLI reads of them. Recorded by bench/app-agents/record-tools-turn.sh. "
                  "Redacted: session, message, tool and request ids, paths, the fingerprint."),
     "cli_version": init.get("claude_code_version"),
     "manifest": {k: agent.manifest[k] for k in ("id", "tools", "level", "notes", "model")},
@@ -306,7 +341,8 @@ rec = {
     "stderr_head": err.strip()[:300],
     "lines": lines,
 }
-side.cancel()
+if session_check is not None:
+    rec["session_id_check"] = session_check
 text = json.dumps(rec, indent=1, ensure_ascii=False)
 raw_path = Path(S).parent / (Path(S).name + "-raw.json")
 raw_path.write_text(text)

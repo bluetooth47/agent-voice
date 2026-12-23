@@ -12,9 +12,10 @@ shown true.
   `init` (the baseline the init check compares with, recorded with its
   version), that the model reported the control and nothing planted, and
   the hook's timing. Replayed here against the code as it is now.
-- **The round-1 turn** (file-agent-turn.json, for the person) is kept as
-  the evidence of the socket: launched without CLAUDE_CODE_HARBOR_KITE=0,
-  its init reported one, and the init check now refuses it.
+- **The socket turn** (file-agent-turn.json, for the person) is the
+  evidence of the socket: launched without CLAUDE_CODE_HARBOR_KITE=0, its
+  init reported one, and the init check refuses it (the recorder noted the
+  refusal and let the turn go on).
 - **The init check refuses** a copy of that init whose version or lists
   differ, one it cannot read, and every init when no version is recorded
   (amendment 5b: never open).
@@ -47,7 +48,7 @@ TOOLS = ROOT / "tests" / "fixtures" / "app-agents" / "claude" / "tools"
 TURN = json.loads((TOOLS / "caller-turn.json").read_text())
 INIT = TURN["init"]
 OLD = json.loads((TOOLS / "file-agent-turn.json").read_text())
-#: G3: the same launch recorded again with the session id Agent Voice gives
+#: G3: the same launch once more, read for the session id Agent Voice gives
 #: a throwaway (--session-id), and what it wrote under that id.
 SID_TURN = json.loads((TOOLS / "session-id-turn.json").read_text())
 
@@ -67,9 +68,8 @@ def test_the_turn_was_launched_as_the_adapter_launches_it_now(world):
     """The fixture's argv is the one the adapter builds today for the same
     manifest and a caller's throwaway launch (the caller word, no session
     kept, the session id Agent Voice gave it), but for the scratch paths,
-    the fingerprint and the recording's own --include-hook-events: the G3
-    recording, which is caller-turn.json's launch plus `--session-id` and
-    nothing else. Mutation: drop `"--setting-sources", ""` or
+    the fingerprint and the recording's own --include-hook-events.
+    Mutation: drop `"--setting-sources", ""` or
     `--strict-mcp-config` from _argv and this fails; drop the --session-id
     lines from _argv and it fails too."""
     a = file_agent(world, caller="main", ephemeral=True,
@@ -77,7 +77,7 @@ def test_the_turn_was_launched_as_the_adapter_launches_it_now(world):
     argv = a._argv("", None)
     old = [f for f in TURN["argv"] if f.startswith("--")]
     rec = SID_TURN["argv"]
-    assert [f for f in rec if f.startswith("--") and f != "--session-id"] == old
+    assert [f for f in rec if f.startswith("--")] == old
     assert rec[rec.index("--session-id") + 1] == "<uuid>"
     assert argv[argv.index("--session-id") + 1] == a._app_session
     assert SID_TURN["caller"] == "main" and "--no-session-persistence" in rec
@@ -103,25 +103,36 @@ def test_the_turn_was_launched_as_the_adapter_launches_it_now(world):
 
 
 def test_claude_code_runs_the_session_id_it_is_given(world):
-    """G3: Claude Code 2.1.337, launched as a throwaway is (the adapter's
+    """G3: Claude Code, launched as a throwaway is (the adapter's
     argv for the caller `main`, with --no-session-persistence), ran the
     session id Agent Voice chose: a uuid4 in --session-id, which its init
     and every line naming a session carried, and the adapter kept it for
-    the sweep. Under that launch nothing on disk was named by it: no
-    transcript, no checkpoints, no todo list, no debug log. The recorded
+    the sweep. Under that launch two files on disk were named by it, one
+    in file-history/ and one in session-env/ (2.1.356; 2.1.337 wrote none),
+    neither holding a word of what was asked or answered, and letting the
+    throwaway go removed both: no transcript, todo list or debug log. The recorded
     init passes the whole init check (verdict "") against the file agent's
     launch with the id the process was launched with, and is refused with
     any other (init-session), however the adapter's own fields read.
     Mutation: drop the session check from _init_judged and the second
-    verdict is ""."""
+    verdict is "". For the files: take session-env out of
+    runtime.session_files and record again, and one is left."""
     from adapters.claude_code import refusal_code
     check = SID_TURN["session_id_check"]
     assert SID_TURN["cli_version"] == ClaudeCode.APP_RECORDED_CLI
     assert check["assigned_is_a_uuid4"] and check["init_session_id_is_the_assigned"]
     assert check["session_ids_named_by_any_line"] == ["<assigned>"]
     assert check["adapter_kept_for_the_sweep"] == ["<assigned>"]
-    assert check["files_named_by_the_assigned_id"] == []
-    assert not any(p.startswith(("debug", "todos", "file-history")) or p.endswith(".jsonl")
+    assert check["files_named_by_the_assigned_id"] == [
+        "file-history/<uuid>/", "file-history/<uuid>/starter.json",
+        "session-env/<uuid>/", "session-env/<uuid>/starter"]
+    assert [(f["path"], f["holds_the_prompt"], f["holds_the_reply"])
+            for f in check["what_those_files_hold"]] == [
+        ("file-history/<uuid>/starter.json", False, False),
+        ("session-env/<uuid>/starter", False, False)]
+    assert check["left_after_let_go"] == []
+    assert not any("<uuid>" in p for p in check["claude_home_after_let_go"])
+    assert not any(p.startswith(("debug", "todos")) or p.endswith(".jsonl")
                    for p in check["claude_home_before_let_go"])
     a = file_agent(world)
     assert a._init_refusal(copy.deepcopy(SID_TURN["init"]), "<uuid>") == ""
@@ -135,7 +146,7 @@ def test_claude_code_runs_the_session_id_it_is_given(world):
 
 def test_the_launch_opened_no_messaging_socket():
     """C1: with CLAUDE_CODE_HARBOR_KITE=0 the init reports no messaging
-    socket and none was bound for the process while it ran; the round-1
+    socket and none was bound for the process while it ran; the socket
     turn, launched without it, reported one. Mutation: drop the setting
     from _popen_env and test_the_turn_was_launched... fails (the env)."""
     assert "messaging_socket_path" not in INIT
@@ -145,7 +156,7 @@ def test_the_launch_opened_no_messaging_socket():
 
 
 def test_an_init_that_reports_a_messaging_socket_is_refused(world):
-    """The round-1 init as it was, and the baseline with a socket added:
+    """The socket turn's init as it was, and the baseline with a socket added:
     refused with code init-socket. Mutation: delete the
     `if "messaging_socket_path" in msg:` block and both pass."""
     from adapters.claude_code import refusal_code
@@ -255,8 +266,8 @@ def _differs(init: dict, field: str, value) -> dict:
 
 
 @pytest.mark.parametrize("field,value,word", [
-    ("claude_code_version", "2.1.338", "changed since its guard was recorded"),
-    ("claude_code_version", "2.1.33", "changed since its guard was recorded"),
+    ("claude_code_version", "2.1.999", "changed since its guard was recorded"),
+    ("claude_code_version", INIT["claude_code_version"][:-1], "changed since its guard was recorded"),
     ("claude_code_version", KeyError, "changed since its guard was recorded"),
     ("claude_code_version", 2.1, "changed since its guard was recorded"),
     ("plugins", lambda v: v + [{"name": "mine", "path": "/x/plugins/mine"}], "plugin"),
@@ -301,7 +312,7 @@ def test_with_no_recorded_version_every_init_is_refused(world, monkeypatch, reco
     "" case passes."""
     a = file_agent(world)
     monkeypatch.setattr(ClaudeCode, "APP_RECORDED_CLI", recorded)
-    for version in ("", None, "2.1.337"):
+    for version in ("", None, INIT["claude_code_version"]):
         why = a._init_refusal(_differs(INIT, "claude_code_version", version))
         assert why and "record" in why, (recorded, version)
 
@@ -449,7 +460,7 @@ def log(world, monkeypatch):
 
 
 @pytest.mark.parametrize("field,value,code", [
-    ("claude_code_version", "2.1.338", "cli-changed"),
+    ("claude_code_version", "2.1.999", "cli-changed"),
     ("plugins", KeyError, "init-unreadable"),
     ("output_style", "marker-style", "init-style"),
     ("mcp_servers", [{"name": "marker-server"}], "init-server"),

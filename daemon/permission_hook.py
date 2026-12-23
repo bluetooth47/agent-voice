@@ -839,17 +839,26 @@ def _saved_chat(path: str) -> bool:
 #: itself, under each home Agent Voice knows for that program. By name
 #: under the home; a name with a wildcard is matched against what the home
 #: holds now. Claude Code: its transcripts (`projects/`, and `transcripts/`
-#: from older versions), what was typed and pasted, its per-session files.
-#: Its todo lists, plans and debug logs, and `.claude.json` (which some
+#: from older versions), what was typed, pasted and attached (`uploads/`,
+#: and `image-cache/` from older versions), its per-session files. Its todo
+#: lists (`tasks/`, once `todos/`), plans and logs (`debug/`, and
+#: `child-logs/` of remote control), and `.claude.json` (which some
 #: versions keep each project's prompt history in; the default home's is
-#: `~/.claude.json`, beside it, as tooldetect.roots has it). Codex:
+#: `~/.claude.json`, beside it, as tooldetect.roots has it) with its copies
+#: in `backups/`. Its background sessions (`jobs/ID/`: `timeline.jsonl` and
+#: `state.json` hold what was asked and answered; `daemon/`: the roster has
+#: each one's request and the words that attach to it), what `/feedback`
+#: packs or drafts, and `/insights`' reports (`usage-data/`). Checked
+#: against 2.1.356 and code.claude.com/docs/en/claude-directory. Codex:
 #: `sessions/`, the archive, the prompt history, the SQLite stores its
 #: threads are in and its log (`log/codex-tui.log`). Gemini and Antigravity (`agy`): under
 #: `.gemini`, the chats and checkpoints (`tmp/`, `history/`) and
 #: Antigravity's folders. Copilot: its session state and history.
 TRANSCRIPT_NAMES = {
     "claude": ("projects", "transcripts", "sessions", "history.jsonl", "paste-cache",
-               "file-history", "todos", "plans", "debug", ".claude.json"),
+               "image-cache", "uploads", "file-history", "todos", "tasks", "plans", "debug",
+               "child-logs", "jobs", "daemon", "backups", "feedback", "feedback-bundles",
+               "usage-data", ".claude.json"),
     "codex": ("sessions", "archived_sessions", "history.jsonl", "session_index.jsonl*",
               "*.sqlite*", "sqlite", "log"),
     "gemini": ("tmp", "history", "antigravity", "antigravity-cli",

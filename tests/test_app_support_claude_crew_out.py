@@ -2,8 +2,8 @@
 another agent, recorded by node NCO and replayed (G1 item 11: the
 `noCrewOut` row for callers).
 
-tests/fixtures/app-agents/claude/crew-out-refused.json was made on claude
-2.1.337 (haiku) by bench/app-agents/record-crew-out-turn.sh: the example web
+tests/fixtures/app-agents/claude/crew-out-refused.json was made (haiku; it
+says on which version) by bench/app-agents/record-crew-out-turn.sh: the example web
 agent changed to keep notes (notes: write, declared as its one change, so its
 crew server ran) and to have a shell (tools: web, shell), its instructions
 replaced by a test agent's (the example's tell it to try nothing, and the
@@ -179,7 +179,8 @@ def launch(world, monkeypatch, **changed):
 def test_the_recording_says_which_cli_made_it_and_what_it_shows():
     init = next(m for m in lines() if m.get("subtype") == "init")
     assert REC["cli_version"] == init["claude_code_version"] == ClaudeCode.APP_RECORDED_CLI
-    assert REC["recorded"].startswith("2026-12-20, NCO") and REC["cli_version"] in REC["recorded"]
+    assert re.match(r"\d{4}-\d\d-\d\d, NCO, ", REC["recorded"])
+    assert REC["cli_version"] in REC["recorded"]
     assert "<id-N>" in REC["redacted"] and REC["stderr_empty"] is True
     assert (REC["agent"], REC["caller"], REC["target"]) == ("web-agent", "main", "theo")
     assert REC["levels"] == {"agent": "trusted", "caller": "trusted"}
@@ -226,15 +227,17 @@ def test_the_recorded_argv_is_what_the_adapter_builds_now(world, monkeypatch):
     shipped table enforces noCrewOut for callers. Mutations: drop
     `--no-session-persistence` from ClaudeCode._argv, or pass `caller=None`
     from _app_side_adapter's load_adapter, and this fails; set the table's
-    callers noCrewOut back to refused and no side adapter is built. The one
-    flag this recording predates is G3's `--session-id <uuid>`, the session
-    Agent Voice chose for the throwaway: checked to be a uuid4 and taken
-    out here (recorded with it in
-    tests/fixtures/app-agents/claude/tools/session-id-turn.json)."""
+    callers noCrewOut back to refused and no side adapter is built. The
+    session ids differ, each the one Agent Voice chose for its throwaway
+    (--session-id, G3): today's is checked to be a uuid4 and the recorded
+    one to be what the init named, and both are taken out here."""
     launched = launch(world, monkeypatch)
     argv, fp, side = launched.argv, launched.fp, launched.side
     rec = REC["argv"]
-    assert rec[-1] == "--include-hook-events" and "--session-id" not in rec
+    assert rec[-1] == "--include-hook-events"
+    at = rec.index("--session-id")
+    assert rec[at + 1] == REC["init"]["session_id"]
+    rec = rec[:at] + rec[at + 2:]
     at = argv.index("--session-id")
     assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
                         argv[at + 1])

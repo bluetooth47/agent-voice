@@ -54,7 +54,7 @@ _WATCHED = tuple(dict.fromkeys((SHORT_ROOT, _GIVEN_TMP)))
 #: as made (G3 round 2: a bare "av" caught other programs' avahi-*).
 _OURS = ("av-", "avi-", "avb-", "agentvoice-", ".agentvoice-", "narration-", "guide-",
          "pytest-of-", "record-claude.", "record-tools.", "record-skill.",
-         "record-crew-out.", "probe-messaging.")
+         "record-crew-out.", "record-rule.", "probe-messaging.")
 #: Another run's private temp folder (G3 round 2): a run started beside this
 #: one makes one directly in the same folder; its own is checked as itself.
 _OTHER_RUNS = "agentvoice-run-"

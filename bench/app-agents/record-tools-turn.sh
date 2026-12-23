@@ -7,6 +7,10 @@
 #
 #   bench/app-agents/record-tools-turn.sh <parent folder under /tmp> <fixture path>
 #
+# REC_SOCKET=1 records the person's launch instead, with Claude Code's
+# messaging socket left on (file-agent-turn.json: the evidence that it opens
+# one by default).
+#
 # The sign-in: copied 0600 into the scratch CLAUDE_CONFIG_DIR and deleted on
 # exit, whatever happens. Only its expiry is read, from the copy, and the turn
 # runs only with at least 60 minutes left (a turn on an expired token makes
@@ -54,6 +58,7 @@ if awk -v u="$USAGE" 'BEGIN{exit !(u > 0.50)}'; then echo "STOP: usage past 50%"
 env -i HOME="$S/h" XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" \
   XDG_STATE_HOME="$S/state" XDG_RUNTIME_DIR="$S/run" CLAUDE_CONFIG_DIR="$S/claude" \
   PATH=/usr/bin:/bin LANG=C.UTF-8 REC_SCRATCH="$S" REC_CODE="$S/code" REC_REAL_HOME="$HOME" \
-  PYTHONDONTWRITEBYTECODE=1 REC_DRY="${REC_DRY:-}" \
+  REC_BENCH="$ROOT/bench/app-agents" \
+  PYTHONDONTWRITEBYTECODE=1 REC_DRY="${REC_DRY:-}" REC_SOCKET="${REC_SOCKET:-}" \
   "$PY" -I -B "$ROOT/bench/app-agents/record_tools_turn.py" "$OUT"
 echo "claude 5h usage after: $(jq '.limits[0].percent' "$USAGE_FILE")"

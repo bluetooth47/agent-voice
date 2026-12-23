@@ -72,6 +72,7 @@ def files_of(home, key, sid):
             put(home / "projects" / key / sid / "subagents" / "agent-1.jsonl"),
             put(home / "file-history" / sid / "abc@v1"),
             put(home / "todos" / f"{sid}-agent-{sid}.json"),
+            put(home / "session-env" / sid / "starter"),
             put(home / "debug" / f"{sid}.txt")]
 
 
@@ -81,6 +82,7 @@ def others(home, key):
     return [put(home / "projects" / "-home-x-elsewhere" / f"{B}.jsonl"),
             put(home / "projects" / (key + "-x") / f"{A}.jsonl"),
             put(home / "file-history" / B / "abc@v1"),
+            put(home / "session-env" / B / "starter"),
             put(home / "todos" / f"{B}-agent-{B}.json"),
             put(home / "debug" / f"{B}.txt"),
             put(home / "todos" / f"{A}-agent-{C}.json"),

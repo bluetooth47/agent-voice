@@ -3,10 +3,10 @@
 Claude Code's rows in the application agent support table stay "refused"
 until a recorded turn shows each guard. These are the turns that were owed
 when the nodes that built the guards could not record them (the sign-in had
-expired). Each fixture in tests/fixtures/app-agents/claude/ was made on
-claude 2.1.337 (haiku) with the argv and hook the adapter builds, in a scratch
-Claude Code folder, scratch HOME and scratch XDG folders, by running the CLI
-itself, so the table's own check was not in the way.
+expired). Each fixture in tests/fixtures/app-agents/claude/ is recorded by
+bench/app-agents/record-rule-turn.sh (haiku; each says when and on which
+version), launched by the daemon's own code in a scratch Claude Code folder,
+scratch HOME and scratch XDG folders.
 
 - declared-changes.json (E2b): the file agent, Trusted, called by the Trusted
   voice agent theo, was asked to Write a file its manifest does not declare.
@@ -224,7 +224,9 @@ def no_card(monkeypatch):
 def test_each_recording_says_which_cli_made_it_and_what_was_left_out(name):
     rec = load(name)
     assert rec["cli_version"] == init(rec)["claude_code_version"] == ClaudeCode.APP_RECORDED_CLI
-    assert rec["recorded"].startswith("2026-12-20") and rec["cli_version"] in rec["recorded"]
+    assert re.match(r"\d{4}-\d\d-\d\d, ", rec["recorded"])
+    assert rec["cli_version"] in rec["recorded"]
+    assert rec["init_check"] == rec["refused"] == "", "the daemon's own check let it go on"
     assert "redacted" in rec and "uuids are <id>" in rec["redacted"]
     assert rec["stderr_empty"] is True
     assert blocks(rec, "assistant", "tool_use"), "a turn that never tried anything shows nothing"

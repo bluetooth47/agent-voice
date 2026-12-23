@@ -1,8 +1,8 @@
 {
- "recorded": "2026-12-20, SK, claude 2.1.337 (model haiku), one real turn; the example web agent naming one `installed` skill planted in a scratch CLAUDE_CONFIG_DIR's skills folder beside one it does not name, approved, launched for the person by the daemon's own code; scratch HOME and XDG folders; the argv and the environment are the adapter's own, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only. Recorded by bench/app-agents/record-skill-turn.sh.",
+ "recorded": "2026-12-22, SK, claude 2.1.356 (model haiku), one real turn; the example web agent naming one `installed` skill planted in a scratch CLAUDE_CONFIG_DIR's skills folder beside one it does not name, approved, launched for the person by the daemon's own code; scratch HOME and XDG folders; the process is the adapter's own _spawn, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only. Recorded by bench/app-agents/record-skill-turn.sh.",
  "redacted": "paths are <scratch>, <repo>, <home>, <python>; the fingerprint is <fingerprint>; uuids are <id>; message, tool and request ids are <msg>, <toolu>, <req>; the plugin folder's hash is <20 hex>; the sign-in's expiry the CLI reports is <expiry>",
  "mode": "turn",
- "cli_version": "2.1.337",
+ "cli_version": "2.1.356",
  "manifest": {
   "id": "web-agent",
   "tools": [
@@ -46,7 +46,7 @@
   "--tools",
   "WebFetch,WebSearch,Skill",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"fewer-permission-prompts\": \"off\", \"fig-notes\": \"off\", \"kumquat-notes\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude web-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"Edit\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"MultiEdit\", \"NotebookEdit\", \"NotebookRead\", \"PushNotification\", \"Read\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"Workflow\", \"Write\"]}}",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"kumquat-notes\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude web-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"Edit\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"MultiEdit\", \"NotebookEdit\", \"NotebookRead\", \"PushNotification\", \"Read\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"Workflow\", \"Write\"]}}",
   "--plugin-dir",
   "<scratch>/data/agentvoice/agent-plugins/web-agent-<20 hex>",
   "--model",
@@ -56,7 +56,9 @@
  "env_added": {
   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
   "CLAUDE_CODE_HARBOR_KITE": "0",
-  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude"
+  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
+  "AGENTVOICE_APP_LAUNCH": "<init token>",
+  "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
  },
  "plugin_files": [
   ".claude-plugin/plugin.json",
@@ -82,16 +84,19 @@
   "permissionMode": "auto",
   "slash_commands": [
    "agentvoice:kumquat-notes",
+   "compact",
+   "clear",
+   "goal",
+   "usage",
    "advisor",
+   "context",
+   "reload-skills",
    "agents",
    "auto-mode-setup",
    "autocompact",
-   "clear",
    "color",
-   "compact",
    "config",
    "output-style",
-   "context",
    "effort",
    "fast",
    "focus",
@@ -103,17 +108,15 @@
    "__remote-workflow",
    "workflow-launch-exec",
    "reload-plugins",
-   "reload-skills",
    "rename",
    "ultrareview",
+   "big-bets",
    "security-review",
-   "usage",
+   "usage-credits",
+   "extra-usage",
    "insights",
    "recap",
    "skill-doctor",
-   "goal",
-   "design-consent",
-   "design-revoke",
    "team-onboarding"
   ],
   "terminal_slash_commands": [
@@ -122,7 +125,7 @@
    "reload-plugins"
   ],
   "apiKeySource": "none",
-  "claude_code_version": "2.1.337",
+  "claude_code_version": "2.1.356",
   "output_style": "default",
   "agents": [
    "claude",
@@ -162,6 +165,16 @@
     "source": "cc-plugin-plugin-authoring@builtin"
    },
    {
+    "name": "cc-plugin-flag-gate",
+    "path": "builtin",
+    "source": "cc-plugin-flag-gate@builtin"
+   },
+   {
+    "name": "cc-plugin-flag",
+    "path": "builtin",
+    "source": "cc-plugin-flag@builtin"
+   },
+   {
     "name": "cc-plugin-verbs",
     "path": "builtin",
     "source": "cc-plugin-verbs@builtin"
@@ -185,14 +198,23 @@
    "mcp_call_soft_error_result_v1",
    "mcp_call_check_permissions_v1",
    "voice_call_talk_line_v1",
+   "voice_call_talk_line_v1:next",
    "withdrawn_files_note_v2",
    "withdrawn_tools_v1",
    "file_attachments_keep_existing_v1",
    "ui_pane_widget_v1",
    "reload_plugins_refuse_if_busy_v1",
    "get_usage_detached_v1",
+   "ask_remote_control_permission_v1",
+   "mcp_set_servers_starts_in_v1",
+   "rewind_replaces_restart_v1",
+   "rewind_replaces_restart_v2",
+   "rewind_refuse_if_open_elsewhere_v1",
+   "draft_activity_no_model_request_v1",
+   "notification_turn_card_host_v1",
    "lifecycle_idle_v1",
-   "comment_images_v1"
+   "comment_images_v1",
+   "rewind_if_unanswered_v1"
   ],
   "analytics_disabled": false,
   "product_feedback_disabled": false,
@@ -207,7 +229,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-21T05:23:00.338Z"
+  "written_at": "2026-12-23T02:02:10.140Z"
  },
  "init_check": "",
  "skill_calls": [
@@ -252,16 +274,19 @@
    "permissionMode": "auto",
    "slash_commands": [
     "agentvoice:kumquat-notes",
+    "compact",
+    "clear",
+    "goal",
+    "usage",
     "advisor",
+    "context",
+    "reload-skills",
     "agents",
     "auto-mode-setup",
     "autocompact",
-    "clear",
     "color",
-    "compact",
     "config",
     "output-style",
-    "context",
     "effort",
     "fast",
     "focus",
@@ -273,17 +298,15 @@
     "__remote-workflow",
     "workflow-launch-exec",
     "reload-plugins",
-    "reload-skills",
     "rename",
     "ultrareview",
+    "big-bets",
     "security-review",
-    "usage",
+    "usage-credits",
+    "extra-usage",
     "insights",
     "recap",
     "skill-doctor",
-    "goal",
-    "design-consent",
-    "design-revoke",
     "team-onboarding"
    ],
    "terminal_slash_commands": [
@@ -292,7 +315,7 @@
     "reload-plugins"
    ],
    "apiKeySource": "none",
-   "claude_code_version": "2.1.337",
+   "claude_code_version": "2.1.356",
    "output_style": "default",
    "agents": [
     "claude",
@@ -332,6 +355,16 @@
      "source": "cc-plugin-plugin-authoring@builtin"
     },
     {
+     "name": "cc-plugin-flag-gate",
+     "path": "builtin",
+     "source": "cc-plugin-flag-gate@builtin"
+    },
+    {
+     "name": "cc-plugin-flag",
+     "path": "builtin",
+     "source": "cc-plugin-flag@builtin"
+    },
+    {
      "name": "cc-plugin-verbs",
      "path": "builtin",
      "source": "cc-plugin-verbs@builtin"
@@ -355,14 +388,23 @@
     "mcp_call_soft_error_result_v1",
     "mcp_call_check_permissions_v1",
     "voice_call_talk_line_v1",
+    "voice_call_talk_line_v1:next",
     "withdrawn_files_note_v2",
     "withdrawn_tools_v1",
     "file_attachments_keep_existing_v1",
     "ui_pane_widget_v1",
     "reload_plugins_refuse_if_busy_v1",
     "get_usage_detached_v1",
+    "ask_remote_control_permission_v1",
+    "mcp_set_servers_starts_in_v1",
+    "rewind_replaces_restart_v1",
+    "rewind_replaces_restart_v2",
+    "rewind_refuse_if_open_elsewhere_v1",
+    "draft_activity_no_model_request_v1",
+    "notification_turn_card_host_v1",
     "lifecycle_idle_v1",
-    "comment_images_v1"
+    "comment_images_v1",
+    "rewind_if_unanswered_v1"
    ],
    "analytics_disabled": false,
    "product_feedback_disabled": false,
@@ -377,8 +419,8 @@
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "written_at": "2026-12-21T05:23:00.338Z",
-   "_ms": 1135
+   "written_at": "2026-12-23T02:02:10.140Z",
+   "_ms": 773
   },
   {
    "type": "system",
@@ -386,8 +428,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-21T05:23:00.352Z",
-   "_ms": 1148
+   "written_at": "2026-12-23T02:02:10.142Z",
+   "_ms": 775
   },
   {
    "type": "user",
@@ -398,9 +440,9 @@
    "session_id": "<id>",
    "parent_tool_use_id": null,
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:00.305Z",
+   "timestamp": "2026-12-23T02:02:10.137Z",
    "isReplay": true,
-   "_ms": 1586
+   "_ms": 1590
   },
   {
    "type": "system",
@@ -409,16 +451,16 @@
    "estimated_tokens_delta": 50,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 1820
+   "_ms": 1750
   },
   {
    "type": "system",
    "subtype": "thinking_tokens",
-   "estimated_tokens": 240,
-   "estimated_tokens_delta": 190,
+   "estimated_tokens": 380,
+   "estimated_tokens_delta": 330,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 2123
+   "_ms": 2831
   },
   {
    "type": "assistant",
@@ -431,7 +473,7 @@
      {
       "type": "thinking",
       "thinking": "",
-      "signature": "CAQSuAcKEAgkGAI4AUIIdGhpbmtpbmcSDD1tiN06CdDnH27+2RoM36vTVm4RPI9C5hAZIjBceZEaf9ZpBv8scuVFnGNwyVEWmxlr1OlnlWMx4mH43dEbQgpyvE2KIq9mfNHGDNcq1QZ1+/iwy524NQ56prLXpp2FkY+Q/Y2fNRfqJhjJO0TVMQQJMMysxzvCDbQm74Huw1GohyDvlCLRCR5+YYQTHryksLaX5gnwXWZ56ZvnhF5lgOaI6ZKUkD4XXjb2sSPZNopnQSlP1xBVAb0WvNAU6gT12UoXh1xO88qdNYyYNNIlfEGhLOo0b6+sqWZ3TpjKlWfZQP3m9WJJZfdB5CXeZ+mZFSjBfzKIFqquBYMk9y5zfRExsYC9cDWXnZwunXKOpdYzfriLQLgjDLnv3Upc5cPdYM8yoCAHQ4bBa/LQRkWpRlQAEBzXqdnrF7i7T/wKBQ67/B9avkKLQoIqtiJRozkk6otb0AEuadcV6uZBH7j6R7OISkmGy7QQgbbhBUiS4HanHgjzrA5UESuOy0J+0TLatTLRcUBAVzyqZa4hM08CQTiUGMsXwoGGWoEDBHdkXfOD1HjvrYE1XKvRwJfWcjFe7yY4p+1k1r7OK13uQg08E/0WwQEgScGg7HLQR1slzBEeSe7yZ/f4p6GP3XKQI/3ZXsO3T456S3ym5QNcGkOQR0JmqZrAfwGQ/SUJknZR6XCJZEEDBHPgKpKmaud8LRmmzKx1jdPDP9ydyRNFXLTxqS5Tml9nA97Emh4RdYTOTDAbTfv7iG8h6u3LgiJmTKLsdHqdj232erNyaVNGdW49xm4MAc1egoVHZjqCflFhAGQHJLK7qlN2dU7VMC2X+aK3gfbIPtPeNkJY0yuhiZV1SK1KKJ5E1Q5JxbShaf5op8ybhF16VE2CCMkPZatYpvno3JMH2bIkV/zYHaljxoJslYsFUwZ5QvEkOldZs6D6WOFQjkHZGdDI749KUhvfMASPdQNPcyFUUYxIoRl4G76RW4/zTuvO3QYQOsKe0zmQX4yZkpJTgqY/aVuho4kCpLNRwsh3CrFiyA1CrgvV1mijILx6w+D+EDuJ88+W9AdagXSeibVHPLiUSXT3zrVIt89l8D1UB/BUYMftv9qYcRYjKqs+yvzG1TKHsnMT+yAVMJPjQ/6K11OcTdfiblVCF1d3h7paf9Cn0D39UBz912T1bEqROxHFSkr8gQbsfkM74k0Or0lYh5MbM23e7FTlym08IlogxiK9TDJXp/9dmOS3vvhy9tXKGAE="
+      "signature": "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"
      }
     ],
     "container": null,
@@ -440,13 +482,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 5831,
-     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 594,
+     "cache_read_input_tokens": 5229,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 5831
+      "ephemeral_1h_input_tokens": 594
      },
-     "output_tokens": 5,
+     "output_tokens": 6,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -458,11 +500,11 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:01.328Z",
+   "timestamp": "2026-12-23T02:02:12.199Z",
    "request_id": "<req>",
-   "thinking_duration_ms": 537,
+   "thinking_duration_ms": 1241,
    "thinking_display": "updates",
-   "_ms": 2130
+   "_ms": 2832
   },
   {
    "type": "assistant",
@@ -490,13 +532,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 5831,
-     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 594,
+     "cache_read_input_tokens": 5229,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 5831
+      "ephemeral_1h_input_tokens": 594
      },
-     "output_tokens": 5,
+     "output_tokens": 6,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -508,14 +550,14 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:01.460Z",
+   "timestamp": "2026-12-23T02:02:12.291Z",
    "request_id": "<req>",
    "wire_tool_inputs": {
     "<toolu>": {
      "skill": "agentvoice:kumquat-notes"
     }
    },
-   "_ms": 2264
+   "_ms": 2924
   },
   {
    "type": "system",
@@ -525,8 +567,8 @@
    "hook_event": "PreToolUse",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-21T05:23:01.525Z",
-   "_ms": 2322
+   "written_at": "2026-12-23T02:02:12.294Z",
+   "_ms": 2926
   },
   {
    "type": "system",
@@ -541,8 +583,8 @@
    "outcome": "success",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-21T05:23:02.011Z",
-   "_ms": 2808
+   "written_at": "2026-12-23T02:02:12.474Z",
+   "_ms": 3106
   },
   {
    "type": "user",
@@ -559,7 +601,7 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:02.068Z",
+   "timestamp": "2026-12-23T02:02:12.479Z",
    "tool_use_result": {
     "success": true,
     "commandName": "agentvoice:kumquat-notes"
@@ -574,7 +616,7 @@
      }
     }
    ],
-   "_ms": 2872
+   "_ms": 3112
   },
   {
    "type": "user",
@@ -590,36 +632,45 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:02.061Z",
+   "timestamp": "2026-12-23T02:02:12.478Z",
    "isSynthetic": true,
-   "_ms": 2873
+   "_ms": 3112
   },
   {
    "type": "rate_limit_event",
    "rate_limit_info": {
     "status": "allowed",
-    "resetsAt": 1797843000,
+    "resetsAt": 1798009200,
     "rateLimitType": "five_hour",
-    "overageStatus": "allowed",
-    "overageResetsAt": 1798761600,
+    "overageStatus": "rejected",
+    "overageDisabledReason": "out_of_credits",
     "isUsingOverage": false,
     "unifiedWindows": {
      "five_hour": {
-      "utilization": 0.18,
-      "resetsAt": 1797843000,
+      "utilization": 0.01,
+      "resetsAt": 1798009200,
       "status": "allowed"
      },
      "seven_day": {
-      "utilization": 0.55,
+      "utilization": 0.11,
       "resetsAt": 1798138800,
       "status": "allowed"
+     }
+    },
+    "usageScopes": {
+     "others": {
+      "264d05e766ec": {
+       "utilization": 0,
+       "resets_at": 1798138800,
+       "at_limit": false
+      }
      }
     }
    },
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-21T05:23:02.109Z",
-   "_ms": 2906
+   "written_at": "2026-12-23T02:02:12.840Z",
+   "_ms": 3473
   },
   {
    "type": "system",
@@ -627,8 +678,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-21T05:23:02.135Z",
-   "_ms": 2932
+   "written_at": "2026-12-23T02:02:12.842Z",
+   "_ms": 3475
   },
   {
    "type": "system",
@@ -637,16 +688,16 @@
    "estimated_tokens_delta": 50,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 3605
+   "_ms": 4324
   },
   {
    "type": "system",
    "subtype": "thinking_tokens",
-   "estimated_tokens": 283,
-   "estimated_tokens_delta": 233,
+   "estimated_tokens": 426,
+   "estimated_tokens_delta": 376,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 4306
+   "_ms": 5636
   },
   {
    "type": "assistant",
@@ -659,7 +710,7 @@
      {
       "type": "thinking",
       "thinking": "",
-      "signature": "CAQS5AgKEAgkGAI4AUIIdGhpbmtpbmcSDNwS7lFrSDpCsJP/CBoMQ+3CQfr9uoN/Ed3UIjCABiPoKF9UO5L/TSNsLzcX4VaEQfQwrZNVuOHo5o74m4naUGteRPiBdkqvEmln9rMqgQhyxZ9xIYdV6QKyKqkzJsIRFxJO1MslVz0pKSee3XkYaJLt2l1TTYJbX0teXrPiJqiHZaVQsl3YLnoc7MImS+KPxdDe+Yo+tt7K+Thy/xSQThSEERzt/eUwThMZfmhESKdFXcYIBenx6o3voowNgk1oEg+tKqnEad2ADo9psZTz0TZXtA0Tjz0yYtZeVeRaFG0sXeQtICM/OgSrGdZena04NJC9vSITKUMOXRpSi66PAtykT2Kkn/FRddYaJseP075WsOLdoYHxklbq319a3xF6XnvynSdum2ZWfWN7iKW6LqdtaKhtCR03JRmxVtkynkGDOXQTA0cfjy4aWUI8Z5G+dJwflrtqb+sBYoUoeNecSBvyMePxumaDsgpSXw9j5fnvUbDnl60LioiQsz+pLFdwWh3QT9FqaSvuAXyoqi0UxU1976MNLyJ/yAQGe67pJijphYFG09M0AcE7Rhtr5sxaumzSlgOFnNvJePOtkFBs+Kc3FIEteOWaX3Iq02HPtraJVv3IrD8LqcaZaRCWTUtBWypwL0Ar5Pj6fUwinuuRUOgQzb58z5izH3hryYiTpG7rOwAPNMMRabVmD2+SSSul2MJD8X7V3nNIq44r3s3lhaL/qZpjoFtsOqqO+MOsH81mbnvL0f+IFofRfggMxXInbQm8IE/9P7p438y2AmxAkRKL/zJyTLWjNEgtcLbltLZHUNeFvFGLkvID+3/gVMPnl6zCXHkKP6/HqKCWu20OOjfmseBDBLb8BRXvowS/uFV/WvQGmBCD6ktch1Bu8Z5xUnTTJ+21aPe2+4eOk+mecp0fok4Ac5MtSbgToeuUNuvTC5hg0M+pVtAJM6NHX+SeXju1iYfW9dc29P52Z0WxalEDCo77mjEz3ANHBdGbd0XyFnQoGN3zeI3y0h/qT6A5T8Lf6Zhfv7oG9+RNdM+d+SoDnszOKEKWpXrJZrrotYFG3pcLUH1VAUx9D16e5Q7dLrULfiMSnEySCZ7p6Rs/AS/pSVqkDxmIGeG7O3Th+v74ntDT3trXbYTLciirfn0AcZ7drGZyrykOCOnzxdZUbYTiXamfhxByJfY89CPYSpLP40bMuDgrehf4MjExjAR6I5ox4uvUyhiyuy0QxUCxaxZCmEEfFuoB6YcbzrZnROboN0xu9otT0sILWBBX156dERzrl2+aEVzh/fkbz28DTwNulymo88T24wtPaOYnlzK9HtJlPz0Z8U2Kov/2/ci94qvxbzJfiFUOrfigiC6R6te/zinXdY/wMNKC43yBLZuF3rfYF354ozdyy8k1Vq6GDL4lV2duDNbJjISinFzt2p6xFRu00ubXXigm2LaEhBum5pS4DMNAdtxfzmAbT7d4wBgB"
+      "signature": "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"
      }
     ],
     "container": null,
@@ -668,11 +719,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 314,
-     "cache_read_input_tokens": 5831,
+     "cache_creation_input_tokens": 473,
+     "cache_read_input_tokens": 5823,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 314
+      "ephemeral_1h_input_tokens": 473
      },
      "output_tokens": 5,
      "service_tier": "standard",
@@ -686,11 +737,11 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:03.510Z",
+   "timestamp": "2026-12-23T02:02:15.003Z",
    "request_id": "<req>",
-   "thinking_duration_ms": 887,
+   "thinking_duration_ms": 1605,
    "thinking_display": "updates",
-   "_ms": 4309
+   "_ms": 5636
   },
   {
    "type": "assistant",
@@ -711,11 +762,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 314,
-     "cache_read_input_tokens": 5831,
+     "cache_creation_input_tokens": 473,
+     "cache_read_input_tokens": 5823,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 314
+      "ephemeral_1h_input_tokens": 473
      },
      "output_tokens": 5,
      "service_tier": "standard",
@@ -729,22 +780,22 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-21T05:23:03.554Z",
+   "timestamp": "2026-12-23T02:02:15.027Z",
    "request_id": "<req>",
-   "_ms": 4352
+   "_ms": 5659
   },
   {
-   "duration_api_ms": 3083,
+   "duration_api_ms": 4884,
    "stop_reason": "end_turn",
    "session_id": "<id>",
-   "total_cost_usd": 0.00144821,
+   "total_cost_usd": 0.00065432,
    "usage": {
     "input_tokens": 4,
-    "cache_creation_input_tokens": 6145,
-    "cache_read_input_tokens": 5831,
-    "output_tokens": 321,
+    "cache_creation_input_tokens": 1067,
+    "cache_read_input_tokens": 11052,
+    "output_tokens": 660,
     "output_tokens_details": {
-     "thinking_tokens": 251
+     "thinking_tokens": 590
     },
     "server_tool_use": {
      "web_search_requests": 0,
@@ -752,19 +803,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-     "ephemeral_1h_input_tokens": 6145,
+     "ephemeral_1h_input_tokens": 1067,
      "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
      {
       "input_tokens": 2,
-      "output_tokens": 167,
-      "cache_read_input_tokens": 5831,
-      "cache_creation_input_tokens": 314,
+      "output_tokens": 339,
+      "cache_read_input_tokens": 5823,
+      "cache_creation_input_tokens": 473,
       "cache_creation": {
        "ephemeral_5m_input_tokens": 0,
-       "ephemeral_1h_input_tokens": 314
+       "ephemeral_1h_input_tokens": 473
       },
       "type": "message"
      }
@@ -775,16 +826,16 @@
    "modelUsage": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 321,
-     "cacheReadInputTokens": 5831,
-     "cacheCreationInputTokens": 6145,
+     "outputTokens": 660,
+     "cacheReadInputTokens": 11052,
+     "cacheCreationInputTokens": 1067,
      "webSearchRequests": 0,
-     "costUSD": 0.00144821,
+     "costUSD": 0.00065432,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 251,
+     "thinkingTokens": 590,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 6145,
+     "cacheCreationEphemeral1hInputTokens": 1067,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
@@ -824,40 +875,40 @@
    "subtype": "success",
    "api_error_status": null,
    "result": "BANANA-SK",
-   "ttft_ms": 1366,
+   "ttft_ms": 2436,
    "type": "result",
-   "duration_ms": 3618,
+   "duration_ms": 5277,
    "uuid": "<id>",
    "begun_message_ids": [
     "<msg>",
     "<msg>"
    ],
-   "ttft_stream_ms": 823,
-   "time_to_request_ms": 480,
-   "first_content_frame_ms": 826,
+   "ttft_stream_ms": 1195,
+   "time_to_request_ms": 390,
+   "first_content_frame_ms": 1195,
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 321,
-     "cacheReadInputTokens": 5831,
-     "cacheCreationInputTokens": 6145,
+     "outputTokens": 660,
+     "cacheReadInputTokens": 11052,
+     "cacheCreationInputTokens": 1067,
      "webSearchRequests": 0,
-     "costUSD": 0.00144821,
+     "costUSD": 0.00065432,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 251,
+     "thinkingTokens": 590,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 6145,
+     "cacheCreationEphemeral1hInputTokens": 1067,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
     }
    },
    "credential_expires_at": "<expiry>",
-   "written_at": "2026-12-21T05:23:03.587Z",
-   "_ms": 4384
+   "written_at": "2026-12-23T02:02:15.041Z",
+   "_ms": 5673
   }
  ]
 }

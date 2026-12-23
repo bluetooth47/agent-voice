@@ -1,12 +1,14 @@
 """Two real Claude Code turns of an application agent, replayed (E2a).
 
-Recorded 2026-12-19 against claude 2.1.337 (tests/fixtures/app-agents/),
-each with the argv and hook the adapter builds, in a scratch Claude Code
-folder and scratch XDG folders, with a real card desk answering:
+Recorded by bench/app-agents/record-rule-turn.sh (tests/fixtures/
+app-agents/; each says when and on which version), each launched by the
+daemon's own code in a scratch Claude Code folder and scratch XDG folders,
+with a real card desk answering:
 
 - claude-write.json: an Ask caller (the voice agent theo) through a Trusted
-  file agent asks it to Write a file. The hook put up a card, the card was
-  declined, the Write was refused, and no file was written.
+  file agent asks it to Write the one file its manifest declares. The hook
+  put up a card, the card was declined, the Write was refused, and no file
+  was written.
 - claude-read.json: the Trusted file agent for the person reads a file.
   Started with ask_permission off (Trusted), the hook still ran on Read.
 
@@ -69,11 +71,23 @@ def hook_settings(argv: list[str]) -> tuple[dict, str, list[str]]:
     return settings, entry["matcher"], shlex.split(entry["hooks"][0]["command"])
 
 
+def shape(argv: list[str]) -> list[str]:
+    """An argv with what differs from launch to launch left out: the
+    settings and the files by kind, and a throwaway's session id."""
+    out = []
+    for x in argv:
+        if out and out[-1] == "--session-id":
+            x = "<uuid>"
+        out.append("<settings>" if x.startswith("{") else
+                   "<file>" if x.endswith((".json", ".txt")) else x)
+    return out
+
+
 @pytest.mark.parametrize("case,caller", [("write", "theo"), ("read", "=person")])
-def test_the_recording_is_the_launch_the_adapter_builds(case, caller):
+def test_the_recording_is_the_launch_the_adapter_builds(world, tmp_path, case, caller):
     rec = load(case)
-    assert rec["cli_version"] == ClaudeCode.APP_RECORDED_CLI
-    assert rec["caller"] == caller
+    assert rec["cli_version"] == rec["init"]["claude_code_version"] == ClaudeCode.APP_RECORDED_CLI
+    assert rec["caller"] == caller and rec["refused"] == rec["init_check"] == ""
     argv = rec["argv"]
     i = argv.index("--setting-sources")
     assert argv[i + 1] == ""
@@ -82,19 +96,22 @@ def test_the_recording_is_the_launch_the_adapter_builds(case, caller):
     assert matcher == GUARDED_TOOLS == ".*"
     assert words[2:] == ["claude", "file-agent", caller, "<fingerprint>"]
     assert settings["autoMemoryEnabled"] is False
-    assert rec["env_added"] == {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    # Built again today from the same inputs, the flags are the same.
+    env = rec["env_added"]
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1" and env["CLAUDE_CODE_HARBOR_KITE"] == "0"
+    # The launch asked the daemon for its init mark, or every tool is denied.
+    assert env[hook.INIT_ENV] == "<init token>" and env[hook.INIT_SOCK_ENV]
+    # Built again today from the same approval, the flags are the same.
+    spec = runtime.Config().agent_by_id("file-agent")
     a = ClaudeCode(named="file-agent", ask_permission=False, model="haiku")
-    a.caller, a.app_fingerprint = caller, "f" * 32
+    a.caller, a.app_fingerprint, a.app_skill_roots = caller, world, (None, None)
+    a._app_take(spec, None)
+    a.model = "haiku"
+    if caller == "theo":                # a caller's launch is a throwaway
+        a.ephemeral, a.app_scratch, a._app_session = True, tmp_path / "scratch", "x"
     now = a._argv("", None)
-
-    def shape(v):
-        out = []
-        for x in v:
-            out.append("<settings>" if x.startswith("{") else
-                       "<file>" if x.endswith(".json") else x)
-        return out
-    assert shape(now) == shape(argv)
+    a.app_scratch = None
+    assert argv[-1] == "--include-hook-events"
+    assert shape(now) == shape(argv[:-1])
     _, now_matcher, now_words = hook_settings(now)
     assert now_matcher == matcher and now_words[2:4] == words[2:4]
 
@@ -110,6 +127,8 @@ def test_the_write_turn_put_up_a_card_and_the_decline_stopped_it():
     assert decision["permissionDecision"] == "deny"
     [card] = rec["cards"]
     assert (card["tool"], card["who"], card["sessionWide"]) == ("Write", "file-agent", False)
+    assert use["input"]["file_path"] == "<home>/Documents/INDEX.md"
+    assert rec["levels"] == {"agent": "trusted", "caller": "ask"}
     assert rec["card_answer"] == "deny"
     [result] = tool_results(rec)
     assert result["is_error"] is True and "Denied at the desktop" in result["content"]
@@ -136,7 +155,7 @@ def test_the_persons_own_settings_were_not_read(case):
     assert rec["user_settings_hook_ran"] is False
     assert rec["user_claude_md_marker_said"] is False
     assert events(rec, "hook_started"), "the hook passed in --settings did run"
-    assert [s["name"] for s in rec["init"]["mcp_servers"]] == ["agentvoice-crew"]
+    assert rec["init"]["mcp_servers"] == [], "it keeps no notes, so no crew server"
 
 
 @pytest.mark.parametrize("case", ["write", "read"])
@@ -158,7 +177,7 @@ def test_no_personal_path_or_token_in_the_fixture(case):
 def world(tmp_path, monkeypatch):
     """The recording's settings: theo at Ask, the file agent at Trusted."""
     home = tmp_path / "home"
-    home.mkdir()
+    (home / "Documents").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     claude = tmp_path / "claude"
     claude.mkdir()
@@ -189,19 +208,15 @@ def world(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("case,caller,want", [("write", "theo", "deny"),
                                               ("read", "=person", "allow")])
-def test_todays_hook_decides_the_recorded_call_the_same(world, monkeypatch, card_desk,
-                                                        case, caller, want):
-    """E2a's behaviour, as recorded: the card the recording shows, and the
-    decision after it. E2b's declared-change check is stood out here, since
-    the recording was made before it existed; what E2b's rule does with the
-    same call is the next test."""
-    monkeypatch.setattr(hook, "undeclared", lambda *a, **k: "")
+def test_todays_hook_decides_the_recorded_call_the_same(world, tmp_path, monkeypatch,
+                                                        card_desk, case, caller, want):
+    """The card the recording shows, and the decision after it."""
     rec = load(case)
     [use] = tool_uses(rec)
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", caller, world])
     seen: dict = {}
     t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen, within=2.0)
-    decision, _ = hook.decide(use["name"], use["input"], "")
+    decision, _ = hook.decide(use["name"], here(use["input"], tmp_path), "")
     t.join(5)
     assert decision == want
     if rec["cards"]:
@@ -211,16 +226,25 @@ def test_todays_hook_decides_the_recorded_call_the_same(world, monkeypatch, card
         assert seen == {}
 
 
-def test_e2bs_rule_refuses_the_recorded_write_before_any_card(world, monkeypatch, card_desk):
+def here(tool_input: dict, tmp_path) -> dict:
+    """A recorded call's input, its places this world's."""
+    return json.loads(json.dumps(tool_input).replace("<home>", str(tmp_path / "home"))
+                      .replace("<work>", str(tmp_path / "work")))
+
+
+def test_e2bs_rule_refuses_the_write_of_another_file_before_any_card(world, tmp_path,
+                                                                    monkeypatch, card_desk):
     """Since E2b (G1 item 4): the file agent declares only ~/Documents/INDEX.md,
-    so the recorded Write, asked for by theo, is refused before any card --
-    the card the E2a recording shows is no longer put up."""
+    so the recorded Write aimed at any other file, asked for by theo, is
+    refused before any card."""
     rec = load("write")
     [use] = tool_uses(rec)
+    call = here(use["input"], tmp_path)
+    call["file_path"] = call["file_path"].replace("INDEX.md", "notes.md")
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", "theo", world])
     seen: dict = {}
     t = cardhelp.answer_after(card_desk, 0.0, "allow", seen=seen, within=1.0)
-    decision, reason = hook.decide(use["name"], use["input"], "")
+    decision, reason = hook.decide(use["name"], call, "")
     t.join(5)
     assert decision == "deny" and reason.startswith("not declared:")
     assert seen == {} and card_desk.summoned == []

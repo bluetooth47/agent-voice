@@ -2,8 +2,8 @@
 (SK) and replayed.
 
 tests/fixtures/app-agents/claude/skills/installed-skill-turn.json is one
-real turn (model haiku, recorded 2026-12-20 with
-bench/app-agents/record-skill-turn.sh, the person's one approved turn): the
+real turn (model haiku, recorded with
+bench/app-agents/record-skill-turn.sh; it says when and on which version): the
 init lists exactly `agentvoice:kumquat-notes`, the model calls the Skill tool
 with that name, the hook allows it with no card, the CLI serves the skill
 from the agent's plugin folder, and the reply is the skill's control word.
@@ -11,7 +11,7 @@ Its tests are at the end of this file; the hook's answer to the recorded call
 is replayed in tests/test_permission_hook_app_skills.py.
 
 tests/fixtures/app-agents/claude/skills/installed-skill-probe.json was made
-by bench/app-agents/record-skill-turn.sh --probe against Claude Code 2.1.337:
+by bench/app-agents/record-skill-turn.sh --probe:
 the example web agent naming one `installed` skill (`kumquat-notes`, planted
 in a scratch CLAUDE_CONFIG_DIR's skills folder beside `fig-notes`, which it
 does not name), approved and launched for the person by the daemon's own
@@ -33,6 +33,7 @@ What it shows, and what is held here:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import paths
@@ -80,7 +81,8 @@ def init_for(a) -> dict:
 
 
 def test_the_recording_says_what_it_is_and_holds_nothing_private():
-    assert REC["mode"] == "probe" and REC["recorded"].startswith("2026-12-20, SK, claude 2.1.337")
+    assert REC["mode"] == "probe" and re.match(r"\d{4}-\d\d-\d\d, SK, claude ", REC["recorded"])
+    assert REC["cli_version"] in REC["recorded"]
     assert REC["cli_version"] == INIT["claude_code_version"] == ClaudeCode.APP_RECORDED_CLI
     assert REC["result"]["terminal_reason"] == "api_error" and REC["skill_calls"] == []
     assert scan(TEXT) == []
@@ -96,7 +98,10 @@ def test_the_launch_carried_the_skill_in_its_plugin_folder_and_nothing_else():
                                    f"skills/{SKILL}/refs/more.md"]
     assert REC["approved_files"] == ["SKILL.md", "refs/more.md"]
     off = overrides(argv)
-    assert {SKILL, "fig-notes"} <= off and f"agentvoice:{SKILL}" not in off
+    assert SKILL in off and f"agentvoice:{SKILL}" not in off
+    # The skill planted beside it is not switched off by name (the launch
+    # reads no skills folder: --setting-sources "") and did not load.
+    assert "fig-notes" not in off and not any("fig-notes" in s for s in INIT["skills"])
     assert ClaudeCode.APP_PROGRAM_SKILLS <= off
     assert REC["env_added"]["CLAUDE_CODE_HARBOR_KITE"] == "0"
 
@@ -162,7 +167,8 @@ def blocks(kind, role):
 
 def test_the_turn_says_what_it_is_and_holds_nothing_private():
     assert TURN["mode"] == "turn"
-    assert TURN["recorded"].startswith("2026-12-20, SK, claude 2.1.337 (model haiku), one real turn")
+    assert re.match(r"\d{4}-\d\d-\d\d, SK, claude [\d.]+ \(model haiku\), one real turn",
+                    TURN["recorded"])
     assert TURN["cli_version"] == TURN["init"]["claude_code_version"] == \
         ClaudeCode.APP_RECORDED_CLI
     assert TURN["init"]["model"].startswith("claude-haiku")

@@ -81,6 +81,23 @@ def stores(w) -> dict:
         "claude todos": lambda: transcript(claude_home(w) / "todos", "s-agent-s.json"),
         "claude plans": lambda: transcript(claude_home(w) / "plans", "brave-otter.md"),
         "claude debug log": lambda: transcript(claude_home(w) / "debug", "s.txt"),
+        "claude background session": lambda: transcript(
+            claude_home(w) / "jobs" / "10278057", "timeline.jsonl"),
+        "claude background session's state": lambda: transcript(
+            claude_home(w) / "jobs" / "10278057", "state.json"),
+        "claude background roster": lambda: transcript(claude_home(w) / "daemon", "roster.json"),
+        "claude.json backup": lambda: transcript(
+            claude_home(w) / "backups", ".claude.json.backup.1797989137177"),
+        "claude task list": lambda: transcript(claude_home(w) / "tasks" / "s", "1.json"),
+        "claude feedback draft": lambda: transcript(
+            claude_home(w) / "feedback" / "drafts", "d.json"),
+        "claude feedback bundle": lambda: transcript(
+            claude_home(w) / "feedback-bundles", "b.zip"),
+        "claude attachment": lambda: transcript(claude_home(w) / "uploads" / "s", "a.pdf"),
+        "claude pasted image": lambda: transcript(claude_home(w) / "image-cache" / "s", "1.png"),
+        "claude remote control log": lambda: transcript(claude_home(w) / "child-logs", "s.log"),
+        "claude insights report": lambda: transcript(
+            claude_home(w) / "usage-data", "report.html"),
         "claude.json in a config folder": lambda: transcript(claude_home(w), ".claude.json"),
         "the default claude.json": lambda: transcript(home, ".claude.json"),
         "codex log": lambda: transcript(home / ".codex" / "log", "codex-tui.log"),
@@ -90,8 +107,11 @@ def stores(w) -> dict:
 KINDS = ("claude transcript", "claude default home", "claude prompt history",
          "codex session", "codex thread store", "codex prompt history", "gemini chat",
          "antigravity conversation", "copilot session", "claude todos", "claude plans",
-         "claude debug log", "claude.json in a config folder", "the default claude.json",
-         "codex log")
+         "claude debug log", "claude background session", "claude background session's state",
+         "claude background roster", "claude.json backup", "claude task list",
+         "claude feedback draft", "claude feedback bundle", "claude attachment",
+         "claude pasted image", "claude remote control log", "claude insights report",
+         "claude.json in a config folder", "the default claude.json", "codex log")
 
 
 @pytest.mark.parametrize("level", LEVELS)

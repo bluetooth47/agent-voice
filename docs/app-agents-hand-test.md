@@ -28,7 +28,7 @@ The audit log is one JSON line per event: an application agent stopped is
 ## Part 0. Before deploying
 
 1. **Claude Code's version.** Run `claude --version`. Application agents
-   run only on the version their guard was recorded against, 2.1.337. On
+   run only on the version their guard was recorded against, 2.1.356. On
    any other, every turn is refused (`cli-changed`) and the rest of this
    test cannot pass: stop here and say so.
 2. **The kernel.** Run `uname -r`. Below 6.5 the kernel cannot pin which

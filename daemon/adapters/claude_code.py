@@ -1300,7 +1300,7 @@ class ClaudeCode(Adapter):
     #: person and caller-turn.json for a caller, T26; G1 item 26 amendment
     #: 5b): a turn whose init reports another is refused
     #: until it is recorded again, and so is every turn when this is unset.
-    APP_RECORDED_CLI = "2.1.337"
+    APP_RECORDED_CLI = "2.1.356"
     #: What the recorded turns' `init` listed besides Agent Voice's own
     #: (tests/fixtures/app-agents/claude-read.json and claude/tools/
     #: file-agent-turn.json and caller-turn.json, each a scratch Claude Code
@@ -1318,7 +1318,10 @@ class ClaudeCode(Adapter):
         "whiteboard", "artifact-capabilities", "update-config", "verify", "debug",
         "code-review", "simplify", "batch", "fewer-permission-prompts", "doctor",
         "claude-approvals", "loop", "schedule", "claude-api", "workflow-authoring", "run",
-        "run-skill-generator", "plugin-authoring"})
+        "run-skill-generator", "plugin-authoring",
+        # New by 2.1.356 on a signed-in account: a prompt that builds a test
+        # set for /code-review. Switched off by name like the rest.
+        "eval-builder"})
     #: The skills built into Claude Code that an application agent's manifest
     #: may name `builtin` (appagents.program_skills, SK): the recorded init's,
     #: which load under `--setting-sources ""` (tests/fixtures/app-agents/
@@ -1327,7 +1330,12 @@ class ClaudeCode(Adapter):
     APP_PROGRAM_SKILLS = APP_RECORDED_SKILLS
     APP_RECORDED_PLUGINS = frozenset({"cc-plugin-agents-md", "cc-plugin-telemetry",
                                       "cc-plugin-privacy", "cc-plugin-plugin-authoring",
-                                      "cc-plugin-verbs"})
+                                      "cc-plugin-verbs",
+                                      # New by 2.1.356, looked at before they were added: each
+                                      # hooks Claude Code's own feature-flag reads (the one
+                                      # event `flag.value`, in its debug log) and brings no
+                                      # skill, agent, command, tool or server.
+                                      "cc-plugin-flag", "cc-plugin-flag-gate"})
     #: The slash commands the recorded init listed (tests/fixtures/
     #: app-agents/claude/tools/caller-turn.json, Claude Code's own; T26 round
     #: 2, L2): a command beyond these and the agent's own skills is one
@@ -1338,7 +1346,14 @@ class ClaudeCode(Adapter):
         "mcp", "import", "model", "__remote-workflow", "workflow-launch-exec",
         "reload-plugins", "reload-skills", "rename", "ultrareview", "security-review",
         "usage-credits", "extra-usage", "usage", "insights", "recap", "skill-doctor", "goal",
-        "design-consent", "design-revoke", "team-onboarding"})
+        "team-onboarding",
+        # New by 2.1.356: starts a cloud session, as `ultrareview` does. Only
+        # a line that starts with `/` runs one, and another agent's words are
+        # never first in a prompt (collab.question_prompt, fresh_task_prompt);
+        # the person's typed line is SECURITY.md's "A typed slash command".
+        # `list-agents` is left out: it was listed only with the messaging
+        # socket open, which is refused already.
+        "big-bets"})
     #: Claude Code's own tools for each tool a manifest may name (G1 item 1;
     #: docs/app-agents/fields-and-backends.md): only these are passed with
     #: `--tools`, so the rest do not exist for it. `desktop`, `browser`,

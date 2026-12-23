@@ -59,6 +59,7 @@ fi
 env -i HOME="$S/h" XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" \
   XDG_STATE_HOME="$S/state" XDG_RUNTIME_DIR="$S/run" CLAUDE_CONFIG_DIR="$S/claude" \
   PATH=/usr/bin:/bin LANG=C.UTF-8 REC_SCRATCH="$S" REC_CODE="$S/code" REC_REAL_HOME="$HOME" \
+  REC_BENCH="$ROOT/bench/app-agents" \
   PYTHONDONTWRITEBYTECODE=1 REC_DRY="${REC_DRY:-}" \
   "$PY" -I -B "$ROOT/bench/app-agents/record_crew_out_turn.py" "$OUT"
 [ -n "${REC_DRY:-}" ] || echo "claude 5h usage after: $(jq '.limits[0].percent' "$USAGE_FILE")"

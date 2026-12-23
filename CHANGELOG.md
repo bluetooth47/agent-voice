@@ -5,6 +5,29 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## The guard recorded on Claude Code 2.1.356 (2026-12-22)
+
+Claude Code moved from 2.1.337, so the check, the deploy and every
+application agent's launch refused until this.
+
+- **Every recorded turn made again** on 2.1.356, each through the adapter's
+  own `_spawn` (`bench/app-agents/rec_launch.py`). The six that had no
+  committed recorder have one: `record-rule-turn.sh`.
+- **More of Claude Code's own records are closed to agents**
+  (`TRANSCRIPT_NAMES`): background sessions (`jobs/`, `daemon/`), `backups/`,
+  feedback drafts and bundles, `/insights` reports, `uploads/`,
+  `image-cache/`, `tasks/` and `child-logs/`.
+- **A throwaway's `session-env/ID/` is swept too.** 2.1.356 writes a file
+  there, and one in `file-history/ID/`, even with
+  `--no-session-persistence`; the first was being left behind.
+- **New built-ins, each looked at before it was listed**: the plugins
+  `cc-plugin-flag` and `cc-plugin-flag-gate`; the skill `eval-builder`,
+  switched off by name like the others; the command `big-bets`.
+  `design-consent` and `design-revoke` are gone from Claude Code and from
+  the list.
+- `grep_globs` and the Glob rules in `exclusions.py` were compared with
+  2.1.356 offline and needed no change.
+
 ## Application agents: the last follow-ups to G1 (G3, 2026-12-21)
 
 Decided by the person on 2026-12-21. Local branch `app/g3`; nothing

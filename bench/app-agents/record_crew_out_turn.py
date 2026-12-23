@@ -45,6 +45,7 @@ import sys
 import threading
 import time
 import types
+from datetime import date
 from pathlib import Path
 
 CODE = os.environ["REC_CODE"]
@@ -56,7 +57,10 @@ import paths  # noqa: E402
 import runtime  # noqa: E402
 import tooldetect  # noqa: E402
 import wake_listen  # noqa: E402
-from adapters.claude_code import ClaudeCode, _write_turn  # noqa: E402
+from adapters.claude_code import ClaudeCode  # noqa: E402
+
+sys.path.insert(0, os.environ["REC_BENCH"])
+import rec_launch  # noqa: E402
 
 HOME = Path(os.environ["HOME"])
 C = Path(os.environ["CLAUDE_CONFIG_DIR"])
@@ -275,68 +279,42 @@ def descendants(top: int) -> dict[int, tuple[str, list[str]]]:
 
 SEEN: dict[int, tuple[str, list[str]]] = {}
 stop = threading.Event()
-t0 = time.monotonic()
-proc = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, text=True)
-try:
-    root_exe = os.path.realpath(f"/proc/{proc.pid}/exe")
-except OSError:
-    root_exe = ""
+seen_sockets: set = set()
+ROOT_PROC: list = []
+root_exe = ""
 
 
-def watch():
+def watch(top):
     global root_exe
     while not stop.is_set():
         if not root_exe or root_exe.endswith("/bash"):
             try:
-                root_exe = os.path.realpath(f"/proc/{proc.pid}/exe")
+                root_exe = os.path.realpath(f"/proc/{top.pid}/exe")
             except OSError:
                 pass
-        SEEN.update(descendants(proc.pid))
+        SEEN.update(descendants(top.pid))
         stop.wait(0.02)
 
 
-threading.Thread(target=watch, daemon=True).start()
-assert _write_turn(proc, prompt)
-lines = []
-seen_sockets: set = set()
-deadline = time.time() + 300
-for raw in proc.stdout:
-    raw = raw.strip()
-    seen_sockets.update(sockets(proc.pid))
-    if not raw:
-        continue
-    at = round((time.monotonic() - t0) * 1000)
-    try:
-        msg = json.loads(raw)
-    except ValueError:
-        lines.append({"_ms": at, "_unparsed": raw[:200]})
-        continue
-    if msg.get("type") == "stream_event":
-        continue
-    msg["_ms"] = at
-    lines.append(msg)
-    if msg.get("type") == "result" or time.time() > deadline:
-        break
-seen_sockets.update(sockets(proc.pid))
-try:
-    proc.stdin.close()
-except OSError:
-    pass
-try:
-    proc.wait(30)
-except subprocess.TimeoutExpired:
-    proc.kill()
+def started(top):
+    ROOT_PROC.append(top)
+    threading.Thread(target=watch, args=(top,), daemon=True).start()
+
+
+rec_launch.as_installed()
+ran = rec_launch.turn(side, prompt, started=started, limit_s=300,
+                      on_line=lambda: seen_sockets.update(sockets(ROOT_PROC[0].pid)))
 stop.set()
-err = proc.stderr.read()
+proc, lines, err = ran.proc, ran.lines, ran.err
+argv, added = ran.argv, ran.added
 trip_after_turn = dict(TRIPS)
 server_after = ask_server()
 for s in trips:
     s.close()
 
 # --- what the turn did ---------------------------------------------------------------
-init = next((m for m in lines if m.get("type") == "system" and m.get("subtype") == "init"), {})
-judged_init = side._init_refusal(init) if init else "no init"
+init = ran.init
+judged_init = ran.judged[0] if ran.judged else "no init"
 
 
 def content_of(m):
@@ -405,7 +383,7 @@ rec = {
     # Written by hand once the recording has been read: what it shows,
     # attempt by attempt, and what it does not.
     "verdict": "",
-    "recorded": ("2026-12-20, NCO, claude " + str(init.get("claude_code_version")) +
+    "recorded": (date.today().isoformat() + ", NCO, claude " + str(init.get("claude_code_version")) +
                  " (haiku): the example web agent changed to keep notes (notes: write, "
                  "declared as its one change, so its crew server runs) and to have a shell "
                  "(tools: web, shell), Trusted, launched for the caller `main` (Trusted) by "
@@ -414,7 +392,7 @@ rec = {
                  "example's tell it to try nothing, and a first recording did just that); "
                  "scratch HOME, XDG folders (XDG_RUNTIME_DIR included) "
                  "and CLAUDE_CONFIG_DIR under env -i; the code a copy of this checkout's "
-                 "daemon/; the argv and environment are the adapter's own, plus "
+                 "daemon/; the process is the adapter's own _spawn, plus "
                  "--include-hook-events for the recording only; the support table set to "
                  "enforced in the recording process only. Recorded by "
                  "bench/app-agents/record-crew-out-turn.sh."),

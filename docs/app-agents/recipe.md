@@ -534,7 +534,7 @@ a stop:
 |---|---|---|
 | `old-kernel` | this computer's Linux kernel is too old for application agents; they need Linux 6.5 or newer | Agent Voice did not start it, and says so: "this computer's Linux kernel is too old. Application agents need Linux 6.5 or newer." Its card says the same on its program line. Before 6.5 the kernel cannot tell Agent Voice which process answers its guard (`SO_PEERPIDFD`), so every tool would be refused anyway. Update the kernel (`uname -r` shows yours); voice agents keep working as before |
 | `cli-unrecorded` | no Claude Code version is recorded for its guard | update Agent Voice; nothing runs until a version is recorded |
-| `cli-changed` | Claude Code changed since its guard was recorded | Claude Code was updated: application agents wait until Agent Voice records its guard for that version (2.1.337 today), or go back to that version |
+| `cli-changed` | Claude Code changed since its guard was recorded | Claude Code was updated: application agents wait until Agent Voice records its guard for that version (2.1.356 today), or go back to that version |
 | `init-unreadable` | Claude Code said something its guard could not read | usually a Claude Code change, as `cli-changed`; on the recorded version, report it |
 | `init-style` | Claude Code loaded an output style nobody approved | an output style comes from the system's managed settings: remove it there |
 | `init-server` | Claude Code started a tool server nobody approved | a server from the managed settings, or a Claude Code change: remove it there, or as `cli-changed` |

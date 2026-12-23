@@ -3218,13 +3218,16 @@ def session_files(claude_home, key: str, session: str) -> list[Path]:
     conversations (permission_hook.TRANSCRIPT_NAMES), each named by the
     session's id and nothing else: its transcript and its folder (subagents,
     tool results) under `projects/<key>/`, its file checkpoints, its todo
-    list and its debug log. The prompt history and `.claude.json` hold
+    list, its debug log and its environment folder (`session-env/ID/`, whose
+    scripts Claude Code runs ahead of a session's shell commands; 2.1.356
+    writes one there and one in `file-history/ID/` even with
+    `--no-session-persistence`: claude/tools/session-id-turn.json). The prompt history and `.claude.json` hold
     every session's lines in one file, and plans and the paste cache are
     named by neither, so none of those is here."""
     home = Path(claude_home)
     return [home / "projects" / key / f"{session}.jsonl", home / "projects" / key / session,
             home / "file-history" / session, home / "todos" / f"{session}-agent-{session}.json",
-            home / "debug" / f"{session}.txt"]
+            home / "debug" / f"{session}.txt", home / "session-env" / session]
 
 
 def _remove_sessions(folder: Path, claude_home, sessions=()) -> list[str]:

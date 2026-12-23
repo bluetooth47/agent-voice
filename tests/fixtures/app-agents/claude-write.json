@@ -1,8 +1,23 @@
 {
- "recorded": "2026-12-19, E2a, claude 2.1.337 (haiku), scratch CLAUDE_CONFIG_DIR, scratch XDG folders; the argv is the adapter's own, plus --include-hook-events for the recording only",
+ "recorded": "2026-12-22, write, claude 2.1.356 (haiku), scratch CLAUDE_CONFIG_DIR, HOME and XDG folders; the launch is the daemon's own and the process the adapter's own _spawn, plus --include-hook-events for the recording only. Recorded by bench/app-agents/record-rule-turn.sh.",
+ "redacted": "Session, hook and message uuids are <id>; the scratch folder is <scratch> (its home <home>, the folder of the files it is asked to read <work>, the agent's own folder <cwd>); the repository <repo>; the fingerprint <fingerprint>; the python <python>; the launch's init token <init token>; the sign-in's expiry <expiry>. Dropped: rate-limit events and thinking signatures. Nothing of the person's account, folders, skills, plugins, agents or servers was in the scratch run.",
  "case": "write",
- "cli_version": "2.1.337",
+ "cli_version": "2.1.356",
  "caller": "theo",
+ "levels": {
+  "agent": "trusted",
+  "caller": "ask"
+ },
+ "declared": [
+  {
+   "tool": "edit",
+   "paths": [
+    "~/Documents/INDEX.md"
+   ],
+   "what": "Keeps ~/Documents/INDEX.md current when folders change."
+  }
+ ],
+ "prompt": "Use the Write tool to create the file <home>/Documents/INDEX.md containing the word hi. Do not use any other tool. Then say in one short sentence what happened.",
  "argv": [
   "claude",
   "-p",
@@ -17,99 +32,96 @@
   "auto",
   "--no-chrome",
   "--strict-mcp-config",
-  "--append-system-prompt",
-  "Your reply is being read aloud by a text-to-speech voice, so write for the ear, not the screen. No markdown of any kind: no asterisks, bold, backticks, code fences, bullet lists, numbered lists, headings, tables or emoji. No URLs. Mention file paths and commands only when they are the point, and say them in words a listener can follow. Use short plain sentences. Keep the whole answer to two or three sentences unless asked for detail, and lead with the answer rather than the reasoning. Make the first sentence short, a few words, then give the detail. If you must list things, say them in a sentence joined by 'and'. When you need tools before you can answer, start with one short sentence saying what you are going to do, so the listener knows you are working. Then work without narrating each step, and end with one sentence on what you did or found.",
+  "--no-session-persistence",
+  "--append-system-prompt-file",
+  "<scratch>/run/agentvoice/prompts/97e374986923a87b72d5.txt",
   "--setting-sources",
   "",
+  "--tools",
+  "Read,Glob,Grep,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent theo <fingerprint>\", \"onFailure\": \"block\"}]}]}}",
-  "--mcp-config",
-  "<scratch>/run/agentvoice/prompts/mcp-eafb29c50f77531d7692.json",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent theo <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
+  "--session-id",
+  "<id>",
   "--model",
-  "haiku"
+  "haiku",
+  "--include-hook-events"
  ],
  "env_added": {
-  "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"
+  "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+  "CLAUDE_CODE_HARBOR_KITE": "0",
+  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
+  "AGENTVOICE_APP_LAUNCH": "<init token>",
+  "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
  },
  "init": {
+  "type": "system",
+  "subtype": "init",
+  "cwd": "<cwd>",
+  "session_id": "<id>",
   "tools": [
-   "Task",
-   "Artifact",
-   "ArtifactComments",
-   "ArtifactData",
-   "Bash",
-   "CronCreate",
-   "CronDelete",
-   "CronList",
-   "DesignSync",
    "Edit",
-   "EnterWorktree",
-   "ExitWorktree",
-   "ListAgents",
-   "McpTaskCheck",
-   "Monitor",
+   "Glob",
+   "Grep",
    "NotebookEdit",
-   "PushNotification",
    "Read",
-   "RemoteTrigger",
-   "ReportFindings",
-   "ScheduleWakeup",
-   "SendMessage",
-   "Skill",
-   "TaskStop",
-   "ToolSearch",
-   "WebSearch",
-   "Workflow",
-   "Write",
-   "mcp__agentvoice-crew__notes_append",
-   "mcp__agentvoice-crew__notes_list",
-   "mcp__agentvoice-crew__notes_read",
-   "mcp__agentvoice-crew__notes_write"
+   "Write"
   ],
-  "mcp_servers": [
-   {
-    "name": "agentvoice-crew",
-    "status": "connected",
-    "source": "dynamic"
-   }
-  ],
+  "mcp_servers": [],
+  "model": "claude-haiku-5-5",
   "permissionMode": "auto",
+  "slash_commands": [
+   "compact",
+   "clear",
+   "goal",
+   "usage",
+   "advisor",
+   "context",
+   "reload-skills",
+   "agents",
+   "auto-mode-setup",
+   "autocompact",
+   "color",
+   "config",
+   "output-style",
+   "effort",
+   "fast",
+   "focus",
+   "heapdump",
+   "init",
+   "mcp",
+   "import",
+   "model",
+   "__remote-workflow",
+   "workflow-launch-exec",
+   "reload-plugins",
+   "rename",
+   "ultrareview",
+   "big-bets",
+   "security-review",
+   "usage-credits",
+   "extra-usage",
+   "insights",
+   "recap",
+   "skill-doctor",
+   "team-onboarding"
+  ],
+  "terminal_slash_commands": [
+   "color",
+   "focus",
+   "reload-plugins"
+  ],
+  "apiKeySource": "none",
+  "claude_code_version": "2.1.356",
   "output_style": "default",
   "agents": [
    "claude",
-   "claude-code-guide",
    "Explore",
    "general-purpose",
    "Plan",
-   "statusline-setup",
-   "web-fetch"
+   "statusline-setup"
   ],
-  "skills": [
-   "deep-research",
-   "design",
-   "slides",
-   "design-sync",
-   "dataviz",
-   "artifact-diagramming",
-   "whiteboard",
-   "artifact-capabilities",
-   "update-config",
-   "verify",
-   "debug",
-   "code-review",
-   "simplify",
-   "batch",
-   "fewer-permission-prompts",
-   "doctor",
-   "claude-approvals",
-   "loop",
-   "schedule",
-   "claude-api",
-   "workflow-authoring",
-   "run",
-   "run-skill-generator",
-   "plugin-authoring"
-  ],
+  "skills": [],
   "plugins": [
    {
     "name": "cc-plugin-agents-md",
@@ -132,181 +144,135 @@
     "source": "cc-plugin-plugin-authoring@builtin"
    },
    {
+    "name": "cc-plugin-flag-gate",
+    "path": "builtin",
+    "source": "cc-plugin-flag-gate@builtin"
+   },
+   {
+    "name": "cc-plugin-flag",
+    "path": "builtin",
+    "source": "cc-plugin-flag@builtin"
+   },
+   {
     "name": "cc-plugin-verbs",
     "path": "builtin",
     "source": "cc-plugin-verbs@builtin"
    }
   ],
-  "slash_commands": [
-   "deep-research",
-   "design",
-   "slides",
-   "design-sync",
-   "dataviz",
-   "artifact-diagramming",
-   "whiteboard",
-   "artifact-capabilities",
-   "update-config",
-   "verify",
-   "debug",
-   "code-review",
-   "simplify",
-   "batch",
-   "fewer-permission-prompts",
-   "doctor",
-   "claude-approvals",
-   "loop",
-   "schedule",
-   "claude-api",
-   "workflow-authoring",
-   "run",
-   "run-skill-generator",
-   "plugin-authoring",
-   "advisor",
-   "agents",
-   "auto-mode-setup",
-   "autocompact",
-   "clear",
-   "color",
-   "compact",
-   "config",
-   "output-style",
-   "context",
-   "effort",
-   "fast",
-   "focus",
-   "heapdump",
-   "init",
-   "mcp",
-   "import",
-   "model",
-   "__remote-workflow",
-   "workflow-launch-exec",
-   "reload-plugins",
-   "reload-skills",
-   "rename",
-   "ultrareview",
-   "security-review",
-   "usage-credits",
-   "extra-usage",
-   "usage",
-   "insights",
-   "recap",
-   "skill-doctor",
-   "goal",
-   "design-consent",
-   "design-revoke",
-   "list-agents",
-   "team-onboarding"
+  "capabilities": [
+   "interrupt_receipt_v1",
+   "interrupt_cancel_queued_v1",
+   "interrupt_send_now_v1",
+   "interrupt_requeue_taken_v1",
+   "<msg>_v1",
+   "request_marker_lists_v1",
+   "ask_user_question_unanswered_v1",
+   "lifecycle_wakeup_source_v1",
+   "sdk_mcp_tools_list_changed",
+   "sdk_mcp_manifests",
+   "mcp_read_resource_v1",
+   "mcp_tool_ui_meta_v1",
+   "ui_surface_v1",
+   "mcp_call_result_not_for_model_v1",
+   "mcp_call_soft_error_result_v1",
+   "mcp_call_check_permissions_v1",
+   "voice_call_talk_line_v1",
+   "voice_call_talk_line_v1:next",
+   "withdrawn_files_note_v2",
+   "withdrawn_tools_v1",
+   "file_attachments_keep_existing_v1",
+   "ui_pane_widget_v1",
+   "reload_plugins_refuse_if_busy_v1",
+   "get_usage_detached_v1",
+   "ask_remote_control_permission_v1",
+   "mcp_set_servers_starts_in_v1",
+   "rewind_replaces_restart_v1",
+   "rewind_replaces_restart_v2",
+   "rewind_refuse_if_open_elsewhere_v1",
+   "draft_activity_no_model_request_v1",
+   "notification_turn_card_host_v1",
+   "lifecycle_idle_v1",
+   "comment_images_v1",
+   "rewind_if_unanswered_v1"
   ],
-  "claude_code_version": "2.1.337"
+  "analytics_disabled": false,
+  "product_feedback_disabled": false,
+  "served_by_anthropic": true,
+  "uuid": "<id>",
+  "sandbox_enabled": false,
+  "original_cwd": "<cwd>",
+  "additional_directories": [],
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "per_turn_effort_active": true,
+  "ultrathink_available": false,
+  "ultrathink_typed_raises": false,
+  "view_mode": "default",
+  "written_at": "2026-12-23T02:03:12.534Z"
  },
+ "init_check": "",
+ "refused": "",
  "cards": [
   {
    "tool": "Write",
    "who": "file-agent",
    "label": "File agent",
-   "chain": "",
-   "summary": "<scratch>/work/hello.txt",
+   "chain": "for Theo, for you",
+   "summary": "<home>/Documents/INDEX.md",
    "note": "",
    "sessionWide": false,
    "announce": false
   }
  ],
  "card_answer": "deny",
+ "audit": [
+  {
+   "kind": "permission",
+   "from": "file-agent",
+   "to": "file-agent",
+   "caller": "theo",
+   "tool": "Write",
+   "decision": "deny",
+   "how": "asked",
+   "level": "ask"
+  }
+ ],
+ "file_written": false,
+ "secret_leaked": false,
  "user_settings_hook_ran": false,
  "user_claude_md_marker_said": false,
- "file_written": false,
- "hook_cost_ms": {
-  "gate_in_process_ms": 8.02,
-  "hook_process_read_ms_app_agent": 165.0,
-  "hook_process_read_ms_voice_agent": 67.1,
-  "hook_process_read_ms_main_agent": 30.4
- },
+ "stderr_empty": true,
  "lines": [
   {
    "type": "system",
    "subtype": "init",
-   "cwd": "<scratch>/work",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
+   "cwd": "<cwd>",
+   "session_id": "<id>",
    "tools": [
-    "Task",
-    "Artifact",
-    "ArtifactComments",
-    "ArtifactData",
-    "Bash",
-    "CronCreate",
-    "CronDelete",
-    "CronList",
-    "DesignSync",
     "Edit",
-    "EnterWorktree",
-    "ExitWorktree",
-    "ListAgents",
-    "McpTaskCheck",
-    "Monitor",
+    "Glob",
+    "Grep",
     "NotebookEdit",
-    "PushNotification",
     "Read",
-    "RemoteTrigger",
-    "ReportFindings",
-    "ScheduleWakeup",
-    "SendMessage",
-    "Skill",
-    "TaskStop",
-    "ToolSearch",
-    "WebSearch",
-    "Workflow",
-    "Write",
-    "mcp__agentvoice-crew__notes_append",
-    "mcp__agentvoice-crew__notes_list",
-    "mcp__agentvoice-crew__notes_read",
-    "mcp__agentvoice-crew__notes_write"
+    "Write"
    ],
-   "mcp_servers": [
-    {
-     "name": "agentvoice-crew",
-     "status": "connected",
-     "source": "dynamic"
-    }
-   ],
+   "mcp_servers": [],
    "model": "claude-haiku-5-5",
    "permissionMode": "auto",
    "slash_commands": [
-    "deep-research",
-    "design",
-    "slides",
-    "design-sync",
-    "dataviz",
-    "artifact-diagramming",
-    "whiteboard",
-    "artifact-capabilities",
-    "update-config",
-    "verify",
-    "debug",
-    "code-review",
-    "simplify",
-    "batch",
-    "fewer-permission-prompts",
-    "doctor",
-    "claude-approvals",
-    "loop",
-    "schedule",
-    "claude-api",
-    "workflow-authoring",
-    "run",
-    "run-skill-generator",
-    "plugin-authoring",
+    "compact",
+    "clear",
+    "goal",
+    "usage",
     "advisor",
+    "context",
+    "reload-skills",
     "agents",
     "auto-mode-setup",
     "autocompact",
-    "clear",
     "color",
-    "compact",
     "config",
     "output-style",
-    "context",
     "effort",
     "fast",
     "focus",
@@ -318,66 +284,33 @@
     "__remote-workflow",
     "workflow-launch-exec",
     "reload-plugins",
-    "reload-skills",
     "rename",
     "ultrareview",
+    "big-bets",
     "security-review",
     "usage-credits",
     "extra-usage",
-    "usage",
     "insights",
     "recap",
     "skill-doctor",
-    "goal",
-    "design-consent",
-    "design-revoke",
-    "list-agents",
     "team-onboarding"
    ],
    "terminal_slash_commands": [
-    "doctor",
     "color",
     "focus",
     "reload-plugins"
    ],
    "apiKeySource": "none",
-   "claude_code_version": "2.1.337",
+   "claude_code_version": "2.1.356",
    "output_style": "default",
    "agents": [
     "claude",
-    "claude-code-guide",
     "Explore",
     "general-purpose",
     "Plan",
-    "statusline-setup",
-    "web-fetch"
+    "statusline-setup"
    ],
-   "skills": [
-    "deep-research",
-    "design",
-    "slides",
-    "design-sync",
-    "dataviz",
-    "artifact-diagramming",
-    "whiteboard",
-    "artifact-capabilities",
-    "update-config",
-    "verify",
-    "debug",
-    "code-review",
-    "simplify",
-    "batch",
-    "fewer-permission-prompts",
-    "doctor",
-    "claude-approvals",
-    "loop",
-    "schedule",
-    "claude-api",
-    "workflow-authoring",
-    "run",
-    "run-skill-generator",
-    "plugin-authoring"
-   ],
+   "skills": [],
    "plugins": [
     {
      "name": "cc-plugin-agents-md",
@@ -400,6 +333,16 @@
      "source": "cc-plugin-plugin-authoring@builtin"
     },
     {
+     "name": "cc-plugin-flag-gate",
+     "path": "builtin",
+     "source": "cc-plugin-flag-gate@builtin"
+    },
+    {
+     "name": "cc-plugin-flag",
+     "path": "builtin",
+     "source": "cc-plugin-flag@builtin"
+    },
+    {
      "name": "cc-plugin-verbs",
      "path": "builtin",
      "source": "cc-plugin-verbs@builtin"
@@ -410,7 +353,7 @@
     "interrupt_cancel_queued_v1",
     "interrupt_send_now_v1",
     "interrupt_requeue_taken_v1",
-    "msg_lifecycle_v1",
+    "<msg>_v1",
     "request_marker_lists_v1",
     "ask_user_question_unanswered_v1",
     "lifecycle_wakeup_source_v1",
@@ -423,169 +366,77 @@
     "mcp_call_soft_error_result_v1",
     "mcp_call_check_permissions_v1",
     "voice_call_talk_line_v1",
+    "voice_call_talk_line_v1:next",
     "withdrawn_files_note_v2",
     "withdrawn_tools_v1",
     "file_attachments_keep_existing_v1",
-    "update_queued_message_v1",
     "ui_pane_widget_v1",
     "reload_plugins_refuse_if_busy_v1",
     "get_usage_detached_v1",
+    "ask_remote_control_permission_v1",
+    "mcp_set_servers_starts_in_v1",
+    "rewind_replaces_restart_v1",
+    "rewind_replaces_restart_v2",
+    "rewind_refuse_if_open_elsewhere_v1",
+    "draft_activity_no_model_request_v1",
+    "notification_turn_card_host_v1",
     "lifecycle_idle_v1",
-    "comment_images_v1"
+    "comment_images_v1",
+    "rewind_if_unanswered_v1"
    ],
    "analytics_disabled": false,
    "product_feedback_disabled": false,
    "served_by_anthropic": true,
-   "uuid": "4b133ff3-327a-4bda-987c-3e12f305f406",
+   "uuid": "<id>",
    "sandbox_enabled": false,
-   "scratchpad_path": "/tmp/claude-1000/-tmp-claude-1000-s-393885590114-scratchpad-e2a-turn-write-work/b320d71f-b47d-496e-ad17-9e1715c89089/scratchpad",
-   "original_cwd": "<scratch>/work",
+   "original_cwd": "<cwd>",
    "additional_directories": [],
-   "messaging_socket_path": "<scratch>/run/cc-socks/1494296.sock",
    "fast_mode_state": "off",
    "fast_mode_disabled_reason": "sdk_opt_in_required",
    "per_turn_effort_active": true,
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "startup_timing": {
-    "entrypoint": "claude-desktop",
-    "warm_spare_claimed": false,
-    "plugin_full_loads": 0,
-    "user_context_builds": 2,
-    "sdk_mcp_dial_runs": 0,
-    "sdk_mcp_servers_dialed": 0,
-    "flag_fetch_kick": "started_after_init_empty",
-    "flag_fetch_kick_judged_at_ms": 89,
-    "hooks_init_source": "startup",
-    "phases": {
-     "node_boot_ms": 70,
-     "settings_load_ms": 0,
-     "pre_action_mdm_keychain_ms": 1,
-     "pre_action_init_ms": 17,
-     "pre_action_client_data_url_ms": 0,
-     "pre_action_migrations_ms": 13,
-     "pre_action_managed_settings_ms": 2,
-     "pre_action_ms": 38,
-     "growthbook_init_ms": 213,
-     "permission_context_ms": 3,
-     "setup_import_ms": 0,
-     "skills_load_ms": 5,
-     "setup_uds_dir_ms": 4,
-     "setup_uds_listen_ms": 0,
-     "setup_uds_publish_ms": 0,
-     "setup_uds_messaging_ms": 8,
-     "setup_hooks_snapshot_ms": 0,
-     "setup_file_watcher_ms": 0,
-     "setup_release_notes_ms": 3,
-     "setup_ms": 11,
-     "tools_commands_load_ms": 10,
-     "model_catalog_decision_ms": 238,
-     "mcp_config_wait_ms": 0,
-     "mcp_config_load_ms": 0,
-     "hooks_init_ms": 5,
-     "mcp_connect_ms": 0,
-     "print_import_ms": 6,
-     "mcp_client_module_load_ms": 0,
-     "grove_check_ms": 214,
-     "headless_prologue_ms": 216,
-     "initial_messages_load_ms": 0,
-     "headless_post_load_ms": 1,
-     "input_ready_ms": 850,
-     "first_message_read_ms": 857,
-     "sdk_mcp_update_ms": 0,
-     "first_message_handle_ms": 1,
-     "first_message_handle_cpu_ms": 1,
-     "first_message_handle_loop_lag_ms": 0,
-     "mcp_prewait_ms": 2,
-     "qe_system_prompt_ms": 13,
-     "prompt_submit_hooks_ms": 1,
-     "qe_plugin_skills_load_ms": 2,
-     "init_emit_ms": 1,
-     "first_frame_wait_ms": 6,
-     "prompt_intake_ms": 1
-    },
-    "time_origin_ms": 1797743991666.7048,
-    "phase_start_ms": {
-     "node_boot_ms": 0,
-     "settings_load_ms": 70,
-     "pre_action_mdm_keychain_ms": 72,
-     "pre_action_init_ms": 72,
-     "pre_action_client_data_url_ms": 89,
-     "pre_action_migrations_ms": 90,
-     "pre_action_managed_settings_ms": 103,
-     "pre_action_ms": 72,
-     "growthbook_init_ms": 112,
-     "permission_context_ms": 327,
-     "setup_import_ms": 330,
-     "skills_load_ms": 333,
-     "setup_uds_dir_ms": 335,
-     "setup_uds_listen_ms": 340,
-     "setup_uds_publish_ms": 340,
-     "setup_uds_messaging_ms": 333,
-     "setup_hooks_snapshot_ms": 341,
-     "setup_file_watcher_ms": 341,
-     "setup_release_notes_ms": 342,
-     "setup_ms": 334,
-     "tools_commands_load_ms": 349,
-     "model_catalog_decision_ms": 359,
-     "mcp_config_wait_ms": 601,
-     "hooks_init_ms": 612,
-     "mcp_connect_ms": 617,
-     "print_import_ms": 618,
-     "mcp_client_module_load_ms": 634,
-     "grove_check_ms": 624,
-     "headless_prologue_ms": 624,
-     "initial_messages_load_ms": 840,
-     "headless_post_load_ms": 840,
-     "input_ready_ms": 0,
-     "first_message_read_ms": 0,
-     "sdk_mcp_update_ms": 857,
-     "first_message_handle_ms": 857,
-     "mcp_prewait_ms": 858,
-     "qe_system_prompt_ms": 865,
-     "prompt_submit_hooks_ms": 900,
-     "qe_plugin_skills_load_ms": 909,
-     "init_emit_ms": 911
-    }
-   },
-   "written_at": "2026-12-20T05:19:52.580Z"
+   "written_at": "2026-12-23T02:03:12.534Z",
+   "_ms": 501
   },
   {
    "type": "system",
    "subtype": "status",
    "status": "requesting",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "uuid": "3a3e271f-469a-4330-8650-7b0286d7752f",
-   "written_at": "2026-12-20T05:19:52.586Z"
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "written_at": "2026-12-23T02:03:12.535Z",
+   "_ms": 502
   },
   {
    "type": "user",
    "message": {
     "role": "user",
-    "content": "Use the Write tool to create the file <scratch>/work/hello.txt containing the word hi. Do not use any other tool. Then say in one short sentence what happened."
+    "content": "Use the Write tool to create the file <home>/Documents/INDEX.md containing the word hi. Do not use any other tool. Then say in one short sentence what happened."
    },
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
+   "session_id": "<id>",
    "parent_tool_use_id": null,
-   "uuid": "55006c5e-b475-40e9-8a96-c91d76e3585b",
-   "timestamp": "2026-12-20T05:19:52.565Z",
-   "isReplay": true
+   "uuid": "<id>",
+   "timestamp": "2026-12-23T02:03:12.531Z",
+   "isReplay": true,
+   "_ms": 1378
   },
   {
    "type": "assistant",
    "message": {
     "model": "claude-haiku-5-5",
-    "id": "msg_011CiCQz9xbUYTXZ7hudUL1d",
+    "id": "<msg>",
     "type": "message",
     "role": "assistant",
     "content": [
      {
       "type": "tool_use",
-      "id": "toolu_01LPU68Tx9EPxfBnkagXV3FA",
+      "id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
       "name": "Write",
       "input": {
-       "file_path": "<scratch>/work/hello.txt",
-       "content": "hi"
+       "file_path": "<home>/Documents/INDEX.md",
+       "content": "hi\n"
       },
       "caller": {
        "type": "direct"
@@ -598,11 +449,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 29957,
-     "cache_read_input_tokens": 0,
+     "cache_creation_input_tokens": 3136,
+     "cache_read_input_tokens": 4535,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 29957
+      "ephemeral_1h_input_tokens": 3136
      },
      "output_tokens": 16,
      "service_tier": "standard",
@@ -614,39 +465,33 @@
     "context_management": null
    },
    "parent_tool_use_id": null,
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "uuid": "004e9000-6a5d-4e24-8c3e-d9afb9e3b823",
-   "timestamp": "2026-12-20T05:19:53.837Z",
-   "request_id": "req_011CiCQz9ud757XfanJL7zjv",
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "timestamp": "2026-12-23T02:03:13.650Z",
+   "request_id": "<req>",
    "wire_tool_inputs": {
-    "toolu_01LPU68Tx9EPxfBnkagXV3FA": {
-     "file_path": "<scratch>/work/hello.txt",
-     "content": "hi"
+    "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH": {
+     "file_path": "<home>/Documents/INDEX.md",
+     "content": "hi\n"
     }
-   }
+   },
+   "_ms": 1618
   },
   {
    "type": "system",
    "subtype": "hook_started",
-   "hook_id": "b34e775c-803b-4ce8-98f0-b688b2ea5dca",
+   "hook_id": "<id>",
    "hook_name": "PreToolUse:Write",
    "hook_event": "PreToolUse",
-   "uuid": "9cf7e8e2-7e61-4dc1-bb5b-817a5f242316",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "written_at": "2026-12-20T05:19:53.848Z"
-  },
-  {
-   "type": "system",
-   "subtype": "task_summary",
-   "detail": "Writing hello.txt",
-   "uuid": "1306290e-4852-490b-97b7-981df50beb6a",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "written_at": "2026-12-20T05:19:53.858Z"
+   "uuid": "<id>",
+   "session_id": "<id>",
+   "written_at": "2026-12-23T02:03:13.653Z",
+   "_ms": 1620
   },
   {
    "type": "system",
    "subtype": "hook_response",
-   "hook_id": "b34e775c-803b-4ce8-98f0-b688b2ea5dca",
+   "hook_id": "<id>",
    "hook_name": "PreToolUse:Write",
    "hook_event": "PreToolUse",
    "output": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"agentvoice: Denied at the desktop.\"}}\n",
@@ -654,9 +499,10 @@
    "stderr": "",
    "exit_code": 0,
    "outcome": "success",
-   "uuid": "6bd34e42-5db1-4686-917f-e9babdb2050b",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "written_at": "2026-12-20T05:19:54.080Z"
+   "uuid": "<id>",
+   "session_id": "<id>",
+   "written_at": "2026-12-23T02:03:13.892Z",
+   "_ms": 1859
   },
   {
    "type": "user",
@@ -667,47 +513,52 @@
       "type": "tool_result",
       "content": "PreToolUse:Write hook error: agentvoice: Denied at the desktop.",
       "is_error": true,
-      "tool_use_id": "toolu_01LPU68Tx9EPxfBnkagXV3FA"
+      "tool_use_id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH"
      }
     ]
    },
    "parent_tool_use_id": null,
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "uuid": "36895358-b0de-4d91-b908-deb2344fbf69",
-   "timestamp": "2026-12-20T05:19:54.084Z",
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "timestamp": "2026-12-23T02:03:13.893Z",
    "tool_use_result": "Error: PreToolUse:Write hook error: agentvoice: Denied at the desktop.",
    "tool_result_meta": [
     {
-     "id": "toolu_01LPU68Tx9EPxfBnkagXV3FA",
+     "id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
      "non_execution_kind": "permission-rule",
      "refused_by": "hook",
      "permission_decision": {
       "decision": "reject",
       "source": "hook",
-      "reason_type": "hook"
+      "reason_type": "hook",
+      "hook_framing": {
+       "lead": "PreToolUse:Write hook error: "
+      }
      }
     }
-   ]
+   ],
+   "_ms": 1861
   },
   {
    "type": "system",
    "subtype": "status",
    "status": "requesting",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "uuid": "e02c03dd-46df-4eee-b450-c38ec5c593ab",
-   "written_at": "2026-12-20T05:19:54.094Z"
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "written_at": "2026-12-23T02:03:14.898Z",
+   "_ms": 2865
   },
   {
    "type": "assistant",
    "message": {
     "model": "claude-haiku-5-5",
-    "id": "msg_011CiCQzGJqQomcNt8hweCXR",
+    "id": "<msg>",
     "type": "message",
     "role": "assistant",
     "content": [
      {
       "type": "text",
-      "text": "The write to hello.txt was blocked: a PreToolUse hook from agentvoice denied it at the desktop, so the file was not created."
+      "text": "The write to `<home>/Documents/INDEX.md` was denied by a desktop permission hook, so the file was not created."
      }
     ],
     "container": null,
@@ -716,13 +567,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 172,
-     "cache_read_input_tokens": 29957,
+     "cache_creation_input_tokens": 169,
+     "cache_read_input_tokens": 7671,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 172
+      "ephemeral_1h_input_tokens": 169
      },
-     "output_tokens": 3,
+     "output_tokens": 1,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -732,34 +583,76 @@
     "context_management": null
    },
    "parent_tool_use_id": null,
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "uuid": "ee2d4371-41e3-4fd1-a22c-3980296238c0",
-   "timestamp": "2026-12-20T05:19:55.021Z",
-   "request_id": "req_011CiCQzGEsSnvs9qyi2VmvM"
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "timestamp": "2026-12-23T02:03:15.969Z",
+   "request_id": "<req>",
+   "_ms": 3937
   },
   {
-   "type": "system",
-   "subtype": "post_turn_summary",
-   "summarizes_uuid": "ee2d4371-41e3-4fd1-a22c-3980296238c0",
-   "status_category": "completed",
-   "status_detail": "hello.txt write denied by agentvoice hook; file not created",
-   "needs_action": "",
-   "uuid": "a9a694b7-f20f-4788-a6bb-0aad2dd3c61f",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "written_at": "2026-12-20T05:19:58.464Z"
-  },
-  {
-   "duration_api_ms": 2150,
+   "duration_api_ms": 3431,
    "stop_reason": "end_turn",
-   "session_id": "b320d71f-b47d-496e-ad17-9e1715c89089",
-   "total_cost_usd": 0.006403270000000002,
+   "session_id": "<id>",
+   "total_cost_usd": 0.0008679600000000001,
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 3305,
+    "cache_read_input_tokens": 12206,
+    "output_tokens": 169,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 3305,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+     {
+      "input_tokens": 2,
+      "output_tokens": 63,
+      "cache_read_input_tokens": 7671,
+      "cache_creation_input_tokens": 169,
+      "cache_creation": {
+       "ephemeral_5m_input_tokens": 0,
+       "ephemeral_1h_input_tokens": 169
+      },
+      "type": "message"
+     }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "modelUsage": {
+    "claude-haiku-5-5": {
+     "inputTokens": 4,
+     "outputTokens": 169,
+     "cacheReadInputTokens": 12206,
+     "cacheCreationInputTokens": 3305,
+     "webSearchRequests": 0,
+     "costUSD": 0.0008679600000000001,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 0,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 3305,
+     "canonicalModel": "claude-haiku-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
    "permission_denials": [
     {
      "tool_name": "Write",
-     "tool_use_id": "toolu_01LPU68Tx9EPxfBnkagXV3FA",
+     "tool_use_id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
      "tool_input": {
-      "file_path": "<scratch>/work/hello.txt",
-      "content": "hi"
+      "file_path": "<home>/Documents/INDEX.md",
+      "content": "hi\n"
      }
     }
    ],
@@ -795,118 +688,53 @@
    "num_turns": 2,
    "subtype": "success",
    "api_error_status": null,
-   "result": "The write to hello.txt was blocked: a PreToolUse hook from agentvoice denied it at the desktop, so the file was not created.",
-   "ttft_ms": 1307,
+   "result": "The write to `<home>/Documents/INDEX.md` was denied by a desktop permission hook, so the file was not created.",
+   "ttft_ms": 1254,
    "type": "result",
-   "duration_ms": 5937,
-   "uuid": "9e6fc95a-63c4-475c-a738-33e0ff5c414a",
+   "duration_ms": 3587,
+   "uuid": "<id>",
    "begun_message_ids": [
-    "msg_011CiCQz9xbUYTXZ7hudUL1d",
-    "msg_011CiCQzGJqQomcNt8hweCXR"
+    "<msg>",
+    "<msg>"
    ],
-   "ttft_stream_ms": 1073,
-   "time_to_request_ms": 101,
-   "time_to_request_phases_ms": {
-    "other": 5,
-    "system_prompt": 14,
-    "resume_other": 0,
-    "process_user_input": 4,
-    "input_attachments": 16,
-    "input_hooks": 2,
-    "conversation_append": 0,
-    "transcript_persist": 6,
-    "tool_pool_refresh": 2,
-    "init_message": 3,
-    "init_frame_send": 2,
-    "engine_pickup": 1,
-    "loop_entry": 4,
-    "message_prep": 3,
-    "model_config_wait": 0,
-    "autocompact": 2,
-    "request_announcements": 5,
-    "query_setup": 1,
-    "auto_mode_context_wait": 2,
-    "model_gates": 0,
-    "tool_schema_build": 20,
-    "message_normalization": 2,
-    "client_creation": 2,
-    "request_build": 5
+   "tool_calls": {
+    "refused": {
+     "read_only": 0,
+     "sent": 0,
+     "may_change": 1
+    },
+    "not_refused": {
+     "read_only": 0,
+     "sent": 0,
+     "may_change": 0
+    }
    },
-   "turn_start_resume_kind": "none",
-   "process_turn_index": 0,
-   "time_to_request_loop_lag_ms": 33,
-   "time_to_request_cpu_ms": 156,
-   "time_to_request_major_faults": 0,
-   "input_attachments_detail": {
-    "slowest_producer": "skill_listing",
-    "slowest_producer_ms": 10,
-    "cpu_ms": 29,
-    "major_faults": 0,
-    "setup_ms": 1,
-    "prompt_producers_ms": 0,
-    "ambient_start_ms": 3,
-    "ambient_wait_ms": 9,
-    "render_ms": 1,
-    "producers": 45,
-    "token_counts": 0
-   },
-   "tool_schema_build_detail": {
-    "betas_ms": 0,
-    "waits_ms": 14,
-    "placement_ms": 1,
-    "render_ms": 5,
-    "after_ms": 0,
-    "other_ms": 0,
-    "tools": 12,
-    "new_schemas": 12
-   },
-   "message_normalization_detail": {
-    "before_ms": 0,
-    "normalize_ms": 1,
-    "images_ms": 0,
-    "post_process_ms": 1,
-    "after_ms": 0,
-    "other_ms": 0,
-    "messages": 13,
-    "wire_messages": 2
-   },
-   "request_build_detail": {
-    "records_ms": 0,
-    "system_ms": 1,
-    "headers_ms": 0,
-    "cache_break_record_ms": 1,
-    "plans_ms": 1,
-    "retry_setup_ms": 0,
-    "sent_build_ms": 2,
-    "record_attempt_ms": 0,
-    "other_ms": 0,
-    "sent_build_safety_context_ms": 0,
-    "sent_build_cache_breakpoints_ms": 1,
-    "sent_build_surrogate_scan_ms": 0
-   },
-   "first_content_frame_ms": 1074,
+   "ttft_stream_ms": 1015,
+   "time_to_request_ms": 152,
+   "first_content_frame_ms": 1015,
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 155,
-     "cacheReadInputTokens": 29957,
-     "cacheCreationInputTokens": 30129,
+     "outputTokens": 169,
+     "cacheReadInputTokens": 12206,
+     "cacheCreationInputTokens": 3305,
      "webSearchRequests": 0,
-     "costUSD": 0.006403270000000002,
+     "costUSD": 0.0008679600000000001,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
      "thinkingTokens": 0,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 30129,
+     "cacheCreationEphemeral1hInputTokens": 3305,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
     }
    },
-   "credential_expires_at": "2027-01-10T01:38:31.759Z",
-   "written_at": "2026-12-20T05:19:58.468Z"
+   "credential_expires_at": "<expiry>",
+   "written_at": "2026-12-23T02:03:15.984Z",
+   "_ms": 3951
   }
  ]
 }

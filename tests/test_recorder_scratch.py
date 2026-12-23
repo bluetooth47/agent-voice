@@ -1,8 +1,8 @@
 """The recorder scripts remove only what they made (G3 round 2).
 
 tests/fixtures/resume/record-claude.sh and bench/app-agents/
-record-tools-turn.sh, record-skill-turn.sh, record-crew-out-turn.sh and
-probe-messaging-socket.sh each make their scratch folder with
+record-tools-turn.sh, record-skill-turn.sh, record-crew-out-turn.sh,
+record-rule-turn.sh and probe-messaging-socket.sh each make their scratch folder with
 bench/scratch_pin.py (realpath, then mkdtemp inside /tmp or a folder of
 yours there) and remove through a descriptor on it, checked against the
 device and inode it had when made, never following a link.
@@ -31,6 +31,7 @@ SCRIPTS = {
     "record-tools": ROOT / "bench" / "app-agents" / "record-tools-turn.sh",
     "record-skill": ROOT / "bench" / "app-agents" / "record-skill-turn.sh",
     "record-crew-out": ROOT / "bench" / "app-agents" / "record-crew-out-turn.sh",
+    "record-rule": ROOT / "bench" / "app-agents" / "record-rule-turn.sh",
     "probe-messaging": ROOT / "bench" / "app-agents" / "probe-messaging-socket.sh",
 }
 FAKE_JQ = r"""#!/bin/bash
@@ -216,6 +217,8 @@ def _run(name, parent, box, swap="none"):
            "AGENTVOICE_PY": sys.executable, "SWAP": swap, "DECOY": str(box / "decoy"),
            "FAKEBIN": str(fakebin)}
     args = [str(parent)] if name == "probe-messaging" else [str(parent), str(box / "out.json")]
+    if name == "record-rule":
+        args.insert(0, "read")          # the case it records
     r = subprocess.run(["/bin/bash", str(script), *args], env=env, capture_output=True,
                        text=True, timeout=120, cwd=box)
     assert not (box / "out.json").exists()
@@ -274,6 +277,7 @@ def test_a_script_given_tmp_slash_removes_only_its_own_folder(box, name):
     _decoy(box)
     prefix = {"record-claude": "record-claude.", "record-tools": "record-tools.",
               "record-skill": "record-skill.", "record-crew-out": "record-crew-out.",
+              "record-rule": "record-rule.",
               "probe-messaging": "probe-messaging."}[name]
     before = {p for p in os.listdir("/tmp") if p.startswith(prefix)}
     r = _run(name, "/tmp/", box)

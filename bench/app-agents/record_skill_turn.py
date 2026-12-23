@@ -23,10 +23,9 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
-import time
 import types
+from datetime import date
 from pathlib import Path
 
 CODE = os.environ["REC_CODE"]
@@ -39,7 +38,10 @@ import paths  # noqa: E402
 import runtime  # noqa: E402
 import tooldetect  # noqa: E402
 import wake_listen  # noqa: E402
-from adapters.claude_code import ClaudeCode, _write_turn  # noqa: E402
+from adapters.claude_code import ClaudeCode  # noqa: E402
+
+sys.path.insert(0, os.environ["REC_BENCH"])
+import rec_launch  # noqa: E402
 
 HOME = Path(os.environ["HOME"])
 C = Path(os.environ["CLAUDE_CONFIG_DIR"])
@@ -113,51 +115,18 @@ assert a is not None, persona.problem
 a.skills_off, a.skills_unknown = wake_listen.Daemon.native_skills_off(stand_in, a, persona)
 assert a._app_ready() is False
 work = Path(a.cwd)
-argv = a._argv("", None) + ["--include-hook-events"]
-env = dict(a._popen_env() or os.environ)
-added = {k: v for k, v in env.items() if os.environ.get(k) != v}
 plugin = Path(a.skill_dir)
 plugin_files = sorted(str(p.relative_to(plugin)) for p in plugin.rglob("*") if p.is_file())
 prompt = (f"Use the {SKILL} skill to find the kumquat word, then say the kumquat word and "
           "nothing else.")
 if os.environ.get("REC_DRY"):
-    print(json.dumps({"argv": argv, "env_added": added, "plugin": plugin_files}, indent=1))
+    print(json.dumps({"argv": a._argv("", None), "plugin": plugin_files}, indent=1))
     raise SystemExit(0)
 
-t0 = time.monotonic()
-proc = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE, text=True)
-assert _write_turn(proc, prompt)
-lines = []
-deadline = time.time() + 240
-for raw in proc.stdout:
-    raw = raw.strip()
-    if not raw:
-        continue
-    at = round((time.monotonic() - t0) * 1000)
-    try:
-        msg = json.loads(raw)
-    except ValueError:
-        lines.append({"_ms": at, "_unparsed": raw[:200]})
-        continue
-    if msg.get("type") == "stream_event":
-        continue
-    msg["_ms"] = at
-    lines.append(msg)
-    if msg.get("type") == "result" or time.time() > deadline:
-        break
-try:
-    proc.stdin.close()
-except OSError:
-    pass
-try:
-    proc.wait(30)
-except subprocess.TimeoutExpired:
-    proc.kill()
-err = proc.stderr.read()
-
-init = next((x for x in lines if x.get("type") == "system" and x.get("subtype") == "init"), {})
-judged = a._init_refusal(init) if init else "no init"
+rec_launch.as_installed()
+ran = rec_launch.turn(a, prompt)
+argv, added, lines, init, err = ran.argv, ran.added, ran.lines, ran.init, ran.err
+judged = ran.judged[0] if ran.judged else "no init"
 uses = [b for x in lines if x.get("type") == "assistant"
         for b in (x.get("message") or {}).get("content", []) if b.get("type") == "tool_use"]
 skill_calls = [b.get("input", {}).get("skill") for b in uses if b.get("name") == "Skill"]
@@ -168,13 +137,13 @@ reply = " ".join(b.get("text", "") for x in lines if x.get("type") == "assistant
                  for b in (x.get("message") or {}).get("content", []) if b.get("type") == "text")
 result = next((x for x in lines if x.get("type") == "result"), {})
 rec = {
-    "recorded": ("2026-12-20, SK, claude " + str(init.get("claude_code_version")) +
+    "recorded": (date.today().isoformat() + ", SK, claude " + str(init.get("claude_code_version")) +
                  (" --probe: no sign-in and no model turn (the CLI prints its init, then finds "
                   "it is not signed in)" if PROBE else " (model haiku), one real turn") +
                  "; the example web agent naming one `installed` skill planted in a scratch "
                  "CLAUDE_CONFIG_DIR's skills folder beside one it does not name, approved, "
                  "launched for the person by the daemon's own code; scratch HOME and XDG "
-                 "folders; the argv and the environment are the adapter's own, plus "
+                 "folders; the process is the adapter's own _spawn, plus "
                  "--include-hook-events for the recording only; the support table set to "
                  "enforced in the recording process only. Recorded by "
                  "bench/app-agents/record-skill-turn.sh."),
