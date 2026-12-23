@@ -592,8 +592,9 @@ Column {
           anchors.right: parent.right
           wrapMode: Text.WordWrap
           text: modelData.what + (modelData.loaded === false ? "  (in the file, but Hyprland has not loaded it)" : "")
+              + (modelData.clash ? "  (this key also runs “" + modelData.clash + "”: one press does both, so move one of them)" : "")
           textFormat: Text.PlainText
-          color: modelData.loaded === false ? page.s.urgent : page.s.dim
+          color: modelData.loaded === false || modelData.clash ? page.s.urgent : page.s.dim
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.caption
         }

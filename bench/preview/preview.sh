@@ -310,8 +310,8 @@ cat > "$tmp/about/hypr/bindings.lua" <<'LUA'
 -- >>> agentvoice keybinds (added by install.sh, removed by --uninstall)
 o.bind("F8", "Talk to the agent (push-to-talk)", "agentvoice talk")
 o.bind("F8", "End the turn (push-to-talk)", "agentvoice talk-end", { release = true })
-o.bind("SUPER + CTRL + SPACE", "Stop the agent talking", "agentvoice interrupt")
-o.bind("SUPER + ALT + SPACE", "Release or re-engage the mic", "agentvoice mic")
+o.bind("SUPER + ALT + X", "Stop the agent talking", "agentvoice interrupt")
+o.bind("SUPER + ALT + M", "Release or re-engage the mic", "agentvoice mic")
 -- <<< agentvoice keybinds
 LUA
 cat > "$tmp/about/bin/hyprctl" <<'SH'
@@ -319,7 +319,7 @@ cat > "$tmp/about/bin/hyprctl" <<'SH'
 cat <<'JSON'
 [{"modmask": 0, "key": "F8", "description": "Talk to the agent (push-to-talk)", "has_description": true, "dispatcher": "__lua", "arg": "40", "release": false},
  {"modmask": 0, "key": "F8", "description": "End the turn (push-to-talk)", "has_description": true, "dispatcher": "__lua", "arg": "41", "release": true},
- {"modmask": 68, "key": "SPACE", "description": "Stop the agent talking", "has_description": true, "dispatcher": "__lua", "arg": "42", "release": false}]
+ {"modmask": 72, "key": "X", "description": "Stop the agent talking", "has_description": true, "dispatcher": "__lua", "arg": "42", "release": false}]
 JSON
 SH
 cat > "$tmp/about/bin/journalctl" <<'SH'

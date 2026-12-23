@@ -530,7 +530,7 @@ Item {
     root.note = ""
     micToggle.running = true
   }
-  Process { id: micToggle; command: ["agentvoice", "mic"] }
+  Process { id: micToggle; command: ["agentvoice", "mic", "--from", "the settings"] }
 
   // The readout's preview is not a turn (phase M3).
   property bool vPreview: false

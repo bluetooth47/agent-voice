@@ -5,6 +5,20 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## The bug backlog (from 2026-12-22)
+
+- **Mute no longer ends the agents.** `agentvoice mic` signalled every
+  process in the unit, and SIGUSR1 ends a CLI that does not handle it. It
+  signals the daemon only now, and the log says who asked.
+- **The installer's shortcuts are free keys.** They were Omarchy's own for
+  Apps and the background. Now Super+Alt+X stops and Super+Alt+M mutes; the
+  installer looks at Omarchy's bindings as well as yours, and Other settings
+  → Keys says when a key runs two things.
+- **A stop ends in time.** Twice at logout the daemon was still there after
+  Omarchy's two seconds. It now writes where each thread was, cleans up and
+  leaves after 1.3 s. What held it those two times is not known; the next
+  time says.
+
 ## Focused application agents on Antigravity (2026-12-22)
 
 An application agent can run on Antigravity, told to keep to its job rather

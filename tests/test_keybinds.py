@@ -60,7 +60,7 @@ def _run(home: Path, keybinds: str, *, bindings: str | None = None,
         'ok() { echo "OK: $*"; }\n'
         'warn() { echo "WARN: $*"; }\n'
         'ask() { echo "ASKED: $*"; return 1; }\n'
-        f'KEYBINDS="{keybinds}"\n'
+        f'KEYBINDS="{keybinds}"\nROOT="{ROOT}"\n'
         + _keybind_vars()
         + _lines("reload_hypr_or_restore() {")
         + _lines("offer_keybinds() {")
@@ -68,6 +68,7 @@ def _run(home: Path, keybinds: str, *, bindings: str | None = None,
     )
     env = dict(os.environ)
     env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+                "OMARCHY_PATH": str(home / "omarchy"),
                 "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"})
     return subprocess.run(["bash", "-c", script], env=env,
                           capture_output=True, text=True, timeout=60)
@@ -114,7 +115,7 @@ def test_a_key_already_bound_is_never_shadowed(tmp_path):
 
     assert (tmp_path / "config" / "hypr" / "bindings.lua").read_text() == taken
     assert "WARN" in done.stdout
-    assert "F8" in done.stdout
+    assert "F8" in done.stderr and "Something of mine" in done.stderr
 
 
 def test_running_twice_does_not_duplicate_them(tmp_path):
@@ -273,3 +274,54 @@ def test_the_uninstall_calls_it():
     block = block[:block.index("\n  exit 0")]
     assert "remove_keybinds" in block
     assert "were taken back out" in script, "the farewell must not claim otherwise"
+
+
+# --- keys Omarchy itself uses --------------------------------------------------
+# The defaults were Omarchy's own: SUPER+ALT+SPACE opens Apps, so opening Apps
+# muted the microphone, and SUPER+CTRL+SPACE changes the background.
+
+APPS = 'o.bind("SUPER + ALT + M", "Apps", { ipc = "omarchy.dock.apps" })\n'
+
+
+def _omarchy(home: Path, text: str) -> None:
+    d = home / "omarchy" / "default" / "hypr" / "bindings"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "utilities.lua").write_text(text)
+
+
+def test_a_key_omarchy_uses_is_never_taken(tmp_path):
+    _omarchy(tmp_path, APPS)
+    done = _run(tmp_path, "1", bindings=OTHER)
+    assert (tmp_path / "config/hypr/bindings.lua").read_text() == OTHER
+    assert "SUPER + ALT + M" in done.stderr and "Apps" in done.stderr
+
+
+def test_a_default_the_person_unbound_is_free(tmp_path):
+    _omarchy(tmp_path, APPS)
+    _run(tmp_path, "1", bindings='hl.unbind("SUPER + ALT + M")\n')
+    assert "agentvoice mic" in (tmp_path / "config/hypr/bindings.lua").read_text()
+
+
+def test_the_defaults_are_none_of_omarchys_keys():
+    """Against this machine's Omarchy, where there is one."""
+    import keybinds
+    import pytest
+    folder = keybinds.omarchy_bindings()
+    if not folder.is_dir():
+        pytest.skip("no Omarchy here")
+    offered = [m.group(1) for m in map(keybinds._BIND.match,
+               _keybind_vars().replace('\\"', '"').splitlines()) if m]
+    assert len(offered) == 4
+    assert keybinds.taken(offered, path=Path("/nonexistent"), hypr=lambda: None) == []
+
+
+def test_a_bind_helper_other_than_bind_counts(tmp_path):
+    import keybinds
+    f = tmp_path / "bindings.lua"
+    f.write_text('  o.rebind("SUPER + X", "Dictation", "x")\n'
+                 'o.bind_toggle("SUPER+CTRL+I", "Idle", "idle")\n'
+                 'o.bind("SUPER + U", nil, "x")\n')
+    got = keybinds.taken(["SUPER + X", "CTRL + SUPER + I", "SUPER + U", "SUPER + Y"], path=f,
+                         hypr=lambda: [], defaults=tmp_path / "none")
+    assert got == [("SUPER + X", "Dictation"), ("CTRL + SUPER + I", "Idle"),
+                   ("SUPER + U", "another binding")]

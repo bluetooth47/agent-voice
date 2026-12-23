@@ -19,6 +19,8 @@ Nothing here runs a command from either source; hyprctl is asked with a
 timeout and a failure is an answer ("could not ask Hyprland"), never a crash.
 
     keybinds.py [--json]
+    keybinds.py --taken KEYS...    which of these another binding already has
+    keybinds.py --clashes          our keys that something else also runs on
 """
 from __future__ import annotations
 
@@ -64,6 +66,12 @@ def bindings_file() -> Path:
     return config / "hypr" / "bindings.lua"
 
 
+def omarchy_bindings() -> Path:
+    """Omarchy's own default bindings, read when Hyprland cannot be asked."""
+    root = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
+    return Path(root) / "default" / "hypr" / "bindings"
+
+
 def _mods_and_key(keys: str) -> tuple[int, str]:
     """`"SUPER + CTRL + SPACE"` -> (68, "SPACE")."""
     parts = [p.strip().upper() for p in keys.replace(",", "+").split("+") if p.strip()]
@@ -105,6 +113,54 @@ def from_file(text: str) -> list[dict]:
     return out
 
 
+#: Any binding on literal keys, whichever of Omarchy's helpers makes it
+#: (`o.bind`, `o.bind_toggle`, `o.bind_hold`, `o.rebind`): only the keys and
+#: the description matter for finding a clash.
+_ANY_BIND = re.compile(r'^\s*o\.(?:re)?bind(?:_\w+)?\(\s*"((?:[^"\\]|\\.)*)"\s*,'
+                       r'\s*(?:"((?:[^"\\]|\\.)*)")?')
+_UNBIND = re.compile(r'^\s*hl\.unbind\(\s*"((?:[^"\\]|\\.)*)"')
+
+
+def _bound_in(text: str) -> tuple[dict, set]:
+    """({(mods, key): description}, {(mods, key) unbound}) in one Lua file."""
+    bound, unbound = {}, set()
+    for line in text.splitlines():
+        m = _ANY_BIND.match(line)
+        if m:
+            mask, key = _mods_and_key(m.group(1))
+            bound.setdefault((mask, key), (m.group(2) or "another binding")[:120])
+            continue
+        m = _UNBIND.match(line)
+        if m:
+            unbound.add(_mods_and_key(m.group(1)))
+    return bound, unbound
+
+
+def taken(keys: list[str], path: Path | None = None, hypr=None,
+          defaults: Path | None = None) -> list[tuple[str, str]]:
+    """Which of `keys` something else is already on, as (keys, what has it).
+
+    The user's file always counts. Beyond it Hyprland's own list is the
+    truth, because it knows what was unbound and what a plugin added; with
+    no Hyprland to ask, Omarchy's default bindings are read instead, less
+    what the user's file unbinds."""
+    path = bindings_file() if path is None else path
+    loaded = (hypr or ask_hyprland)()
+    mine, unbound = _bound_in(read_file(path) or "")
+    bound = dict(mine)
+    if loaded is not None:
+        for x in _loaded(loaded):
+            if not x["submap"]:
+                bound.setdefault((x["mods"], x["key"]), x["description"] or "another binding")
+    else:
+        folder = omarchy_bindings() if defaults is None else defaults
+        for f in sorted(folder.glob("*.lua")) if folder.is_dir() else []:
+            for at, what in _bound_in(read_file(f) or "")[0].items():
+                if at not in unbound:
+                    bound.setdefault(at, what)
+    return [(k, bound[_mods_and_key(k)]) for k in keys if _mods_and_key(k) in bound]
+
+
 def _loaded(binds) -> list[dict]:
     """hyprctl's list, as the few fields compared here."""
     out = []
@@ -118,8 +174,20 @@ def _loaded(binds) -> list[dict]:
         out.append({"mods": mask, "key": str(b.get("key") or "").upper(),
                     "description": str(b.get("description") or "") if b.get("has_description") else "",
                     "dispatcher": str(b.get("dispatcher") or ""), "arg": str(b.get("arg") or ""),
-                    "release": bool(b.get("release"))})
+                    "release": bool(b.get("release")), "submap": str(b.get("submap") or "")})
     return out
+
+
+def _clash(row: dict, live: list[dict], ours: set) -> str:
+    """What else runs on this row's keys, or "". Hyprland runs every binding
+    on a key, so a press meant for the other one runs ours as well: opening
+    Omarchy's Apps muted the microphone that way."""
+    for x in live:
+        if (x["mods"] == row["mods"] and x["key"] == row["key"].upper()
+                and x["release"] == row["release"] and not x["submap"]
+                and x["description"] not in ours and not _COMMAND.match(x["arg"].strip())):
+            return x["description"] or "another binding"
+    return ""
 
 
 def merge(file_binds: list[dict], loaded, hyprland_ok: bool) -> list[dict]:
@@ -153,6 +221,9 @@ def merge(file_binds: list[dict], loaded, hyprland_ok: bool) -> list[dict]:
         rows.append({"mods": x["mods"], "key": x["key"], "description": x["description"][:120],
                      "command": x["arg"].strip()[:120], "verb": c.group(1) or "",
                      "release": x["release"], "loaded": True, "source": "hyprland"})
+    ours = {r["description"] for r in rows}
+    for r in rows:
+        r["clash"] = _clash(r, live, ours)
     # Hold-to-talk: the press and the release on one key, as one row.
     out, used = [], set()
     for i, r in enumerate(rows):
@@ -225,12 +296,23 @@ def text_view(v: dict) -> str:
     for r in v["rows"]:
         state = "" if r["loaded"] else ("  (not loaded by Hyprland)" if r["loaded"] is False
                                         else "  (Hyprland not asked)")
+        if r["clash"]:
+            state += f"  (also runs: {r['clash']})"
         lines.append(f"{r['keys']:<24} {r['what']}{state}")
     lines.append(f"from {v['file_shown']}" + ("" if v["file_found"] else " (not found)"))
     return "\n".join(lines)
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--taken"]:
+        for keys, what in taken(argv[1:]):
+            print(f"{keys}  ({what})")
+        return 0
+    if argv[:1] == ["--clashes"]:
+        for r in view()["rows"]:
+            if r["clash"]:
+                print(f"{r['keys']}  ({r['clash']})")
+        return 0
     v = view()
     if "--json" in argv:
         print(json.dumps(v))

@@ -116,8 +116,8 @@ KEYBIND_LINES="
 $KEYBIND_BEGIN (added by install.sh, removed by --uninstall)
 o.bind(\"F8\", \"Talk to the agent (push-to-talk)\", \"agentvoice talk\")
 o.bind(\"F8\", \"End the turn (push-to-talk)\", \"agentvoice talk-end\", { release = true })
-o.bind(\"SUPER + CTRL + SPACE\", \"Stop the agent talking\", \"agentvoice interrupt\")
-o.bind(\"SUPER + ALT + SPACE\", \"Release or re-engage the mic\", \"agentvoice mic\")
+o.bind(\"SUPER + ALT + X\", \"Stop the agent talking\", \"agentvoice interrupt\")
+o.bind(\"SUPER + ALT + M\", \"Release or re-engage the mic\", \"agentvoice mic\")
 $KEYBIND_END"
 
 # Hyprland reloads bindings.lua on save, so a bad edit is live at once and a
@@ -211,23 +211,38 @@ offer_keybinds() {
     return 0
   fi
 
+  # keybinds.py is standard library only, so any python will do.
+  local python="${VENV:-}/bin/python"
+  [[ -x $python ]] || python=python3
+
   if grep -q 'agentvoice talk' "$file"; then
     ok "Keybinds are already in ${file/#$HOME/~}"
+    # The keys this used to write were Omarchy's own: opening Apps also muted
+    # the microphone. The file is the user's, so it is said and not changed.
+    local clashes
+    clashes="$("$python" "$ROOT/daemon/keybinds.py" --clashes 2>/dev/null || true)"
+    if [[ -n $clashes ]]; then
+      warn "These keys also run something else, so one press does both:"
+      printf '%s\n' "$clashes" | sed 's/^/    /' >&2
+      warn "Change the agentvoice line in ${file/#$HOME/~} to a free key."
+    fi
     return 0
   fi
 
-  # Never take a key someone is already using. Their own file binds F4, SUPER+E
-  # and more; silently shadowing one of those would be worse than not binding.
-  local taken=""
-  local key
-  for key in "F8" "SUPER + CTRL + SPACE" "SUPER + ALT + SPACE"; do
-    grep -qF "o.bind(\"$key\"" "$file" && taken="$taken\n    $key"
-  done
+  # Never take a key someone is already using: their own bindings, and
+  # Omarchy's, which are in another file and were not looked at once. Hyprland
+  # runs every binding on a key, so nothing is even shadowed: both run.
+  local taken
+  if ! taken="$("$python" "$ROOT/daemon/keybinds.py" --taken \
+                "F8" "SUPER + ALT + X" "SUPER + ALT + M" 2>/dev/null)"; then
+    warn "Could not check which keys are free, so none were added."
+    show_keybinds
+    return 0
+  fi
 
   if [[ -n $taken ]]; then
-    warn "Not touching your keybinds: these are already bound in"
-    warn "${file/#$HOME/~}:"
-    printf "%b\n" "$taken" >&2
+    warn "Not touching your keybinds: these keys are already in use:"
+    printf '%s\n' "$taken" | sed 's/^/    /' >&2
     show_keybinds
     return 0
   fi

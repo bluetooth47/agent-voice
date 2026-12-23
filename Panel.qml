@@ -620,7 +620,7 @@ Panel {
     }
   }
 
-  Process { id: micToggle; command: ["agentvoice", "mic"] }
+  Process { id: micToggle; command: ["agentvoice", "mic", "--from", "the bar or popup"] }
   Process { id: openMicToggle; command: ["agentvoice", "open-mic", "off"] }
   function toggleOpenMic() {
     if (!voice.serviceActive) return

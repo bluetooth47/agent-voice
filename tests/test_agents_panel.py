@@ -274,4 +274,4 @@ def test_a_systemd_stop_runs_the_cleanup():
     handler = src.index("signal.signal(signal.SIGTERM, _stopped)")
     assert "raise SystemExit(0)" in src[src.index("def _stopped"):handler]
     assert handler < src.index("    state = StateFile()\n    panel = None")
-    assert src.index("panel.stopped()") > src.index("    finally:\n        state.clear()")
+    assert src.rindex("panel.stopped()") > src.index("    finally:\n        state.clear()")

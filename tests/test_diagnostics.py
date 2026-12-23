@@ -480,8 +480,8 @@ o.bind("SUPER + RETURN", "Terminal", "uwsm-app -- xdg-terminal-exec")
 -- >>> agentvoice keybinds (added by install.sh, removed by --uninstall)
 o.bind("F8", "Talk to the agent (push-to-talk)", "agentvoice talk")
 o.bind("F8", "End the turn (push-to-talk)", "agentvoice talk-end", { release = true })
-o.bind("SUPER + CTRL + SPACE", "Stop the agent talking", "agentvoice interrupt")
-o.bind("SUPER + ALT + SPACE", "Release or re-engage the mic", "agentvoice mic")
+o.bind("SUPER + ALT + X", "Stop the agent talking", "agentvoice interrupt")
+o.bind("SUPER + ALT + M", "Release or re-engage the mic", "agentvoice mic")
 -- <<< agentvoice keybinds
 o.bind("SUPER + SHIFT + M", "Mute it", "agentvoice mic --quiet")
 '''
@@ -495,19 +495,29 @@ def _h(mods, key, desc, release=False):
 def test_the_keys_are_read_from_the_file_and_checked_against_hyprland():
     loaded = [_h(0, "F8", "Talk to the agent (push-to-talk)"),
               _h(0, "F8", "End the turn (push-to-talk)", True),
-              _h(68, "SPACE", "Stop the agent talking"),
+              _h(72, "X", "Stop the agent talking"),
               {"modmask": 64, "key": "X", "dispatcher": "exec", "arg": "agentvoice toggle",
                "has_description": False, "release": False}]
     rows = keybinds.merge(keybinds.from_file(LUA), loaded, True)
     by = {r["keys"]: r for r in rows}
-    assert set(by) == {"Hold F8", "Super+Ctrl+Space", "Super+Alt+Space", "Super+Shift+M", "Super+X"}
+    assert set(by) == {"Hold F8", "Super+Alt+X", "Super+Alt+M", "Super+Shift+M", "Super+X"}
     assert by["Hold F8"]["loaded"] is True and "release when done" in by["Hold F8"]["what"]
-    assert by["Super+Ctrl+Space"]["loaded"] is True
-    assert by["Super+Alt+Space"]["loaded"] is False          # in the file, not loaded
+    assert by["Super+Alt+X"]["loaded"] is True
+    assert by["Super+Alt+M"]["loaded"] is False          # in the file, not loaded
     assert by["Super+Shift+M"]["what"] == keybinds.VERBS["mic"]
     assert by["Super+X"]["source"] == "hyprland" and by["Super+X"]["what"] == keybinds.VERBS["toggle"]
     # Hyprland not asked: nothing claimed either way.
     assert {r["loaded"] for r in keybinds.merge(keybinds.from_file(LUA), None, False)} == {None}
+
+
+def test_a_key_something_else_also_runs_on_says_so():
+    """Hyprland runs every binding on a key: opening Apps muted the mic."""
+    loaded = [_h(72, "M", "Release or re-engage the mic"), _h(72, "M", "Apps"),
+              _h(0, "F8", "Talk to the agent (push-to-talk)"),
+              _h(0, "F8", "End the turn (push-to-talk)", True),
+              {**_h(72, "X", "In a submap"), "submap": "resize"}]
+    rows = keybinds.merge(keybinds.from_file(LUA), loaded, True)
+    assert {r["keys"]: r["clash"] for r in rows if r["clash"]} == {"Super+Alt+M": "Apps"}
 
 
 def test_a_key_view_survives_no_file_and_no_hyprland(tmp_path):

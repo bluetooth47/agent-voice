@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import collections
 import contextlib
+import faulthandler
 import json
 import math
 import os
@@ -36,6 +37,7 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -2455,6 +2457,24 @@ class Daemon:
         print(line, flush=True)
         return True
 
+    #: What `agentvoice mic` leaves for the log: who asked. A signal carries
+    #: nothing, and four unexplained mutes in one evening took a day to trace.
+    MIC_FROM_FILE = RUNTIME_DIR / "mic-from"
+
+    def _mic_asked_by(self) -> str:
+        """Who sent the toggle, taken once; "a signal" when nothing says, or
+        what says is old. Any process of the user's can write it, so it is a
+        note for the journal and decides nothing."""
+        try:
+            fresh = time.time() - self.MIC_FROM_FILE.stat().st_mtime < 5
+            with open(self.MIC_FROM_FILE, errors="replace") as f:
+                said = f.read(60)
+            self.MIC_FROM_FILE.unlink()
+        except OSError:
+            return "a signal"
+        said = re.sub(r"[^A-Za-z0-9 ._-]", "", said).strip()
+        return said if fresh and said else "a signal"
+
     def _on_toggle(self, *_):
         # A mute closes the microphone and nothing else. It used to call
         # silence(), which cancelled every agent's turn and voice: muting so
@@ -2467,7 +2487,8 @@ class Daemon:
             # ET: after the microphone is closed, never before: nothing a
             # Talk holds can keep a mute waiting.
             self.drop_talk("the microphone was muted")
-        print(f"\n  {CYA}mic {'engaged' if self.enabled else 'released'}{OFF}")
+        print(f"\n  {CYA}mic {'engaged' if self.enabled else 'released'}{OFF}"
+              f" {DIM}(by {self._mic_asked_by()}){OFF}", flush=True)
         self._publish()
 
     #: Listening needs both: the user has not released the microphone, and the
@@ -10695,6 +10716,47 @@ def run_simulated(pipe: Pipeline, speaker: Speaker | None, wav: Path,
     return 0
 
 
+#: How long a stop may take to unwind by itself. Omarchy gives every user
+#: service two seconds (`DefaultTimeoutStopSec`, so a logout does not stall)
+#: and then SIGKILL, which leaves the state file and the pidfile as they were.
+STOP_LIMIT_S = 1.3
+
+
+def bound_the_stop(cleanup, limit: float = STOP_LIMIT_S) -> None:
+    """End the process `limit` seconds after a SIGTERM if it has not ended.
+
+    Twice a logout found the daemon still there after two seconds, and the
+    journal could not say why. A Python signal handler runs only when the
+    main thread is back in Python, so a stop landing in a long native call (a
+    transcription, a model loading) waits for it. The wakeup descriptor is
+    written by the C handler at once, so a thread reading it knows. When the
+    time is up it writes where every thread was (file names and functions,
+    nothing said), runs `cleanup` and leaves without the interpreter's
+    teardown. faulthandler's own timer, which needs no Python to run, is
+    behind it for a teardown that hangs. Not covered: a native call that
+    holds the interpreter from before the stop, which only SIGKILL ends.
+    """
+    reader, writer = socket.socketpair()
+    writer.setblocking(False)
+    signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+
+    def watch(writer=writer):               # held here, or it would be closed
+        while signal.SIGTERM not in reader.recv(64):
+            pass
+        faulthandler.dump_traceback_later(limit + 0.3, exit=True)
+        time.sleep(limit)
+        print(f"  {YEL}still stopping after {limit:g}s; where each thread was:{OFF}",
+              flush=True)
+        faulthandler.dump_traceback(all_threads=True)
+        try:
+            cleanup()
+        finally:
+            sys.stdout.flush()
+            os._exit(0)
+
+    threading.Thread(target=watch, name="stop-limit", daemon=True).start()
+
+
 @contextlib.contextmanager
 def sigterm_deferred():
     """Hold a SIGTERM until the block ends, then stop as it would have.
@@ -10837,6 +10899,17 @@ def main() -> int:
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, _stopped)
+    state = StateFile()
+    panel = None
+
+    def _leave_clean():
+        """What the `finally` below must have done, for a stop cut short."""
+        state.clear()
+        (RUNTIME_DIR / "pid").unlink(missing_ok=True)
+        if panel is not None:
+            panel.stopped()
+
+    bound_the_stop(_leave_clean)
     # PortAudio starts when sounddevice is first imported (about 1.4s here),
     # and opens a JACK client through PipeWire as it does. A stop landing in
     # that import raised SystemExit inside it, after PortAudio was up and
@@ -10851,8 +10924,6 @@ def main() -> int:
         except Exception:
             pass        # no audio stack: run() says so where it is needed
 
-    state = StateFile()
-    panel = None
     try:
         daemon = Daemon(cfg, pipe, state, speaker, agent)
         if args.simulate:

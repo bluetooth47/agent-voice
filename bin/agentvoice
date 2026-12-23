@@ -4,7 +4,7 @@
 # systemd or signals.
 #
 #   agentvoice start|stop|toggle   the service, i.e. the switch in the panel
-#   agentvoice mic                 release or re-engage the mic, service left up
+#   agentvoice mic [--from WHAT]   release or re-engage the mic, service left up
 #   agentvoice lock|unlock         the screen locked or unlocked; closes the mic
 #                                  while locked without disturbing the above
 #   agentvoice locked              is the mic closed by a lock: prints yes|no
@@ -128,8 +128,23 @@ case "${1:-status}" in
   mic)
     # Via systemd where systemd is running it, because the unit knows which
     # process is actually ours and a pidfile only claims to.
+    #
+    # --kill-whom=main, always: without it systemd signals every process in the
+    # unit, and SIGUSR1 ends the ones that do not handle it, which is every
+    # agent's CLI and every MCP server. A mute killed the turn under way.
+    #
+    # Who asked goes in a file beside the signal, which carries nothing: the
+    # panel says it with --from, anything else is named by the program that
+    # ran this. One word, for the log line only; nothing is decided by it.
+    from=
+    [[ ${2:-} == --from ]] && from=${3:-}
+    [[ $from ]] || from="a command run by $(ps -o comm= -p "$PPID" 2>/dev/null || true)"
+    from=${from//[^A-Za-z0-9 ._-]/}
+    mkdir -p "$RUNDIR" 2>/dev/null || true
+    { printf '%s' "${from:0:60}" > "$RUNDIR/mic-from.$$" &&
+        mv -f "$RUNDIR/mic-from.$$" "$RUNDIR/mic-from"; } 2>/dev/null || true
     if active; then
-      systemctl --user kill -s USR1 "$UNIT"
+      systemctl --user kill --kill-whom=main -s USR1 "$UNIT"
     elif pid=$(daemon_pid) && handles "$pid" 10; then
       kill -USR1 "$pid"
     else
