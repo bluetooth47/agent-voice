@@ -471,3 +471,22 @@ def test_a_receipt_is_not_a_reply_or_an_exchange_and_draws_as_a_crew_line():
     assert 'answer: receipt ? "" : reply' in chats and 'note: receipt ? reply : ""' in chats
     item = _code(ROOT / "ui" / "ExchangeItem.qml")
     assert 'property string note: ""' in item and 'visible: turn.note !== ""' in item
+
+
+@jq
+def test_a_receipt_is_not_printed_as_something_said(tmp_path):
+    (tmp_path / "agentvoice").mkdir()
+    runtime.History(tmp_path / "agentvoice" / "history.jsonl").receipt("Theo", "Sora", "")
+    out = _cli(tmp_path).stdout
+    assert "Theo left Sora a message" in out and "you:" not in out
+
+
+def test_only_an_exchange_is_offered_to_send_on():
+    """With receipts alone the view still says nothing was said, and Send
+    never goes to a receipt's sender."""
+    chats = (ROOT / "Chats.qml").read_text()
+    speaker = chats[chats.index("function sessionSpeaker()"):][:600]
+    assert "if (!rows.get(i).receipt)" in speaker
+    assert "view.sessionOpen && view.s.historyExchanges === 0" in chats
+    for name in ("SendButton {\n            visible:", "id: sessionSendAction"):
+        assert "historyExchanges > 0" in chats[chats.index(name):][:160], name

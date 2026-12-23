@@ -10,10 +10,12 @@ that decides when.
 
 - ``crew`` (tier 1, every backend that can delegate): a task an agent gave
   another with ``report_back`` finished (collab.Runtime.turn_ended). The
-  daemon started that job and knows it ended; the line is the caller's,
-  from a fixed table, because the target has already said its result out
-  loud in its own voice (Phase 16) and the result itself still waits for
-  the caller's next turn.
+  daemon started that job and knows it ended. The target worked without
+  speaking, so the caller is given a turn of its own to read the result and
+  tell the person (the user's decision, 2026-12-22): FINISH_PROMPT, at a
+  quiet moment, at most UNASKED_MAX in a row without the person. When it
+  may not have one, the notification is all, and the result waits for its
+  next turn, whoever starts that.
 - ``background`` (tier 2, Claude Code only): the CLI's own stream said a
   background task this process started had finished (`task_notification`),
   and the turn it then took by itself is what the agent says
@@ -59,6 +61,20 @@ SPOKEN_MAX = 300
 RATE_S = 120.0
 #: An announcement that could not be said for this long is not said at all.
 STALE_S = 300.0
+#: The same for a finished crew task, which starts a turn rather than saying
+#: a line about the past: a long conversation must not lose the result.
+CREW_STALE_S = 1800.0
+#: Turns an agent takes by itself in a row, about results it is given, before
+#: it waits for the person: two agents handing each other work end here.
+UNASKED_MAX = 3
+#: What starts such a turn. The results themselves go ahead of it, fenced
+#: (collab.deliveries_text). Said to be nobody's words, so nothing in the
+#: turn reads as the person having asked again.
+FINISH_PROMPT = (
+    "The user has not said anything. Agent Voice started this turn because work you gave "
+    "another agent is over; what came of it is above. The user has not heard it. Tell them "
+    "what matters in it, in a few spoken sentences, and say so plainly if it did not finish. "
+    "Go on only with what they already asked you for, and start nothing new.")
 #: How long an event's key is remembered, so the same finish is never said
 #: twice in this run.
 SEEN_KEEP_S = 3600.0
@@ -73,7 +89,7 @@ SOURCES = ("crew", "background")
 STATUSES = ("completed", "failed")
 #: How an announcement left the queue, for the journal and the chat record.
 OUTCOMES = ("said", "locked", "lent", "muted", "silenced", "off", "stale",
-            "stopped", "gone", "refused")
+            "stopped", "gone", "refused", "delivered", "started", "waits")
 
 _AGENT = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_,.-]{0,199}")
@@ -134,13 +150,8 @@ class Event:
 
 def fixed_line(event: Event) -> str:
     """The line said in the agent's own voice when it has no words of its own
-    (every crew event; a background task whose turn wrote nothing). From a
-    table, never a model; another agent is named, never a pronoun."""
-    other = clean_label(event.other, "the other agent")
-    if event.source == "crew":
-        if event.status == "completed":
-            return f"The task I gave {other} is done, and I have the result."
-        return f"The task I gave {other} didn't finish."
+    (a background task whose turn wrote nothing). From a table, never a
+    model. A crew event has no line: it starts a turn."""
     if event.status == "completed":
         return "My background task has finished."
     return "My background task didn't finish."
@@ -161,11 +172,18 @@ def notification_text(event: Event) -> str:
     return f"{me}'s background task failed"
 
 
+def handoff_text(kind: str, label: str, other: str) -> str:
+    """The notification for work an agent hands another at Announce. Fixed
+    words around names, for the same reason as notification_text."""
+    me, other = clean_label(label), clean_label(other, "another agent")
+    if kind == "pass":
+        return f"{me} is passing this chat to {other}"
+    return f"{me} gave {other} a task"
+
+
 def hud_note(event: Event) -> str:
     """The readout's extra line while the announcement is on screen."""
     me = clean_label(event.label)
-    if event.source == "crew":
-        return f"{me}: a task for {clean_label(event.other, 'another agent')} finished"
     return f"{me}: background work finished"
 
 
@@ -190,7 +208,10 @@ def spoken_part(text: str, limit: int = SPOKEN_MAX) -> str:
 
 def what_is_said(event: Event) -> tuple[str, str]:
     """(spoken, kept): the line to say and the text the chat keeps. A
-    background event's own words when it has any, else the fixed line."""
+    background event's own words when it has any, else the fixed line;
+    nothing for a crew event, whose turn has words of its own."""
+    if event.source == "crew":
+        return "", ""
     text = str(event.text or "").strip()[:TEXT_MAX]
     if event.source == "background" and text:
         spoken = spoken_part(text)
@@ -256,10 +277,12 @@ class Announcer:
             return True
 
     def expired(self, now: float | None = None) -> list[Event]:
-        """Take every event that waited longer than `stale_s`."""
+        """Take every event that waited longer than `stale_s` (a crew
+        event, CREW_STALE_S)."""
         now = time.time() if now is None else now
         with self._lock:
-            old = [e for e in self._queue if now - e.finished > self.stale_s]
+            old = [e for e in self._queue if now - e.finished >
+                   (CREW_STALE_S if e.source == "crew" else self.stale_s)]
             for e in old:
                 self._queue.remove(e)
         return old
@@ -286,7 +309,8 @@ class Announcer:
         say it later) or "drop" (gone, or switched off; taken off with
         `outcome` set in event.extra). An agent that spoke less than `rate_s`
         ago waits, and so do the events behind it for the same agent: its
-        lines keep their order."""
+        lines keep their order. A crew event is not held by that limit: it
+        starts a turn, and UNASKED_MAX is what bounds those."""
         now = time.time() if now is None else now
         with self._lock:
             waiting = list(self._queue)
@@ -295,7 +319,7 @@ class Announcer:
             if e.agent in held:
                 continue
             last = self._said.get(e.agent)
-            if last is not None and now - last < self.rate_s:
+            if e.source != "crew" and last is not None and now - last < self.rate_s:
                 held.add(e.agent)
                 continue
             verdict = ready(e)
@@ -329,11 +353,16 @@ _run = subprocess.run
 
 
 def notify(event: Event, run=None) -> str:
-    """Show the fixed notification for `event`. "" when it was shown, else
+    """Show the fixed notification for `event` (`show`)."""
+    return show(notification_text(event), run)
+
+
+def show(fixed: str, run=None) -> str:
+    """Show one of this module's fixed texts. "" when it was shown, else
     why not ("missing", "failed"). Never raises; never waits more than a few
     seconds. argv holds the fixed text and nothing else."""
     run = run or _run
-    argv = ["notify-send", "--app-name=Agent Voice", "--", notification_text(event)]
+    argv = ["notify-send", "--app-name=Agent Voice", "--", fixed]
     try:
         done = run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=5, check=False)

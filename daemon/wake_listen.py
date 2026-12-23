@@ -1902,6 +1902,12 @@ def summon_tour() -> None:
         print(f"  {YEL}could not open the tour: {type(e).__name__}{OFF}", flush=True)
 
 
+#: Reasons an open microphone closed that are the person's own doing, so the
+#: popup has nothing to explain. Any other reason it shows.
+OPEN_MIC_ASKED = frozenset({"turned off", "asked to", "goodbye", "full stop", "undone",
+                            "moved to a terminal"})
+
+
 def _empty_turn() -> dict:
     """Nothing heard yet, nothing answered.
 
@@ -3442,6 +3448,7 @@ class Daemon:
             # turn to stop, and cancelling it would kill background work
             # its process may still be doing.
             speaking.interrupt.set()
+            speaking.follow_up = False      # opened as the line ended
             if speaking.speaker:
                 speaking.speaker.cancel()
             print(f"\n  {YEL}interrupted{OFF}")
@@ -5730,6 +5737,11 @@ class Daemon:
         `text` is then taken as a command: it is the request.
         """
         clock = dict(clock or {})
+        # The turn an agent takes by itself about a result it was given.
+        # Told by its text, never by a mark in `last`: a readout's payload
+        # is carried from turn to turn, and the person's words must never be
+        # taken for one of these.
+        unasked = text == announce.FINISH_PROMPT
         tail_ms = self.cfg.get_int("echoTailMs")
         # Where this turn's state goes: the state file, or -- beside the run
         # loop -- this agent's own line, which the daemon combines with the
@@ -5753,7 +5765,7 @@ class Daemon:
                 return
             if not text:
                 return
-        elif self.chat_turn(text, last, out, tail_ms):
+        elif not unasked and self.chat_turn(text, last, out, tail_ms):
             return
         persona = self._persona()
         persona.tool_started = False        # multi-agent M1: this turn's own
@@ -5795,8 +5807,12 @@ class Daemon:
         # the request is the user's and is headed so.
         try:
             waiting = self.collab.deliveries(persona)
+            if unasked and not waiting:
+                # Taken by another turn since: there is nothing to tell.
+                persona.answering = False
+                return
             if waiting:
-                prompt = waiting + (prompt if persona.replay
+                prompt = waiting + (prompt if persona.replay or unasked
                                     else "The user now says:\n" + prompt)
         except Exception as e:
             print(f"  {YEL}deliveries not read: {type(e).__name__}{OFF}", flush=True)
@@ -5816,7 +5832,11 @@ class Daemon:
         # gives this one moments to speak in; with it off nothing changes.
         level = self.cfg.narration(persona.spec)
         narr = ticker = None
-        if level != "off" and self.speaker:
+        # Its result goes back to the agent that gave it the task, which
+        # tells the person: nothing of this turn is said aloud. A question
+        # for the person still is (`announcing`, below).
+        silent = self.collab.works_quietly(persona)
+        if level != "off" and self.speaker and not silent:
             narr = narration.Narrator(level, start=t0,
                                       silence_s=self.cfg.narration_silence_s())
         # A browser question is said out loud (plan 12d). The agent's stream
@@ -5861,7 +5881,7 @@ class Daemon:
 
         # Rendering ahead: each sentence goes to Piper as soon as the agent
         # has finished writing it, while the one before is still playing.
-        speaker = self.speaker if self.may_speak else None
+        speaker = self.speaker if self.may_speak and not silent else None
         prefetch = getattr(speaker, "prefetch", None)
         if speaker is not None and hasattr(speaker, "forget"):
             speaker.forget()
@@ -5924,7 +5944,9 @@ class Daemon:
                     # as long as Piper took to render it, one to three seconds
                     # with a high voice, and read as the voice lagging behind.
                     last["reply"] = " ".join(reply_parts)[:REPLY_MAX]
-                    if self.speaker and (held_rest or quiet == "yield"):
+                    if silent:
+                        out.publish(out.current, **last)
+                    elif self.speaker and (held_rest or quiet == "yield"):
                         # Multi-agent M9 (D13): the microphone is lent, or
                         # was when this reply began to be held. Shown, kept
                         # and said once when the microphone is back; the
@@ -6036,11 +6058,12 @@ class Daemon:
             # agent error and then re-raised out of this line, which is
             # outside the handler -- so a bad audio device ended the daemon.
             try:
-                self.speak(explained, tail_ms)
+                if not silent:
+                    self.speak(explained, tail_ms)
             except Exception as e:
                 print(f"  {YEL}and could not say so: "
                       f"{type(e).__name__}: {e}{OFF}")
-        elif time.time() - t0 >= LONG_TURN_S:
+        elif time.time() - t0 >= LONG_TURN_S and not silent:
             # Long enough that you may have stopped listening for it: most
             # long turns are tools running with nothing being said. The
             # spoken summary is the answer; this is the bell that says it
@@ -6127,9 +6150,11 @@ class Daemon:
         p.turn_error = kind
         # collab: a task turn records the user's request, not the transcript
         # and brief that were put ahead of it.
-        heard = p.task_heard or heard
+        unasked = heard == announce.FINISH_PROMPT       # nobody said that
+        heard = "" if unasked else p.task_heard or heard
         self.save_chat(heard, reply, kind=kind, stopped=stopped, new=new,
-                       thinking=thinking, began=began)
+                       thinking=thinking, began=began,
+                       unprompted=unasked)
         if not self.cfg.get_bool("keepHistory"):
             return
         who = getattr(self.agent, "name", "") or ""
@@ -6148,13 +6173,18 @@ class Daemon:
             "new": bool(new),
             "latency_ms": int(last.get("latency_ms") or 0),
             **({"thinking": thinking} if thinking else {}),
+            **({"unprompted": True, "said": True} if unasked else {}),
         })
 
     # --- saved chats -----------------------------------------------------------
 
     def save_chat(self, heard: str, reply: str, *, kind: str, stopped: bool,
-                  new: bool, thinking: str = "", began: float | None = None) -> None:
+                  new: bool, thinking: str = "", began: float | None = None,
+                  unprompted: bool = False) -> None:
         """Add the exchange to the agent's saved chat, when chats are saved.
+
+        `unprompted`: a turn the agent took by itself about a result. Nobody
+        said anything, so it is marked so, and it never starts a chat.
 
         A turn that started a new session starts a new chat, unless Continue
         put it in one. Never costs the turn: a disk that will not take the
@@ -6163,7 +6193,7 @@ class Daemon:
         # collab: taken whether or not chats are saved, so nothing of a
         # question waits in memory past the turn that asked it.
         asides = self.collab.take_asides(p)
-        if not self.cfg.get_bool("saveChats") or not heard:
+        if not self.cfg.get_bool("saveChats") or not (heard or unprompted and p.chat_id):
             return
         if is_app(p) and getattr(p, "task", None) is not None:
             # E4b2a: a session another agent asked for is not saved as a
@@ -6172,7 +6202,7 @@ class Daemon:
             print(f"  {DIM}chat not saved: {p.label or p.id} was working for another "
                   f"agent{OFF}", flush=True)
             return
-        chat_id = None if (new and not p.chat_continued) else p.chat_id
+        chat_id = None if (new and not p.chat_continued and not unprompted) else p.chat_id
         try:
             p.chat_id = self.chats.record(
                 chat_id=chat_id, agent_id=p.id,
@@ -6185,7 +6215,8 @@ class Daemon:
                           **({"thinking": thinking} if thinking else {}),
                           # collab: the first turn of a passed conversation.
                           **({"kind": "brief", "for": p.task.frm}
-                             if p.task is not None else {})},
+                             if p.task is not None else {}),
+                          **({"kind": "unprompted"} if unprompted else {})},
                 began=began)
             p.chat_continued = False
             if p.chat_id is None:
@@ -6663,7 +6694,10 @@ class Daemon:
     def open_mic_field(self) -> dict:
         p = self._mic_floor.holder
         if p is None:
-            return {}
+            # Why it closed by itself, for the popup: its switch going off
+            # with nothing said cannot be told from a switch that is broken.
+            why = getattr(self, "_open_mic_note", "")
+            return {"closed": why} if why else {}
         return {"who": p.label or "", "id": p.id or "main",
                 "until": round(self._mic_floor.until)}
 
@@ -6671,6 +6705,7 @@ class Daemon:
         """Listen without the wake word, for `p`, until told to stop or
         `openMicIdleMin` passes with nothing said."""
         fresh, moved = self._mic_floor.start(p, pin=getattr(p, "guide", False))
+        self._open_mic_note = ""
         if fresh:
             mins = round(self.open_mic_idle_s() / 60)
             print(f"  {CYA}● open mic{OFF}  {DIM}({p.label or 'main'}; "
@@ -6693,6 +6728,7 @@ class Daemon:
         if p is None:
             return
         print(f"  {CYA}● open mic closed{OFF}  {DIM}({why}){OFF}", flush=True)
+        self._open_mic_note = "" if why in OPEN_MIC_ASKED else why
         self.publish_agent()
         mic, shown = getattr(self, "_mic_shown", ("off", {}))
         if not (mic == "followup" and shown.get("window") == "open"):
@@ -6704,14 +6740,15 @@ class Daemon:
         if say:
             self._say_for(p, "Okay. Say my name when you need me.")
 
-    def address_floor(self, p: Persona, how: str, expect: int | None = None) -> bool:
+    def address_floor(self, p: Persona, how: str, expect: int | None = None,
+                      allowed=None) -> bool:
         """The person addressed `p` (multi-agent M3): by the wake engine, a
         name at the start of what they said, a bare name, push-to-talk with
         a name, a pass or Continue (`mic_floor.HOWS`, the whole set). With
         open mic on the floor is `p`'s now; with it off nothing moves. Not
         while the Guide holds it (W5): the one named takes that turn, and
         the Guide keeps listening. True when it moved."""
-        moved = self._mic_floor.address(p, how, expect)
+        moved = self._mic_floor.address(p, how, expect, allowed)
         if moved:
             print(f"  {CYA}● open mic{OFF}  {DIM}(now {p.label or 'main'}){OFF}",
                   flush=True)
@@ -6760,6 +6797,9 @@ class Daemon:
             if p.speaker:
                 p.speaker.cancel()
             print(f"  {DIM}(cutting {p.label or 'the main agent'}'s line){OFF}", flush=True)
+        # Again, after its flag is set: a line that ended between the two
+        # may have opened its window (`_announce_window`).
+        p.follow_up = False
         if p.busy:
             p.stop()
             print(f"  {DIM}(stopping {p.label or 'the main agent'}){OFF}", flush=True)
@@ -6791,6 +6831,7 @@ class Daemon:
         if background:
             self.stop_agent_background(p)
         else:
+            p.card_stops += 1       # for a request being captured (_capture_opens)
             self.stop_agent(p)
         return True
 
@@ -6929,7 +6970,8 @@ class Daemon:
         if why:
             print(f"  {DIM}announce {who}: {ev.source} not queued ({why}){OFF}", flush=True)
             return False
-        if ev.loud and self.announcer.may_notify(ev.agent):
+        # A crew task's end always shows (nothing says it aloud by itself).
+        if ev.loud and (ev.source == "crew" or self.announcer.may_notify(ev.agent)):
             missing = announce.notify(ev)
             ev.notified = time.time()
             if missing:
@@ -6941,6 +6983,13 @@ class Daemon:
                   f"{'not shown' if missing else 'shown'} "
                   f"{ev.notified - ev.finished:.2f}s after it finished{OFF}", flush=True)
         return True
+
+    def show_handoff(self, kind: str, label: str, other: str) -> bool:
+        """collab: the notification that an agent hands another work, in
+        place of a sentence. False when the person would not see it."""
+        if self.locked or self.notifications_silenced():
+            return False
+        return announce.show(announce.handoff_text(kind, label, other)) == ""
 
     def drop_announcements(self, p=None, from_signal: bool = False) -> None:
         """collab's stops: "Sora, stop" drops what waits in Sora's voice, the
@@ -7009,6 +7058,14 @@ class Daemon:
             on = False
         if not on:
             return "off"
+        if ev.source == "crew":
+            if not self.collab.has_report(ev.agent, ev.key):
+                return "delivered"      # a turn since has taken it
+            if p.busy or p.next_request is not None or self.terminal_holds(p):
+                return "wait"
+            if (self._main.agent if p is self._main else p.agent) is None:
+                return "off"
+            return "go" if getattr(p, "unasked", 0) < announce.UNASKED_MAX else "waits"
         if p.busy or p.speaker is None:
             return "wait" if p.busy else "off"
         return "go"
@@ -7043,6 +7100,15 @@ class Daemon:
         if outcome or p is None:
             self._record_unprompted(p, ev, kept, outcome or "gone")
             return None
+        if ev.source == "crew":
+            # Its own turn, at its own level, like any other from here on: a
+            # stop, a wake word or a lock ends it as it would a reply.
+            began = self.dispatch(p, announce.FINISH_PROMPT,
+                                  {**_empty_turn(), "unprompted": True})
+            if began and getattr(self.collab, "_stop_requested", False):
+                p.stop()        # the stop key while it started (_start_waiting)
+            self._record_unprompted(p, ev, kept, "started" if began else "refused")
+            return None
         self._announcing = p
         if self.crew_mode:
             threading.Thread(target=self._announce_beside, args=(p, ev, line, kept),
@@ -7076,12 +7142,19 @@ class Daemon:
         finally:
             self._here.announcing = was
 
-    def _announce_done(self, p: Persona, ev, kept: str, said: bool) -> None:
+    def _announce_window(self, p: Persona, said: bool) -> None:
+        """The usual window, as after any reply: the next thing said goes to
+        it without the wake word. Never while locked (listening), nor after
+        a stop. Opened while the line is still `_announcing`, so a stop that
+        lands as it ends still reaches it: one before this set the flag read
+        here, and one after closes the window itself (stop_agent)."""
         if said and self.listening:
-            # The usual window, as after any reply: the next thing said goes
-            # to it without the wake word. Never while locked (listening).
-            p.follow_up = self.arm_follow_up()
             p.finished_at = time.time()
+            p.follow_up = self.arm_follow_up()
+            if p.interrupt.is_set():
+                p.follow_up = False
+
+    def _announce_done(self, p: Persona, ev, kept: str, said: bool) -> None:
         self._record_unprompted(p, ev, kept, "said" if said
                                 else self.announce_silence() or "stopped")
 
@@ -7092,6 +7165,7 @@ class Daemon:
         try:
             self.state.publish("speaking", **payload)
             said = self._announce_say(p, ev, line)
+            self._announce_window(p, said)
         finally:
             self._announcing = None
         self._announce_done(p, ev, kept, said)
@@ -7105,6 +7179,7 @@ class Daemon:
             p.last, p.state = payload, "speaking"
             self._recompose()
             said = self._announce_say(p, ev, line)
+            self._announce_window(p, said)
         except Exception as e:          # noqa: BLE001 -- never the thread's end unsaid
             print(f"  {YEL}announce: {type(e).__name__}{OFF}", flush=True)
         finally:
@@ -7147,10 +7222,6 @@ class Daemon:
         if speech_is_logged(self.cfg.get_bool("logSpeech")):
             print(f"  {CYA}(unprompted) {safe_for_terminal(kept)}{OFF}", flush=True)
         if p is None or not kept:
-            return
-        if ev.source == "crew" and outcome != "said":
-            # A fixed sentence nobody heard is no record of anything: the
-            # result itself reaches the caller's next turn as before.
             return
         try:
             with self._as(p):
@@ -8519,7 +8590,7 @@ class Daemon:
             records.append(hud_cards.Record(
                 id=collab.external(p.id),
                 label=p.label or ("Agent Voice" if p.main else p.id),
-                activity=activity, transcript=transcript, reply=reply, kept=kept,
+                name=p.name or "", activity=activity, transcript=transcript, reply=reply, kept=kept,
                 stale=stale, waiting=bool(getattr(p, "waiting", False)),
                 working_for=self.collab.working_for(p) if p.busy else "",
                 tool=bool(getattr(p, "tool_started", False)),
@@ -9187,18 +9258,18 @@ class Daemon:
         with her task's thread still winding down when the capture opens
         discarded the second request as "interrupted before sending"; now
         only a stop given after the capture opened does
-        (`_stopped_since_capture`). Only the stop key is counted. A spoken
-        stop is read after the capture; a card's Stop (`stop_agent`) is
-        read by the run loop on every frame, during the capture too, and
-        is not counted, so a card Stop given while a request for an agent
-        on a task is being captured lets that request through (a known
-        gap, docs/CODEBASE.md section 12). The task's own end stopping its
-        turn is not a stop of this request."""
+        (`_stopped_since_capture`). The stop key and that agent's own Stop on
+        its card are counted: the run loop reads both during the capture. A
+        spoken stop is read after it. The task's own end stopping its turn is
+        not a stop of this request."""
         if self._on_task(p):
-            self._capture_stops = (p, getattr(self, "_stop_keys", 0))
+            self._capture_stops = (p, self._stops_given(p))
         else:
             self._capture_stops = None
             self._interrupt.clear()
+
+    def _stops_given(self, p: Persona) -> tuple[int, int]:
+        return getattr(self, "_stop_keys", 0), p.card_stops
 
     def _capture_cleared(self, p: Persona | None) -> bool:
         """Whether the capture now ending cleared `p`'s flag as it opened."""
@@ -9209,10 +9280,10 @@ class Daemon:
         """Whether a stop came while the capture for `p` was being made or
         transcribed: its flag set, for a capture that cleared it as it
         opened; for one that could not (`_capture_opens`), a stop
-        after it opened: the stop key pressed since."""
+        after it opened: the stop key or its card's Stop pressed since."""
         if self._capture_cleared(p):
             return flag.is_set()
-        return getattr(self, "_stop_keys", 0) != self._capture_stops[1]
+        return self._stops_given(p) != self._capture_stops[1]
 
     def _waits_behind(self, p: Persona | None) -> bool:
         """Whether a request for `p` now waits behind its task rather than
@@ -9284,9 +9355,17 @@ class Daemon:
         p.tool_started = False      # multi-agent M1: likewise
         p.voice_cut = False         # multi-agent M6: a new turn has a voice
         p.cut_shown = False         # and its card loses the last one's mark
+        if text == announce.FINISH_PROMPT:
+            p.unasked = getattr(p, "unasked", 0) + 1
+        elif p.task is None:
+            p.unasked = 0           # the person is here: it may speak up again
+            if getattr(self, "_open_mic_note", ""):
+                self._open_mic_note = ""     # and has moved on from that
+                self.publish_agent()
         turn = dict(last)
         p.last, p.state, p.started_at = turn, "thinking", time.time()
-        self._last_target = p
+        if not self.collab.works_quietly(p):
+            self._last_target = p       # a silent helper is not who spoke last
         self._recent = None
         p.thread = threading.Thread(target=self._turn,
                                     args=(p, text, turn, clock, typed, command),
@@ -9426,6 +9505,7 @@ class Daemon:
         self._here.persona = p
         self._here.turn = True
         self._here.typed = typed
+        silent = self.collab.works_quietly(p)
         try:
             if command is None:
                 self.answer(text, last, clock=clock)
@@ -9437,7 +9517,9 @@ class Daemon:
             # Nor after a reply the person talked over (multi-agent M6):
             # what they said went to whoever it was for, and a window for
             # the one they cut off would take the room's next sentence.
-            p.follow_up = (self.arm_follow_up() and not typed
+            # Nor after work done silently for another agent: nothing was
+            # said, and what comes next is for the agent that tells of it.
+            p.follow_up = (self.arm_follow_up() and not typed and not silent
                            and not (command is not None and command.command.ends)
                            and not getattr(p, "ends_pending", False)
                            and not getattr(p, "voice_cut", False))
@@ -9455,7 +9537,8 @@ class Daemon:
                 if self._floor_owner is p:
                     self._floor_owner, self._floor_until = None, 0.0
                 self._floor.notify_all()
-            self._recent = p
+            if not silent:
+                self._recent = p
             if getattr(p, "ends_pending", False):
                 p.follow_up = False     # said while this was finishing
             p.ends_pending = False
@@ -10062,6 +10145,8 @@ class Daemon:
                         # Not `_recent`: three seconds of listening for "no"
                         # must not take the last reply off the idle readout.
                         self._capture_for = undo_for
+                        with self._as(undo_for):
+                            self._capture_opens(undo_for)   # see the wake branch
                     phase, buf, cap = "capture", b"", self.pipe.new_capture()
                     utt = self.new_capture_utterance("undo")
                     woke_at = last_voice = spoke_at = time.time()

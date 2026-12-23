@@ -671,11 +671,16 @@ case "${1:-status}" in
     # the listing. Control characters are stripped: a reply is model output,
     # and printed raw to a terminal it can carry escape sequences.
     jq -rR 'fromjson? | def clean: gsub("[\u0000-\u0008\u000b-\u001f\u007f]"; "");
+      # A receipt says one agent left another a message; nobody said anything.
+      if .receipt == true then
+        ((.at // 0 | floor | strflocaltime("%H:%M")) + "  " + (.reply // .transcript // "" | clean) + "\n")
+      else
       (if .new then "-- new conversation --\n" else "" end)
       + ((.at // 0 | floor | strflocaltime("%H:%M")) + "  you: " + (.transcript // "" | clean))
       + "\n       " + (.agent // "agent") + ": " + (.reply // "" | clean)
       + (if (.error // "") != "" then "  [failed: " + .error + "]" else "" end)
-      + (if .stopped then "  [stopped]" else "" end) + "\n"' "$H"
+      + (if .stopped then "  [stopped]" else "" end) + "\n"
+      end' "$H"
     ;;
   stats)
     # The Overview's numbers (master plan M21): per-day counts and timings,

@@ -159,8 +159,12 @@ Item {
   }
 
   function sessionSpeaker() {
+    // Whoever spoke last. A message receipt is not an exchange: its agent
+    // left somebody a note and may have no chat of its own.
     var rows = view.s.historyRows
-    return rows.count > 0 ? String(rows.get(rows.count - 1).agentId || "main") : "main"
+    for (var i = rows.count - 1; i >= 0; i--)
+      if (!rows.get(i).receipt) return String(rows.get(i).agentId || "main")
+    return "main"
   }
 
   function exchangeSpeaker(id, label, kind, passedFrom) {
@@ -1259,7 +1263,7 @@ Item {
       }
     }
     Text {
-      visible: view.sessionOpen && view.s.historyRows.count === 0
+      visible: view.sessionOpen && view.s.historyExchanges === 0
       anchors.centerIn: sessionList
       width: Math.min(parent.width, Style.space(380))
       horizontalAlignment: Text.AlignHCenter
@@ -1301,7 +1305,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(6)
           SendButton {
-            visible: view.s.historyRows.count > 0
+            visible: view.s.historyExchanges > 0
             width: implicitWidth
             // The chat the daemon would pass (the source's current one), so
             // the sheet previews what goes, not this session's memory.
@@ -1723,7 +1727,7 @@ Item {
         ActionButton {
           id: sessionSendAction
           width: parent.width
-          enabled: view.s.historyRows.count > 0
+          enabled: view.s.historyExchanges > 0
           text: "Send to another agent…"
           tooltipText: enabled ? "" : "Nothing said yet this session"
           fontFamily: view.s.fontFamily

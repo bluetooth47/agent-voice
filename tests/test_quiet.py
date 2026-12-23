@@ -648,7 +648,7 @@ def test_only_programs_with_a_recording_have_two_limits():
 
 
 @pytest.mark.parametrize("task", [None, SimpleNamespace(frm="sora", to="main", id="t1",
-                                                         kind="delegate")])
+                                                         kind="delegate", report_back=False)])
 def test_a_delegated_turn_reaches_the_watchdog_as_unattended(daemon, monkeypatch, codex_home,
                                                               task):
     """Rule 3d through the real path: Daemon.answer() on a Codex adapter,
@@ -673,3 +673,39 @@ def test_a_delegated_turn_reaches_the_watchdog_as_unattended(daemon, monkeypatch
     daemon._main.task = task
     daemon.answer("do the thing", {"transcript": "do the thing"})
     assert built == [task is not None]
+
+
+def test_the_flag_does_not_outlive_its_turn(daemon, monkeypatch, codex_home):
+    """The same adapter, a task's turn and then the person's own."""
+    import adapters.codex as cx
+    built = []
+
+    class Spy(Watchdog):
+        def __init__(self, proc, idle_s, **kw):
+            super().__init__(proc, idle_s, start=False, **kw)
+            built.append(kw.get("unattended"))
+    lines = [{"type": "thread.started", "thread_id": "t"},
+             {"type": "item.completed", "item": {"id": "item_0", "type": "agent_message",
+                                                 "text": "OK."}},
+             {"type": "turn.completed"}]
+    monkeypatch.setattr(cx, "Watchdog", Spy)
+    monkeypatch.setattr(cx.subprocess, "Popen", lambda argv, **kw: FakeProc(
+        io.StringIO("".join(json.dumps(m) + "\n" for m in lines))))
+    daemon.agent = cx.Codex()
+    for task in (SimpleNamespace(frm="sora", to="main", id="t1", kind="delegate",
+                                 report_back=False), None):
+        daemon._main.task = task
+        daemon.answer("do the thing", {"transcript": "do the thing"})
+    assert built == [True, False]
+
+
+@pytest.mark.parametrize("unattended, opened, want", [
+    (True, False, "on a task"), (True, True, "limit)"), (False, False, "limit)"),
+    (False, True, "limit)")])
+def test_only_a_task_is_called_one(unattended, opened, want):
+    """A step that ends as the limit fires leaves none open; the person's
+    own turn was then said to be "on a task"."""
+    dog = SimpleNamespace(fired_after=600.0, idle_s=90, fired_working=True,
+                          fired_open=opened, unattended=unattended)
+    text = base.hung_error("Codex", dog)
+    assert want in text and ("on a task" in text) == (want == "on a task")

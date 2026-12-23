@@ -55,12 +55,28 @@ def crew_ev(agent="main", key="a" * 16, label="Theo", other="Sora", status="comp
 
 # --- what is said and shown ----------------------------------------------------------
 
-def test_a_crew_line_names_the_other_agent_and_carries_no_result():
-    line = announce.fixed_line(crew_ev())
-    assert line == "The task I gave Sora is done, and I have the result."
-    assert announce.fixed_line(crew_ev(status="failed")) == "The task I gave Sora didn't finish."
-    for word in (" her ", " him ", " it ", " she ", " he "):
-        assert word not in f" {line} "
+def test_a_crew_event_has_no_line_of_its_own():
+    """It starts a turn for the agent that gave the task, which says it."""
+    for status in ("completed", "failed"):
+        assert announce.what_is_said(crew_ev(status=status)) == ("", "")
+
+
+def test_the_hand_off_text_is_names_and_fixed_words():
+    assert announce.handoff_text("delegate", "Theo", "Sora") == "Theo gave Sora a task"
+    assert announce.handoff_text("pass", "Theo", "Sora") == "Theo is passing this chat to Sora"
+    text = announce.handoff_text("delegate", "Theo\n\x1b[31m", "Sora\x07")
+    assert "\n" not in text and "\x1b" not in text and "\x07" not in text
+
+
+def test_a_crew_event_outlives_a_long_conversation_and_no_rate_holds_it():
+    now = time.time()
+    a = Announcer()
+    a.offer(crew_ev(key="1"))
+    a.spoke("main")
+    assert a.next_due(lambda e: "go") is not None, "held by the two-minute limit"
+    a.offer(crew_ev(key="2"))
+    assert a.expired(now + announce.STALE_S + 5) == []
+    assert len(a.expired(now + announce.CREW_STALE_S + 5)) == 1
 
 
 def test_a_background_finish_without_words_has_a_fixed_line():
@@ -889,3 +905,37 @@ def test_the_frame_loop_opens_the_usual_window_after_a_line(one, monkeypatch):
     assert "speaking" in states
     after = states[states.index("speaking"):]
     assert "followup" in after, "the usual window, without the wake word"
+
+
+def test_a_stop_as_a_line_ends_leaves_no_window_open(room):
+    """Between the line's last sample and its window opening, a Stop found
+    nothing to stop and the window opened anyway."""
+    d = room
+    sora = d.crew["sora"]
+    say = d._announce_say
+
+    def then_stop(p, ev, line):
+        out = say(p, ev, line)
+        d.stop_agent(p)
+        return out
+    d._announce_say = then_stop
+    d.announce_event(bg(agent="sora", label="Sora", text="Done."))
+    deliver(d)
+    assert said(d) == [("sora", "Done.")] and sora.follow_up is False
+
+
+def test_a_window_that_opens_while_the_stop_is_landing_is_closed(room):
+    """The other half: the line ends between stop_agent's first look and its
+    flag, so the window opens inside the stop."""
+    d = room
+    sora = d.crew["sora"]
+    d._announcing = sora
+    real = sora.interrupt.set
+
+    def opened_first():
+        sora.follow_up = True
+        real()
+    sora.interrupt.set = opened_first
+    d.stop_agent(sora)
+    d._announcing = None
+    assert sora.follow_up is False

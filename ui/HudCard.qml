@@ -67,6 +67,8 @@ Rectangle {
   // its Stop is the way, and nothing on it asks for words that would not
   // be heard over its own voice.
   property bool talkOver: false
+  // The name it listens for, when that is not its label ("" is the label).
+  property string spokenName: ""
   // The tour (walkthrough plan W2) on this card: "try-it" or "readout".
   property string tour: ""
   // Whether this card answers to the tour's names (hudReadout, hudStop,
@@ -516,7 +518,7 @@ Rectangle {
       Text {
         width: parent.width
         visible: card.stacked && card.cardState === "speaking" && card.talkOver
-        text: "Say “" + card.label + ", stop” to cut in"
+        text: "Say “" + (card.spokenName || card.label) + ", stop” to cut in"
         textFormat: Text.PlainText
         elide: Text.ElideRight
         maximumLineCount: 1

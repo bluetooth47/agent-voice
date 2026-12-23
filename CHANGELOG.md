@@ -7,6 +7,28 @@ told apart by commit (About shows both the settings' and the service's).
 
 ## The bug backlog (from 2026-12-22)
 
+- **The ryan voices no longer turn to gibberish at the word "dot".** One
+  stressed "dot", which every spoken file name has, garbled the rest of the
+  sentence. The word is now given to them with a lighter stress.
+- **An agent tells you what its helper found.** Work given to another agent
+  is done without speaking. When it is over, the agent that gave it takes a
+  turn by itself at a quiet moment, tells you in its own words, and listens.
+  Not while locked, muted, lent out or silenced, and at most three such turns
+  in a row without you: then the result waits for your next message. "Stop"
+  drops it. The fixed lines "I'll get Sora to do that" and "the task is done"
+  are gone: a notification names who was given work, and it is said aloud
+  only when that cannot be shown, or when the work goes to an outside server.
+- **The multi-agent redesign's known gaps** (docs/CODEBASE.md, section 12):
+  - The popup says why an open mic closed by itself.
+  - A Stop on an agent's card counts while a request for it is being heard,
+    leaves no window open after a line, and no longer silences later lines.
+  - A task waits for an agent that is answering another's question.
+  - A lock landing during a pass moves nothing.
+  - The hook asks before an agent runs `agentvoice stop-agent`.
+  - Send, "Nothing yet" and `agentvoice history` no longer take a message
+    receipt for an exchange.
+  - A card tells you to say the name its agent listens for.
+  - A stopped turn of yours is no longer called a task.
 - **Mute no longer ends the agents.** `agentvoice mic` signalled every
   process in the unit, and SIGUSR1 ends a CLI that does not handle it. It
   signals the daemon only now, and the log says who asked.

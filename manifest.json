@@ -728,7 +728,7 @@
           "allow"
         ],
         "defaultValue": "announce",
-        "description": "Whether the main agent may ask, give work to, pass the conversation to or leave messages for the other agents, and how you hear about it: off, ask you first, announce it out loud with a moment to say stop, or quietly (still shown on screen). Set on the main agent's card, under Tools & collaboration."
+        "description": "Whether the main agent may ask, give work to, pass the conversation to or leave messages for the other agents, and how you hear about it: off, ask you first, announce it with a notification and a moment to say stop (out loud when the work goes to an outside server), or quietly (still shown on the cards). Set on the main agent's card, under Tools & collaboration."
       },
       {
         "key": "mainAcceptsWork",
@@ -754,7 +754,7 @@
         "type": "bool",
         "label": "Main agent speaks up when background work finishes",
         "defaultValue": true,
-        "description": "When work the main agent started in the background finishes (a task it gave another agent to report back on, or with Claude Code its own background command or helper), it says one short line without waiting for the wake word, and a notification appears. While the screen is locked, the microphone is muted or notifications are silenced, only the notification. Set on the main agent's card, under Voice."
+        "description": "When work the main agent started in the background finishes (a task it gave another agent, or with Claude Code its own background command or helper), it tells you without waiting for the wake word, and a notification appears. While the screen is locked, the microphone is muted or notifications are silenced, only the notification. Set on the main agent's card, under Voice."
       },
       {
         "key": "mainResume",

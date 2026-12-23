@@ -523,8 +523,8 @@ def test_a_speaking_card_suggests_a_name_only_when_talking_over_works():
     assert '"speaking"' in re.search(r"busyStates: \[([^\]]*)\]", hud).group(1)
     assert "readonly property bool talkOverAvailable: !!talkOver && talkOver.available === true" in hud
     assert "talkOver: hud.talkOverAvailable" in hud
-    hint = card[card.index('text: "Say “" + card.label'):]
-    vis = card[:card.index('text: "Say “" + card.label')].rsplit("visible:", 1)[1]
+    hint = card[card.index('text: "Say “" + (card.spokenName || card.label)'):]
+    vis = card[:card.index('text: "Say “" + (card.spokenName')].rsplit("visible:", 1)[1]
     assert 'card.cardState === "speaking" && card.talkOver' in vis
     # The only place a card says to speak a name.
     assert card.count("“ + card.label") == 0 and card.count("Say “") == 1, hint[:40]

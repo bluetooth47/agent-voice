@@ -315,7 +315,7 @@ This file is the entry point (`main()`), and its structure is:
   the turn of an agent deleted or switched off meanwhile. `adapter_stale()`
   (also what collaboration calls check) counts a level that moved without
   moving the hook, Ask ↔ Edits.
-- **Speaking up when background work finishes (M27).** `announce_event` (any thread: collab's `_announce_finish`, or `background_finished` from an adapter's `on_unprompted`, which takes it only from the agent's current adapter and conversation) reads `speakWhenDone` fresh, queues it on `self.announcer` and shows the fixed notification at once. `announce_poll`, every pass of the run loop above the listening gate: a stop from a signal, stale events, and -- locked, lent, muted (`not enabled`), silenced (`notifications_silenced`, cached 5 s) or switched off -- everything waiting taken as shown, never kept for later. `deliver_announcements`, below the gate at a quiet moment (phase wake, or an open-mic window nobody is speaking into; never a reply's follow-up window): not while `_room_busy` (speaking, `_hold_speech`, a floor lease, a turn somebody asked for); with extra agents on a thread (`_announce_beside`, taking the floor), with one on the run loop (`_announce_here`, which returns the payload; the loop then opens the follow-up window). An announcing thread never stops its agent (`_here.announcing` in `speak()`; `_on_interrupt` cuts the line only). The readout shows it speaking (`_announcing` in `_compose_line`), `unprompted: true` and a `notice` line; a lock strips both. `_record_unprompted`: one journal line each (words only with `logSpeech`), and the history and the agent's open chat (never a new one) marked unprompted -- a crew line only if it was said. `silence()` (a lock, a lent microphone) leaves an idle agent whose adapter reports `background_running()` alone: its work goes on, as a task does.
+- **Speaking up when background work finishes (M27).** `announce_event` (any thread: collab's `_announce_finish`, or `background_finished` from an adapter's `on_unprompted`, which takes it only from the agent's current adapter and conversation) reads `speakWhenDone` fresh, queues it on `self.announcer` and shows the fixed notification at once. `announce_poll`, every pass of the run loop above the listening gate: a stop from a signal, stale events, and -- locked, lent, muted (`not enabled`), silenced (`notifications_silenced`, cached 5 s) or switched off -- everything waiting taken as shown, never kept for later. `deliver_announcements`, below the gate at a quiet moment (phase wake, or an open-mic window nobody is speaking into; never a reply's follow-up window): a crew event (a task given to another agent is over) is not a line but a turn: `dispatch(p, announce.FINISH_PROMPT)`, the result fenced ahead of it by `deliveries`, recognised by its text (`unasked`) and never by a mark in `last`; it is dropped once a turn has taken the result (`Runtime.has_report`), and after `UNASKED_MAX` in a row (`Persona.unasked`, reset by any turn the person starts) the result waits for the person. The helper's own turn is silent (`Runtime.works_quietly`): no speech, no follow-up window, not `_last_target`. A background event is a line: not while `_room_busy` (speaking, `_hold_speech`, a floor lease, a turn somebody asked for); with extra agents on a thread (`_announce_beside`, taking the floor), with one on the run loop (`_announce_here`, which returns the payload; the loop then opens the follow-up window). An announcing thread never stops its agent (`_here.announcing` in `speak()`; `_on_interrupt` cuts the line only). The readout shows it speaking (`_announcing` in `_compose_line`), `unprompted: true` and a `notice` line; a lock strips both. `_record_unprompted`: one journal line each (words only with `logSpeech`), and the history and the agent's open chat (never a new one) marked unprompted. `silence()` (a lock, a lent microphone) leaves an idle agent whose adapter reports `background_running()` alone: its work goes on, as a task does.
 - **One mic floor (multi-agent M3).** `self._mic_floor` (`mic_floor.py`)
   is who unnamed speech goes to: the open mic's holder, until when, the
   generation (`_open_mic_gen`), why it last closed and what it last was.
@@ -399,7 +399,7 @@ This file is the entry point (`main()`), and its structure is:
 | `permission_hook.py` | Claude Code **PreToolUse hook**. Posts the card to the daemon over `cards/cards.sock` (M7; `ask_card` → `cards.ask`, or `LOCAL_DESK` in-process) and waits on the same connection. Levels: `ask` / `edits` / `trusted`. Fails *closed*; hook settings use `onFailure: "block"`. Crew rules: notes reads allowed, notes writes asked at Ask and refused when `notesWrite` is deny; collaboration tools pass (the daemon asks). Loading the agent's own skill is a read. **Found tools** (M10, `detected_refusal`): a call to an MCP server that is not Agent Voice's own is refused unless this agent's switch for it is on now (read fresh; unreadable settings, an agent not configured or on another program, any failure: refused), before any grant; one that is on is asked below Trusted. **Orders guard** (`orders_write`, 92c71ff): see section 8. Since M16 each decision that is not simply a free tool gets one `permission` audit line (`_record_decision`: agent, tool name, allow/deny, how — asked, unanswered, refused, level, chat, failed — and level), written after the decision is on stdout, outside main()'s catch and inside its own, with a half-second lock budget; `_HOW` is set where decide() and _ask() reach a decision and read only by main(). M20: `CREW_CHATS` (`chats_search`, `chats_read`) pass at every level, as reads (the daemon decides which chats); a direct read of the saved-chats folder (`_saved_chat`: Read, Glob, a Grep rooted there or whose pre-search would read a chat file, a link into it) is asked below Trusted, as another agent's folder is. **The app gate** (E2a onward), first in `decide()`: `_app_gate` reads the hook's argv (program, id, caller word, fingerprint; `=person` is `PERSON_CALLER`) and `Config.agent_by_id` fresh on every call, so a caller that is absent, malformed or nobody, an agent not approved now, or a fingerprint other than the launched one denies every tool, the free ones included. Then `_init_verdict` (HPC: asks the daemon over `init_socket()` whether this turn's init passed; `before-init` / `init-unasked` deny), `tool_name_refusal` and `skill_refusal` (only what the manifest gives, by the names `appagents.skill_delivery` gives), `exclusion_refusal` (`exclusions.judge`), `reach_refusal` (a called agent never reaches saved chats, other agents' folders or the crew folders), `plugin_copy_write_refusal`. With a caller: lower-wins one way (`_caller_level`, `_lower`; no project folder widens edits, no chat grant counts), then `undeclared` / `declared_edit` before the level (a shell change is a card every time). Security-critical. |
 | `appagents.py` | Application agent manifests: list, read, check, fingerprint; writes nothing and approves nothing. `load_all` → `Listing` (each `AppAgent` valid or refused with reasons; `CEILING` 64), every file opened component by component with O_NOFOLLOW (a link or hard link refuses), checked against `SCHEMA` and `manifest_problems` (reserved ids and names; `edit_path_refusal`: a declared edit path may not leave home, enter a hidden folder or reach Agent Voice's folders or anything `runs_code` lists). The fingerprint is `tooldetect.fingerprint` over manifest, instructions, every skill file and the Claude Code folder looked in; `approval_refusal` / `is_approved` compare it with `appAgentApprovals`, "" never counting. `skill_delivery` (`SkillDelivery`: what a launch gives, keeps and switches off; only Claude Code takes skills), `skill_runs_things` (a SKILL.md whose front matter could run something is refused, fail closed). Support tables: `RULES`, `empty_table`, `table_problem`, `needed_rules`, `backend_refusal` / `program_refusal` (no table, a malformed one, or a needed rule not "enforced" refuses, naming the rule). |
 | `exclusions.py` | The excluded-paths matcher (E3a), asked by the hook for an agent whose manifest has `excludedPaths`: `judge(tool_name, tool_input, ignore_file, cwd)` → `Verdict` (refused with the rule and pattern). Built-in rules always on (`builtin_rules`: the hook's `_is_secret` as floor, `/proc` and `/dev/fd`, sign-in folders, account registries, Agent Voice's own folders), the ignore file only adds (`!` or anything unreadable refuses every call); a hard-linked file refused; a path judged as written, at every link hop and where it ends, without regex, under `PATH_BUDGET_S`; searches and listings judged by what they would reach (`judge_content_search`, `judge_glob`). A tool outside `JUDGED_TOOLS` is refused. |
-| `announce.py` | M27: agents speak up when background work finishes. `Event` (agent, `source` crew/background, `key`, `status` completed/failed, `text` for background only, `label`/`other` the daemon's names; `problem()` refuses a forged or malformed one); `fixed_line` (crew: "The task I gave Sora is done, and I have the result."; background with no words: "My background task has finished."), `notification_text` (fixed words around the agents' names, never model text: it goes in `notify-send`'s argv), `hud_note`, `spoken_part` (`speech_text.make_speakable`, at most `SPOKEN_MAX` 300, cut after a sentence else at a word), `what_is_said` (spoken, kept for the chat). `Announcer`: thread-safe queue; `offer` (dedupe by agent+source+key for `SEEN_KEEP_S`, `QUEUE_MAX` 16), `next_due(ready)` (FIFO, `RATE_S` 120 per agent, an agent's lines keep their order, `ready` says go/wait/off/gone), `expired` (`STALE_S` 300), `take_all`, `drop`, `may_notify` (same rate). `notify()` (`notify-send --app-name=Agent Voice -- TEXT`, stdin closed, 5 s, never raises: "missing"/"failed"), `silenced()` (`omarchy-shell notifications isDnd`, then `$XDG_STATE_HOME/omarchy/notifications/quiet.json`; no file off, unreadable on). |
+| `announce.py` | M27: agents speak up when background work finishes. `Event` (agent, `source` crew/background, `key`, `status` completed/failed, `text` for background only, `label`/`other` the daemon's names; `problem()` refuses a forged or malformed one); `fixed_line` (background with no words: "My background task has finished."; a crew event has none, it starts a turn with `FINISH_PROMPT`), `handoff_text` (the notification that stands in for saying a hand-over: `Daemon.show_handoff`, `Runtime._shown_handoff`; not shown, or an endpoint host, and it is said, and unheard still refuses), `notification_text` (fixed words around the agents' names, never model text: it goes in `notify-send`'s argv), `hud_note`, `spoken_part` (`speech_text.make_speakable`, at most `SPOKEN_MAX` 300, cut after a sentence else at a word), `what_is_said` (spoken, kept for the chat). `Announcer`: thread-safe queue; `offer` (dedupe by agent+source+key for `SEEN_KEEP_S`, `QUEUE_MAX` 16), `next_due(ready)` (FIFO, `RATE_S` 120 per agent, an agent's lines keep their order, `ready` says go/wait/off/gone), `expired` (`STALE_S` 300; crew `CREW_STALE_S` 1800, and `RATE_S` holds no crew event), `take_all`, `drop`, `may_notify` (same rate). `notify()` (`notify-send --app-name=Agent Voice -- TEXT`, stdin closed, 5 s, never raises: "missing"/"failed"), `silenced()` (`omarchy-shell notifications isDnd`, then `$XDG_STATE_HOME/omarchy/notifications/quiet.json`; no file off, unreadable on). |
 | `mic_floor.py` | Multi-agent M3: the mic floor, pure on an injectable clock. `MicFloor` (`holder`, `until`, `pinned` for the Guide, `gen`, `why`, `last`; `start`, `touch`, `end`, `address(agent, how, expect=None)` with `how` in `HOWS` and nothing else, `gone`, `woken` for the card mark), `recipient(named, woken, confirmed, holder)` (M7's five routing rules: one agent or None, never two) and `pick` (who `open-mic on` with no agent opens it for: last holder, else last spoken to, else main). One re-entrant lock makes each method atomic. Imports nothing of the daemon. |
 | `hud_cards.py` | Multi-agent M1: one card per agent with a reason to be on screen, and `floor`, for every unlocked payload (contract: `tests/test_hud_contract.py`, fixtures in `tests/fixtures/hud/`). Pure: `Daemon._cards_and_floor` hands it a `Record` per agent (its words, whether they are stale, `waiting`, `working_for`, a tool started) and a `Mic`, and the card order last published (cards keep the order they arrived in, D2). Owns `CARD_STATES`, `MARK_KINDS`, the card's `cut` flag (M6: its exchange was talked over; not a reason to list a card, false when stale), `CARD_TEXT_MAX` (1,200, newest end; 600 for a message) and `strip_for_lock`, the locked payload's allow-list (`muted`, and `live` as ids and states). M4a: `approval_marks` (per agent, the oldest pending card's id and a count) and the id shapes `APPROVAL_ID`, `MESSAGE_ID`, matched whole; a mark with an id of any other shape is not drawn. |
 | `readout.py` | M3, bug B: the readout's kept reply (`last_reply`), when both lines clear and stay cleared (`gone`: lock, agent or chat switch, `KEEP_S` 600 s idle), and the 4 s preview. Pure, on an injectable clock; `Daemon._compose` calls it for every unlocked payload. |
@@ -1294,70 +1294,14 @@ backend can enforce.
 
 ### Known gaps after the multi-agent redesign
 
-Found in the milestones' reviews and checked against the code at M8
-(2026-12-11), with two added in M8's review. Each is bounded, and none lets anything run that the person
-did not allow, but each still needs a change and its own review. One line
-each, by where the gap is.
+Found in the milestones' reviews (2026-12-11) and gone through on 2026-12-22.
+All but one are fixed, or were in code the popup's redesign has since removed
+(`actionBusy`, the `agentActions` row). What stays:
 
-- `adapters/base.py:hung_error` (with `Watchdog.check`): if a step ends at
-  the exact moment the working limit fires, a conversation turn's stop
-  message says "on a task". It should add that only when `dog.unattended`.
-- `tests/test_quiet.py:test_a_delegated_turn_reaches_the_watchdog_as_unattended`:
-  each case builds a new adapter and runs one turn, so it cannot catch an
-  `unattended` flag left set from an earlier turn.
-- `wake_listen.py:Daemon.open_mic_due`: no test reaches its quarantine
-  check alone. The two-second `_floor_poll` closes the open mic first, so
-  the check can be deleted with every test still green.
-- `wake_listen.py:Daemon.open_mic_field` / `end_open_mic`: why an open mic
-  closed (quarantined, removed, the screen locked) reaches only the journal.
-  The popup's switch just turns off.
 - `wake_listen.py:Daemon._floor_refusal`: an unreadable quarantine list
-  closes the main agent's open mic too. Only the Guide is exempt.
-- `Chats.qml:sessionSpeaker`: reads the last row even when it is a message
-  receipt, so Send can go to the receipt's sender.
-- `Chats.qml` (the "Nothing yet this session" line and `sessionActions`):
-  goes by `historyRows.count`, not `historyExchanges`. With only receipts,
-  "Nothing yet" is hidden and Send is offered.
-- `bin/agentvoice` (`history)`): prints a receipt as an exchange, with an
-  empty "you:" line.
-- `collab.py:Runtime.tick` (its `busy()`, with `Board.due`): a pass or a
-  delegation can start on an agent reserved for a question's side turn.
-  This is older than M4b.
-- `collab.py:Runtime._pass_floor` with `mic_floor.py:MicFloor.address`:
-  `may_speak` is checked outside the floor's lock, so a lock landing
-  between the check and `address()` leaves the target as `MicFloor.last`.
-- `Panel.qml:actionBusy`: counts the agents in the settings, not the
-  daemon's live crew. It should gate on `agentLive`.
-- `wake_listen.py:Daemon._announce_done`: a Stop between the end of an
-  announcement and `_announce_done` is lost, and the follow-up window opens
-  anyway.
-- `ui/HudCard.qml` (the talk-over hint): says "Say “LABEL, stop”" with the
-  agent's label, which can differ from the name its wake engine hears.
-- `Panel.qml` (`AgentChip` and the `agentActions` row): no chip marks which
-  agent Open chat and Review request act on. Only "Stop NAME" names it on
-  screen.
-- `tests/test_collab.py` (the three `_watchers()` tests): would still pass
-  with the `watcher.join` in `Runtime._ask` removed.
-- `wake_listen.py:Daemon._capture_opens` / `_stopped_since_capture`: a card
-  Stop given while a request for an agent on a delegated task is being
-  captured is not counted, so the request goes through. (The docstring that
-  said otherwise was corrected at M8.)
-- `wake_listen.py:Daemon.run` (the `capture_kind = "undo"` branch): opens
-  its capture without `_capture_opens`, so the previous capture's stop
-  state carries over.
-- `wake_listen.py:Daemon.stop_agent` with `collab.py:Runtime.release_held`:
-  a stop while held words are being released leaves an idle agent's
-  interrupt set until its next turn, so its lines are silenced and later
-  held ones dropped until then.
-- `permission_hook.py` (`CREW_WORDS`): `agentvoice stop-agent` is not on
-  the list, so the hook does not ask about it. An agent that ignores the
-  skill's "suggest, do not run" could stop a peer it has no crew link to.
-  A stop only (M5), never a start; `agentvoice interrupt`, which stops
-  everything, was already unasked before the redesign.
-- `bench/preview/targets/Backdrop.qml`: sits on layer `Top`, so a live
-  notification (layer `Overlay`) shows through a render. The M2 mock-up
-  frames and M8's pictures were rendered from a scratch copy with the
-  backdrop on `Overlay`. Look at every render before using it.
+  closes the main agent's open mic too; only the Guide is exempt. Kept on
+  purpose: the main agent can be quarantined like any other, and a guard that
+  cannot tell closes. The popup now says why it closed.
 
 Open questions for the person, not gaps:
 

@@ -431,7 +431,9 @@ def _crew_dirs() -> list[Path]:
 CREW_WORDS = ("agentvoice pass", "collab.py pass", "agentvoice chats share", "agentvoice/crew",
               "agentvoice type", "agentvoice/typed", "agentvoice talk-to", "cards.py talk",
               "agentvoice try", "try_it.py", "agentvoice guide", "collab pass",
-              "agentvoice chats continue", "cc-socks")
+              "agentvoice chats continue", "cc-socks",
+              # A Stop is the person's: an agent has no say over a peer.
+              "agentvoice stop-agent")
 
 #: Command text that changes the application agents' approvals or links
 #: (G1 item 7): `agentvoice app revoke ID` drops an approval and every

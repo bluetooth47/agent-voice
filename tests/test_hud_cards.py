@@ -839,3 +839,12 @@ def test_an_application_agent_has_a_card_while_it_holds_the_floor(app_world):
     assert payload["floor"]["id"] == "web-agent"
     d.end_open_mic("turned off")
     assert card(written(d), "web-agent") is None, "no floor, no turn: no card"
+
+
+def test_a_card_carries_the_name_it_answers_to_only_when_that_is_not_its_label():
+    one = compose([Record(id="sora", label="Research", name="sora", activity="speaking")])["cards"][0]
+    assert one["name"] == "sora"
+    assert "name" not in compose([Record(id="sora", label="Sora", name="sora",
+                                             activity="speaking")])["cards"][0]
+    hud = (Path(__file__).resolve().parent.parent / "Hud.qml").read_text()
+    assert 'spokenName: String(c.name || "")' in hud and "spokenName: row.model.spokenName" in hud

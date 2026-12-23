@@ -780,3 +780,22 @@ def test_a_stop_while_lent_again_puts_nothing_back(lent, stop):
     d.collab.hold(d._main, "First held line.", ordinary=True)
     d.collab.release_held()
     assert d.collab.held == []
+
+
+def test_an_idle_agent_stopped_while_a_held_line_is_said_can_speak_after(lent):
+    """The Stop's flag had no turn to clear it: every line after it was
+    silenced until that agent's next turn."""
+    d = lent
+
+    def cue(text, i):
+        if text.startswith("First") and i == 2:
+            d.stop_agent(d._main)
+    d.speaker = Ending(cue)
+    d.collab.hold(d._main, "First held line.", ordinary=True)
+    d.collab.hold(d._main, "Second held line.", ordinary=True)
+    d.collab.tick()
+    assert d.speaker.outcomes == ["stopped"], "its next line was said after a stop"
+    assert not d._main.interrupt.is_set()
+    d.collab.hold(d._main, "A later line.", ordinary=True)
+    d.collab.tick()
+    assert d.speaker.said[-1] == "A later line."

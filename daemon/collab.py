@@ -360,7 +360,7 @@ class Task:
     replay: str = ""                # the in-memory transcript, snapshot
     # Phase 16, for a task an agent started:
     parent: str = ""                # the task its caller was doing, if any
-    report_back: bool = False       # the result goes to the caller's next turn
+    report_back: bool = False       # the result goes to the caller, which tells the person
     wait_for: str = ""              # a pass waits for its caller's turn to end
     turn: int = 0                   # the caller's turn it was asked for in
     level: str = ""                 # the caller's level it was admitted under
@@ -1882,7 +1882,10 @@ class Runtime:
                 # turns on its warm process neither hold one up nor wait for
                 # one (G1 item 15, amendment 2b).
                 return agent in self.side
-            return p is not None and (p.busy or getattr(p, "next_request", None) is not None)
+            # Nor one answering another agent's question on the side: a chat or
+            # a task would start on it part-way through.
+            return p is not None and (p.busy or getattr(p, "next_request", None) is not None
+                                      or agent in self.side)
         for task in self.board.due(now, busy):
             self.start(task)
 
@@ -2052,7 +2055,8 @@ class Runtime:
             return
         try:
             # Named in test_mic_floor.FLOOR_MOVERS: the one floor mover here.
-            if self.d.address_floor(target, "pass", expect=task.floor_gen):
+            if self.d.address_floor(target, "pass", expect=task.floor_gen,
+                                    allowed=lambda: getattr(self.d, "may_speak", True)):
                 print(f"  pass {task.id}: the mic floor is {task.to_label}'s", flush=True)
         except Exception as e:          # noqa: BLE001 -- the turn has started; never its end
             print(f"  pass {task.id}: the mic floor did not move ({type(e).__name__})",
@@ -2269,14 +2273,14 @@ class Runtime:
 
     def _announce_finish(self, task: Task, state: str) -> None:
         """Master plan M27, tier 1: a task an agent gave another to report
-        back on has ended, so the agent that gave it speaks up -- one fixed
-        line in its own voice, and the fixed notification (announce.py). The
+        back on has ended, so the agent that gave it is given a turn to say
+        so, and the fixed notification appears (announce.py). The
         daemon started the job and saw it end; nothing an agent wrote starts
         this. Only a delegation with report_back (the result waits for the
         caller; without it the target's own spoken result is the news), only
         completed or failed (a stop is the person's own doing), and not when
-        the Crew map no longer lets the result come back as it was: the line
-        would point at a result its next turn will be told was withheld."""
+        the Crew map no longer lets the result come back as it was: the turn
+        would be about a result it is told was withheld."""
         if not (task.kind == "delegate" and task.entry == "agent" and task.report_back
                 and state in ("completed", "failed")):
             return
@@ -2346,7 +2350,19 @@ class Runtime:
         locked, the rule `hold()` keeps. The stop key cuts the line being
         said and drops the rest (`releasing`, read by the key's handler);
         an agent's own Stop does the same for its lines (`stop_agent`). A
-        lock, a stop or a mute takes a line as it always did."""
+        lock, a stop or a mute takes a line as it always did.
+
+        That Stop's flag is taken off again at the end: an idle agent has no
+        turn to clear it, and it would silence what it says next."""
+        stopped: list = []
+        try:
+            self._release_held(stopped)
+        finally:
+            for p in stopped:
+                if not p.busy:
+                    p.interrupt.clear()
+
+    def _release_held(self, stopped: list) -> None:
         with self._lock:
             waiting, self.held = self.held, []
         if waiting:
@@ -2355,6 +2371,8 @@ class Runtime:
             if self._stop_requested:
                 return                  # the stop key: the rest go with it
             p, text = entry
+            if any(p is q for q in stopped):
+                continue                # its own Stop: the rest of its lines go
             heard: list = []
             self.releasing = p
             try:
@@ -2362,6 +2380,8 @@ class Runtime:
                     continue
             finally:
                 self.releasing = None
+                if p.interrupt.is_set():
+                    stopped.append(p)
             if self._lent_again(p, heard[0] if heard else "unsaid"):
                 with self._lock:
                     locked = getattr(self.d, "locked", False)
@@ -3214,6 +3234,41 @@ class Runtime:
             print(f"  could not say it: {type(e).__name__}", flush=True)
             return False
 
+    def _shown_handoff(self, task: Task) -> bool:
+        """Whether the fixed notification that `task` is being handed over
+        was shown to the person: never behind a lock."""
+        hook = getattr(self.d, "show_handoff", None)
+        if not callable(hook) or not getattr(self.d, "may_speak", True):
+            return False
+        try:
+            return hook(task.kind, task.frm_label, task.to_label) is True
+        except Exception as e:          # noqa: BLE001 -- not shown is said
+            print(f"  {task.kind} {task.id}: not shown ({type(e).__name__})", flush=True)
+            return False
+
+    def works_quietly(self, p) -> bool:
+        """Whether `p`'s turn is a task whose result goes back to the agent
+        that gave it: it says nothing itself, and that agent tells the
+        person (the user's decision, 2026-12-22)."""
+        task = getattr(p, "task", None)
+        return task is not None and task.kind == "delegate" and task.report_back
+
+    def has_report(self, agent: str, task_id: str = "") -> bool:
+        """Whether a result (or that of `task_id`) still waits for `agent`:
+        one taken by a turn since is not announced again."""
+        with self._lock:
+            return any(not task_id or r.get("task") == task_id
+                       for r in self.reports.get(agent, []))
+
+    def _comes_back(self, frm: str) -> str:
+        """How a result will reach `frm`, for what its tools tell it."""
+        try:
+            alone = self._cfg().speak_when_done_for(frm)
+        except Exception:               # noqa: BLE001 -- unreadable is off
+            alone = False
+        return ("in a turn of your own as soon as it is quiet, or with the user's next message"
+                if alone else "with the user's next message")
+
     def _permit(self, p, task: Task, text: str, extra: str, turn: int, crew=None):
         """The caller's `collaboration` level, applied -- or "ask" when the
         link asks first (phase M8): (ok, why, code, level)."""
@@ -3242,8 +3297,10 @@ class Runtime:
             # part-way by anything at all, the interrupt set or not -- and
             # nothing is sent: the disclosure is the condition. "To the end"
             # is the speaker's report (M12), so a cut that leaves every flag
-            # clear still refuses.
-            if not self._say(p, announce_line(task.kind, task.to_label, task.host,
+            # clear still refuses. Work that stays on this machine's own
+            # programs is disclosed by a notification instead (the user's
+            # decision, 2026-12-22); one that did not appear is said.
+            if (task.host or not self._shown_handoff(task)) and not self._say(p, announce_line(task.kind, task.to_label, task.host,
                                               quarantined=task.into_quarantine,
                                               app=task.fresh)):
                 return False, ("I couldn't say that out loud, so nothing was sent. On the "
@@ -3308,7 +3365,7 @@ class Runtime:
         else:
             text = self._arg(args, "text", MESSAGE_MAX)
             extra = ""
-        report_back = args.get("report_back", False)
+        report_back = args.get("report_back", True)
         if not isinstance(report_back, bool):
             raise ValueError("report_back must be true or false")
         mine = getattr(p, "task", None)
@@ -3449,6 +3506,9 @@ class Runtime:
             out += (f". {T} is an application agent: it does it on a fresh session of its own, "
                     f"at {T}'s own permission level, with your task and summary alone (none "
                     f"of this chat), and says nothing out loud.")
+        elif task.report_back:
+            out += (f". {T} does it at {T}'s own permission level and says nothing out loud: "
+                    f"telling the user what came of it is yours.")
         else:
             out += (f". {T} does it at {T}'s own permission level and says the result out "
                     f"loud to the user.")
@@ -3456,7 +3516,8 @@ class Runtime:
             out += (f" {T} is quarantined: it has the task and summary alone, at most "
                     f"{crew_links.QUARANTINE_BRIEF_MAX} characters, and none of this chat.")
         if task.report_back:
-            out += " The result will reach you at the start of your next turn."
+            out += (f" The result reaches you {self._comes_back(task.frm)}. Don't wait for it "
+                    f"or check on it: finish this turn.")
         return True, out + " task_status tells you where it is."
 
     def _sign(self, m: dict) -> str:
@@ -4670,7 +4731,8 @@ class Runtime:
         if t.reason:
             out += f" ({t.reason})"
         if t.report_back and t.state == "completed":
-            out += "; its result comes at the start of your next turn"
+            out += (f"; its result reaches you {self._comes_back(t.frm)}"
+                    if self.has_report(t.frm, t.id) else "; you have been given its result")
         out += "."
         e = self._stuck.get(t.to)
         if e is not None and e["task"] is t and e["dead"]:

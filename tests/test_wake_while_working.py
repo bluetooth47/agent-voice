@@ -863,3 +863,32 @@ def test_every_way_open_mic_ends_stops_no_turn(m9, why):
     assert d.open_mic is None
     assert not hazel.interrupt.is_set() and hazel.agent.cancelled == 0
     assert hazel.busy
+
+
+def test_her_cards_stop_during_that_capture_discards_it_too(m9, monkeypatch):
+    """The Stop on her card, pressed while a request for her was being
+    captured, was not counted: the request went through."""
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    hazel.agent.cancel = lambda: None
+    d.stop_agent(hazel)
+    items = (CAPTURE[:2] + [_end_task(d, hazel),
+                            lambda: d.apply_stop_agent_command("stop-agent hazel")] + CAPTURE[2:]
+             + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    assert _started(d) == []
+
+
+def test_another_agents_stop_during_that_capture_does_not(m9, monkeypatch):
+    d = m9
+    hazel = d.crew["hazel"]
+    _start_task(d, hazel)
+    hazel.agent.cancel = lambda: None
+    d.stop_agent(hazel)
+    items = (CAPTURE[:2] + [_end_task(d, hazel),
+                            lambda: d.apply_stop_agent_command("stop-agent main")] + CAPTURE[2:]
+             + [frame_loop.QUIET] * 3 + [frame_loop.stop()])
+    frame_loop.drive(d, monkeypatch, items, pipe=_pipe("what time is it"))
+    hazel.thread.join(5)
+    assert [who for who, _text, _t in _started(d)] == ["Hazel"]

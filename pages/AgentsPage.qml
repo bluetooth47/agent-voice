@@ -459,9 +459,9 @@ Column {
     readonly property string speakWhenDoneHint: {
       if (endpoint) return "Nothing to announce: an endpoint does no work in the background."
       if (program === "claude")
-        return "When its own background command or helper finishes, or a task it gave another agent to report back on, it says one short line without waiting for its name, and a notification appears. Only the notification while the screen is locked, the microphone is muted or notifications are silenced."
+        return "When its own background command or helper finishes, it says one short line without waiting for its name. When a task it gave another agent is done, it tells you what came of it. A notification appears either way. Only the notification while the screen is locked, the microphone is muted or notifications are silenced."
       if (program === "codex")
-        return "When a task it gave another agent to report back on finishes, it says so in one short line and a notification appears. Codex's own background work ends with each turn, so there is none of that to announce."
+        return "When a task it gave another agent is done, it tells you what came of it without waiting for its name, and a notification appears. Codex's own background work ends with each turn, so there is none of that to announce."
       return "Nothing to announce for " + (s.programLabel(program) || "this program") + ": only Claude Code and Codex agents start work Agent Voice can see finish."
     }
     // Missing means on, so lists from before the switch keep every agent.

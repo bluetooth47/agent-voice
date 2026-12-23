@@ -1028,3 +1028,42 @@ def test_an_unreadable_quarantine_list_closes_it(crew):
     d.cfg._values["crewQuarantine"] = "nobody"
     assert d._floor_refusal(d.crew["sora"]) == "the crew settings can't be read"
     assert d._floor_refusal(d.crew["sora"], quarantine=False) == ""
+
+
+# --- known gaps closed (2026-12-22) -------------------------------------------------
+
+def test_a_window_about_to_open_for_a_quarantined_agent_does_not(crew):
+    """Without the two-second poll, which closes it first and hid this."""
+    d = crew
+    sora = d.crew["sora"]
+    d.start_open_mic(sora, say=False)
+    assert d.open_mic_due(True) is True
+    d.cfg._values["crewQuarantine"] = ["sora"]
+    assert d.open_mic_due(True) is False and d.open_mic is None
+
+
+def test_the_popup_is_told_why_it_closed_by_itself(crew):
+    d = crew
+    d.start_open_mic(d.crew["sora"], say=False)
+    d.end_open_mic("its agent is quarantined")
+    assert d.open_mic_field() == {"closed": "its agent is quarantined"}
+    d.start_open_mic(d.crew["hazel"], say=False)
+    assert "closed" not in d.open_mic_field()
+    d.end_open_mic("turned off")
+    assert d.open_mic_field() == {}, "the person's own doing needs no reason"
+
+
+def test_every_reason_the_person_gives_is_one_the_daemon_uses():
+    import wake_listen
+    src = (ROOT / "daemon" / "wake_listen.py").read_text()
+    for why in wake_listen.OPEN_MIC_ASKED:
+        assert re.search(rf'end_open_mic\((?:"[^"]*" if [^)]* else )?"{why}"|"{why}" if ', src), why
+
+
+def test_a_lock_landing_before_a_pass_moves_the_floor_is_seen(crew):
+    d = crew
+    sora, hazel = d.crew["sora"], d.crew["hazel"]
+    d.start_open_mic(sora, say=False)
+    assert d.address_floor(hazel, "pass", allowed=lambda: False) is False
+    assert d.open_mic is sora and d._mic_floor.last is sora
+    assert d.address_floor(hazel, "pass", allowed=lambda: True) is True

@@ -279,7 +279,10 @@ def hung_error(name: str, dog) -> str:
     if dog.fired_working:
         # Rule 6: say what is known. With a step open, that step; with none,
         # only that it was a task nobody was waiting on.
-        tail = " (the working limit)" if dog.fired_open else " (the working limit, on a task)"
+        # A step that ended as the limit fired leaves none open in a turn the
+        # person was waiting on, too: that one was not a task.
+        tail = (" (the working limit, on a task)" if dog.unattended and not dog.fired_open
+                else " (the working limit)")
     return f"{name} stopped responding after {after:.0f}s{tail}"
 
 

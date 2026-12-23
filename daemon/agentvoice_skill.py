@@ -76,8 +76,6 @@ SUGGEST = (
                                "(off: back to the wake word)"),
     ("agentvoice mic", "mute or unmute the microphone, the service stays up"),
     ("agentvoice interrupt", "stop the reply in progress"),
-    ("agentvoice stop-agent ID", "stop one agent; ID is `main` or its `id` under `crew` "
-                                 "in `agentvoice status`"),
     ("agentvoice monitor", "live wake-word scores, for tuning"),
     ("agentvoice calibrate", "can this room support talking over a reply?"),
     ("agentvoice hud-preview", "show sample text on the readout for four seconds"),

@@ -120,7 +120,7 @@ Column {
   readonly property var collabHints: ({
     off: "Starts nothing with other agents: the tools are not offered to it.",
     ask: "Asks you first, on screen and out loud, before it asks, gives work to, passes to or messages another agent.",
-    announce: "Says out loud when it gives work to or passes to another agent, with three seconds to say stop; " +
+    announce: "Shows a notification when it gives work to or passes to another agent, with three seconds to say stop; " +
               "questions and messages go quietly, shown on screen.",
     allow: "Works with the other agents quietly; it is still shown on screen, in the chat and in the audit log. " +
            "Sending anything to an endpoint is still said out loud."

@@ -5141,6 +5141,37 @@ HOLD_IDLE_S = 5.0
 _SYNTH_LOCK = threading.Lock()
 
 
+#: Sounds a Piper voice cannot say, and what it is given instead. One stressed
+#: "dot" makes both ryan voices garble the rest of the sentence, and espeak
+#: says it for every "runtime.py" and "example.com": 5 sentences in 5 came
+#: back as nonsense, none with the lighter stress (bench/FINDINGS.md). Other
+#: words with the same vowel are fine. Each pair is the same length.
+MISSPOKEN = {
+    "en_US-ryan-": (("d\u02c8\u0251\u02d0t", "d\u02cc\u0251\u02d0t"),),
+}
+
+
+def respell_phonemes(voice, stem: str) -> None:
+    """Make a loaded Piper voice avoid the sounds MISSPOKEN lists for it."""
+    pairs = next((v for k, v in MISSPOKEN.items() if stem.startswith(k)), ())
+    if not pairs:
+        return
+    phonemize = voice.phonemize
+
+    def fixed(text):
+        out = []
+        for sentence in phonemize(text):
+            sentence = list(sentence)
+            for old, new in pairs:
+                n = len(old)
+                for i in range(len(sentence) - n + 1):
+                    if sentence[i:i + n] == list(old):
+                        sentence[i:i + n] = list(new)
+            out.append(sentence)
+        return out
+    voice.phonemize = fixed
+
+
 class _Render:
     """One piece of text on its way through Piper, and the audio so far."""
 
@@ -5222,6 +5253,7 @@ class Speaker:
             from piper import PiperVoice
             path = (piper_voices() / f"{voice_stem(voice)}.onnx")
             self._voice = PiperVoice.load(str(path))
+            respell_phonemes(self._voice, voice_stem(voice))
         self._rate = getattr(self._voice.config, "sample_rate", 22050)
         self._base_scale = float(getattr(self._voice.config, "length_scale", 1.0) or 1.0)
         self.name = voice

@@ -839,6 +839,7 @@ def test_every_turn_is_caught_up_not_only_one_that_replaced_another(cfg_factory,
     p.agent.cancel = lambda: None
     p.agent.reload_settings = p.agent.cancel    # a settings reload (HPB round 1, S3)
     d._main = Persona("", {})
+    d.collab = type("C", (), {"works_quietly": lambda self, p: False})()
     d.reconcile_agent_files = lambda: None
     d.reconcile_parts = lambda: None
     d.instructions_for = lambda *a: ""

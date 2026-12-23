@@ -339,6 +339,9 @@ Sora" before it ends.
 **Expect:** nothing is passed. Theo's card says it couldn't say that out
 loud. Journal: "pass … refused".
 
+(Since 2026-12-22 a hand-over at Announce shows a notification and is said
+aloud only when that cannot be shown: turn on do-not-disturb first.)
+
 **Then:** the same for a delegation at the "Announce" level. Theo's
 collaboration level is set on the Crew map, in its Collaboration list. The
 main agent's default is already Announce, so note what it is and set it to

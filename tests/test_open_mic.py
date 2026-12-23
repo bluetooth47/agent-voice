@@ -88,7 +88,7 @@ class TestOpenMic:
         field = daemon.crew_fields()["open_mic"]
         assert field["id"] == "main"
         assert field["until"] == pytest.approx(time.time() + 600, abs=2)
-        daemon.end_open_mic("test")
+        daemon.end_open_mic("turned off")
         assert daemon.crew_fields()["open_mic"] == {}
 
     def test_stop_listening_closes_it(self, daemon):

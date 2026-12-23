@@ -172,12 +172,15 @@ class MicFloor:
         return self.holder is not None and self._clock() >= self.until
 
     @_locked
-    def address(self, agent, how: str, expect: int | None = None) -> bool:
+    def address(self, agent, how: str, expect: int | None = None,
+                allowed=None) -> bool:
         """The person addressed `agent` by `how`. True when the floor moved
         to it. With open mic off nothing moves and nothing is remembered
         (the daemon's "last spoken to" covers that). Pinned, nothing moves.
         `expect`, a generation: move only if the floor has not changed since
-        it was read (M4b's pass)."""
+        it was read (M4b's pass). `allowed`, asked under this floor's own lock:
+        a screen lock marks the daemon before it ends the floor, so one that
+        landed since the caller looked is seen here."""
         if how not in HOWS:
             raise ValueError(f"not a way of addressing an agent: {how!r}")
         if agent is None:
@@ -185,6 +188,8 @@ class MicFloor:
         if how == "wake":
             self._woken = (agent, self._clock() + WOKEN_S)
         if expect is not None and expect != self.gen:
+            return False
+        if allowed is not None and not allowed():
             return False
         if self.pinned or self.holder is None:
             return False

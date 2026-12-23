@@ -3662,3 +3662,27 @@ phrase, no card answered by a person, no delegate (the visualizer's
 background work was not measured). The file tasks are the person's own and
 are not in the repo. Answers and logs were kept outside the repo and
 deleted where they held the person's paths.
+
+## The word "dot" and the ryan voices (2026-12-22)
+
+A reply was heard as gibberish. Rendered again and transcribed with
+faster-whisper small.en (i7-1185G7, piper, onnxruntime 1.32.0; "garbled" is
+under 0.75 of the words matching), five sentences with a spoken "dot", three
+of them only in a file name or address:
+
+| Voice | As espeak gives it | With a lighter stress |
+|---|---|---|
+| ryan-high | 5 of 5 garbled | 0 of 5 |
+| ryan-medium | not run on these five; 2 of 3 on another two | 0 of 5 |
+
+- Not the renderer: no graph optimisation and one thread gave the same. Not
+  the random noise: 7 of 7 garbled at every noise setting tried, zero too. The
+  model file matches its pinned hash.
+- Only that word: in ryan-high "dock", "doctor", "hot", "lot", "spot" and "shot"
+  in the same sentences came back whole. lessac-high (8 renders with "dot")
+  and lessac-medium (24 of the reported sentence and its variants) did too,
+  and supertonic_m4 (17).
+- Rendering is under one lock, so two agents talking at once was not it.
+- Not covered: the other installed voices, and nobody has listened to it.
+
+`runtime.MISSPOKEN` holds the respelling.

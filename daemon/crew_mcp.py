@@ -138,17 +138,18 @@ COLLAB_TOOLS = [
            "context": {"type": "string", "maxLength": 4000,
                        "description": "What it needs to know to answer. Optional."}},
           ["to", "question"]),
-    _tool("delegate", "Give another agent a task to do for the user. It does it in its own voice, "
-          "at its own permission level, and joins this chat (it will see the conversation so "
-          "far). Returns a task id at once; with report_back the result reaches you at the start "
-          "of your next turn. The user may be asked first or told out loud, as their setting for "
-          "you says.",
+    _tool("delegate", "Give another agent a task to do for the user. It does it at its own "
+          "permission level and joins this chat (it will see the conversation so far). Returns a "
+          "task id at once. It works without speaking; when it is done the result comes to you, "
+          "in a turn of your own or with the user's next message, and you tell the user. The "
+          "user sees on screen that you handed it over, and may be asked first.",
           {"to": _TO, "task": {"type": "string", "maxLength": 2000,
                                "description": "What to do, plainly."},
            "summary": {"type": "string", "maxLength": 2000,
                        "description": "A short summary of what it needs to know. Optional."},
            "report_back": {"type": "boolean",
-                           "description": "Bring the result back to you. Default false."}},
+                           "description": "True (the default): the result comes to you and you tell "
+                                          "the user. False: the other agent says it to them itself."}},
           ["to", "task"]),
     _tool("pass_conversation", "Hand this whole conversation to another agent: when your turn "
           "ends it answers the user from then on, in its own voice, at its own permission level, "

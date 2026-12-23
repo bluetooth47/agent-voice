@@ -638,6 +638,7 @@ class TestOrdersGuard:
         "agentvoice pass sora --from main < brief.txt",
         "python3 {data}/app/daemon/collab.py pass sora",
         "agentvoice chats share 0123456789abcdef sora",
+        "agentvoice stop-agent sora",
         "printf 'to=sora\\n\\nx' > $XDG_RUNTIME_DIR/agentvoice/crew/requests/1.req",
     ])
     def test_a_command_that_passes_work_as_the_person_is_asked_at_trusted(self, cmd,

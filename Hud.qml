@@ -161,6 +161,7 @@ PanelWindow {
       var row = {
         cardId: id,
         label: String(c.label || id),
+        spokenName: String(c.name || ""),
         cardState: String(c.state || "idle"),
         floor: c.floor === true,
         transcript: String(c.transcript || ""),
@@ -673,6 +674,7 @@ PanelWindow {
         reply: row.model.reply
         keptReply: row.model.kept
         forLabel: row.model.forLabel
+        spokenName: row.model.spokenName
         cut: row.model.cut
         marksJson: row.model.marksJson
         leaving: row.model.leaving

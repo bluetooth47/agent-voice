@@ -171,6 +171,11 @@ class Persona:
         #: Dropped, never started, by a stop of any kind, a lock, and the
         #: run loop's fresh checks; started only through `Daemon.dispatch`.
         self.next_request: Waiting | None = None
+        #: Turns it has taken by itself, about results it was given, since
+        #: the person last asked it something (announce.UNASKED_MAX).
+        self.unasked = 0
+        #: Times its card's Stop was pressed (wake_listen._capture_opens).
+        self.card_stops = 0
 
     @property
     def main(self) -> bool:

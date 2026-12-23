@@ -28,6 +28,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -2289,6 +2290,60 @@ class TestLevels:
             assert call(d, "main", "ask_agent", {"to": "sora", "question": "hi?"})["ok"]
         assert not [e for e in d.events if e[0] == "say"]
 
+    @staticmethod
+    def _shown(monkeypatch, silenced=False):
+        """notify-send works here: what it was asked to show."""
+        import announce
+        seen = []
+        monkeypatch.setattr(announce, "_run", lambda argv, **k: (
+            seen.append(argv[-1]) or subprocess.CompletedProcess(argv, 0)))
+        monkeypatch.setattr(announce, "silenced", lambda *a, **k: (silenced, "test"))
+        return seen
+
+    def test_a_hand_over_that_was_shown_is_not_also_said(self, agents, monkeypatch):
+        d = agents
+        _theo_chat(d)
+        seen = self._shown(monkeypatch)
+        with in_turn(d, "main"):
+            assert call(d, "main", "delegate", {"to": "sora", "task": f"tidy {CALL_MARK}"})["ok"]
+            d.collab.tick()                         # the 3 seconds still count
+            assert not dispatched(d, "sora")
+            d.collab.stop_from(d._main)
+            _release(d)
+        assert seen == ["Theo gave Sora a task"], "names only, in argv"
+        assert not [e for e in d.events if e[0] == "say"]
+        assert not dispatched(d, "sora")
+
+    def test_with_notifications_silenced_it_is_said(self, agents, monkeypatch):
+        d = agents
+        _theo_chat(d)
+        seen = self._shown(monkeypatch, silenced=True)
+        with in_turn(d, "main"):
+            assert call(d, "main", "delegate", {"to": "sora", "task": "x"})["ok"]
+        assert seen == [] and [e for e in d.events if e[0] == "say"]
+
+    def test_an_outside_server_is_said_even_when_shown(self, agents, monkeypatch):
+        d = agents
+        _theo_chat(d)
+        self._shown(monkeypatch)
+        monkeypatch.setattr(d.collab, "host", lambda a: "llm.example.net" if a == "sora" else "")
+        with in_turn(d, "main"):
+            assert call(d, "main", "delegate", {"to": "sora", "task": "x"})["ok"]
+        said = [e[2] for e in d.events if e[0] == "say"]
+        assert said and "llm.example.net" in said[0]
+
+    @pytest.mark.parametrize("why", ["locked", "yielded"])
+    def test_behind_a_lock_a_notification_is_no_disclosure(self, agents, monkeypatch, why):
+        d = agents
+        _theo_chat(d)
+        seen = self._shown(monkeypatch)
+        with in_turn(d, "main"):
+            setattr(d, why, True)
+            got = call(d, "main", "delegate", {"to": "sora", "task": "x"})
+        setattr(d, why, False)
+        _release(d)
+        assert not got["ok"] and seen == [] and not dispatched(d, "sora")
+
     def test_announce_that_cannot_be_said_sends_nothing(self, agents):
         d = agents
         cid = _theo_chat(d)
@@ -2925,6 +2980,12 @@ class TestAsk:
 
         def side_adapter(p):
             a = ColdSideAgent(["half an answer"], ceiling=8.0)
+            # The turn is over at once and its cancel a moment later, so the
+            # watcher is still inside it when the question ends: without the
+            # join in _ask it outlives the call.
+            stop = a.cancel
+            a.cancel = lambda: (stop(), time.sleep(
+                0.6 if threading.current_thread().name.startswith("ask-watch-") else 0))
             d.sides.append((p.id, a))
             return a
         d.side_adapter = side_adapter
@@ -4107,6 +4168,12 @@ def m27(agents, monkeypatch):
     return d
 
 
+def _history(d):
+    if not d.history.path.exists():
+        return []
+    return [json.loads(line) for line in d.history.path.read_text().splitlines()]
+
+
 def _delegate(d, report_back=True, to="sora"):
     with in_turn(d, "main"):
         got = call(d, "main", "delegate", {"to": to, "task": f"x {CALL_MARK}",
@@ -4119,9 +4186,9 @@ def _delegate(d, report_back=True, to="sora"):
 
 class TestM27CrewWork:
     """Tier 1: work this daemon started and saw end, for every backend that
-    can delegate. The caller speaks up with a fixed line; the target has
-    already said its result in its own voice, and the result itself still
-    waits for the caller's next turn."""
+    can delegate. The target works without speaking; the caller is given a
+    turn of its own to tell the person, or, when it may not have one, the
+    result waits for its next turn."""
 
     def test_a_report_back_task_that_finishes_is_one_event_for_the_caller(self, m27):
         d = m27
@@ -4133,15 +4200,135 @@ class TestM27CrewWork:
         assert (ev.label, ev.other, ev.text) == ("Theo", "Sora", "")
         assert d.shown == ["Sora finished a task for Theo"]
 
-    def test_the_line_is_fixed_and_in_the_callers_voice(self, m27):
-        d = m27
-        _delegate(d)
+    @staticmethod
+    def _quiet_moment(d):
+        """The run loop at a quiet moment, and whatever it started finished."""
         d.announce_poll()
         d.deliver_announcements()
-        assert _until(lambda: d._announcing is None)
-        lines = [entry for entry in d.log if entry[:2] == ("main", "say")]
-        assert lines[-1][2] == "The task I gave Sora is done, and I have the result."
-        assert CALL_MARK not in lines[-1][2] and "Sora here" not in lines[-1][2]
+        _idle(d)
+
+    def test_the_caller_takes_a_turn_of_its_own_and_tells_it(self, m27):
+        import announce
+        d = m27
+        _delegate(d)
+        assert not [e for e in d.log if e[0] == "sora"], "the helper spoke"
+        assert [r.get("said") for r in _history(d) if r["agent_id"] == ""] == []
+        before = len(d._main.agent.sent)
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before + 1
+        prompt = d._main.agent.sent[-1][0]
+        assert prompt.index("The result of the task you gave Sora") \
+            < prompt.index(announce.FINISH_PROMPT)
+        assert "Sora here." in prompt and "The user now says" not in prompt
+        assert [e for e in d.log if e[0] == "main"], "the caller said nothing"
+        row = _history(d)[-1]
+        assert row["unprompted"] is True and row["transcript"] == ""
+        last = d.chats.load(d._main.chat_id)["exchanges"][-1]
+        assert last["kind"] == "unprompted" and last["transcript"] == ""
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before + 1, "told twice"
+
+    def test_a_silent_helper_opens_no_window_and_is_not_who_spoke_last(self, m27):
+        d = m27
+        d.pipe.conversation = True
+        d._last_target = d._main
+        _delegate(d)
+        sora = d.crew["sora"]
+        assert sora.follow_up is False
+        assert d._last_target is d._main and d._recent is not sora
+
+    def test_a_silent_helper_that_fails_says_nothing_itself(self, m27):
+        d = m27
+        d.crew["sora"].agent.send = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))
+        t = _delegate(d)
+        assert t.state == "failed"
+        assert not [e for e in d.log if e[0] == "sora"]
+        self._quiet_moment(d)
+        assert "did not finish" in d._main.agent.sent[-1][0]
+
+    @pytest.mark.parametrize("why", ["locked", "muted", "lent", "silenced"])
+    def test_no_turn_of_its_own_when_it_may_not_be_heard(self, m27, monkeypatch, why):
+        import announce
+        d = m27
+        _delegate(d)
+        before = len(d._main.agent.sent)
+        if why == "locked":
+            d.locked = True
+        elif why == "muted":
+            d.enabled = False
+        elif why == "lent":
+            d.yielded = True
+        else:
+            monkeypatch.setattr(announce, "silenced", lambda *a, **k: (True, "shell"))
+            d._silenced_seen = (0.0, False, "")
+        self._quiet_moment(d)
+        d.locked, d.enabled, d.yielded = False, True, False
+        monkeypatch.setattr(announce, "silenced", lambda *a, **k: (False, "test"))
+        d._silenced_seen = (0.0, False, "")
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before, "and not on the way back either"
+        d.dispatch(d._main, "and now?", {})
+        _idle(d)
+        assert "The result of the task you gave Sora" in d._main.agent.sent[-1][0]
+
+    def test_three_in_a_row_and_then_it_waits_for_the_person(self, m27):
+        d = m27
+        d._main.unasked = 0
+        before = len(d._main.agent.sent)
+        for _ in range(4):
+            _delegate(d)
+            self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before + 3
+        d.dispatch(d._main, "and now?", {})
+        _idle(d)
+        assert "The result of the task you gave Sora" in d._main.agent.sent[-1][0]
+        _delegate(d)
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before + 5, "the person asking starts it again"
+
+    def test_a_stop_drops_the_turn(self, m27):
+        d = m27
+        _delegate(d)
+        before = len(d._main.agent.sent)
+        d.collab.stop_from(d._main)
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before
+
+    def test_a_result_already_handed_over_starts_no_turn(self, m27):
+        d = m27
+        _delegate(d)
+        d.dispatch(d._main, "and now?", {})
+        _idle(d)
+        before = len(d._main.agent.sent)
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before and d.announcer.pending() == 0
+        assert d._main.unasked == 0, "a turn was started for nothing"
+
+    def test_a_link_deleted_before_the_turn_withholds_the_result(self, m27):
+        d = m27
+        _delegate(d)
+        links(d, [])
+        self._quiet_moment(d)
+        assert "Sora here." not in d._main.agent.sent[-1][0]
+
+    def test_the_persons_words_are_never_taken_for_such_a_turn(self, m27):
+        """A readout's payload is carried from turn to turn, mark and all."""
+        d = m27
+        d.dispatch(d._main, "what time is it?", {"unprompted": True, "transcript": "x"})
+        _idle(d)
+        assert "what time is it?" in d._main.agent.sent[-1][0]
+        assert _history(d)[-1]["transcript"] == "what time is it?"
+        assert "unprompted" not in _history(d)[-1]
+
+    def test_it_reports_back_unless_told_not_to(self, m27):
+        d = m27
+        with in_turn(d, "main"):
+            got = call(d, "main", "delegate", {"to": "sora", "task": "x"})
+            assert "telling the user what came of it is yours" in got["text"]
+            assert "in a turn of your own" in got["text"]
+            assert last_task(d).report_back is True
+            _release(d)
+        _idle(d)
 
     def test_the_result_still_reaches_the_callers_next_turn(self, m27):
         d = m27
@@ -4205,9 +4392,9 @@ class TestM27CrewWork:
         d.cfg._values["mainSpeakWhenDone"] = False
         _delegate(d)
         assert len(d.announced) == 1 and d.shown == []
-        d.announce_poll()
-        d.deliver_announcements()
-        assert not [e for e in d.log if e[:2] == ("main", "say") and "task I gave" in e[2]]
+        before = len(d._main.agent.sent)
+        self._quiet_moment(d)
+        assert len(d._main.agent.sent) == before
 
     def test_a_crew_event_is_one_per_task(self, m27):
         d = m27
@@ -5005,3 +5192,18 @@ def test_a_lock_landing_as_the_pass_starts_moves_no_floor(m4b, tmp_path):
         d.locked = False
         gate.set()
     _idle(d)
+
+
+# --- known gaps closed (2026-12-22) -------------------------------------------------
+
+def test_a_task_does_not_start_on_an_agent_answering_a_question(crew):
+    d = crew
+    _theo_chat(d)
+    d.collab.side["sora"] = (None, None)
+    d.pass_command(d._main, "pass this to sora")
+    _release(d)
+    assert not [e for e in d.events if e[0] == "dispatch"]
+    d.collab.side.clear()
+    _release(d)
+    _idle(d)
+    assert ("dispatch", "sora") in d.events

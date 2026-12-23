@@ -94,6 +94,9 @@ class Record:
     #: The external id: "main" for the main agent (`collab.external`).
     id: str
     label: str
+    #: The name it answers to, which can differ from its label: what the
+    #: card tells the person to say.
+    name: str = ""
     #: What its own turn is doing: "idle", "thinking" or "speaking".
     activity: str = "idle"
     transcript: str = ""
@@ -251,7 +254,9 @@ def _card(rec: Record, *, hearing: bool, listening: bool, floor: bool) -> dict:
     if task is not None:
         # The task mark and `for` say whose it is; never the request.
         transcript = ""
-    return {"id": rec.id, "label": rec.label, "state": state, "floor": floor,
+    # Only when it answers to something other than its label.
+    said_as = {"name": rec.name} if rec.name.lower() not in ("", rec.label.lower()) else {}
+    return {"id": rec.id, "label": rec.label, **said_as, "state": state, "floor": floor,
             "transcript": newest(transcript), "reply": newest(reply),
             "kept": newest(kept), "for": task["other"] if task else "",
             # Only on a card with a reply to have been cut: never an empty

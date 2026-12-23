@@ -54,6 +54,9 @@ Panel {
   // is open for and until when, from the daemon. Empty when it is closed.
   property var openMic: ({})
   readonly property bool openMicOn: serviceActive && openMic.until !== undefined
+  // Why it closed by itself, until the next thing asked or it is opened again.
+  readonly property string openMicClosed: serviceActive && !openMicOn && openMic.closed
+    ? "Open mic closed: " + cleanLabel(openMic.closed) + "." : ""
   property real nowMs: Date.now()
   readonly property int openMicMinutes: openMicOn
     ? Math.max(1, Math.ceil((Number(openMic.until) * 1000 - nowMs) / 60000)) : 0
@@ -2088,12 +2091,12 @@ Panel {
       Text {
         width: parent.width
         wrapMode: Text.WordWrap
-        visible: voice.note !== "" || store.error !== ""
-        text: voice.note !== "" ? voice.note : store.error
+        visible: voice.note !== "" || store.error !== "" || voice.openMicClosed !== ""
+        text: voice.note !== "" ? voice.note : store.error !== "" ? store.error : voice.openMicClosed
         // Untrusted only in the sense that everything shown here is, but the
         // rule in this file has no exceptions.
         textFormat: Text.PlainText
-        color: voice.urgent
+        color: voice.note !== "" || store.error !== "" ? voice.urgent : voice.fg
         font.family: voice.fontFamily
         font.pixelSize: Style.font.caption
       }
