@@ -1,0 +1,130 @@
+{
+  "state": "listening",
+  "level_db": -44,
+  "agent": "claude",
+  "level": "ask",
+  "levels": [
+    "ask",
+    "edits",
+    "trusted"
+  ],
+  "posture": "asks before every change",
+  "remembers": true,
+  "overriding": "",
+  "governed": true,
+  "verifier": false,
+  "takes_model": true,
+  "model": "opus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "high",
+  "transcript": "What's on my calendar this afternoon?",
+  "audio_s": 2.4,
+  "ms": 312,
+  "reply": "Two things: the design review at two, and a call with the printer at four thirty.",
+  "latency_ms": 2140,
+  "who": "",
+  "live": {},
+  "crew": [
+    {
+      "id": "sora",
+      "name": "sora",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Amy"
+    },
+    {
+      "id": "hazel",
+      "name": "hazel",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Alba"
+    }
+  ],
+  "_scene": "apps3.json with typing to application agents refused (G1 item 14 (ii)): pick one and the Type line says why instead of offering the field.",
+  "app_agents": [
+    {
+      "id": "file-agent",
+      "label": "File agent",
+      "name": "file agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "web-agent",
+      "label": "Web agent",
+      "name": "web agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "visualizer",
+      "label": "Visualizer",
+      "name": "visualizer",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "sora",
+      "label": "Not Sora",
+      "name": "not sora",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "--line",
+      "label": "Flag",
+      "name": "flag",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "twice",
+      "label": "Twice A",
+      "name": "twice a",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "twice",
+      "label": "Twice B",
+      "name": "twice b",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "person",
+      "label": "You",
+      "name": "you",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "no-label",
+      "label": "   ",
+      "name": "no label",
+      "listen": true,
+      "problem": ""
+    }
+  ],
+  "app_typing": "typing to an application agent is off while Hazel runs on gemini, which has no permission hook and could type to it as you; speak to it instead, or move that agent to Claude Code"
+}

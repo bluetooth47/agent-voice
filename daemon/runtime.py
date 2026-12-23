@@ -10,17 +10,18 @@ Three small concerns that the wake loop should not have to know about:
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
+import stat
+import sys
 import re
 import threading
 import time
-import tomllib
 from pathlib import Path
 
-from paths import (RUNTIME_DIR, SHELL_JSON, VOICE_ID, config_toml, is_supertonic,
+from paths import (DATA_DIR, RUNTIME_DIR, SHELL_JSON, VOICE_ID, config_toml, is_supertonic,
                    piper_voices, voice_id, voice_stem)
-from speech_text import command_mode
 
 PLUGIN_ID = "duaneoca.agentvoice"
 
@@ -126,6 +127,16 @@ def speak_when_done_choice(holder: dict, key: str) -> bool:
     """`speakWhenDone` as written (master plan M27): a missing key is on
     (question 8's default), and a value that is there but is not a bool is
     off -- an announcement nobody can be sure was wanted stays quiet."""
+    if not isinstance(holder, dict) or key not in holder:
+        return True
+    return holder.get(key) is True
+
+
+def listen_choice(holder: dict, key: str) -> bool:
+    """`listen` as written (G1 item 24): whether the wake engine listens for
+    this voice agent's wake phrase. A missing key is on (true by default), and
+    a value that is there but is not a bool is off -- if somebody meant to
+    stop listening and the value is unreadable, stop."""
     if not isinstance(holder, dict) or key not in holder:
         return True
     return holder.get(key) is True
@@ -537,6 +548,16 @@ DEFAULTS = {
     # alias: the fallback config has no page to link agents from.
     "crewLinks": [],
     "crewQuarantine": [],
+    # Application agents (G1 items 2, 8, 24): one entry per approved manifest,
+    # holding its id, fingerprint, parts, approved manifest snapshot, detected
+    # tool pins, granted level, listening switch, the person's program/model/
+    # effort choice, and approval timestamp. Written only by the Application
+    # Agents page; defaults-only in the manifest, no TOML alias.
+    "appAgentApprovals": [],
+    # Crew map teams (G1 item 21): [{"name": "...", "members": [...]}], at most
+    # 16 teams, name 1 to 40 plain characters, members valid ids. Grants
+    # nothing; written only on the Crew map page; defaults-only, no TOML alias.
+    "crewTeams": [],
     # Phase M17: how the main agent is launched (Agent details → Advanced).
     # Whether its conversation is carried from turn to turn (only an
     # explicit false is off: unreadable resumes, as before M17); the
@@ -759,6 +780,7 @@ class Config:
     def _from_toml(self) -> dict:
         self._toml_broken = False
         try:
+            import tomllib
             raw = tomllib.loads(config_toml().read_text())
         except FileNotFoundError:
             return {}
@@ -1031,8 +1053,16 @@ class Config:
         so lists written before the switch existed don't change.
 
         At most MAX_AGENTS, in the order they were added.
+
+        A voice agent whose id an application agent also claims (an approval
+        entry or a manifest folder of that id) is left out too, so the daemon
+        starts neither until one is renamed (G1 item 27); voice_clashes()
+        says why. Application agents themselves are never here (G1 item 22):
+        app_agents() lists them.
         """
-        return self._agents()[0]
+        out = self._agents()[0]
+        clashes = self._clashing([s["id"] for s in out])
+        return [s for s in out if s["id"] not in clashes] if clashes else out
 
     def disabled_agents(self) -> set[str]:
         """The ids of agents that are configured but switched off."""
@@ -1122,6 +1152,10 @@ class Config:
                 "chatSearch": chat_search_choice(entry, "chatSearch"),
                 # Whether it speaks up when background work finishes (M27).
                 "speakWhenDone": speak_when_done_choice(entry, "speakWhenDone"),
+                # Whether the wake engine listens for its wake phrase (G1 item
+                # 24); off leaves typing, Talk and linked agents working. Read
+                # only here; E4a makes the wake roster obey it.
+                "listen": listen_choice(entry, "listen"),
                 "projectDir": folder.strip() if isinstance(folder, str) else "",
                 # Phase M17: how it is launched (Agent details → Advanced):
                 # whether its conversation is resumed, its hung-turn limit,
@@ -1160,7 +1194,18 @@ class Config:
         if not agent_id or agent_id == "main":
             own = tool_choices(self["mainTools"])
         else:
-            spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+            kind, spec = self._who(agent_id)
+            if kind == "app":
+                # An application agent has what its approved manifest names
+                # and nothing it would inherit (G1 item 22, row 14).
+                if not self.settings_readable():
+                    return dict.fromkeys(TOOL_GLOBALS, False)
+                return {k: spec["tools"][k] == "on" for k in TOOL_GLOBALS}
+            if kind == "closed":
+                # An id an application agent claims but that is not one now
+                # (lapsed, revoked, refused, or claimed twice): nobody's
+                # decision is behind it, so not even the globals.
+                return dict.fromkeys(TOOL_GLOBALS, False)
             own = (spec or {}).get("tools") or tool_choices(None)
         out = {k: (own[k] == "on" if own[k] != "inherit" else self.get_bool(g))
                for k, g in TOOL_GLOBALS.items()}
@@ -1200,7 +1245,12 @@ class Config:
         if not agent_id or agent_id == "main":
             own = detected_choices(self["mainTools"])
         else:
-            spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+            kind, spec = self._who(agent_id)
+            if kind == "app":
+                # Its approval's pins for the tools its manifest names, and
+                # nothing shared: sharedTools is every agent's, and an
+                # application agent has only what was approved (row 15).
+                return dict(spec["detected"]), {}
             if spec is None:
                 return {}, {}
             own = spec.get("detected")
@@ -1219,11 +1269,29 @@ class Config:
         if not agent_id or agent_id == "main":
             got = skills_off_choice(self._values.get("mainSkillsOff"))
         else:
-            spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+            kind, spec = self._who(agent_id)
+            if kind == "app":
+                return _app_skills_off(spec)
             if spec is None:
                 return None
             got = spec.get("skillsOff")
         return None if got is None else frozenset(got)
+
+    def skills_home_for(self, agent_id: str | None) -> Path | None:
+        """The Claude Code settings folder skillscan lists `agent_id`'s
+        native skills in (skillscan.native_off): for an application agent
+        approved now, the real folder it was read with (G1 item 3); None for
+        every other agent, which keeps tooldetect.default_roots(). An id an
+        application agent claims that is not one now raises
+        skillscan.SkillsUnknown: no turn is started for it anyway."""
+        if agent_id and agent_id != "main" and self.app_claimed(agent_id):
+            kind, spec = self._who(agent_id)
+            if kind == "app" and spec.get("claudeHome"):
+                return Path(spec["claudeHome"])
+            import skillscan
+            raise skillscan.SkillsUnknown(
+                f"{agent_id} is an application agent that is not approved now")
+        return None
 
     def launch_for(self, agent_id: str | None) -> dict:
         """How this agent is launched (phase M17): {"resume": bool,
@@ -1244,7 +1312,11 @@ class Config:
                     "idle_s": idle_timeout_choice(self._values.get("mainIdleTimeoutS")),
                     "work_s": work_timeout_choice(self._values.get("mainWorkTimeoutS")),
                     "args": None if args is None else tuple(args)}
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        kind, spec = self._who(agent_id)
+        if kind == "app":
+            # The defaults and no extra flags or environment (row 17): a
+            # flag is one more thing nobody approved in the manifest.
+            return default
         if spec is None:
             return default
         args = spec.get("extraArgs")
@@ -1274,7 +1346,11 @@ class Config:
     def takes_communal(self, agent_id: str | None) -> bool:
         """Whether this agent is told the communal rules and defaults and
         given the communal skills (phase M15). `agent_id` is "" or "main"
-        for the main agent, else an extra agent's id."""
+        for the main agent, else an extra agent's id. An id an application
+        agent claims takes nothing from Communal: it is told only what its
+        approved files say (G1 item 22, row 31)."""
+        if agent_id and agent_id != "main" and self.app_claimed(agent_id):
+            return False
         return (agent_id or "main") not in self.communal_off()
 
     def settings_readable(self) -> bool:
@@ -1307,7 +1383,7 @@ class Config:
             return False
         if not agent_id or agent_id == "main":
             return notes_choice(self._values, "mainNotesWrite") == "allow"
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        _kind, spec = self._who(agent_id)
         return bool(spec) and spec.get("notesWrite") == "allow"
 
     def collaboration_for(self, agent_id: str | None) -> str:
@@ -1319,10 +1395,12 @@ class Config:
         nothing. Read fresh by the crew server and the daemon on every call,
         so a change reaches a warm process at once."""
         if not self.settings_readable():
-            return "ask"
+            # An id an application agent claims is "off" whatever the
+            # settings say (G1 item 22: it starts nothing).
+            return "off" if self.app_claimed(agent_id) else "ask"
         if not agent_id or agent_id == "main":
             return collab_choice(self._values, "mainCollaboration")
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        _kind, spec = self._who(agent_id)
         return spec["collaboration"] if spec else "off"
 
     def chat_search_for(self, agent_id: str | None) -> str:
@@ -1337,7 +1415,7 @@ class Config:
             return "off"
         if not agent_id or agent_id == "main":
             return chat_search_choice(self._values, "mainChatSearch")
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        _kind, spec = self._who(agent_id)
         return spec["chatSearch"] if spec else "off"
 
     def speak_when_done_for(self, agent_id: str | None) -> bool:
@@ -1352,7 +1430,7 @@ class Config:
             return False
         if not agent_id or agent_id == "main":
             return speak_when_done_choice(self._values, "mainSpeakWhenDone")
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        _kind, spec = self._who(agent_id)
         return bool(spec) and spec["speakWhenDone"] is True
 
     def accepts_work_for(self, agent_id: str | None) -> bool:
@@ -1362,12 +1440,16 @@ class Config:
         off; settings that cannot be read are on (section 3.4), because this
         only narrows what agents may send and every send is judged by the
         sender's own `collaboration` too. An agent the settings do not have
-        cannot be a target at all."""
+        cannot be a target at all. An application agent approved now always
+        takes work (decided: it has no such setting); one whose approval
+        lapsed takes none."""
         if not self.settings_readable():
-            return True
+            # Not for an id an application agent claims: whether it is
+            # approved cannot be read, so it is no target (as agent_by_id).
+            return not self.app_claimed(agent_id)
         if not agent_id or agent_id == "main":
             return accepts_choice(self._values, "mainAcceptsWork")
-        spec = next((a for a in self.all_agents() if a["id"] == agent_id), None)
+        _kind, spec = self._who(agent_id)
         return bool(spec) and spec["acceptsWork"]
 
     def crew(self):
@@ -1376,11 +1458,32 @@ class Config:
         when either list cannot be read or the settings themselves cannot
         (settings_readable). Built from this Config's values, so a caller
         that wants them fresh -- every collaboration call does -- reads a
-        fresh Config first."""
+        fresh Config first.
+
+        The application agent ids (G1 item 16) are read from the manifests
+        now, on every call, never kept: `apps`, the ones approved now, and
+        `held`, the ones present but not approved (edited, refused, never
+        approved, or claimed twice). So a link into one whose approval has
+        lapsed counts for nothing at once, and comes back as it was when the
+        edited files are approved again."""
+        return self.crew_from(self.app_state())
+
+    def crew_from(self, state: tuple[frozenset, frozenset, str]):
+        """crew(), built from `state`, one app_state() reading: so a caller
+        that keys a cache on the state (collab's sweep) gets the crew of the
+        very same reading, never a second one."""
         import crew_links
+        readable = self.settings_readable()
+        apps, held, why = state if readable else (frozenset(), frozenset(), "")
+        if why:
+            # Which ids are application agents could not be told: a voice
+            # agent whose id a folder may claim, or a link into a waiting
+            # one, cannot be judged, so the crew allows nothing and every
+            # id reads as an application agent (is_application).
+            return crew_links.Crew(None, None, why, apps=(), held=_Unjudged(why))
         return crew_links.Crew.from_raw(self._values.get("crewLinks", []),
                                         self._values.get("crewQuarantine", []),
-                                        readable=self.settings_readable())
+                                        readable=readable, apps=apps, held=held)
 
     def crew_links(self) -> list[dict] | None:
         """`crewLinks`, checked and normalised, or None when it cannot be
@@ -1418,13 +1521,419 @@ class Config:
 
     def agent_by_id(self, agent_id: str | None) -> dict | None:
         """The extra agent with this stable id, or None. What the permission
-        hook and saved chats look an agent up by: a rename keeps the id."""
+        hook and saved chats look an agent up by: a rename keeps the id.
+
+        Also an application agent approved now (G1 item 22): its spec has
+        every key the hook and the crew server read, with `kind` "app" and
+        its granted `level`. Its files are read and fingerprinted again on
+        this call, never remembered, so an edit since the approval gives
+        None at once (G1 item 10). An id a voice agent and an application
+        agent both claim is None for both (G1 item 27)."""
         if not agent_id:
             return None
         for spec in self.agents():
             if spec["id"] == agent_id:
                 return spec
-        return None
+        if any(s["id"] == agent_id for s in self._agents()[2]):
+            return None             # a voice agent switched off, or one claimed twice
+        return self._app_spec(agent_id)
+
+    # --- application agents (E1b) ---------------------------------------------------
+    #
+    # Read from the manifests folder and `appAgentApprovals` on every call:
+    # "approved" is never kept on this object, because a manifest changes
+    # with no setting changing at all (CLAUDE.md, "anything read from a file
+    # is reconciled outside the config-changed guard"). Everything fails
+    # closed: settings that cannot be read, a folder that cannot be read, an
+    # approvals list that is not one, a fingerprint key or a Claude Code
+    # settings folder that cannot be found, each give no application agent
+    # and a reason, never a stale or partial approval.
+
+    def _approval_ids(self) -> set[str]:
+        """The ids `appAgentApprovals` names, valid or not as entries, each
+        a claim on its id. A list that is not one names none (and approves
+        none: appagents refuses it)."""
+        raw = self._values.get("appAgentApprovals")
+        if not isinstance(raw, list):
+            return set()
+        return {e["id"] for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)
+                and _AGENT_ID.fullmatch(e["id"])}
+
+    def _who(self, agent_id: str) -> tuple[str, dict | None]:
+        """Who an extra id is, for the per-agent accessors: ("voice", spec)
+        for a voice agent the settings accept (switched off included, as
+        before); ("app", spec) for an application agent approved now;
+        ("closed", None) for an id an application agent claims that is
+        neither -- lapsed, revoked, refused, or claimed by a voice agent too
+        -- which every accessor answers as shut; ("none", None) otherwise."""
+        claimed = self.app_claimed(agent_id)
+        spec = next((a for a in self._agents()[2] if a["id"] == agent_id), None)
+        if spec is not None:
+            return ("closed", None) if claimed else ("voice", spec)
+        if claimed:
+            app = self._app_spec(agent_id)
+            return ("app", app) if app is not None else ("closed", None)
+        return "none", None
+
+    def app_claimed(self, agent_id: str | None) -> bool:
+        """Whether an application agent claims `agent_id`: an approval entry
+        names it, or the manifests folder has an entry of that name. A name
+        lookup only, nothing read or hashed, so it is cheap enough for every
+        listing. A folder that cannot be looked in claims it (closed). A
+        reserved id is never claimed: no manifest may take it (a folder
+        named `main` is refused, never the main agent's double)."""
+        if (not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id)
+                or agent_id in APP_RESERVED_IDS):
+            return False
+        return agent_id in self._approval_ids() or _manifest_present(agent_id)
+
+    def _clashing(self, ids) -> dict[str, str]:
+        """{id: why} for the voice agent ids in `ids` an application agent
+        also claims (G1 item 27): neither is started until one is renamed."""
+        out = {}
+        approved = self._approval_ids()
+        for agent_id in ids:
+            if agent_id in approved:
+                out[agent_id] = (f"the id {agent_id} is also an application agent's (it has an "
+                                 f"approval on the Application Agents tab); rename one of them")
+            elif _manifest_present(agent_id):
+                out[agent_id] = (f"the id {agent_id} is also an application agent's (a folder "
+                                 f"of that name is in {app_agents_dir()}); rename one of them")
+        return out
+
+    def voice_clashes(self) -> dict[str, str]:
+        """{voice agent id: why it is not started}: each voice agent, switched
+        off ones included, whose id an application agent also claims (G1 item
+        27). For the Agents page, which says why on its card."""
+        return self._clashing([s["id"] for s in self._agents()[2]])
+
+    def _app_taken(self, leftover: bool = True) -> dict:
+        """What the main agent and the voice agents hold, for appagents'
+        `taken` (G1 items 1 and 27): ids, wake phrases, and names a display
+        name must not read as. Switched-off voice agents included: their
+        names stay taken. With `leftover` (FXB 6) also what agents removed
+        before left (_leftover_ids); a caller that reads only "ids" passes
+        False and no folder is listed."""
+        voice = self._agents()[2]
+        phrase = " ".join(self.get_str("phrase").lower().split())
+        phrases = {p for p in (phrase, *_oww_phrases(self.get_str("owwModel"))) if p}
+        phrases |= {s["name"] for s in voice}
+        names = phrases | {s["label"] for s in voice} | {self.main_label()}
+        ids = {"main"} | {s["id"] for s in voice}
+        out = {"ids": ids, "phrases": sorted(phrases), "names": sorted(n for n in names if n)}
+        if leftover:
+            out["leftover"] = self._leftover_ids(ids)
+        return out
+
+    def _leftover_ids(self, voice_ids: set) -> dict:
+        """What an agent removed before left under its id (FXB 6), for
+        appagents' `taken`: {"links": ids, "folders": ids, "why": "",
+        "approved": the ids with an approval entry}.
+
+        Removing a voice agent drops its entry and moves its folder to the
+        trash, and nothing more: its Crew map links stay, matching nothing,
+        so that Restore brings it back linked (crew_links: an unknown id is
+        an agent removed), and a hand edit of the list leaves its folder in
+        AGENTS_DIR too. A manifest that took the id would, once approved,
+        have those links count as its own (crew_links reads a link by id)
+        and that folder as its own (its notes live there). So an id that
+        links or a folder name, and that is held by no agent now -- not
+        main, not a voice agent (switched off included), and not an
+        application agent with an approval entry, whose links and notes they
+        are (a link to an id with none could not be written: `crew check`
+        refuses one; revoke and remove drop them) -- is a leftover, and
+        appagents refuses a manifest claiming it. `why` is set, and every
+        id with no approval entry is refused, when either cannot be read:
+        unsure is a refusal, never an inheritance."""
+        approved = self._approval_ids()
+        held = set(voice_ids) | approved
+        out = {"links": [], "folders": [], "why": "", "approved": sorted(approved)}
+        raw = self._values.get("crewLinks", [])
+        if not isinstance(raw, list):
+            out["why"] = "the Crew map's links cannot be read"
+        else:
+            ends = {e.get(k) for e in raw if isinstance(e, dict) for k in ("from", "to")}
+            out["links"] = sorted(i for i in ends
+                                  if isinstance(i, str) and _AGENT_ID.fullmatch(i)
+                                  and i not in held)
+        import paths
+        try:
+            with os.scandir(paths.AGENTS_DIR) as it:
+                # Folders only (FXB round 1): a plain file under an id's name
+                # is nobody's folder, and agentfs refuses a link as one.
+                found = {e.name for e in it
+                         if not e.name.startswith(".") and _AGENT_ID.fullmatch(e.name)
+                         and e.name not in held and e.is_dir(follow_symlinks=False)}
+        except (FileNotFoundError, NotADirectoryError):
+            found = set()
+        except (OSError, ValueError):
+            found = set()
+            out["why"] = out["why"] or "the agents' folders cannot be listed"
+        # An application agent's own folder from before it was revoked or
+        # removed is not here: the revoke that dropped its approval moved it
+        # to the trash (trash_app_folder), so a folder under an id nobody
+        # holds is always someone else's or one that could not be moved,
+        # and both are refused until the person moves them away.
+        out["folders"] = sorted(found)
+        return out
+
+    def app_view(self, keep_buffers_for: str | None = None) -> "AppView":
+        """Every application agent folder, read, checked against the voice
+        agents and fingerprinted now (appagents.load_all), with the approval
+        entries and the Claude Code settings folder it was read with. Never
+        cached: each call reads the files again. Settings that cannot be read
+        give no agents and say so."""
+        import appagents
+        if not self.settings_readable():
+            why = "the settings can't be read, so no application agent is used until they can"
+            return AppView(appagents.Listing([], why), why, None, "", {})
+        approvals = self._values.get("appAgentApprovals", [])
+        if not isinstance(self._values.get("voiceAgents", []), list):
+            # Who holds which id, wake phrase and name cannot be told, so no
+            # manifest can be checked against them (G1 item 27): closed.
+            why = ("voiceAgents in the settings is not a list, so which ids and wake phrases "
+                   "the voice agents hold cannot be told; no application agent is used")
+            return AppView(appagents.Listing([], why), why, None, "", {}, judged=False)
+        if not self._approval_ids() and not _folder_has_entries():
+            # Nothing claims anything: no folder to read and no approval to
+            # check, so no helper is run and no file is hashed (the crew is
+            # read on every collaboration call and every poll).
+            why = "" if isinstance(approvals, list) else \
+                "appAgentApprovals is not a list, so no application agent is approved"
+            return AppView(appagents.Listing([], ""), why, None, "", {})
+        taken = self._app_taken()
+        key = _fingerprint_key()
+        # The daemon's own stamp-keyed cache (G1 item 10 (ii), amendment 7):
+        # only where use_app_cache() switched it on, never for a launch
+        # (which asks for the buffers), and never in the hook or a server,
+        # which always hash.
+        cache = keep_buffers_for is None and _APP_CACHE["on"]
+        stamp = _app_cache_key(approvals, taken, key) if cache else None
+        hit = _app_cache_get(stamp)
+        if hit is not None:
+            return hit
+        home, home_why = _claude_home_now(cache)
+        listing = appagents.load_all(app_agents_dir(), approvals, key=key,
+                                     claude_home=home,
+                                     taken=taken,
+                                     keep_buffers_for=keep_buffers_for)
+        why = listing.problem
+        if not why and not isinstance(approvals, list):
+            why = "appAgentApprovals is not a list, so no application agent is approved"
+        view = AppView(listing, why, home, home_why, _approval_entries(approvals),
+                       judged=not listing.problem)
+        _app_cache_put(stamp, view)
+        return view
+
+    def _app_spec(self, agent_id: str, view: "AppView | None" = None) -> dict | None:
+        """The spec of the application agent `agent_id` if it is approved
+        now, else None. Read fresh (app_view) unless `view` is that reading."""
+        if not self.settings_readable() or agent_id not in self._approval_ids():
+            return None
+        view = view or self.app_view()
+        agent = view.listing.get(agent_id)
+        entry = view.entries.get(agent_id)
+        if agent is None or entry is None or not agent.ok or not agent.approved:
+            return None
+        if view.home is None:
+            return None
+        return _app_spec_from(agent, entry, view.home)
+
+    def app_agents(self) -> list[dict]:
+        """The application agents approved now, each as agent_by_id gives it
+        (G1 item 22's `Config.app_agents()`). Read fresh on every call.
+        None is read at all when nothing is approved (no entry in
+        appAgentApprovals): the roster and the wake names ask on every poll."""
+        if not self.settings_readable() or not self._approval_ids():
+            return []
+        view = self.app_view()
+        out = []
+        for agent in view.listing.approved():
+            spec = self._app_spec(agent.id, view)
+            if spec is not None:
+                out.append(spec)
+        return out
+
+    def app_agent(self, agent_id: str | None, launched: str | None = None,
+                  keep_buffers: bool = False):
+        """The appagents.AppAgent `agent_id` as read now, if it is approved
+        now (and, with `launched`, was started under the fingerprint it has
+        now: G1 item 10), else None. With `keep_buffers` its skill files'
+        bytes are kept too, so a launch uses the bytes that were hashed."""
+        if not isinstance(agent_id, str) or agent_id not in self._approval_ids():
+            return None
+        view = self.app_view(keep_buffers_for=agent_id if keep_buffers else None)
+        if self._app_spec(agent_id, view) is None:
+            return None
+        agent = view.listing.get(agent_id)
+        if launched is not None:
+            import appagents
+            if appagents.approval_refusal(agent, self._values.get("appAgentApprovals"),
+                                          launched):
+                return None
+        return agent
+
+    def app_refusal(self, agent_id: str | None, launched: str | None = None) -> str:
+        """Why `agent_id` is not an application agent approved now ("" when
+        it is), with `launched` the fingerprint a process was started under
+        (G1 items 9, 10). Agent Voice's own sentence, for a card or a log."""
+        import appagents
+        if not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+            return "that is not an agent id"
+        view = self.app_view()
+        if view.why and not view.listing.agents:
+            return view.why
+        agent = view.listing.get(agent_id)
+        if agent is None:
+            return "there is no such application agent"
+        clash = _with_clash(agent, self._app_taken(leftover=False)["ids"] - {"main"})
+        if clash and clash != agent.problems:
+            return clash[0]
+        why = appagents.approval_refusal(agent, self._values.get("appAgentApprovals"), launched)
+        if why:
+            return _home_reason(why, view)
+        return "" if self._app_spec(agent_id, view) is not None else "it is not approved"
+
+    def app_ids(self) -> tuple[frozenset, frozenset]:
+        """(`apps`, `held`) for crew_links (G1 item 16), read now: the ids of
+        application agents approved now, and every other id an application
+        agent claims -- a folder present but not approved for any reason, or
+        an approval entry whose agent is not approved now. Ids only, each a
+        valid agent id, so the Crew never closes on a stray folder name."""
+        apps, held, why = self.app_state()
+        return (apps, held) if not why else (frozenset(), _Unjudged(why))
+
+    def app_state(self) -> tuple[frozenset, frozenset, str]:
+        """(`apps`, `held`, why): app_ids with the reason, "" when the ids
+        could be judged. When they could not (the manifests folder or
+        voiceAgents cannot be read) both sets are empty and `why` says why:
+        every crew decision then closes (crew(); app_ids hands crew_links a
+        `held` it refuses). Comparable, so the sweep can key a cache on it."""
+        if not self.settings_readable():
+            return frozenset(), frozenset(), ""
+        view = self.app_view()
+        if not view.judged:
+            return frozenset(), frozenset(), (view.why or "the application agents cannot be "
+                                              "read, so no crew link is followed")
+        apps = frozenset(s["id"] for s in (self._app_spec(a.id, view)
+                                           for a in view.listing.approved()) if s)
+        present = {a.id for a in view.listing.agents
+                   if _AGENT_ID.fullmatch(a.id) and a.id not in APP_RESERVED_IDS}
+        present |= self._approval_ids() - set(APP_RESERVED_IDS)
+        return apps, frozenset(present - apps), ""
+
+    def app_changes(self, agent_id: str | None) -> list[dict] | None:
+        """The declared changes of the application agent `agent_id` approved
+        now (G1 item 4), each as the manifest writes it; None when it is not
+        one now. For the hook (E2a, E2b)."""
+        spec = self._app_spec(agent_id) if isinstance(agent_id, str) else None
+        return None if spec is None else json.loads(json.dumps(spec["changes"]))
+
+    def app_exclusions(self, agent_id: str | None) -> dict | None:
+        """Whether the application agent `agent_id` approved now has excluded
+        paths (G1 items 3, 5): {"on": bool, "ignoreFile": its ignore file's
+        absolute path, or ""}. The matcher (E3a) reads that file fresh and it
+        can only add. None when it is not one now. Nothing guards by this
+        reading: the permission hook never calls it, and reads the same two
+        fields from the spec its own gate passed
+        (permission_hook.exclusion_refusal), which refuses when there is
+        none."""
+        spec = self._app_spec(agent_id) if isinstance(agent_id, str) else None
+        if spec is None:
+            return None
+        return {"on": spec["excludedPaths"], "ignoreFile": spec["ignoreFile"]}
+
+    def app_fingerprint(self, agent_id: str | None) -> str:
+        """The fingerprint the application agent `agent_id` is approved
+        under, made now from its files; "" when it is not approved now (and
+        "" never matches anything: G1 item 10)."""
+        spec = self._app_spec(agent_id) if isinstance(agent_id, str) else None
+        return spec["fingerprint"] if spec else ""
+
+    def caller_refusal(self, word: str | None) -> str:
+        """Why `word` is not a caller an application agent may be launched
+        for ("" when it is: G1 item 9): the person (PERSON_CALLER), the main
+        agent, or a voice agent agent_by_id finds now. An application agent
+        is never a caller (no chains), and a word naming nobody is refused,
+        never read as Ask. Settings that cannot be read refuse every word."""
+        if not self.settings_readable():
+            return "the settings can't be read, so who is asking cannot be checked"
+        if word == PERSON_CALLER or word == "main":
+            return ""
+        if not isinstance(word, str) or not _AGENT_ID.fullmatch(word):
+            return "the caller is not the person or an agent id"
+        if word in APP_RESERVED_IDS:
+            # "you", "person", "communal", "guide": words that read as the
+            # person or as Communal elsewhere (G1 item 1), never a caller,
+            # even when a voice agent's id is spelled so.
+            return f"the caller word {word} is reserved, and names no caller"
+        spec = self.agent_by_id(word)
+        if spec is None:
+            return f"the caller {word} is no agent here now"
+        if spec.get("kind") == "app":
+            return f"the caller {word} is an application agent, and those start nothing"
+        return ""
+
+    def caller_known(self, word: str | None) -> bool:
+        """caller_refusal(word) == ""."""
+        return self.caller_refusal(word) == ""
+
+    def app_report(self) -> dict:
+        """`agentvoice app list --json`, in the shape G1 item 6 froze."""
+        return _app_report(self)
+
+    # --- running them (E4a) ---------------------------------------------------------
+
+    def listened_agents(self) -> list[dict]:
+        """Every extra agent whose wake phrase the wake engine listens for
+        (G1 item 24): the voice agents that are switched on with `listen`
+        on, then the application agents approved now with `listen` on, each
+        {"id", "name" (its wake phrase), "label", "kind"}. Never the main
+        agent, which is always listened for and is not here at all. A phrase
+        a voice agent holds is never an application agent's (appagents
+        refuses it), and none is here twice.
+
+        Read on every call: an application agent's approval comes from its
+        files, so one edited since is gone on the next call with no setting
+        moved (the daemon reads through its stamp-keyed cache: use_app_cache)."""
+        out = [{"id": s["id"], "name": s["name"], "label": s["label"], "kind": "voice"}
+               for s in self.agents() if s.get("listen", True) is True]
+        seen = {a["name"] for a in out}
+        for s in self.app_agents():
+            if s.get("listen") is True and s["name"] not in seen:
+                seen.add(s["name"])
+                out.append({"id": s["id"], "name": s["name"], "label": s["label"],
+                            "kind": "app"})
+        return out
+
+    def app_typing_refusal(self) -> str:
+        """Why a typed line to an application agent is not taken now, "" when
+        it is (G1 item 14, its interim rule (ii)). The typed folder and
+        `agentvoice type` are guarded by the permission hook's text match, and
+        an agent on a backend with no hook never reaches that match: it could
+        type to an application agent as the person. So while any agent that
+        runs here is on such a backend, a typed line to an application agent
+        is refused and this says why; speaking to it still works. Until the
+        popup check (item 14 (i), with click to talk) exists."""
+        if not self.settings_readable():
+            return ("the settings can't be read, so whether every agent here has the permission "
+                    "hook cannot be told; type to it once they can")
+        from adapters import main_program
+        unguarded = []
+        main = "endpoint" if self.main_endpoint() is not None else (
+            main_program(self.get_str("mainProgram")) or "")
+        if main and main not in HOOKED_PROGRAMS:
+            unguarded.append(("the main agent", main))
+        for s in self._agents()[0]:
+            if s.get("agent") and s.get("agent") not in HOOKED_PROGRAMS:
+                unguarded.append((s["label"], s["agent"]))
+        if not unguarded:
+            return ""
+        who, program = unguarded[0]
+        more = f" (and {len(unguarded) - 1} more)" if len(unguarded) > 1 else ""
+        return (f"typing to an application agent is off while {who}{more} runs on {program}, "
+                f"which has no permission hook and could type to it as you; speak to it "
+                f"instead, or move that agent to Claude Code")
 
     def narration(self, spec: dict | None = None) -> str:
         """How much an agent says while it works: its own choice on its
@@ -1444,6 +1953,7 @@ class Config:
         Read on every transcript, so a change applies to the next one."""
         if not self.settings_readable():
             return "alone"
+        from speech_text import command_mode
         return command_mode(self["commandsInSentences"])
 
     def chat_summaries(self) -> str:
@@ -1519,6 +2029,2860 @@ def endpoint_entry(url, model, is_agent=False, timeout_s=0,
 
 #: How much progress talk: nothing, the stage, or files and searches too.
 NARRATION_LEVELS = ("off", "brief", "detailed")
+
+
+# --- application agents (E1b) -------------------------------------------------------
+
+#: The caller word for the person (G1 item 9): `=` is outside an agent id's
+#: letters, so no agent id can spell it.
+PERSON_CALLER = "=person"
+
+#: The permission levels, lowest first: a grant is the asked level or lower.
+_LEVELS = ("ask", "edits", "trusted")
+
+#: Ids no manifest may take (appagents.RESERVED_IDS, which a test holds
+#: equal): runtime.RESERVED_IDS plus the words that read as the person or as
+#: Communal. None is ever an application agent's, so none is ever claimed,
+#: revoked, or accepted as a caller word (but "main", the main agent).
+APP_RESERVED_IDS = ("main", "guide", "person", "communal", "you")
+
+
+class AppView:
+    """One reading of the application agents: the appagents.Listing, why
+    there are none at all ("" when the folder was listed), the Claude Code
+    settings folder they were fingerprinted with (None when it could not be
+    told, and `home_why` says why), and the approval entries by id (ids given
+    twice left out: they approve nothing). `judged` is False when which ids
+    the application agents hold could not be told at all (the folder or
+    voiceAgents could not be read): then every crew decision closes.
+
+    A plain class rather than a dataclass: the permission hook imports this
+    module on every tool call, and `dataclasses` costs it milliseconds there
+    (G1 amendment 7)."""
+    __slots__ = ("listing", "why", "home", "home_why", "entries", "judged")
+
+    def __init__(self, listing, why: str, home: Path | None, home_why: str, entries: dict,
+                 judged: bool = True) -> None:
+        self.listing, self.why, self.home, self.home_why = listing, why, home, home_why
+        self.entries, self.judged = entries, judged
+
+    def __repr__(self) -> str:
+        return f"AppView(why={self.why!r}, home={self.home!r}, judged={self.judged})"
+
+
+class _Unjudged:
+    """A `held` crew_links refuses (it is no list of ids), carrying why the
+    application agents could not be read: what app_ids hands a caller that
+    has no other way to say "closed" (cli_crew's check_write)."""
+    __slots__ = ("why",)
+
+    def __init__(self, why: str) -> None:
+        self.why = why
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, _Unjudged) and other.why == self.why
+
+    def __hash__(self) -> int:
+        return hash(("unjudged", self.why))
+
+    def __repr__(self) -> str:
+        return f"<application agents not read: {self.why}>"
+
+
+def _oww_phrases(model: str) -> set[str]:
+    """The wake phrases an openWakeWord `owwModel` is said as: its name with
+    "_" as spaces, and, for one given as an .onnx path, the file stem as
+    verifier.resolve_model keys it, with and without a bundled model's
+    version suffix ("hey_jarvis_v0.1")."""
+    model = (model or "").strip()
+    if not model:
+        return set()
+    stems = {model}
+    if model.endswith(".onnx"):
+        stems = {Path(model).stem}
+    stems |= {re.sub(r"_v\d+(\.\d+)*$", "", s) for s in stems}
+    return {" ".join(s.replace("_", " ").lower().split()) for s in stems} - {""}
+
+
+def app_agents_dir() -> Path:
+    """$XDG_CONFIG_HOME/agentvoice/app-agents (G1 item 2), the folder
+    appagents.manifests_dir() names. Here so the cheap name lookups
+    (app_claimed, in every listing) need not import appagents."""
+    import paths
+    return paths.CONFIG_DIR / "app-agents"
+
+
+def _fingerprint_key() -> bytes | None:
+    """The fingerprint key (tooldetect.tool_key) when one exists, else None,
+    which approves nothing. Never made here: reading the settings must write
+    nothing, and with no key no approval can hold anyway. `agentvoice app
+    list` makes it, so the tab can show a fingerprint to approve."""
+    import tooldetect
+    try:
+        if not tooldetect._key_path().exists():
+            return None
+    except (OSError, AttributeError):
+        return None
+    return tooldetect.tool_key()
+
+
+# --- the daemon's cache of the application agents (G1 item 10 (ii), amendment 7) ---
+#
+# Every listing the daemon makes asks which application agents are approved:
+# the wake roster, each prompt's roster, the personas, the published state,
+# every poll. Hashing every file of every agent each time measured past the
+# 5 ms G1 item 10 allows, so the daemon -- and only the daemon -- reads
+# through this cache, keyed by the stamps (size, times, inode) of every
+# entry in the manifests folder and in each installed skill's folder, the
+# approvals as written, what the voice agents hold, the fingerprint key and
+# the Claude Code settings folder. A stamp that moves reads everything
+# again. The hook and the servers' gate never switch it on, so they always
+# hash; a launch never reads through it (it asks for the buffers). Entries
+# are also read again every APP_CACHE_MAX_S whatever the stamps say: a skill
+# of the same name appearing in another skills folder moves no stamp here.
+
+APP_CACHE_MAX_S = 30.0
+#: The most entries stamped under the manifests folder or one skill folder;
+#: past it nothing is cached (every read hashes, as without the cache).
+_STAMP_ENTRIES_MAX = 4096
+_APP_CACHE: dict = {"on": False, "key": None, "view": None, "at": 0.0,
+                    "home": None, "home_at": 0.0}
+
+
+def use_app_cache(on: bool = True) -> None:
+    """Switch the daemon's stamp-keyed cache of the application agents on
+    (wake_listen.main, the daemon's own process) or off. Off by default, so
+    every other process -- the permission hook, the crew and desktop
+    servers, the CLI -- hashes on every read (G1 item 10)."""
+    _APP_CACHE.update(on=bool(on), key=None, view=None, at=0.0, home=None, home_at=0.0)
+
+
+def _tree_stamp(root, limit: int = _STAMP_ENTRIES_MAX):
+    """(path, mode, inode, size, mtime_ns, ctime_ns) for `root` and every
+    entry under it, never following a link, sorted; None when it cannot all
+    be stamped (too many entries, an error other than not being there)."""
+    out = []
+    todo = [str(root)]
+    try:
+        st = os.lstat(todo[0])
+    except FileNotFoundError:
+        return (("absent", str(root)),)
+    except OSError:
+        return None
+    out.append((todo[0], st.st_mode, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    if not stat.S_ISDIR(st.st_mode):
+        return tuple(out)
+    while todo:
+        here = todo.pop()
+        try:
+            with os.scandir(here) as it:
+                for e in it:
+                    if len(out) > limit:
+                        return None
+                    s = e.stat(follow_symlinks=False)
+                    out.append((e.path, s.st_mode, s.st_ino, s.st_size, s.st_mtime_ns,
+                                s.st_ctime_ns))
+                    if stat.S_ISDIR(s.st_mode):
+                        todo.append(e.path)
+        except OSError:
+            return None
+    return tuple(sorted(out))
+
+
+def _app_cache_key(approvals, taken, key):
+    """The stamp the cache is keyed by, or None when one cannot be made
+    (then nothing is cached and the read hashes)."""
+    try:
+        import hashlib
+        tree = _tree_stamp(app_agents_dir())
+        if tree is None:
+            return None
+        skills = []
+        view = _APP_CACHE["view"]
+        if view is not None:
+            for agent in view.listing.agents:
+                for sk in getattr(agent, "skills", ()):
+                    if getattr(sk, "folder", ""):
+                        got = _tree_stamp(sk.folder)
+                        if got is None:
+                            return None
+                        skills.append(got)
+        return (json.dumps(approvals, sort_keys=True, default=str),
+                json.dumps(taken, sort_keys=True, default=str),
+                hashlib.sha256(key).hexdigest() if key else "",
+                os.environ.get("CLAUDE_CONFIG_DIR", ""), os.environ.get("PATH", ""),
+                os.environ.get("HOME", ""), tree, tuple(skills))
+    except Exception:  # noqa: BLE001 -- no stamp is no cache, never a stale answer
+        return None
+
+
+def _app_cache_get(stamp):
+    if stamp is None or _APP_CACHE["key"] != stamp:
+        return None
+    if time.monotonic() - _APP_CACHE["at"] >= APP_CACHE_MAX_S:
+        return None
+    return _APP_CACHE["view"]
+
+
+def _app_cache_put(stamp, view) -> None:
+    if stamp is None:
+        return
+    _APP_CACHE.update(key=stamp, view=view, at=time.monotonic())
+
+
+def _claude_home_now(cached: bool) -> tuple[Path | None, str]:
+    """resolve_claude_home(), its folder made real (so switching account
+    behind a link to it changes the fingerprint and lapses every approval:
+    G1 item 3). With `cached` (the daemon's cache), the answer of the last
+    APP_CACHE_MAX_S: Omarchy's helper is a process, and every listing would
+    run it. A launch never uses that: it resolves again and pins the
+    account (app_launch_env)."""
+    if cached and _APP_CACHE["home"] is not None \
+            and time.monotonic() - _APP_CACHE["home_at"] < APP_CACHE_MAX_S:
+        return _APP_CACHE["home"]
+    home, home_why = resolve_claude_home()
+    if home is not None:
+        home = Path(os.path.realpath(home))
+    if cached:
+        _APP_CACHE.update(home=(home, home_why), home_at=time.monotonic())
+    return home, home_why
+
+
+#: Where a revoked or removed application agent's own folder in the agents'
+#: folders (its notes) goes (G1, the person's follow-up of 2026-12-21):
+#: AGENTS_DIR/.trash/<id>-<YYYY-MM-DDTHHMMSS>/, moved there whole by a
+#: rename on the same filesystem, never deleted and never emptied by Agent
+#: Voice. The voice agents' trash is the same folder; their entries are
+#: named <id>-<19 digits> (agentfs._TRASHED), so neither is taken for the
+#: other. No agent reads, writes, lists or searches it, at any level
+#: (permission_hook.trash_refusal); only the person puts a folder back, by
+#: hand (docs/app-agents/recipe.md).
+APP_TRASH = ".trash"
+#: The most names tried for one move: `<id>-<time>`, then `-2` and up.
+APP_TRASH_TRIES = 50
+
+
+def app_trash_dir() -> Path:
+    import paths
+    return paths.AGENTS_DIR / APP_TRASH
+
+
+def trash_app_folder(agent_id: str) -> tuple[str, str]:
+    """Move `agent_id`'s folder in the agents' folders into the trash, once
+    a revoke has dropped its approval, so an agent of that id approved
+    later starts with a fresh, empty folder and inherits none of its notes.
+    Returns (the name it now has in the trash, why it was not moved): ("",
+    "") when there is no folder to move, (name, "") when moved, ("", why)
+    when it could not be, in which case it stays where it is and a later
+    approval of that id is refused as a leftover (Config._leftover_ids)
+    until the person moves it.
+
+    The agents' folder is opened once without following a link; the agent's
+    folder and the trash are opened from it the same way, so a link (to
+    anywhere) is never followed and never moved, and the folder that is
+    moved is the one that was looked at: renameat2 with RENAME_NOREPLACE,
+    which never replaces anything, fails where it is missing, and fails
+    rather than copy across filesystems; after it the moved entry must be
+    that very folder (device and inode). A name already taken (two moves in
+    one second, or one the person made) gets the next free `-N`. Called
+    under the revoke lock."""
+    import paths
+    if not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+        return "", "it is not an agent id"
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    root_fd = agent_fd = trash_fd = None
+    try:
+        try:
+            root_fd = os.open(str(paths.AGENTS_DIR), flags)
+        except FileNotFoundError:
+            return "", ""
+        except OSError as e:
+            return "", f"the agents' folders cannot be opened ({e.strerror or 'not a real folder'})"
+        try:
+            agent_fd = os.open(agent_id, flags, dir_fd=root_fd)
+        except FileNotFoundError:
+            return "", ""
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                return "", ""               # a link or a file is nobody's folder
+            return "", f"its folder cannot be opened ({e.strerror})"
+        opened = os.fstat(agent_fd)
+        if not stat.S_ISDIR(opened.st_mode) or opened.st_uid != os.getuid():
+            return "", "its folder is not one of this account's"
+        if _renameat2_fn() is None:
+            return "", "this system has no renameat2 (glibc 2.28 or newer), so it cannot be moved safely"
+        try:
+            os.mkdir(APP_TRASH, 0o700, dir_fd=root_fd)
+        except FileExistsError:
+            pass
+        except OSError as e:
+            return "", f"the trash cannot be made ({e.strerror})"
+        try:
+            trash_fd = os.open(APP_TRASH, flags, dir_fd=root_fd)
+        except OSError:
+            return "", "the trash is not a real folder (a link or a file)"
+        stamp = time.strftime("%Y-%m-%dT%H%M%S")
+        name = ""
+        for n in range(1, APP_TRASH_TRIES + 1):
+            name = f"{agent_id}-{stamp}" if n == 1 else f"{agent_id}-{stamp}-{n}"
+            now = os.stat(agent_id, dir_fd=root_fd, follow_symlinks=False)
+            if (now.st_dev, now.st_ino) != (opened.st_dev, opened.st_ino):
+                return "", "it was replaced while it was being moved"
+            try:
+                _renameat2(root_fd, agent_id, trash_fd, name)
+                break
+            except FileExistsError:
+                continue
+            except OSError as e:
+                if e.errno == errno.EXDEV:
+                    return "", "the trash is on another filesystem, and it is never copied"
+                return "", f"it could not be moved ({e.strerror})"
+        else:
+            return "", "no free name for it in the trash"
+        # After the move (G1 round 1): the trash must still be the folder at
+        # its own place, and what was moved the folder that was checked. A
+        # trash renamed away while this ran would have taken it out of the
+        # agents' folders, and a folder swapped in at the last moment is not
+        # the one that was judged: either is put back where it was, and the
+        # move refused.
+        why = ""
+        try:
+            moved = os.stat(name, dir_fd=trash_fd, follow_symlinks=False)
+            if (moved.st_dev, moved.st_ino) != (opened.st_dev, opened.st_ino):
+                why = "what was moved is not the folder that was checked (it was replaced while this ran)"
+            held = os.fstat(trash_fd)
+            here = os.stat(APP_TRASH, dir_fd=root_fd, follow_symlinks=False)
+            if not why and (here.st_dev, here.st_ino) != (held.st_dev, held.st_ino):
+                why = "the trash was moved away while this ran"
+        except OSError:
+            why = why or "the trash was moved away while this ran"
+        if why:
+            try:
+                _renameat2(trash_fd, name, root_fd, agent_id)
+            except OSError as e:
+                return "", (f"{why}, and putting it back failed ({e.strerror or type(e).__name__}): "
+                            f"it is {name} in what was the trash")
+            return "", f"{why}, so it was put back"
+        return name, ""
+    except OSError as e:
+        return "", f"it could not be moved ({e.strerror or type(e).__name__})"
+    finally:
+        for fd in (root_fd, agent_fd, trash_fd):
+            if fd is not None:
+                os.close(fd)
+
+
+def _folder_has_entries() -> bool:
+    """Whether the manifests folder holds anything but hidden entries (the
+    trash). No folder is False; one that cannot be listed is True, so it is
+    read properly and its reason given."""
+    try:
+        with os.scandir(app_agents_dir()) as it:
+            return any(not e.name.startswith(".") for e in it)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def _manifest_state(agent_id: str) -> str:
+    """"present", "absent" or "unknown" (the folder cannot be looked in):
+    the manifests folder's entry named `agent_id`, never followed."""
+    try:
+        os.lstat(app_agents_dir() / agent_id)
+        return "present"
+    except (FileNotFoundError, NotADirectoryError):
+        return "absent"
+    except (OSError, ValueError):
+        return "unknown"
+
+
+def _manifest_present(agent_id: str) -> bool:
+    """Whether the manifests folder has an entry named `agent_id`: a name
+    lookup, never followed (a link is present). Not there, or no folder at
+    all, is False; a folder that cannot be looked in is True, so an id it
+    may hold is treated as claimed."""
+    try:
+        os.lstat(app_agents_dir() / agent_id)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError):
+        return True
+
+
+def _approval_entries(approvals) -> dict:
+    """{id: entry} from `appAgentApprovals`, leaving out every id given
+    twice (neither counts, as appagents reads it)."""
+    if not isinstance(approvals, list):
+        return {}
+    out, twice = {}, set()
+    for e in approvals:
+        if isinstance(e, dict) and isinstance(e.get("id"), str):
+            if e["id"] in out:
+                twice.add(e["id"])
+            out[e["id"]] = e
+    return {k: v for k, v in out.items() if k not in twice}
+
+
+def _granted_level(entry: dict, asked: str) -> str:
+    """The level the person granted (G1 item 2): the entry's, never above
+    the asked one; missing or unreadable is "ask"."""
+    got = entry.get("level")
+    if got not in _LEVELS or asked not in _LEVELS:
+        return "ask"
+    return _LEVELS[min(_LEVELS.index(got), _LEVELS.index(asked))]
+
+
+def _person_choice(entry: dict, key: str, suggested, ok) -> str:
+    """The person's program, model or effort for an application agent (G1
+    item 8): theirs when it is plainly one, the manifest's suggestion when
+    they chose none (missing or ""), and "" when they wrote something that
+    cannot be read -- for a program that is no program, which refuses it."""
+    raw = entry.get(key)
+    if raw is None or raw == "":
+        return suggested if isinstance(suggested, str) and ok(suggested) else ""
+    return raw if isinstance(raw, str) and ok(raw) else ""
+
+
+#: A pinned definition in an approval's `detected` (G1 item 2): written as
+#: the switch writes it ("on:<fingerprint>") or bare.
+_BARE_FP = re.compile(r"[0-9a-f]{32}")
+
+
+def _app_pins(entry: dict, tools) -> dict[str, str]:
+    """{tool id: "on:<fingerprint>" or "off"} for every found tool
+    (`mcp:`/`cli:`) the manifest names, from the approval's `detected` pins;
+    a tool it names with no readable pin is off, and a pin for a tool it does
+    not name is not here at all (G1 item 22, row 15)."""
+    raw = entry.get("detected")
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for tool in tools:
+        if not (isinstance(tool, str) and DETECTED_KEY.fullmatch(tool)):
+            continue
+        pin = raw.get(tool)
+        if isinstance(pin, str) and _BARE_FP.fullmatch(pin):
+            pin = "on:" + pin
+        out[tool] = pin if isinstance(pin, str) and APPROVAL.fullmatch(pin) else "off"
+    return out
+
+
+def _app_spec_from(agent, entry: dict, home: Path) -> dict:
+    """The spec agent_by_id gives for an approved application agent (G1 item
+    22): every key the hook, the crew server and the per-agent accessors
+    read, the voice-only ones empty, plus what only an application agent
+    has. Built from the manifest as read for the fingerprint, never from a
+    second read of the file."""
+    m = agent.manifest
+    suggest = m.get("model") if isinstance(m.get("model"), dict) else {}
+    tools = list(m.get("tools") or [])
+    named = [s["name"] for s in m.get("skills", [])]
+    excluded = m.get("excludedPaths")
+    ignore = excluded.get("ignoreFile") if isinstance(excluded, dict) else None
+    switch = {"desktop": "desktop" in tools, "browser": "browser" in tools,
+              "omarchySkill": "omarchy" in named, "agentvoiceSkill": "agentvoice" in named}
+    phrase = " ".join(str(m["wakePhrase"]).lower().split())
+    return {
+        "kind": "app",
+        "id": agent.id,
+        "name": phrase,
+        "label": display_name(m.get("name"), phrase),
+        "agent": _person_choice(entry, "program", suggest.get("program"),
+                                lambda v: bool(_PROGRAM.fullmatch(v))),
+        "model": _person_choice(entry, "model", suggest.get("model"),
+                                lambda v: bool(_MODEL_NAME.fullmatch(v))),
+        "effort": _person_choice(entry, "effort", suggest.get("effort"),
+                                 lambda v: v in EFFORT_LEVELS),
+        "level": _granted_level(entry, m.get("level")),
+        "projectDir": "",
+        # The built-in switches, from what the manifest names: on or off,
+        # never "inherit" (nothing global reaches it).
+        "tools": {k: ("on" if v else "off") for k, v in switch.items()},
+        "detected": _app_pins(entry, tools),
+        # Worked out when asked, by skills_off_for: everything not named.
+        "skillsOff": None,
+        "notesWrite": "allow" if m.get("notes") == "write" else "deny",
+        "collaboration": "off",
+        "acceptsWork": True,
+        "chatSearch": "off",
+        "speakWhenDone": False,
+        "listen": listen_choice(entry, "listen"),
+        "resume": True,
+        "idleTimeoutS": IDLE_TIMEOUT_DEFAULT,
+        "workTimeoutS": WORK_TIMEOUT_DEFAULT,
+        "extraArgs": None,
+        "endpoint": None,
+        "voice": "",
+        "speed": 0,
+        "narration": "",
+        "instructions": agent.instructions,
+        # What only an application agent has.
+        "fingerprint": agent.fingerprint,
+        "job": m.get("job", ""),
+        "appTools": tools,
+        "skills": named,
+        "changes": json.loads(json.dumps(m.get("changes", []))),
+        "reply": json.loads(json.dumps(m.get("reply", {}))),
+        "notes": m.get("notes", "none"),
+        "excludedPaths": isinstance(excluded, dict),
+        "ignoreFile": str(agent.folder / ignore) if isinstance(ignore, str) and ignore else "",
+        "askedLevel": m.get("level", "ask"),
+        # What Claude Code also reads beside the approved files, as the
+        # person accepted it on its card (G1 item 26 part 4): the digest of
+        # the sentence they were shown (also_loads_digest), "" when none.
+        "alsoLoadsAccepted": _accepted_digest(entry),
+        # The Claude Code settings folder it was read and fingerprinted
+        # with (real path), and the real folder of each `installed` skill
+        # it names, as fingerprinted: what skills_off_for keeps on.
+        "claudeHome": str(home),
+        # E1a's own real path (appagents._read_skill resolved it once and
+        # opened it without following a link), never resolved again here.
+        "skillFolders": {sk.name: sk.folder for sk in agent.skills
+                         if sk.source == "installed" and sk.folder},
+    }
+
+
+def _app_skills_off(spec: dict) -> frozenset[str] | None:
+    """Every name of every skill its program's CLI finds by itself, where
+    that CLI looks -- the Claude Code settings folder the agent was read
+    with (`claudeHome`), never ~/.claude by default -- except the
+    `installed` skills the manifest names, kept on only as the folder that
+    was fingerprinted (G1 items 3, 22 row 16). So a skill named `own` or
+    `builtin` keeps no native skill of that name on, and a native skill
+    that shares a name with a kept one switches the name off for both (one
+    name is one switch: closed). None when they cannot all be listed (then
+    every one is off)."""
+    try:
+        import skillscan
+        home = spec.get("claudeHome")
+        program = spec.get("agent") or ""
+        family = skillscan.FAMILY.get(program)
+        if not home:
+            return None
+        if family is None:
+            return frozenset()
+        named = dict(spec.get("skillFolders") or {})
+        kept = set(named.values())
+        off: set[str] = set()
+        for src, name, folder, plugin in skillscan._places(skillscan.roots(Path(home)),
+                                                           strict=True):
+            if skillscan.SOURCES[src]["family"] != family:
+                continue
+            real = os.path.realpath(folder)
+            if name in named and real != named[name]:
+                # The installed skill it names resolves somewhere else now
+                # than where it was fingerprinted (a link retargeted since):
+                # what would load is not what was approved. Not known.
+                return None
+            if real in kept:
+                continue
+            off |= skillscan._aliases(name, folder, plugin)
+        return frozenset(n for n in off if SKILL_REF.fullmatch(n))
+    except Exception:  # noqa: BLE001 -- not knowing switches everything off
+        return None
+
+
+# --- which Claude Code settings folder (G1 item 3, amendment 1) ---------------------
+
+#: Dispatchers Agent Voice knows: a `claude` on PATH whose whole file is
+#: exactly this script (with or without one final newline), and the helper it asks for the
+#: account's settings folder when CLAUDE_CONFIG_DIR is unset. Omarchy's is
+#: `omarchy-agent-account-exec claude`, which asks
+#: `omarchy-agent-account-home claude`: nothing printed (exit 0) is the
+#: primary account, the default folder.
+KNOWN_DISPATCHERS = (
+    (b'#!/bin/bash\nexec omarchy-agent-account-exec claude "$@"',
+     ("omarchy-agent-account-home", "claude")),
+)
+#: Where a real Claude Code CLI that is a script lives: inside its npm
+#: package (an npm install's bin link resolves to its cli.js). Any other
+#: script -- whatever runs it -- may pick its own settings folder.
+_CLI_PACKAGE = "/node_modules/@anthropic-ai/claude-code/"
+#: The most of the `claude` file read to tell what it is; a known
+#: dispatcher is far smaller, and a larger script is no known one.
+_CLAUDE_READ_MAX = 64 * 1024
+HELPER_TIMEOUT_S = 5
+_CANNOT_TELL = ("cannot tell which Claude Code settings folder it would use; "
+                "set CLAUDE_CONFIG_DIR")
+
+
+def resolve_claude_home(env=None) -> tuple[Path | None, str]:
+    """Claude Code's settings folder as the daemon's `claude` would use it,
+    and "" -- or None and the reason it cannot be told (G1 item 3 with
+    amendment 1). In this order: CLAUDE_CONFIG_DIR from the environment
+    (absolute, or refused); when the `claude` first on PATH is a dispatcher
+    Agent Voice knows, the folder its helper prints, the default
+    `~/.claude` when it prints nothing and exits 0, and refused when it
+    fails; when that `claude` is some other script, refused; else the
+    default. Never raises; asked again on every read."""
+    try:
+        return _resolve_claude_home(os.environ if env is None else env)
+    except Exception as e:  # noqa: BLE001 -- not knowing refuses
+        return None, f"{_CANNOT_TELL} ({type(e).__name__})"
+
+
+def claude_home(env=None) -> Path | None:
+    """resolve_claude_home's folder, or None."""
+    return resolve_claude_home(env)[0]
+
+
+def _home_reason(why: str, view: AppView) -> str:
+    """appagents says only that the settings folder could not be told; the
+    resolver knows why (a helper that failed, a wrapper it does not know),
+    and that is what the person can act on."""
+    if view.home is None and view.home_why and _CANNOT_TELL in why:
+        return why.replace(_CANNOT_TELL, view.home_why)
+    return why
+
+
+def _absolute(text: str, what: str) -> tuple[Path | None, str]:
+    if "\n" in text or "\x00" in text or not os.path.isabs(text):
+        return None, f"{what} is not one absolute path; {_CANNOT_TELL}"
+    return Path(text), ""
+
+
+def _package_entry(real: str, data: bytes) -> bool:
+    """Whether `real` (the resolved `claude`) is exactly the entry point
+    Claude Code's npm package names for `claude` in its package.json `bin`,
+    run by node. Any other file in the package -- a wrapper script beside
+    it that may pick another settings folder -- is not."""
+    marker = _CLI_PACKAGE.rstrip("/")
+    norm = real.replace(os.sep, "/")
+    at = norm.find(marker + "/")
+    if at < 0 or not data.startswith(b"#!"):
+        return False
+    words = data.split(b"\n", 1)[0][2:].decode("utf-8", "replace").split()
+    words = words[1:] if words and os.path.basename(words[0]) == "env" else words[:1]
+    words = [w for w in words if not w.startswith("-")]
+    if not words or os.path.basename(words[0]) != "node":
+        return False
+    root = norm[:at + len(marker)]
+    raw, _why = _read_claude(root + "/package.json", follow=False)
+    if raw is None or len(raw) > _CLAUDE_READ_MAX:
+        return False
+    try:
+        pkg = json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(pkg, dict) or pkg.get("name") != "@anthropic-ai/claude-code":
+        return False
+    # Only `bin` as an object naming `claude`: npm's string shorthand
+    # declares a command named after the unscoped package (`claude-code`).
+    bin_ = pkg.get("bin")
+    entry = bin_.get("claude") if isinstance(bin_, dict) else None
+    if not isinstance(entry, str) or not entry:
+        return False
+    return os.path.normpath(os.path.join(root, entry)) == norm
+
+
+def _read_claude(path: str, follow: bool = True) -> tuple[bytes | None, str]:
+    """The `claude` file's bytes (its first _CLAUDE_READ_MAX and one more),
+    or None and why not. Opened without blocking and only if it is a
+    regular file: a FIFO or a device there would hang the read."""
+    import stat
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+                     | (0 if follow else getattr(os, "O_NOFOLLOW", 0)))
+    except OSError as e:
+        return None, f"cannot be read ({e.strerror})"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "is not a regular file"
+        chunks, left = [], _CLAUDE_READ_MAX + 1
+        while left > 0:
+            chunk = os.read(fd, left)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+        return b"".join(chunks), ""
+    except OSError as e:
+        return None, f"cannot be read ({e.strerror})"
+    finally:
+        os.close(fd)
+
+
+def _resolve_claude_home(env) -> tuple[Path | None, str]:
+    import shutil
+    import subprocess
+    conf = env.get("CLAUDE_CONFIG_DIR")
+    if conf:
+        return _absolute(conf, "CLAUDE_CONFIG_DIR")
+    home = env.get("HOME") or str(Path.home())
+    if not os.path.isabs(home):
+        return None, f"HOME is not an absolute path; {_CANNOT_TELL}"
+    default = Path(home) / ".claude"
+    search = env.get("PATH", "")
+    found = shutil.which("claude", path=search)
+    if found is None:
+        return default, ""
+    real = os.path.realpath(found)
+    data, why = _read_claude(real)
+    if data is None:
+        return None, f"the claude command at {found} {why}; {_CANNOT_TELL}"
+    if data.startswith(b"\x7fELF"):
+        return default, ""
+    for script, helper in KNOWN_DISPATCHERS:
+        if data in (script, script + b"\n"):
+            break
+    else:
+        if _package_entry(real, data):
+            return default, ""
+        return None, (f"the claude command at {found} is not one Agent Voice knows (not the "
+                      f"Claude Code program, nor a dispatcher it knows), and it may pick its "
+                      f"own settings folder; {_CANNOT_TELL}")
+    exe = shutil.which(helper[0], path=search)
+    if exe is None:
+        return None, f"the Claude Code account helper {helper[0]} is not on PATH; {_CANNOT_TELL}"
+    try:
+        done = subprocess.run([exe, *helper[1:]], env=dict(env), stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=HELPER_TIMEOUT_S, check=False)
+    except subprocess.TimeoutExpired:
+        return None, f"the Claude Code account helper did not answer in time; {_CANNOT_TELL}"
+    except OSError as e:
+        return None, f"the Claude Code account helper cannot be run ({e.strerror}); {_CANNOT_TELL}"
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        said = "".join(c for c in (said[0] if said else "") if c.isprintable())[:120]
+        return None, (f"the Claude Code account helper failed (exit {done.returncode}"
+                      f"{': ' + said if said else ''}), so which account would run cannot be told")
+    try:
+        out = done.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, f"the Claude Code account helper printed something unreadable; {_CANNOT_TELL}"
+    out = out[:-1] if out.endswith("\n") else out
+    if not out.strip():
+        # The primary account: deliberate (amendment 1), and then the CLI
+        # keeps its default global file, ~/.claude.json.
+        return default, ""
+    return _absolute(out, "what the Claude Code account helper printed")
+
+
+# --- launching an application agent (E4a) -----------------------------------------
+
+#: The programs whose every agent here runs under Agent Voice's permission
+#: hook, or runs nothing here at all (an endpoint): the ones that cannot type
+#: to an application agent past the hook's text match (G1 item 14).
+HOOKED_PROGRAMS = ("claude", "endpoint")
+
+#: The files Claude Code reads from a working folder, every folder above it
+#: and every folder below it, besides what was approved (G1 item 26,
+#: `INSTRUCTION_FILES`; the hook's own list, held equal by a test). Compared
+#: without case. `.claude` is a folder.
+APP_INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json")
+#: The most entries looked at below a working folder before a turn; past it
+#: the turn is refused, since what is there cannot all be checked.
+INSTRUCTION_SCAN_MAX = 2000
+
+
+#: Why no application agent starts on this computer (G1, the person's
+#: follow-up of 2026-12-21): its hook believes the daemon's word that a
+#: turn's init was checked only from a listener pinned by a pidfd
+#: (SO_PEERPIDFD, Linux 6.5), so on an older kernel every tool it tried
+#: would be refused (permission_hook.NO_PIDFD). The launch is refused
+#: instead, saying so, with audit code OLD_KERNEL_CODE; failure.py and
+#: collab.py say the same in fixed words, and the tab's card shows it.
+OLD_KERNEL = ("this computer's Linux kernel is too old for application agents: they need "
+              "Linux 6.5 or newer, which can tell Agent Voice which process answers for "
+              "them (SO_PEERPIDFD)")
+OLD_KERNEL_CODE = "old-kernel"
+
+
+def kernel_refusal() -> str:
+    """OLD_KERNEL when this kernel gives no pidfd for a socket's other end
+    (the hook's own test, permission_hook.pidfd_supported), else ""."""
+    try:
+        import permission_hook
+        return "" if permission_hook.pidfd_supported() else OLD_KERNEL
+    except Exception:  # noqa: BLE001 -- what cannot be told is refused
+        return OLD_KERNEL
+
+
+class AppLaunch:
+    """What app_launch_check found: `why` "" when the launch may go ahead,
+    with the agent's spec (agent_by_id's), its appagents.AppAgent as read
+    for this launch (its skills' bytes kept), and the Claude Code settings
+    folder its fingerprint was made with. `code`: the refusal's fixed audit
+    code (audit.APP_REFUSALS), "not-current" unless said; the check writes
+    no audit line itself -- whoever tells someone of the refusal does, once
+    (T26 round 2, S1)."""
+    __slots__ = ("why", "spec", "agent", "home", "code")
+
+    def __init__(self, why: str, spec: dict | None = None, agent=None,
+                 home: Path | None = None, code: str = "") -> None:
+        self.why, self.spec, self.agent, self.home = why, spec, agent, home
+        self.code = (code or "not-current") if why else ""
+
+
+def app_launch_check(agent_id, fingerprint, caller, adapter, cfg=None) -> AppLaunch:
+    """Whether an application agent may be started now on `adapter` for
+    `caller` under `fingerprint`, read fresh (never the daemon's cache), the
+    check every launch makes (G1 items 9, 10, 11, 26): the caller is the
+    person or an agent here; the agent is approved now, its fingerprint made
+    again from its files equals the approved one and the one it is started
+    under; the person's choice of program is the adapter's; and the
+    adapter's support table enforces every rule this manifest needs, for the
+    person or for callers. Never raises: a check that breaks refuses."""
+    try:
+        return _app_launch_check(agent_id, fingerprint, caller, adapter, cfg)
+    except Exception as e:  # noqa: BLE001 -- a launch that cannot be checked is not made
+        return AppLaunch(f"whether it may start could not be checked ({type(e).__name__})")
+
+
+def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
+    import hmac
+
+    import appagents
+    cfg = cfg if cfg is not None else Config()
+    if not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+        return AppLaunch("it has no application agent id")
+    # G1: a kernel before 6.5 runs no application agent at all; refused here
+    # with its own code, rather than started and every tool refused.
+    why = kernel_refusal()
+    if why:
+        return AppLaunch(why, code=OLD_KERNEL_CODE)
+    why = cfg.caller_refusal(caller)
+    if why:
+        return AppLaunch(why)
+    if not isinstance(fingerprint, str) or not _BARE_FP.fullmatch(fingerprint):
+        return AppLaunch("it was not given the approval it is started under")
+    # Read now, every file hashed, the skills' bytes kept: never the cache.
+    view = cfg.app_view(keep_buffers_for=agent_id)
+    spec = cfg._app_spec(agent_id, view)
+    agent = view.listing.get(agent_id)
+    if spec is None or agent is None:
+        return AppLaunch(cfg.app_refusal(agent_id, fingerprint) or "it is not approved now")
+    why = appagents.approval_refusal(agent, cfg._values.get("appAgentApprovals"), fingerprint)
+    if why:
+        return AppLaunch(_home_reason(why, view))
+    if not hmac.compare_digest(spec["fingerprint"], fingerprint):
+        return AppLaunch("its files are not the ones it was approved and started with; it has "
+                         "to be started again")
+    program = str(getattr(adapter, "name", "") or "")
+    if spec["agent"] != program:
+        return AppLaunch(f"it is set to run on {spec['agent'] or 'no program'} now, not "
+                         f"{program or 'this program'}")
+    if program == "claude":
+        # G1 item 26 part 4: on Claude Code, only once the person accepted
+        # what it also reads beside the approved files, as the card says it
+        # now for the folder this launch was read with.
+        why = also_loads_refusal(spec, view.home)
+        if why:
+            return AppLaunch(why, code="not-accepted")
+    who = "person" if caller == PERSON_CALLER else "callers"
+    why = appagents.backend_refusal(agent.manifest, adapter, who, spec["level"],
+                                    program=program)
+    if why:
+        return AppLaunch(why)
+    return AppLaunch("", spec, agent, view.home)
+
+
+def _audit_app_refused(agent_id, caller, code: str) -> None:
+    """One audit line (kind app_refused) for an application agent Agent
+    Voice stopped (G1 item 26, T26): its id, who asked ("you" for the
+    person) and a fixed code from audit.APP_REFUSALS. Never raises."""
+    try:
+        import audit
+        # Names the audit walk knows hold no content (tests/test_notes.py):
+        # an id, who asked, a fixed code.
+        frm = agent_id
+        who = "you" if caller == PERSON_CALLER else caller
+        audit.record("app_refused", frm=frm, to=frm, caller=who, reason=code, wait_s=0.5)
+    except Exception:  # noqa: BLE001 -- a log that fails never changes the refusal
+        pass
+
+
+def app_needs(spec: dict) -> dict:
+    """What appagents.needed_rules reads of a manifest, from an application
+    agent's spec (which was built from that manifest as fingerprinted):
+    its tools, its notes and whether it has excluded paths. For the
+    daemon's check before it builds an agent; the launch checks the
+    manifest itself (app_launch_check)."""
+    out = {"tools": list(spec.get("appTools") or ()), "notes": spec.get("notes", "none")}
+    if spec.get("excludedPaths"):
+        out["excludedPaths"] = {}
+    return out
+
+
+def _plugin_install(agent, dest: Path, files: list, want: dict) -> str:
+    """Write `files` as the application agent's plugin folder `dest`
+    (agentfs.app_plugin_dir, under its lock): set aside whatever is there
+    that is not exactly `want`, stage, rename, check. Files 0400, folders
+    0700. Raises OSError."""
+    import shutil
+    import tempfile
+    root = dest.parent
+    if _plugin_holds(dest, want):
+        return str(dest)
+    if os.path.lexists(dest):
+        # Not the bytes that were hashed: set aside and made again, never
+        # used.
+        aside = root / f".stale-{agent.id}-{os.getpid()}-{time.monotonic_ns()}"
+        try:
+            os.rename(dest, aside)
+        except FileNotFoundError:
+            pass
+        else:
+            shutil.rmtree(aside, ignore_errors=True)
+    stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=root))
+    try:
+        for rel, data in files:
+            for parent in reversed(Path(rel).parents[:-1]):
+                if not (stage / parent).is_dir():
+                    os.mkdir(stage / parent, 0o700)
+            # Read-only: nothing the agent runs as this account rewrites a
+            # skill by accident between launches (and each launch checks).
+            fd = os.open(stage / rel, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        os.chmod(stage, 0o700)
+        os.rename(stage, dest)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    if not _plugin_holds(dest, want):
+        raise OSError(errno.EIO, "its skills folder is not what was written")
+    return str(dest)
+
+
+def _plugin_holds(dest: Path, want: dict) -> bool:
+    """Whether `dest` is exactly the tree `want` ({relative path: bytes})
+    makes: every file a read-only (0400) regular file of this account's
+    with exactly those bytes; every folder, `dest` included, one of this
+    account's, 0700 or 0500, and only the folders those files are in;
+    nothing else of any kind, and no link anywhere."""
+    folders = {""} | {str(p) for rel in want for p in Path(rel).parents[:-1]}
+    me = os.getuid()
+    try:
+        seen_files, seen_dirs = {}, set()
+        todo = [(dest, "")]
+        while todo:
+            here, rel = todo.pop()
+            st = os.lstat(here)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != me \
+                    or stat.S_IMODE(st.st_mode) not in (0o700, 0o500):
+                return False
+            seen_dirs.add(rel)
+            with os.scandir(here) as it:
+                for e in it:
+                    name = f"{rel}/{e.name}" if rel else e.name
+                    s = e.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(s.st_mode):
+                        todo.append((Path(e.path), name))
+                    elif stat.S_ISREG(s.st_mode) and s.st_uid == me \
+                            and stat.S_IMODE(s.st_mode) == 0o400:
+                        seen_files[name] = e.path
+                    else:
+                        return False
+        if seen_dirs != folders or set(seen_files) != set(want):
+            return False
+        for name, path in seen_files.items():
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as f:
+                if f.read(len(want[name]) + 1) != want[name]:
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def app_detected(spec: dict, cfg=None) -> tuple[dict, list]:
+    """({server key: definition}, [CLI names]) an application agent's launch
+    is handed of the tools found on this machine (G1 item 22 row 15): each
+    `mcp:`/`cli:` tool its manifest names whose approval pin is "on:<fp>",
+    read now, and handed only when what is read hashes to that pin -- a
+    definition changed since its approval (another command, arguments or
+    environment) is not started. The definition handed is the one Claude
+    Code itself would pick (user, then plugin scope; tooldetect.delivery).
+    Nothing when the definitions or the key cannot be read."""
+    named = {t for t in spec.get("appTools") or () if isinstance(t, str)}
+    raw = spec.get("detected")
+    pins = {}
+    for t, v in (raw.items() if isinstance(raw, dict) else ()):
+        # Named in its manifest's tools, and pinned on by a readable
+        # fingerprint: anything else is no pin (never an exception).
+        if t in named and isinstance(v, str) and v.startswith("on:") \
+                and _BARE_FP.fullmatch(v[3:]) and v[3:].isascii():
+            pins[t] = v[3:]
+    if not pins:
+        return {}, []
+    import hmac
+
+    import tooldetect
+    try:
+        key = tooldetect.tool_key()
+        if not key:
+            return {}, []
+        dirs, extra = tooldetect.settings_inputs(cfg if cfg is not None else Config())
+        result, _tried, defs = tooldetect._scan(tooldetect.default_roots(), dirs, extra,
+                                                tooldetect.default_path(), key)
+    except Exception:                   # noqa: BLE001 -- unreadable: nothing handed
+        return {}, []
+    servers, clis = {}, []
+    for t in result.get("tools") or []:
+        fp = pins.get(t.get("id"))
+        found = t.get("fp")
+        if not fp or not isinstance(found, str) or not found \
+                or not hmac.compare_digest(found.encode("utf-8"), fp.encode("ascii")):
+            continue
+        if t["kind"] == "cli":
+            clis.append(t["name"])
+            continue
+        mine = sorted((d for d in defs if d["name"] == t["name"] and d["backend"] == "claude"
+                       and d["scope"] in ("user", "plugin")),
+                      key=lambda d: tooldetect._PRECEDENCE.get(d["scope"], 9))
+        k = tooldetect.server_key(t["name"])
+        if mine and k not in tooldetect.RESERVED and k not in servers:
+            servers[k] = json.loads(json.dumps(mine[0]["spec"]))
+    return servers, clis
+
+
+def app_launch_env(home) -> tuple[dict, tuple]:
+    """(variables to set, variables to drop) for a launch made with the
+    Claude Code settings folder `home` (G1 item 3, amendment 1): the account
+    pinned the way Omarchy's dispatcher pins one -- its own variable set to
+    the folder, or empty for the default -- so a switch of account between
+    the check and the start changes nothing; and CLAUDE_CONFIG_DIR set only
+    when the folder is not the default `~/.claude`, so the CLI keeps its
+    default global file (~/.claude.json) for the primary account and never
+    reads ~/.claude/.claude.json by mistake."""
+    real = Path(os.path.realpath(str(home)))
+    base = os.environ.get("HOME") or str(Path.home())
+    default = Path(os.path.realpath(os.path.join(base, ".claude")))
+    if real == default:
+        return {"OMARCHY_AGENT_CLAUDE_HOME": ""}, ("CLAUDE_CONFIG_DIR",)
+    return {"OMARCHY_AGENT_CLAUDE_HOME": str(real), "CLAUDE_CONFIG_DIR": str(real)}, ()
+
+
+def app_work_root() -> Path:
+    """RUNTIME_DIR/app-agents: where application agents' working folders are
+    (G1 item 26, amendment 5)."""
+    import paths
+    return paths.RUNTIME_DIR / "app-agents"
+
+
+_FRESH_WORK = re.compile(r"([a-z0-9][a-z0-9-]{0,47})-([0-9a-f]{12})")
+#: Where throwaway working folders are: a name no agent id can take (ids
+#: never start with a dot), so no stable folder -- nor its sessions key --
+#: is ever shaped like a throwaway's.
+THROWAWAY_DIR = ".tmp"
+
+
+def app_throwaway_root() -> Path:
+    return app_work_root() / THROWAWAY_DIR
+
+
+def _private_real_dir(path: Path) -> None:
+    """`path` made if missing, 0700, and refused unless it is a real folder
+    of this account's (never a link to one elsewhere)."""
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    _own_folder_0700(path)
+
+
+def _own_folder_0700(path) -> None:
+    """Make `path` 0700 when it is a real folder of this account's, through
+    a descriptor on it (O_DIRECTORY|O_NOFOLLOW) checked against an lstat of
+    the name, so a folder swapped for a link between the check and the
+    change cannot have the change land elsewhere (G3 round 2: os.chmod by
+    name followed one). O_PATH, and the change through its /proc entry,
+    which names that very folder: a folder made 0000 cannot be opened for
+    reading. Raises OSError (ENOTDIR when it is not a real folder of this
+    account's)."""
+    try:
+        fd = os.open(path, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except NotADirectoryError:
+        raise OSError(errno.ENOTDIR, f"{path} is not a folder of this account's") from None
+    try:
+        st = os.fstat(fd)
+        named = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or not _mine(st) \
+                or (st.st_dev, st.st_ino) != (named.st_dev, named.st_ino):
+            raise OSError(errno.ENOTDIR, f"{path} is not a folder of this account's")
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            os.chmod(f"/proc/self/fd/{fd}", 0o700)
+    finally:
+        os.close(fd)
+
+
+def app_work_dir(agent_id: str, fresh: bool = False) -> Path:
+    """An application agent's working folder (G1 item 26 with amendment 5):
+    the person's warm process has a stable one per id,
+    RUNTIME_DIR/app-agents/<id>/, so its conversation resumes after an idle
+    relaunch or a change of level or model; a throwaway process for an
+    agent caller gets a fresh, empty one per launch,
+    RUNTIME_DIR/app-agents/.tmp/<id>-<12 hex>/, which remove_app_work
+    deletes when it ends -- under a folder no agent id can name, so no
+    stable folder is ever shaped like a throwaway. Each 0700, made here,
+    never a link. Raises OSError."""
+    if not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+        raise OSError(errno.EINVAL, "not an agent id")
+    import paths
+    paths.private_dir(paths.RUNTIME_DIR)
+    root = app_work_root()
+    _private_real_dir(root)
+    if not fresh:
+        folder = root / agent_id
+        _private_real_dir(folder)
+        return folder
+    import secrets
+    tmp = app_throwaway_root()
+    _private_real_dir(tmp)
+    for _ in range(8):
+        folder = tmp / f"{agent_id}-{secrets.token_hex(6)}"
+        try:
+            os.mkdir(folder, 0o700)
+        except FileExistsError:
+            continue
+        return folder
+    raise OSError(errno.EEXIST, "no fresh working folder could be made")
+
+
+def project_key(folder) -> str:
+    """The name Claude Code keeps a working folder's sessions and memory
+    under, in `<claude home>/projects/`: its path with every character that
+    is not a letter or a digit made "-" (as recorded:
+    tests/fixtures/app-agents/)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+
+
+def remove_app_work(folder, claude_home, sessions=(), keep_record: bool = False) -> list[str]:
+    """Delete a throwaway working folder app_work_dir made, and what Claude
+    Code kept of its sessions in `claude_home`: for each session id Agent
+    Voice gave it -- those handed in (the ids the adapter chose for its
+    launches, G3) and those in its record (record_app_session) --
+    that session's own files, each by its exact name (session_files), never
+    by a prefix or a pattern over a store, never by a name found on disk,
+    and never a whole `projects/` entry: that entry goes only once it is
+    empty (G1 item 26, amendment 5; G1, the person's follow-up of
+    2026-12-21, and its round 1). Then its record, unless `keep_record`
+    (G3: a process of it may still be running) or the record must stay
+    (below). A stable folder (no random part) is never deleted here.
+    Returns what was deleted. Never raises."""
+    gone: list[str] = []
+    try:
+        folder = Path(folder)
+        if folder.parent != app_throwaway_root() or not _FRESH_WORK.fullmatch(folder.name):
+            return gone
+    except (OSError, ValueError):
+        return gone
+    if _remove_owned(folder, app_work_root()):
+        gone.append(str(folder))
+    if claude_home:
+        ids = {x for x in sessions if isinstance(x, str) and _SESSION_ID.fullmatch(x)}
+        got = read_app_sessions(folder)
+        other_home = isinstance(got, tuple) and not _same_home(got[0], claude_home)
+        if isinstance(got, tuple) and not other_home:
+            ids |= set(got[1])          # a G1 record's ids are never here (read_app_sessions)
+        gone += _remove_sessions(folder, claude_home, ids)
+        # G1 round 2: the record goes only once every target is gone, so a
+        # removal that failed for now (a busy or unwritable folder) is tried
+        # again by the next start-up sweep, never forgotten. G3: and never
+        # while it could not be read (_KEPT: it may name sessions nobody
+        # handed in, which only it remembers), never when it names another
+        # settings folder than this removal's (its sessions are there, and
+        # only it says so), and never when asked to keep it (a process of
+        # the throwaway not known to be gone may still write under its id).
+        if not keep_record and not any(got is k for k in _KEPT) and not other_home \
+                and not _left_behind(folder, claude_home, ids):
+            forget_app_sessions(folder)
+    return gone
+
+
+def _left_behind(folder: Path, claude_home, sessions) -> bool:
+    """Whether the throwaway `folder` or any file of `sessions` in
+    `claude_home` is still there (seen without following a link). True when
+    that cannot be told."""
+    try:
+        key = project_key(folder)
+        paths = [folder] + [p for s in sessions for p in session_files(claude_home, key, s)]
+        for p in paths:
+            try:
+                os.lstat(p)
+                return True
+            except FileNotFoundError:
+                pass
+        return False
+    except (OSError, ValueError, TypeError):
+        return True
+
+
+#: A Claude Code session id, as its files are named.
+_SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def session_files(claude_home, key: str, session: str) -> list[Path]:
+    """Where Claude Code keeps one session's own files among its records of
+    conversations (permission_hook.TRANSCRIPT_NAMES), each named by the
+    session's id and nothing else: its transcript and its folder (subagents,
+    tool results) under `projects/<key>/`, its file checkpoints, its todo
+    list and its debug log. The prompt history and `.claude.json` hold
+    every session's lines in one file, and plans and the paste cache are
+    named by neither, so none of those is here."""
+    home = Path(claude_home)
+    return [home / "projects" / key / f"{session}.jsonl", home / "projects" / key / session,
+            home / "file-history" / session, home / "todos" / f"{session}-agent-{session}.json",
+            home / "debug" / f"{session}.txt"]
+
+
+def _remove_sessions(folder: Path, claude_home, sessions=()) -> list[str]:
+    """Every file of each session id in `sessions` (session_files) in
+    `claude_home`, through no link, each removal by its exact name; then the
+    throwaway `folder`'s `projects/<key>/` entry, only when that leaves it
+    empty (rmdir, never a tree: project_key is lossy, so another folder's
+    sessions could share the name). Only ids given: none is read from disk
+    (G1 round 1: a name planted in the entry is not a session of its own).
+    Never raises."""
+    gone: list[str] = []
+    try:
+        home = Path(claude_home)
+        key = project_key(folder)
+        for session in sorted({x for x in sessions
+                               if isinstance(x, str) and _SESSION_ID.fullmatch(x)}):
+            for path in session_files(home, key, session):
+                if _remove_owned(path, home, files=True):
+                    gone.append(str(path))
+        if _rmdir_owned(home / "projects" / key, home):
+            gone.append(str(home / "projects" / key))
+    except (OSError, ValueError, TypeError):
+        pass
+    return gone
+
+
+def _rmdir_owned(path: Path, owned_from: Path) -> bool:
+    """Remove the folder `path` only when it is empty, as _remove_owned
+    judges a folder (through no link, every folder from `owned_from` down
+    this account's). Never raises."""
+    return _remove_owned(path, owned_from, empty_only=True)
+
+
+def _claude_homes() -> list[Path]:
+    """Every Claude Code settings folder Agent Voice knows (the hook's own
+    list: the default, where the environment points it, and each account
+    in Omarchy's registry), each once."""
+    try:
+        import permission_hook
+        homes = permission_hook._cli_homes()["claude"]
+    except Exception:  # noqa: BLE001 -- the ones the environment names, then
+        homes = [Path.home() / ".claude"]
+        for var in ("CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME"):
+            value = os.environ.get(var)
+            if value and value.startswith("/"):
+                homes.append(Path(value))
+    return list(dict.fromkeys(Path(os.path.normpath(h)) for h in homes))
+
+
+def _same_home(a, b) -> bool:
+    try:
+        return os.path.normpath(str(a)) == os.path.normpath(str(b))
+    except (TypeError, ValueError):
+        return False
+
+
+# --- what Agent Voice recorded of each throwaway's sessions (G1 round 1) ---------
+#
+# The sessions swept with a throwaway are only those Agent Voice recorded
+# itself: the settings folder its process was launched with and the session
+# id Agent Voice chose for it (G3: `--session-id`, a uuid4), both written
+# before the launch, so nothing the process writes is made before its id is
+# recorded, and nothing it says is ever taken for an id. Kept on disk (the data folder, not the runtime
+# folder a reboot empties) so the start-up sweep finds a crashed
+# throwaway's, and signed with the fingerprint key (an HMAC, as an approval
+# is): a record an agent wrote, or changed, names nothing to delete.
+
+def app_sessions_dir() -> Path:
+    return DATA_DIR / "app-sessions"
+
+
+#: The signed payload's version for records whose ids Agent Voice chose
+#: (G3: --session-id). A G1 record ("app-sessions/1") holds ids its child
+#: said: its settings folder is believed, its ids never deleted.
+_RECORD_VERSION = "app-sessions/2"
+_RECORD_V1 = "app-sessions/1"
+_MAC = re.compile(r"[0-9a-f]{64}")
+
+
+def _record_mac(key: bytes, folder: str, home: str, sessions: list[str],
+                version: str = _RECORD_VERSION, procs=()) -> str:
+    import hashlib
+    import hmac
+    fields = [version, folder, home, sessions]
+    if procs:
+        fields.append([list(x) for x in procs])     # G3 round 2; none: as before
+    body = json.dumps(fields, separators=(",", ":"))
+    return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
+
+
+def process_start(pid) -> int | None:
+    """When the process `pid` started (field 22 of /proc/<pid>/stat, in
+    clock ticks since boot): with its pid, what tells it from a later
+    process given the same pid. None when there is no such process or it
+    cannot be read."""
+    try:
+        if not isinstance(pid, int) or pid <= 1:
+            return None
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            raw = f.read(4096)
+        # the name (field 2) is in parentheses and may hold anything, ")" too
+        fields = raw[raw.rindex(b")") + 2:].split()
+        return int(fields[19])          # fields[0] is field 3
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _process_lives(pid: int, start: int) -> bool:
+    """Whether the process `pid` that started at `start` is still there:
+    a pid alone could be another process's by now."""
+    return process_start(pid) == start
+
+
+#: At most this many processes noted in one throwaway's record.
+_MAX_PROCS = 64
+
+
+def record_app_session(folder, claude_home, session: str = "", process=None) -> str:
+    """Record (or add to the record of) the throwaway `folder`'s settings
+    folder and, when given, a session id of it, and a process it started
+    (G3 round 2: `process`, its (pid, start time), process_start: the
+    start-up sweep leaves the record and what it names alone while one of
+    them lives). "" when written, else why not (no fingerprint key, an
+    unwritable data folder)."""
+    try:
+        folder = Path(folder)
+        if folder.parent != app_throwaway_root() or not _FRESH_WORK.fullmatch(folder.name):
+            return "it is not a throwaway working folder"
+        home = os.path.normpath(str(claude_home))
+        if not home.startswith("/"):
+            return "its settings folder is not a full path"
+        if session and not _SESSION_ID.fullmatch(session):
+            return "that is not a session id"
+        key = _fingerprint_key()
+        if not key:
+            return "there is no fingerprint key to sign it with"
+        if process is not None and not _valid_procs([process]):
+            return "that is not a process"
+        got = _read_app_record(folder)
+        if any(got is k for k in _KEPT):
+            # G3: written over, the ids it holds would be lost.
+            return "its record could not be read, so it was not written over"
+        if got is not None and not _same_home(got[0], home):
+            # G3 round 1: a record for another settings folder: written
+            # over, the sessions it names there would never be swept.
+            return "its record names another settings folder"
+        ids = set(got[1]) if got is not None else set()
+        if session:
+            ids.add(session)
+        ids = sorted(ids)
+        procs = [tuple(x) for x in got[2]] if got is not None else []
+        if process is not None and tuple(process) not in procs:
+            procs.append(tuple(process))
+        if len(procs) > _MAX_PROCS:
+            return "it has started too many processes to note"
+        d = app_sessions_dir()
+        d.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _private_real_dir(d)
+        rec = {"v": _RECORD_VERSION, "folder": str(folder), "home": home, "sessions": ids}
+        if procs:
+            rec["procs"] = [list(x) for x in procs]
+        rec["mac"] = _record_mac(key, str(folder), home, ids, procs=procs)
+        body = json.dumps(rec)
+        # G1 round 2: written under a random name made new (O_EXCL), in the
+        # record folder opened by descriptor, then renamed into place: a
+        # name planted beforehand (a hard link to another file, a link) is
+        # never opened, so never truncated or written through.
+        import secrets                  # here: the hook imports this module
+        dfd = _open_records_dir()
+        try:
+            tmp = f".{folder.name}.{secrets.token_hex(8)}.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                         | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+            try:
+                try:
+                    os.write(fd, body.encode())
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                os.replace(tmp, f"{folder.name}.json", src_dir_fd=dfd, dst_dir_fd=dfd)
+            except BaseException:
+                try:
+                    os.unlink(tmp, dir_fd=dfd)
+                except OSError:
+                    pass
+                raise
+        finally:
+            os.close(dfd)
+        return ""
+    except (OSError, ValueError, TypeError) as e:
+        return f"it could not be written ({getattr(e, 'strerror', '') or type(e).__name__})"
+
+
+def _open_records_dir() -> int:
+    """A descriptor of the record folder, a real folder of this account's
+    reached through no link at its last step. Raises OSError otherwise."""
+    dfd = os.open(app_sessions_dir(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                  | os.O_CLOEXEC)
+    if not _mine(os.fstat(dfd)):
+        os.close(dfd)
+        raise _NotOurs(errno.EPERM, "the record folder is not this account's")
+    return dfd
+
+
+class _RecordUnreadable:
+    """read_app_sessions's answer for a record that may be there and could
+    not be read for now (G3)."""
+
+    def __repr__(self) -> str:
+        return "RECORD_UNREADABLE"
+
+
+#: A record that could not be read (an error that is not one of _GONE, the
+#: fingerprint key unreadable for now): not the same as no record. Its ids
+#: may be the only note of sessions to delete, so it is kept
+#: (remove_app_work, record_app_session, _sweep_records) for a later read.
+RECORD_UNREADABLE = _RecordUnreadable()
+
+
+class _RecordRefused(_RecordUnreadable):
+    def __repr__(self) -> str:
+        return "RECORD_REFUSED"
+
+
+#: A record whose read the system refused (EPERM: a security module, a
+#: syscall filter; EACCES still, after an own record's mode was given back,
+#: G3 round 2): nothing says it is not Agent Voice's valid record: it names
+#: nothing to delete, and is kept and never written over, like one
+#: unreadable for now.
+RECORD_REFUSED = _RecordRefused()
+_KEPT = (RECORD_UNREADABLE, RECORD_REFUSED)
+
+#: The only open errors that say a record is not there or is not a file
+#: (G3 round 2): no such name, a link (O_NOFOLLOW), a socket (ENXIO), a
+#: device (ENODEV). Only these, a file that is not a regular one of this
+#: account's, and a payload that is not a valid signed record are no
+#: record, so replaceable; any other error keeps it (G3 round 1 kept only
+#: the passing ones, and an EACCES that outlived its repair, or an
+#: unexpected errno, let an append write [B] over a valid [A]).
+_GONE = (errno.ENOENT, errno.ELOOP, errno.ENXIO, errno.ENODEV)
+
+
+class _NotOurs(OSError):
+    """The record folder is not a real folder of this account's."""
+
+
+def read_app_sessions(folder):
+    """(settings folder, session ids) Agent Voice recorded for the throwaway
+    `folder`, or what _read_app_record answers instead (None,
+    RECORD_UNREADABLE, RECORD_REFUSED)."""
+    got = _read_app_record(folder)
+    return got[:2] if isinstance(got, tuple) else got
+
+
+def _valid_procs(procs) -> bool:
+    return isinstance(procs, list) and len(procs) <= _MAX_PROCS and all(
+        isinstance(x, (list, tuple)) and len(x) == 2
+        and all(type(n) is int for n in x) and x[0] > 1 and x[1] >= 0 for x in procs)
+
+
+def _read_app_record(folder):
+    """(settings folder, session ids, processes) Agent Voice recorded for
+    the throwaway `folder` (processes: (pid, start time) pairs, G3 round 2);
+    None when there is no record or it is not Agent Voice's own
+    (not a plain file of this account's, does not parse, names another
+    folder, not signed with the fingerprint key); RECORD_REFUSED when the
+    system refused its read (EPERM, or EACCES after its mode was given
+    back), RECORD_UNREADABLE for any other error that does not say it is
+    gone (_GONE): neither is the same as none, and both are kept (G3, G3
+    round 2). A G1 record (signed "app-sessions/1", whose ids its child said)
+    gives its settings folder and no ids or processes (G3 round 1)."""
+    try:
+        folder = Path(folder)
+        name = f"{folder.name}.json"
+    except (TypeError, ValueError, AttributeError):
+        return None
+    try:
+        raw = _read_record(name)
+    except _NotOurs:
+        return None
+    except OSError as e:
+        if e.errno in _GONE:
+            return None
+        if e.errno in (errno.EPERM, errno.EACCES):
+            return RECORD_REFUSED
+        return RECORD_UNREADABLE
+    if raw is None:
+        return None
+    try:
+        rec = json.loads(raw)
+        home, ids, mac = rec.get("home"), rec.get("sessions"), rec.get("mac")
+        version = rec.get("v", _RECORD_V1)
+        procs = rec.get("procs", [])
+        if rec.get("folder") != str(folder) or not isinstance(home, str) \
+                or not isinstance(ids, list) or not isinstance(mac, str) \
+                or not _MAC.fullmatch(mac) or version not in (_RECORD_VERSION, _RECORD_V1) \
+                or not all(isinstance(x, str) and _SESSION_ID.fullmatch(x) for x in ids) \
+                or not _valid_procs(procs):
+            # G3 round 1: the MAC's form first, so compare_digest is only
+            # ever handed ASCII hex (a non-ASCII one raised TypeError and
+            # stopped the sweep).
+            return None
+    except (ValueError, TypeError, AttributeError):
+        return None
+    try:
+        key = _fingerprint_key()
+    except Exception:  # noqa: BLE001 -- a key that cannot be read now: for now
+        return RECORD_UNREADABLE
+    if not key:
+        # No key to check it with: whether it is Agent Voice's cannot be
+        # told now, and a key that is back later can.
+        return RECORD_UNREADABLE
+    import hmac
+    procs = [tuple(x) for x in procs]
+    if not hmac.compare_digest(mac, _record_mac(key, str(folder), home, ids, version, procs)):
+        return None
+    if version != _RECORD_VERSION:
+        return home, [], []             # G1's ids came from its child: never deleted
+    return home, list(ids), procs
+
+
+def _record_lives(folder) -> bool:
+    """Whether a process the throwaway `folder`'s record notes is still
+    there (same pid, same start time): G3 round 2, the start-up sweep then
+    leaves the folder, its sessions and the record alone, since that process
+    can still write under its id (cancel found it alive, or the daemon
+    stopped without one), and sweeps them at the first start after none
+    is left. True when that cannot be told (a read that raises). Never
+    raises."""
+    try:
+        got = _read_app_record(folder)
+        return isinstance(got, tuple) and any(_process_lives(p, s) for p, s in got[2])
+    except Exception:  # noqa: BLE001 -- one record never stops the sweep; unsure is kept
+        return True
+
+
+def _read_record(name: str) -> bytes | None:
+    """The bytes of the record `name`, read through the record folder's
+    descriptor, never following a link and never waiting (O_NONBLOCK: a
+    FIFO planted at the name would hold the start-up sweep at open; G1
+    round 2); None when it is not a regular file of this account's or is
+    too big. The record folder's mode is repaired first, and an own record
+    made unreadable (0000) in it is given back 0600 (G3 round 1: as at
+    1ed4707, never kept for good). Raises OSError (_NotOurs when the
+    folder is not this account's): the open's own error, or the repair's
+    (G3 round 2: an EMFILE there was swallowed and the EACCES read as no
+    record)."""
+    d = app_sessions_dir()
+    try:
+        _private_real_dir(d)
+    except FileNotFoundError:
+        raise
+    except OSError as e:
+        if e.errno == errno.ENOTDIR:
+            raise _NotOurs(errno.EPERM, str(e)) from None
+        raise
+    dfd = _open_records_dir()
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            fd = os.open(name, flags, dir_fd=dfd)
+        except PermissionError as e:
+            if e.errno != errno.EACCES:
+                raise
+            if not _give_back_read(dfd, name):
+                return None             # gone, or not a regular file of this account's
+            fd = os.open(name, flags, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not _mine(st) or st.st_size > 65536:
+            return None
+        return os.read(fd, 65537)
+    finally:
+        os.close(fd)
+
+
+def _give_back_read(dfd: int, name: str) -> bool:
+    """Make the record `name` 0600 again when it is a regular file of this
+    account's with one name (reached through no link: an O_PATH
+    descriptor, then its /proc entry, which names that very file). True
+    when it was; False when it is gone or not a regular file of this
+    account's (no record). Raises OSError for anything else: a repair that
+    failed (EMFILE, ...) keeps the record, and so does a file with another
+    name too (G3 round 2: a hard link there would have had the mode of
+    whatever it names changed, so it is refused before any change)."""
+    try:
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+    except OSError as e:
+        if e.errno in _GONE:
+            return False
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not _mine(st):
+            return False
+        if st.st_nlink != 1:
+            raise PermissionError(errno.EACCES, "a record with another name is not repaired",
+                                  name)
+        os.chmod(f"/proc/self/fd/{fd}", 0o600)
+        return True
+    finally:
+        os.close(fd)
+
+
+def forget_app_sessions(folder) -> None:
+    try:
+        dfd = _open_records_dir()
+        try:
+            os.unlink(f"{Path(folder).name}.json", dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except (OSError, ValueError):
+        pass
+
+
+def _sweep_lock_path() -> Path:
+    """The sweep's lock (permission_hook.SWEEP_LOCK_NAME, which a test holds
+    equal): no agent may name it, so none can hold it."""
+    return RUNTIME_DIR / "app-sweep.lock"
+
+
+def sweep_app_work() -> list[str]:
+    """What a previous run left of application agents' throwaway working
+    folders, deleted at the daemon's start (HPB item 3): a kill, a crash or
+    a stop before a cancel ran leaves RUNTIME_DIR/app-agents/.tmp/<id>-<12
+    hex>/ behind, with whatever its process was writing (a half-written
+    file included), and nothing else ever sweeps it.
+
+    Only what is provably Agent Voice's own, under its own root: the root
+    and `.tmp` real folders of this account's (never a link, which is not
+    followed), and in `.tmp` only an entry named exactly as app_work_dir
+    names a throwaway, deleted by remove_app_work (a real folder of this
+    account's, reached through no link, by its exact name). A stable
+    folder, anything else in the root or in `.tmp`, and anything outside
+    it are never touched. And since G1 what Claude Code kept of each
+    throwaway Agent Voice recorded (record_app_session), signed: the files
+    of each recorded session in its recorded settings folder, when that is
+    one Agent Voice knows (_claude_homes) -- nothing found on disk, and
+    never a whole `projects/` entry. A record whose folder a reboot took
+    is swept the same way.
+
+    One at a time (G1): it holds a lock on a file in the runtime folder,
+    and a second run while one holds it does nothing and says so on
+    stderr; no agent may name that file (permission_hook.trash_refusal).
+    Returns what was deleted."""
+    import fcntl
+    gone: list[str] = []
+    try:
+        path = _sweep_lock_path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+    except OSError as e:
+        print(f"agentvoice: application agents' leftover work was not swept: its lock file "
+              f"cannot be opened ({e.strerror})", file=sys.stderr, flush=True)
+        return gone
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("agentvoice: application agents' leftover work is being swept by another "
+                  "run already; this one did nothing", file=sys.stderr, flush=True)
+            return gone
+        except OSError as e:
+            print(f"agentvoice: application agents' leftover work was not swept: its lock "
+                  f"file cannot be locked ({e.strerror})", file=sys.stderr, flush=True)
+            return gone
+        return _sweep_app_work_locked()
+    finally:
+        os.close(fd)                    # closing drops the lock
+
+
+def _sweep_app_work_locked() -> list[str]:
+    gone: list[str] = []
+    try:
+        tmp = app_throwaway_root()
+        names = []
+        ok = True
+        for folder in (app_work_root(), tmp):
+            st = os.lstat(folder)
+            if not stat.S_ISDIR(st.st_mode) or not _mine(st):
+                ok = False
+                break
+        if ok:
+            names = sorted(os.listdir(tmp))
+    except (OSError, ValueError):
+        names = []
+    for name in names:
+        if _FRESH_WORK.fullmatch(name) and not _record_lives(app_throwaway_root() / name):
+            gone += remove_app_work(app_throwaway_root() / name, None)
+    gone += _sweep_records()
+    return gone
+
+
+def _sweep_records() -> list[str]:
+    """Each signed record's sessions in its settings folder, then the
+    record (and its throwaway folder, if a run left it)."""
+    gone: list[str] = []
+    try:
+        d = app_sessions_dir()
+        # G3 round 1: its own folder, repaired (0000); round 2: through a
+        # descriptor checked against the name, never by name.
+        _own_folder_0700(d)
+        names = sorted(os.listdir(d))
+    except (OSError, ValueError):
+        return gone
+    homes = None
+    for name in names:
+        if not name.endswith(".json") or not _FRESH_WORK.fullmatch(name[:-5]):
+            continue
+        folder = app_throwaway_root() / name[:-5]
+        try:
+            got = _read_app_record(folder)
+            if isinstance(got, tuple) and any(_process_lives(p, s) for p, s in got[2]):
+                continue                # G3 round 2: a process of it still runs
+        except Exception:  # noqa: BLE001 -- G3 round 1: one record never stops the rest
+            continue
+        if not isinstance(got, tuple):
+            # None: not ours, names nothing to delete. RECORD_UNREADABLE or
+            # RECORD_REFUSED (G3): kept, untouched, for a start that can
+            # read it.
+            continue
+        if homes is None:
+            homes = _claude_homes()
+        if any(_same_home(got[0], h) for h in homes):
+            gone += remove_app_work(folder, got[0], got[1])
+        # G1 round 2: a settings folder not known now (its account not in
+        # the registry for now, its variable unset this start) deletes
+        # nothing and keeps the record for a start that knows it. (The
+        # throwaway folder itself, if left, the loop above already swept.)
+    return gone
+
+
+def _mine(st) -> bool:
+    """Whether a stat result is of something this account owns."""
+    return st.st_uid == os.getuid()
+
+
+def _remove_owned(path, owned_from, files: bool = False, empty_only: bool = False) -> bool:
+    """Delete the folder `path` when it is reached from / through no link
+    (each part opened with O_NOFOLLOW, and its real path is itself), and
+    every folder from `owned_from` (one of its parents) down to it is this
+    account's. Removed through the descriptor of its parent folder, opened
+    in that walk, so a folder above it swapped after the check cannot send
+    the removal anywhere else. With `files`, a plain file of this account's
+    at `path` is removed the same way too (never a link, whatever it points
+    at). With `empty_only`, the folder only when it is empty (rmdir), never
+    a tree. Whether it was removed; never raises."""
+    import shutil
+    try:
+        path = Path(os.path.abspath(str(path)))
+        owned_from = Path(os.path.abspath(str(owned_from)))
+        if os.path.realpath(path) != str(path) or owned_from not in path.parents:
+            return False
+        parts = path.parts
+        first_owned = len(owned_from.parts) - 1
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    except (OSError, ValueError):
+        return False
+    try:
+        for i, name in enumerate(parts[1:-1], start=1):
+            nfd = os.open(name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+            if i >= first_owned and not _mine(os.fstat(fd)):
+                return False
+        st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+        if files and stat.S_ISREG(st.st_mode) and _mine(st):
+            os.unlink(parts[-1], dir_fd=fd)
+            return True
+        if not stat.S_ISDIR(st.st_mode) or not _mine(st):
+            return False
+        if empty_only:
+            os.rmdir(parts[-1], dir_fd=fd)      # fails, and so refuses, unless empty
+            return True
+        shutil.rmtree(parts[-1], dir_fd=fd, ignore_errors=True)
+        try:
+            os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            return False
+        except FileNotFoundError:
+            return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        os.close(fd)
+
+
+def instruction_file_near(cwd) -> str:
+    """The first of APP_INSTRUCTION_FILES found in the working folder `cwd`,
+    in any folder above it up to /, or anywhere below it, as a path; "" when
+    there is none (G1 item 26 part 2, run before every launch and every
+    turn). Along the real path (os.path.realpath), the one the CLI walks
+    from its own getcwd(). Names are compared without case and never
+    followed, so a dangling link of such a name counts. A folder that
+    cannot be listed is a reason too: what is there cannot be told."""
+    want = {n.casefold() for n in APP_INSTRUCTION_FILES}
+    here = Path(os.path.realpath(str(cwd)))
+    for folder in (here, *here.parents):
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    if e.name.casefold() in want:
+                        return str(folder / e.name)
+        except OSError:
+            return f"{folder} (it cannot be looked in)"
+    seen = 0
+    todo = [here]
+    while todo:
+        folder = todo.pop()
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    seen += 1
+                    if seen > INSTRUCTION_SCAN_MAX:
+                        return f"{here} (more files below it than can be checked)"
+                    if e.name.casefold() in want:
+                        return str(folder / e.name)
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(folder / e.name)
+        except OSError:
+            return f"{folder} (it cannot be looked in)"
+    return ""
+
+
+#: Managed policy files: no flag turns them off and only root can write them.
+CLAUDE_MANAGED_FILES = ("/etc/claude-code/managed-settings.json",
+                        "/etc/claude-code/managed-mcp.json", "/etc/claude-code/CLAUDE.md")
+ALSO_LOADS_HEAD = "Approval does not cover these files, which Claude Code also reads: "
+
+
+def app_also_loads(claude_home) -> list[str]:
+    """What an application agent on Claude Code may still read besides its
+    approved files, by path (G1 item 26 part 4, the fallback card).
+
+    From the recorded turns (tests/fixtures/app-agents/claude/tools/
+    file-agent-turn.json for the person and caller-turn.json for a caller,
+    Claude Code 2.1.337, launched with the adapter's own argv): with `--setting-sources ""`, `--strict-mcp-config` and
+    auto-memory off, nothing planted in `<claude home>` loaded -- not its
+    CLAUDE.md nor a file that imports, settings.json (its hook never ran and
+    its output style was not used), rules/, agents/, commands/, skills/,
+    output-styles/, the auto-memory file, nor a tool server in .claude.json
+    (never started) -- and neither did an AGENTS.md or CLAUDE.md beside a
+    file it read. So listed are only what it still reads or the turn did
+    not test: the CLI's own global file (it holds the account, and the CLI
+    reads and rewrites it), the person's own conversation with the agent
+    (the session transcript Claude Code writes and reads back whole on
+    --resume; a caller's throwaway keeps none), the workflows folder, and
+    the managed policy
+    files, which no flag turns off and only root can write. The instruction
+    files near its working folder are not listed: the check before every
+    turn and at init refuses while any is there (part 2)."""
+    if not claude_home:
+        return []
+    home = Path(str(claude_home))
+    base = os.environ.get("HOME") or str(Path.home())
+    default = Path(os.path.realpath(os.path.join(base, ".claude"))) == \
+        Path(os.path.realpath(str(home)))
+    out = [(os.path.join(base, ".claude.json") if default else f"{home}/.claude.json")
+           + " (the account and its own state; the tool servers in it are not started)",
+           # L3 (T26 round 2): the person's own turns with it are kept as a
+           # transcript Claude Code writes and reads back whole on --resume.
+           f"{home}/projects/<folder>/<session>.jsonl (your conversation with it so far, "
+           f"read back when it goes on)",
+           f"{home}/workflows/ (not tested)"]
+    out += list(CLAUDE_MANAGED_FILES)
+    return out
+
+
+def also_loads_sentence(claude_home) -> str:
+    """app_also_loads as the one sentence every card of an application agent
+    on Claude Code carries (G1 item 26 part 4); "" with no folder."""
+    paths_ = app_also_loads(claude_home)
+    return (ALSO_LOADS_HEAD + "; ".join(paths_) + ".") if paths_ else ""
+
+
+_DIGEST = re.compile(r"[0-9a-f]{32}")
+
+
+def sentence_digest(sentence) -> str:
+    """The digest of one sentence string exactly as given (32 hex); "" for
+    none. What the report hands with the sentence it shows is always this of
+    that very string, never of a second build (which could resolve a path
+    differently in between)."""
+    import hashlib
+    if not isinstance(sentence, str) or not sentence:
+        return ""
+    return hashlib.sha256(sentence.encode()).hexdigest()[:32]
+
+
+def also_loads_digest(claude_home) -> str:
+    """The digest of also_loads_sentence for `claude_home`, built now (32
+    hex), which the card writes into the approval as `alsoLoads` when the
+    person accepts the sentence it shows; "" when there is no sentence. The
+    launch builds it afresh and compares: a sentence that changed since the
+    person saw it refuses."""
+    return sentence_digest(also_loads_sentence(claude_home))
+
+
+def _accepted_digest(entry) -> str:
+    """The `alsoLoads` an approval entry holds, when it is a digest; else ""."""
+    got = entry.get("alsoLoads") if isinstance(entry, dict) else None
+    return got if isinstance(got, str) and _DIGEST.fullmatch(got) else ""
+
+
+def also_loads_refusal(spec, claude_home) -> str:
+    """Why an application agent may not run on Claude Code yet: the person
+    has not accepted, on its card, what Claude Code also reads beside the
+    approved files, as the card says it now (G1 item 26 part 4; the
+    sentence changes with the settings folder and with Agent Voice). ""
+    once they have. What cannot be told refuses."""
+    want = also_loads_digest(claude_home)
+    if not want:
+        return "what Claude Code would also read beside what you approved cannot be told"
+    import hmac
+    got = spec.get("alsoLoadsAccepted") if isinstance(spec, dict) else ""
+    if not isinstance(got, str) or not hmac.compare_digest(got, want):
+        return ("on Claude Code it also reads files your approval does not cover, and you have "
+                "not accepted them: open its card on the Application Agents page to see which, "
+                "and accept them")
+    return ""
+
+
+# --- `agentvoice app list --json` (G1 item 6) --------------------------------------
+
+APP_LIST_VERSION = 1
+
+
+def _changed_parts(agent, entry: dict) -> list[str]:
+    """Which files changed since the approval, as G1 item 6 spells them:
+    `manifest`, `instructions`, `skills/NAME`."""
+    then = entry.get("parts") if isinstance(entry.get("parts"), dict) else {}
+    now = agent.parts or {}
+    out = [w for w in ("manifest", "instructions") if then.get(w) != now.get(w)]
+    old = then.get("skills") if isinstance(then.get("skills"), dict) else {}
+    new = now.get("skills") if isinstance(now.get("skills"), dict) else {}
+    out += [f"skills/{n}" for n in sorted(set(old) | set(new)) if old.get(n) != new.get(n)]
+    return out
+
+
+def _backend(manifest: dict | None, program: str, level: str) -> dict:
+    """The backend part of a listed agent: each rule's answer for the person
+    and for callers, and whether the effective program can run it."""
+    import appagents
+    if not isinstance(manifest, dict):
+        return {"program": program, "ok": False, "person": {}, "callers": {},
+                "why": "it is refused, so no program runs it"}
+    person = appagents.program_refusal(manifest, program, "person", level)
+    callers = appagents.program_refusal(manifest, program, "callers", level)
+    try:
+        table = getattr(appagents.adapter_for(program), "APP_SUPPORT", None)
+    except Exception:  # noqa: BLE001
+        table = None
+    if table is None or appagents.table_problem(table):
+        why = person or callers or "it has no support table"
+        rows = {who: {rule: appagents.REFUSED + why[:200] for rule in rules}
+                for who, rules in appagents.RULES.items()}
+    else:
+        rows = {who: dict(table[who]) for who in appagents.RULES}
+    # G1: the card says what the launch would (app_launch_check), first.
+    kernel = kernel_refusal()
+    why = kernel or person or callers
+    return {"program": program, "ok": not why,
+            "person": rows["person"], "callers": rows["callers"], "why": why}
+
+
+def _with_clash(agent, voice_ids) -> list[str]:
+    """An agent's problems, with the id clash first when a voice agent has
+    its id (G1 item 27): appagents stops at the first rule a manifest
+    breaks (often the name, which the voice agent holds too), and the
+    person needs to hear that the id is the reason both are stopped."""
+    problems = list(agent.problems)
+    if agent.id in voice_ids and not any("voice agent" in p for p in problems):
+        problems.insert(0, f"the id {agent.id} is a voice agent's too, so neither is used "
+                           f"until one is renamed")
+    return problems
+
+
+def _app_report(cfg: "Config") -> dict:
+    import appagents
+    import crew_links
+    view = cfg.app_view()
+    apps, held = cfg.app_ids()
+    try:
+        limit = crew_links.links_max(apps, held)
+    except TypeError:
+        limit = crew_links.LINKS_WITH_APPS_MAX
+    links = crew_links.parse_links(cfg._values.get("crewLinks", []), limit)[0] or []
+    approvals = cfg._values.get("appAgentApprovals", [])
+    voice_ids = cfg._app_taken(leftover=False)["ids"] - {"main"}
+    out = {"version": APP_LIST_VERSION, "folder": str(app_agents_dir()),
+           "readable": not view.why, "why": view.why, "ceiling": appagents.CEILING,
+           "agents": [], "refused": []}
+    for agent in view.listing.agents:
+        if not _AGENT_ID.fullmatch(agent.id):
+            out["refused"].append({"folder": agent.id, "why": (agent.problems or ["refused"])[0]})
+            continue
+        entry = view.entries.get(agent.id)
+        m = agent.manifest if agent.ok or isinstance(agent.manifest, dict) else None
+        spec = cfg._app_spec(agent.id, view)
+        stored_fp = entry.get("fingerprint") if isinstance(entry, dict) else None
+        stored_fp = stored_fp if isinstance(stored_fp, str) and _BARE_FP.fullmatch(stored_fp) else ""
+        if agent.problems or m is None:
+            state, changed = "refused", []
+            why = "; ".join(_with_clash(agent, voice_ids)[:4]) or "it cannot be read"
+        elif spec is not None:
+            state, why, changed = "approved", "", []
+        elif entry is not None and agent.fingerprint and stored_fp \
+                and stored_fp != agent.fingerprint:
+            state, changed = "changed", _changed_parts(agent, entry)
+            why = appagents.approval_refusal(agent, approvals)
+        else:
+            state, changed = "unapproved", []
+            why = appagents.approval_refusal(agent, approvals) or "it is not approved"
+        why = _home_reason(why, view)
+        granted = None
+        asks = None
+        backend = _backend(None, "", "ask")
+        if m is not None:
+            e = entry if isinstance(entry, dict) else {}
+            suggest = m.get("model") if isinstance(m.get("model"), dict) else {}
+            level = _granted_level(e, m.get("level")) if entry is not None else m.get("level")
+            granted = {
+                "level": level, "listen": listen_choice(e, "listen"),
+                "program": _person_choice(e, "program", suggest.get("program"),
+                                          lambda v: bool(_PROGRAM.fullmatch(v))),
+                "model": _person_choice(e, "model", suggest.get("model"),
+                                        lambda v: bool(_MODEL_NAME.fullmatch(v))),
+                "effort": _person_choice(e, "effort", suggest.get("effort"),
+                                         lambda v: v in EFFORT_LEVELS)}
+            asks = {"level": m.get("level"), "tools": list(m.get("tools") or []),
+                    "skills": json.loads(json.dumps(m.get("skills", []))),
+                    "changes": json.loads(json.dumps(m.get("changes", []))),
+                    "excludedPaths": isinstance(m.get("excludedPaths"), dict),
+                    "notes": m.get("notes", "none"),
+                    "reply": json.loads(json.dumps(m.get("reply", {}))),
+                    "model": json.loads(json.dumps(suggest))}
+            backend = _backend(m, granted["program"], level)
+        # G1 item 26 part 4: on Claude Code, the sentence the card shows of
+        # what it also reads beside the approved files, the digest Approve
+        # (or Accept) writes for it, and whether the approval holds it now.
+        also = None
+        if granted is not None and granted["program"] == "claude":
+            sentence = also_loads_sentence(view.home)
+            digest = sentence_digest(sentence)      # of this very string (T26 round 1)
+            accepted = bool(digest) and _accepted_digest(entry) == digest
+            also = {"sentence": sentence, "digest": digest, "accepted": accepted}
+        approved_copy = entry.get("approved") if isinstance(entry, dict) else None
+        # What Approve writes into the entry exactly as shown (G1 item 2): the
+        # manifest as fingerprinted (the same read), the per-file parts, and
+        # the definition fingerprint of each found tool it names.
+        out["agents"].append({
+            "id": agent.id,
+            "name": m.get("name", "") if m else "",
+            "wakePhrase": m.get("wakePhrase", "") if m else "",
+            "job": m.get("job", "") if m else "",
+            "state": state, "why": why, "changed": changed,
+            "fingerprint": agent.fingerprint or "", "approvedFingerprint": stored_fp,
+            "asks": asks,
+            "manifest": json.loads(json.dumps(m)) if (m is not None and not agent.problems) else None,
+            "parts": dict(agent.parts) if agent.fingerprint and isinstance(agent.parts, dict) else {},
+            "detected": _detected_pins(cfg, m.get("tools") if m is not None else None)
+                        if (m is not None and not agent.problems) else {},
+            "approved": approved_copy if isinstance(approved_copy, dict) else None,
+            "granted": granted,
+            "links": [{"from": ln["from"], "allow": list(ln["allow"]),
+                       "askFirst": ln["askFirst"]} for ln in links if ln["to"] == agent.id],
+            "backend": backend,
+            "alsoLoads": also})
+    return out
+
+
+def _detected_pins(cfg, tools) -> dict:
+    """{"mcp:NAME": "<definition fingerprint>"} for each tool the manifest
+    names (`mcp:`/`cli:`) that is found on this machine now, as the switches
+    pin it (tooldetect's `fp`). A tool not found is missing: it is off until
+    it is, and an approval holds no pin for it (`_app_pins`)."""
+    named = [x for x in (tools or []) if isinstance(x, str) and DETECTED_KEY.fullmatch(x)]
+    if not named:
+        return {}
+    try:
+        import tooldetect
+        found = {x["id"]: x for x in tooldetect.scan_cached(cfg)["tools"]}
+    except Exception:
+        return {}
+    return {x: found[x]["fp"] for x in named
+            if x in found and found[x].get("found") and _BARE_FP.fullmatch(found[x].get("fp") or "")}
+
+
+def _bar_set(key: str, value) -> str:
+    """Write one setting the way the pages' s.put does (G1 item 7):
+    `omarchy bar set duaneoca.agentvoice KEY JSON --json`, an argv list,
+    never a shell. "" when it was written, else why not. The only setting
+    writer in Python; only `app revoke` calls it, and only for crewLinks and
+    appAgentApprovals (a test holds both)."""
+    import shutil
+    import subprocess
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    exe = shutil.which("omarchy")
+    if exe is None:
+        return "omarchy is not on PATH"
+    try:
+        done = subprocess.run([exe, "bar", "set", PLUGIN_ID, key, text, "--json"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+                              check=False)
+    except subprocess.TimeoutExpired:
+        return "omarchy bar set did not finish in time"
+    except OSError as e:
+        return f"omarchy bar set could not be run ({e.strerror})"
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        said = "".join(c for c in (said[0] if said else "") if c.isprintable())[:160]
+        return f"omarchy bar set failed (exit {done.returncode}{': ' + said if said else ''})"
+    return ""
+
+
+#: One argv element is at most 128 KiB on Linux (MAX_ARG_STRLEN); a value
+#: past this is refused before anything is written.
+BAR_SET_MAX = 120 * 1024
+
+APP_USAGE = ("usage: agentvoice app list [--json] | show ID [--json] | check PATH [--json] "
+             "| revoke ID | remove ID | wake-check [--json]")
+
+
+def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
+    """`agentvoice app list|show|check|revoke` (G1 items 5, 6, 7). There is
+    no approve verb, and nothing here approves: approval is the person's, on
+    the Application Agents tab, because an agent with a shell could run any
+    verb this has. `check PATH` reads a manifest folder and says what is
+    wrong with it, approving nothing. `revoke ID` is the one writer of
+    `crewLinks` outside the Crew map and of `appAgentApprovals` outside the
+    tab; the tab's Revoke and Remove run it."""
+    from speech_text import safe_for_terminal as plain
+    verb, rest = (args[0], args[1:]) if args else ("", [])
+    as_json = "--json" in rest
+    rest = [a for a in rest if a != "--json"]
+    if verb in ("list", "show"):
+        # The one place the key is made (tooldetect.tool_key, 0600): the tab
+        # asks this for the fingerprint it will approve.
+        import tooldetect
+        tooldetect.tool_key()
+    if verb == "list" and not rest:
+        report = (cfg or Config()).app_report()
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False), file=out)
+            return 0
+        if report["why"]:
+            print(plain(f"no application agents: {report['why']}"), file=out)
+        for a in report["agents"]:
+            line = f"{a['id']}  {a['state']}"
+            if a["name"]:
+                line += f"  {a['name']}"
+            if a["why"]:
+                line += f"  ({a['why']})"
+            print(plain(line), file=out)
+        for r in report["refused"]:
+            print(plain(f"{r['folder']}  refused  ({r['why']})"), file=out)
+        if not report["agents"] and not report["refused"] and not report["why"]:
+            print("no application agents", file=out)
+        return 0
+    if verb == "show" and len(rest) == 1:
+        report = (cfg or Config()).app_report()
+        found = next((a for a in report["agents"] if a["id"] == rest[0]), None)
+        if found is None:
+            print(plain(f"no application agent {rest[0][:48]}"
+                        + (f": {report['why']}" if report["why"] else "")), file=err)
+            return 1
+        if as_json:
+            print(json.dumps(found, ensure_ascii=False), file=out)
+            return 0
+        for key in ("id", "name", "wakePhrase", "job", "state", "why"):
+            print(plain(f"{key}: {found[key]}"), file=out)
+        if found["changed"]:
+            print(plain("changed: " + ", ".join(found["changed"])), file=out)
+        if found["granted"]:
+            print(plain("granted: " + json.dumps(found["granted"], ensure_ascii=False)), file=out)
+        if found["asks"]:
+            print(plain("asks: " + json.dumps(found["asks"], ensure_ascii=False)), file=out)
+        print(plain("links in: " + (", ".join(f"{ln['from']} ({'/'.join(ln['allow'])})"
+                                              for ln in found["links"]) or "none")), file=out)
+        b = found["backend"]
+        print(plain(f"backend: {b['program'] or '?'} "
+                    + ("can run it" if b["ok"] else f"cannot: {b['why']}")), file=out)
+        return 0
+    if verb == "check" and len(rest) == 1:
+        got = _check_manifest(rest[0], cfg or Config())
+        if as_json:
+            print(json.dumps(got, ensure_ascii=False), file=out)
+        elif got["ok"]:
+            print(plain(f"{got['id']}: no problems found (nothing was approved)"), file=out)
+        else:
+            for p in got["problems"]:
+                print(plain(f"{got['id'] or rest[0][:80]}: {p}"), file=out)
+        return 0 if got["ok"] else 1
+    if verb == "revoke" and len(rest) == 1:
+        return _revoke(rest[0], out, err, cfg, setter or _bar_set)
+    if verb == "remove" and len(rest) == 1:
+        return _remove(rest[0], out, err, cfg, setter or _bar_set)
+    if verb == "wake-check" and not rest:
+        return _wake_check_cli(cfg or Config(), as_json, out, err)
+    print(APP_USAGE, file=err)
+    return 2
+
+
+# --- the measured wake-phrase check (G1 amendment 4) -----------------------------------
+
+#: The rule for naming a phrase as the cause of false wakes "alone". Every
+#: phrase is scored on its own pass over the clips of ordinary talk, so for
+#: each there are two counts: the clips it woke, and the clips it woke where
+#: no other listened-for phrase (the main phrase included) did. A phrase is
+#: named only from the second count, as a share of all the clips that woke
+#: anything. With N phrases an even share is 1/N, so a fixed small threshold
+#: would flag nearly every phrase once there are several: a phrase is named
+#: when its alone-share is at least WAKE_EVEN_FACTOR times an even share and
+#: at least WAKE_ALONE_MIN.
+WAKE_EVEN_FACTOR = 2
+WAKE_ALONE_MIN = (1, 5)
+WAKE_RULE = ("A phrase is named when the clips it wakes on its own (no other phrase you listen for wakes "
+             "on them) are at least twice an even share of all the false wakes, and at least 20% of them.")
+
+#: How long the scoring itself may take (seconds). Making the test speech the
+#: first time (a few minutes of speech synthesis) is not counted. Measured on
+#: this machine: about 14 seconds a phrase for the 480 stored clips, so ten
+#: minutes is room for some forty phrases and stops a run that is stuck.
+WAKE_SCORE_SECONDS = 600
+
+#: The words the tab shows with every figure. FINDINGS "False wakes against
+#: the number of names listened for": synthesized speech, the first stage
+#: only, one-word names; neither a shared word nor a multi-word phrase was
+#: measured.
+WAKE_CAVEAT = ("Relative, from synthesized speech, first stage only: compare phrases with each "
+               "other, not with how often it wakes in your room. Multi-word phrases and a word "
+               "shared between phrases were not measured.")
+
+
+def _load_wake_crowd():
+    """bench/app-agents/wake_crowd.py as a module, or (None, why). The bench
+    is in the clone, not every install, and needs numpy, Piper and Vosk."""
+    import importlib.util
+    path = Path(__file__).resolve().parent.parent / "bench" / "app-agents" / "wake_crowd.py"
+    if not path.is_file():
+        return None, "the wake test (bench/app-agents/wake_crowd.py) is not in this install"
+    try:
+        spec = importlib.util.spec_from_file_location("wake_crowd", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        import wake_listen  # noqa: F401  (the daemon's own wake path)
+        mod.wake_listen = sys.modules["wake_listen"]
+        return mod, ""
+    except Exception as e:                       # a missing model or module: say which
+        return None, f"the wake test cannot run here ({type(e).__name__}: {str(e)[:120]})"
+
+
+def _listened_phrases(cfg) -> tuple[str, list[dict]]:
+    """The main wake phrase and every other phrase the wake engine listens
+    for, in the order the daemon adds them: each voice agent that is on and
+    listened for, each application agent approved now and listened for."""
+    main = " ".join(str(cfg.get_str("phrase")).lower().split())
+    out = []
+    for s in cfg.agents():
+        if s.get("listen", True) is True and s.get("name"):
+            out.append({"phrase": s["name"], "who": s.get("label") or s.get("id") or s["name"]})
+    for s in cfg.app_agents():
+        if s.get("listen", True) is True and s.get("name"):
+            out.append({"phrase": s["name"], "who": s.get("label") or s.get("id") or s["name"]})
+    return main, out
+
+
+class _WakeRefusal(Exception):
+    pass
+
+
+def _score_in_child(crowd, main, wanted, clips, progress, limit):
+    """Each phrase on a pass of its own, in a child process killed at `limit`
+    seconds, so a feed that blocks cannot outlive the deadline. Returns
+    ((sets, unheard), "") or (None, why). sets: phrase -> clip indexes it woke."""
+    import multiprocessing
+    ctx = multiprocessing.get_context("fork")
+    recv, send = ctx.Pipe(duplex=False)
+
+    def work():
+        try:
+            sets, unheard = {}, {}
+            with contextlib.redirect_stdout(sys.stderr):   # the wake path prints what it rejects
+                passes = [""] + [w["phrase"] for w in wanted if w["phrase"] != main]
+                for i, ph in enumerate(passes):
+                    pipe, reset = crowd.vosk_pipe(main)
+                    pipe._choose_names([ph] if ph else [])
+                    if ph and ph not in set(pipe.names):
+                        unheard[ph] = dict(pipe.unheard).get(ph, "the wake engine cannot hear it")
+                        continue
+                    if progress:
+                        progress(f"scoring {ph or main!r} ({i + 1} of {len(passes)})")
+                    key = ph or main
+                    sets[key] = [n for n, pcm in enumerate(clips)
+                                 if crowd.feed(pipe, pcm, crowd.wake_listen, reset) == key]
+            send.send(("ok", sets, unheard))
+        except BaseException as e:                         # reported, never raised in the child
+            send.send(("err", f"{type(e).__name__}: {str(e)[:120]}"))
+        finally:
+            send.close()
+
+    child = ctx.Process(target=work, daemon=True)
+    child.start()
+    send.close()
+    try:
+        got = recv.recv() if recv.poll(limit) else None
+    except EOFError:
+        got = ("err", "the scoring process ended without an answer")
+    finally:
+        if child.is_alive():
+            child.kill()
+        child.join(5)
+        recv.close()
+    if got is None:
+        return None, (f"scoring took longer than {int(limit) if limit >= 1 else limit} seconds and was stopped; "
+                      f"nothing is shown as clean")
+    if got[0] != "ok":
+        return None, f"the wake test failed ({got[1]})"
+    return ({k: set(v) for k, v in got[1].items()}, got[2]), ""
+
+
+def _wake_check(cfg, crowd=None, out_dir: Path | None = None, progress=None,
+                deadline_s: float | None = None) -> dict:
+    """Score the listened-for phrases through the first stage on the stored
+    clips of ordinary talk (wake_crowd), each phrase on a pass of its own
+    next to the main phrase. {"ok", "why", "caveat", "rule", "main",
+    "negatives", "measured", "false", "main_fired", "main_alone",
+    "phrases": [{"phrase", "who", "heard", "why", "fired", "alone", "share",
+    "large"}]}: `fired` the clips the phrase woke, `alone` those where no
+    other listened-for phrase did, `share` alone / false. `ok` is False,
+    with `why`, when it cannot run here, scored nothing, or ran past the
+    deadline (WAKE_SCORE_SECONDS, not counting first-time synthesis)."""
+    from fractions import Fraction
+    main, wanted = _listened_phrases(cfg)
+    base = {"ok": False, "why": "", "caveat": WAKE_CAVEAT, "rule": WAKE_RULE, "main": main,
+            "negatives": 0, "measured": 0, "false": 0, "main_fired": 0, "main_alone": 0,
+            "phrases": []}
+    if not cfg.settings_readable():
+        return {**base, "why": "the settings can't be read"}
+    if not main:
+        return {**base, "why": "there is no main wake phrase to test against"}
+    if crowd is None:
+        crowd, why = _load_wake_crowd()
+        if crowd is None:
+            return {**base, "why": why}
+    out_dir = out_dir or (DATA_DIR / "wake-check")
+    limit = WAKE_SCORE_SECONDS if deadline_s is None else deadline_s
+    try:
+        manifest_file = out_dir / "manifest.json"
+        inside = out_dir.resolve()
+
+        def readable(path: Path) -> Path:
+            """`path` resolved, which must lie inside the clips folder."""
+            real = path.resolve()
+            if not real.is_relative_to(inside) or not real.is_file():
+                raise _WakeRefusal(f"{path.name} is not a file inside {out_dir}")
+            return real
+        if progress:
+            progress("reading the test speech" if manifest_file.exists()
+                     else "making the test speech once (a few minutes)")
+        manifest = json.loads(readable(manifest_file).read_text()) if manifest_file.exists() \
+            else crowd.make(out_dir)
+        import wave
+        clips = []
+        for m in manifest:
+            if m.get("want"):
+                continue
+            with wave.open(str(readable(out_dir / str(m["file"])))) as w:
+                clips.append(w.readframes(w.getnframes()))
+        if not clips:
+            return {**base, "why": "there are no clips of ordinary talk to score against"}
+        scored, why = _score_in_child(crowd, main, wanted, clips, progress, limit)   # synthesis above is not counted
+        if scored is None:
+            return {**base, "why": why}
+        sets, unheard = scored
+    except _WakeRefusal as e:
+        return {**base, "why": str(e)}
+    except Exception as e:
+        return {**base, "why": f"the wake test failed ({type(e).__name__}: {str(e)[:120]})"}
+    n = len(clips)
+    any_fired = set().union(*sets.values()) if sets else set()
+    false = len(any_fired)
+
+    def alone(key):
+        others = set().union(*[s for k, s in sets.items() if k != key]) if len(sets) > 1 else set()
+        return sets[key] - others
+    measured = len(sets)                       # the main phrase and each phrase that could be heard
+    rows = []
+    for w in wanted:
+        ph = w["phrase"]
+        if ph == main:
+            continue
+        k = len(sets.get(ph, ()))
+        al = len(alone(ph)) if ph in sets else 0
+        share = round(al / false, 3) if false else 0.0
+        rows.append({"phrase": ph, "who": w["who"], "heard": ph in sets, "why": unheard.get(ph, ""),
+                     "fired": k, "alone": al, "share": share,
+                     "large": bool(false) and Fraction(al, false) >= max(Fraction(*WAKE_ALONE_MIN),
+                                                                         Fraction(WAKE_EVEN_FACTOR, measured))})
+    return {**base, "ok": True, "negatives": n, "measured": measured, "false": false,
+            "main_fired": len(sets[main]), "main_alone": len(alone(main)), "phrases": rows}
+
+
+def _wake_check_cli(cfg, as_json: bool, out, err) -> int:
+    """`app wake-check [--json]`: the measured check, on demand. Progress to
+    stderr; the result as one JSON line on stdout. Exit 1 when it cannot run
+    (the reason is in the result too)."""
+    got = _wake_check(cfg, progress=lambda s: print(s, file=err, flush=True))
+    if as_json:
+        print(json.dumps(got, ensure_ascii=False), file=out)
+    else:
+        if not got["ok"]:
+            print(f"agentvoice: the wake check cannot run: {got['why']}", file=err)
+        else:
+            print(f"{got['false']}/{got['negatives']} clips of ordinary talk woke something; the main "
+                  f"phrase woke {got['main_fired']} ({got['main_alone']} on its own)", file=out)
+            for r in got["phrases"]:
+                note = "" if r["heard"] else f"  (cannot be heard: {r['why']})"
+                print(f"  {r['phrase']}: woke {r['fired']}, {r['alone']} on its own"
+                      f"{'  <- named' if r['large'] else ''}{note}", file=out)
+            print(got["rule"], file=out)
+            print(got["caveat"], file=out)
+    return 0 if got["ok"] else 1
+
+
+def _check_manifest(where: str, cfg: "Config") -> dict:
+    """`app check PATH`: the manifest folder at PATH (or the folder of the
+    manifest.json named), read and checked as the daemon would read it,
+    against the voice agents and the application agents there are; nothing
+    approved, nothing written. {"ok", "id", "problems"}."""
+    import appagents
+    try:
+        p = Path(where).expanduser()
+        folder = p.parent if p.name == "manifest.json" else p
+        folder = Path(os.path.abspath(folder))
+    except (OSError, ValueError, RuntimeError) as e:
+        return {"ok": False, "id": "", "problems": [f"that path cannot be used ({type(e).__name__})"]}
+    if not cfg.settings_readable():
+        return {"ok": False, "id": folder.name[:48],
+                "problems": ["the settings can't be read, so it cannot be checked against them"]}
+    taken = cfg._app_taken()
+    home, home_why = resolve_claude_home()
+    try:
+        root_fd = os.open(str(folder.parent), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as e:
+        return {"ok": False, "id": folder.name[:48],
+                "problems": [f"its folder cannot be opened ({e.strerror})"]}
+    try:
+        agent = appagents._read_agent(root_fd, folder.name, folder.parent, key=None,
+                                      claude_home=home,
+                                      find_skill=appagents.installed_finder(home),
+                                      keep=False, env=None, taken_names=taken["names"])
+    finally:
+        os.close(root_fd)
+    problems = list(agent.problems)
+    if agent.ok:
+        appagents._claims([agent.id], {agent.id: agent}, (), taken)
+        problems = list(agent.problems)
+        m = agent.manifest
+        here = os.path.realpath(folder)
+        for other in cfg.app_view().listing.valid():
+            if os.path.realpath(other.folder) == here:
+                continue
+            om = other.manifest
+            if om["id"] == m["id"]:
+                problems.append(f"the id {m['id']} is taken by the application agent {other.id}")
+            if appagents._fold(om["wakePhrase"]) == appagents._fold(m["wakePhrase"]):
+                problems.append(f"its wake phrase is the application agent {other.id}'s")
+            if appagents._fold(om["job"]) == appagents._fold(m["job"]):
+                problems.append(f"the same job as {other.id}")
+        if home is None and home_why:
+            problems.append(home_why)
+    return {"ok": not problems, "id": agent.id[:48], "problems": problems}
+
+
+#: How long `app revoke` waits for another revoke to finish before it
+#: refuses (they are serialised by a lock file in the runtime folder).
+REVOKE_LOCK_WAIT_S = 10.0
+
+
+def _revoke_lock_path() -> Path:
+    return RUNTIME_DIR / "app-revoke.lock"
+
+
+@contextlib.contextmanager
+def _revoke_lock():
+    """Hold the revoke lock (flock on a file in the runtime folder) for the
+    whole read-check-write, so two revokes never write from one reading.
+    Yields "" when held, else why it could not be."""
+    import fcntl
+    path = _revoke_lock_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as e:
+        yield f"its lock file cannot be opened ({e.strerror})"
+        return
+    try:
+        deadline = time.monotonic() + REVOKE_LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    yield "another revoke is still running; try again when it has finished"
+                    return
+                time.sleep(0.05)
+            except OSError as e:
+                yield f"its lock file cannot be locked ({e.strerror})"
+                return
+        yield ""
+    finally:
+        os.close(fd)        # closing drops the lock
+
+
+def _canon(value) -> str:
+    """One spelling of a settings value, to tell whether it changed."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _revoke(agent_id: str, out, err, cfg, setter) -> int:
+    """`app revoke ID` (G1 item 7): drop the approval entry and every link to
+    or from ID, check the new links with crew_links.check_write, and write
+    the links first and the approvals second, so a failure between the two
+    leaves an approved agent with fewer links, never links a later manifest
+    with the same id would inherit.
+
+    Only an id that can be an application agent's (not reserved, not a voice
+    agent's) and that one really claims (an approval entry, or a folder of
+    that name; a folder that cannot be looked in refuses). Two revokes run
+    one after the other (a lock file), and the settings are read again just
+    before each write: if either list changed since they were read -- the
+    person saved the Crew map or the tab meanwhile -- nothing more is
+    written, as `crew check` refuses a stale page.
+
+    What this cannot close: a link the Crew map saves after revoke's final
+    read can survive, because the shell writes without a lock revoke could
+    share. Such a link names an id with no approval, so it counts for
+    nothing (crew_links holds it as waiting), and `crew check` refuses new
+    links to unknown ids."""
+    if not _AGENT_ID.fullmatch(agent_id):
+        print(APP_USAGE, file=err)
+        return 2
+
+    def refuse(why: str) -> int:
+        print(f"agentvoice: nothing was revoked: {why}", file=err)
+        return 1
+
+    with _revoke_lock() as locked:
+        if locked:
+            return refuse(locked)
+        return _revoke_locked(agent_id, out, err, cfg, setter, refuse)
+
+
+RENAME_NOREPLACE = 1
+
+
+def _renameat2(src_fd: int, src: str, dst_fd: int, dst: str, flags: int = RENAME_NOREPLACE) -> None:
+    """renameat2(2) through libc (glibc 2.28 or newer), so the move fails
+    instead of replacing anything at the destination. Raises OSError."""
+    import ctypes
+    fn = _renameat2_fn()
+    if fn is None:
+        raise OSError(errno.ENOSYS, "renameat2 is not available")
+    if fn(src_fd, os.fsencode(src), dst_fd, os.fsencode(dst), flags) != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+
+
+def _renameat2_fn():
+    """libc's renameat2, or None when this libc has none."""
+    import ctypes
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.renameat2
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    return fn
+
+
+def _trash_target(agent_id: str):
+    """What `app remove` moves through, opened without following a link:
+    (root_fd, agent_fd, trash_fd, why). The manifests folder is resolved and
+    opened once (root_fd); the agent's folder and `.trash` are opened
+    relative to it with O_NOFOLLOW|O_DIRECTORY, so the folder that is later
+    moved is the one that was looked at (agent_fd, which the caller
+    fstat()s). (None, None, None, "") when there is no folder to move;
+    (None, None, None, why) when it must not be moved. The caller closes the
+    fds."""
+    try:
+        root = Path(os.path.realpath(app_agents_dir()))
+        root_fd = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None, None, None, ""
+    except OSError as e:
+        return None, None, None, f"the manifests folder cannot be opened ({e.strerror})"
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    agent_fd = trash_fd = None
+    try:
+        try:
+            agent_fd = os.open(agent_id, flags, dir_fd=root_fd)
+        except FileNotFoundError:
+            os.close(root_fd)
+            return None, None, None, ""
+        except OSError:
+            raise OSError(0, f"{agent_id} is not a real folder (a link or a file)") from None
+        # Only a folder that is to be moved needs renameat2: an approval with
+        # no folder can still be revoked where it is missing.
+        if _renameat2_fn() is None:
+            raise OSError(0, "this system has no renameat2 (glibc 2.28 or newer), so a folder cannot be moved safely")
+        try:
+            os.mkdir(".trash", 0o700, dir_fd=root_fd)
+        except FileExistsError:
+            pass
+        try:
+            trash_fd = os.open(".trash", flags, dir_fd=root_fd)
+        except OSError:
+            raise OSError(0, ".trash is not a real folder (a link or a file)") from None
+        return root_fd, agent_fd, trash_fd, ""
+    except OSError as e:
+        for fd in (root_fd, agent_fd, trash_fd):
+            if fd is not None:
+                os.close(fd)
+        return None, None, None, (e.strerror or str(e)) if e.errno in (None, 0) else \
+            f"{agent_id} or its .trash cannot be used ({e.strerror})"
+
+
+def _remove(agent_id: str, out, err, cfg, setter) -> int:
+    """`app remove ID`: `app revoke ID`, then the folder `<folder>/ID` moved
+    to `<folder>/.trash/ID-<time>-<random>`, all under the revoke lock.
+
+    Before anything is opened or revoked: a reserved id or a voice agent's id
+    is refused. The manifests folder is opened once, resolved, and the agent
+    folder and `.trash` are opened from it without following links, so a link
+    (to anywhere) is refused, not followed. The agent folder is fstat()ed;
+    the move is renameat2 with RENAME_NOREPLACE (no replacing, and nothing
+    done where renameat2 is missing); after it the moved entry's
+    (st_dev, st_ino) must be the folder that was opened, or the person is told
+    it is not. The folder moves only after the revoke fully worked (code 0)."""
+    if not _AGENT_ID.fullmatch(agent_id):
+        print(APP_USAGE, file=err)
+        return 2
+
+    def refuse(why: str) -> int:
+        print(f"agentvoice: nothing was removed: {why}", file=err)
+        return 1
+
+    cfg = cfg or Config()
+    if not cfg.settings_readable():
+        return refuse("the settings can't be read")
+    if agent_id in APP_RESERVED_IDS:
+        return refuse(f"{agent_id} is a reserved id, never an application agent's")
+    if any(s["id"] == agent_id for s in cfg._agents()[2]):
+        return refuse(f"{agent_id} is a voice agent; remove it on the Agents page")
+    with _revoke_lock() as locked:
+        if locked:
+            return refuse(locked)
+        root_fd, agent_fd, trash_fd, why = _trash_target(agent_id)
+        if why:
+            return refuse(why)
+        try:
+            opened = os.fstat(agent_fd) if agent_fd is not None else None
+            code = _revoke_locked(agent_id, out, err, cfg, setter, lambda w: (
+                print(f"agentvoice: nothing was revoked or removed: {w}", file=err) or 1))
+            if code != 0:
+                return code
+            if root_fd is None:
+                print(f"{agent_id} had no folder to move", file=out)
+                return 0
+            name = ""
+            for _ in range(20):
+                # Right before the move: the name still leads to the folder opened.
+                try:
+                    now = os.stat(agent_id, dir_fd=root_fd, follow_symlinks=False)
+                except OSError as e:
+                    print(f"agentvoice: {agent_id} was revoked, but its folder was not moved "
+                          f"({e.strerror})", file=err)
+                    return 1
+                if (now.st_dev, now.st_ino) != (opened.st_dev, opened.st_ino):
+                    print(f"agentvoice: {agent_id} was revoked, but its folder was not moved: it is "
+                          f"not the folder that was checked (it was replaced while this ran)", file=err)
+                    return 1
+                import secrets
+                name = f"{agent_id}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
+                try:
+                    _renameat2(root_fd, agent_id, trash_fd, name)
+                    break
+                except FileExistsError:
+                    continue
+                except OSError as e:
+                    print(f"agentvoice: {agent_id} was revoked, but its folder was not moved "
+                          f"({e.strerror})", file=err)
+                    return 1
+            else:
+                print(f"agentvoice: {agent_id} was revoked, but its folder was not moved: "
+                      f"no free name in .trash", file=err)
+                return 1
+            try:
+                moved = os.stat(name, dir_fd=trash_fd, follow_symlinks=False)
+            except OSError as e:
+                print(f"agentvoice: {agent_id} was revoked and a folder was moved to .trash/{name}, "
+                      f"but it could not be checked ({e.strerror})", file=err)
+                return 1
+            if (moved.st_dev, moved.st_ino) != (opened.st_dev, opened.st_ino):
+                print(f"agentvoice: {agent_id} was revoked, but what was moved to .trash/{name} is "
+                      f"not the folder that was checked (it was replaced while this ran); "
+                      f"look at it before keeping or deleting it", file=err)
+                return 1
+            print(f"removed {agent_id}: its folder is now .trash/{name}", file=out)
+            return 0
+        finally:
+            for fd in (root_fd, agent_fd, trash_fd):
+                if fd is not None:
+                    os.close(fd)
+
+
+def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
+    import crew_links
+    cfg = cfg or Config()
+    if not cfg.settings_readable():
+        return refuse("the settings can't be read")
+    if agent_id in APP_RESERVED_IDS:
+        return refuse(f"{agent_id} is a reserved id, never an application agent's")
+    if any(s["id"] == agent_id for s in cfg._agents()[2]):
+        return refuse(f"{agent_id} is a voice agent; remove it on the Agents page")
+    approvals = cfg["appAgentApprovals"]
+    links_raw, quarantine_raw = cfg["crewLinks"], cfg["crewQuarantine"]
+    if not isinstance(approvals, list):
+        return refuse("appAgentApprovals is not a list; fix it on the Application Agents tab")
+    if not isinstance(links_raw, list):
+        return refuse("crewLinks is not a list; fix the links on the Crew map first")
+    entry = any(isinstance(e, dict) and e.get("id") == agent_id for e in approvals)
+    folder = _manifest_state(agent_id)
+    if folder == "unknown":
+        return refuse(f"whether {app_agents_dir()} has a folder {agent_id} cannot be told")
+    if not entry and folder == "absent":
+        return refuse(f"{agent_id} is not an application agent (no approval and no manifest "
+                      f"folder of that id)")
+    snapshot = (_canon(approvals), _canon(links_raw), _canon(quarantine_raw))
+    new_approvals = [e for e in approvals
+                     if not (isinstance(e, dict) and e.get("id") == agent_id)]
+    new_links = [ln for ln in links_raw
+                 if not (isinstance(ln, dict) and agent_id in (ln.get("from"), ln.get("to")))]
+    apps, held, why = cfg.app_state()
+    if why:
+        return refuse(f"the crew links without it cannot be checked ({why})")
+    known = ["main"] + [s["id"] for s in cfg.all_agents()]
+    got, why = crew_links.check_write(new_links, quarantine_raw, known, saved_links=links_raw,
+                                      saved_quarantine=quarantine_raw,
+                                      apps=apps - {agent_id}, held=held | {agent_id})
+    if got is None:
+        return refuse(f"the crew links without it cannot be saved ({why}); "
+                      f"fix them on the Crew map first")
+    writes = []
+    if len(new_links) != len(links_raw):
+        writes.append(("crewLinks", got["crewLinks"]))
+    if len(new_approvals) != len(approvals):
+        writes.append(("appAgentApprovals", new_approvals))
+    for key, value in writes:
+        size = len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+        if size > BAR_SET_MAX:
+            return refuse(f"{key} is {size // 1024} KiB, too long to write through "
+                          f"`omarchy bar set`, which takes the value as one argument (at most "
+                          f"{BAR_SET_MAX // 1024} KiB) and has no other way in; remove "
+                          f"{agent_id}'s entry from {key} in {SHELL_JSON} by hand")
+    expect = snapshot
+    for i, (key, value) in enumerate(writes):
+        # Read again just before writing: a list the person changed since
+        # the reading above would be overwritten by one built before it.
+        now = Config()
+        if not now.settings_readable():
+            return _refuse_partial(err, i, writes, "the settings can't be read now")
+        current = (_canon(now["appAgentApprovals"]), _canon(now["crewLinks"]),
+                   _canon(now["crewQuarantine"]))
+        if current != expect:
+            return _refuse_partial(err, i, writes,
+                                  "the crew links or the approvals changed outside Settings "
+                                  "while this was being saved, so it was not; run it again")
+        failed = setter(key, value)
+        if failed:
+            done = "" if i == 0 else " (the links were already removed)"
+            print(f"agentvoice: {key} was not written: {failed}{done}", file=err)
+            return 1
+        written = _canon(value)
+        expect = (written, expect[1], expect[2]) if key == "appAgentApprovals" else \
+            (expect[0], written, expect[2])
+    dropped = len(links_raw) - len(new_links)
+    approved = len(approvals) - len(new_approvals)
+    if not writes:
+        print(f"{agent_id} had no approval and no links; nothing to revoke", file=out)
+        return 0
+    # The Crew map and the tab write without this lock, so one may have
+    # saved between the last reading and a write: read once more, and never
+    # say it was revoked while a link or an approval for it is still there.
+    left = _still_there(agent_id)
+    if left:
+        print(f"agentvoice: {agent_id} is not fully revoked: {left} (saved by another window "
+              f"while this ran); run `agentvoice app revoke {agent_id}` again", file=err)
+        return 1
+    trashed = ""
+    if approved:
+        # G1 (the person, 2026-12-21): only now that its approval is gone,
+        # and never for a revoke that was refused, its own folder in the
+        # agents' folders (its notes) goes to the trash, so an agent of this
+        # id approved later starts with a fresh one. Never deleted: the
+        # person can put it back by hand. One that cannot be moved stays,
+        # and approving the id again is refused until it is moved away.
+        trashed, unmoved = trash_app_folder(agent_id)
+        if unmoved:
+            print(f"agentvoice: {agent_id}'s own folder in {app_trash_dir().parent} was not moved "
+                  f"to the trash: {unmoved}; approving {agent_id} again will be refused until "
+                  f"that folder is moved away", file=err)
+    print(f"revoked {agent_id}: {'its approval' if approved else 'no approval'} removed, "
+          f"{dropped} link{'' if dropped == 1 else 's'} removed"
+          + (f", its notes folder moved to the trash as {APP_TRASH}/{trashed}" if trashed else ""),
+          file=out)
+    return 0
+
+
+def _still_there(agent_id: str) -> str:
+    """What the settings, read now, still hold for `agent_id` ("" when
+    nothing): its approval entry, links to or from it, or that they cannot
+    be read (which is not "nothing")."""
+    now = Config()
+    if not now.settings_readable():
+        return "the settings can't be read now, so whether it is gone cannot be told"
+    approvals, links = now["appAgentApprovals"], now["crewLinks"]
+    if not isinstance(approvals, list) or not isinstance(links, list):
+        return "the approvals or the crew links are not lists now"
+    left = []
+    if any(isinstance(e, dict) and e.get("id") == agent_id for e in approvals):
+        left.append("its approval")
+    n = sum(1 for ln in links if isinstance(ln, dict) and agent_id in (ln.get("from"),
+                                                                       ln.get("to")))
+    if n:
+        left.append(f"{n} link{'' if n == 1 else 's'} to or from it")
+    return " and ".join(left) + (" still there" if left else "")
+
+
+def _refuse_partial(err, i: int, writes: list, why: str) -> int:
+    """A revoke stopped before write `i`: say so, and what was written."""
+    done = " (the links were already removed; the approval was not)" if i else ""
+    print(f"agentvoice: nothing more was revoked: {why}{done}", file=err)
+    return 1
+
+
+def main(argv: list[str]) -> int:
+    import sys
+    if argv[:1] == ["app"]:
+        return cli_app(argv[1:], sys.stdin, sys.stdout, sys.stderr)
+    print(APP_USAGE, file=sys.stderr)
+    return 2
 
 
 #: How much of a reply travels to the screen. It was 400 characters, which
@@ -1694,11 +5058,21 @@ class StateFile:
     def clear(self) -> None:
         """Best effort: this runs on the way out, including while unwinding a
         failure. It raised the same error as the exception it was cleaning up
-        after, which replaced the traceback that said what really happened."""
+        after, which replaced the traceback that said what really happened.
+
+        No application agent is shown from a run that has ended (E4b2a fix
+        round 1, for the popup): `app_agents` is left out and typing to one
+        is refused, until the next daemon writes its own."""
         try:
-            self.publish("off")
-        except OSError:
-            pass
+            with self._lock:
+                self._context = {k: v for k, v in self._context.items()
+                                 if k not in ("app_agents", "app_typing")}
+                self.publish("off", app_typing="Agent Voice is not running.")
+        except Exception as e:          # noqa: BLE001 -- never over what is unwinding
+            try:
+                print(f"state: the last write failed ({type(e).__name__})", flush=True)
+            except Exception:           # noqa: BLE001
+                pass
 
 
 #: How much audio is handed to PortAudio in one blocking write.
@@ -2212,3 +5586,11 @@ class Speaker:
             else:
                 out.__exit__(None, None, None)
         return total
+
+
+if __name__ == "__main__":
+    # `agentvoice app ...`. Through the module every other one imports, so
+    # there is one `runtime` in the process, not this script's copy as well.
+    import sys
+    import runtime as _runtime
+    sys.exit(_runtime.main(sys.argv[1:]))

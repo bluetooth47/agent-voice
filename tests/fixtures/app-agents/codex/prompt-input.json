@@ -1,0 +1,177 @@
+{
+ "recorded": "2026-12-20, E6c, `codex debug prompt-input` (renders the model-visible prompt; no model turn), codex-cli 0.174.0, the person's own CODEX_HOME (sign-in where it is, config.toml read, nothing written), scratch cwd and XDG folders",
+ "cli_version": "0.174.0",
+ "what_it_shows": "What a codex exec launch shows the model besides Agent Voice's own text. As this adapter launches it (servers in config.toml switched off): the person's $CODEX_HOME/AGENTS.md, the skills index, the account's app connectors (deferred mcp__codex_apps__* namespaces) and the collaboration (sub-agent) tools. With project_doc_max_bytes=0 and apps, plugins and multi_agent disabled as well, the AGENTS.md and the collaboration tools are still there. As launched there is also mcp__cua_repl, a UI-automation tool that acts on the desktop outside the sandbox, though config.toml's sample-driver server is switched off; it went away only with plugins disabled.",
+ "as_launched": {
+  "argv": [
+   "codex",
+   "debug",
+   "prompt-input",
+   "-c",
+   "mcp_servers.sample-driver.enabled=false",
+   "-c",
+   "mcp_servers.node_repl.enabled=false",
+   "hi"
+  ],
+  "tool_namespaces": {
+   "functions": [
+    "exec",
+    "wait",
+    "request_user_input",
+    "request_user_input_async",
+    "send_message_to_user_async"
+   ],
+   "clock": [
+    "sleep"
+   ],
+   "collaboration": [
+    "followup_task",
+    "interrupt_agent",
+    "list_agents",
+    "send_message",
+    "spawn_agent",
+    "wait_agent"
+   ],
+   "mcp__cua_repl": [
+    "js",
+    "js_reset"
+   ]
+  },
+  "messages": [
+   {
+    "role": "developer",
+    "chars": 28166,
+    "starts": "You are Codex, an agent based on GPT-6. You and the user sha"
+   },
+   {
+    "role": "developer",
+    "chars": 11666,
+    "starts": "<skills_instructions>"
+   },
+   {
+    "role": "developer",
+    "chars": 3882,
+    "starts": "<permissions instructions>"
+   },
+   {
+    "role": "developer",
+    "chars": 2294,
+    "starts": "<tools>",
+    "deferred": [
+     "mcp__codex_apps__redacted"
+    ],
+    "connector_namespaces_redacted": 10
+   },
+   {
+    "role": "developer",
+    "chars": 2160,
+    "starts": "<multi_agent_role>You are `/root`, the primary agent in a te"
+   },
+   {
+    "role": "developer",
+    "chars": 520,
+    "starts": "<multi_agent_mode>Proactive multi-agent delegation is active"
+   },
+   {
+    "role": "user",
+    "chars": 701,
+    "starts": "# AGENTS.md instructions",
+    "source": "$CODEX_HOME/AGENTS.md (the person's own; content not recorded)"
+   },
+   {
+    "role": "user",
+    "chars": 488,
+    "starts": "<environment_context> (cwd: a scratch folder)"
+   },
+   {
+    "role": "user",
+    "chars": 2,
+    "starts": "hi"
+   }
+  ]
+ },
+ "narrowed": {
+  "argv": [
+   "codex",
+   "debug",
+   "prompt-input",
+   "-c",
+   "mcp_servers.sample-driver.enabled=false",
+   "-c",
+   "mcp_servers.node_repl.enabled=false",
+   "-c",
+   "project_doc_max_bytes=0",
+   "--disable",
+   "apps",
+   "--disable",
+   "plugins",
+   "--disable",
+   "multi_agent",
+   "hi"
+  ],
+  "tool_namespaces": {
+   "functions": [
+    "exec",
+    "wait",
+    "request_user_input",
+    "request_user_input_async",
+    "send_message_to_user_async"
+   ],
+   "clock": [
+    "sleep"
+   ],
+   "collaboration": [
+    "followup_task",
+    "interrupt_agent",
+    "list_agents",
+    "send_message",
+    "spawn_agent",
+    "wait_agent"
+   ]
+  },
+  "messages": [
+   {
+    "role": "developer",
+    "chars": 28166,
+    "starts": "You are Codex, an agent based on GPT-6. You and the user sha"
+   },
+   {
+    "role": "developer",
+    "chars": 8906,
+    "starts": "<skills_instructions>"
+   },
+   {
+    "role": "developer",
+    "chars": 3882,
+    "starts": "<permissions instructions>"
+   },
+   {
+    "role": "developer",
+    "chars": 2160,
+    "starts": "<multi_agent_role>You are `/root`, the primary agent in a te"
+   },
+   {
+    "role": "developer",
+    "chars": 520,
+    "starts": "<multi_agent_mode>Proactive multi-agent delegation is active"
+   },
+   {
+    "role": "user",
+    "chars": 701,
+    "starts": "# AGENTS.md instructions",
+    "source": "$CODEX_HOME/AGENTS.md (the person's own; content not recorded)"
+   },
+   {
+    "role": "user",
+    "chars": 488,
+    "starts": "<environment_context> (cwd: a scratch folder)"
+   },
+   {
+    "role": "user",
+    "chars": 2,
+    "starts": "hi"
+   }
+  ]
+ },
+ "redacted": "The account's own connector namespaces (deferred mcp__codex_apps__*) are recorded as one placeholder, mcp__codex_apps__redacted, with their count; which connectors an account has is the account's, not the CLI's."
+}

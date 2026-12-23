@@ -18,6 +18,12 @@
 //           me first, Delete (cancelled, then confirmed), Add link,
 //           Quarantine, Release. Each step's result is checked against the
 //           list the step should have written ("PREVIEW PASS/FAIL ...").
+//   keys    a team made, linked and an agent selected with the keyboard
+//           alone, from a page with no team and no link: every control is
+//           reached by Tab presses (none is given the focus by the script),
+//           so a broken Tab path fails it. Enter, Space and the arrows act.
+//             preview.sh --config bench/preview/configs/crew3.json --arg keys \
+//               --wait 60 --out /tmp/ck crew; grep PREVIEW /tmp/ck.log
 //
 // Nothing real is touched: --config gives a scratch shell.json, and the
 // page writes nothing else.
@@ -98,7 +104,7 @@ ShellRoot {
     property var ids: []
     property var before: []
     property var steps: [function() { overlay.narrow() }].concat(
-      mode === "clicks" ? clickSteps : mode === "drags" ? dragSteps
+      mode === "clicks" ? clickSteps : mode === "drags" ? dragSteps : mode === "keys" ? keySteps
       : mode === "linked" ? linkedSteps : [function() { overlay.log("empty") }])
 
     // --- drags: the map driven with synthetic pointer and key events (M9) -----
@@ -288,6 +294,142 @@ ShellRoot {
       }
     ]
 
+
+    // --- keys: the team, its links and a selection, from the keyboard ---------------
+    function focused() { return overlay.pageScroll ? overlay.pageScroll.Window.activeFocusItem : null }
+    function press(k) { overlay.keyEvents().keyClick(k, Qt.NoModifier, -1) }
+    function nameOf(item) {
+      var n = ""
+      try { n = String(item.Accessible.name || "") } catch (e) { n = "" }
+      return n
+    }
+    function inside(item, box) { for (var a = item; a; a = a.parent) if (a === box) return true; return false }
+    // Tab until what has the focus is `want` (an item or a test); false when it
+    // never does within 400 presses. The script never sets the focus itself.
+    // The throwaway window is never the active one (preview.sh takes the
+    // keyboard focus off it so it cannot take it from whoever is typing), and
+    // Tab does nothing with no focus; so the first Tab stop is given the focus
+    // once, as the shell would on opening. Everything after that is Tab.
+    property bool started: false
+    function firstStop(item) {
+      if (!item || item.visible === false || item.enabled === false) return null
+      if (item.activeFocusOnTab === true) return item
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) { var h = overlay.firstStop(kids[i]); if (h) return h }
+      return null
+    }
+    function tabTo(want, label) {
+      if (!overlay.started) {
+        overlay.started = true
+        var first = overlay.firstStop(overlay.pageScroll.contentItem)
+        if (first) first.forceActiveFocus()
+      }
+      for (var n = 0; n < 400; n++) {
+        overlay.press(Qt.Key_Tab)
+        var f = overlay.focused()
+        if (f && (typeof want === "function" ? want(f) : (f === want || overlay.inside(f, want)))) {
+          console.warn("PREVIEW tabbed to " + label + " in " + (n + 1))
+          return true
+        }
+      }
+      overlay.check(false, "Tab reaches " + label)
+      return false
+    }
+    function dropdownIn(prefix) {
+      return overlay.find(overlay.pageScroll, function(i) {
+        return i.options !== undefined && i.currentLabel !== undefined && i.options.length > 0 && String(i.options[0].label).indexOf(prefix) === 0 })
+    }
+    // Open the dropdown from its Tab stop, move to `wanted`, choose it.
+    function chooseWith(dd, wanted, label) {
+      if (!overlay.tabTo(dd, label)) return false
+      overlay.press(Qt.Key_Return)
+      var at = 0, from = 0
+      for (var i = 0; i < dd.options.length; i++) if (dd.options[i].value === wanted) at = i
+      for (var j = 0; j < dd.options.length; j++) if (dd.options[j].value === dd.value) from = j
+      for (var k = from; k < at; k++) overlay.press(Qt.Key_Down)
+      for (var m = from; m > at; m--) overlay.press(Qt.Key_Up)
+      overlay.press(Qt.Key_Return)
+      return true
+    }
+    property string teamName: ""
+    property var keySteps: [
+      function() {
+        var p = overlay.crewPage()
+        overlay.ids = p ? p.ids : []
+        overlay.check(p !== null && p.view === "map" && p.ids.length >= 3, "the page opens on the map with three agents")
+        overlay.check(overlay.saved("crewLinks").length === 0 && overlay.saved("crewTeams").length === 0, "with no link and no team")
+        overlay.scrollTo(overlay.mapItem())
+      },
+      // Select the second agent with Enter on its box, reached by Tab.
+      function() {
+        if (overlay.tabTo(function(f) { return f.objectName === "agent:" + overlay.ids[1] }, "the box of " + overlay.ids[1])) overlay.press(Qt.Key_Return)
+      },
+      function() {
+        overlay.check(overlay.crewPage().isSelectedAgent(overlay.ids[1]), "Enter on the box selects " + overlay.ids[1])
+        var dd = overlay.dropdownIn("Team up with")
+        overlay.check(dd !== null, "its inspector offers Team up")
+        if (dd) overlay.chooseWith(dd, overlay.ids[0], "the Team up choice")
+      },
+      function() {
+        var up = overlay.named("teamUp")
+        if (overlay.tabTo(function(f) { return f.objectName === "teamUp" }, "the Team up button")) overlay.press(Qt.Key_Space)
+      },
+      function() {
+        var teams = overlay.saved("crewTeams")
+        overlay.check(teams.length === 1 && teams[0].members.slice().sort().join() === [overlay.ids[0], overlay.ids[1]].sort().join(),
+                      "Team up saved one team of the two: " + JSON.stringify(teams))
+        overlay.check(overlay.saved("crewLinks").length === 0, "and no link: a team grants nothing")
+        overlay.teamName = teams.length ? teams[0].name : ""
+      },
+      // The outline, then its dot, one Tab apart in the order a person meets them.
+      function() {
+        var nm = overlay.teamName
+        if (overlay.tabTo(function(f) { return f.objectName === "team:" + nm }, "the outline of " + nm)) {
+          var f = overlay.focused()
+          overlay.check(overlay.nameOf(f) !== "", "the outline has an accessible name: " + overlay.nameOf(f))
+          overlay.press(Qt.Key_Return)
+        }
+      },
+      function() {
+        var nm = overlay.teamName
+        overlay.check(overlay.crewPage().selectedTeam() !== null, "Enter on the outline opens the team")
+        if (overlay.tabTo(function(f) { return f.objectName === "dot:team:" + nm }, "the outline's dot")) {
+          overlay.check(overlay.nameOf(overlay.focused()) !== "", "the dot has an accessible name: " + overlay.nameOf(overlay.focused()))
+        }
+      },
+      // Link the team to the third agent: the team's own picker, reached by Tab.
+      function() {
+        var dd = overlay.dropdownIn("Link all to")
+        overlay.check(dd !== null, "the team's inspector offers Link all to")
+        if (dd) overlay.chooseWith(dd, overlay.ids[2], "the Link all to choice")
+      },
+      function() {
+        var add = overlay.named("teamAddLinks")
+        overlay.check(add !== null && add.enabled && add.text === "Add 2 links", "the button says it writes 2 links: " + (add ? add.text : "missing"))
+        if (overlay.tabTo(function(f) { return f.objectName === "teamAddLinks" }, "the Add links button")) overlay.press(Qt.Key_Space)
+      },
+      function() {
+        var links = overlay.saved("crewLinks"), p = overlay.crewPage()
+        var from = links.filter(function(l) { return l.to === overlay.ids[2] }).map(function(l) { return l.from }).sort().join()
+        overlay.check(links.length === 2 && from === [overlay.ids[0], overlay.ids[1]].sort().join() && links.every(function(l) { return l.allow.join() === "ask" }),
+                      "one link per member saved, each carrying only ask: " + JSON.stringify(links))
+        overlay.check(p.plan.lines.length === 1 && p.plan.lines[0].from === "team:" + overlay.teamName,
+                      "and drawn as one line from the outline: " + JSON.stringify(p.plan.lines.map(function(L) { return L.key })))
+      },
+      // Select a member: only what applies to it stays bright, the team line included.
+      function() {
+        if (overlay.tabTo(function(f) { return f.objectName === "agent:" + overlay.ids[0] }, "the box of " + overlay.ids[0])) overlay.press(Qt.Key_Return)
+      },
+      function() {
+        var p = overlay.crewPage(), sp = p.spotlight
+        overlay.check(p.isSelectedAgent(overlay.ids[0]), "Enter on the box selects " + overlay.ids[0])
+        overlay.check(sp !== null && sp.lines.length === 1 && sp.lines[0].indexOf("team:" + overlay.teamName + ">") === 0 && sp.teams[0] === overlay.teamName,
+                      "only what applies to it stays bright, the team line included: " + JSON.stringify(sp))
+        overlay.log("final")
+        console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
+      }
+    ]
+
     property var linkedSteps: [
       function() {
         var p = overlay.crewPage()
@@ -394,7 +536,7 @@ ShellRoot {
     // Screenshots walk the page a screenful per shot; the clicks run stay
     // where each click scrolls them.
     Loader {
-      active: overlay.mode !== "clicks"
+      active: overlay.mode !== "clicks" && overlay.mode !== "keys"
       sourceComponent: Component { Scroller { target: overlay } }
     }
     property int step: 0

@@ -31,7 +31,6 @@ import re
 import secrets
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -81,7 +80,7 @@ class Agent:
 
 
 @pytest.fixture
-def world(daemon, tmp_path, monkeypatch):
+def world(daemon, tmp_path, monkeypatch, short_tmp):
     """Theo (main, Claude) with Sora (Claude) and Hazel (Codex) built, each
     CLI given a process id; the calling process (this test) taken to descend
     from whichever CLI `ask()` says. Chats in a folder of their own, the
@@ -101,7 +100,7 @@ def world(daemon, tmp_path, monkeypatch):
         p.agent._proc = FakeProc(PIDS[spec["id"]])
     d.chats = ChatStore(tmp_path / "chats")
     # A short folder: a Unix socket's path is at most 107 bytes.
-    d.collab = collab.Runtime(d, root=Path(tempfile.mkdtemp(prefix="av20-")))
+    d.collab = collab.Runtime(d, root=short_tmp)
     d.calling_from = 0
     monkeypatch.setattr(collab, "descends", lambda pid, anc: anc > 1 and anc == d.calling_from)
     d.collab.listen()
@@ -677,11 +676,12 @@ class TestQueryNeverStored:
         line = _audit_lines(d)[-1]
         assert line["reason"] == "off" and QUERY_CANARY not in json.dumps(line)
 
-    def test_the_crew_server_sends_it_on_the_socket_never_argv_or_either_stream(self, tmp_path):
+    def test_the_crew_server_sends_it_on_the_socket_never_argv_or_either_stream(self, tmp_path,
+                                                                               short_tmp):
         """crew_mcp.py as Claude Code runs it: the query reaches the daemon
         in the call on the socket, and is in neither the server's argv nor
         anything it writes on stdout or stderr."""
-        run = Path(tempfile.mkdtemp(prefix="av20r-"))
+        run = short_tmp
         root = run / "agentvoice" / "crew"
         seen, procs = [], []
         holding = threading.Event()

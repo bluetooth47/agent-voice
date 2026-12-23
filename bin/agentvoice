@@ -21,6 +21,10 @@
 #   agentvoice talk                push-to-talk pressed: listen now, or, if it
 #                                  is mid-reply, stop it
 #   agentvoice talk-end            push-to-talk released: that was the turn
+#   agentvoice talk-to AGENT_ID    the popup's Talk on that agent's chip: it has
+#                                  the floor and the next thing said, no wake
+#                                  phrase (main: the main agent); only from the
+#                                  popup, never while locked or muted
 #   agentvoice status              JSON, for scripts and the bar
 #   agentvoice is-active           yes|no, for a keybind that has to branch
 #   agentvoice calibrate           can this room support barge-in?
@@ -33,6 +37,12 @@
 #   agentvoice tasks [cancel ID]   collaboration tasks between agents
 #   agentvoice crew check < lists  may the Crew map save these crew links and
 #                                  this quarantine (one JSON line on stdin)
+#   agentvoice app list|show ID [--json]   the application agents, and why each
+#                                  is or is not approved (the tab's poll)
+#   agentvoice app check PATH      is this manifest folder valid (approves nothing)
+#   agentvoice app revoke ID       drop its approval and every link to it
+#   agentvoice app remove ID       revoke it, then move its folder to .trash/
+#   agentvoice app wake-check      the measured wake-phrase check (on demand, slow)
 #   agentvoice tools scan [--json] the MCP servers and CLIs found on this machine
 #   agentvoice skills lanes [--json] every skill on this machine, and who gets it
 #   agentvoice skills import ID TO  give an agent or communal a checked copy of one
@@ -334,6 +344,25 @@ case "${1:-status}" in
     [[ -x $PY ]] || { echo "no agentvoice Python at $PY; run install.sh" >&2; exit 1; }
     exec "$PY" "$REPO/daemon/try_it.py" client "$agent"
     ;;
+  talk-to)
+    # Click to talk (ET): the Talk on an agent's chip in the popup, as if
+    # its wake phrase had been heard -- it gets the floor and the next thing
+    # the person says, listened for or not. It moves the person's speech to
+    # an agent, so the daemon takes it the way it takes a card's allow:
+    # only from the popup's own call (a process the live Omarchy shell
+    # started, its stdin a pipe from that shell, the screen unlocked), over
+    # the card socket. From anywhere else it is refused, changes nothing,
+    # and is written to the audit log; an agent running it is asked first
+    # (the crew guard). It never unmutes: a muted microphone refuses it.
+    # `exec`, so the process the daemon checks is the one the popup started;
+    # `-I -B` as for permit. Only the id travels, checked here and again.
+    [[ $# -eq 2 && $2 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] ||
+      { echo "usage: agentvoice talk-to AGENT_ID  (main: the main agent)" >&2; exit 2; }
+    REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+    PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
+    [[ -x $PY ]] || { echo '{"ok": false, "code": "off", "text": "no agentvoice Python; run install.sh"}'; exit 1; }
+    exec "$PY" -I -B "$REPO/daemon/cards.py" talk "$2"
+    ;;
   talk-end)
     # The key coming back up ends the turn. Ignored by the daemon unless a
     # push-to-talk capture is actually open.
@@ -452,6 +481,25 @@ case "${1:-status}" in
     [[ -x $PY ]] || PY=python3
     shift
     exec "$PY" "$REPO/daemon/collab.py" crew "$@"
+    ;;
+  app)
+    # Application agents (E1b, G1 items 5 to 7): manifests under
+    # $XDG_CONFIG_HOME/agentvoice/app-agents/, read and fingerprinted on every
+    # call. There is no approve verb: approval is the person's, on the
+    # Application Agents tab, and an agent with a shell could run any verb
+    # here. `check` reads a folder and approves nothing; `revoke` is the one
+    # writer of crewLinks outside the Crew map (through `omarchy bar set`, as
+    # the pages write), and the tab's Revoke and Remove both run it.
+    #   agentvoice app list [--json]
+    #   agentvoice app show ID [--json]
+    #   agentvoice app check PATH [--json]
+    #   agentvoice app revoke ID
+    #   agentvoice app remove ID
+    #   agentvoice app wake-check [--json]
+    REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+    PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
+    [[ -x $PY ]] || PY=python3
+    exec "$PY" "$REPO/daemon/runtime.py" "$@"
     ;;
   tools)
     # The tools found on this machine (phase M10): MCP servers in Claude
@@ -667,7 +715,7 @@ case "${1:-status}" in
     active && echo yes || echo no
     ;;
   *)
-    echo "usage: agentvoice [start|stop|toggle|mic|lock|unlock|locked|talk|talk-end|type|try|interrupt|stop-agent|hud-preview|monitor|calibrate|voice|permit|pending|history|chats|pass|tasks|crew|tools|skills|notes|agents|endpoint|open-mic|guide|commands|stats|about|diagnostics|keys|wake-test|status|is-active]" >&2
+    echo "usage: agentvoice [start|stop|toggle|mic|lock|unlock|locked|talk|talk-end|talk-to|type|try|interrupt|stop-agent|hud-preview|monitor|calibrate|voice|permit|pending|history|chats|pass|tasks|crew|app|tools|skills|notes|agents|endpoint|open-mic|guide|commands|stats|about|diagnostics|keys|wake-test|status|is-active]" >&2
     exit 2
     ;;
 esac

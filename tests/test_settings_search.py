@@ -82,7 +82,7 @@ TABS = {"agentdetails": {"prompt", "tools", "notes", "chats", "advanced"},
 
 def test_the_index_is_read_and_the_pages_are_found():
     assert len(ENTRIES) > 90
-    assert len(PAGES) == 11 and PAGES[0] == "overview" and "about" in PAGES
+    assert len(PAGES) == 12 and PAGES[0] == "overview" and "about" in PAGES
     assert set(FILES) == set(PAGES), set(FILES) ^ set(PAGES)
     assert all(p.exists() for p in FILES.values())
 

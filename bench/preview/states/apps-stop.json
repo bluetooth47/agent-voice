@@ -1,0 +1,66 @@
+{
+  "state": "thinking",
+  "level_db": -44,
+  "agent": "claude",
+  "level": "ask",
+  "levels": [
+    "ask",
+    "edits",
+    "trusted"
+  ],
+  "posture": "asks before every change",
+  "remembers": true,
+  "overriding": "",
+  "governed": true,
+  "verifier": false,
+  "takes_model": true,
+  "model": "opus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "high",
+  "transcript": "What's on my calendar this afternoon?",
+  "audio_s": 2.4,
+  "ms": 312,
+  "reply": "Two things: the design review at two, and a call with the printer at four thirty.",
+  "latency_ms": 2140,
+  "who": "",
+  "live": {
+    "": "thinking",
+    "file-agent": "thinking"
+  },
+  "crew": [],
+  "_scene": "The main agent and three application agents, no voice agent (use --config bench/preview/configs/agents1.json): File agent on a turn, so its chip shows its Stop, as the main agent's does.",
+  "app_agents": [
+    {
+      "id": "file-agent",
+      "label": "File agent",
+      "name": "file agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "web-agent",
+      "label": "Web agent",
+      "name": "web agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "visualizer",
+      "label": "Visualizer",
+      "name": "visualizer",
+      "listen": false,
+      "problem": ""
+    }
+  ],
+  "app_typing": "",
+  "stops": {
+    "main": "turn",
+    "file-agent": "turn"
+  }
+}

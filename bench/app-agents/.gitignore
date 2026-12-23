@@ -1,0 +1,5 @@
+# The file-finding tasks name the person's own files, and two diagram prompts
+# were run with the person's own project names; this repository is public, so
+# they stay on this machine (see tasks.py).
+files.local.json
+tasks.local.json

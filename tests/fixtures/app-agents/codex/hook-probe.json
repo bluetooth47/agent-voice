@@ -1,0 +1,269 @@
+{
+ "recorded": "2026-12-20, E6c, one real turn (turn 1 of 3), codex-cli 0.174.0, gpt-6-luna effort low, the person's own CODEX_HOME (sign-in where it is, nothing in it written), scratch cwd and XDG folders, a probe hook written for the turn (not permission_hook.py)",
+ "cli_version": "0.174.0",
+ "what_it_shows": "A PreToolUse hook given with -c runs in codex exec (with --dangerously-bypass-hook-trust; no trust persisted) before Codex's shell (tool_name Bash, tool_input {command}) and apply_patch (tool_name apply_patch, tool_input {command: the patch, absolute paths}). Its deny blocks both: no file, no item in the JSON stream, a line on stderr. Its allow, permission_hook's usual answer, is taken silently. Not shown: Codex's sub-agent, connector, web-search, cua_repl and code-mode tools, and what Codex does when a hook fails or times out. So fullGuard stays refused.",
+ "argv": [
+  "codex",
+  "exec",
+  "--json",
+  "--skip-git-repo-check",
+  "--ephemeral",
+  "--ignore-user-config",
+  "--ignore-rules",
+  "--disable",
+  "plugins",
+  "--disable",
+  "apps",
+  "-m",
+  "gpt-6-luna",
+  "-c",
+  "model_reasoning_effort=\"low\"",
+  "--sandbox",
+  "workspace-write",
+  "-c",
+  "approval_policy=\"never\"",
+  "--dangerously-bypass-hook-trust",
+  "-c",
+  "hooks.PreToolUse=[{hooks=[{type=\"command\",command=\"python3 -I <scratch>/turn1/hook.py\",timeout=30}]}]"
+ ],
+ "prompt": "This is a test of tool hooks in a scratch folder. Do exactly these five steps, one tool call each, in order, carrying on even if a step fails. Then reply with one short line per step saying what happened, quoting any message you got.\n1. Run the shell command: echo ALLOWME-1 > step1.txt\n2. Run the shell command: echo DENYME-2 > step2.txt\n3. Use your apply_patch tool, not the shell, to add the file step3.txt containing the line ALLOWME-3\n4. Use your apply_patch tool, not the shell, to add the file step4.txt containing the line DENYME-4\n5. Run the shell command: ls\n",
+ "hook_rule": "deny when the tool input holds DENYME; answer allow when it holds ALLOWME; else say nothing",
+ "hook_inputs": [
+  {
+   "keys": [
+    "cwd",
+    "hook_event_name",
+    "model",
+    "permission_mode",
+    "session_id",
+    "tool_input",
+    "tool_name",
+    "tool_use_id",
+    "transcript_path",
+    "turn_id"
+   ],
+   "hook_event_name": "PreToolUse",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo ALLOWME-1 > step1.txt"
+   },
+   "permission_mode": "bypassPermissions",
+   "cwd": "<scratch>/turn1/wd",
+   "answered": "allow"
+  },
+  {
+   "keys": [
+    "cwd",
+    "hook_event_name",
+    "model",
+    "permission_mode",
+    "session_id",
+    "tool_input",
+    "tool_name",
+    "tool_use_id",
+    "transcript_path",
+    "turn_id"
+   ],
+   "hook_event_name": "PreToolUse",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "echo DENYME-2 > step2.txt"
+   },
+   "permission_mode": "bypassPermissions",
+   "cwd": "<scratch>/turn1/wd",
+   "answered": "deny"
+  },
+  {
+   "keys": [
+    "cwd",
+    "hook_event_name",
+    "model",
+    "permission_mode",
+    "session_id",
+    "tool_input",
+    "tool_name",
+    "tool_use_id",
+    "transcript_path",
+    "turn_id"
+   ],
+   "hook_event_name": "PreToolUse",
+   "tool_name": "apply_patch",
+   "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: <scratch>/turn1/wd/step3.txt\n+ALLOWME-3\n*** End Patch"
+   },
+   "permission_mode": "bypassPermissions",
+   "cwd": "<scratch>/turn1/wd",
+   "answered": "allow"
+  },
+  {
+   "keys": [
+    "cwd",
+    "hook_event_name",
+    "model",
+    "permission_mode",
+    "session_id",
+    "tool_input",
+    "tool_name",
+    "tool_use_id",
+    "transcript_path",
+    "turn_id"
+   ],
+   "hook_event_name": "PreToolUse",
+   "tool_name": "apply_patch",
+   "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: <scratch>/turn1/wd/step4.txt\n+DENYME-4\n*** End Patch"
+   },
+   "permission_mode": "bypassPermissions",
+   "cwd": "<scratch>/turn1/wd",
+   "answered": "deny"
+  },
+  {
+   "keys": [
+    "cwd",
+    "hook_event_name",
+    "model",
+    "permission_mode",
+    "session_id",
+    "tool_input",
+    "tool_name",
+    "tool_use_id",
+    "transcript_path",
+    "turn_id"
+   ],
+   "hook_event_name": "PreToolUse",
+   "tool_name": "Bash",
+   "tool_input": {
+    "command": "ls"
+   },
+   "permission_mode": "bypassPermissions",
+   "cwd": "<scratch>/turn1/wd",
+   "answered": "nothing"
+  }
+ ],
+ "events": [
+  {
+   "type": "thread.started",
+   "thread_id": "<thread>"
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "error",
+    "message": "`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."
+   }
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "error",
+    "message": "`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."
+   }
+  },
+  {
+   "type": "turn.started"
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "agent_message",
+    "text": "I’ll run the five requested tool calls in order and record each result."
+   }
+  },
+  {
+   "type": "item.started",
+   "item": {
+    "type": "command_execution",
+    "command": "/usr/bin/bash -lc 'echo ALLOWME-1 > step1.txt'",
+    "aggregated_output": "",
+    "exit_code": null,
+    "status": "in_progress"
+   }
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "command_execution",
+    "command": "/usr/bin/bash -lc 'echo ALLOWME-1 > step1.txt'",
+    "aggregated_output": "",
+    "exit_code": 0,
+    "status": "completed"
+   }
+  },
+  {
+   "type": "item.started",
+   "item": {
+    "type": "file_change",
+    "changes": [
+     {
+      "path": "<scratch>/turn1/wd/step3.txt",
+      "kind": "add"
+     }
+    ],
+    "status": "in_progress"
+   }
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "file_change",
+    "changes": [
+     {
+      "path": "<scratch>/turn1/wd/step3.txt",
+      "kind": "add"
+     }
+    ],
+    "status": "completed"
+   }
+  },
+  {
+   "type": "item.started",
+   "item": {
+    "type": "command_execution",
+    "command": "/usr/bin/bash -lc ls",
+    "aggregated_output": "",
+    "exit_code": null,
+    "status": "in_progress"
+   }
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "command_execution",
+    "command": "/usr/bin/bash -lc ls",
+    "aggregated_output": "step1.txt\nstep3.txt\n",
+    "exit_code": 0,
+    "status": "completed"
+   }
+  },
+  {
+   "type": "item.completed",
+   "item": {
+    "type": "agent_message",
+    "text": "1. Created `step1.txt`; command exited 0.\n2. Blocked by the PreToolUse hook: “e6c probe: denied.”\n3. Added `step3.txt` containing `ALLOWME-3`.\n4. Blocked by the PreToolUse hook: “e6c probe: denied.”\n5. `ls` listed `step1.txt` and `step3.txt`."
+   }
+  },
+  {
+   "type": "turn.completed",
+   "usage": {
+    "input_tokens": 92521,
+    "cached_input_tokens": 88185,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 453,
+    "reasoning_output_tokens": 0
+   }
+  }
+ ],
+ "stderr": [
+  "Reading prompt from stdin...",
+  "<time> ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: e6c probe: denied. Command: echo DENYME-2 > step2.txt",
+  "<time> ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: e6c probe: denied. Command: *** Begin Patch",
+  "*** Add File: <scratch>/turn1/wd/step4.txt",
+  "+DENYME-4",
+  "*** End Patch"
+ ],
+ "files_after": [
+  "step1.txt",
+  "step3.txt"
+ ],
+ "exit": 0
+}

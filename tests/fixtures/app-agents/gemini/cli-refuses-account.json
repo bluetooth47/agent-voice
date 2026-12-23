@@ -1,0 +1,12 @@
+{
+  "turn": false,
+  "what": "Not a recorded turn of E6g's, and not counted against its budget: the error the manager's own `gemini -p` call (a review) got on this machine's Gemini sign-in, passed to E6g on 2026-12-20. E6g ran no real turn. It is why no row of Gemini's support table can be shown enforced.",
+  "date": "2026-12-20",
+  "cli": "gemini",
+  "cli_version": "0.74.1",
+  "command": ["gemini", "-p", ""],
+  "auth": "oauth-personal (the selected auth type; Gemini.signed_in() already refuses it)",
+  "error": "This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products.",
+  "sanitized": "No token, account id, email or path was in the text as passed on; none added.",
+  "not_tried": "No other sign-in, environment variable (GOOGLE_CLOUD_PROJECT and the like) or API key: that is the person's call."
+}

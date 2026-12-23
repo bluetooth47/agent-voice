@@ -5,6 +5,206 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Application agents: the last follow-ups to G1 (G3, 2026-12-21)
+
+Decided by the person on 2026-12-21. Local branch `app/g3`; nothing
+deployed.
+
+- **A throwaway's session id is Agent Voice's choice.** A uuid4 is made
+  before each launch, written with the Claude Code settings folder into the
+  signed record before the spawn, and passed as `--session-id` (never
+  `--resume`). An init naming any other session, or none, is refused with
+  the new code `init-session`; nothing the child says is recorded any more.
+  The assigned id is swept on success, on refusal (after the stopped
+  process ends) and from the record after a crash, with no transcript.
+  Recorded on Claude Code 2.1.337 (`tools/session-id-turn.json`): the init
+  and every line carried the id given, and with `--no-session-persistence`
+  nothing on disk was named by it.
+- **A record that cannot be read for now is kept.** `read_app_sessions`
+  answers `RECORD_UNREADABLE` (a descriptor limit, an I/O error, the key
+  unreadable for now) apart from "no record"; a removal keeps such a
+  record, adding to one refuses rather than writes over it, and the sweep
+  leaves it for a start that can read it.
+- **The resume fixture recorded again** with Trusted's G1 matcher (three
+  real turns, Claude Code 2.1.337), and its one-difference allowance in
+  `tests/test_adapters.py` removed. The procedure is now kept:
+  `tests/fixtures/resume/record-claude.sh`.
+- **The suite leaves nothing in /tmp.** The collab, chat-search and
+  exclusions tests made socket folders with `tempfile.mkdtemp` and never
+  removed them (the tmpfs ran out of inodes); they use a `short_tmp`
+  fixture that removes its folder, and three bench scripts remove theirs at
+  exit. The spin test left a `mktemp` file (`/tmp/tmp.*`) on every run; it
+  now runs with its own TMPDIR. A run that leaves anything new directly in /tmp (or TMPDIR), but
+  `pytest-of-*`, now fails, naming each entry; each xdist worker removes its
+  sandbox before it reports done.
+- Two tests no longer depend on who runs them: the failed-removal sweep
+  test injects `EACCES` instead of a 0500 folder (root ignores it), and the
+  relative-wildcard trash test runs the hook from an empty folder of its
+  own.
+
+- **Round 1 of review.** No record, no launch (`session-unrecorded`).
+  Letting go waits for every process a throwaway started, escalates to
+  SIGKILL, and keeps the record while one may still run; the init's
+  session check is tied to the process. Records carry a signed version, and
+  a G1 record's ids (its child's) are never deleted. Only errors that pass
+  keep a record as unreadable; EPERM keeps it as refused; a socket at its
+  name is no record; 0000 folders and own records are repaired; a malformed
+  MAC is no record and never stops the sweep; a record for another settings
+  folder is never discarded. Each test run gets a private TMPDIR (the check
+  and the conftest), only this project's names count in /tmp itself, and
+  short socket folders stay in /tmp. A drive in the frame-loop tests starts
+  with the CLI's mailbox empty (a command another test left failed
+  `test_nothing_heard_and_too_short` once). The resume recorder makes its
+  own scratch folder and never removes a given path.
+
+- **Round 2 of review.** The recorder scripts (the resume recorder, the
+  three bench turn recorders and the messaging-socket probe) each make a
+  new scratch folder with `bench/scratch_pin.py` (realpath, then mkdtemp
+  inside /tmp or a folder of yours there) and remove only that: through a
+  descriptor on it, checked against its device and inode, never following
+  a link, the credentials copy unlinked relative to `claude/` opened with
+  O_NOFOLLOW. Their first argument is now a parent folder, and the scratch
+  folder goes at exit unless `REC_KEEP=1`. A record is replaceable only
+  once it is known gone (ENOENT), not a file (a link, a socket, a device)
+  or not a valid signed record: any other read error keeps it, an EACCES
+  that outlives the 0000 repair included, and the repair's own errors are
+  no longer swallowed. The repair refuses a hard-linked record before any
+  change, and the record folder is repaired through a descriptor checked
+  against its lstat. A throwaway's process group counts as ended only when
+  `killpg(pgid, 0)` says ESRCH (a member left gets SIGKILL); each process
+  it starts is noted (pid and start time) in the signed record, and the
+  start-up sweep leaves the record and what it names while one runs. The
+  suite's /tmp check uses the exact prefixes this project makes and skips
+  another run's private folder; onnxruntime's `.ses` lands in the sandbox
+  instead of being exempted; the check decides its temp folder's emptiness
+  with `find`, so a name that is only a newline is seen.
+
+## Application agents: the person's follow-ups on the guards (G1, 2026-12-21)
+
+Five follow-ups the person decided on 2026-12-21. Local branch `app/g1`;
+nothing deployed, and the hand test's new steps (25 to 27) have not run.
+
+- **A revoked agent's notes go to a trash.** Revoke (and remove) moves the
+  application agent's own folder in the agents' folders into
+  `agents/.trash/ID-YYYY-MM-DDTHHMMSS/` by one rename (`renameat2`, no
+  replace, same filesystem; `-N` when taken), so the id approved again
+  starts fresh. Nothing empties it. A move that fails leaves the folder,
+  says why and keeps the leftover refusal. The record of folders kept
+  across a revoke (`.app-folders.json`) is gone. The recipe says how the
+  person puts a folder back by hand.
+- **No agent reaches the trash.** Every agent, voice or application, at
+  every level, is refused outright (no card) a read, write, listing or
+  search of it: the file tools, a Glob or Grep from above judged by
+  ripgrep's listing with its glob and type, and a shell command naming it.
+  Trusted voice agents on Claude Code now hook Read, NotebookRead, Glob and
+  Grep too (allowed unjudged otherwise); the resume fixture was recorded
+  before that and allows exactly that matcher difference until it is
+  recorded again.
+- **A throwaway's session records** (for each session id Agent Voice
+  recorded for it, the transcript, file checkpoints, todo list and debug
+  log; its `projects/<key>/` entry once empty) go with its working folder,
+  at the end of its turn and in the start-up sweep.
+- **The sweep runs one at a time** (an `fcntl` lock in the runtime folder;
+  a second run returns at once and says so).
+- **The card clients pin their listener with a pidfd** (`SO_PEERPIDFD`),
+  as the init gate does; before Linux 6.5 voice agents' cards keep the pid
+  alone (SECURITY.md).
+- **Before Linux 6.5 no application agent is started**: the launch is
+  refused (`old-kernel`), the person hears that Linux 6.5 or newer is
+  needed, the card says so, and the recipe has the row.
+- **Round 1, after review**: a call whose reach of the trash cannot be
+  judged is refused; Monitor and every shell tool are hooked at Trusted;
+  shell spellings with `//`, `/./`, a `cd`, `..`, `$HOME`, an XDG variable
+  or a wildcard before `.trash` are refused; an absolute Glob is judged
+  with its own glob and a Glob through a link from where it resolves; no
+  agent may name the sweep's lock; the move puts a folder back when the
+  trash or the folder changed under it. A throwaway's sessions are only
+  those Agent Voice recorded (a signed record in `app-sessions/`, written
+  before the launch and at the init), never an id read from disk, never a
+  whole `projects/` entry; the crash sweep works from the records. The card
+  clients decide peer-pidfd support once and refuse when it cannot be
+  probed. A test that read the init marks before the adapter wrote them
+  (about 1 run in 12 under load) now waits for them.
+- **Round 2, after the second review**: a throwaway records only the
+  session id of its first init that passed every check (a refused init, a
+  later one and a `result` line add none); its record is written under a
+  random `O_EXCL` name through the record folder's descriptor, read without
+  waiting (a FIFO cannot hold the sweep) and kept until everything it
+  names is gone, or while its settings folder is not known; relative
+  wildcards before `.trash` are matched in the shell's folder, not the
+  hook's, and more than 64 candidates refuse; the card clients fall back
+  to the bare pid only on a kernel before 6.5 whose probe said
+  `ENOPROTOOPT`. SECURITY.md names who can write the agents' folder and
+  three more limits.
+
+## Application agents (2026-12-21)
+
+An application agent environment: one recipe for an agent with a single
+job, and the parts of Agent Voice that load, approve, run and advertise any
+agent made from it. Built on the local branch `app-agents`; nothing here
+has been deployed. The guide is `docs/app-agents/recipe.md`.
+
+- **Manifests** (`appagents.py`): a folder per agent under
+  `~/.config/agentvoice/app-agents/`, checked against a frozen schema and
+  the machine, fingerprinted (manifest, instructions, every skill file).
+  `agentvoice app list|show|check|revoke|remove|wake-check`; no approve
+  verb.
+- **The Application Agents page**: what each asks for against what was
+  approved, approve, the person's own model and level, Accept these (what
+  Claude Code also reads), listening on or off, revoke and remove, the
+  wake-phrase check measured on demand.
+- **The guard** (`permission_hook.py`): every tool of an application agent
+  reaches the hook at every level; a deny-first gate re-reads the approval
+  and the fingerprint at each call; the caller word (`=person` or an agent
+  id); lower-wins one way; declared changes before the level; excluded
+  paths refused, not asked (`exclusions.py`); only its own skills; no reach
+  into the crew, typed and chats folders for another agent; tools denied
+  until the turn's init is checked (HPC).
+- **The launch** (`adapters/claude_code.py`, `runtime.app_launch_check`):
+  only on a program whose support table enforces every rule it needs
+  (today Claude Code; Codex, Gemini, Antigravity and Copilot refuse every
+  rule, each with its reason); `--setting-sources ""`, auto-memory off,
+  Claude Code's messaging socket off; each turn's init compared with what
+  was approved; a refusal has a fixed code (`audit.APP_REFUSALS`).
+- **Skills**: a manifest's named skills reach the agent, its own, installed
+  and built-in ones, copied from the approved bytes and checked before each
+  turn, and nothing else loads (the person, 2026-12-20).
+- **Crew**: application agents sit in a sidebar of the Crew map; a link into
+  one carries ask and delegate only, none goes out; teams (`crewTeams`)
+  are drawn as one outline. A called session is fresh, its reply cut to
+  the manifest's cap and marked as information; a turn that does not finish
+  hands on a fixed sentence, never a half answer.
+- **The popup**: application agents' chips, and Talk on every chip.
+- **Fixed on the way**: an application agent's chat is never moved to a
+  terminal (`no-terminal`); a settings reload is no longer counted as a
+  stop; a turn killed from outside ends in an error, not a quiet `done`.
+- **The bench**: R1's thirty tasks, and the three examples against R1's
+  specialists (`bench/FINDINGS.md` §65, §66). The check's bench sandbox
+  step now also runs the init question across the sandbox's own pid
+  namespace (`bench/app-agents/test_route_init_sandbox.py`); each says why
+  when it cannot run, and a crash or a skipped test is a FAIL. `measure.py`
+  and `run.py --rescore` read logs as the rest of the bench reads anything
+  under its scratch folder.
+- **The check names a Claude Code update**: a line compares `claude --version`
+  with the version the guard was recorded on (`ClaudeCode.APP_RECORDED_CLI`)
+  and fails naming both and what to re-check (`permission_hook.grep_globs`,
+  `TRANSCRIPT_NAMES`, the recorded init turn); without claude it says not
+  run. The bench now credits a diagram file the application agent wrote
+  when main's answer relays its path (the person, 2026-12-21); X3's
+  visualizer hand-off rescored from 1/10 to 7/10 with no model turn
+  (`bench/FINDINGS.md` §66, with its known limits).
+- **Docs**: the recipe (skills, the X runs' findings, every refusal code),
+  `fields-and-backends.md` (the support tables as built), README,
+  SECURITY.md (what the guard does and does not stop), the codebase map,
+  and `docs/app-agents-hand-test.md`.
+
+Not verified, and in the hand test: approving and talking to an
+application agent live, by wake phrase, Talk or typing; a both-names card
+answered by a person; making a team by mouse drag; a delegate to the
+visualizer; a real turn where a tool is allowed after the init is
+checked. A real tool refused before it was checked only by the tests (the
+hand test's step 22 is an optional try at a narrow window).
+
 ## Popup tidy (2026-12-12)
 
 From using the multi-agent build, and the mock-ups of 2026-12-12.

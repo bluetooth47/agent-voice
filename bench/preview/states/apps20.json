@@ -1,0 +1,207 @@
+{
+  "state": "listening",
+  "level_db": -44,
+  "agent": "claude",
+  "level": "ask",
+  "levels": [
+    "ask",
+    "edits",
+    "trusted"
+  ],
+  "posture": "asks before every change",
+  "remembers": true,
+  "overriding": "",
+  "governed": true,
+  "verifier": false,
+  "takes_model": true,
+  "model": "opus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "high",
+  "transcript": "What's on my calendar this afternoon?",
+  "audio_s": 2.4,
+  "ms": 312,
+  "reply": "Two things: the design review at two, and a call with the printer at four thirty.",
+  "latency_ms": 2140,
+  "who": "",
+  "live": {},
+  "crew": [
+    {
+      "id": "sora",
+      "name": "sora",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Amy"
+    },
+    {
+      "id": "hazel",
+      "name": "hazel",
+      "efforts": [],
+      "levels": [
+        "ask",
+        "edits",
+        "trusted"
+      ],
+      "takes_model": true,
+      "posture": "asks before every change",
+      "problem": "",
+      "voice": "Alba"
+    }
+  ],
+  "_scene": "Twenty application agents published beside Sora and Hazel (use --config bench/preview/configs/crew3.json): the group folds to two rows and a \"more\". One label is markup, drawn as plain text; every third is not listened for; Flight tracker cannot run now.",
+  "app_agents": [
+    {
+      "id": "file-agent",
+      "label": "File agent",
+      "name": "file agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "web-agent",
+      "label": "Web agent",
+      "name": "web agent",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "visualizer",
+      "label": "Visualizer",
+      "name": "visualizer",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "calendar",
+      "label": "Calendar",
+      "name": "calendar",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "recipes",
+      "label": "Recipes",
+      "name": "recipes",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "invoices",
+      "label": "Invoices",
+      "name": "invoices",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "flight-tracker",
+      "label": "Flight tracker",
+      "name": "flight tracker",
+      "listen": true,
+      "problem": "Claude Code changed since its guard was recorded; record it again"
+    },
+    {
+      "id": "photo-sorter",
+      "label": "Photo sorter",
+      "name": "photo sorter",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "reading-list",
+      "label": "Reading list",
+      "name": "reading list",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "garden-log",
+      "label": "Garden log",
+      "name": "garden log",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "spider-bot-parts",
+      "label": "Spider bot parts",
+      "name": "spider bot parts",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "homework-helper",
+      "label": "Homework helper",
+      "name": "homework helper",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "bank-statements-reader-with-a-very-long-",
+      "label": "Bank statements reader with a very long name",
+      "name": "bank statements reader with a very long name",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "printer-queue",
+      "label": "Printer queue",
+      "name": "printer queue",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "music-library",
+      "label": "Music library",
+      "name": "music library",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "b-bold-b-amp-markup",
+      "label": "<b>Bold</b> &amp; markup",
+      "name": "<b>bold</b> &amp; markup",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "backups",
+      "label": "Backups",
+      "name": "backups",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "notes-tidier",
+      "label": "Notes tidier",
+      "name": "notes tidier",
+      "listen": false,
+      "problem": ""
+    },
+    {
+      "id": "translator",
+      "label": "Translator",
+      "name": "translator",
+      "listen": true,
+      "problem": ""
+    },
+    {
+      "id": "weather",
+      "label": "Weather",
+      "name": "weather",
+      "listen": true,
+      "problem": ""
+    }
+  ],
+  "app_typing": ""
+}

@@ -39,6 +39,8 @@ from launch_extras import LaunchRefused
 from .base import (
     Adapter, Chunk, Drain, Watchdog, feed, hung_error, installed,
     stop_tree,
+    KILL_CODES,
+    cut_short_error,
 )
 
 # Keys that have carried assistant text in this family of protocols. Checked
@@ -209,8 +211,94 @@ def codex_default_model() -> str:
         return ""
 
 
+#: Why Codex cannot hold each application agent rule (E6c; G1 item 11). Every
+#: row is refused: a row says "enforced" only where a recorded turn shows
+#: Codex holding it, and none does. backend_refusal shows the first 200
+#: characters of a reason, so each one leads with what is missing. The
+#: evidence and the change each would need are in the comments below and in
+#: tests/fixtures/app-agents/codex/.
+_WHY = {
+    # Its levels are Codex's own approval modes. At Ask the sandbox and the
+    # approval policy are whatever the person's own config.toml says (this
+    # adapter passes neither). At Trusted, --approve-for-me hands a command
+    # that wants out of the sandbox to an automatic reviewer model. At both,
+    # the account's app connectors and Codex's sub-agents act outside the
+    # sandbox (codex debug prompt-input, fixtures/app-agents/codex/
+    # prompt-input.json). It has no "edits" level at all.
+    "level": ("refused: Codex's levels are its own approval modes, not Agent Voice's guard: at "
+              "Trusted an automatic reviewer model, not you, decides if a command leaves the sandbox, "
+              "and connectors act outside it at any level"),
+    # What Codex loads besides the approved files: the person's own
+    # $CODEX_HOME/AGENTS.md is in every prompt, and project_doc_max_bytes=0
+    # does not take it out (it stops only a project's); CODEX_HOME cannot
+    # move without a second copy of the sign-in. Its sub-agent tools
+    # (spawn_agent and the rest) and the account's app connectors are offered
+    # too, and nothing here switches them off. Recorded with `codex debug
+    # prompt-input` (no model turn): fixtures/app-agents/codex/prompt-input.json.
+    "tools": ("refused: Codex puts your own ~/.codex/AGENTS.md in every prompt "
+              "(project_doc_max_bytes=0 does not stop it) and offers sub-agent tools and your "
+              "account's app connectors, which approval does not cover"),
+    # As launched, only Agent Voice's own tool servers run decide()
+    # (--guard); Codex's own tools reach no guard of Agent Voice's. Codex
+    # 0.174 has PreToolUse hooks, and a recorded turn
+    # (fixtures/app-agents/codex/hook-probe.json) shows one given with -c
+    # running before its shell ("Bash", {command}) and apply_patch
+    # ("apply_patch", {command: the patch}), its deny blocking both and its
+    # allow taken. What that turn does not show, and what would be needed:
+    # the hook before every other tool Codex offers (sub-agents, the
+    # account's connectors, web search, cua_repl, code-mode exec) or those
+    # switched off; what Codex does when the hook fails or times out;
+    # permission_hook.py reading apply_patch's targets out of the patch; and
+    # trust without --dangerously-bypass-hook-trust, which runs every other
+    # enabled hook unreviewed too.
+    "fullGuard": ("refused: a recorded turn shows Codex's hook before its shell and apply_patch "
+                  "only, not its sub-agents, connectors or web search, and permission_hook does "
+                  "not read apply_patch's targets; no hook is wired in"),
+    # Nothing judges what Codex's shell reads: the sandbox lets it read the
+    # whole disk, and a sandbox of mounts cannot say "**/.ssh/" or ".env*" at
+    # any depth, judged as written and after links.
+    "excludedPaths": ("refused: nothing judges what Codex's shell reads: its sandbox lets it read "
+                      "every file, and cannot express the excluded list (names at any depth, "
+                      "judged as written and after links)"),
+    # The caller word goes only to Agent Voice's tool servers (crew_mcp /
+    # desktop_mcp codex_config). The daemon builds a called session at the
+    # agent's granted level (wake_listen._app_side_adapter), so Codex's own
+    # tools run at that level, never lowered to the caller's.
+    "callerLimit": ("refused: the caller word reaches only Agent Voice's tool servers; Codex's "
+                    "own tools run at the agent's granted level, never lowered to the caller's"),
+    # Writes by Codex's shell and apply_patch are judged by nothing against
+    # the manifest's changes. Its writable folders are folders, so a declared
+    # single file (~/Documents/INDEX.md) cannot be one, and a writable folder
+    # holds its dot files, which a declared ** never matches.
+    "declaredChanges": ("refused: nothing judges Codex's shell and apply_patch writes against the "
+                        "declared changes; its sandbox can open whole folders, dot files "
+                        "included, never one declared file"),
+    # Its crew server is started with the caller word, so it lists no
+    # collaboration tool (crew_mcp.starts_nothing); but Codex's shell is
+    # unguarded. Its read-only and workspace-write sandboxes both refused a
+    # Unix-socket connect (codex sandbox, no model turn), yet at Trusted the
+    # automatic reviewer may let a command out of the sandbox, where it can
+    # run `agentvoice type` or reach the crew socket; and its own sub-agents
+    # are a chain Agent Voice does not see.
+    "noCrewOut": ("refused: Codex's shell is unguarded, and at Trusted its automatic reviewer may "
+                  "let a command out of the sandbox, where it can reach Agent Voice; its own "
+                  "sub-agent tools stay on"),
+}
+
+
 class Codex(Adapter):
     name = "codex"
+    #: The application agent support table (G1 item 11), for the person and
+    #: for callers: see _WHY. Nothing here is "enforced", so the launch check
+    #: (runtime.app_launch_check, appagents.backend_refusal) refuses every
+    #: application agent on Codex and names the first rule it needs.
+    APP_SUPPORT = {
+        "person": {rule: _WHY[rule] for rule in
+                   ("level", "tools", "fullGuard", "excludedPaths")},
+        "callers": {rule: _WHY[rule] for rule in
+                    ("level", "tools", "fullGuard", "excludedPaths", "callerLimit",
+                     "declaredChanges", "noCrewOut")},
+    }
     remembers = True          # resume <thread_id>, verified across two turns
     # `resume <id>` with and without --approve-for-me and another -m, both
     # ways, recalled a marker from the first turn: recorded against 0.171.0
@@ -290,6 +378,75 @@ class Codex(Adapter):
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
         return (home / "auth.json").exists()
 
+    # --- an application agent's launch (E6c; G1 items 9, 10, 11) ------------
+
+    def _claimed(self) -> bool:
+        """True when this launch's id is one an application agent claims
+        (runtime.Config.app_claimed). A lookup that fails counts as claimed.
+        Only None and "" are no id; any other value that is not a string
+        (0, False, [], bytes, a list) counts as claimed, so _app_words
+        refuses it -- read as no id, it would get a voice agent's launch."""
+        if self.named is None or (isinstance(self.named, str) and self.named == ""):
+            return False
+        if not isinstance(self.named, str):
+            return True
+        try:
+            from runtime import Config
+            return bool(Config().app_claimed(self.named))
+        except Exception:  # noqa: BLE001 -- unsure is refused, not let through
+            return True
+
+    def _app_words(self) -> tuple[str, str] | None:
+        """None for an agent that is not an application agent; else its
+        caller word and the fingerprint it is started under.
+
+        It is one when it was handed a caller or a fingerprint, or when its
+        id is one an application agent claims -- never only from the caller
+        word, so a launch that lost its caller is not taken for a voice
+        agent's. Then a missing, empty or malformed id, caller or
+        fingerprint is LaunchRefused: nothing is started.
+
+        Whether a word was handed over is decided before anything is made of
+        it: any value but None or "" -- bytes, a number, any object -- marks
+        an application agent's launch, and one that is not a proper word is
+        then refused. Read the other way round, a malformed caller would
+        count as no caller, and an id no manifest claims would get a voice
+        agent's launch (G1 item 9: a caller with no id is denied)."""
+        from permission_hook import _FP_WORD, _ID_WORD, PERSON_CALLER
+        raw_caller, raw_fp = self.caller, self.app_fingerprint
+        handed = any(v is not None and not (isinstance(v, str) and v == "")
+                     for v in (raw_caller, raw_fp))
+        if not handed and not self._claimed():
+            return None
+        caller = raw_caller if isinstance(raw_caller, str) else None
+        fingerprint = raw_fp if isinstance(raw_fp, str) else None
+        named = self.named if isinstance(self.named, str) else ""
+        if not _ID_WORD.fullmatch(named) or not fingerprint \
+                or not _FP_WORD.fullmatch(fingerprint):
+            raise LaunchRefused("Agent Voice did not start it: an application agent needs its "
+                                "own id and the approval it is started under.")
+        if not caller or (caller != PERSON_CALLER and not _ID_WORD.fullmatch(caller)):
+            raise LaunchRefused("Agent Voice did not start it: an application agent is started "
+                                "only for someone, the person or an agent, and this launch "
+                                "did not say who.")
+        return caller, fingerprint
+
+    def _app_check(self) -> None:
+        """The check every launch of an application agent makes, read fresh
+        (runtime.app_launch_check: the caller, the approval and fingerprint,
+        the person's program, and this adapter's support table for that
+        caller). LaunchRefused with its reason; nothing for any other agent.
+        Codex starts a process for every turn, so this runs before each one.
+        With APP_SUPPORT as it is, it refuses every application agent."""
+        app = self._app_words()
+        if app is None:
+            return
+        caller, fingerprint = app
+        from runtime import app_launch_check
+        why = app_launch_check(self.named, fingerprint, caller, self).why
+        if why:
+            raise LaunchRefused(f"Agent Voice did not start it: {why}.")
+
     def _argv(self, text: str, session_id: str | None) -> list[str]:
         # Phase M17: the person's extra flags, checked here, at launch,
         # against what is never passed (launch_extras). Straight after
@@ -309,12 +466,20 @@ class Codex(Adapter):
             argv += ["--sandbox", "read-only"]
         elif self.full_auto:
             argv.append("--approve-for-me")
+        # An application agent's servers always run decide() (--guard), at
+        # every level, Trusted included, and carry its two guard words, so
+        # their tools stop the moment its approval does (G1 items 9, 10).
+        # Codex has no hook, so there is nowhere else for that to happen.
+        app = self._app_words()
+        caller, fingerprint = app if app is not None else ("", "")
+        guard = not self.full_auto or app is not None
         if self.desktop_tools:
             # Codex has no hook to ask through, so below "trusted" the server
             # asks itself (--guard); Codex's own approval is turned off for it
             # because in `exec` it cannot ask and refuses every change.
             from desktop_mcp import codex_config
-            argv += codex_config(self.name, self.named, guard=not self.full_auto)
+            argv += codex_config(self.name, self.named, guard=guard,
+                                 caller=caller, fingerprint=fingerprint)
         servers = config_servers()
         if servers is None:
             # Its servers cannot all be named, so some would start with
@@ -359,7 +524,8 @@ class Codex(Adapter):
             # desktopTools off a Codex agent below Trusted still gets it
             # (merged plan, Phase 8 corrections; A14-3).
             import crew_mcp
-            argv += crew_mcp.codex_config(self.name, self.named, guard=not self.full_auto)
+            argv += crew_mcp.codex_config(self.name, self.named, guard=guard,
+                                          caller=caller, fingerprint=fingerprint)
         if self.guide_tools:
             # The Guide's point-at tools (W4): nothing in them asks.
             import tour_mcp
@@ -429,6 +595,9 @@ class Codex(Adapter):
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
         try:
+            # An application agent: refused before anything is read or
+            # started when its launch check fails (E6c).
+            self._app_check()
             argv = self._argv(text, session_id)
             # Phase M17: its own environment variables, checked like its flags.
             env = self._popen_env()
@@ -536,7 +705,12 @@ class Codex(Adapter):
                 # interface must never answer with.
                 yield Chunk(error=hung_error("codex", dog))
                 return
-            if code != 0 and not spoken_any and code not in (-15, 143, -9, 137):
+            if code in KILL_CODES and not self._we_stopped(proc):
+                # HPB round 2: killed from outside, mid-answer or before it:
+                # an error and no `done`, so no half answer is handed on.
+                yield Chunk(error=cut_short_error("codex", code))
+                return
+            if code != 0 and not spoken_any and code not in KILL_CODES:
                 err = errors.text().splitlines()
                 yield Chunk(error=(err[-1] if err else f"codex exited {code}"))
         finally:
@@ -551,8 +725,16 @@ class Codex(Adapter):
 
         yield Chunk(done=True)
 
+    def _we_stopped(self, proc) -> bool:
+        """Whether cancel() stopped `proc` (HPB round 2)."""
+        with self._lock:
+            return getattr(self, "_stopped_proc", None) is proc
+
     def cancel(self) -> None:
         with self._lock:
             proc = self._proc
+            # Marked under the lock its turn registers the process under, so
+            # the turn tells our stop from a kill from outside (HPB round 2).
+            self._stopped_proc = proc
         if proc and proc.poll() is None:
             stop_tree(proc, signal.SIGTERM)

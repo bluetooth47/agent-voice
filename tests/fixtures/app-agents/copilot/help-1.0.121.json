@@ -1,0 +1,49 @@
+{
+  "kind": "help",
+  "note": "Not a turn. Copilot is not signed in on the machine E6p was built on, so no turn reached a model. These are facts read off the CLI's own help, paraphrased, which the reasons in adapters/cli_agent.py COPILOT_APP_SUPPORT rely on. Help text is a claim, not an observation: nothing here can flip a row to enforced.",
+  "cli": "copilot",
+  "version": "1.0.121",
+  "recorded": "2026-12-20",
+  "commands": [
+    "copilot --help",
+    "copilot help permissions",
+    "copilot help hooks",
+    "copilot help environment"
+  ],
+  "how": "env -i with HOME, XDG_* and the working folder all in a scratch folder; no sign-in, no config of the person's read or written",
+  "reachedModel": false,
+  "facts": {
+    "levels": {
+      "rows": [
+        "level"
+      ],
+      "says": "--allow-all (and --yolo) equal --allow-all-tools --allow-all-paths --allow-all-urls; in a -p run a tool request that would prompt is denied; commands it recognizes as read-only run without asking"
+    },
+    "ownLoads": {
+      "rows": [
+        "tools"
+      ],
+      "says": "it reads MCP servers from ~/.copilot/mcp-config.json, and skills, plugins, hooks and custom instructions (AGENTS.md and related files) from its home and the folder; flags exist to narrow them (--available-tools, --excluded-tools, --disable-builtin-mcps, --no-custom-instructions), none of which the template passes"
+    },
+    "hooks": {
+      "rows": [
+        "fullGuard",
+        "callerLimit"
+      ],
+      "says": "preToolUse hooks come from ~/.copilot/hooks ($COPILOT_HOME/hooks), the hooks key of user settings, or a trusted folder's .github/hooks or .claude/settings.json; a hook that fails denies, one that times out (30 s by default) lets the call run; Claude Code event names get Claude Code's field names"
+    },
+    "pathRules": {
+      "rows": [
+        "excludedPaths",
+        "declaredChanges"
+      ],
+      "says": "read(path) and write(path) rules take their own globs (* and ? within a segment, ** across); a rule with a path does not apply to shell commands; deny rules win over every allow"
+    },
+    "home": {
+      "rows": [
+        "fullGuard"
+      ],
+      "says": "COPILOT_HOME moves its configuration and state files; whether a private one keeps the sign-in or needs a copy of it was not tried, and a copy of a credential is not something E6p may make"
+    }
+  }
+}

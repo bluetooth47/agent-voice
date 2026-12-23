@@ -1,0 +1,72 @@
+{
+  "state": "thinking",
+  "level_db": -44,
+  "agent": "claude",
+  "level": "ask",
+  "levels": [
+    "ask",
+    "edits",
+    "trusted"
+  ],
+  "posture": "asks before every change",
+  "remembers": true,
+  "overriding": "",
+  "governed": true,
+  "verifier": false,
+  "takes_model": true,
+  "model": "opus",
+  "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
+  "effort": "high",
+  "transcript": "What's on my calendar this afternoon?",
+  "audio_s": 2.4,
+  "ms": 312,
+  "reply": "Two things: the design review at two, and a call with the printer at four thirty.",
+  "latency_ms": 2140,
+  "who": "",
+  "live": {
+    "": "thinking",
+    "file-agent": "thinking"
+  },
+  "crew": [],
+  "_scene": "Click to talk (ET) on the application chips (use --config bench/preview/configs/agents1.json): File agent on a turn shows its Stop; Web agent and Visualizer show Talk in the same place. Each runs on Claude Code and carries the alsoLoads sentence (G1 item 26 part 4), which --arg hover shows in Visualizer's tooltip. The paths are made up.",
+  "app_agents": [
+    {
+      "id": "file-agent",
+      "label": "File agent",
+      "name": "file agent",
+      "listen": true,
+      "problem": "",
+      "program": "claude",
+      "alsoLoads": "Approval does not cover these files, which Claude Code also reads: /home/you/.claude/CLAUDE.md and every file it imports with @; /home/you/.claude/settings.json; /home/you/.claude.json; /home/you/.claude/agents/; /home/you/.claude/commands/; /home/you/.claude/skills/."
+    },
+    {
+      "id": "web-agent",
+      "label": "Web agent",
+      "name": "web agent",
+      "listen": true,
+      "problem": "",
+      "program": "claude",
+      "alsoLoads": "Approval does not cover these files, which Claude Code also reads: /home/you/.claude/CLAUDE.md and every file it imports with @; /home/you/.claude/settings.json; /home/you/.claude.json; /home/you/.claude/agents/; /home/you/.claude/commands/; /home/you/.claude/skills/."
+    },
+    {
+      "id": "visualizer",
+      "label": "Visualizer",
+      "name": "visualizer",
+      "listen": false,
+      "problem": "",
+      "program": "claude",
+      "alsoLoads": "Approval does not cover these files, which Claude Code also reads: /home/you/.claude/CLAUDE.md and every file it imports with @; /home/you/.claude/settings.json; /home/you/.claude.json; /home/you/.claude/agents/; /home/you/.claude/commands/; /home/you/.claude/skills/."
+    }
+  ],
+  "app_typing": "",
+  "stops": {
+    "main": "turn",
+    "file-agent": "turn"
+  }
+}

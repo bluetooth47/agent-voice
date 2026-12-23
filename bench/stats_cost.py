@@ -10,8 +10,10 @@
 Runs against a scratch data folder; nothing real is read or written.
     python3 -B bench/stats_cost.py [N]
 """
+import atexit
 import os
 import random
+import shutil
 import statistics
 import sys
 import tempfile
@@ -24,6 +26,8 @@ os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 import paths  # noqa: E402
 
 paths.DATA_DIR = Path(tempfile.mkdtemp(prefix="agentvoice-stats-bench-"))
+# Removed at exit (G3: a scratch folder left in /tmp by every run).
+atexit.register(shutil.rmtree, paths.DATA_DIR, ignore_errors=True)
 import stats  # noqa: E402
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 200

@@ -398,6 +398,10 @@ Panel {
     if (!voice.serviceActive) return ""
     var v = voice.agentStops[agentKey === "" ? "main" : String(agentKey)]
     if (v === "turn" && voice.agentKeys.length > 1) return "turn"
+    // Application agents are personas of the crew as well: with the main
+    // agent and one of them the daemon is in crew mode, and stop-agent
+    // reaches either turn.
+    if (v === "turn" && voice.pickableKeys.length > 1) return "turn"
     if (v === "background") return "background"
     return ""
   }
@@ -413,6 +417,163 @@ Panel {
   // here, so asking is a signal it listens for.
   signal stopBackgroundAsked(string agentKey)
   function askStopBackground(agentKey) { voice.stopBackgroundAsked(String(agentKey || "")) }
+
+  // --- click to talk (ET) ------------------------------------------------------
+  // The Talk on a chip, in the room its Stop takes: "I am talking to this
+  // agent now". The agent gets the floor and the next thing said, as if its
+  // wake phrase had been heard, listened for or not -- which is who it is
+  // for: an agent with listening off has no other way to be spoken to.
+  // Three ways in -- the Talk's click, its screen reader action, Enter on it
+  // in the cursor -- and all three call talkTo(), which holds the guard
+  // (tests/test_popup_talk.py counts the callers). It opens nothing while
+  // the service is off, the screen is locked, the microphone is lent or
+  // muted, and never unmutes: it says why instead, and the note goes when
+  // its cause does. The daemon judges it again and takes it only from this
+  // popup's own process (cards.py), so nothing an agent runs can move the
+  // person's next words to another agent.
+
+  // Why a Talk would open nothing now: "off", "locked", "lent", "muted", or
+  // "" when it would open the microphone. micOff covers both ways a muted
+  // daemon says so (its "off" state, and `muted` beside another state).
+  readonly property string talkBlock: !voice.serviceActive ? "off"
+                                      : voice.vState === "locked" ? "locked"
+                                      : voice.vState === "yielded" ? "lent"
+                                      : voice.micOff ? "muted" : ""
+  // The reason the last Talk was refused, and its words. A cause the popup
+  // can see (talkBlock's four) is kept only while it is still the cause;
+  // the daemon's other reasons until the popup closes or Talk is pressed
+  // again.
+  property string talkRefused: ""
+  property string talkRefusedText: ""
+  readonly property string talkNote: voice.talkRefused === "" ? "" : voice.talkRefusedText
+  onTalkBlockChanged: voice.talkCauseChanged()
+  function talkCauseChanged() {
+    if (["off", "locked", "lent", "muted"].indexOf(voice.talkRefused) >= 0
+        && voice.talkRefused !== voice.talkBlock) voice.refuseTalk("", "")
+  }
+  function refuseTalk(why, text) {
+    voice.talkRefused = String(why || "")
+    voice.talkRefusedText = voice.talkRefused === "" ? "" : String(text || "")
+  }
+  // What the popup says for each cause it can see, naming the agent.
+  function talkWords(why, key) {
+    var name = voice.labelFor(key)
+    if (why === "off") return "Agent Voice is off. Switch the service on to talk to " + name + "."
+    if (why === "locked") return "The screen is locked, so the microphone stays closed."
+    if (why === "lent") return "Another app is using the microphone. Talk works again once it stops."
+    if (why === "muted") return "The microphone is muted. Unmute it to talk to " + name + "."
+    return ""
+  }
+  // G1 item 26 part 4: what Claude Code also reads beside an application
+  // agent's approved files, the daemon's one sentence ("…also reads: A; B;
+  // C."), as the chip's tooltip draws it: the tooltip never wraps, so the
+  // head on a line and each path on its own, each cut, at most 16.
+  function alsoLoadsLines(sentence) {
+    var s = String(sentence || "")
+    var at = s.indexOf(": ")
+    var head = at >= 0 ? s.slice(0, at + 1) : s
+    var parts = at >= 0 ? s.slice(at + 2).replace(/\.$/, "").split("; ") : []
+    var cut = function(t) { return t.length > 100 ? t.slice(0, 99) + "…" : t }
+    var out = [cut(head)]
+    for (var i = 0; i < parts.length && i < 16; i++) out.push("  " + cut(parts[i]))
+    if (parts.length > 16) out.push("  and " + (parts.length - 16) + " more")
+    return out.join("\n")
+  }
+  // The one way in. Only an agent that is pickable now, and only while it
+  // has nothing to stop (its Stop is in that place then). Picks it too, so
+  // the line above the chips and the Type field name who is listening.
+  function talkTo(agentKey) {
+    if (!voice.engineInstalled) {
+      voice.note = "The voice engine is not installed yet."
+      if (!voice.opened) voice.open()
+      return
+    }
+    // A chip's key, as given: "" is the main agent, and nothing else means it.
+    if (typeof agentKey !== "string") return
+    var key = agentKey
+    if (voice.pickableKeys.indexOf(key) < 0) return
+    var block = voice.talkBlock
+    if (block !== "") {
+      voice.refuseTalk(block, voice.talkWords(block, key))
+      return
+    }
+    if (voice.chipStop(key) !== "") return
+    var id = key === "" ? "main" : key
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    if (talker.running) return
+    voice.refuseTalk("", "")
+    voice.pickAgent(key)
+    talker.forKey = key
+    talker.command = ["agentvoice", "talk-to", id]
+    talker.running = true
+  }
+  // What `agentvoice talk-to` printed: {"ok", "code", "text"}. A refusal
+  // for a cause the popup can see is said in its words while that cause
+  // still holds, and not at all once it has gone; any other in the
+  // daemon's, plain and cut.
+  function talkReplied(key, out) {
+    var d = null
+    try { d = JSON.parse(String(out || "").trim().split("\n")[0]) } catch (e) { d = null }
+    if (d && d.ok === true) return
+    var code = d && typeof d.code === "string" ? d.code : ""
+    if (["off", "locked", "lent", "muted"].indexOf(code) >= 0) {
+      // Only while that cause still holds: an answer that arrives after the
+      // microphone came back says nothing (talkBlock, asked again now).
+      if (voice.talkBlock === code) voice.refuseTalk(code, voice.talkWords(code, key))
+      return
+    }
+    var text = d && typeof d.text === "string" && d.text !== "" ? d.text
+               : "No answer came back from Agent Voice, so nothing was opened."
+    text = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 200)
+    voice.refuseTalk("daemon", "Talk did nothing: " + text.charAt(0).toLowerCase() + text.slice(1))
+  }
+  // Why a Talk the daemon took ("Listening.") was dropped before it opened
+  // anything: the state's `talk_dropped` {id, code, text, at}, published
+  // until its cause clears. Said once per drop (`at`) in the Talk note --
+  // a cause the popup can see in its own words, kept only while it holds
+  // (talkCauseChanged); any other in the daemon's, plain and cut, until the
+  // field goes.
+  property real talkDropAt: 0
+  function readTalkDrop(d) {
+    var t = d && d.talk_dropped && typeof d.talk_dropped === "object"
+            && !Array.isArray(d.talk_dropped) ? d.talk_dropped : null
+    if (t === null) {
+      if (voice.talkRefused === "dropped") voice.refuseTalk("", "")
+      voice.talkDropAt = 0
+      return
+    }
+    var at = typeof t.at === "number" ? t.at : -1
+    if (at === voice.talkDropAt) return
+    voice.talkDropAt = at
+    var code = typeof t.code === "string" ? t.code : ""
+    var key = typeof t.id === "string" ? (t.id === "main" ? "" : t.id) : ""
+    if (["off", "locked", "lent", "muted"].indexOf(code) >= 0) {
+      if (voice.talkBlock === code) voice.refuseTalk(code, voice.talkWords(code, key))
+      return
+    }
+    var text = typeof t.text === "string" ? t.text : ""
+    text = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 200)
+    if (text !== "") voice.refuseTalk("dropped", "Talk did nothing: " + text.charAt(0).toLowerCase() + text.slice(1))
+  }
+  // A line on stdin, with the pipe held while the daemon checks it: that
+  // pipe is how it knows this popup sent it (cards.Verifier.panel).
+  Process {
+    id: talker
+    property string forKey: ""
+    property bool launched: false
+    stdinEnabled: true
+    onStarted: { talker.launched = true; write("talk\n") }
+    // `running` going false, not onExited: a spawn that never started emits
+    // no exit, and a Talk that did nothing must say so.
+    onRunningChanged: if (!running) {
+      if (!talker.launched)
+        voice.refuseTalk("daemon", "Could not run `agentvoice`. The engine may have been removed.")
+      talker.launched = false
+    }
+    stdout: StdioCollector {
+      onStreamFinished: voice.talkReplied(talker.forKey, String(text))
+    }
+  }
 
   function toggleService() {
     if (!voice.engineInstalled) {
@@ -473,22 +634,171 @@ Panel {
   // is readable by every account on the machine. One line, ended by the
   // newline, so the CLI does not wait for an end of file.
   property string typeTarget: ""          // agent id; "" is the main agent
-  readonly property string typeTargetLabel: {
-    if (voice.typeTarget === "") return voice.mainLabel
-    var e = voice.crewEntry(voice.typeTarget)
+  readonly property string typeTargetLabel: voice.labelFor(voice.typeTarget)
+  readonly property var agentKeys: [""].concat(voice.crew.map(function(a) { return voice.agentId(a) }))
+
+  // Application agents (EP). Whether one is approved comes from its files,
+  // which only the daemon reads, so the chips come from the state it
+  // publishes (`app_agents`, E4a) and from nothing else: not the settings,
+  // not a guess. Absent, unreadable or with the service off, there are none.
+  // Each field is the manifest's, untrusted: shape-checked here, drawn only
+  // as plain text, and never put in argv except the id, which must have an
+  // id's shape. A typed line to one is the person's turn, sent the one way
+  // every typed line goes (`agentvoice type ID --line`, the words on stdin);
+  // the daemon judges it again on arrival (G1 item 14).
+  property var appPublished: []
+  // Which daemon run a list came from: `service.started_at`, the time the
+  // run began. The daemon's last write on its way out still lists its
+  // application agents, and a service started again says it is active
+  // seconds before the new daemon writes anything, while the 2 s poll reads
+  // the old file again. So once the service is seen stopped, a list from
+  // that run (or an older one) is not believed, until the run that is up now
+  // writes: its stamp is newer, or a write is seen while it is active.
+  property real appSeenRun: -1
+  property real appStaleRun: -1
+  // Every payload, whole: absent means no application agent (E4a leaves the
+  // field out until there has been one). An "off" payload with no stamp
+  // cannot be told from the exit write (always "off"), so its list is not
+  // taken; a muted daemon's "off" carries its stamp and is.
+  function readAppState(d) {
+    var stamp = d && d.service && typeof d.service === "object"
+                && typeof d.service.started_at === "number" ? d.service.started_at : -1
+    if (stamp > voice.appSeenRun) voice.appSeenRun = stamp
+    voice.appPublished = Array.isArray(d.app_agents)
+                         && (d.service && typeof d.service === "object" && typeof d.service.started_at === "number"
+                             ? d.service.started_at > voice.appStaleRun : d.state !== "off")
+                         ? d.app_agents : []
+    voice.appTyping = !Array.isArray(d.app_agents) ? ""
+                      : typeof d.app_typing === "string" ? d.app_typing
+                      : "typing to an application agent is off: whether it is safe was not published"
+  }
+  // The service is not running (is-active said no, or there is no engine):
+  // the run last seen has ended, and its list goes with it.
+  function appRunEnded() {
+    voice.appStaleRun = Math.max(voice.appStaleRun, voice.appSeenRun)
+    voice.appPublished = []
+    voice.appTyping = ""
+  }
+  // The state file was written just now while the service runs: whoever
+  // wrote it is the run that is up, so its stamp is believed again (is-active
+  // can fail for a moment with the daemon still there).
+  function stateWritten() { if (voice.serviceActive) voice.appStaleRun = -1 }
+  // What `agentvoice is-active` said, the one way serviceActive is set.
+  function probeSaid(on) {
+    if (!on) voice.appRunEnded()
+    voice.serviceActive = on
+  }
+  // Why typing to an application agent is refused now (G1 item 14 (ii)),
+  // "" when it is not. Published beside the list; a list with no reason
+  // beside it is a state nobody can vouch for, and refuses.
+  property string appTyping: ""
+  readonly property var appAgents: voice.serviceActive
+                                   ? voice.appAgentsFrom(voice.appPublished, voice.agentKeys) : []
+  readonly property var appKeys: voice.appAgents.map(function(a) { return a.id })
+  // Who a chip may pick: the main agent, each voice agent and each
+  // application agent published now. A target that leaves this list is
+  // dropped back to the main agent (its draft kept under its own name).
+  readonly property var pickableKeys: voice.agentKeys.concat(voice.appKeys)
+  onPickableKeysChanged: if (pickableKeys.indexOf(typeTarget) < 0) typeTarget = ""
+  // The one way a chip, its screen-reader action or Enter on it in the
+  // cursor picks an agent: only one that is pickable now.
+  function pickAgent(key) {
+    var k = String(key === undefined || key === null ? "" : key)
+    if (voice.pickableKeys.indexOf(k) < 0) return
+    voice.typeTarget = k
+  }
+  function isApp(key) { return key !== "" && voice.appKeys.indexOf(String(key)) >= 0 }
+  // An application agent's chip says what it is listened for by, or that it
+  // is not; "type to it here" only while typing to one is on.
+  function listenNote(info) {
+    if (info && info.listen === true && typeof info.name === "string" && info.name !== "")
+      return "Wake phrase: " + info.name
+    return voice.appTyping === "" ? "Not listened for: type to it here" : "Not listened for"
+  }
+  function appEntry(key) {
+    for (var i = 0; i < voice.appAgents.length; i++)
+      if (voice.appAgents[i].id === key) return voice.appAgents[i]
+    return ({})
+  }
+  // An agent's name for reading: the main agent's, a voice agent's from its
+  // settings entry, an application agent's from the published state.
+  function labelFor(key) {
+    if (key === "" || key === undefined || key === null) return voice.mainLabel
+    if (voice.isApp(key)) return voice.appEntry(key).label
+    var e = voice.crewEntry(key)
     return e && e.name ? voice.agentLabel(e) : voice.mainLabel
   }
-  readonly property var agentKeys: [""].concat(voice.crew.map(function(a) { return voice.agentId(a) }))
-  onAgentKeysChanged: if (agentKeys.indexOf(typeTarget) < 0) typeTarget = ""
+  // The published list as chips may show it: plain data, no `voice.` in it,
+  // so tests/test_popup_app_agents.py runs it as it stands. An entry is
+  // dropped whole, never repaired, when its id is not an id's shape, is a
+  // reserved word, is a voice agent's (`taken`) or comes twice (both go),
+  // or when it has no label. At most 64 (G1 item 19, the ceiling).
+  function appAgentsFrom(list, taken) {
+    // Far past the ceiling is a corrupted list: unreadable, not scanned.
+    if (!Array.isArray(list) || list.length > 4 * 64) return []
+    // Control characters, direction marks and overrides, zero-width and
+    // other invisible characters, the soft hyphen: a label made of them
+    // would be a chip with no name to read.
+    var plain = function(v, cap) {
+      return typeof v !== "string" ? ""
+             : v.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g, " ")
+                .replace(/\s+/g, " ").trim().slice(0, cap).trim()
+    }
+    // Counted with no prototype: `constructor` is an id like any other.
+    var ids = Object.create(null)
+    for (var i = 0; i < list.length; i++) {
+      var raw = list[i]
+      if (raw && typeof raw === "object" && typeof raw.id === "string")
+        ids[raw.id] = (ids[raw.id] || 0) + 1
+    }
+    var reserved = ["", "main", "guide", "person"]
+    var out = []
+    for (var j = 0; j < list.length && out.length < 64; j++) {
+      var a = list[j]
+      if (!a || typeof a !== "object" || Array.isArray(a)) continue
+      var id = typeof a.id === "string" ? a.id : ""
+      if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id) || reserved.indexOf(id) >= 0) continue
+      if (ids[id] !== 1 || !Array.isArray(taken) || taken.indexOf(id) >= 0) continue
+      var label = plain(a.label, 40)
+      if (label === "") continue
+      out.push({ id: id, label: label, name: plain(a.name, 60), listen: a.listen === true,
+                 problem: plain(a.problem, 200), alsoLoads: plain(a.alsoLoads, 2000) })
+    }
+    return out
+  }
+  // Typing to the picked agent is refused now: an application agent while
+  // the daemon says typing to one is off. The Type line says why instead.
+  readonly property bool typingRefused: voice.isApp(voice.typeTarget) && voice.appTyping !== ""
+
   property var typedQueue: []
   function sendTyped(t) {
-    voice.typedQueue = voice.typedQueue.concat([{ to: voice.typeTarget || "main", text: t }])
+    // Only to an agent that is pickable now, and never to an application
+    // agent while typing to one is refused (the daemon refuses it too).
+    if (voice.pickableKeys.indexOf(voice.typeTarget) < 0 || voice.typingRefused) return false
+    // With the kind it is typed to ("main", "voice" or "app"): a queued line
+    // is not sent once its recipient is no longer that kind (an application
+    // agent's id taken by a voice agent before the queue drained).
+    var to = voice.typeTarget || "main"
+    var kind = to === "main" ? "main" : voice.isApp(to) ? "app" : "voice"
+    voice.typedQueue = voice.typedQueue.concat([{ to: to, kind: kind, text: t }])
     if (!typer.running) voice.sendNextTyped()
+    return true
   }
   function sendNextTyped() {
     if (voice.typedQueue.length === 0) return
     var next = voice.typedQueue[0]
     voice.typedQueue = voice.typedQueue.slice(1)
+    // Judged again as it leaves: a recipient that is gone, or is no longer
+    // the kind it was typed to, or an application agent typing to which is
+    // refused since, is not sent to.
+    var to = String(next.to)
+    var kind = to === "main" ? "main" : voice.isApp(to) ? "app"
+               : voice.agentKeys.indexOf(to) >= 0 ? "voice" : ""
+    if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTyping !== "")) {
+      voice.note = "Not sent: that agent can't be typed to now."
+      voice.sendNextTyped()
+      return
+    }
     typer.pending = next.text.replace(/[\r\n]+/g, " ")
     typer.command = ["agentvoice", "type", next.to, "--line"]
     typer.running = true
@@ -554,6 +864,9 @@ Panel {
     if (!voice.serviceActive) return ""
     if (voice.typeTarget === "")
       return voice.vGoverned && voice.mainAgent !== "" ? voice.levelLabel(voice.permissionLevel, voice.vLevels) : ""
+    // An application agent's level is granted on its tab and is not in the
+    // published state: say nothing rather than a voice agent's default.
+    if (voice.isApp(voice.typeTarget)) return ""
     var entry = voice.crewEntry(voice.typeTarget)
     if (entry.agent === "endpoint") return ""
     var info = voice.agentDetails.find(function(agent) { return agent && agent.id === voice.typeTarget })
@@ -599,7 +912,7 @@ Panel {
     id: probe
     command: ["agentvoice", "is-active"]
     stdout: StdioCollector {
-      onStreamFinished: voice.serviceActive = String(text).trim() === "yes"
+      onStreamFinished: voice.probeSaid(String(text).trim() === "yes")
     }
   }
 
@@ -617,7 +930,7 @@ Panel {
       if (voice.engineInstalled) {
         if (!probe.running) probe.running = true
       } else {
-        voice.serviceActive = false
+        voice.probeSaid(false)
       }
       // A watch never attaches to a file that was not there, and on a first
       // install it is not: the widget arrives with `plugin add`, the daemon
@@ -635,7 +948,7 @@ Panel {
     printErrors: false
     // text() is stale inside the change signal, so route every path through
     // reload -> onLoaded and always parse fresh content.
-    onFileChanged: stateFile.reload()
+    onFileChanged: { voice.stateWritten(); stateFile.reload() }
     onLoadFailed: { voice.vState = "off"; voice.forgetCards() }
     onLoaded: {
       try {
@@ -650,6 +963,7 @@ Panel {
         if (d.gate_db !== undefined) voice.gateDb = d.gate_db
         voice.agentLive = (d.live && typeof d.live === "object") ? d.live : ({})
         voice.agentDetails = Array.isArray(d.crew) ? d.crew : []
+        voice.readAppState(d)
         if (d.reply !== undefined) voice.lastReply = String(d.reply)
         // Only with a reply field: a payload that does not speak about the
         // exchange (a level update) must not blank the kept answer.
@@ -683,6 +997,8 @@ Panel {
         voice.collabLine = d.collab ? String(d.collab)
                          : d.notice ? String(d.notice) : ""
         voice.micMuted = d.muted === true
+        // ET: after the mute flag, so a drop for a mute is kept while it holds.
+        voice.readTalkDrop(d)
         voice.vWindow = d.window !== undefined ? String(d.window) : ""
         // After vState, on purpose: the HUD reads it when its `busy` turns
         // false, to close a preview without the turn's linger.
@@ -698,8 +1014,16 @@ Panel {
       } catch (e) {
         voice.vState = "off"
         voice.forgetCards()
+        voice.appPublished = []
+        voice.appTyping = ""
       }
     }
+  }
+  // An unreadable state file publishes no application agent: its chips go
+  // with it (EP), beside the cards that go in onLoadFailed above.
+  Connections {
+    target: stateFile
+    function onLoadFailed() { voice.appPublished = []; voice.appTyping = "" }
   }
 
   BarIconButton {
@@ -1238,6 +1562,35 @@ Panel {
     { key: "bargeOnHeadset",   label: "Headset interrupt",  fallback: true }
   ]
 
+  // The application agents' chips fold to two rows: past that, the last
+  // cell is a "more" chip that unfolds the rest (and then folds them again).
+  // `appFits` is how many chips a row holds at the popup's width, the same
+  // rule as the voice agents' (set by the grid that draws them). Folded, the
+  // picked one is never hidden: it takes the last shown place.
+  property int appFits: 4
+  property bool appsUnfolded: false
+  readonly property bool appsFold: voice.appKeys.length > 2 * Math.max(1, voice.appFits)
+  readonly property var appShown: {
+    var keys = voice.appKeys
+    if (!voice.appsFold || voice.appsUnfolded) return keys
+    var shown = keys.slice(0, 2 * Math.max(1, voice.appFits) - 1)
+    if (voice.isApp(voice.typeTarget) && shown.indexOf(voice.typeTarget) < 0)
+      shown[shown.length - 1] = voice.typeTarget
+    return shown
+  }
+  function toggleAppsFold() {
+    if (!voice.appsFold) return
+    // Unfolding puts the cursor on the first chip it brought, so the next
+    // Down is the one after it, not a trip back up from the end.
+    if (!voice.appsUnfolded) {
+      var next = voice.appKeys.filter(function(k) { return voice.appShown.indexOf(k) < 0 })[0]
+      if (next !== undefined && voice.cursorActive) voice.cursorName = "agent:" + next
+    } else if (voice.cursorActive) {
+      voice.cursorName = "apps-more"
+    }
+    voice.appsUnfolded = !voice.appsUnfolded
+  }
+
   // --- keyboard ---------------------------------------------------------------
   // One cursor over the actionable things, in reading order, the way
   // Omarchy's own panels move: j/k or the arrows, Enter to act, Esc to close.
@@ -1270,10 +1623,23 @@ Panel {
         var stop = voice.chipStop(key)
         if (stop === "turn") out.push("agent-stop:" + key)
         else if (stop === "background") out.push("agent-bgstop:" + key)
+        else out.push("agent-talk:" + key)
       }
+      // The application agents' chips, as drawn: folded to two rows with
+      // the "more" chip last while there are more than fit.
+      for (var a = 0; a < voice.appShown.length; a++) {
+        var akey = voice.appShown[a]
+        out.push("agent:" + akey)
+        var astop = voice.chipStop(akey)
+        if (astop === "turn") out.push("agent-stop:" + akey)
+        else if (astop === "background") out.push("agent-bgstop:" + akey)
+        else out.push("agent-talk:" + akey)
+      }
+      if (voice.appsFold) out.push("apps-more")
       // The Type field's line, in reading order: the field, then its
-      // agent's request while one waits.
-      if (voice.serviceActive) out.push("type")
+      // agent's request while one waits. Not the field while typing to the
+      // picked agent is refused: the line says why instead.
+      if (voice.serviceActive && !voice.typingRefused) out.push("type")
       if (voice.targetCard !== "") out.push("agent-review")
     }
     for (var i = 0; i < voice.quickToggles.length; i++) out.push("toggle:" + voice.quickToggles[i].key)
@@ -1298,9 +1664,11 @@ Panel {
     else if (name === "agent-settings") voice.openSettings()
     else if (name.indexOf("agent-stop:") === 0) voice.pressChipStop(name.slice(11))
     else if (name.indexOf("agent-bgstop:") === 0) voice.pressChipStop(name.slice(13))
+    else if (name.indexOf("agent-talk:") === 0) voice.talkTo(name.slice(11))
     else if (name === "agent-chat") voice.openAgentChat(voice.targetId)
     else if (name === "agent-review") voice.reviewRequest(voice.targetCard)
-    else if (name.indexOf("agent:") === 0) voice.typeTarget = name.slice(6)
+    else if (name === "apps-more") voice.toggleAppsFold()
+    else if (name.indexOf("agent:") === 0) voice.pickAgent(name.slice(6))
     else if (name.indexOf("toggle:") === 0) {
       var key = name.slice(7)
       var toggle = voice.quickToggles.find(function(item) { return item.key === key })
@@ -1320,7 +1688,7 @@ Panel {
     }
   }
   onOpenedChanged: {
-    if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false }
+    if (!opened) { cursorActive = false; cursorName = ""; lastExpanded = false; appsUnfolded = false; refuseTalk("", "") }
     voice.tourOpened()
   }
 
@@ -1374,8 +1742,12 @@ Panel {
     id: chip
     required property string agentKey
     readonly property var entry: voice.crewEntry(agentKey)
+    // An application agent's chip (EP): its label, phrase and listening
+    // from the published state, never from the settings.
+    readonly property bool app: voice.isApp(agentKey)
+    readonly property var appInfo: app ? voice.appEntry(agentKey) : ({})
     readonly property string status: voice.agentState(agentKey)
-    readonly property string agentName: agentKey === "" ? voice.mainLabel : voice.agentLabel(entry)
+    readonly property string agentName: voice.labelFor(agentKey)
     readonly property string stopKind: voice.chipStop(agentKey)
     readonly property bool picked: voice.typeTarget === agentKey
     implicitHeight: chipButton.implicitHeight
@@ -1398,6 +1770,11 @@ Panel {
                    ? voice.mainLabel + " · " + chip.status + " · Wake phrase: " + voice.activePhrase
                      + (voice.usingEndpoint ? " · Endpoint" : " · " + (voice.programLabel(voice.mainAgent) || "No agent"))
                      + (voice.serviceActive && voice.mainAgent !== "" ? " · " + voice.mainPosture : "")
+                   : chip.app
+                   ? chip.agentName + " · " + chip.status + " · Application agent · "
+                     + voice.listenNote(chip.appInfo)
+                     + (chip.appInfo.problem ? " · Can't run now: " + chip.appInfo.problem : "")
+                     + (chip.appInfo.alsoLoads ? "\n" + voice.alsoLoadsLines(chip.appInfo.alsoLoads) : "")
                    : chip.agentName + " · " + chip.status + " · Wake phrase: " + String(chip.entry.name || "")
                      + " · " + voice.programLabel(String(chip.entry.agent || "claude"))
       Accessible.role: Accessible.RadioButton
@@ -1405,7 +1782,7 @@ Panel {
       Accessible.description: tooltipText
       Accessible.checked: selected
       Accessible.onPressAction: clicked()
-      onClicked: voice.typeTarget = chip.agentKey
+      onClicked: voice.pickAgent(chip.agentKey)
     }
 
     // The room kept on each side of the name: the Stop and a gap either side.
@@ -1473,6 +1850,57 @@ Panel {
       Accessible.name: stopBox.background ? "Stop " + chip.agentName + "'s background work"
                                            : "Stop " + chip.agentName
       Accessible.onPressAction: voice.pressChipStop(chip.agentKey)
+    }
+
+    // Talk (ET), in the Stop's place and at its size whenever the agent
+    // has nothing to stop, so the chip never changes shape: a microphone,
+    // quiet until pointed at. While a Talk would open nothing (the service
+    // off, the screen locked, the microphone lent or muted) it is fainter
+    // and its tooltip says why; pressing it says so under the chips. Its
+    // own MouseArea, as the Stop's: a click here is the Talk and does not
+    // pick the chip a second time. In the cursor right after the chip
+    // ("agent-talk:" + its key), and pressed through the one talkTo().
+    Rectangle {
+      id: talkBox
+      readonly property bool hasCursor: voice.cursorOn("agent-talk:" + chip.agentKey)
+      readonly property bool blocked: voice.talkBlock !== ""
+      visible: chip.stopKind === ""
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(3)
+      anchors.verticalCenter: parent.verticalCenter
+      height: stopBox.height
+      width: stopBox.width
+      radius: Style.cornerRadius
+      color: hasCursor || talkMouse.containsMouse ? Qt.rgba(voice.fg.r, voice.fg.g, voice.fg.b, 0.14)
+                                                  : "transparent"
+      border.width: hasCursor ? 1 : 0
+      border.color: voice.fg
+      Text {
+        anchors.centerIn: parent
+        text: "\u{f036c}"
+        textFormat: Text.PlainText
+        color: talkBox.hasCursor || talkMouse.containsMouse ? voice.fg : voice.dim
+        opacity: talkBox.blocked ? 0.5 : 1.0
+        font.family: voice.fontFamily
+        font.pixelSize: Math.round(parent.height * 0.72)
+      }
+      MouseArea {
+        id: talkMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: voice.talkTo(chip.agentKey)
+      }
+      PanelToolTip {
+        visible: talkMouse.containsMouse
+        text: talkBox.blocked ? voice.talkWords(voice.talkBlock, chip.agentKey)
+                              : "Talk to " + chip.agentName + " now: it listens for what you say next, no wake phrase needed"
+        fontFamily: voice.fontFamily
+      }
+      Accessible.role: Accessible.Button
+      Accessible.name: "Talk to " + chip.agentName
+      Accessible.description: talkBox.blocked ? voice.talkWords(voice.talkBlock, chip.agentKey) : ""
+      Accessible.onPressAction: voice.talkTo(chip.agentKey)
     }
   }
 
@@ -1885,7 +2313,7 @@ Panel {
             visible: voice.serviceActive
             enabled: voice.vTurnRunning
             opacity: enabled ? 1.0 : 0.35
-            readonly property bool everyone: voice.agentKeys.length > 1
+            readonly property bool everyone: voice.pickableKeys.length > 1
             text: everyone ? "Stop all" : "Stop"
             tooltipText: !voice.vTurnRunning ? "Nothing running to stop"
                          : everyone ? "Stop every agent: their turns and the work they queued (s)"
@@ -1942,6 +2370,96 @@ Panel {
           }
         }
 
+        // The application agents (EP): a group of their own under the voice
+        // agents, drawn only while the daemon publishes at least one. The
+        // same chips, rows split the same even way, at most two rows while
+        // folded: then the last cell is a "more" chip, the same size, that
+        // the cursor reaches like any chip.
+        Text {
+          id: appsTitle
+          objectName: "popupAppAgentsTitle"
+          width: parent.width
+          visible: voice.appKeys.length > 0
+          text: "Application agents"
+          textFormat: Text.PlainText
+          elide: Text.ElideRight
+          color: voice.dim
+          font.family: voice.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flow {
+          id: appGrid
+          objectName: "popupAppAgents"
+          width: parent.width
+          visible: voice.appKeys.length > 0
+          spacing: agentGrid.spacing
+          // Wider cells than the voice agents' (62): a job's name is longer
+          // than a wake name, and at four to a row "File agent" read "File a…".
+          // Two to a row in the popup's usual width, more where it is wider.
+          readonly property int fits: Math.max(1, Math.min(4, Math.floor(width / Style.space(120))))
+          onFitsChanged: voice.appFits = fits
+          Component.onCompleted: voice.appFits = fits
+          readonly property int count: voice.appShown.length + (voice.appsFold ? 1 : 0)
+          readonly property int rows: count <= 4 && count <= fits ? 1 : Math.max(2, Math.ceil(count / fits))
+          function rowLength(index) {
+            var base = Math.floor(count / rows), extra = count % rows
+            var big = extra * (base + 1)
+            return index < big ? base + 1 : base
+          }
+          function cellWidth(index) {
+            var perRow = rowLength(index)
+            return Math.floor((width - (perRow - 1) * spacing) / perRow)
+          }
+          Repeater {
+            model: voice.appShown
+            AgentChip {
+              required property string modelData
+              required property int index
+              agentKey: modelData
+              width: appGrid.cellWidth(index)
+            }
+          }
+          Button {
+            id: appsMore
+            objectName: "popupAppAgentsMore"
+            visible: voice.appsFold
+            width: appGrid.cellWidth(voice.appShown.length)
+            readonly property int hidden: voice.appKeys.length - voice.appShown.length
+            // The chevron is Last heard's "more ▾": it unfolds, it picks no one.
+            text: voice.appsUnfolded ? "Fewer ▴" : hidden + " more ▾"
+            bordered: true
+            hasCursor: voice.cursorOn("apps-more")
+            foreground: voice.fg
+            fontFamily: voice.fontFamily
+            fontSize: Style.font.caption
+            horizontalPadding: Style.space(3)
+            tooltipText: voice.appsUnfolded ? "Fold the application agents back to two rows"
+                                            : "Show the other " + hidden + " application agents"
+            Accessible.role: Accessible.Button
+            Accessible.name: voice.appsUnfolded ? "Show fewer application agents"
+                                                : "Show " + hidden + " more application agents"
+            Accessible.onPressAction: voice.toggleAppsFold()
+            onClicked: voice.toggleAppsFold()
+          }
+        }
+
+        // Why a Talk did nothing (ET), right under the chips it was pressed
+        // on. No room at all the rest of the time; gone with its cause.
+        Text {
+          id: talkNoteLine
+          objectName: "popupTalkNote"
+          width: parent.width
+          visible: voice.talkNote !== ""
+          text: voice.talkNote
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          maximumLineCount: 3
+          elide: Text.ElideRight
+          color: voice.urgent
+          font.family: voice.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
         // The Type field, and on its line the request the agent it names
         // is waiting on, while one waits (only then is it drawn, and only
         // then does the field give it room). Its chats are the header's
@@ -1950,7 +2468,8 @@ Panel {
         Item {
           id: typeLine
           width: parent.width
-          height: Math.max(typeField.visible ? typeField.implicitHeight : 0, lineIcons.implicitHeight)
+          height: Math.max(typeField.visible ? typeField.implicitHeight : 0,
+                           typeRefused.visible ? typeRefused.implicitHeight : 0, lineIcons.implicitHeight)
 
           TextField {
             id: typeField
@@ -1959,7 +2478,7 @@ Panel {
             anchors.right: lineIcons.left
             anchors.rightMargin: reviewIcon.visible ? Style.space(4) : 0
             anchors.verticalCenter: parent.verticalCenter
-            visible: voice.serviceActive
+            visible: voice.serviceActive && !voice.typingRefused
             foreground: voice.fg
             font.family: voice.fontFamily
             hasCursor: voice.cursorOn("type")
@@ -1977,7 +2496,7 @@ Panel {
             onAccepted: {
               var t = text.trim()
               if (t === "") return
-              voice.sendTyped(t)
+              if (!voice.sendTyped(t)) return
               text = ""
               delete drafts["agent:" + draftTarget]
             }
@@ -1987,6 +2506,27 @@ Panel {
                 delete drafts["agent:" + draftTarget]
               } else voice.close()
             }
+          }
+          // Typing to an application agent is off (G1 item 14 (ii)): the
+          // daemon's reason, where the field would be, until its cause goes.
+          Text {
+            id: typeRefused
+            objectName: "popupTypeRefused"
+            anchors.left: parent.left
+            anchors.right: lineIcons.left
+            anchors.rightMargin: reviewIcon.visible ? Style.space(4) : 0
+            anchors.verticalCenter: parent.verticalCenter
+            visible: voice.serviceActive && voice.typingRefused
+            // The daemon's reason is a whole sentence ("typing to an
+            // application agent is off while ..."): shown as it is.
+            text: voice.appTyping.charAt(0).toUpperCase() + voice.appTyping.slice(1)
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
+            color: voice.dim
+            font.family: voice.fontFamily
+            font.pixelSize: Style.font.caption
           }
           Row {
             id: lineIcons
@@ -2036,8 +2576,7 @@ Panel {
             objectName: "popupBackgroundConfirm"
             anchors.centerIn: parent
             property string agentKey: ""
-            readonly property string agentName: agentKey === "" ? voice.mainLabel
-                                                : voice.agentLabel(voice.crewEntry(agentKey))
+            readonly property string agentName: voice.labelFor(agentKey)
             text: "Stop background work"
             question: "Stop " + agentName + "'s background work?"
             confirmText: "Stop it"

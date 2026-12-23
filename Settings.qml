@@ -112,6 +112,7 @@ Item {
     { id: "overview",     label: "Overview",     icon: "\u{f0570}", badge: problems.length > 0 ? String(problems.length) : "" },
     { id: "agents",       label: "Agents",       icon: "\u{f06a9}", badge: agentProblems > 0 ? "!" : "" },
     { id: "agentdetails", label: "Agent details", icon: "\u{f0219}", badge: changedOutside("agents") > 0 ? "!" : "" },
+    { id: "appagents",    label: "Application Agents", icon: "\u{f03d6}" },
     { id: "communal",     label: "Communal",     icon: "\u{f0849}", badge: changedOutside("communal") > 0 ? "!" : "" },
     { id: "crew",         label: "Crew map",     icon: "\u{f0b58}", badge: crewUnreadable || crewOutsideAt !== "" ? "!" : "" },
     { id: "chats",        label: "Chats",        icon: "\u{f0822}" },
@@ -3226,6 +3227,7 @@ Item {
               active: root.opened && root.mode === "settings"
               sourceComponent: root.page === "agents" ? agentsPage
                              : root.page === "agentdetails" ? agentDetailsPage
+                             : root.page === "appagents" ? applicationAgentsPage
                              : root.page === "communal" ? communalPage
                              : root.page === "crew" ? crewPage
                              : root.page === "chats" ? chatsPage
@@ -3241,6 +3243,7 @@ Item {
           Component { id: overviewPage;     OverviewPage { s: root } }
           Component { id: agentsPage;       AgentsPage { s: root } }
           Component { id: agentDetailsPage; AgentDetailsPage { s: root } }
+          Component { id: applicationAgentsPage; ApplicationAgentsPage { s: root } }
           Component { id: communalPage;     CommunalPage { s: root } }
           Component { id: crewPage;         CrewMapPage { s: root } }
           Component { id: chatsPage;        ChatsPage { s: root } }

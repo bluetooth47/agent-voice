@@ -91,7 +91,8 @@ import runinfo  # noqa: E402
 import stats  # noqa: E402
 import launch_extras  # noqa: E402
 from runtime import (  # noqa: E402
-    REPLY_MAX, RUNTIME_DIR, Config, History, Speaker, StateFile, instructions_text, speed_pct,
+    PERSON_CALLER as PERSON_CALLER_WORD, REPLY_MAX, RUNTIME_DIR, Config, History, Speaker,
+    StateFile, instructions_text, speed_pct,
 )
 
 from paths import (  # noqa: E402
@@ -494,6 +495,12 @@ def _gate_rates(cfg) -> tuple[float, float]:
 
 #: How long the HUD says a name was heard and not confirmed (master plan M22).
 WAKE_NOTE_S = 4.0
+#: ET: how long a Talk waits for the loop's wake branch when it cannot be
+#: taken at once: the person already speaking into a capture, an agent's
+#: reply being said, a turn on the run loop with no crew.
+#: Past that it is dropped and the readout says so: a click from a while ago
+#: is not "I am talking to this agent now".
+TALK_WAIT_S = 20.0
 #: The moments on a turn's clock that a request waiting behind a task moves
 #: on by its wait when it starts (multi-agent M9 review): when it was heard,
 #: not durations (`whisper_ms`) or ids.
@@ -511,18 +518,90 @@ HOLD_STALE_S = 3.0
 
 
 def wanted_names(cfg) -> list[str]:
-    """The extra agents' names, in the order they were added.
+    """The wake phrases of the extra agents the wake engine listens for, in
+    the order they were added: the voice agents switched on, then the
+    approved application agents, each only while its `listen` is on (G1
+    item 24; Config.listened_agents). An agent with listening off is in no
+    grammar and no model: typing, Talk and linked agents still reach it.
+    Never the main agent's phrase, which is listened for apart.
 
     Tolerates a settings object without agents(): the test stand-ins for
     Config are dicts, and a missing method means no extra agents.
     """
+    listened = getattr(cfg, "listened_agents", None)
+    if callable(listened):
+        try:
+            return [a["name"] for a in listened()]
+        except Exception:
+            return []
     agents = getattr(cfg, "agents", None)
     if not callable(agents):
         return []
     try:
-        return [spec["name"] for spec in agents()]
+        return [spec["name"] for spec in agents() if spec.get("listen", True) is True]
     except Exception:
         return []
+
+
+def reachable(spec: dict, heard) -> bool:
+    """Whether an extra agent is built: the wake engine can hear its phrase,
+    or the person turned its listening off (G1 item 24), when it is still
+    reached by typing, Talk and linked agents and so is built all the same.
+    One the engine cannot hear (a word Vosk does not know) and that is
+    meant to be listened for is not: nothing could ever reach it by voice,
+    and the Agents page says why."""
+    return spec.get("listen", True) is not True or spec["name"] in heard
+
+
+#: Whether persona `p` is an application agent (E4a): collab's, the one
+#: reading (FXB 5). This file's own read `(spec or {}).get(...)`, which
+#: raised on a truthy spec that is not a dict.
+is_app = collab.is_app
+
+
+#: What ClaudeCode._app_take sets on an application agent's adapter at each
+#: launch, from what its launch check read (FXB 5): apply_extras leaves these
+#: alone for one.
+_APP_TAKES = frozenset({"desktop_tools", "browser_tools", "detected_servers", "clis_on"})
+
+
+def _side_caller_word(caller) -> str | None:
+    """The caller word a throwaway launch for an agent caller runs under
+    (side_adapter): the sender's id, "main" for the main agent ("" or
+    "main"); None for no caller at all. One reading for the launch and for
+    launch_refusal, so both key a refusal alike (FXB 4)."""
+    if caller is None or not isinstance(caller, str):
+        return None
+    return caller if caller and caller != "main" else "main"
+
+
+def listened(p) -> bool:
+    """Whether persona `p`'s wake phrase is listened for (G1 item 24): what
+    spoken routing and the follow-up window go by. Typing goes by id."""
+    return (getattr(p, "spec", None) or {}).get("listen", True) is True
+
+
+def equip_app(agent, spec: dict) -> None:
+    """What an application agent's adapter is told beside its launch words
+    (E4a): the tools its approved manifest names, which become its only
+    built-ins; its skills by name; Agent Voice's own skills its manifest
+    names; and the crew server only when it keeps notes (it has no
+    collaboration tools, ever: noCrewOut)."""
+    import agentvoice_skill as av
+    if hasattr(agent, "app_tools"):
+        agent.app_tools = tuple(spec.get("appTools") or ())
+        agent.app_skills = tuple(spec.get("skills") or ())
+        on = spec.get("tools") or {}
+        agent.app_skill_roots = (
+            omarchy_skill.plugin_dir() if on.get("omarchySkill") == "on" else None,
+            av.plugin_dir() if on.get("agentvoiceSkill") == "on" else None)
+    if hasattr(agent, "crew_tools"):
+        agent.crew_tools = spec.get("notes", "none") != "none"
+    # XFIX: its declared changes, from the approved manifest the spec was
+    # built from (its fingerprint is the one the launch is checked under),
+    # so its prompt can say where it may write (base.where_line).
+    changes = spec.get("changes")
+    agent.app_changes = tuple(json.loads(json.dumps(changes))) if isinstance(changes, list) else ()
 
 
 class Pipeline:
@@ -1852,6 +1931,20 @@ OPEN_MIC_SKIP = "SKIP"
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,79}")
 
 
+def reload_settings(agent) -> None:
+    """Let `agent`'s warm process go so that its next start reads new
+    settings (a preamble, instructions, effort, found tools, the session to
+    keep): its adapter's reload_settings() where it has one, which is not a
+    stop (HPB round 1, S3: Claude Code counts real stops, and a reload
+    counted as one dropped a turn asked just before it, and the audit line
+    of a refusal it raced), else its cancel(), as before."""
+    fn = getattr(agent, "reload_settings", None)
+    if callable(fn):
+        fn()
+    else:
+        agent.cancel()
+
+
 def terminal_resume_argv(program: str, session_id: str | None) -> list[str] | None:
     """The command that carries `session_id` on in a terminal, or None when
     the program cannot (or the id is not one)."""
@@ -2151,6 +2244,28 @@ class Daemon:
         #: like `_barged` the queue behind it is kept: it is usually followed
         #: by the request that replaces the one being worked on.
         self._woke = False
+        #: ET (click to talk): the Talk pressed on an agent's chip, waiting
+        #: for the run loop's wake branch, as (agent id, when). Set only by
+        #: request_talk, from the card socket's thread, under _talk_lock;
+        #: taken, judged again, only by take_talk. A lock or a mute drops it.
+        self._talk_to: tuple[str, float, int] | None = None
+        #: Reentrant: a mute (drop_talk) arrives in a signal handler on the
+        #: run loop's thread, which may hold it in take_talk.
+        self._talk_lock = threading.RLock()
+        #: Moved on by every mute, lock and loan (drop_talk): a Talk queued
+        #: in an earlier epoch is never taken.
+        self._talk_epoch = 0
+        #: Why the last taken Talk was dropped (talk_dropped_field).
+        self._talk_dropped: dict | None = None
+        #: The Talk's agent for the one _woken() call of the wake branch.
+        self._clicked: Persona | None = None
+        #: (application agent id, caller word) -> the fixed code
+        #: (audit.APP_REFUSALS) of why its last throwaway launch for that
+        #: caller was refused (app_launch_check), until one for that caller
+        #: gets past it (launch_refusal, for collab: G1 item 15 amendment
+        #: 2b; by caller since FXB 4). Never the reason's own words (HPB
+        #: item 6): collab tells the caller a fixed sentence by code.
+        self._launch_refused: dict[tuple[str, str], str] = {}
         #: Held while a frame is taken off the queue during a turn, so the
         #: wake watch never reads the microphone while `speak()` owns it --
         #: then it is our own voice, and on a headset barge-in's to read.
@@ -2314,7 +2429,10 @@ class Daemon:
         agent besides the Guide."""
         # A copy first: publish_agent calls this off the run loop's thread
         # too, while reconcile_crew or end_guide may drop an agent.
-        extras = [p for p in list(self.crew.values()) if not getattr(p, "guide", False)]
+        # Not one whose listening is off (G1 item 24): its name is in no
+        # grammar, so it is in no window's prompt either.
+        extras = [p for p in list(self.crew.values())
+                  if not getattr(p, "guide", False) and listened(p)]
         return [self._main, *extras] if extras else []
 
     def new_capture_utterance(self, kind: str):
@@ -2346,6 +2464,9 @@ class Daemon:
         self.enabled = not self.enabled
         if not self.enabled:
             self.deafen(0)
+            # ET: after the microphone is closed, never before: nothing a
+            # Talk holds can keep a mute waiting.
+            self.drop_talk("the microphone was muted")
         print(f"\n  {CYA}mic {'engaged' if self.enabled else 'released'}{OFF}")
         self._publish()
 
@@ -2481,6 +2602,7 @@ class Daemon:
             return
         self.locked = locked
         if locked:
+            self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
             self.guide.drop("lock")     # W4: nothing the Guide lit stays up
             # Mid-turn when it happens: the reply is being read aloud to
@@ -2534,6 +2656,7 @@ class Daemon:
             return
         self.yielded = busy
         if busy:
+            self.drop_talk("the microphone was lent")       # ET
             self._yielded_to = others[0]
             # Mid-reply when it happens is the whole point: that is the audio
             # that lands in somebody's dictation. The voice stops, never the
@@ -2560,6 +2683,7 @@ class Daemon:
             return False
         self.locked = cmd == "lock"
         if self.locked:
+            self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
             self.guide.drop("lock")     # W4: nothing the Guide lit stays up
             self._lock_hold_until = time.time() + LOCK_HOLD_S
@@ -2974,7 +3098,7 @@ class Daemon:
             return True
         p.session_id = None
         if not rebuilt and p.agent is not None:
-            p.agent.cancel()                # its warm process holds the old chat
+            reload_settings(p.agent)        # its warm process holds the old chat
         because = sessions.why(reason, program_label(program) or program)
         print(f"  {YEL}agent “{label}”: new conversation — {because}{OFF}", flush=True)
         # Replaced, never changed in place: turn threads read it in
@@ -3080,16 +3204,25 @@ class Daemon:
         # holds an agent deleted or switched off mid-turn until its turn
         # ends (Phase 11 review).
         agents = getattr(self.cfg, "agents", None)
-        wanted = {s["id"]: s["name"] for s in agents()} if callable(agents) else {}
+        wanted = {s["id"]: s for s in agents()} if callable(agents) else {}
+        # E4a: and the application agents approved now, after them.
+        apps = {s["id"]: s for s in self.app_specs()}
         heard = set(getattr(self.pipe, "names", ()) or ())
         live = []
         if main.agent is not None:
             live.append({"id": "main", "label": main.label or main.name,
                          "phrase": main.name})
         for p in self.crew.values():
-            if (p.agent is not None and p.id and p.id in wanted
-                    and (not heard or wanted[p.id] in heard)):
-                live.append({"id": p.id, "label": p.label, "phrase": p.name})
+            spec = wanted.get(p.id) or apps.get(p.id)
+            if (p.agent is not None and p.id and spec is not None
+                    and (not heard or reachable(spec, heard))):
+                one = {"id": p.id, "label": p.label, "phrase": p.name,
+                       "listen": spec.get("listen", True) is True}
+                if p.id in apps and p.id not in wanted:
+                    one.update(app=True, job=spec.get("job", ""))
+                live.append(one)
+        # Voice agents first, then application agents (G1 item 23).
+        live.sort(key=lambda a: bool(a.get("app")))
         # Phase M8: each agent's roster names only the agents the crew links
         # let it reach -- none for a quarantined one, none while the links
         # cannot be read -- so its prompt never offers it someone list_agents
@@ -3105,10 +3238,16 @@ class Daemon:
             if getattr(p, "guide", False):
                 continue                # W5: its own instructions, no rules or roster
             fid = "main" if p is main else p.id
-            reach = crew.reach(fid) if crew is not None else {}
-            mine = [a for a in live if a["id"] == fid or a["id"] in reach]
-            want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
-                                      self.skills_off_for(p), self.takes_communal(p))
+            if is_app(p):
+                # An application agent is told only what its approved files
+                # say: no communal rules, no folder, and no roster, since it
+                # reaches nobody (G1 item 22 rows 4 and 31).
+                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False)
+            else:
+                reach = crew.reach(fid) if crew is not None else {}
+                mine = [a for a in live if a["id"] == fid or a["id"] in reach]
+                want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
+                                          self.skills_off_for(p), self.takes_communal(p))
             if getattr(agent, "parts", None) == want:
                 continue
             try:
@@ -3120,7 +3259,7 @@ class Daemon:
                       f"({type(e).__name__}){OFF}", flush=True)
                 continue
             if after != before:
-                agent.cancel()          # read when its process starts
+                reload_settings(agent)  # read when its process starts
             sizes = " · ".join(f"{k} {len(want[k])}"
                                for k in ("rules", "defaults", "personality"))
             print(f"  {DIM}prompt for “{p.label or p.name or 'main'}”: {sizes} · "
@@ -3138,7 +3277,7 @@ class Daemon:
         if self.agent is None or getattr(self.agent, "instructions", "") == want:
             return
         self.agent.instructions = want
-        self.agent.cancel()
+        reload_settings(self.agent)
         print(f"  {CYA}instructions: {'updated' if want else 'none'}{OFF}",
               flush=True)
 
@@ -3168,7 +3307,7 @@ class Daemon:
         before = self.effort_in_force()
         self.agent.effort = want
         if self.effort_in_force() != before:
-            self.agent.cancel()
+            reload_settings(self.agent)
         print(f"  {CYA}effort: {self.effort_in_force() or 'default'}{OFF}",
               flush=True)
 
@@ -3411,6 +3550,11 @@ class Daemon:
         if p is None:
             print(f"  {YEL}typed message for an agent that is not here{OFF}",
                   flush=True)
+            return
+        if is_app(p) and self._typing_refused(p):
+            # G1 item 14, its interim rule (ii): refused while an agent here
+            # runs with no permission hook, which could type as the person.
+            # Listening off or on, a typed line reaches it otherwise.
             return
         if chat_id and p.chat_id != chat_id and not self.typed_into_chat(p, chat_id):
             return
@@ -3888,6 +4032,9 @@ class Daemon:
         # what this read (Phase 10).
         self.reconcile_agent_files()
         self.reconcile_agent()
+        # E4a: before the crew, so an agent whose phrase is now listened
+        # for is built with the engine that can hear it.
+        self.reconcile_wake_names()
         self.reconcile_crew()
         self.reconcile_extras()
         # After the crew, so the roster in each agent's prompt is the crew
@@ -3899,6 +4046,28 @@ class Daemon:
         # the roster, and a turn starting then kept that line on the page
         # (a busy agent's line is not rebuilt) -- seen on the installed build.
         self.publish_runinfo(self.personas())
+
+    def reconcile_wake_names(self) -> None:
+        """Give the wake engine the phrases it should listen for now, when
+        they moved with no setting moving (E4a; CLAUDE.md, wake models): an
+        application agent approved or lapsing is its manifest files, read
+        outside the reload guard, and so is its `listen` switch's effect
+        when its approval changes. Pipeline.apply rebuilds only when its
+        wake spec (which holds wanted_names) differs, so a settings change
+        that also reaches it through refresh() rebuilds once."""
+        if self.pipe is None or not hasattr(self.pipe, "apply"):
+            return
+        names = tuple(wanted_names(self.cfg))
+        was = getattr(self, "_wake_names", None)
+        self._wake_names = names
+        if was is None or was == names:
+            return
+        try:
+            self.pipe.apply(self.cfg)
+        except Exception as e:          # noqa: BLE001 -- the next poll tries again
+            self._wake_names = was
+            self.say_once("wake-names", f"  {YEL}wake phrases: not updated "
+                                        f"({type(e).__name__}){OFF}")
 
     def catch_up_one(self, p: Persona) -> None:
         """What `p` is told, brought up to date: for an agent whose turn
@@ -3917,6 +4086,10 @@ class Daemon:
         if agent is not None:
             if p is self._main:
                 want = self.instructions_for("", self.cfg["agentInstructions"])
+            elif is_app(p):
+                # Its approved file's bytes, as hashed: never an agent
+                # folder's (it has none), never changed between polls.
+                want = (p.spec or {}).get("instructions", "")
             else:
                 spec = p.spec or {}
                 want = self.instructions_for(p.id, spec.get("instructions", ""))
@@ -4001,7 +4174,13 @@ class Daemon:
 
         Only ever a fixed sentence and the action's own summary -- never the
         tool's input, which for a typed action is the text being typed.
-        The cards are the daemon's own since phase M7 (cards.py)."""
+        The cards are the daemon's own since phase M7 (cards.py).
+
+        A card from an application agent another agent asked (its `caller`
+        an agent id, E2b) names that caller too, as the card on screen
+        does (G1 item 13): "Web agent, for Theo, is asking first: ...".
+        Which cards are said is not changed by that: only those marked to
+        be, of this agent's, as before."""
         said = self.__dict__.setdefault("_announced", set())
         desk = getattr(self, "cards", None)
         if desk is None:
@@ -4020,6 +4199,16 @@ class Daemon:
             if isinstance(inp, dict):
                 summary = " ".join(str(inp.get("action_summary") or "").split())[:160]
             who = p.label or req.get("label") or "The agent"
+            caller = req.get("caller")
+            if isinstance(caller, str) and caller and caller != PERSON_CALLER_WORD:
+                # The desk kept only the person's word or an agent id here;
+                # named as the card names it, read from the settings now.
+                try:
+                    import cards
+                    by = cards._caller_label(caller)
+                except Exception:       # noqa: BLE001 -- the id is still the truth
+                    by = caller
+                who = f"{who}, for {by},"
             line = (f"{who} is asking first: {summary.rstrip('.')}. Answer on screen."
                     if summary else
                     f"{who} is asking first before it acts in your browser. "
@@ -4314,15 +4503,23 @@ class Daemon:
                 agent._unprompted_for = p.id
                 agent.on_unprompted = (lambda said, pid=p.id, a=agent:
                                        self.background_finished(pid, a, said))
-        if hasattr(agent, "desktop_tools"):
+        # FXB 5: what an application agent's launch sets itself, from the
+        # manifest and pins its launch check just read (ClaudeCode._app_take,
+        # at every launch), is not set here from a reading of its own: the
+        # two would disagree, each launch putting back what the next idle
+        # poll here took for a change, and every poll let its process go.
+        taken = _APP_TAKES if is_app(p) else frozenset()
+        if hasattr(agent, "desktop_tools") and "desktop_tools" not in taken:
             want = tools["desktop"]
             if agent.desktop_tools != want:
                 agent.desktop_tools, changed = want, True
-        if hasattr(agent, "browser_tools"):
+        if hasattr(agent, "browser_tools") and "browser_tools" not in taken:
             want = tools["browser"]
             if agent.browser_tools != want:
                 agent.browser_tools, changed = want, True
-        if hasattr(agent, "skill_dir"):
+        if hasattr(agent, "skill_dir") and not is_app(p):
+            # An application agent's plugin folder is made at its launch,
+            # from the bytes its launch check hashed (agentfs.app_plugin_dir).
             want = self.plugin_dir_for(p, omarchy_skill.plugin_dir() if skill_on else None,
                                        agentvoice_skill.plugin_dir() if av_on else None)
             if agent.skill_dir != want:
@@ -4361,6 +4558,7 @@ class Daemon:
             # Master plan M20: the chat tools, listed unless its chat search
             # is off or it is quarantined -- the same rule, the same reason.
             try:
+                import crew_mcp
                 want = crew_mcp.offers_chats(self.cfg, getattr(p, "id", "") or "")
             except Exception:
                 want = False
@@ -4377,18 +4575,18 @@ class Daemon:
         for attr, want in (("detected_servers", got["servers"]),
                            ("clis_denied", tuple(got["clis_off"])),
                            ("mcp_on", dict(got["mcp_on"]))):
-            if hasattr(agent, attr) and getattr(agent, attr) != want:
+            if hasattr(agent, attr) and attr not in taken and getattr(agent, attr) != want:
                 setattr(agent, attr, want)
                 changed = True
         if getattr(agent, "has_tools", False):
             for attr, want in (("clis_on", tuple(got["clis_on"])), ("clis_off", tuple(got["clis_off"]))):
-                if getattr(agent, attr, ()) != want:
+                if attr not in taken and getattr(agent, attr, ()) != want:
                     setattr(agent, attr, want)
                     changed = True
         launched = self.apply_launch(agent, p)
         if changed or launched:
             try:
-                agent.cancel()
+                reload_settings(agent)
             except Exception:
                 pass
         if changed:
@@ -4442,6 +4640,10 @@ class Daemon:
         fid = "main" if p is None or getattr(p, "main", False) else (getattr(p, "id", "") or "")
         who = getattr(p, "label", "") or getattr(p, "name", "") or "main"
         moved = False
+        if is_app(p):
+            # An application agent has no extra flags and no environment
+            # file (E4a): it runs on what was approved, and nothing else.
+            launch, fid = {**launch, "args": ()}, ""
         want_args = tuple(launch.get("args") or ())
         if tuple(getattr(agent, "extra_args", ()) or ()) != want_args:
             agent.extra_args, moved = want_args, True
@@ -5790,8 +5992,16 @@ class Daemon:
                 print(f"  {YEL}conversation dropped — the next turn starts "
                       f"a new one{OFF}")
                 self.agent_ring.add(persona.id or "main", "dropped", error=kind)
-            explained = failure.spoken(kind, getattr(self.agent, "name", ""),
-                                       error)
+            # FXB: an application agent's refusal names the agent, as the
+            # person knows it, not the program it runs on; "as you approved
+            # it" only for one (its spec says so), and "the audit log says
+            # why" only where a line was written: Claude Code's adapter writes
+            # one for each refusal of an application agent's launch or turn.
+            app = is_app(persona)
+            program = getattr(self.agent, "name", "")
+            explained = failure.spoken(kind, program, error,
+                                       label=(persona.label or persona.id) if app else None,
+                                       app=app, audited=app and program == "claude")
             if not reply_parts:
                 # On the panel too, where the reply would have been: a turn
                 # that failed silently on screen reads as one still running.
@@ -5930,6 +6140,13 @@ class Daemon:
         # question waits in memory past the turn that asked it.
         asides = self.collab.take_asides(p)
         if not self.cfg.get_bool("saveChats") or not heard:
+            return
+        if is_app(p) and getattr(p, "task", None) is not None:
+            # E4b2a: a session another agent asked for is not saved as a
+            # chat any agent could search. None runs on an application
+            # agent's own process (collab refuses it); this holds if one did.
+            print(f"  {DIM}chat not saved: {p.label or p.id} was working for another "
+                  f"agent{OFF}", flush=True)
             return
         chat_id = None if (new and not p.chat_continued) else p.chat_id
         try:
@@ -6986,17 +7203,64 @@ class Daemon:
         if getattr(have, "ask_permission", want_ask) != want_ask:
             return True
         cwd = getattr(have, "cwd", None)
+        if p is not self._main and spec.get("kind") == "app":
+            # An application agent (E4a): its own stable working folder, not
+            # a project folder, and the approval it was built under.
+            from runtime import app_work_root
+            if getattr(have, "app_fingerprint", None) != spec.get("fingerprint"):
+                return True
+            return bool(cwd) and str(cwd) != str(app_work_root() / p.id)
         return bool(cwd) and str(cwd) != str(project_dir(folder))
 
-    def side_adapter(self, p: Persona):
+    def _typing_refused(self, p) -> bool:
+        """Whether a typed line for application agent `p` is refused now
+        (G1 item 14 (ii)); when it is, said on the HUD and in the journal."""
+        why = self.app_typing_refusal()
+        if not why:
+            return False
+        print(f"  {YEL}typed message for “{p.label}” not sent: {why}{OFF}", flush=True)
+        self._wake_note = (f"{p.label}: not sent — {why}", time.time() + WAKE_NOTE_S)
+        if getattr(self, "_mic_shown", None) is not None:
+            self._recompose()
+        return True
+
+    def app_typing_refusal(self) -> str:
+        """Config.app_typing_refusal, read fresh; a reading that fails
+        refuses (G1 item 14 (ii)), and so does a cfg with no such reading
+        (FXB 5): a guard that cannot be asked closes."""
+        f = getattr(self.cfg, "app_typing_refusal", None)
+        if not callable(f):
+            return "whether typing to it is safe could not be checked"
+        try:
+            return f()
+        except Exception as e:          # noqa: BLE001 -- a guard closes
+            return f"whether typing to it is safe could not be checked ({type(e).__name__})"
+
+    def side_adapter(self, p: Persona, caller: str | None = None):
         """collab: a fresh adapter for `p`'s program, for a quiet side turn
         (Phase 16, `ask_agent`): text only, no spoken style, a new session,
         thrown away afterwards -- never p's own warm process or session. Its
         own level, folder, model, instructions, prompt parts and tools, so
-        nothing about the answer is escalated. None when p has no agent."""
+        nothing about the answer is escalated. None when p has no agent.
+
+        An application agent (E4a; G1 item 15 with amendment 2a): `caller`
+        is who asked, the task's own sender ("" or "main" for the main
+        agent), never taken from its warm process, which is the person's;
+        with none it gets no side turn at all. The throwaway runs under that
+        caller's word and the fingerprint it was approved under, in a fresh
+        empty working folder that goes when it is let go."""
+        if is_app(p):
+            # FXB round 1: whatever this launch comes to, an earlier refused
+            # launch's code for the same caller is not its reason -- not even
+            # when it returns before _app_side_adapter clears it (no agent).
+            word = _side_caller_word(caller)
+            if word is not None:
+                self._launch_refused.pop((p.id, word), None)
         have = self.agent if p is self._main else p.agent
         if have is None:
             return None
+        if is_app(p):
+            return self._app_side_adapter(p, have, caller)
         program = getattr(have, "name", "") or None
         endpoint = None
         if hasattr(have, "base_url"):
@@ -7029,6 +7293,111 @@ class Daemon:
         except Exception:
             pass
         return side
+
+    def _app_side_adapter(self, p: Persona, have, caller: str | None):
+        """side_adapter for an application agent: see there."""
+        from runtime import app_work_dir, remove_app_work
+        from runtime import PERSON_CALLER
+        spec = p.spec or {}
+        word = _side_caller_word(caller)
+        if word is None:
+            return None
+        # HPB round 1, N4: what the last launch for this caller was refused
+        # for is not this one's. Cleared first, so a failure before the
+        # check below (no folder, no adapter) is told as "could not start",
+        # never as an older refusal's sentence. This caller's only (FXB 4):
+        # another caller's launch of the same agent, refused or not, leaves
+        # this one's code alone.
+        self._launch_refused.pop((p.id, word), None)
+        # A throwaway is always an agent's turn (G1 item 15, amendment 2a):
+        # never the person's word, and never a word nobody here answers to.
+        if word == PERSON_CALLER:
+            return None
+        try:
+            if self.cfg.caller_refusal(word):
+                return None
+        except Exception:               # noqa: BLE001 -- unreadable: no side turn
+            return None
+        try:
+            folder = app_work_dir(p.id, fresh=True)
+        except OSError:
+            return None
+        # XFIX: from the folder's making to its hand-over, every way out but
+        # the hand-over (a refusal, None from load_adapter, anything raised,
+        # an interrupt included) removes it.
+        handed = False
+        try:
+            side = load_adapter(name=getattr(have, "name", "") or None, spoken=False,
+                                level=getattr(have, "level", None),
+                                ask_permission=getattr(have, "ask_permission", True),
+                                cwd=str(folder), model=getattr(have, "model", None),
+                                effort=getattr(have, "effort", None),
+                                instructions=spec.get("instructions", ""),
+                                named=p.id, caller=word, fingerprint=spec.get("fingerprint"))
+            if side is None:
+                return None
+            side.spoken = False
+            side.ephemeral = True
+            side.parts = getattr(have, "parts", None)
+            # E4b2a (G1 items 10, 11): before a launch for a caller, the check
+            # every launch makes, read fresh: the caller is an agent here, the
+            # agent is approved now under the fingerprint it is started with,
+            # its program is the person's choice, and the program's support
+            # table enforces every rule its manifest needs for callers. On any
+            # backend, not only the ones whose adapter checks again itself.
+            from runtime import _audit_app_refused, app_launch_check
+            got = app_launch_check(p.id, getattr(side, "app_fingerprint", ""), word, side)
+            why = got.why
+            if why:
+                # The one audit line of this refusal (T26 round 2, S1): told to
+                # the caller from here, so written here.
+                code = getattr(got, "code", "") or "not-current"
+                _audit_app_refused(p.id, word, code)
+                print(f"  {YEL}{p.label or p.id}: not started for {word}: {why}{OFF}", flush=True)
+                # Its code, never `why` (HPB item 6): launch_refusal() hands it
+                # to collab, which says the fixed sentence for it.
+                self._launch_refused[(p.id, word)] = code
+                side.cancel()
+                return None
+            self._launch_refused.pop((p.id, word), None)
+            equip_app(side, spec)
+            try:
+                self.apply_extras(side, p)
+            except Exception:
+                pass
+            # XFIX: the adapter owns its throwaway folder only from here, at
+            # the hand-over, so it has one owner at a time: until now the
+            # `finally` below removes it on every other way out. (Its first
+            # reason is gone: apply_extras let a process go by cancel(), which
+            # takes the folder with it; since HPB round 1, S3 it lets one go
+            # by reload_settings(), and Claude Code's reload keeps a
+            # throwaway's folder.) From here on a cancel (the turn's end, a
+            # stop, the sweep, a lock) takes it with the process, and a
+            # throwaway dropped unsent takes it too.
+            if hasattr(side, "app_scratch"):
+                side.app_scratch = folder
+            handed = True
+            return side
+        finally:
+            if not handed:
+                remove_app_work(folder, None)
+
+    def launch_refusal(self, agent_id: str, caller: str | None) -> str:
+        """Why the last throwaway launch of application agent `agent_id` for
+        `caller` (a task's sender, as side_adapter was handed it) was
+        refused, as app_launch_check's fixed code (G1 items 9, 10, 11, 26;
+        audit.APP_REFUSALS), for collab to tell that caller in the fixed
+        sentence for that code (G1 item 15, amendment 2b; HPB item 6: no free
+        text from a launch failure reaches a caller) -- side_adapter itself
+        still returns None. "" when none was, and again once a later launch
+        for the same caller got past the check. Keyed by the caller too (FXB
+        4): two callers launching the same agent at once each read their
+        own launch's code, never the other's."""
+        word = _side_caller_word(caller)
+        if word is None:
+            return ""
+        got = getattr(self, "_launch_refused", {}).get((agent_id, word), "")
+        return got if isinstance(got, str) else ""
 
     # --- spoken commands that are not requests -------------------------------
 
@@ -7358,6 +7727,22 @@ class Daemon:
         if p.agent is None:
             self._say_for(p, f"{label} isn't set up, so there is nothing to move.")
             return False
+        if is_app(p):
+            # HPB item 9: the terminal would run `claude --resume` (or codex's)
+            # in its working folder with none of what its every launch is
+            # started with -- no launch check (app_launch_check), no hook with
+            # its caller and fingerprint, no tool list, no init check, the
+            # person's own settings, skills and servers -- carrying on a
+            # conversation that holds what it read for others. So an
+            # application agent's chat is never moved: refused, whoever's
+            # conversation it is, with its one audit line.
+            from runtime import PERSON_CALLER, _audit_app_refused
+            _audit_app_refused(p.id, PERSON_CALLER, "no-terminal")
+            print(f"  {YEL}{label}: not moved to a terminal: an application agent runs only "
+                  f"under its guard{OFF}", flush=True)
+            self._say_for(p, f"{label} is an application agent, so its chat stays here: in a "
+                             "terminal it would run without its guard.")
+            return False
         if not p.session_id:
             self._say_for(p, "There's nothing to move yet. Ask me something first.")
             return False
@@ -7431,7 +7816,13 @@ class Daemon:
         Only between turns: an agent whose turn is running is left exactly as
         it is, and caught up on a later poll. An agent the wake engine cannot
         hear -- a word Vosk does not know, the openWakeWord engine -- is not
-        built at all, because nothing could ever reach it.
+        built at all, because nothing could ever reach it; one whose
+        listening the person turned off (G1 item 24) is built all the same,
+        since typing, Talk and linked agents reach it (`reachable`).
+
+        The application agents approved now are built here too (E4a), each
+        by its own launch rules (_build_app_persona); one whose approval
+        lapses is dropped like a deleted voice agent.
         """
         if self.pipe is None:
             return
@@ -7443,6 +7834,11 @@ class Daemon:
         specs = ({spec["id"]: {**spec, "instructions": self.instructions_for(
                       spec["id"], spec.get("instructions", ""))}
                   for spec in agents()} if callable(agents) else {})
+        # E4a: the application agents approved now (G1 item 22, row 8), by
+        # their own launch rules: their instructions are the approved
+        # file's bytes as hashed, never an agent folder's (they have none).
+        for spec in self.app_specs():
+            specs.setdefault(spec["id"], spec)
         disabled = getattr(self.cfg, "disabled_agents", None)
         off = disabled() if callable(disabled) else set()
         heard = set(getattr(self.pipe, "names", ()) or ())
@@ -7463,7 +7859,7 @@ class Daemon:
                           f"turn{OFF}", flush=True)
                     p.stop()
                 continue
-            if (key in specs and specs[key]["name"] in heard) or p.busy:
+            if (key in specs and reachable(specs[key], heard)) or p.busy:
                 continue
             if p.agent is not None:
                 p.agent.cancel()
@@ -7471,7 +7867,7 @@ class Daemon:
             changed = True
             print(f"  {CYA}agent “{p.label}” removed{OFF}", flush=True)
         for key, spec in specs.items():
-            if spec["name"] not in heard:
+            if not reachable(spec, heard):
                 continue
             p = self.crew.get(key)
             if p is not None and p.busy:
@@ -7483,7 +7879,8 @@ class Daemon:
             elif p.spec != spec:
                 self._rebuild_persona(p, spec)
                 changed = True
-            elif p.agent is None and spec.get("agent") not in ("", "endpoint"):
+            elif p.agent is None and spec.get("agent") not in ("", "endpoint") \
+                    and spec.get("kind") != "app":
                 # A program installed or signed in since the agent was built
                 # changes no setting, so the spec check above never sees it:
                 # Gemini installed with the panel open still said "not
@@ -7502,12 +7899,66 @@ class Daemon:
         if changed:
             self.publish_agent()
 
+    def app_specs(self) -> list[dict]:
+        """The application agents approved now, as Config.app_agents gives
+        them (read through the daemon's stamp-keyed cache), or none for a
+        settings object without them. Never raises: what cannot be read is
+        none, and none is ever started on a guess."""
+        apps = getattr(self.cfg, "app_agents", None)
+        if not callable(apps):
+            return []
+        try:
+            return [dict(s) for s in apps() if isinstance(s, dict) and s.get("kind") == "app"]
+        except Exception as e:          # noqa: BLE001
+            self.say_once("app-agents", f"  {YEL}application agents: not read "
+                                        f"({type(e).__name__}){OFF}")
+            return []
+
+    def _build_app_persona(self, p: Persona, spec: dict) -> None:
+        """The adapter for an application agent, for the person (E4a; G1
+        items 8, 9, 11, 26): its program and model as the person chose them
+        (else the manifest's), its granted level, the person's caller word
+        and the fingerprint it was approved under, its instructions as the
+        bytes that were hashed, and its stable working folder
+        (RUNTIME_DIR/app-agents/<id>/, so its conversation resumes). Not
+        built at all when the program's support table cannot enforce what
+        its manifest needs for the person: the reason is its problem. The
+        adapter checks all of it again before every launch and every turn."""
+        import appagents
+        from runtime import PERSON_CALLER, app_needs, app_work_dir
+        program = spec.get("agent") or ""
+        p.agent, p.problem = None, ""
+        if not program:
+            p.problem = "no program can run it (the program chosen for it is not one)"
+            return
+        why = appagents.program_refusal(app_needs(spec), program, "person", spec["level"])
+        if why:
+            p.problem = why
+            return
+        try:
+            folder = app_work_dir(spec["id"])
+        except OSError as e:
+            p.problem = f"its working folder could not be made ({e.strerror or e})"
+            return
+        level = spec["level"]
+        p.agent = load_adapter(
+            program, level=level, ask_permission=level != "trusted", cwd=str(folder),
+            model=spec["model"] or None, effort=spec["effort"] or None,
+            instructions=spec.get("instructions", ""), named=p.id,
+            caller=PERSON_CALLER, fingerprint=spec["fingerprint"])
+        if p.agent is None:
+            p.problem = explain_agent(program) or f"{program} is not available"
+            return
+        equip_app(p.agent, spec)
+
     def _build_persona(self, p: Persona, spec: dict) -> None:
         """The adapter for an extra agent, from its own settings."""
         p.spec = spec
         p.id, p.name, p.label = spec["id"], spec["name"], spec["label"]
         program = spec["agent"]
-        if not program:
+        if spec.get("kind") == "app":
+            self._build_app_persona(p, spec)
+        elif not program:
             p.agent, p.problem = None, "no agent program is chosen for it"
         elif program == "endpoint":
             # Its own URL, model and key (plan 7b). The key is read here,
@@ -7567,7 +8018,10 @@ class Daemon:
                 # Master plan M20: read fresh by the daemon on every chat
                 # call; whether the tools are listed is apply_extras' to
                 # catch (chats_listed), letting the idle process go.
-                "chatSearch")
+                "chatSearch",
+                # G1 item 24: only whose wake phrase is listened for, which
+                # the wake engine and the routing read; the agent is the same.
+                "listen")
         same = {k: v for k, v in spec.items() if k not in kept}
         was = {k: v for k, v in old.items() if k not in kept}
         if same == was and p.agent is not None:
@@ -7579,14 +8033,14 @@ class Daemon:
             want = spec.get("instructions", "")
             if getattr(p.agent, "instructions", "") != want:
                 p.agent.instructions = want
-                p.agent.cancel()            # read when its process starts
+                reload_settings(p.agent)    # read when its process starts
                 print(f"  {CYA}agent “{p.label}”: instructions "
                       f"{'updated' if want else 'cleared'}{OFF}", flush=True)
             if takes_effort(p.agent):
                 before = getattr(p.agent, "effort", None)
                 p.agent.effort = spec["effort"] or None
                 if before != p.agent.effort:
-                    p.agent.cancel()        # the waiting process had the old flag
+                    reload_settings(p.agent)    # the waiting process had the old flag
                     print(f"  {CYA}agent “{p.label}”: effort "
                           f"{spec['effort'] or 'default'}{OFF}", flush=True)
             return
@@ -7646,6 +8100,51 @@ class Daemon:
                                          f"{p.speaker.name}{OFF}")
         return True
 
+    def app_fields(self, unheard: dict | None = None) -> list[dict]:
+        """crew_fields' `app_agents`: each application agent approved now,
+        {"id", "label", "name" (its wake phrase), "listen", "problem",
+        "program", "alsoLoads"}, in
+        the order the manifests folder gives them. One whose approval
+        lapsed is not here on the next poll (the daemon's cache keys on
+        every file's stamp)."""
+        unheard = unheard if unheard is not None else dict(
+            getattr(self.pipe, "unheard", {}) or {})
+        out = []
+        also = None
+        for spec in self.app_specs():
+            p = self.crew.get(spec["id"])
+            listen = spec.get("listen") is True
+            program = spec.get("agent") if isinstance(spec.get("agent"), str) else ""
+            if program == "claude" and also is None:
+                also = self._also_loads()
+            out.append({
+                "id": spec["id"],
+                "label": spec["label"],
+                "name": spec["name"],
+                "listen": listen,
+                "problem": (unheard.get(spec["name"], "") if listen else "")
+                           or (p.problem if p is not None else ""),
+                # The program it runs on, and (G1 item 26 part 4) what Claude
+                # Code also loads beside what was approved, for the popup.
+                "program": program,
+                "alsoLoads": (also or "") if program == "claude" else "",
+            })
+        return out
+
+    def _also_loads(self) -> str:
+        """runtime.also_loads_sentence, made now, for the Claude Code
+        settings folder the application agents are fingerprinted with (as
+        Config.app_view resolves it, through the same short cache when the
+        daemon reads with one, so the poll runs no helper process each
+        time); "" when it cannot be told."""
+        try:
+            import runtime
+            home, _why = runtime._claude_home_now(bool(getattr(self.cfg, "use_app_cache", False)))
+            got = runtime.also_loads_sentence(home) if home is not None else ""
+            return got if isinstance(got, str) else ""
+        except Exception:               # noqa: BLE001 -- a readout, never the poll's end
+            return ""
+
     def crew_fields(self) -> dict:
         """What the settings need to draw each extra agent truthfully: the
         effort levels its model takes, the permission levels its program can
@@ -7687,6 +8186,20 @@ class Daemon:
                 # Master plan M22: which stages must agree, whether wakes are
                 # held closed, and why "both must agree" cannot run.
                 "wake_decision": self._shown_decision()}
+        apps = self.app_fields(unheard)
+        if apps or getattr(self, "_apps_shown", False):
+            # Once shown, an empty list too: a sticky field left out would
+            # keep the last one written until something else publishes.
+            self._apps_shown = True
+            # E4a: the application agents approved now, for the popup's
+            # chips and the Agents pages, as `crew` is for voice agents.
+            # Label and phrase are the manifest's, capped, drawn as plain
+            # text; problem is why it cannot run now. Absent until there
+            # has been one, so the state file reads as before
+            # (test_before_m1); absent reads as none.
+            fields["app_agents"] = apps
+            # G1 item 14 (ii): why typing to one is refused now, "" when not.
+            fields["app_typing"] = self.app_typing_refusal()
         if self._window_agents():
             # Multi-agent M7b: agents whose name was measured to be misheard
             # inside an open window. Absent with one agent, whose state file
@@ -7873,6 +8386,11 @@ class Daemon:
         stops = self.stops_field()
         if stops:
             extra = {**extra, "stops": stops}
+        # ET: why a Talk the daemon took was dropped before it opened
+        # anything; absent otherwise. After the lock return, as stops.
+        dropped = self.talk_dropped_field() if hasattr(self, "_talk_lock") else {}
+        if dropped:
+            extra = {**extra, "talk_dropped": dropped}
         fields = self.collab.fields()
         if fields["tasks"] or fields["collab"]:
             extra = {**extra, **fields}
@@ -8198,13 +8716,18 @@ class Daemon:
                        "who_label": who.label if who else "", "live": live}
 
     def _woken(self) -> Persona:
-        """The agent whose name the wake engine just heard.
+        """The agent whose name the wake engine just heard -- or, for a Talk
+        pressed on its chip (ET), the agent the wake branch set in
+        `_clicked` for this one call, woken here exactly as if its phrase
+        had been heard, listened for or not.
 
         If it is working, it stops, exactly as the wake word stops the one
         agent there used to be -- the others carry on.
         """
         heard = getattr(self.pipe, "heard_phrase", "") or ""
-        p = next((q for q in self.crew.values() if q.name == heard), self._main)
+        clicked, self._clicked = getattr(self, "_clicked", None), None
+        p = clicked if clicked is not None else \
+            next((q for q in self.crew.values() if q.name == heard), self._main)
         if self._waits_behind(p):
             # Multi-agent M9 (D11, F23): a task for another agent is not the
             # person's to replace by naming it. It runs on; what is said now
@@ -8224,6 +8747,206 @@ class Daemon:
         self._held_wake = None
         self.address_floor(p, "wake")
         return p
+
+    # --- click to talk (ET) ---------------------------------------------------
+    # The Talk on an agent's chip in the popup: that agent gets the floor
+    # and the person's next words, as if its wake phrase had been heard. It
+    # reaches the daemon one way (cards.Desk.talk, which takes it only from
+    # the popup and unlocked, then request_talk), waits in `_talk_to`, and
+    # is taken by the run loop's wake branch (take_talk), which treats it
+    # as a wake for that agent: the same branch, the same _woken(). It
+    # never unmutes and never opens a microphone that is closed.
+
+    def talk_refusal(self, agent_id: str) -> tuple[str, str]:
+        """Why a Talk for `agent_id` ("main" for the main agent) may not
+        open the microphone now, as (code, sentence); ("", "") when it may.
+        The one guard, asked when the request arrives and again when the
+        run loop takes it, in two halves: the microphone (_talk_mic_refusal:
+        flags only, cheap, safe under _talk_lock) and the agent
+        (_talk_agent_refusal: it may read the disk, so never under the lock,
+        where a mute's signal handler would wait on it)."""
+        code, why = self._talk_mic_refusal()
+        return (code, why) if code else self._talk_agent_refusal(agent_id)
+
+    def _talk_mic_refusal(self) -> tuple[str, str]:
+        """The screen locked, the microphone lent out or muted (the person's
+        own switch, which only they turn back on). Flags only."""
+        if self.locked:
+            return "locked", "The screen is locked, so the microphone stays closed."
+        if self.yielded:
+            return "lent", "Another app is recording, so the microphone is lent to it."
+        if not self.enabled:
+            return "muted", "The microphone is muted. Unmute it to talk."
+        return "", ""
+
+    def _talk_agent_refusal(self, agent_id: str) -> tuple[str, str]:
+        """No such agent here (the Guide is never one). An application agent
+        also only while its approval holds now -- the reading the launch
+        check makes, through the stamp-keyed cache, so one revoked or edited
+        on disk is refused while its persona is still resident -- and while
+        the crew does not quarantine it (unreadable closes). A quarantined
+        voice agent is treated as a spoken wake treats it. May read the
+        disk: never call it holding _talk_lock."""
+        if not isinstance(agent_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", agent_id):
+            return "gone", "That is not an agent here."
+        p = self._persona_by_id("" if agent_id == "main" else agent_id)
+        if p is None or getattr(p, "guide", False):
+            return "gone", "That agent is not running here now."
+        if is_app(p):
+            label = p.label or p.id
+            now = next((s for s in self._apps_on_disk() if s.get("id") == p.id), None)
+            if now is None or not now.get("fingerprint") \
+                    or now.get("fingerprint") != (p.spec or {}).get("fingerprint"):
+                return "not-approved", f"{label} is not approved as it is now, so nothing was opened."
+            try:
+                q = self.collab._quarantine()
+            except Exception:           # noqa: BLE001 -- a guard that cannot tell closes
+                q = None
+            if q is None or collab.external(p.id) in q:
+                return "quarantined", f"{label} is quarantined, so nothing was opened."
+        return "", ""
+
+    def _apps_on_disk(self) -> list[dict]:
+        """The application agents approved as the files say now: the
+        settings read fresh (fresh_config, as collab reads them per call),
+        the manifests through the stamp-keyed cache -- not self.cfg, which
+        is reloaded only on the poll. None on any failure: a guard that
+        cannot tell closes."""
+        try:
+            apps = getattr(self.fresh_config(), "app_agents", None)
+            return [dict(s) for s in apps() if isinstance(s, dict)
+                    and s.get("kind") == "app"] if callable(apps) else []
+        except Exception:               # noqa: BLE001
+            return []
+
+    def request_talk(self, agent_id: str) -> tuple[bool, str, str]:
+        """A Talk that passed the popup check (cards.Desk.on_talk), for the
+        run loop. (taken, code, sentence). The agent is judged first, outside
+        _talk_lock (it may read the disk); then, under the lock, the epoch
+        is compared with the one seen before that read and the microphone is
+        judged again, and only then is the Talk queued, stamped with the
+        epoch: a mute, lock or loan at any point refuses it. "Listening."
+        means queued: one that lands before the loop takes it still drops
+        it, and the state says so (talk_dropped). A newer Talk replaces one
+        still waiting: the last click is who the person means. "" and None
+        are no agent: the popup and the CLI send "main". Never raises."""
+        try:
+            epoch = self._talk_epoch
+            code, why = self.talk_refusal(agent_id)
+            if not code:
+                with self._talk_lock:
+                    code, why = self._talk_mic_refusal()
+                    if not code and epoch != self._talk_epoch:
+                        code, why = "closed", ("The microphone closed while that click was "
+                                               "checked, so nothing was opened.")
+                    if not code:
+                        self._talk_to = (agent_id, time.time(), epoch)
+                        self._talk_dropped = None
+            if code:
+                print(f"  {DIM}(talk {agent_id if isinstance(agent_id, str) else '?'} "
+                      f"refused: {code}){OFF}", flush=True)
+                return False, code, why
+            print(f"  {GRN}● talk{OFF}  {DIM}({agent_id}, from the popup){OFF}", flush=True)
+            return True, "", "Listening."
+        except Exception as e:          # noqa: BLE001 -- a refusal, never the socket's end
+            return False, "failed", f"Talk could not be started ({type(e).__name__})."
+
+    def drop_talk(self, why: str) -> None:
+        """The microphone closed (a mute, a lock, a loan): a new epoch, so no
+        Talk queued before it is ever taken, and the one waiting is dropped
+        with its reason published (talk_dropped). Called where each lands,
+        after the microphone is closed, and by the run loop's listening
+        gate. Flags only under the lock (reentrant: a mute arrives in a
+        signal handler on the loop's own thread), and nothing slow is ever
+        done holding it, so this never waits long."""
+        with self._talk_lock:
+            self._talk_epoch += 1
+            t, self._talk_to = self._talk_to, None
+            if t is not None:
+                code, text = self._talk_mic_refusal()
+                self._note_talk_drop(t[0], code or "closed",
+                                     text or "The microphone closed, so nothing was opened.")
+        if t is not None:
+            print(f"  {DIM}(talk {t[0]} dropped: {why}){OFF}", flush=True)
+
+    #: What the popup strips from a manifest's words (Panel.qml's
+    #: appAgentsFrom, EP's list): control, format and bidi characters.
+    _TALK_UNSAFE = re.compile("[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160"
+                              "\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164"
+                              "\ufeff\uffa0]")
+
+    def _note_talk_drop(self, agent_id: str, code: str, text: str) -> str:
+        """Record why a Talk was dropped for talk_dropped, its text made safe
+        to publish (_TALK_UNSAFE as spaces, runs of space as one, at most
+        200 characters); returns that text. Called under _talk_lock."""
+        safe = " ".join(self._TALK_UNSAFE.sub(" ", str(text)).split())
+        safe = safe if len(safe) <= 200 else safe[:199] + "…"
+        self._talk_dropped = {"id": agent_id, "code": code, "text": safe,
+                              "at": round(time.time(), 3)}
+        return safe
+
+    def take_talk(self) -> Persona | None:
+        """The waiting Talk's agent, once. The slot and its epoch are read
+        under _talk_lock; the agent is judged and looked up outside it (that
+        may read the disk); then, under the lock again and as the last thing
+        before returning, the slot must still hold this very Talk, the epoch
+        must not have moved and the microphone must still be open -- or
+        nothing is taken. A Talk past TALK_WAIT_S is dropped. Whatever is
+        dropped, the state says why (talk_dropped). Never raises on a click
+        landing meanwhile: the note's text is kept in a local."""
+        with self._talk_lock:
+            t = self._talk_to
+            if t is None:
+                return None
+            agent_id, at, epoch = t
+        code, why = self._talk_agent_refusal(agent_id)
+        p = None if code else self._persona_by_id("" if agent_id == "main" else agent_id)
+        late = time.time() - at > TALK_WAIT_S
+        note = ""
+        with self._talk_lock:
+            if self._talk_to is not t:
+                return None             # dropped, or a newer click: that one is next
+            self._talk_to = None
+            if not code:
+                code, why = self._talk_mic_refusal()
+            if not code and epoch != self._talk_epoch:
+                code, why = "closed", "The microphone closed after that click, so nothing was opened."
+            if not code and p is None:
+                code, why = "gone", "That agent is not running here now."
+            if code:
+                self._note_talk_drop(agent_id, code, why)
+            elif late:
+                label = (p.label if p is not None else "") or "the agent"
+                note = self._note_talk_drop(agent_id, "timeout",
+                                            f"Talk to {label} timed out — click it again")
+        if code:
+            print(f"  {DIM}(talk {agent_id} dropped: {code}){OFF}", flush=True)
+            return None
+        if late:
+            print(f"  {DIM}(talk {agent_id} dropped: waited too long){OFF}", flush=True)
+            self._wake_note = (note, time.time() + WAKE_NOTE_S)
+            if getattr(self, "_mic_shown", None) is not None:
+                self._recompose()
+            return None
+        return p
+
+    def talk_dropped_field(self) -> dict:
+        """The state's `talk_dropped`: why the last Talk the daemon took was
+        dropped before it opened anything, {"id", "code", "text", "at"}, for
+        the popup's Talk note; {} when none. Gone once its cause has (the
+        microphone back, the screen unlocked, the loan over), after
+        TALK_WAIT_S for any other cause, and on the next Talk."""
+        with self._talk_lock:
+            d = self._talk_dropped
+            if d is None:
+                return {}
+            code = d.get("code")
+            held = {"locked": self.locked, "lent": self.yielded,
+                    "muted": not self.enabled}.get(code)
+            if held is False or (held is None and time.time() - d.get("at", 0) > TALK_WAIT_S):
+                self._talk_dropped = None
+                return {}
+            return dict(d)
 
     def _talk_target(self) -> Persona:
         """Who push-to-talk speaks to: whoever has the floor while open mic
@@ -8267,7 +8990,10 @@ class Daemon:
         follow-up window whose prompt had the agents' names (multi-agent
         M7b), where a bare name moves nothing and says so (`_bare_name`).
         """
-        names = {q.name: q for q in self.personas() if q.name}
+        # Only the agents whose wake phrase is listened for (G1 item 24): a
+        # name said aloud never reaches one with listening off; typing to
+        # it goes by its id (handle_typed).
+        names = {q.name: q for q in self.personas() if q.name and listened(q)}
         name, rest = route(text, names)
         named = names[name] if name else None
         target = mic_floor.recipient(named, None if typed else woken,
@@ -8279,6 +9005,10 @@ class Daemon:
             self._note_unconfirmed(woken.label or (woken.name or "").title())
             return
         p = target
+        if typed and is_app(p) and self._typing_refused(p):
+            # G1 item 14 (ii) wherever a typed line ends up: one typed to
+            # the main agent and routed here by name is refused too.
+            return
         if kind == "barge" and self.crew:
             # Multi-agent M6: the one routing line for words said over a
             # reply. Names only; the words go nowhere near the journal.
@@ -9149,6 +9879,9 @@ class Daemon:
                     self._held_wake = None
                     self._talk_held = False
                     self._mic_floor.forget_woken()
+                    # ET: and a Talk pressed in the popup: a lock or a mute
+                    # drops it, never keeps it for the way back.
+                    self.drop_talk("the microphone closed")
                     # Multi-agent M6: and a talk-over the loop had not yet
                     # turned into a capture, with who said and who heard it.
                     self._forget_talk_over(marks=self.locked or self.yielded)
@@ -9183,6 +9916,24 @@ class Daemon:
                         last = _empty_turn()
                         self._publish(**last)
                     continue
+
+                # ET: a Talk pressed in the popup is waiting. It goes through
+                # the wake branch below, as a wake for its agent. A window
+                # nobody has started speaking into (a follow-up, the open
+                # mic's, an undo, a wake's lead-in) is closed for it now, so
+                # it is taken on this frame; the windows that would open again
+                # every frame (the open mic, the undo) and the announcements
+                # wait for it. Someone already speaking into a capture is let
+                # finish, and a wake test from the settings runs to its end;
+                # the Talk waits for either, up to TALK_WAIT_S.
+                clicking = self._talk_to is not None
+                if clicking and phase == "capture" and not heard and not ptt:
+                    if utt is not None:
+                        utt.abandon()
+                        utt = None
+                    phase, buf, cap = "wake", b"", None
+                    self._capture_for = None
+                    shown_partial = ""
 
                 # The meter in the panel is how the threshold becomes settable
                 # by eye instead of by guesswork, so the level is published even
@@ -9219,7 +9970,7 @@ class Daemon:
                     except Exception as e:      # noqa: BLE001 -- never the loop
                         print(f"  {YEL}chat names: {type(e).__name__}{OFF}", flush=True)
 
-                if phase == "wake" and self.open_mic is not None:
+                if phase == "wake" and self.open_mic is not None and not clicking:
                     # The open microphone: back to listening without the
                     # wake word as soon as nothing else is going on. Closed
                     # by a mute, a lock or a lent microphone, which is what
@@ -9271,7 +10022,7 @@ class Daemon:
                     self.state.publish("followup", window=capture_kind, **last)
                     # No `continue`: this frame is the capture's first.
 
-                if phase == "wake" and self.open_mic is None \
+                if phase == "wake" and self.open_mic is None and not clicking \
                         and self._barged is None and self.undo_due() > 0:   # M6: as above
                     # Phase M4: the seconds after "…, stop listening" in
                     # which "no" puts the open mic back. Anything else heard
@@ -9367,8 +10118,9 @@ class Daemon:
                 # when nobody is talking -- between captures, or in an open
                 # microphone's window nobody has started speaking into. Not in
                 # a follow-up window: that moment belongs to the reply before.
-                if phase == "wake" or (phase == "capture" and capture_kind == "open"
-                                       and not heard):
+                if not clicking and (phase == "wake" or (phase == "capture"
+                                                         and capture_kind == "open"
+                                                         and not heard)):
                     shown = self.deliver_announcements()
                     if shown is not None:
                         # Said here, with one agent: the window it was in is
@@ -9404,13 +10156,21 @@ class Daemon:
                     continue
 
                 if phase == "wake":
-                    fired = self.pipe.feed_wake(pcm, level)
-                    self.note_wake(fired)       # master plan M21
+                    # ET: a Talk pressed on an agent's chip, judged again as
+                    # it is taken, is a wake for that agent: this branch, so
+                    # it stops the agent if it works, moves the floor, chimes
+                    # and opens the capture as its phrase heard would.
+                    clicked = self.take_talk() if clicking else None
+                    if clicked is not None:
+                        fired = True
+                    else:
+                        fired = self.pipe.feed_wake(pcm, level)
+                        self.note_wake(fired)       # master plan M21
                     held = self._held_wake
                     if held is not None and not fired and self.voiced(level):
                         # Multi-agent M3: still the speech the held name began.
                         self._held_wake = (held[0], time.time())
-                    if fired and self.heard_full_stop():
+                    if fired and clicked is None and self.heard_full_stop():
                         # Spotted as a keyword: stop everything now, and
                         # open no capture -- there is nothing to say next.
                         print(f"  {YEL}● full stop{OFF}  {DIM}(heard as a keyword){OFF}",
@@ -9419,11 +10179,14 @@ class Daemon:
                         continue
                     if fired:
                         held_by = self.open_mic     # before the wake moves it
+                        self._clicked = clicked     # ET: None for a heard wake
                         capture_for = self._woken() if crew else None
+                        self._clicked = None
                         capture_kind = "wake"
                         who = (f" {capture_for.label}"
                                if capture_for is not None and capture_for.label else "")
-                        print(f"  {GRN}● wake{who}{OFF}  {DIM}go ahead"
+                        print(f"  {GRN}● {'talk' if clicked is not None else 'wake'}{who}{OFF}"
+                              f"  {DIM}go ahead"
                               f" ({self.pipe.lead_in_ms / 1000:.1f}s to start){OFF}",
                               flush=True)
                         if crew:
@@ -9465,7 +10228,11 @@ class Daemon:
                         # Master plan M22: what was said while both stages
                         # were asked belongs to this capture. Nothing in any
                         # other mode.
-                        buf, heard = self.carry_into(self.take_carried(), buf, cap, utt)
+                        # ET: never into a Talk, which no stage heard: what
+                        # an earlier check kept is dropped, not carried.
+                        carried = self.take_carried()
+                        buf, heard = (self.carry_into(carried, buf, cap, utt)
+                                      if clicked is None else (buf, False))
                         active_lead_in = self.pipe.lead_in_ms
                         last = _empty_turn()
                         shown_partial = ""
@@ -9972,6 +10739,11 @@ def main() -> int:
     ap.add_argument("--simulate", type=Path)
     args = ap.parse_args()
 
+    # The daemon's own stamp-keyed cache of the application agents (G1 item
+    # 10 (ii)): its listings read through it; a launch never does, and no
+    # other process (the hook, the servers) switches it on.
+    import runtime as _runtime
+    _runtime.use_app_cache(True)
     cfg = Config()
     print(f"  {DIM}knobs: {cfg.source} · build {build_id()}{OFF}")
     forget_chat_grants()
@@ -9980,6 +10752,14 @@ def main() -> int:
         ChatStore().forget_current()
     except OSError:
         pass
+    # HPB item 3: application agents' throwaway working folders a previous
+    # run left behind (a kill, a crash), swept before any agent can start,
+    # so none of this run's is ever among them. Only Agent Voice's own, by
+    # exact name, through no link (runtime.sweep_app_work).
+    swept = _runtime.sweep_app_work()
+    if swept:
+        print(f"  {DIM}removed {len(swept)} working folder(s) application agents left "
+              f"behind last time{OFF}", flush=True)
 
     # Writing new files with the right mode does nothing for the ones already
     # there. Somebody who trained a verifier while these directories were
@@ -10094,6 +10874,8 @@ def main() -> int:
             finally:
                 daemon.approvals_poll()
         daemon.cards.on_up = card_up
+        # ET: a Talk on a chip, once the desk has taken it from the popup.
+        daemon.cards.on_talk = daemon.request_talk
         # Only for the live loop: a simulated turn has no room to chime into.
         # Built whether or not the setting is on, because it can be switched
         # on while running; rendering the three sounds costs a few ms.

@@ -60,7 +60,7 @@ def test_each_failure_is_named(kind, text):
 def test_every_kind_has_something_to_say():
     for kind in failure.KINDS:
         assert failure.spoken(kind, "claude").startswith(
-            ("Claude", "This", "Sorry")), kind
+            ("Claude", "This", "Sorry", "Agent Voice")), kind
 
 
 def test_what_is_said_never_carries_the_message():

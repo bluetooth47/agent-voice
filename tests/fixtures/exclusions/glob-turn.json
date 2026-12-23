@@ -1,0 +1,93 @@
+{
+ "made": "2026-12-19",
+ "how": "One real turn of Claude Code 2.1.337 (claude -p --output-format stream-json --verbose --model haiku --tools Glob --allowedTools Glob --strict-mcp-config --no-session-persistence), run in a fresh git repository holding the tree below, with a scratch CLAUDE_CONFIG_DIR holding only a copy of the credentials file (deleted afterwards), and with CLAUDE_CODE_GLOB_NO_IGNORE and CLAUDE_CODE_GLOB_HIDDEN unset. Prompt on stdin: call Glob once with pattern **/*.txt and no path. Events kept: init (version, tools, model), the tool call, its result and the run's result; ids of the session and the cwd left out.",
+ "found": "Glob listed hidden files (.hidden.txt, .hdir/inner.txt), gitignored ones (ignored.txt, ignored-dir/x.txt) and one both hidden and ignored (.both.txt). It listed no link (link.txt -> plain.txt) and nothing through one (linkdir -> sub), and gave paths relative to the working folder.",
+ "cli_version": "2.1.337",
+ "pattern": "**/*.txt",
+ "tree": [
+  "plain.txt",
+  ".hidden.txt",
+  "ignored.txt",
+  ".both.txt",
+  "sub/deep.txt",
+  ".hdir/inner.txt",
+  "ignored-dir/x.txt"
+ ],
+ "gitignore": "ignored.txt\n.both.txt\nignored-dir/\n",
+ "links": {
+  "link.txt": "plain.txt",
+  "linkdir": "sub"
+ },
+ "listed": [
+  ".both.txt",
+  "ignored.txt",
+  ".hidden.txt",
+  "plain.txt",
+  "ignored-dir/x.txt",
+  ".hdir/inner.txt",
+  "sub/deep.txt"
+ ],
+ "events": [
+  {
+   "type": "system",
+   "subtype": "init",
+   "claude_code_version": "2.1.337",
+   "tools": [
+    "Glob"
+   ],
+   "model": "claude-haiku-5-5",
+   "permissionMode": "default",
+   "cwd": "<root>"
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01RaXre4cUC9HKmh3g3H9onj",
+      "name": "Glob",
+      "input": {
+       "pattern": "**/*.txt"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "toolu_01RaXre4cUC9HKmh3g3H9onj",
+      "type": "tool_result",
+      "content": ".both.txt\nignored.txt\n.hidden.txt\nplain.txt\nignored-dir/x.txt\n.hdir/inner.txt\nsub/deep.txt"
+     }
+    ]
+   }
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "done"
+     }
+    ]
+   }
+  },
+  {
+   "type": "result",
+   "subtype": "success",
+   "is_error": false,
+   "num_turns": 2
+  }
+ ]
+}

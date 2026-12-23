@@ -1,0 +1,257 @@
+{
+ "date": "2026-12-19",
+ "engine": "vosk",
+ "voices": 8,
+ "note": "The sixth name was renamed for publication after the run; the counts are the ones measured with the name as it then was, a two-syllable name of the same kind.",
+ "rows": [
+  {
+   "names": 0,
+   "listened": [],
+   "negatives": 480,
+   "false": 18,
+   "fired_on": {
+    "hey computer": 18
+   },
+   "main_heard": [
+    28,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 20.8
+  },
+  {
+   "names": 1,
+   "listened": [
+    "finder"
+   ],
+   "negatives": 480,
+   "false": 90,
+   "fired_on": {
+    "finder": 72,
+    "hey computer": 18
+   },
+   "main_heard": [
+    28,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 18.3
+  },
+  {
+   "names": 2,
+   "listened": [
+    "finder",
+    "scout"
+   ],
+   "negatives": 480,
+   "false": 123,
+   "fired_on": {
+    "finder": 67,
+    "scout": 38,
+    "hey computer": 18
+   },
+   "main_heard": [
+    28,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 17.9
+  },
+  {
+   "names": 4,
+   "listened": [
+    "finder",
+    "scout",
+    "sketch",
+    "hazel"
+   ],
+   "negatives": 480,
+   "false": 106,
+   "fired_on": {
+    "finder": 55,
+    "hazel": 18,
+    "sketch": 13,
+    "hey computer": 18,
+    "scout": 2
+   },
+   "main_heard": [
+    29,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 20.1
+  },
+  {
+   "names": 8,
+   "listened": [
+    "finder",
+    "scout",
+    "sketch",
+    "hazel",
+    "lyra",
+    "atlas",
+    "nova",
+    "echo"
+   ],
+   "negatives": 480,
+   "false": 223,
+   "fired_on": {
+    "finder": 49,
+    "atlas": 35,
+    "hazel": 12,
+    "nova": 33,
+    "echo": 65,
+    "hey computer": 18,
+    "lyra": 7,
+    "sketch": 4
+   },
+   "main_heard": [
+    29,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 17.5
+  },
+  {
+   "names": 16,
+   "listened": [
+    "finder",
+    "scout",
+    "sketch",
+    "hazel",
+    "lyra",
+    "atlas",
+    "nova",
+    "echo",
+    "iris",
+    "felix",
+    "oscar",
+    "ruby",
+    "milo",
+    "luna",
+    "jasper",
+    "pixel"
+   ],
+   "negatives": 480,
+   "false": 246,
+   "fired_on": {
+    "finder": 33,
+    "atlas": 23,
+    "hazel": 8,
+    "echo": 39,
+    "jasper": 6,
+    "pixel": 19,
+    "felix": 18,
+    "nova": 27,
+    "hey computer": 18,
+    "luna": 23,
+    "ruby": 12,
+    "milo": 8,
+    "sketch": 3,
+    "iris": 4,
+    "oscar": 3,
+    "lyra": 2
+   },
+   "main_heard": [
+    29,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 15.8
+  },
+  {
+   "names": 32,
+   "listened": [
+    "finder",
+    "scout",
+    "sketch",
+    "hazel",
+    "lyra",
+    "atlas",
+    "nova",
+    "echo",
+    "iris",
+    "felix",
+    "oscar",
+    "ruby",
+    "milo",
+    "luna",
+    "jasper",
+    "pixel",
+    "archie",
+    "willow",
+    "maple",
+    "otto",
+    "penny",
+    "rex",
+    "ivy",
+    "leo",
+    "max",
+    "sage",
+    "quinn",
+    "remy",
+    "wren",
+    "cora",
+    "ella",
+    "hugo"
+   ],
+   "negatives": 480,
+   "false": 259,
+   "fired_on": {
+    "finder": 32,
+    "atlas": 16,
+    "willow": 28,
+    "hazel": 7,
+    "wren": 3,
+    "echo": 14,
+    "jasper": 4,
+    "hugo": 13,
+    "quinn": 22,
+    "rex": 2,
+    "felix": 15,
+    "max": 4,
+    "nova": 22,
+    "hey computer": 14,
+    "leo": 2,
+    "archie": 4,
+    "maple": 7,
+    "luna": 12,
+    "sage": 13,
+    "ella": 3,
+    "ivy": 4,
+    "oscar": 5,
+    "milo": 3,
+    "pixel": 3,
+    "otto": 1,
+    "cora": 6
+   },
+   "main_heard": [
+    29,
+    32
+   ],
+   "first_name_heard": [
+    0,
+    0
+   ],
+   "cpu_s": 15.6
+  }
+ ]
+}

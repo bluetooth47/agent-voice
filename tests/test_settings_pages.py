@@ -92,6 +92,9 @@ def test_the_voice_librarys_shortcut_goes_through_one_function():
 # (Phase 10), never written again.
 FIELD_HOMES: dict[str, tuple[str | None, str | None]] = {
     "enabled": ("AgentsPage.qml", None),          # the main agent cannot be switched off
+    # G1 item 24: whether the wake engine listens for an extra voice agent's
+    # wake phrase; the main agent is always listened for (no main* twin).
+    "listen": ("AgentsPage.qml", None),
     "label": ("AgentsPage.qml", "mainName"),
     "name": ("AgentsPage.qml", "phrase"),
     "agent": ("AgentsPage.qml", "mainProgram"),
@@ -192,7 +195,14 @@ DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
                  "mainExtraArgs",
                  # Phase M31: which skills are communal beyond the ones every
                  # agent has, a map written on Communal → Skills.
-                 "communalSkills"}
+                 "communalSkills",
+                 # Application agents (G1 items 2, 8, 24): approved manifests
+                 # and their listening and model choices, a list written on
+                 # the Application Agents page.
+                 "appAgentApprovals",
+                 # Crew map teams (G1 item 21): named agent groups, a list
+                 # written on the Crew map page.
+                 "crewTeams"}
 
 # A key or an agent field whose one writer is an overlay function, and the
 # one page that calls it (phase M10). The page is its home: a call from any
@@ -463,3 +473,86 @@ def test_setup_is_offered_by_itself_only_when_everything_says_fresh():
     run = run[:run.index("\n  }")]
     # The marker is written the moment it is shown, so it is not offered again.
     assert 'saveSetup("open"' in run
+
+
+# --- application agents & teams settings (E0) ---------------------------------
+
+def test_app_agents_and_teams_settings_have_all_three_places():
+    import runtime
+    manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
+    for key, page in (("appAgentApprovals", "ApplicationAgentsPage.qml"),
+                      ("crewTeams", "CrewMapPage.qml")):
+        assert manifest["defaults"][key] == []
+        assert runtime.DEFAULTS[key] == []
+        assert _key_writers(key) == [page]
+
+
+def test_voice_agent_listen_field_is_read_and_never_main(cfg_factory):
+    import shutil
+    import subprocess
+    import runtime
+    from qml_scan import scan
+
+    # Every edge case runtime.listen_choice and the Agents page predicate must
+    # agree on: missing key, True, False, None, 1, "no", [] and {}.
+    cases = [
+        ("missing", {}),
+        ("true", {"listen": True}),
+        ("false", {"listen": False}),
+        ("null", {"listen": None}),
+        ("one", {"listen": 1}),
+        ("str", {"listen": "no"}),
+        ("list", {"listen": []}),
+        ("dict", {"listen": {}}),
+    ]
+    expected = {
+        "missing": True, "true": True, "false": False, "null": False,
+        "one": False, "str": False, "list": False, "dict": False,
+    }
+    for label, entry in cases:
+        assert runtime.listen_choice(entry, "listen") is expected[label], label
+        cfg = cfg_factory(voiceAgents=[{"name": "sora", **entry}])
+        assert cfg.agents()[0]["listen"] is expected[label], label
+
+    assert FIELD_HOMES["listen"] == ("AgentsPage.qml", None)
+
+    agents_path = ROOT / "pages" / "AgentsPage.qml"
+    sc = scan(agents_path)
+    src = sc.nocomment
+
+    # Main agent's writeField branch never writes `listen`.
+    main_branch = src[src.index("if (index < 0) {"):src.index("return\n    }")]
+    assert '"listen"' not in main_branch
+
+    # Tie `visible: !blk.isMain` to the `agent-listen` ToggleRow itself.
+    m = re.search(r'objectName:\s*"agent-listen"', src)
+    assert m, "no agent-listen control on AgentsPage.qml"
+    assert sc.element_of(m.start()) == "ToggleRow"
+    brace = sc.enclosing(m.start())[0]
+    row = src[brace:sc.closes[brace] + 1]
+    assert re.search(r"\bvisible\s*:\s*!blk\.isMain\b", row), row
+    assert re.search(r"\bchecked\s*:\s*blk\.listen\b", row), row
+    assert re.search(r'\bonToggled\s*:\s*blk\.write\(\s*"listen"\s*,\s*!blk\.listen\s*\)', row), row
+
+    # Extract the page's `listen` predicate inside AgentBlock and verify it
+    # agrees with runtime.listen_choice on every case (and assert the exact
+    # expression so bare runners without node still hold it).
+    block = src[src.index("component AgentBlock:"):src.index("AgentBlock { pg: page }")]
+    pm = re.search(r"readonly property bool listen\s*:\s*([^\n]+)", block)
+    assert pm, "no listen property on AgentBlock"
+    expr = pm.group(1).strip()
+    node = shutil.which("node")
+    if node:
+        script = (
+            f"var cases = {json.dumps(cases)};\n"
+            "var out = {};\n"
+            "for (var i = 0; i < cases.length; i++) {\n"
+            "  var isMain = false, entry = cases[i][1];\n"
+            f"  out[cases[i][0]] = Boolean({expr});\n"
+            "}\n"
+            "process.stdout.write(JSON.stringify(out));\n"
+        )
+        run = subprocess.run([node], input=script, capture_output=True, text=True, timeout=15)
+        assert run.returncode == 0, run.stderr
+        assert json.loads(run.stdout) == expected
+    assert expr == "isMain || (entry.listen === undefined || entry.listen === true)", expr

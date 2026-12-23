@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import threading
 import time
@@ -27,6 +28,19 @@ IDLE_TIMEOUT_S = 90.0
 #: flight (multi-agent plan M10, `workTimeoutS`). Never shorter than the idle
 #: limit in force: `Watchdog.limit()` takes the larger of the two.
 WORK_TIMEOUT_S = 900.0
+
+
+#: Exit codes of a process ended by SIGTERM or SIGKILL (negative from
+#: Popen, 128+N through a shell): a cancel's, or a kill from outside.
+KILL_CODES = (-15, 143, -9, 137)
+
+
+def cut_short_error(program: str, code) -> str:
+    """The error of a turn whose process was killed by a signal nobody here
+    sent (the out-of-memory killer, a kill from outside: HPB round 2): not
+    our stop, so not a quiet end. Said instead of `done`, so what it wrote
+    is never taken for a whole answer."""
+    return f"{program} was stopped before it finished (exit {code})"
 
 
 def stop_tree(proc, sig=signal.SIGKILL) -> None:
@@ -503,6 +517,12 @@ class Adapter(ABC):
     #: so every adapter built without folders behaves as it always did.
     parts: dict | None = None
 
+    #: An application agent's declared changes, from the manifest its
+    #: approval covers (set by the daemon, wake_listen.equip_app): what
+    #: where_line tells it about where it may write. () for every other
+    #: agent, which then is told nothing of the kind.
+    app_changes: tuple = ()
+
     def preamble(self) -> str:
         """What goes ahead of the conversation, most stable first so a prompt
         cache is reused when only a later piece changes (merged plan, 3.6):
@@ -515,7 +535,10 @@ class Adapter(ABC):
            takes them (Claude Code loads both as skills instead);
         7. the command-line tools found here, which it may use and which
            are switched off (phase M10), for a backend that runs commands;
-        8. the other agents here, as information.
+        8. the other agents here, as information;
+        9. for an application agent that declares files it writes, what ~
+           is, the folder it works in and those files (where_line): last,
+           since a throwaway's folder is new at every launch.
 
         A piece with nothing in it leaves no header, so with every folder
         empty and no other agent this is byte for byte the old preamble.
@@ -527,7 +550,7 @@ class Adapter(ABC):
         Communal → Preview (phase M15) shows exactly what is sent, and the
         preamble is these texts joined by blank lines. Keys: style, rules,
         defaults, personality, instructions, skills, skill_text, clis,
-        roster."""
+        roster, where."""
         p = self.parts or {}
         out = [("style", SPOKEN_STYLE)] if self.spoken else []
         for key, head in (("rules", RULES_HEAD), ("defaults", DEFAULTS_HEAD)):
@@ -551,6 +574,9 @@ class Adapter(ABC):
         others = [line for line in (p.get("roster") or []) if line]
         if others:
             out.append(("roster", ROSTER_HEAD + "\n".join(f"- {line}" for line in others)))
+        where = where_line(self.app_changes, getattr(self, "cwd", None))
+        if where:
+            out.append(("where", where))
         return out
 
     # --- what is running (phase M16, Agent details → Advanced) ------------------
@@ -600,6 +626,28 @@ class Adapter(ABC):
     #: (launch_extras.env_for), set by the daemon between turns and checked
     #: again at launch by `_popen_env()`. Never logged, never published.
     extra_env: dict | None = None
+
+    # --- an application agent's launch (E2a, G1 items 9, 10, 11) -------------
+
+    #: Who asked for this process, when it runs an application agent: the
+    #: person's word (`=person`, runtime.PERSON_CALLER) or the calling
+    #: agent's id. "" for every other agent. Fixed when the process starts,
+    #: like its level: handed over by `adapters.load(caller=...)` and given
+    #: to the backend's guard (Claude Code's hook command, Codex's servers'
+    #: args), never through the environment, which everything the agent runs
+    #: would inherit. A backend with no channel for it cannot enforce the
+    #: caller rule, and its APP_SUPPORT table says so.
+    caller: str = ""
+    #: The approval fingerprint the application agent was launched under, ""
+    #: for every other agent. Its guard denies every tool once the approval
+    #: no longer has it (G1 item 10).
+    app_fingerprint: str = ""
+    #: Which application agent rules this backend enforces, for the person
+    #: and for callers (G1 item 11; the shape appagents.RULES gives). None is
+    #: no table, which refuses every application agent on it. A row says
+    #: "enforced" only where tests and a recorded turn show it.
+    APP_SUPPORT: dict | None = None
+
     #: Whether the daemon carries its conversation from turn to turn. Read
     #: by the daemon, which sends every turn with no session when it is off;
     #: nothing in an adapter's argv depends on it.
@@ -830,6 +878,108 @@ def cli_line(on, off) -> str:
     if not parts:
         return ""
     return "Command-line tools found on this machine: " + "; ".join(parts) + "."
+
+
+#: What where_line will render of a declared edit path (HPB item 1, rounds
+#: 1 and 2, S4): plain path characters only -- ASCII letters, digits, `_`,
+#: `-`, `.` and the two wildcards, in segments that never start with a dot,
+#: so no space, quote or other punctuation -- quoted, and short: at most
+#: WHERE_SEGMENTS_MAX segments after `~/`, each at most WHERE_SEGMENT_MAX
+#: characters with at most WHERE_JOINS_MAX joiners (`-`, `_`, `.` and `*`
+#: counted together), the whole at most WHERE_PATH_MAX. That keeps a path
+#: from carrying a long sentence, joined or split into folders; a few short
+#: words can still be a path, which is what a path is. Every edit path in
+#: the example manifests and the fixtures is shown (at most 3 segments, 2
+#: joiners, 27 characters). Anything else the manifest's schema allows is
+#: not rendered.
+_WHERE_SEGMENT = re.compile(r"[A-Za-z0-9_*-][A-Za-z0-9_.*-]*")
+WHERE_SEGMENT_MAX = 24
+WHERE_JOINS_MAX = 2
+WHERE_JOINERS = "-_.*"
+WHERE_SEGMENTS_MAX = 4
+WHERE_PATH_MAX = 64
+
+
+def where_path(pattern) -> str:
+    """`pattern` (`~/` then its segments) when where_line may render it, else
+    "": at most WHERE_SEGMENTS_MAX segments, each of plain path characters
+    (_WHERE_SEGMENT), none `.` or `..`, none longer than WHERE_SEGMENT_MAX
+    nor with more than WHERE_JOINS_MAX of WHERE_JOINERS together, the whole
+    no longer than WHERE_PATH_MAX."""
+    if (not isinstance(pattern, str) or len(pattern) > WHERE_PATH_MAX
+            or not pattern.startswith("~/")):
+        return ""
+    segs = pattern[2:].split("/")
+    if len(segs) > WHERE_SEGMENTS_MAX:
+        return ""
+    for seg in segs:
+        if (seg in (".", "..") or len(seg) > WHERE_SEGMENT_MAX
+                or sum(seg.count(j) for j in WHERE_JOINERS) > WHERE_JOINS_MAX
+                or not _WHERE_SEGMENT.fullmatch(seg)):
+            return ""
+    return pattern
+
+
+def where_line(changes, cwd, home=None) -> str:
+    """The one line an application agent is told about where it writes
+    (XFIX): what `~` is (`home`, else this process's home folder, which is
+    what the permission hook expands it to), the folder it is working in,
+    and every path of the `edit` changes its approved manifest declares,
+    `~` spelled out, as the files it changes and the only ones it may
+    change for another agent. Nothing else of the manifest is in it.
+
+    A path is manifest text, so it is rendered as data (HPB item 1, round
+    1): in double quotes, and only when it is plain path characters and
+    short (where_path). One that is not is left out and counted ("and N
+    more not shown here"), and the line then says it may change only what
+    its manifest declares, not "only these", so it stays true. When every
+    declared path is left out, the line still says that limit and how many
+    paths it did not show (N1). "" only when the manifest declares no edit
+    path at all, so an agent that declares no file it writes is told
+    nothing. The limit is said for another agent's asking only: what the
+    person asks for follows its level, for the person's launches and
+    callers' alike."""
+    from pathlib import Path
+    if not isinstance(changes, (list, tuple)):
+        return ""
+    home = str(home or Path.home()).rstrip("/") or "/"
+    paths, hidden = [], 0
+    for entry in changes:
+        if not isinstance(entry, dict) or entry.get("tool") != "edit":
+            continue
+        got = entry.get("paths")
+        if not isinstance(got, (list, tuple)):
+            continue
+        for pattern in got:
+            shown = where_path(pattern)
+            if not shown:
+                hidden += 1
+                continue
+            full = home.rstrip("/") + "/" + shown[2:]
+            if full not in paths:
+                paths.append(full)
+    if not paths and not hidden:
+        return ""
+    # True for the person's launches and a caller's alike (XFIX fix round
+    # 1): declared changes limit what it changes for another agent; what
+    # the person asks for follows its level, so the line never says the
+    # list is all it may ever change.
+    line = f"~ is {home}."
+    if isinstance(cwd, str) and cwd:
+        line += f" You are working in {cwd}."
+    if not paths:
+        many = "path pattern" if hidden == 1 else "path patterns"
+        return (line + f" Your approved manifest declares {hidden} {many} as the files it "
+                f"changes, not shown here; when another agent asks you, you may change only "
+                f"what your approved manifest declares, and nothing else.")
+    listed = ", ".join(f'"{p}"' for p in paths)
+    only = "only these"
+    if hidden:
+        listed += f", and {hidden} more not shown here"
+        only = "only what your approved manifest declares, and nothing else"
+    return (line + f" Your approved manifest declares these as the files it changes "
+            f"(path patterns, each in quotes): {listed}; when another agent asks you, "
+            f"you may change {only}.")
 
 
 def speech_safe(text: str) -> str:

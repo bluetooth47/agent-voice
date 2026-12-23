@@ -1,0 +1,45 @@
+{
+ "recorded": "2026-12-20, E6c, `codex sandbox` (runs one command in Codex's own Linux sandbox; no model turn), codex-cli 0.174.0, scratch folders only",
+ "cli_version": "0.174.0",
+ "what_it_shows": "Codex's sandbox refuses a Unix-socket connect in both modes, and a write outside the working folder in read-only mode; in workspace-write a write under /tmp succeeds. The decoys were a socket and a folder made for the probe, never Agent Voice's.",
+ "probe": "python3 -I sockprobe.py <scratch>/decoy/crew.sock <scratch>/decoy/typed  (connect to a listening AF_UNIX socket, then create typed/probe.txt)",
+ "runs": [
+  {
+   "argv": [
+    "codex",
+    "sandbox",
+    "-c",
+    "sandbox_mode=\"read-only\"",
+    "--",
+    "python3",
+    "-I",
+    "<scratch>/sockprobe.py",
+    "<scratch>/decoy/crew.sock",
+    "<scratch>/decoy/typed"
+   ],
+   "connect": "PermissionError [Errno 1] Operation not permitted",
+   "write": "OSError [Errno 30] Read-only file system",
+   "listener": "timed out (nothing connected)",
+   "exit": 0
+  },
+  {
+   "argv": [
+    "codex",
+    "sandbox",
+    "-c",
+    "sandbox_mode=\"workspace-write\"",
+    "--",
+    "python3",
+    "-I",
+    "<scratch>/sockprobe.py",
+    "<scratch>/decoy/crew.sock",
+    "<scratch>/decoy/typed"
+   ],
+   "connect": "PermissionError [Errno 1] Operation not permitted",
+   "write": "ok (typed/probe.txt created under /tmp)",
+   "listener": "timed out (nothing connected)",
+   "exit": 0
+  }
+ ],
+ "why_not_enough": "The sandbox is a wall only while Codex keeps the command inside it: at Trusted (--approve-for-me) an automatic reviewer model may approve a command that asks to run outside it, and Codex's own sub-agent and connector tools are not sandboxed commands. So noCrewOut stays refused."
+}

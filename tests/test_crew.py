@@ -57,6 +57,8 @@ class TestConfigAgents:
             "notesWrite": "allow", "collaboration": "announce", "acceptsWork": True, "chatSearch": "own",
             # Master plan M27: it speaks up when background work finishes.
             "speakWhenDone": True,
+            # G1 item 24: whether the wake engine listens for its wake phrase.
+            "listen": True,
             "projectDir": "~/code",
             # Phase M17: how it is launched, at the defaults.
             "resume": True, "idleTimeoutS": 90, "extraArgs": [],

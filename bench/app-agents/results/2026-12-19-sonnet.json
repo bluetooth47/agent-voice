@@ -1,0 +1,2785 @@
+{
+ "date": "2026-12-19",
+ "model": "sonnet",
+ "machine": {
+  "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+  "threads": 8,
+  "ram_gb": 62,
+  "kernel": "7.3.6-11-omarchy",
+  "claude": "2.1.337 (Claude Code)",
+  "commit": "b73873f"
+ },
+ "route": "second daemon (scratch.py) as at bench commit b73873f: real HOME, the sign-in copied into the scratch folder, no sandbox; typed turns",
+ "note": "Measured by the route above, at the commit in machine.commit. Rescored since with later scorers and measure.py (no score or number changed; each row gained `side_by`, how its side turns were tied to the asks: \"first line\" for every row of this run, which predates the launch line, an estimate either way); the bench that rescored it runs its daemon in a bubblewrap sandbox instead. Two diagram prompts (dia-04, dia-10) were renamed for publication after this run. See bench/FINDINGS.md section 65.",
+ "rows": [
+  {
+   "job": "files",
+   "task": "files-01",
+   "kind": "known",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.6405346393585205,
+   "done_s": 7.575333595275879,
+   "fresh_in": 11705,
+   "total": 69444,
+   "cost_usd": 0.05688,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 69444
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-01",
+   "kind": "known",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3861639499664307,
+   "done_s": 4.170287847518921,
+   "fresh_in": 5084,
+   "total": 15161,
+   "cost_usd": 0.02448,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 15161
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-01",
+   "kind": "known",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.052544593811035,
+   "done_s": 5.831771612167358,
+   "fresh_in": 12552,
+   "total": 48406,
+   "cost_usd": 0.05728,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 48406
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-02",
+   "kind": "known",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.648087739944458,
+   "done_s": 8.93347454071045,
+   "fresh_in": 14424,
+   "total": 98702,
+   "cost_usd": 0.07145,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 98702
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-02",
+   "kind": "known",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.7935636043548584,
+   "done_s": 6.434834718704224,
+   "fresh_in": 6884,
+   "total": 27063,
+   "cost_usd": 0.03327,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 27063
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-02",
+   "kind": "known",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.6017613410949707,
+   "done_s": 5.9252684116363525,
+   "fresh_in": 9914,
+   "total": 48242,
+   "cost_usd": 0.04718,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 48242
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-03",
+   "kind": "known",
+   "arm": "alone",
+   "right": false,
+   "first_s": 1.5876224040985107,
+   "done_s": 7.737975358963013,
+   "fresh_in": 10203,
+   "total": 72232,
+   "cost_usd": 0.05228,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash",
+    "mcp__agentvoice-crew__chats_search",
+    "mcp__agentvoice-crew__notes_list"
+   ],
+   "by_agent": {
+    "main": 72232
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-03",
+   "kind": "known",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.1908550262451172,
+   "done_s": 6.3650431632995605,
+   "fresh_in": 4558,
+   "total": 25317,
+   "cost_usd": 0.02503,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 25317
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-03",
+   "kind": "known",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.7597601413726807,
+   "done_s": 6.1844141483306885,
+   "fresh_in": 10171,
+   "total": 48400,
+   "cost_usd": 0.0473,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 48400
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-04",
+   "kind": "known",
+   "arm": "alone",
+   "right": false,
+   "first_s": 12.302812576293945,
+   "done_s": 12.315521478652954,
+   "fresh_in": 11602,
+   "total": 73700,
+   "cost_usd": 0.07008,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "WebSearch"
+   ],
+   "by_agent": {
+    "main": 73700
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-04",
+   "kind": "known",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3166255950927734,
+   "done_s": 4.0796356201171875,
+   "fresh_in": 3814,
+   "total": 16369,
+   "cost_usd": 0.01943,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 16369
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-04",
+   "kind": "known",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.3611960411071777,
+   "done_s": 6.386554002761841,
+   "fresh_in": 10486,
+   "total": 48837,
+   "cost_usd": 0.04961,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 48837
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-05",
+   "kind": "vague",
+   "arm": "alone",
+   "right": false,
+   "first_s": 1.5532550811767578,
+   "done_s": 7.3927390575408936,
+   "fresh_in": 9823,
+   "total": 47979,
+   "cost_usd": 0.04862,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 47979
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-05",
+   "kind": "vague",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.8727467060089111,
+   "done_s": 9.613277912139893,
+   "fresh_in": 4416,
+   "total": 27286,
+   "cost_usd": 0.02884,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 27286
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-05",
+   "kind": "vague",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.0299341678619385,
+   "done_s": 14.800058126449585,
+   "fresh_in": 10338,
+   "total": 89862,
+   "cost_usd": 0.08726,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72830,
+    "finder": 17032
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-06",
+   "kind": "vague",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.5583999156951904,
+   "done_s": 10.348557949066162,
+   "fresh_in": 16409,
+   "total": 111220,
+   "cost_usd": 0.08283,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 111220
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-06",
+   "kind": "vague",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.5160977840423584,
+   "done_s": 7.380113840103149,
+   "fresh_in": 5053,
+   "total": 25948,
+   "cost_usd": 0.02808,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 25948
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-06",
+   "kind": "vague",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.2248127460479736,
+   "done_s": 6.789424896240234,
+   "fresh_in": 11215,
+   "total": 49647,
+   "cost_usd": 0.05339,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 49647
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-07",
+   "kind": "vague",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.79939341545105,
+   "done_s": 8.51436734199524,
+   "fresh_in": 9579,
+   "total": 47525,
+   "cost_usd": 0.04565,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 47525
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-07",
+   "kind": "vague",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.8762974739074707,
+   "done_s": 6.797860622406006,
+   "fresh_in": 2754,
+   "total": 15561,
+   "cost_usd": 0.01784,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 15561
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-07",
+   "kind": "vague",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.7348170280456543,
+   "done_s": 8.54894208908081,
+   "fresh_in": 9744,
+   "total": 48100,
+   "cost_usd": 0.04682,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 48100
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-08",
+   "kind": "vague",
+   "arm": "alone",
+   "right": false,
+   "first_s": 2.36592435836792,
+   "done_s": 7.705867290496826,
+   "fresh_in": 10591,
+   "total": 73024,
+   "cost_usd": 0.05398,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash",
+    "ToolSearch",
+    "mcp__agentvoice-crew__chats_search",
+    "mcp__agentvoice-crew__notes_list"
+   ],
+   "by_agent": {
+    "main": 73024
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-08",
+   "kind": "vague",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.206974983215332,
+   "done_s": 9.098902940750122,
+   "fresh_in": 6343,
+   "total": 38204,
+   "cost_usd": 0.03667,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 38204
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-08",
+   "kind": "vague",
+   "arm": "handoff",
+   "right": false,
+   "first_s": 1.9199368953704834,
+   "done_s": 6.953450918197632,
+   "fresh_in": 10932,
+   "total": 74234,
+   "cost_usd": 0.05591,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash",
+    "ToolSearch",
+    "mcp__agentvoice-crew__chats_search",
+    "mcp__agentvoice-crew__notes_list"
+   ],
+   "by_agent": {
+    "main": 74234
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-09",
+   "kind": "missing",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.0673861503601074,
+   "done_s": 9.888495206832886,
+   "fresh_in": 13713,
+   "total": 105617,
+   "cost_usd": 0.06954,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 105617
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-09",
+   "kind": "missing",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.6501080989837646,
+   "done_s": 7.1876091957092285,
+   "fresh_in": 4154,
+   "total": 25403,
+   "cost_usd": 0.02363,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 25403
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-09",
+   "kind": "missing",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.341055393218994,
+   "done_s": 9.149532556533813,
+   "fresh_in": 10414,
+   "total": 73416,
+   "cost_usd": 0.05395,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 73416
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-10",
+   "kind": "missing",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.7128336429595947,
+   "done_s": 10.035960674285889,
+   "fresh_in": 10960,
+   "total": 97876,
+   "cost_usd": 0.05706,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 97876
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-10",
+   "kind": "missing",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.1103639602661133,
+   "done_s": 8.907188892364502,
+   "fresh_in": 4029,
+   "total": 33007,
+   "cost_usd": 0.02416,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Glob",
+    "Read"
+   ],
+   "by_agent": {
+    "finder": 33007
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-10",
+   "kind": "missing",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.135901927947998,
+   "done_s": 10.611041784286499,
+   "fresh_in": 10948,
+   "total": 98431,
+   "cost_usd": 0.05883,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Bash"
+   ],
+   "by_agent": {
+    "main": 98431
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-01",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 3.365185022354126,
+   "done_s": 4.2674241065979,
+   "fresh_in": 9236,
+   "total": 23667,
+   "cost_usd": 0.04086,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23667
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-01",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 11.109005689620972,
+   "done_s": 11.11955976486206,
+   "fresh_in": 3732,
+   "total": 11197,
+   "cost_usd": 0.02377,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 11197
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-01",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.05519962310791,
+   "done_s": 3.1562376022338867,
+   "fresh_in": 11808,
+   "total": 23773,
+   "cost_usd": 0.04958,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23773
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-02",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.8605856895446777,
+   "done_s": 2.186783790588379,
+   "fresh_in": 9233,
+   "total": 23462,
+   "cost_usd": 0.03883,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23462
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-02",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.805201768875122,
+   "done_s": 7.3065268993377686,
+   "fresh_in": 1244,
+   "total": 10971,
+   "cost_usd": 0.0123,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10971
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-02",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.0562524795532227,
+   "done_s": 2.377896547317505,
+   "fresh_in": 9361,
+   "total": 23694,
+   "cost_usd": 0.03928,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23694
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-03",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.9736545085906982,
+   "done_s": 3.351196527481079,
+   "fresh_in": 9238,
+   "total": 23472,
+   "cost_usd": 0.0389,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23472
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-03",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.2966575622558594,
+   "done_s": 8.770005464553833,
+   "fresh_in": 1200,
+   "total": 10907,
+   "cost_usd": 0.01027,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10907
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-03",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.2134933471679688,
+   "done_s": 2.4554553031921387,
+   "fresh_in": 9366,
+   "total": 23700,
+   "cost_usd": 0.03931,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23700
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-04",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.1081018447875977,
+   "done_s": 3.0009517669677734,
+   "fresh_in": 9238,
+   "total": 23498,
+   "cost_usd": 0.03916,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23498
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-04",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.905003547668457,
+   "done_s": 7.088049411773682,
+   "fresh_in": 1194,
+   "total": 10900,
+   "cost_usd": 0.00963,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10900
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-04",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.4691267013549805,
+   "done_s": 3.217341661453247,
+   "fresh_in": 9366,
+   "total": 23746,
+   "cost_usd": 0.03977,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23746
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-05",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.3201935291290283,
+   "done_s": 2.6644294261932373,
+   "fresh_in": 9254,
+   "total": 23578,
+   "cost_usd": 0.03986,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23578
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-05",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.0387535095214844,
+   "done_s": 6.703693628311157,
+   "fresh_in": 1325,
+   "total": 11031,
+   "cost_usd": 0.00909,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 11031
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-05",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 1.9644219875335693,
+   "done_s": 2.3649089336395264,
+   "fresh_in": 9382,
+   "total": 23757,
+   "cost_usd": 0.03978,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23757
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-06",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.6807291507720947,
+   "done_s": 2.1990702152252197,
+   "fresh_in": 9236,
+   "total": 23499,
+   "cost_usd": 0.03918,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23499
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-06",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.1829142570495605,
+   "done_s": 8.445881128311157,
+   "fresh_in": 1263,
+   "total": 10953,
+   "cost_usd": 0.00954,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10953
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-06",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 1.7975764274597168,
+   "done_s": 2.406959295272827,
+   "fresh_in": 9364,
+   "total": 23740,
+   "cost_usd": 0.03972,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23740
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-07",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.134352922439575,
+   "done_s": 2.9822158813476562,
+   "fresh_in": 9243,
+   "total": 23533,
+   "cost_usd": 0.03948,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23533
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-07",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.00551176071167,
+   "done_s": 7.112172842025757,
+   "fresh_in": 1317,
+   "total": 10993,
+   "cost_usd": 0.00986,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10993
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-07",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 1.3951308727264404,
+   "done_s": 2.643609046936035,
+   "fresh_in": 9371,
+   "total": 23796,
+   "cost_usd": 0.04024,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23796
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-08",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.8963985443115234,
+   "done_s": 2.5782647132873535,
+   "fresh_in": 9251,
+   "total": 23529,
+   "cost_usd": 0.03939,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23529
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-08",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 2.458592414855957,
+   "done_s": 8.382663488388062,
+   "fresh_in": 1337,
+   "total": 11078,
+   "cost_usd": 0.01259,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 11078
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-08",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 1.7422120571136475,
+   "done_s": 2.459312915802002,
+   "fresh_in": 9379,
+   "total": 23773,
+   "cost_usd": 0.03996,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23773
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-09",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.6868095397949219,
+   "done_s": 2.030489444732666,
+   "fresh_in": 9238,
+   "total": 23470,
+   "cost_usd": 0.03888,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23470
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-09",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.8579676151275635,
+   "done_s": 10.658617496490479,
+   "fresh_in": 1319,
+   "total": 11097,
+   "cost_usd": 0.01326,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 11097
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-09",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 1.6113216876983643,
+   "done_s": 2.484823703765869,
+   "fresh_in": 9366,
+   "total": 23751,
+   "cost_usd": 0.03982,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23751
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-10",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.202528238296509,
+   "done_s": 2.5591022968292236,
+   "fresh_in": 9238,
+   "total": 23475,
+   "cost_usd": 0.03893,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23475
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-10",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.7841897010803223,
+   "done_s": 6.114823818206787,
+   "fresh_in": 1140,
+   "total": 10810,
+   "cost_usd": 0.0083,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "WebFetch"
+   ],
+   "by_agent": {
+    "scout": 10810
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "web",
+   "task": "web-10",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.658252477645874,
+   "done_s": 3.082211494445801,
+   "fresh_in": 9366,
+   "total": 23712,
+   "cost_usd": 0.03943,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23712
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-01",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 3.0356969833374023,
+   "done_s": 6.489709854125977,
+   "fresh_in": 9728,
+   "total": 47871,
+   "cost_usd": 0.04766,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47871
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-01",
+   "kind": "",
+   "arm": "specialist",
+   "right": false,
+   "first_s": 1.4851691722869873,
+   "done_s": 2.4499192237854004,
+   "fresh_in": 3334,
+   "total": 4134,
+   "cost_usd": 0.01482,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4134
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-01",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.9105887413024902,
+   "done_s": 5.713494777679443,
+   "fresh_in": 12266,
+   "total": 48246,
+   "cost_usd": 0.05683,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48246
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-02",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 1.8933348655700684,
+   "done_s": 3.404237985610962,
+   "fresh_in": 9308,
+   "total": 23688,
+   "cost_usd": 0.04064,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23688
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-02",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.2457749843597412,
+   "done_s": 2.596006155014038,
+   "fresh_in": 978,
+   "total": 4253,
+   "cost_usd": 0.00658,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4253
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-02",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.1106557846069336,
+   "done_s": 3.9047627449035645,
+   "fresh_in": 9436,
+   "total": 24039,
+   "cost_usd": 0.0422,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 24039
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-03",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.82657790184021,
+   "done_s": 6.410355091094971,
+   "fresh_in": 9747,
+   "total": 47930,
+   "cost_usd": 0.04818,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47930
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-03",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3749918937683105,
+   "done_s": 1.9109997749328613,
+   "fresh_in": 949,
+   "total": 4097,
+   "cost_usd": 0.0052,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4097
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-03",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.6340386867523193,
+   "done_s": 5.466293573379517,
+   "fresh_in": 9838,
+   "total": 48283,
+   "cost_usd": 0.04754,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48283
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-04",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 3.8201122283935547,
+   "done_s": 6.775453329086304,
+   "fresh_in": 9757,
+   "total": 47933,
+   "cost_usd": 0.04799,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47933
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-04",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.4482789039611816,
+   "done_s": 2.335286855697632,
+   "fresh_in": 966,
+   "total": 4187,
+   "cost_usd": 0.00599,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4187
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-04",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.373610019683838,
+   "done_s": 6.537574052810669,
+   "fresh_in": 9816,
+   "total": 48264,
+   "cost_usd": 0.04732,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48264
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-05",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.529512882232666,
+   "done_s": 5.165491819381714,
+   "fresh_in": 9637,
+   "total": 47660,
+   "cost_usd": 0.04618,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47660
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-05",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3917367458343506,
+   "done_s": 2.063647747039795,
+   "fresh_in": 945,
+   "total": 4097,
+   "cost_usd": 0.00522,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4097
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-05",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.8827340602874756,
+   "done_s": 5.555650949478149,
+   "fresh_in": 9843,
+   "total": 48292,
+   "cost_usd": 0.04764,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48292
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-06",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 3.297346353530884,
+   "done_s": 6.351556301116943,
+   "fresh_in": 9680,
+   "total": 47744,
+   "cost_usd": 0.04673,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47744
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-06",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3854143619537354,
+   "done_s": 1.9581222534179688,
+   "fresh_in": 949,
+   "total": 4099,
+   "cost_usd": 0.00522,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4099
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-06",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.834807872772217,
+   "done_s": 6.378164052963257,
+   "fresh_in": 9827,
+   "total": 48274,
+   "cost_usd": 0.04752,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48274
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-07",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.7726194858551025,
+   "done_s": 5.314882516860962,
+   "fresh_in": 9656,
+   "total": 47713,
+   "cost_usd": 0.04653,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47713
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-07",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3171107769012451,
+   "done_s": 1.9246046543121338,
+   "fresh_in": 952,
+   "total": 4110,
+   "cost_usd": 0.00531,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4110
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-07",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.5956194400787354,
+   "done_s": 3.5395684242248535,
+   "fresh_in": 9410,
+   "total": 23975,
+   "cost_usd": 0.04172,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23975
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-08",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.9274299144744873,
+   "done_s": 5.87900972366333,
+   "fresh_in": 9656,
+   "total": 47703,
+   "cost_usd": 0.04658,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47703
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-08",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3450994491577148,
+   "done_s": 2.0685853958129883,
+   "fresh_in": 937,
+   "total": 4101,
+   "cost_usd": 0.00531,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4101
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-08",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.6825149059295654,
+   "done_s": 3.261964797973633,
+   "fresh_in": 9395,
+   "total": 23898,
+   "cost_usd": 0.04104,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23898
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-09",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.2692999839782715,
+   "done_s": 5.048029184341431,
+   "fresh_in": 9644,
+   "total": 47682,
+   "cost_usd": 0.04629,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47682
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-09",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.3296241760253906,
+   "done_s": 2.00775408744812,
+   "fresh_in": 952,
+   "total": 4116,
+   "cost_usd": 0.00537,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4116
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-09",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 3.00386381149292,
+   "done_s": 5.554207801818848,
+   "fresh_in": 9812,
+   "total": 48242,
+   "cost_usd": 0.04726,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 48242
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-10",
+   "kind": "",
+   "arm": "alone",
+   "right": true,
+   "first_s": 2.1628074645996094,
+   "done_s": 5.013786315917969,
+   "fresh_in": 9635,
+   "total": 47663,
+   "cost_usd": 0.04616,
+   "asked": 0,
+   "error": false,
+   "tools": [
+    "Write"
+   ],
+   "by_agent": {
+    "main": 47663
+   },
+   "no_microphone": true,
+   "wrote_file": true,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-10",
+   "kind": "",
+   "arm": "specialist",
+   "right": true,
+   "first_s": 1.9864609241485596,
+   "done_s": 2.807231903076172,
+   "fresh_in": 952,
+   "total": 4149,
+   "cost_usd": 0.0057,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "sketch": 4149
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-10",
+   "kind": "",
+   "arm": "handoff",
+   "right": true,
+   "first_s": 2.919623613357544,
+   "done_s": 3.5857715606689453,
+   "fresh_in": 9410,
+   "total": 23969,
+   "cost_usd": 0.04166,
+   "asked": 0,
+   "error": false,
+   "tools": [],
+   "by_agent": {
+    "main": 23969
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": null
+  },
+  {
+   "job": "files",
+   "task": "files-01",
+   "kind": "known",
+   "arm": "told",
+   "right": true,
+   "first_s": 11.54496455192566,
+   "done_s": 11.555757522583008,
+   "fresh_in": 9992,
+   "total": 87313,
+   "cost_usd": 0.06499,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72249,
+    "finder": 15064
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-02",
+   "kind": "known",
+   "arm": "told",
+   "right": true,
+   "first_s": 12.116689205169678,
+   "done_s": 12.132086277008057,
+   "fresh_in": 9973,
+   "total": 95146,
+   "cost_usd": 0.06565,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72273,
+    "finder": 22873
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-03",
+   "kind": "known",
+   "arm": "told",
+   "right": true,
+   "first_s": 12.853535652160645,
+   "done_s": 12.86898159980774,
+   "fresh_in": 9943,
+   "total": 95034,
+   "cost_usd": 0.06521,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72202,
+    "finder": 22832
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-04",
+   "kind": "known",
+   "arm": "told",
+   "right": true,
+   "first_s": 14.176570653915405,
+   "done_s": 14.191845655441284,
+   "fresh_in": 10186,
+   "total": 97212,
+   "cost_usd": 0.07514,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72518,
+    "finder": 24694
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-05",
+   "kind": "vague",
+   "arm": "told",
+   "right": true,
+   "first_s": 17.729628324508667,
+   "done_s": 17.74344229698181,
+   "fresh_in": 10283,
+   "total": 105762,
+   "cost_usd": 0.07808,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72667,
+    "finder": 33095
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-06",
+   "kind": "vague",
+   "arm": "told",
+   "right": true,
+   "first_s": 3.5449318885803223,
+   "done_s": 15.628229856491089,
+   "fresh_in": 10183,
+   "total": 100213,
+   "cost_usd": 0.08715,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72529,
+    "finder": 27684
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-07",
+   "kind": "vague",
+   "arm": "told",
+   "right": true,
+   "first_s": 15.8405020236969,
+   "done_s": 15.85273003578186,
+   "fresh_in": 10255,
+   "total": 96894,
+   "cost_usd": 0.07429,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72589,
+    "finder": 24305
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-08",
+   "kind": "vague",
+   "arm": "told",
+   "right": true,
+   "first_s": 14.508622646331787,
+   "done_s": 14.524950504302979,
+   "fresh_in": 10139,
+   "total": 109566,
+   "cost_usd": 0.08458,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72450,
+    "finder": 37116
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-09",
+   "kind": "missing",
+   "arm": "told",
+   "right": true,
+   "first_s": 15.46834659576416,
+   "done_s": 15.479942560195923,
+   "fresh_in": 10120,
+   "total": 105715,
+   "cost_usd": 0.07586,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72395,
+    "finder": 33320
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "files",
+   "task": "files-10",
+   "kind": "missing",
+   "arm": "told",
+   "right": true,
+   "first_s": 14.245590925216675,
+   "done_s": 14.258960008621216,
+   "fresh_in": 10099,
+   "total": 104805,
+   "cost_usd": 0.07449,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72382,
+    "finder": 32423
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-01",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 28.455301523208618,
+   "done_s": 28.465839624404907,
+   "fresh_in": 10250,
+   "total": 89945,
+   "cost_usd": 0.0842,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72589,
+    "scout": 17356
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-02",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 12.916858673095703,
+   "done_s": 12.929665803909302,
+   "fresh_in": 10034,
+   "total": 83014,
+   "cost_usd": 0.06189,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72281,
+    "scout": 10733
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-03",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 13.556293487548828,
+   "done_s": 13.569687366485596,
+   "fresh_in": 10013,
+   "total": 82894,
+   "cost_usd": 0.05961,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72267,
+    "scout": 10627
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-04",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 15.746879816055298,
+   "done_s": 15.761560678482056,
+   "fresh_in": 10014,
+   "total": 82867,
+   "cost_usd": 0.05908,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72277,
+    "scout": 10590
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-05",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 17.140836000442505,
+   "done_s": 17.153527975082397,
+   "fresh_in": 10096,
+   "total": 83141,
+   "cost_usd": 0.05937,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72431,
+    "scout": 10710
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-06",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 12.18483829498291,
+   "done_s": 12.199472427368164,
+   "fresh_in": 9973,
+   "total": 82711,
+   "cost_usd": 0.05755,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72187,
+    "scout": 10524
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-07",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 14.573362112045288,
+   "done_s": 14.587555170059204,
+   "fresh_in": 9996,
+   "total": 83048,
+   "cost_usd": 0.05957,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72249,
+    "scout": 10799
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-08",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 1.4220545291900635,
+   "done_s": 12.849541425704956,
+   "fresh_in": 10109,
+   "total": 83349,
+   "cost_usd": 0.06375,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72483,
+    "scout": 10866
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-09",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 16.123706102371216,
+   "done_s": 16.136181116104126,
+   "fresh_in": 10027,
+   "total": 83010,
+   "cost_usd": 0.06204,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72272,
+    "scout": 10738
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "web",
+   "task": "web-10",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 14.053255558013916,
+   "done_s": 14.062464475631714,
+   "fresh_in": 9974,
+   "total": 82751,
+   "cost_usd": 0.05734,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72215,
+    "scout": 10536
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-01",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 10.009248495101929,
+   "done_s": 10.024504661560059,
+   "fresh_in": 10138,
+   "total": 76785,
+   "cost_usd": 0.06643,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72774,
+    "sketch": 4011
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-02",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 8.797933578491211,
+   "done_s": 8.809390544891357,
+   "fresh_in": 10294,
+   "total": 77104,
+   "cost_usd": 0.05893,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 73046,
+    "sketch": 4058
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-03",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 2.1611645221710205,
+   "done_s": 8.29577350616455,
+   "fresh_in": 10163,
+   "total": 76683,
+   "cost_usd": 0.05655,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72707,
+    "sketch": 3976
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-04",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 8.718080043792725,
+   "done_s": 8.72817325592041,
+   "fresh_in": 10230,
+   "total": 76919,
+   "cost_usd": 0.05805,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72891,
+    "sketch": 4028
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-05",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 7.951862335205078,
+   "done_s": 7.963186502456665,
+   "fresh_in": 10114,
+   "total": 76547,
+   "cost_usd": 0.05612,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72551,
+    "sketch": 3996
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-06",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 8.886541604995728,
+   "done_s": 8.900094509124756,
+   "fresh_in": 10546,
+   "total": 77517,
+   "cost_usd": 0.05867,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 73554,
+    "sketch": 3963
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-07",
+   "kind": "",
+   "arm": "told",
+   "right": true,
+   "first_s": 10.015994787216187,
+   "done_s": 10.02779769897461,
+   "fresh_in": 10108,
+   "total": 76566,
+   "cost_usd": 0.05627,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72583,
+    "sketch": 3983
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-08",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 8.227885961532593,
+   "done_s": 8.245287895202637,
+   "fresh_in": 10098,
+   "total": 76610,
+   "cost_usd": 0.05677,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72658,
+    "sketch": 3952
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-09",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 8.800895690917969,
+   "done_s": 8.815853595733643,
+   "fresh_in": 10175,
+   "total": 76811,
+   "cost_usd": 0.05764,
+   "asked": 2,
+   "error": false,
+   "tools": [
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72820,
+    "sketch": 3991
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  },
+  {
+   "job": "diagrams",
+   "task": "dia-10",
+   "kind": "",
+   "arm": "told",
+   "right": false,
+   "first_s": 1.7639586925506592,
+   "done_s": 9.982572555541992,
+   "fresh_in": 10259,
+   "total": 76959,
+   "cost_usd": 0.05871,
+   "asked": 1,
+   "error": false,
+   "tools": [
+    "ToolSearch",
+    "mcp__agentvoice-crew__ask_agent"
+   ],
+   "by_agent": {
+    "main": 72884,
+    "sketch": 4075
+   },
+   "no_microphone": true,
+   "wrote_file": false,
+   "side_by": "first line"
+  }
+ ],
+ "stopped": "",
+ "sign_in_refreshed_in_scratch": false,
+ "rescored": "2026-12-19"
+}

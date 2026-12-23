@@ -51,12 +51,25 @@ How it is laid out since M0:
 ./bin/agentvoice-check
 ```
 
-Fourteen static checks plus the test suite: two seconds for the checks, about
-a minute with the tests (5,581 tests in 38 s on the i7-1185G7's eight
-threads, spread by pytest-xdist; 3 min 21 s on one). Where xdist is missing,
-as on the bare runner, it runs on one process; `AGENTVOICE_JOBS=1` forces
-that. A test that passes alone and fails spread out is usually reading
-something a thread has not finished writing. The last check is that the run wrote
+Fifteen static checks plus the test suite: two seconds for the checks, a
+few minutes with the tests (11,120 tests in 3 min 18 s on the i7-1185G7's
+eight threads, spread by pytest-xdist: the "tests" line of the check run on
+2026-12-21 on branch app/g1). Where xdist is missing, as on the bare
+runner, it runs on one process; `AGENTVOICE_JOBS=1` forces that. A test that passes alone and fails spread out is usually reading
+something a thread has not finished writing. One is the Claude Code version: when
+`claude --version` is not `ClaudeCode.APP_RECORDED_CLI` the check fails naming both,
+because `permission_hook.grep_globs` and `TRANSCRIPT_NAMES` copy Claude Code 2.1.x and
+an application agent's launch refuses any other version. Re-check those two, record the
+init turns again (`tests/fixtures/app-agents/claude/tools/`), then move the constant.
+Without claude it says not run. Each run gets a temp folder of its own
+(the check sets TMPDIR; `tests/conftest.py` makes `agentvoice-run-*` and
+points TMPDIR and `tempfile.tempdir` at it), and the suite fails when that
+is not empty at the end, or when a name this project makes (`av*`,
+`agentvoice*`, ...) is left directly in /tmp (`pytest_sessionfinish`):
+socket folders made with a bare `tempfile.mkdtemp` and never removed once
+ran the tmpfs out of inodes and failed random tests with ENOSPC. Use
+`tmp_path`, or `short_tmp` where a socket's path must stay under 108 bytes
+(it is made in /tmp itself, not the private folder). The last check is that the run wrote
 nothing in the tree (see above). It exists because
 this project shipped a string of bugs that reached the user first: an unbound
 shell variable, a gum box rendered 298 columns wide, a Python method whose
@@ -348,6 +361,18 @@ halves, at the call and again before its answer is handed back; and it
 judges each chat with `may_replay` (or the `all` scope) *before* the chat
 is matched, counted or quoted, because a count is a disclosure too.
 
+Application agents (`docs/app-agents/recipe.md`) are on the Crew map too,
+in a sidebar, and a link drawn to one is the only thing that lets an agent
+use it: no per-agent switch, no tool switch of the caller's and no "Link
+everyone" (which leaves them out) can. A link into one carries only ask
+and delegate, none out of one counts, and it counts only while the agent's
+approval holds now (`Crew` is told the approved ids and the waiting ones;
+a link into a waiting one counts for nothing until it is approved again).
+The person talking, typing or pressing Talk needs no link, so nothing an
+agent runs may pass for the person: the typed folder, `agentvoice type`
+and `agentvoice talk-to` are behind the crew guard, and a new way to reach
+an application agent goes through the same four checks and that guard.
+
 **A switch that says off has to be off where the CLI looks.** `claude -p`
 starts every MCP server in the user's own settings, every project's
 `.mcp.json` (unapproved) and every plugin's, whatever Agent Voice passes, so
@@ -590,7 +615,9 @@ The same rule decides which backends keep a conversation when an agent is
 rebuilt for a new permission level or model (M2, bug I): an entry in
 `carries_session_across` needs three recorded turns in
 `tests/fixtures/resume/` -- the old flags, the new ones resuming, and back.
-Claude Code and Codex have them; agy could not be signed in to record one,
+Claude Code's are recorded by `tests/fixtures/resume/record-claude.sh` (three
+real turns, under `env -i` with a scratch config folder that
+`bench/scratch_pin.py` makes, and is the only thing it removes). Claude Code and Codex have them; agy could not be signed in to record one,
 so it starts a new chat on a level change and says why on the HUD. The
 adapter is rebuilt either way: no process started under the old flags takes
 another turn, and a kept session loses its "allow all in this chat" grants

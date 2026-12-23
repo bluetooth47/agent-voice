@@ -36,6 +36,12 @@ socket, from a caller it has checked:
   A deny is accepted from anyone. An allow that fails any check is not
   ignored: the card is **denied**, and the journal says why.
 - **Silence, expiry, a stop, the asker going away, a lock** are all no.
+- **Click to talk (ET)** comes in on the same socket and is taken the same
+  way: `agentvoice talk-to ID` gives that agent the floor and the person's
+  next words, so only the popup's own call counts (the shell's direct
+  child, its stdin the shell's pipe, unlocked). There is no card behind
+  it, so no nonce: the request names only the agent. Anything else is
+  refused, changes nothing, and is written to the audit log as `talk`.
 
 What this does not stop, written down because the plan asks for exactly
 what was proven (see phaseM7notes.md): a process running as the same user
@@ -49,6 +55,7 @@ become that process without the user approving it. At Trusted it can.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -117,6 +124,9 @@ TOO_MANY = "Too many questions are already waiting, so this was denied."
 NO_TIME = ("There was no time left to ask before the agent's own limit, so "
            "this was denied.")
 DENIED = {"allow": False, "reason": "Denied at the desktop."}
+TALK_LOCKED = "The screen is locked, so the microphone stays closed."
+#: A Talk names an agent by id, or "main" for the main agent.
+TALK_TO = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
 
 def socket_path(root: Path | None = None) -> Path:
@@ -133,6 +143,10 @@ def omarchy_shell_dir() -> Path:
 
 _STR_LIMITS = {"tool": 200, "who": 64, "label": 200, "chain": 600,
                "summary": 64 * 1024, "note": 2000}
+#: The caller word for the person (permission_hook.PERSON_CALLER; a test
+#: holds them equal) and an agent id: what a card's `caller` may be.
+PERSON_CALLER = "=person"
+_CALLER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
 
 def clean_fields(fields) -> dict:
@@ -154,7 +168,57 @@ def clean_fields(fields) -> dict:
         out[key] = fields.get(key) is True
     inp = fields.get("input")
     out["input"] = inp if isinstance(inp, dict) else {}
+    # Who asked an application agent for this (E2b, G1 items 9 and 13): the
+    # person's word or an agent id, nothing else. When a caller is given at
+    # all, the chain is the desk's, built from it, and any chain the asker
+    # sent is dropped, so a card can never name someone other than its
+    # caller: "" for the person (or a caller word that is neither), "for
+    # Theo, for you" for an agent.
+    caller = fields.get("caller")
+    out["caller"] = caller if isinstance(caller, str) and (
+        caller == PERSON_CALLER or _CALLER_ID.fullmatch(caller)) else ""
+    if caller not in (None, ""):
+        out["chain"] = (f"for {_caller_label(out['caller'])}, for you"
+                        if out["caller"] and out["caller"] != PERSON_CALLER else "")
     return out
+
+
+def _plain_label(text) -> str:
+    return "".join(ch for ch in str(text or "") if ch.isprintable())[:40].strip()
+
+
+def _caller_label(caller: str, cfg=None) -> str:
+    """What the card calls the agent `caller`, read from the settings now
+    (`cfg`, or read here): the main agent's name or a voice agent's label,
+    printable characters, 40 at most. With its id beside it ("Theo
+    (theo-2)") when another agent -- the main agent, a voice agent switched
+    on or off, an application agent -- has the same label, folded, or when
+    the others cannot be read, so a card always tells two callers apart;
+    the id alone when its label is empty or cannot be read. Never raises."""
+    try:
+        if cfg is None:
+            from runtime import Config
+            cfg = Config()
+        if caller == "main":
+            label = _plain_label(cfg.main_label())
+        else:
+            spec = cfg.agent_by_id(caller)
+            label = _plain_label(spec.get("label")) \
+                if isinstance(spec, dict) and spec.get("kind") != "app" else ""
+    except Exception:  # noqa: BLE001 -- the id is still the truth
+        return caller
+    if not label:
+        return caller
+    try:
+        others = [] if caller == "main" else [_plain_label(cfg.main_label())]
+        others += [_plain_label(a.get("label")) for a in cfg.all_agents()
+                   if isinstance(a, dict) and a.get("id") != caller]
+        others += [_plain_label(a.get("label")) for a in cfg.app_agents()
+                   if isinstance(a, dict) and a.get("id") != caller]
+        shared = label.casefold() in {o.casefold() for o in others}
+    except Exception:  # noqa: BLE001 -- unsure: say which one
+        shared = True
+    return f"{label} ({caller})" if shared else label
 
 
 def canonical(card: dict) -> bytes:
@@ -225,6 +289,10 @@ class Desk:
         #: the daemon takes the Guide's light down (walkthrough plan W4).
         #: Nothing it does or raises changes the card.
         self.on_up = None
+        #: The daemon's Talk handler (ET): agent id ("main" for the main
+        #: agent) -> (taken, code, sentence). Called only for a request that
+        #: passed the popup check, unlocked (`talk`).
+        self.on_talk = None
 
     def _locked(self) -> bool:
         try:
@@ -278,7 +346,8 @@ class Desk:
                 return {"allow": False, "reason": TOO_MANY}
             self._cards[card.id] = card
         self.log(f"card {card.id} up: {public['tool']} for "
-                 f"{public['who'] or 'the main agent'}")
+                 f"{public['who'] or 'the main agent'}"
+                 + (f" (asked by {public['caller']})" if public["caller"] else ""))
         if self.on_up is not None:
             try:
                 self.on_up()
@@ -409,6 +478,31 @@ class Desk:
             return False, "the question had expired"
         self.log(f"card {card.id}: allowed{' for the chat' if verdict == 'allow-session' else ''}")
         return True, "allowed"
+
+    def talk(self, agent_id: str, verified: bool, why: str = "") -> tuple[bool, str, str]:
+        """A Talk on an agent's chip in the popup (ET): give that agent the
+        floor and listen for one turn, as if its wake phrase was heard.
+        (taken, code, sentence).
+
+        It moves the person's next words to an agent, so it is taken the way
+        an allow is: only from the popup the live shell runs (`verified`,
+        Verifier.panel on the caller's stdin), and only while the screen is
+        unlocked, asked afresh. Everything else is refused and changes
+        nothing; the daemon's own handler (`on_talk`) then judges the
+        microphone and the agent. No handler is a refusal too."""
+        if not verified:
+            return False, "not-panel", ("Talk is taken only from the Agent Voice popup "
+                                        f"({why or 'the request did not come from it'})")
+        if self._locked_fresh():
+            return False, "locked", TALK_LOCKED
+        handler = self.on_talk
+        if handler is None:
+            return False, "off", "Agent Voice is not listening yet, so nothing was opened."
+        try:
+            ok, code, text = handler(agent_id)
+        except Exception as e:          # noqa: BLE001 -- a refusal, never the listener's end
+            return False, "failed", f"Talk could not be started ({type(e).__name__})."
+        return ok is True, str(code or ""), str(text or "")
 
 
 # --- processes, read from /proc --------------------------------------------------------
@@ -762,6 +856,23 @@ class Listener:
                                               msg.get("nonce", ""), msg.get("digest", ""),
                                               verified=ok, why=why)
                 return self._send(conn, {"ok": done, "text": text})
+            if op == "talk":
+                to = msg.get("to")
+                if not (isinstance(to, str) and TALK_TO.fullmatch(to)):
+                    # Audited too, as "?": never the raw target, which is
+                    # whatever the sender put there.
+                    self.desk.log("talk ?: refused (bad-id)")
+                    _audit_talk("?", False, "bad-id")
+                    return self._send(conn, {"ok": False, "code": "bad-id",
+                                             "text": "not an agent id"})
+                # stdin, as for permit: the popup's Process writes a line on
+                # it and holds the pipe while the request is checked.
+                ok, why = self.verifier.panel(pid, 0, pidfd)
+                done, code, text = self.desk.talk(to, ok, why)
+                self.desk.log(f"talk {to}: " + ("taken from the panel" if done
+                                                else f"refused ({code})"))
+                _audit_talk(to, ok, "" if done else code)
+                return self._send(conn, {"ok": done, "code": code, "text": text})
             return self._send(conn, {"error": "not a request"})
         except Exception as e:          # noqa: BLE001 -- never the listener's end
             self.desk.log(f"approval cards: a connection failed ({type(e).__name__})")
@@ -777,6 +888,19 @@ class Listener:
                 conn.close()
             except OSError:
                 pass
+
+
+def _audit_talk(to: str, verified: bool, code: str) -> None:
+    """One audit line per Talk request (ET): who (the person, "you", once
+    the popup check passed; "?" when it did not), which agent, and the
+    refusal's code or nothing. Never raises, never waits long: the reply to
+    the popup is not held up by a log."""
+    try:
+        import audit
+        frm = "you" if verified else "?"
+        audit.record("talk", frm=frm, to=to, reason=code, wait_s=0.5)
+    except Exception:                   # noqa: BLE001 -- a log never fails the request
+        pass
 
 
 def start_desk(is_locked, locked_now=None, log=print, root: Path | None = None) -> Desk:
@@ -803,10 +927,105 @@ def _connect(root: Path | None = None, timeout: float = 5.0):
     return conn
 
 
-def _peer(conn) -> tuple[int, int]:
+#: Whether this kernel gives a pidfd for a socket's other end, decided once
+#: (G1 round 1): None until a probe could be made. Tests set it.
+_PIDFD_SUPPORT: bool | None = None
+#: The first kernel that gives a pidfd for a socket's other end.
+_PIDFD_KERNEL = (6, 5)
+
+
+def _kernel_before_pidfds() -> bool:
+    """Whether this kernel's release (os.uname) is, affirmatively, older
+    than Linux 6.5: False when it is 6.5 or later, or cannot be read."""
+    m = re.match(r"(\d+)\.(\d+)", os.uname().release)
+    return bool(m) and (int(m.group(1)), int(m.group(2))) < _PIDFD_KERNEL
+
+
+def pidfd_supported() -> bool:
+    """Whether this kernel gives a pidfd for the other end of a socket
+    (SO_PEERPIDFD, Linux 6.5 or later): asked once of a socket pair of this
+    process's own, whose other end is alive for certain, and kept.
+
+    "No" only on affirmative evidence (G1 round 2): the kernel's release is
+    below 6.5 and the probe said ENOPROTOOPT (or the option's number is not
+    known here). Anything else -- an EINVAL from a syscall filter, another
+    error, a descriptor that is not a pidfd, an unreadable release -- raises
+    OSError and decides nothing, so the caller refuses rather than falls
+    back to the bare pid. A probe that cannot be made (no descriptors left,
+    say) raises the same way."""
+    global _PIDFD_SUPPORT
+    if _PIDFD_SUPPORT is not None:
+        return _PIDFD_SUPPORT
+    if SO_PEERPIDFD is None:
+        if _kernel_before_pidfds():
+            _PIDFD_SUPPORT = False
+            return False
+        raise OSError(errno.ENOPROTOOPT, "this machine's number for SO_PEERPIDFD is not known")
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        try:
+            fd = a.getsockopt(socket.SOL_SOCKET, SO_PEERPIDFD)
+        except OSError as e:
+            if e.errno == errno.ENOPROTOOPT and _kernel_before_pidfds():
+                _PIDFD_SUPPORT = False
+                return False
+            raise
+        try:
+            what = os.readlink(f"/proc/self/fd/{fd}")
+        finally:
+            os.close(fd)
+        if what != "anon_inode:[pidfd]":
+            raise OSError(errno.EBADF, "the probe gave a descriptor that is not a pidfd")
+        _PIDFD_SUPPORT = True
+        return True
+    finally:
+        a.close()
+        b.close()
+
+
+try:
+    pidfd_supported()                   # decided at import, when it can be
+except OSError:
+    pass
+
+
+def _peer(conn) -> tuple[int, int, int | None]:
+    """(pid, uid, pidfd) of the process listening at the other end, by the
+    kernel's word. Where the kernel gives a pidfd for it (SO_PEERPIDFD) the
+    pid is the one the pidfd pins, which is that very process while it
+    lives: a listener that has exited, with its pid free to come round as
+    somebody else -- an ancestor of the asker's, say -- raises OSError
+    instead (G1, as the init gate does: permission_hook._ask_once). The
+    caller closes the pidfd. Where the kernel has none (before Linux 6.5)
+    the pid is the peer credentials' alone, as before, and pidfd is None;
+    an application agent's tools are refused there before any card is put
+    (permission_hook.NO_PIDFD), so only a voice agent's card is asked so."""
     creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
     pid, uid, _gid = struct.unpack("3i", creds)
-    return pid, uid
+    if not pidfd_supported():
+        return pid, uid, None
+    pidfd = peer_pidfd(conn)
+    if pidfd is None:
+        # The kernel gives pidfds, so none for this peer means its listener
+        # has gone (or cannot be pinned): not believed.
+        raise OSError(errno.ESRCH, "the listener cannot be pinned")
+    if pidfd_pid(pidfd) != pid:
+        os.close(pidfd)
+        raise OSError(errno.ESRCH, "the listener has gone")
+    return pid, uid, pidfd
+
+
+def _close_pidfd(pidfd: int | None) -> None:
+    if pidfd is not None:
+        try:
+            os.close(pidfd)
+        except OSError:
+            pass
+
+
+def _still(pid: int, pidfd: int | None) -> bool:
+    """The pinned listener still alive at `pid` (always, where unpinned)."""
+    return pidfd is None or pidfd_pid(pidfd) == pid
 
 
 def ask(fields: dict, timeout: float, stop=None, root: Path | None = None,
@@ -828,15 +1047,17 @@ def ask(fields: dict, timeout: float, stop=None, root: Path | None = None,
         conn = _connect(root)
     except OSError:
         return {"allow": False, "reason": NOBODY}
+    pidfd = None
     try:
         try:
-            pid, uid = _peer(conn)
+            pid, uid, pidfd = _peer(conn)
         except OSError:
             return {"allow": False, "reason": NOT_OURS}
         # By the kernel's word, not the socket's name: anything running as
         # this user can bind a socket at that path, but nothing can make
-        # itself this process's ancestor.
-        if uid != os.getuid() or not is_self_or_ancestor(pid):
+        # itself this process's ancestor. Judged through the pidfd (G1):
+        # the listener alive now, at that pid, is the ancestor.
+        if uid != os.getuid() or not is_self_or_ancestor(pid) or not _still(pid, pidfd):
             return {"allow": False, "reason": NOT_OURS}
         conn.sendall(json.dumps({"op": "ask", "card": fields, "timeout": timeout},
                                 ensure_ascii=False).encode("utf-8") + b"\n")
@@ -852,6 +1073,12 @@ def ask(fields: dict, timeout: float, stop=None, root: Path | None = None,
                                       else time.monotonic() + ASK_BUDGET_S))
         if raw is None:
             return None
+        if pidfd is not None and (not _still(pid, pidfd) or not is_self_or_ancestor(pid)):
+            # Pinned: still the same live ancestor after the answer as
+            # before it. Unpinned (a kernel before 6.5) the answer stands as
+            # it did before G1: a listener that answered and exited is not
+            # turned away.
+            return {"allow": False, "reason": NOT_OURS}
         msg = _parse(raw)
         if not isinstance(msg, dict) or "answer" not in msg:
             return {"allow": False, "reason": UNREADABLE}
@@ -864,6 +1091,7 @@ def ask(fields: dict, timeout: float, stop=None, root: Path | None = None,
     except Exception:                   # noqa: BLE001 -- every failure is a no
         return {"allow": False, "reason": UNREADABLE}
     finally:
+        _close_pidfd(pidfd)
         try:
             conn.close()
         except OSError:
@@ -876,16 +1104,21 @@ def _request(msg: dict, root: Path | None = None) -> tuple[bool, dict | None]:
     on it (Codex review of M7, pass 2)."""
     sent = False
     raw = None
+    pidfd = None
     try:
         with _connect(root) as conn:
-            pid, uid = _peer(conn)
-            if uid != os.getuid():
+            # The listener pinned by its pidfd (G1): one that has gone is
+            # not sent the request, whoever has its pid now.
+            pid, uid, pidfd = _peer(conn)
+            if uid != os.getuid() or not _still(pid, pidfd):
                 return False, None
             conn.sendall(json.dumps(msg).encode("utf-8") + b"\n")
             sent = True
             raw = _read_line(conn, ASK_MAX, deadline=time.monotonic() + 15.0)
     except OSError:
         pass
+    finally:
+        _close_pidfd(pidfd)
     reply = _parse(raw) if raw is not None else None
     return sent, reply if isinstance(reply, dict) else None
 
@@ -942,7 +1175,33 @@ def main(argv: list[str]) -> int:
         if out["ok"] is not True:
             print(f"agentvoice: {safe_for_terminal(out['text'])}", file=sys.stderr)
         return 0 if out["ok"] is True else 1
-    print("usage: cards.py show [ID] | answer ID allow|allow-session|deny", file=sys.stderr)
+    if len(argv) == 2 and argv[0] == "talk":
+        # Click to talk (ET), run by the popup's Talk with a line on stdin
+        # and the pipe held: the daemon checks that pipe is the shell's.
+        from speech_text import safe_for_terminal
+        to = argv[1]
+        if not TALK_TO.fullmatch(to):
+            print("usage: agentvoice talk-to AGENT_ID  (main: the main agent)", file=sys.stderr)
+            return 2
+        _stdin_line()
+        sent, reply = _request({"op": "talk", "to": to})
+        if reply is None and not sent:
+            out = {"ok": False, "code": "off",
+                   "text": "Agent Voice is not running, so nothing was opened."}
+        elif reply is None or not isinstance(reply.get("ok"), bool):
+            out = {"ok": False, "code": "failed", "text": "no reply came back from Agent Voice"}
+        else:
+            code = reply.get("code")
+            out = {"ok": reply["ok"],
+                   "code": code if isinstance(code, str) and re.fullmatch(r"[a-z-]{0,20}", code) else "",
+                   "text": str(reply.get("text") or "")}
+        print(json.dumps({"ok": out["ok"], "code": out["code"],
+                          "text": safe_for_terminal(out["text"])}))
+        if out["ok"] is not True:
+            print(f"agentvoice: {safe_for_terminal(out['text'])}", file=sys.stderr)
+        return 0 if out["ok"] is True else 1
+    print("usage: cards.py show [ID] | answer ID allow|allow-session|deny | talk ID",
+          file=sys.stderr)
     return 2
 
 

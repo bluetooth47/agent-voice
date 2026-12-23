@@ -439,6 +439,9 @@ class SlowAgent:
             if self._stop.is_set():
                 return
             yield Chunk(text=s + " ", session_id=f"s-{id(self)}-{len(self.sent)}")
+        # Ends as every real adapter's finished turn does (HPB round 1, S1:
+        # a turn with no done is one cut short).
+        yield Chunk(done=True)
 
     def posture(self, level):
         return level
@@ -1423,7 +1426,6 @@ def test_host_forms_compare_equal(shown, real):
 # - A16-5: messages cap, lock and deliver once, on the runtime directory.
 
 import secrets
-import tempfile
 import uuid
 
 import crew_mcp
@@ -1457,6 +1459,7 @@ class SideAgent(SlowAgent):
             if self._stop.is_set():
                 return
             yield Chunk(text=s + " ")
+        yield Chunk(done=True)
 
 
 class ColdSideAgent(SideAgent):
@@ -1489,6 +1492,7 @@ class ColdSideAgent(SideAgent):
                 if self._stop.is_set():
                     return
                 yield Chunk(text=s + " ")
+            yield Chunk(done=True)
         finally:
             self.running = False
             self.ended_at = time.time()
@@ -1504,7 +1508,7 @@ PIDS = {"main": 4100, "sora": 4200, "hazel": 4300}
 
 
 @pytest.fixture
-def agents(crew, monkeypatch):
+def agents(crew, monkeypatch, short_tmp):
     """The crew with each agent's CLI given a process id, and the calling
     process (this test, by the kernel's pid) taken to descend from whichever
     CLI `call()` says it is calling from."""
@@ -1512,7 +1516,7 @@ def agents(crew, monkeypatch):
     for ext, pid in PIDS.items():
         d.collab.persona(ext).agent._proc = FakeProc(pid)
     # A short folder: a Unix socket's path is at most 107 bytes.
-    d.collab.root = Path(tempfile.mkdtemp(prefix="av16-"))
+    d.collab.root = short_tmp
     d.calling_from = 0
     monkeypatch.setattr(collab, "descends", lambda pid, anc: anc > 1 and anc == d.calling_from)
     real = type(d)._say_for.__get__(d)
@@ -1673,8 +1677,13 @@ class TestTransport:
         for pid in (True, 1, 0, "12"):
             assert collab.parse_call(json.dumps(self.GOOD).encode(), pid) is None
 
+    @pytest.fixture(autouse=True)
+    def _short_root(self, short_tmp):
+        self.short = short_tmp
+
     def _listener(self, accept):
-        root = Path(tempfile.mkdtemp(prefix="av16t-"))
+        root = self.short / "t"
+        root.mkdir(mode=0o700)
         lst = collab.CallListener(accept, root)
         assert lst.start()
         return lst, root
@@ -1706,7 +1715,8 @@ class TestTransport:
             lst.stop()
 
     def test_no_daemon_is_no_answer_and_garbage_is_an_error(self, tmp_path):
-        assert collab.send_call(self.GOOD, 1, Path(tempfile.mkdtemp(prefix="av16n-"))) is None
+        (self.short / "n").mkdir()
+        assert collab.send_call(self.GOOD, 1, self.short / "n") is None
         lst, root = self._listener(lambda c, reply: reply({"ok": "yes", "text": 1}))
         try:
             assert collab.send_call(self.GOOD, 5, root)["ok"] is False
@@ -3171,8 +3181,8 @@ class TestServer:
         with pytest.raises(crew_mcp.ToolError):
             crew_mcp._checked("message_agent", args)
 
-    def test_a_call_goes_to_the_daemon_and_back(self, monkeypatch):
-        root = Path(tempfile.mkdtemp(prefix="av16s-"))
+    def test_a_call_goes_to_the_daemon_and_back(self, monkeypatch, short_tmp):
+        root = short_tmp
         monkeypatch.setattr(crew_mcp, "collaboration", lambda: "allow")
         monkeypatch.setattr(collab, "crew_dir", lambda: root)
         monkeypatch.setattr(crew_mcp.sys, "argv", ["crew_mcp.py", "claude", "sora"])

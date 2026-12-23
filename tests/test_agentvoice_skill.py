@@ -565,6 +565,7 @@ def test_only_the_agents_with_it_on_are_given_it(cfg_factory, monkeypatch, tmp_p
     main, sora, hazel, gus = ClaudeCode(), ClaudeCode(named="sora"), Codex(named="hazel"), Codex(named="gus")
     for a in (main, sora, hazel, gus):
         a.cancel = lambda: None
+        a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(main, P(""))
     d.apply_extras(sora, P("sora"))
     d.apply_extras(hazel, P("hazel"))
@@ -584,6 +585,8 @@ def test_the_omarchy_switch_does_not_decide_it(cfg_factory, monkeypatch, tmp_pat
                         monkeypatch, tmp_path)
     main, hazel = ClaudeCode(), Codex(named="hazel")
     main.cancel = hazel.cancel = lambda: None
+    main.reload_settings = main.cancel    # a settings reload (HPB round 1, S3)
+    hazel.reload_settings = hazel.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(main, P(""))
     d.apply_extras(hazel, P("hazel"))
     assert main.skill_dir == ag and hazel.skill_text == "AGENTVOICE LINE"
@@ -607,6 +610,7 @@ def test_a_switch_turned_off_reaches_a_warm_process(cfg_factory, monkeypatch, tm
     a = ClaudeCode(named="sora")
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     assert d.apply_extras(a, P("sora")) is True
     cancelled.clear()
     assert d.apply_extras(a, P("sora")) is False and cancelled == []        # nothing moved

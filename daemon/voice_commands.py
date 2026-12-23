@@ -9,7 +9,7 @@ daemon needs to be running.
 The JSON is for the pages and the skill that list commands (M14, M24, M26):
 `mode` is the `commandsInSentences` in force, `commands` the table (see
 `speech_text.Command.as_dict`), `wake_phrases` one entry per agent that is
-switched on: its id ("main" for the main one), display name and phrase.
+listened for: its id ("main" for the main one), display name and phrase.
 """
 from __future__ import annotations
 
@@ -22,13 +22,18 @@ from speech_text import POSITIONS, safe_for_terminal, table
 
 def wake_phrases(cfg: Config) -> list[dict]:
     """[{"id", "label", "phrase"}] for the main agent and every extra agent
-    that is switched on, in the order the settings give them."""
+    whose wake phrase is listened for, in the order the settings give them:
+    the voice agents switched on, then the application agents approved now
+    (G1 item 22 row 5, item 24). One with listening off is left out -- its
+    phrase wakes nobody, so the spoken "what can I say" list must not offer
+    it; typing, Talk and linked agents still reach it. The same list the
+    wake engine is built from (Config.listened_agents)."""
     out = []
     phrase = cfg.get_str("phrase").strip()
     if phrase:
         out.append({"id": "main", "label": cfg.main_label(phrase),
                     "phrase": phrase})
-    for spec in cfg.agents():
+    for spec in cfg.listened_agents():
         out.append({"id": spec["id"], "label": spec["label"],
                     "phrase": spec["name"]})
     return out

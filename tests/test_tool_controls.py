@@ -140,7 +140,7 @@ def test_the_init_events_server_list_is_kept_from_a_recorded_turn(monkeypatch):
             return 0
 
     a = ClaudeCode()
-    monkeypatch.setattr(a, "_take", lambda sid, fresh=False: (Proc(), None, None))
+    monkeypatch.setattr(a, "_take", lambda sid, fresh=False, asked=None: (Proc(), None, None))
     list(a.send("hi"))
     assert a.live_servers == [{"name": "spike-file", "status": "connected"}]
 
@@ -152,7 +152,7 @@ def test_the_recordings_say_what_the_design_rests_on():
     assert [s["source"] for s in rec["strict"]["init"]["mcp_servers"]] == ["dynamic"]
     assert rec["strict"]["started"] == ["spike-file.started"]      # the others never started
     assert [s["source"] for s in rec["plugin_strict"]["init"]["mcp_servers"]] == ["dynamic"]
-    assert rec["strict"]["skills_left_out"] == ["minecraft"]       # for M11
+    assert rec["strict"]["skills_left_out"] == ["sample-game"]       # for M11
     codex = fixture("codex-mcp-enabled.json")
     assert codex["on"]["started"] and not codex["off"]["started"]
     assert codex["call_below_trusted"]["item"]["status"] == "failed"
@@ -386,6 +386,7 @@ def test_switching_a_server_on_and_off_reaches_a_warm_claude_process(cfg_factory
     a = ClaudeCode()
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     assert d.apply_extras(a, P(main=True)) is True
     assert a.detected_servers == {"github": SPEC}
     assert a.clis_denied == ("gh",) and a.clis_off == ("gh",) and a.clis_on == ()
@@ -416,10 +417,12 @@ def test_codex_and_an_endpoint_get_what_they_can_take(cfg_factory, monkeypatch):
     d = daemon_with(cfg_factory(mainTools={"mcp:node_repl": "on:" + FP}), monkeypatch, scanned, defs)
     c = Codex()
     c.cancel = lambda: None
+    c.reload_settings = c.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(c, P(main=True))
     assert c.mcp_on == {"node_repl": tooldetect.spec_digest({"command": "n"})} and c.clis_off == ("gh",)
     e = OpenAICompatible(base_url="http://localhost:1/v1", model="m", is_agent=True)
     e.cancel = lambda: None
+    e.reload_settings = e.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(e, P(main=True))
     assert getattr(e, "clis_on", ()) == () and getattr(e, "clis_off", ()) == ()
 
@@ -438,6 +441,7 @@ def test_a_failed_scan_hands_nothing(cfg_factory, monkeypatch):
     a = ClaudeCode()
     a.detected_servers = {"github": SPEC}
     a.cancel = lambda: None
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P(main=True))
     assert a.detected_servers == {} and said and SECRET not in said[0]
 
@@ -449,6 +453,7 @@ def test_the_journal_line_names_no_tool(cfg_factory, monkeypatch, capsys):
                     monkeypatch, scanned, defs)
     a = ClaudeCode()
     a.cancel = lambda: None
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P(main=True))
     out = capsys.readouterr().out
     assert "1 found server" in out and "1 CLI" in out
@@ -660,6 +665,7 @@ def test_a_server_switch_alone_lets_the_warm_process_go(cfg_factory, monkeypatch
     a = ClaudeCode()
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P(main=True))
     cancelled.clear()
     d.cfg = cfg_factory(mainTools={**on, "mcp:github": "off"})
@@ -669,6 +675,7 @@ def test_a_server_switch_alone_lets_the_warm_process_go(cfg_factory, monkeypatch
     from adapters.codex import Codex
     c = Codex()
     c.cancel = lambda: cancelled.append(2)
+    c.reload_settings = c.cancel    # a settings reload (HPB round 1, S3)
     d.cfg = cfg_factory(mainTools={"mcp:node_repl": "on:" + FP, "cli:gh": "off"})
     d.apply_extras(c, P(main=True))
     cancelled.clear()

@@ -84,6 +84,7 @@ NEVER_OFFERABLE = frozenset({
     "permissions", "voiceAgents", "mainTools", "sharedTools", "mainSkillsOff",
     "communalSkills", "communalOff", "omarchySkill", "agentvoiceSkill",
     "desktopTools", "browserTools", "crewLinks", "crewQuarantine",
+    "crewTeams", "appAgentApprovals",
     "mainCollaboration", "mainAcceptsWork", "mainChatSearch", "mainNotesWrite",
     "mainExtraArgs", "mainResume", "mainIdleTimeoutS", "mainWorkTimeoutS", "mainProgram",
     "agentInstructions", "agentModels", "agentEfforts",

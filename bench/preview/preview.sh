@@ -154,7 +154,7 @@ fi
 real_omarchy=$(command -v omarchy || true)
 : > "$out.writes"
 # A card left by an earlier run is not this run's question (M7).
-rm -f "$out.card" "$out.permit"
+rm -f "$out.card" "$out.permit" "$out.talk"
 : > "$out.chats"
 config_env=()
 apply=""
@@ -478,8 +478,26 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
   crew)
     # The Crew map's validator (M9): this checkout's, against the scratch
     # shell.json under --config, so a preview checks what it saves with the
-    # rules the daemon it ships with uses. It writes nothing.
-    exec '$repo/bin/agentvoice' "\$@" ;;
+    # rules the daemon it ships with uses. It writes nothing. Run with the
+    # scratch data and Claude Code folders the "app" case below uses (E5): an
+    # application agent's approval is a fingerprint that covers both, so with
+    # the real ones every approval in a seeded preview reads as stale.
+    env XDG_CONFIG_HOME="\${XDG_CONFIG_HOME:-$real_config}" XDG_DATA_HOME='$tmp/data' $tools_env '$repo/bin/agentvoice' "\$@"; exit \$? ;;
+  app)
+    # Application agents (E1b). list, show and check only read: this
+    # checkout's, against the scratch shell.json under --config, with the
+    # synthetic CLI folders and a scratch data folder (the fingerprint key),
+    # so nothing of the person's is approved or shown by accident. revoke
+    # writes the settings: logged with a fixed answer, never run. Anything
+    # else (there is no approve verb) gets the real usage line.
+    case "\${2:-}" in
+      revoke|remove)
+        # Both only logged: remove would move a folder, and with no --config
+        # that folder is the person's own.
+        printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+        echo "\${2}d \${3:-}: its approval removed, 0 links removed"; exit 0 ;;
+    esac
+    env XDG_CONFIG_HOME="\${XDG_CONFIG_HOME:-$real_config}" XDG_DATA_HOME='$tmp/data' $tools_env '$repo/bin/agentvoice' "\$@"; exit \$? ;;
   keys)
     # Other settings → Keys (M26): this checkout's reader over the synthetic
     # bindings.lua and fake hyprctl above. Reads only.
@@ -515,6 +533,19 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
     sleep "\${PREVIEW_TYPE_DELAY:-0}"
     if [ "\${PREVIEW_TYPE:-}" = refuse ]; then echo "agentvoice is not running" >&2; exit 1; fi
     exit 0 ;;
+  talk-to)
+    # A chip's Talk (ET) opens the real microphone for a real agent: never
+    # from a preview. Logged with the line the popup wrote on stdin in
+    # <out>.talk, and answered as taken -- or refused as the daemon would,
+    # under PREVIEW_TALK=muted|locked|not-panel.
+    IFS= read -r line || true
+    printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+    printf '%s\n' "\$line" >> '$out.talk'
+    case "\${PREVIEW_TALK:-}" in
+      muted|locked) echo "{\"ok\": false, \"code\": \"\$PREVIEW_TALK\", \"text\": \"refused\"}"; exit 1 ;;
+      not-panel) echo '{"ok": false, "code": "not-panel", "text": "Talk is taken only from the Agent Voice popup (it was not started by the Omarchy shell)"}'; exit 1 ;;
+    esac
+    echo '{"ok": true, "code": "", "text": "Listening."}'; exit 0 ;;
   stop-agent)
     # A chip's Stop, and its background Stop once confirmed ("stop-agent ID
     # --background", which ends a real process): never the real daemon.

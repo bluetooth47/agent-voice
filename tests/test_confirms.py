@@ -105,6 +105,19 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
     # onConfirmed calls, and run by a Process only it starts.
     "stop-agent --background": ({"Panel.qml": ["stopAgentBackground"]},
                                 [call("stopAgentBackground"), start("backgroundStopper")]),
+    # E5, the Application Agents tab: an approval and the agent's Crew map
+    # links dropped (`agentvoice app revoke ID`), and, for Remove, its folder
+    # then moved to .trash/ (a move, not a delete, but the agent is gone from
+    # the list). Both start only from runRevoke(), which only the two wrappers
+    # revokeAgent() and removeAgent() call, and only a DangerButton's
+    # onConfirmed calls those. The move is started only by moveToTrash(),
+    # which only revokeDone() calls, after a revoke that worked.
+    "app revoke": ({"ApplicationAgentsPage.qml": ["runRevoke"]},
+                   [call("revokeAgent"), call("removeAgent"), call("runRevoke"), start("revoker")]),
+    # `agentvoice app remove ID` (the daemon revokes, then moves the folder to
+    # .trash/ itself): built in the same function, reached only through the
+    # removeAgent() wrapper that a DangerButton's onConfirmed calls.
+    "app remove": ({"ApplicationAgentsPage.qml": ["runRevoke"]}, [call("removeAgent")]),
 }
 
 # How each verb looks where it is built.
@@ -125,6 +138,8 @@ SPELLING = {
     "agents env clear": '"env", page.target, "clear"]',
     "stats clear": '"stats", "clear"',
     "stop-agent --background": '"--background"]',
+    "app revoke": '"app", "revoke"',
+    "app remove": '"app", "remove"',
 }
 
 # Functions a call may sit in without a confirmation of its own, because
@@ -140,7 +155,11 @@ WRAPPERS = {("AgentFolders.qml", "function remove"), ("AgentFolders.qml", "funct
             ("AgentFolders.qml", "function resetAgent"),
             ("pages/ChatsPage.qml", "function deleteAllChats"),
             ("pages/OtherSettingsPage.qml", "function clearStats"),
-            ("Panel.qml", "function stopAgentBackground")}
+            ("Panel.qml", "function stopAgentBackground"),
+            ("pages/ApplicationAgentsPage.qml", "function revokeAgent"),
+            ("pages/ApplicationAgentsPage.qml", "function removeAgent"),
+            ("pages/ApplicationAgentsPage.qml", "function runRevoke"),
+            ("pages/ApplicationAgentsPage.qml", "function revokeDone")}
 
 
 def _built_in(scanned, spelling):

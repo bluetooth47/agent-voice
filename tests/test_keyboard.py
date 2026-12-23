@@ -311,7 +311,10 @@ def test_the_popups_agent_controls_are_in_reading_order_and_named():
     head = [targets.index(f'out.push("{t}")') for t in ("agent-chat", "agent-settings")]
     service = targets.index('out.push("service")')
     order = [targets.index(f'out.push("{t}")') for t in ("type", "agent-review")]
-    assert head[0] < head[1] < service < chip < stop < bg < order[0] < order[1]
+    # ET: Talk is where Stop is when there is nothing to stop -- right after
+    # the chip, the same place in the order.
+    talk = targets.index('else out.push("agent-talk:" + key)')
+    assert head[0] < head[1] < service < chip < stop < bg < talk < order[0] < order[1]
     for name, target in (("popupAgentChat", "agent-chat"), ("popupAgentSettings", "agent-settings"),
                          ("popupAgentReview", "agent-review")):
         at = panel.index(f'objectName: "{name}"')
@@ -335,6 +338,12 @@ def test_the_popups_agent_controls_are_in_reading_order_and_named():
     assert ': "Stop " + chip.agentName' in block
     assert "Accessible.onPressAction: voice.pressChipStop(chip.agentKey)" in block
     assert "onClicked: voice.pressChipStop(chip.agentKey)" in block
+    talk = panel[panel.index("id: talkBox"):]
+    talk = talk[:talk.index("Accessible.onPressAction")]
+    assert 'voice.cursorOn("agent-talk:" + chip.agentKey)' in talk
+    assert 'Accessible.name: "Talk to " + chip.agentName' in talk
+    assert "onClicked: voice.talkTo(chip.agentKey)" in talk
+    assert panel.count("Accessible.onPressAction: voice.talkTo(chip.agentKey)") == 1
     # One box: the Stop sits inside the chip's Button, and a picked chip is
     # drawn at the same size (no tick, no bold label). The name is centred
     # with the Stop's room kept on both sides, busy or not, so it does not

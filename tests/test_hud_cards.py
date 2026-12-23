@@ -774,3 +774,68 @@ def test_reply_waiting_is_published_before_the_first_speaker_lets_go(daemon, mon
     spoke = next(i for i, (_, p) in enumerate(payloads) if state_of(p, "sora") == "speaking")
     assert not [p for _, p in payloads[spoke:] if state_of(p, "sora") == "waiting"]
     assert not sora.waiting
+
+
+# --- an application agent (E4a) ----------------------------------------------------
+
+@pytest.fixture
+def app_world(tmp_path, monkeypatch, daemon):
+    """The daemon with one approved application agent, Web agent, from the
+    example manifest in a scratch folder, listening off; nothing runs."""
+    import shutil
+    import subprocess
+
+    import appagents
+    import runtime
+    import tooldetect
+    from adapters.claude_code import ClaudeCode
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "claude" / "skills").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    root = tmp_path / "app-agents"
+    shutil.copytree(ROOT / "docs" / "app-agents" / "examples" / "web-agent", root / "web-agent")
+    monkeypatch.setattr(runtime, "app_agents_dir", lambda: root)
+    monkeypatch.setattr(appagents, "manifests_dir", lambda: root)
+    monkeypatch.setattr(runtime, "_fingerprint_key", lambda: b"k" * 32)
+    monkeypatch.setattr(tooldetect, "tool_key", lambda: b"k" * 32)
+    shell = tmp_path / "shell.json"
+    monkeypatch.setattr(runtime, "SHELL_JSON", shell)
+    monkeypatch.setattr(ClaudeCode, "APP_SUPPORT", {
+        w: {r: "enforced" for r in appagents.RULES[w]} for w in ("person", "callers")})
+    monkeypatch.setattr(ClaudeCode, "available", lambda self: True)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    runtime.use_app_cache(False)
+
+    def settings(**values):
+        shell.write_text(json.dumps({"bar": {"layout": {"right": [
+            {"id": runtime.PLUGIN_ID, **values}]}}}))
+    settings()
+    agent = runtime.Config().app_view().listing.get("web-agent")
+    settings(appAgentApprovals=[{
+        "id": agent.id, "fingerprint": agent.fingerprint, "parts": agent.parts,
+        "approved": agent.manifest, "level": agent.manifest["level"], "listen": False,
+        "program": "", "model": "", "effort": "", "at": "2026-12-19T10:00:00Z"}])
+    daemon.cfg = runtime.Config()
+    daemon.agent.posture = lambda level: f"{level} here"
+    daemon.enabled, daemon.locked, daemon.yielded = True, False, False
+    daemon._main.name, daemon._main.label = "theo", "Theo"
+    daemon.pipe = type("P", (), {"conversation": False, "phrase": "theo",
+                                 "names": ["theo"], "unheard": {}})()
+    daemon.reconcile_crew()
+    return daemon
+
+
+def test_an_application_agent_has_a_card_while_it_holds_the_floor(app_world):
+    """Built by the daemon from its approval (listening off: still built),
+    it holds the floor when the person talks to it and has a card then,
+    labelled with its name, like any voice agent."""
+    d = app_world
+    p = d.crew["web-agent"]
+    d.start_open_mic(p, say=False)
+    payload = written(d)
+    c = card(payload, "web-agent")
+    assert c is not None and c["floor"] is True and c["label"] == "Web agent"
+    assert payload["floor"]["id"] == "web-agent"
+    d.end_open_mic("turned off")
+    assert card(written(d), "web-agent") is None, "no floor, no turn: no card"

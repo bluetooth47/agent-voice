@@ -6,8 +6,9 @@ It speaks MCP's JSON-RPC by hand, with the standard library only, because it
 starts with every agent process and the daemon's venv is not the place to
 grow a dependency for forty lines of protocol.
 
-argv is `desktop_mcp.py <program> [<agent id>]`, the same convention as
-permission_hook.py, so a question this asks is filed as that agent's.
+argv is `desktop_mcp.py <program> [<agent id> [<caller> <fingerprint>]]`,
+the same convention as permission_hook.py, so a question this asks is filed
+as that agent's, and an application agent's carries who asked for it.
 
 What it can do, and who decides:
 
@@ -699,15 +700,29 @@ def serve(stdin=sys.stdin, stdout=sys.stdout, handler=None) -> None:
             stdout.flush()
 
 
-def servers(program: str, named: str = "") -> dict:
+def _who(program: str, named: str, caller: str, fingerprint: str) -> list[str]:
+    """The positional words after this file's path, as permission_hook reads
+    them: the program, the agent id ("" or left out for the main agent),
+    and for an application agent the caller word and the fingerprint it was
+    launched under (E2a, G1 item 9). Every question this server puts --
+    decide() under --guard, the screenshot's own -- reads them, so each one
+    carries the caller. A caller with no id or no fingerprint is still
+    passed, and the hook's gate then denies every tool: malformed is never
+    dropped to a voice agent's rules."""
+    if caller:
+        return [program, named, caller, fingerprint]
+    return [program] + ([named] if named else [])
+
+
+def servers(program: str, named: str = "", caller: str = "", fingerprint: str = "") -> dict:
     """This server's entry under `mcpServers`, for one agent."""
-    args = [str(Path(__file__).resolve()), program] + ([named] if named else [])
+    args = [str(Path(__file__).resolve())] + _who(program, named, caller, fingerprint)
     return {SERVER: {"type": "stdio", "command": sys.executable, "args": args}}
 
 
-def mcp_config(program: str, named: str = "") -> str:
+def mcp_config(program: str, named: str = "", caller: str = "", fingerprint: str = "") -> str:
     """The `--mcp-config` JSON that starts this server for one agent."""
-    return json.dumps({"mcpServers": servers(program, named)})
+    return json.dumps({"mcpServers": servers(program, named, caller, fingerprint)})
 
 
 #: What Codex strips from an MCP server's environment and the tools need:
@@ -718,14 +733,18 @@ CODEX_ENV = ("HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"
              "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP")
 
 
-def codex_config(program: str, named: str = "", guard: bool = True) -> list[str]:
+def codex_config(program: str, named: str = "", guard: bool = True,
+                 caller: str = "", fingerprint: str = "") -> list[str]:
     """The `-c` options that start this server inside one `codex exec`.
 
     Codex's own approval is set to "approve" for this server only: in exec it
     has no way to ask, so it refused every change ("requires approval, but
     approval policy is never"). Below trusted, --guard moves the asking here.
+    An application agent's caller word and fingerprint go in the same places
+    as for Claude (E2a; whether its server always gets --guard is E4a's and
+    E6c's).
     """
-    args = [str(Path(__file__).resolve()), program] + ([named] if named else [])
+    args = [str(Path(__file__).resolve())] + _who(program, named, caller, fingerprint)
     if guard:
         args.append("--guard")
     key = f"mcp_servers.{SERVER}"

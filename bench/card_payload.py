@@ -17,8 +17,10 @@ and after, and compare:
 Writes only into a scratch runtime folder; reads nothing real.
 """
 import json
+import atexit
 import os
 import random
+import shutil
 import statistics
 import sys
 import tempfile
@@ -27,6 +29,8 @@ import time
 from pathlib import Path
 
 os.environ["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="agentvoice-card-bench-")
+# Removed at exit (G3: a scratch folder left in /tmp by every run).
+atexit.register(shutil.rmtree, os.environ["XDG_RUNTIME_DIR"], ignore_errors=True)
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 sys.dont_write_bytecode = True
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent

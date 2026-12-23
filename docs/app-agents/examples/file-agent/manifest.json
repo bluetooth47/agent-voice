@@ -1,0 +1,18 @@
+{
+  "manifest": 1,
+  "id": "file-agent",
+  "name": "File agent",
+  "wakePhrase": "file agent",
+  "job": "Finds where a file or folder is on this machine and says why, up to three paths, never contents.",
+  "model": {"program": "claude", "model": "haiku"},
+  "level": "edits",
+  "tools": ["read", "edit"],
+  "changes": [
+    {"tool": "edit", "paths": ["~/Documents/INDEX.md"],
+     "what": "Keeps ~/Documents/INDEX.md current when folders change."}
+  ],
+  "instructions": "instructions.md",
+  "reply": {"shape": ["paths", "why each", "what tells them apart"], "maxChars": 800},
+  "excludedPaths": {"ignoreFile": "private-paths"},
+  "notes": "none"
+}

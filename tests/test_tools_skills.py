@@ -135,6 +135,7 @@ def test_a_switch_turned_off_reaches_a_warm_process(cfg_factory, monkeypatch, tm
     a = ClaudeCode(named="sora")
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     assert d.apply_extras(a, P("sora")) is True
     assert a.browser_tools is True and "--chrome" in a._argv("", None)
     cancelled.clear()
@@ -155,6 +156,8 @@ def test_one_agents_switch_leaves_the_others_alone(cfg_factory, monkeypatch, tmp
                 omarchy_root(tmp_path))
     main, sora = ClaudeCode(), ClaudeCode(named="sora")
     main.cancel = sora.cancel = lambda: None
+    main.reload_settings = main.cancel    # a settings reload (HPB round 1, S3)
+    sora.reload_settings = sora.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(main, P(""))
     d.apply_extras(sora, P("sora"))
     assert (main.desktop_tools, sora.desktop_tools) == (True, False)
@@ -169,6 +172,8 @@ def test_the_omarchy_switch_per_agent(cfg_factory, monkeypatch, tmp_path):
     d = _daemon(cfg_factory(omarchySkill=True, voiceAgents=agents), monkeypatch, root)
     main, hazel = ClaudeCode(), Codex(named="hazel")
     main.cancel = hazel.cancel = lambda: None
+    main.reload_settings = main.cancel    # a settings reload (HPB round 1, S3)
+    hazel.reload_settings = hazel.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(main, P(""))
     d.apply_extras(hazel, P("hazel"))
     assert main.skill_dir == root
@@ -670,6 +675,7 @@ def test_a_turn_that_replaces_a_running_one_gets_the_new_switches(cfg_factory, m
     p = Persona("sora", d.cfg.agents()[0])
     p.id, p.agent = "sora", ClaudeCode(named="sora")
     p.agent.cancel = lambda: None
+    p.agent.reload_settings = p.agent.cancel    # a settings reload (HPB round 1, S3)
     d._main = Persona("", {})
     d.reconcile_agent_files = lambda: None
     d.reconcile_parts = lambda: None
@@ -683,11 +689,17 @@ def test_a_turn_that_replaces_a_running_one_gets_the_new_switches(cfg_factory, m
 
 
 def test_the_bench_skills_variant_hands_claude_three_skills_and_keeps_the_folders(
-        cfg_factory, monkeypatch, tmp_path):
+        cfg_factory, monkeypatch, tmp_path, short_tmp):
     sys.path.insert(0, str(ROOT / "bench"))
     import runtime
     import start_bench
     monkeypatch.setattr(omarchy_skill, "plugin_dir", lambda: None)
+    # The bench's synthetic skills folder (removed at its exit) made in a
+    # short folder of this test's, removed after it, never left to a
+    # worker's exit (G3 round 1). Short: the skills index names each
+    # skill's full path within the preamble's budget.
+    monkeypatch.setattr("tempfile.tempdir", str(short_tmp))
+    monkeypatch.setattr(start_bench, "_SYNTHETIC", {})      # its cache, this test's own
     cfg = cfg_factory(omarchySkill=False, mainProgram="claude", phrase="theo",
                       voiceAgents=[{"id": "sora", "name": "sora", "agent": "claude", "level": "ask"},
                                    {"id": "hz", "name": "hazel", "agent": "codex", "level": "trusted"}])
@@ -825,6 +837,7 @@ def test_every_turn_is_caught_up_not_only_one_that_replaced_another(cfg_factory,
     p = Persona("sora", d.cfg.agents()[0])
     p.id, p.agent = "sora", ClaudeCode(named="sora")
     p.agent.cancel = lambda: None
+    p.agent.reload_settings = p.agent.cancel    # a settings reload (HPB round 1, S3)
     d._main = Persona("", {})
     d.reconcile_agent_files = lambda: None
     d.reconcile_parts = lambda: None
@@ -840,11 +853,13 @@ def test_every_turn_is_caught_up_not_only_one_that_replaced_another(cfg_factory,
     assert seen == [False]
 
 
-def test_the_bench_skills_variant_keeps_the_agents_own_skills(cfg_factory, monkeypatch, tmp_path):
+def test_the_bench_skills_variant_keeps_the_agents_own_skills(cfg_factory, monkeypatch, tmp_path,
+                                                            short_tmp):
     sys.path.insert(0, str(ROOT / "bench"))
     import start_bench
     monkeypatch.setattr(omarchy_skill, "plugin_dir", lambda: None)
-    start_bench._SYNTHETIC.clear()
+    monkeypatch.setattr("tempfile.tempdir", str(short_tmp))      # as above
+    monkeypatch.setattr(start_bench, "_SYNTHETIC", {})
     cfg = cfg_factory(omarchySkill=False, voiceAgents=[
         {"id": "sora", "name": "sora", "agent": "claude", "level": "ask"}])
     agentfs.migrate(cfg)

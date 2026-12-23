@@ -126,6 +126,10 @@ def synthetic_skills(omarchy_root, me="main"):
     import shutil
     import paths
     scratch = Path(tempfile.mkdtemp(prefix="av-skills-"))
+    # Removed at exit, not here: what was built from it is used after this
+    # returns (G3: one was left in /tmp by every run).
+    import atexit
+    atexit.register(shutil.rmtree, scratch, ignore_errors=True)
     real = {me: paths.AGENTS_DIR / me / "skills", "communal": paths.COMMUNAL_DIR / "skills"}
     saved = paths.DATA_DIR, paths.AGENTS_DIR, paths.COMMUNAL_DIR
     paths.DATA_DIR, paths.AGENTS_DIR, paths.COMMUNAL_DIR = (

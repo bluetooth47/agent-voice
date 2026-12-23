@@ -25,6 +25,15 @@ export PYTHONDONTWRITEBYTECODE=1
 SNAP="$(mktemp -d "${TMPDIR:-/tmp}/agentvoice-check.XXXXXX")" ||
   { say "scratch folder" "FAIL: mktemp"; exit 1; }
 trap 'rm -rf "$SNAP"' EXIT
+# G3: everything this run starts gets a temp folder of its own (TMPDIR, so
+# every child, pytest worker and bare mktemp lands in it), checked empty
+# before check 14: tests that left temp folders behind once ran /tmp out of
+# inodes. pytest's tmp_path root stays in the real temp folder, where
+# pytest keeps and prunes it itself.
+RUN_TMP="$(mktemp -d "$SNAP/run.XXXXXX")" ||
+  { say "scratch folder" "FAIL: mktemp"; exit 1; }
+export PYTEST_DEBUG_TEMPROOT="${PYTEST_DEBUG_TEMPROOT:-${TMPDIR:-/tmp}}"
+export TMPDIR="$RUN_TMP"
 tree_files() { (cd "$ROOT" && find . -path ./.git -prune -o -print0) | LC_ALL=C sort -z; }
 touch "$SNAP/marker" && tree_files > "$SNAP/before" ||
   { say "the check writes nothing in the tree" "FAIL: could not list the tree"; exit 1; }
@@ -445,6 +454,35 @@ else
   say "qmllint not installed, skipping QML check" "--"
 fi
 
+# 11b. the installed Claude Code is the version the guard was recorded on.
+# Two pieces of permission_hook.py copy Claude Code 2.1.x instead of asking
+# it -- grep_globs (its Grep glob split and `./` anchoring) and
+# TRANSCRIPT_NAMES (where it keeps transcripts) -- and an application
+# agent's launch refuses any turn whose init reports a version other than
+# ClaudeCode.APP_RECORDED_CLI. So an update is found here, naming both
+# versions and what to re-check, not by a refused turn or a guard that has
+# quietly stopped matching. `claude --version` only: no turn, no sign-in, no
+# credentials read; a cold stub is never run (it would install Claude
+# Code). No claude at all (the installer-in-a-box, the bare runner) is "not
+# run", never a pass. Anything else that is not a clean answer -- a crash,
+# an exit code it does not give -- is a FAIL.
+out=$("${PY:-python3}" "$ROOT/bench/claude_version_check.py" "$ROOT" 2>&1)
+rc=$?
+if (( rc == 0 )) && [[ $out == "ok "* ]]; then
+  say "Claude Code is the version its guard records" "${out}"
+elif (( rc == 3 )) && [[ $out == "not run ("* ]]; then
+  say "Claude Code version $(tail -1 <<<"$out")" "--"
+else
+  say "Claude Code is the version its guard records" "FAIL"
+  if (( rc == 1 )) && [[ $out == "FAIL: "* ]]; then
+    sed 's/^FAIL: //' <<<"$out" | fold -s -w 76 | sed 's/^/    /'
+  else
+    echo "    bench/claude_version_check.py exited $rc:"
+    tail -20 <<<"$out" | sed 's/^/    /'
+  fi
+  fail=1
+fi
+
 # 12. the real installer, against a machine that is not this one. Opt-in: it
 # runs four installs and downloads ~100MB each, so it belongs before a release
 # rather than before every commit. Every install bug so far hid behind
@@ -460,6 +498,53 @@ if [[ -n ${AGENTVOICE_BOX:-} ]]; then
 else
   say "installer-in-a-box not run (AGENTVOICE_BOX=1)" "--"
 fi
+
+# 12b. the bench's sandboxed route, for real: a bubblewrap sandbox, the
+# installed venv's daemon and a FAKE claude, no model turn
+# (bench/app-agents/test_route_sandbox.py), and the application agent's init
+# question asked across that sandbox's own pid namespace
+# (bench/app-agents/test_route_init_sandbox.py). Not under tests/, because the
+# `full` CI job runs `pytest tests` with no skips allowed and has no sandbox,
+# venv or models; so each is its own line here, and says plainly when it did
+# not run -- never a skip, never a silent pass. Each file's own `python FILE`
+# answers why it cannot run here (nothing when it can). That answer is only
+# believed when it exits 0 with no traceback: a file that crashes (an import
+# that broke, a check that raised) is a FAIL, not a reason. And a run whose
+# summary has any "skipped" is a FAIL too: the file said it could run, so a
+# skip there is a test that did not. Same interpreter and flags as the tests
+# step; they write nothing in the tree (check 14 still proves that).
+for bench_sb in "bench sandbox:test_route_sandbox.py" "bench init sandbox:test_route_init_sandbox.py"; do
+  label=${bench_sb%%:*}
+  BENCH_SB="$ROOT/bench/app-agents/${bench_sb#*:}"
+  if [[ ! -x $PY ]] || ! "$PY" -c "import pytest" 2>/dev/null; then
+    say "$label not run (no pytest)" "--"
+    continue
+  fi
+  why=$("$PY" "$BENCH_SB" 2>&1)
+  rc=$?
+  if (( rc != 0 )) || grep -q '^Traceback ' <<<"$why"; then
+    say "$label" "FAIL"
+    echo "    python ${bench_sb#*:} exited $rc:"
+    echo "$why" | tail -20 | sed 's/^/    /'
+    fail=1
+  elif [[ -n $why ]]; then
+    say "$label not run ($(tail -1 <<<"$why"))" "--"
+  elif out=$("$PY" -m pytest -p no:cacheprovider -q "$BENCH_SB" 2>&1); then
+    last=$(tail -1 <<<"$out")
+    if grep -qi 'skipped' <<<"$last"; then
+      say "$label" "FAIL"
+      echo "    a test was skipped after the file said it could run:"
+      echo "$out" | tail -20 | sed 's/^/    /'
+      fail=1
+    else
+      say "$label" "$last"
+    fi
+  else
+    say "$label" "FAIL"
+    echo "$out" | tail -20 | sed 's/^/    /'
+    fail=1
+  fi
+done
 
 # 13. the behavioural tests, when pytest is available
 if [[ -x $PY ]] && "$PY" -c "import pytest" 2>/dev/null; then
@@ -503,6 +588,32 @@ elif [[ -n ${AGENTVOICE_STRICT:-}${CI:-}${AGENTVOICE_NO_SKIPS:-} ]]; then
 else
   say "tests" "skipped (pip install -r requirements-dev.txt)"
 fi
+
+# 13b. the run left nothing in its temp folder (above, at RUN_TMP). The
+# suite checks its own (tests/conftest.py); this covers everything else the
+# check started too. A folder that cannot be listed is a failure, never an
+# empty one. Emptiness is find's first entry, never a listing's text (G3
+# round 2: where ls prints control characters as they are, a name that is
+# only a newline lists as an empty line, which `[[ -n ... ]]` takes for
+# nothing; coreutils 9.12 happens to print "?"); the names are printed
+# after, C-quoted.
+# leftovers DIR: 0 when empty, 1 and its names when not, 2 when unlistable.
+leftovers() {
+  local any
+  any=$(find "$1" -mindepth 1 -maxdepth 1 -printf x -quit 2>/dev/null) || return 2
+  [[ $any == x ]] || return 0
+  ls -A --quoting-style=c -- "$1" 2>&1
+  return 1
+}
+left_tmp=$(leftovers "$RUN_TMP")
+case $? in
+  0) say "the run left nothing in its temp folder" "ok" ;;
+  1) say "the run left nothing in its temp folder" "FAIL"
+     sed 's/^/    /' <<<"$left_tmp" | head -20
+     fail=1 ;;
+  *) say "the run left nothing in its temp folder" "FAIL: could not list it"
+     fail=1 ;;
+esac
 
 # 14. the check wrote nothing in the tree (the master plan's "static check
 # 15": the fifteenth line this prints). Last, so it covers everything above,

@@ -68,7 +68,10 @@ def test_spin_can_run_a_shell_function(tmp_path):
         'rc=$?\n'
         f'echo "rc=$rc"; cat {tmp_path}/out\n'
     )
-    env = {**os.environ, "TERM": "dumb",
+    # TMPDIR: spin() keeps the command's stderr in a `mktemp` file its
+    # callers remove; this harness does not, so it is made here, not in /tmp
+    # (G3: one was left in /tmp by every run of the suite).
+    env = {**os.environ, "TERM": "dumb", "TMPDIR": str(tmp_path),
            "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}
     done = subprocess.run(["bash", "-c", script], capture_output=True,
                           text=True, timeout=60, env=env)

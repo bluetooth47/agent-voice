@@ -59,6 +59,8 @@ from typing import Iterator
 from .base import (
     Adapter, Chunk, Drain, Watchdog, feed, installed,
     stop_tree,
+    KILL_CODES,
+    cut_short_error,
 )
 from .listed_models import ListedModels, parse_gemini
 
@@ -160,15 +162,88 @@ def folder_trust(path: str) -> tuple[bool, str]:
     return False, NEVER_ASKED
 
 
+# --- application agents (E6g; G1 items 9, 11) ------------------------------------
+#
+# Why each rule is refused on Gemini, read from this adapter and from
+# gemini-cli 0.74.1's own bundle (its policies/plan.toml and yolo.toml, its
+# hook runner and its GEMINI.md loader), never from a recorded turn: a row
+# says "enforced" only where a recorded turn shows it, and none can be: Gemini
+# CLI no longer runs a turn for an individual Code Assist sign-in (NO_TURN).
+# Each reason is at most 200 characters, the most appagents.backend_refusal
+# shows the person.
+#
+# What Gemini has that could carry a rule, and why it does not yet:
+#   - BeforeTool hooks (a command before each tool, which can block it) could
+#     run Agent Voice's guard, but the guard (permission_hook.py) reads only
+#     Claude Code's hook input and tool names; Gemini's are its own
+#     (read_file, write_file, replace, run_shell_command, glob, grep_search,
+#     list_directory, read_many_files, web_fetch, google_web_search,
+#     save_memory, activate_skill, MCP tools). fullGuard, excludedPaths,
+#     callerLimit and declaredChanges all wait on that guard.
+#   - The policy engine (`--admin-policy` files, the highest tier) and system
+#     settings (GEMINI_CLI_SYSTEM_SETTINGS_PATH: tools.core, MCP servers,
+#     context file names) could narrow the tool set, but rules match a tool's
+#     arguments as text, which cannot judge a path the way G1 item 5 does
+#     (written and resolved, every file a search reads).
+#   - Its approval modes are not Agent Voice's levels: plan mode's own policy
+#     lets a headless run write plan files and call exit_plan_mode
+#     (`interactive = false` -> allow), and yolo allows every tool.
+#: Said in every row: whatever Gemini could enforce, no turn can show it while
+#: the CLI refuses the sign-in (the error, sanitized, is
+#: tests/fixtures/app-agents/gemini/cli-refuses-account.json, not a turn).
+NO_TURN = "; and no turn can be recorded: Gemini CLI refuses Code Assist for individuals"
+_LEVEL = ("refused: Gemini's approval modes are not Agent Voice's guard: plan mode lets a "
+          "headless run leave it, yolo allows all" + NO_TURN)
+_TOOLS = ("refused: Gemini gets no tool list or policy, so it has its shell, writes, web, "
+          "memory, and any MCP, skills, GEMINI.md" + NO_TURN)
+_FULL_GUARD = ("refused: nothing hands Gemini the permission hook, which reads only Claude "
+               "Code's tool names, so no tool reaches it" + NO_TURN)
+_EXCLUDED = ("refused: no guard judges reads; Gemini's policy rules match arguments as text, "
+             "blind to links and to what a search reads" + NO_TURN)
+_CALLER_LIMIT = ("refused: no channel for the caller word: Gemini runs no guard of Agent "
+                 "Voice's to carry it, so lower-wins cannot run" + NO_TURN)
+_DECLARED = ("refused: nothing judges writes or commands against declared changes: yolo runs "
+             "all, plan refuses all but plan files" + NO_TURN)
+_NO_CREW_OUT = ("refused: no crew server, but at Trusted its shell can run agentvoice and its "
+                "file tools reach the runtime folder" + NO_TURN)
+
+
 class Gemini(Adapter):
     name = "gemini"
 
+    #: Which application agent rules Gemini enforces (G1 item 11): none, each
+    #: with its reason above. A manifest on Gemini is refused naming the first
+    #: rule it needs (appagents.backend_refusal, at build and at every launch),
+    #: and send() refuses again before starting a process (_app_refusal).
+    APP_SUPPORT = {
+        "person": {
+            "level": _LEVEL,
+            "tools": _TOOLS,
+            "fullGuard": _FULL_GUARD,
+            "excludedPaths": _EXCLUDED,
+        },
+        "callers": {
+            "level": _LEVEL,
+            "tools": _TOOLS,
+            "fullGuard": _FULL_GUARD,
+            "excludedPaths": _EXCLUDED,
+            "callerLimit": _CALLER_LIMIT,
+            "declaredChanges": _DECLARED,
+            "noCrewOut": _NO_CREW_OUT,
+        },
+    }
+
     def __init__(self, model: str | None = None, spoken: bool = True,
                  cwd: str | None = None, approval_mode: str | None = None,
-                 ask_permission: bool = True):
+                 ask_permission: bool = True, named: str = ""):
         self.model = model
         self.spoken = spoken
         self.cwd = cwd
+        #: The agent's id, "" for the main agent and for a throwaway turn
+        #: (chat naming). Taken so that a launch whose id an application agent
+        #: claims is refused even when it lost its caller word and fingerprint
+        #: (G1 item 9; _app_refusal). Nothing else here reads it.
+        self.named = named
         # There is no way to prompt from here, so asking for permission means
         # choosing the mode that cannot act: `plan` is Gemini's documented
         # read-only mode. `yolo` is the unattended one and is only used when
@@ -281,7 +356,72 @@ class Gemini(Adapter):
             argv += ["-m", self.model]
         return argv
 
+    def _claimed(self, named) -> bool:
+        """True when `named` is an id an application agent claims (an approval
+        entry or a manifest folder: runtime.Config.app_claimed, a name lookup).
+        "" is not; anything that is not a string is. A lookup that raises is
+        left to the caller's catch, which refuses."""
+        if named == "":
+            return False
+        if not isinstance(named, str):
+            return True
+        from runtime import Config
+        return bool(Config().app_claimed(named))
+
+    def _app_refusal(self) -> str:
+        """Why this launch is not started as an application agent, "" when it
+        is not one or may be.
+
+        It is one when it was handed a caller word or a fingerprint (anything
+        but the empty string, a non-string included), or when its id is one
+        an application agent claims (G1 item 9), so a launch that lost both
+        words is not taken for a voice agent's. Then every rule for its side
+        of the table (person or callers) must be "enforced", not only those
+        this manifest needs: the adapter never sees the manifest, so it asks
+        for the most any manifest could need. And a launch with no id, no
+        caller or no fingerprint of the right shape is malformed, whatever
+        the table says. The daemon checks first (program_refusal,
+        app_launch_check); this is the last word before a process exists.
+        Every read is inside the catch: a marker or a check that raises
+        refuses."""
+        try:
+            caller, fingerprint, named = self.caller, self.app_fingerprint, self.named
+            if caller == "" and fingerprint == "" and not self._claimed(named):
+                return ""
+            import appagents
+            from permission_hook import _FP_WORD, _ID_WORD
+            from runtime import PERSON_CALLER
+            who = "person" if caller == PERSON_CALLER else "callers"
+            table = self.APP_SUPPORT
+            why = appagents.table_problem(table)
+            if why:
+                return f"Agent Voice did not start it on gemini: {why}."
+            for rule in appagents.RULES[who]:
+                answer = table[who][rule]
+                if answer != appagents.ENFORCED:
+                    side = "for you" if who == "person" else "for other agents"
+                    return (f"Agent Voice did not start it: gemini cannot enforce {rule} "
+                            f"{side}: {answer[len(appagents.REFUSED):].strip()}")
+            if not (isinstance(named, str) and _ID_WORD.fullmatch(named)
+                    and isinstance(fingerprint, str) and _FP_WORD.fullmatch(fingerprint)):
+                return ("Agent Voice did not start it: an application agent needs its own id "
+                        "and the approval it is started under.")
+            if not (isinstance(caller, str)
+                    and (caller == PERSON_CALLER or _ID_WORD.fullmatch(caller))):
+                return ("Agent Voice did not start it: an application agent is started only "
+                        "for someone, the person or an agent, and this launch did not say who.")
+            return ""
+        except Exception as e:  # noqa: BLE001 -- unsure is refused, not let through
+            return (f"Agent Voice did not start it: whether gemini may run an application "
+                    f"agent could not be checked ({type(e).__name__})")
+
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
+        # An application agent on Gemini starts no process while its support
+        # table refuses a rule: nothing below would enforce it (E6g).
+        why = self._app_refusal()
+        if why:
+            yield Chunk(error=why)
+            return
         prompt = self.with_preamble(text)
         argv = self._argv(text, session_id)
 
@@ -345,7 +485,12 @@ class Gemini(Adapter):
                 # tells nobody anything.
                 yield Chunk(error=self.why_unavailable())
                 return
-            if code != 0 and not got_text and code not in (-15, 143, -9, 137):
+            if code in KILL_CODES and not self._we_stopped(proc):
+                # HPB round 2: killed from outside, mid-answer or before it:
+                # an error and no `done`, so no half answer is handed on.
+                yield Chunk(error=cut_short_error("gemini", code))
+                return
+            if code != 0 and not got_text and code not in KILL_CODES:
                 err = errors.text().splitlines()
                 yield Chunk(error=(err[-1] if err else f"gemini exited {code}"))
         finally:
@@ -363,8 +508,16 @@ class Gemini(Adapter):
         # adapter against a Gemini endpoint instead.
         yield Chunk(done=True)
 
+    def _we_stopped(self, proc) -> bool:
+        """Whether cancel() stopped `proc` (HPB round 2)."""
+        with self._lock:
+            return getattr(self, "_stopped_proc", None) is proc
+
     def cancel(self) -> None:
         with self._lock:
             proc = self._proc
+            # Marked under the lock its turn registers the process under, so
+            # the turn tells our stop from a kill from outside (HPB round 2).
+            self._stopped_proc = proc
         if proc and proc.poll() is None:
             stop_tree(proc, signal.SIGTERM)

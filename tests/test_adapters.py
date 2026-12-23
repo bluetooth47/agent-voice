@@ -82,13 +82,17 @@ class TestPermissionPosture:
     def test_claude_adds_the_hook_when_asked_to(self):
         assert "--settings" in ClaudeCode(ask_permission=True)._argv("x", None)
 
-    def test_trusted_hooks_only_the_writing_tools(self):
+    def test_trusted_hooks_the_writing_tools_and_the_reads(self):
         # The orders guard: Trusted still hooks the tools that can write,
-        # not reads, and not the browser when the browser is off.
+        # and not the browser when the browser is off. Since G1 also the
+        # reads and searches, so the agents' trash is refused at Trusted
+        # (permission_hook.trash_refusal); the hook allows the rest of them
+        # there unjudged, as before.
         import json
         argv = ClaudeCode(ask_permission=False)._argv("x", None)
         (entry,) = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"]
-        assert entry["matcher"] == "Bash|Write|Edit|MultiEdit|NotebookEdit"
+        assert entry["matcher"] == ("Bash|Write|Edit|MultiEdit|NotebookEdit"
+                                    "|Read|NotebookRead|Glob|Grep|Monitor|KillShell|KillBash")
 
     def test_the_hook_sees_every_tool(self):
         """The matcher is the limit of what the permission system can see, so
@@ -862,8 +866,12 @@ class TestResumeAcrossARebuild:
                                ask_permission=turn["level"] != "trusted")
             agent.crew_tools = False
             agent.spoken = False
-            want = turn["argv"]
+            want = list(turn["argv"])
             got = self._matcherless(agent._argv("", turn["resumed"]))
+            # Recorded again in G3 with Trusted's matcher as G1 made it (the
+            # reads, every shell tool, Monitor|KillShell|KillBash): no flag,
+            # the matcher included, may differ. To record again:
+            # tests/fixtures/resume/record-claude.sh.
             assert got == want, "the flags changed: record tests/fixtures/resume again"
             if turn["resumed"]:
                 assert got[got.index("--resume") + 1] == sid

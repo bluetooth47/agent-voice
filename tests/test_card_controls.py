@@ -544,11 +544,18 @@ def test_stop_on_a_card_is_for_its_own_agent_while_it_is_busy():
 def test_with_a_crew_the_big_stop_says_it_stops_everyone():
     """STOP runs `interrupt`, which stops every busy agent; drawn beside
     each chip's own stop it must not read as the same thing. With one agent
-    it is plain "Stop"."""
+    it is plain "Stop".
+
+    ET: "every agent" counts the application agents too (pickableKeys, the
+    main agent, the voice agents and the application agents published now).
+    They are personas of the crew, so `interrupt` stops their turns as well
+    (`_on_interrupt` stops every busy persona), and with the main agent and
+    one application agent the button read "Stop the reply" while it stopped
+    both."""
     panel = (ROOT / "Panel.qml").read_text()
     at = panel.index('objectName: "popupStop"')
     block = panel[panel.rindex("Button {", 0, at):panel.index("\n          }", at)]
-    assert "readonly property bool everyone: voice.agentKeys.length > 1" in block
+    assert "readonly property bool everyone: voice.pickableKeys.length > 1" in block
     assert 'text: everyone ? "Stop all" : "Stop"' in block
     assert re.search(r'Accessible\.name: .*\n\s*: everyone \? "Stop every agent"', block)
     assert "onClicked: voice.stopTurn()" in block

@@ -95,11 +95,23 @@ class SkillsUnknown(Exception):
     the skills it holds cannot be named, and so cannot be switched off."""
 
 
-def roots():
+def roots(claude_home: Path | None = None):
     """Where the CLIs keep their settings (tooldetect's, which honours
-    CLAUDE_CONFIG_DIR and CODEX_HOME; the tests point both at scratch)."""
+    CLAUDE_CONFIG_DIR and CODEX_HOME; the tests point both at scratch).
+    With `claude_home`, Claude Code's settings folder is that one instead:
+    runtime.resolve_claude_home's, for an application agent (G1 item 3),
+    handed in so this module needs no resolver of its own."""
     import tooldetect
-    return tooldetect.default_roots()
+    base = tooldetect.default_roots()
+    if claude_home is None:
+        return base
+    claude_home = Path(claude_home)
+    # The default folder (perhaps reached through a link): the CLI then
+    # keeps its global file beside it, ~/.claude.json.
+    default = os.path.realpath(claude_home) == os.path.realpath(base.home / ".claude")
+    return tooldetect.Roots(
+        claude_json=(base.home / ".claude.json") if default else claude_home / ".claude.json",
+        claude_dir=claude_home, codex_home=base.codex_home, home=base.home)
 
 
 def _shown(r, path) -> str:
@@ -200,16 +212,16 @@ def _aliases(name: str, folder: Path, plugin: str) -> set[str]:
     return {n for n in out if n and SKILL_REF.fullmatch(n)}
 
 
-def native_names(program: str) -> list[str]:
+def native_names(program: str, claude_home: Path | None = None) -> list[str]:
     """Every name a program's CLI might know a skill it finds by itself by,
     now: what is switched off when an agent's list cannot be read. Every
     folder is listed in full; SkillsUnknown when one cannot be, or holds
-    more than can be listed."""
+    more than can be listed. `claude_home`: as roots()."""
     family = FAMILY.get(program)
     if family is None:
         return []
     names: set[str] = set()
-    for src, name, folder, plugin in _places(roots(), strict=True):
+    for src, name, folder, plugin in _places(roots(claude_home), strict=True):
         if SOURCES[src]["family"] == family:
             names |= _aliases(name, folder, plugin)
     return sorted(names)
@@ -221,7 +233,7 @@ def native_names(program: str) -> list[str]:
 _ALIAS_MEMO: dict = {}
 
 
-def alias_map(program: str) -> dict[str, set[str]]:
+def alias_map(program: str, claude_home: Path | None = None) -> dict[str, set[str]]:
     """{a name: every name that skill goes by} for the skills `program`'s
     CLI finds by itself, from every one of them (the strict listing, not
     the pages' 200: Codex review of M11, pass 2). SkillsUnknown when they
@@ -230,7 +242,8 @@ def alias_map(program: str) -> dict[str, set[str]]:
     family = FAMILY.get(program)
     if family is None:
         return {}
-    places = [p for p in _places(roots(), strict=True) if SOURCES[p[0]]["family"] == family]
+    places = [p for p in _places(roots(claude_home), strict=True)
+              if SOURCES[p[0]]["family"] == family]
     stamp = []
     for _, name, folder, _ in places:
         try:
@@ -238,7 +251,8 @@ def alias_map(program: str) -> dict[str, set[str]]:
             stamp.append((str(folder), st.st_mtime_ns, st.st_size, st.st_ino))
         except OSError:
             stamp.append((str(folder), 0, -1, 0))
-    have = _ALIAS_MEMO.get(family)
+    memo = (family, str(claude_home or ""))
+    have = _ALIAS_MEMO.get(memo)
     if have is not None and have[0] == stamp:
         return have[1]
     out: dict[str, set[str]] = {}
@@ -246,7 +260,7 @@ def alias_map(program: str) -> dict[str, set[str]]:
         names = _aliases(name, folder, plugin)
         for n in names:
             out.setdefault(n, set()).update(names)
-    _ALIAS_MEMO[family] = (stamp, out)
+    _ALIAS_MEMO[memo] = (stamp, out)
     return out
 
 
@@ -408,16 +422,22 @@ def native_off(cfg, agent_id: str, program: str, own_names=()) -> list[str]:
     the caller then starts no turn rather than offer what nobody can see."""
     if FAMILY.get(program) is None:
         return []
+    # Where this agent's CLI looks: an application agent's Claude Code
+    # settings folder is the resolver's (runtime.Config.skills_home_for,
+    # G1 item 3), every other agent's tooldetect.default_roots().
+    home_for = getattr(cfg, "skills_home_for", None)
+    home = home_for(agent_id) if callable(home_for) else None
     off = cfg.skills_off_for(agent_id)
     names = set(own_names)
     if off is None:
-        names |= set(native_names(program))
+        names |= set(native_names(program) if home is None else native_names(program, home))
     else:
         names |= set(off)
         # And every other name a skill so named goes by (its folder's, its
         # front matter's), so the switch holds whichever the CLI uses. Not
         # knowing them all raises SkillsUnknown: the caller closes.
-        aliases = alias_map(program) if names else {}
+        aliases = ({} if not names else alias_map(program) if home is None
+                   else alias_map(program, home))
         for n in list(names):
             names |= aliases.get(n, set())
     return sorted(n for n in names if isinstance(n, str) and SKILL_REF.fullmatch(n))

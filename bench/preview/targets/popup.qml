@@ -22,6 +22,14 @@
 // the Type line, then Enter; every step and what the cursor is on is
 // logged, and what Enter ran lands in <out>.writes). Use
 // bench/preview/states/chip-stops.json as --state.
+//
+// Click to talk (ET), with bench/preview/states/chip-talk.json: no arg
+// shows Sora's chip with its Stop and Theo's and Hazel's with Talk in the
+// same place; "keys-talk" walks the cursor to Hazel's Talk and presses
+// Enter (the stub logs `agentvoice talk-to hazel` and the line on stdin in
+// <out>.talk); "talk-muted", with chip-talk-muted.json (the daemon saying
+// it is muted), presses Hazel's Talk: nothing is started, and the note
+// under the chips says why.
 import QtQuick
 import QtTest
 import Quickshell
@@ -74,6 +82,11 @@ ShellRoot {
           voice.open()
           if (voice.arg === "bgconfirm")
             Qt.callLater(function() { voice.pressChipStop("hazel") })
+          if (voice.arg === "talk-muted")
+            Qt.callLater(function() {
+              voice.talkTo("hazel")
+              console.warn("PREVIEW talk-muted: refused " + voice.widget.talkRefused + ": " + voice.widget.talkNote)
+            })
         }
       }
       // The state file is re-read on a poll; hold the poked state across it.
@@ -96,13 +109,15 @@ ShellRoot {
       readonly property string goal: voice.arg === "keys-stop" ? "agent-stop:sora"
                                      : voice.arg === "keys-bgstop" || voice.arg === "keys-bgconfirm" ? "agent-bgstop:hazel"
                                      : voice.arg === "keys-chat" ? "agent-chat"
-                                     : voice.arg === "keys-settings" ? "agent-settings" : "agent-review"
+                                     : voice.arg === "keys-settings" ? "agent-settings"
+                                     : voice.arg === "keys-talk" ? "agent-talk:hazel" : "agent-review"
       function here() { return String(voice.targets[voice.cursor] || "") + (voice.cursorActive ? "" : " (cursor off)") }
       Timer {
         id: keyWalk
         interval: 250
         repeat: true
-        running: ["keys-review", "keys-stop", "keys-bgstop", "keys-bgconfirm", "keys-chat", "keys-settings"].indexOf(voice.arg) >= 0
+        running: ["keys-review", "keys-stop", "keys-bgstop", "keys-bgconfirm", "keys-chat", "keys-settings",
+                  "keys-talk"].indexOf(voice.arg) >= 0
         onTriggered: {
           var content = voice.popupContent()
           if (!content || !voice.opened) return

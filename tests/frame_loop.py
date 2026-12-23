@@ -222,6 +222,19 @@ def drive(daemon, monkeypatch, items, *, pipe=None, clock=None, keep=()):
     monkeypatch.setattr(wake_listen, "frame_db", rms_db)
     monkeypatch.setattr("sys.stdout.isatty", lambda: False, raising=False)
 
+    # The CLI's mailbox (the command file, the typed folder) starts empty:
+    # it is in the runtime folder every test of this process shares, so a
+    # command or typed message another test left would be taken by this
+    # drive as the person's (G3 round 1: test_nothing_heard_and_too_short
+    # failed so, once, in a full run). A drive's own commands are actions
+    # in its script (command()).
+    from paths import RUNTIME_DIR
+    for left in [RUNTIME_DIR / "command", *(RUNTIME_DIR / "typed").glob("*.msg")]:
+        try:
+            if left.is_file() and not left.is_symlink():
+                left.unlink()
+        except OSError:
+            pass
     daemon.pipe = pipe or Pipe()
     daemon.enabled, daemon.locked, daemon.yielded = True, False, False
     for name in ("reconcile_lock", "reconcile_yield"):

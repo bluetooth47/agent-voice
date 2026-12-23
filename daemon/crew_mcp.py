@@ -6,8 +6,9 @@ Started for every Claude Code and Codex agent -- the two programs that take
 an MCP server from Agent Voice -- whatever `desktopTools` says: notes are
 not desktop tools.
 
-argv is `crew_mcp.py <program> [<agent id>] [--guard]`, the convention
-desktop_mcp.py and permission_hook.py share. The main agent's launcher
+argv is `crew_mcp.py <program> [<agent id> [<caller> <fingerprint>]]
+[--guard]`, the convention desktop_mcp.py and permission_hook.py share (an
+application agent's caller word and fingerprint since E2a). The main agent's launcher
 passes no id (the server reads a missing one as "", whose folder is
 `main`). `--guard` is Codex below Trusted, which has no hook: the server
 then reaches the hook's decision itself before a write. It is given on
@@ -45,6 +46,11 @@ arguments, sends the call over the daemon's socket `$RUNDIR/crew/calls.sock`
 the same connection for the answer (collab.py). The permission hook passes
 these tools (CREW_SELF_ASKED), and `--guard` does not ask about them,
 because the daemon asks: one question, not two.
+
+No chains (E4b2a): a server started with a caller word, or for an id an
+application agent claims, lists neither the collaboration tools nor the
+chat tools and refuses either if one is sent anyway (`starts_nothing`);
+the daemon refuses such a call too.
 
 Master plan M20 adds `chats_search` and `chats_read`: the person's saved
 chats, searched and read by the daemon (chat_search.py) under this agent's
@@ -319,6 +325,40 @@ def ext_id() -> str:
     return named() or "main"
 
 
+def caller_word() -> str:
+    """Who an application agent's process was started for (E2a, G1 item
+    9): argv 3, after its id; "" when none was given."""
+    return sys.argv[3] if len(sys.argv) > 3 else ""
+
+
+#: What a session that starts nothing is told when it calls a crew or chat
+#: tool anyway (E4b2a, G1 "no chains").
+STARTS_NOTHING = ("You are an application agent, so you can't start anything with other "
+                  "agents or search saved chats.")
+
+
+def starts_nothing() -> bool:
+    """No chains (E4b2a; G1 items 9 and 16): whether this server serves a
+    session that makes no outgoing Crew call and searches no saved chat --
+    one started with a caller word (another agent's question, or the
+    person's own conversation with an application agent), or one whose id
+    an application agent claims (Config.app_claimed: an approval or a
+    manifest folder, a lookup with nothing hashed). Then it lists no
+    collaboration tool and no chat tool, and refuses one sent anyway;
+    notes stay, for an agent whose manifest asked for them (the daemon
+    starts this server for nothing else). What cannot be read closes, for
+    a named agent."""
+    if len(sys.argv) > 3:
+        return True
+    who = named()
+    if not who:
+        return False
+    try:
+        return bool(_config().app_claimed(who))
+    except Exception:                   # noqa: BLE001 -- a guard closes
+        return True
+
+
 def quarantined() -> bool:
     """Whether this agent is quarantined (phase M8), read fresh. A list, or
     settings, that cannot be read say yes: what this guards is a write to
@@ -330,14 +370,42 @@ def quarantined() -> bool:
     return q is None or ext_id() in q
 
 
-def others() -> bool:
-    """Whether there is anyone else to work with: at least one extra agent
-    switched on. With the main agent alone the tools would offer nothing
-    but refusals."""
+def linked_apps(cfg, agent_id: str) -> int:
+    """How many approved application agents `agent_id` is linked to now (G1
+    item 22 row 4): the Crew read fresh, each one an id the manifests say is
+    approved now (`crew.apps`) that this agent has a working link to
+    (`crew.reach`, which already counts nothing for a waiting, quarantined
+    or unreadable crew). A link to an id nothing approves does not count: an
+    unknown id matches nothing. Never raises: what cannot be read is none."""
     try:
-        return bool(_config().agents())
-    except Exception:                   # noqa: BLE001
-        return True
+        crew = cfg.crew()
+        if not crew.ok:
+            return 0
+        return sum(1 for a in crew.reach(agent_id or "main") if a in crew.apps)
+    except Exception:                   # noqa: BLE001 -- unreadable: none linked
+        return 0
+
+
+def has_colleague(cfg, agent_id: str) -> bool:
+    """Whether `agent_id` has anyone to work with: at least one extra voice
+    agent, or an approved application agent it is linked to (G1 item 22
+    row 4). A roster that cannot be read is no colleague, and the link
+    check, which closes too, decides. With the main agent alone the tools
+    would offer nothing but refusals."""
+    try:
+        if cfg.agents():
+            return True
+    except Exception:                   # noqa: BLE001 -- unreadable: none
+        pass
+    return linked_apps(cfg, agent_id) > 0
+
+
+def others() -> bool:
+    """has_colleague for this agent, from the settings read now."""
+    try:
+        return has_colleague(_config(), ext_id())
+    except Exception:                   # noqa: BLE001 -- unreadable: none
+        return False
 
 
 def chat_scope() -> str:
@@ -362,7 +430,10 @@ def offers_chats(cfg, agent_id: str) -> bool:
     scope is not off and it is not quarantined, nor the quarantine
     unreadable. Shared with the daemon, which lets a warm process go when
     this changes, since the list is read when the process starts. Crew
-    links that cannot be read do not hide them: a call then says why."""
+    links that cannot be read do not hide them: a call then says why. An
+    application agent's never does (starts_nothing)."""
+    if agent_id and cfg.app_claimed(agent_id):
+        return False
     if cfg.chat_search_for(agent_id) == "off":
         return False
     q = cfg.quarantined()
@@ -371,15 +442,24 @@ def offers_chats(cfg, agent_id: str) -> bool:
 
 def offers_collab(cfg, agent_id: str) -> bool:
     """Whether this agent's crew server lists the collaboration tools: its
-    collaboration is not off and it is not quarantined (phase M8). Shared
-    with the daemon, which lets a warm process go when this changes, since
-    the list is read when the process starts. No link to anyone does not
-    hide them: a call then comes back saying the Crew map has no link, which
-    the agent can tell the person, where a missing tool says nothing."""
+    collaboration is not off, it is not quarantined (phase M8), and it has
+    someone to work with (has_colleague: a voice agent, or an approved
+    application agent it is linked to -- so an agent whose only links go to
+    application agents is offered them, G1 item 22 row 4). The same rule
+    listed_tools applies when the server starts. Shared with the daemon,
+    which lets a warm process go when this changes, since the list is read
+    when the process starts: the first link the person draws to an
+    application agent is what lets a lone main agent's process go and come
+    back with the tools. No link to anyone does not hide them while there is
+    a colleague: a call then comes back saying the Crew map has no link,
+    which the agent can tell the person, where a missing tool says nothing.
+    An application agent's never lists them (starts_nothing)."""
+    if agent_id and cfg.app_claimed(agent_id):
+        return False
     if cfg.collaboration_for(agent_id) == "off":
         return False
     q = cfg.quarantined()
-    return q is not None and (agent_id or "main") not in q
+    return q is not None and (agent_id or "main") not in q and has_colleague(cfg, agent_id)
 
 
 def listed_tools() -> list:
@@ -387,6 +467,10 @@ def listed_tools() -> list:
     tools unless this agent's collaboration is off, it is quarantined, or it
     is alone, and the chat tools (M20) unless its chat search is off or it
     is quarantined."""
+    if starts_nothing():
+        # No chains (E4b2a): notes, and nothing that reaches another agent
+        # or another agent's words.
+        return list(TOOLS)
     try:
         offered = collaboration() != "off" and not quarantined() and others()
     except Exception:                   # noqa: BLE001
@@ -571,6 +655,10 @@ def call(name: str, args: dict) -> str:
     """Run one tool and return its text. Raises ToolError."""
     import notes
     args = _checked(name, args)
+    if (name in COLLAB or name in CHATS) and starts_nothing():
+        # Never listed for it (listed_tools); refused here if sent anyway,
+        # before anything goes to the daemon, which refuses it too.
+        raise ToolError(STARTS_NOTHING)
     if name in COLLAB:
         # The daemon judges it: no --guard question here (it would be a
         # second card for the same call).
@@ -694,10 +782,14 @@ def handle(message: dict) -> dict | None:
     return _error(mid, -32601, f"no method {method}")
 
 
-def servers(program_name: str, agent: str = "", browser: bool = False) -> dict:
+def servers(program_name: str, agent: str = "", browser: bool = False,
+            caller: str = "", fingerprint: str = "") -> dict:
     """This server's entry under `mcpServers`, for one Claude agent.
-    `browser`: the process is started with Claude in Chrome (--browser)."""
-    args = [str(Path(__file__).resolve()), program_name] + ([agent] if agent else [])
+    `browser`: the process is started with Claude in Chrome (--browser).
+    `caller`, `fingerprint`: an application agent's two guard words (E2a),
+    after its id, as desktop_mcp places them."""
+    args = [str(Path(__file__).resolve())] + desktop_mcp._who(program_name, agent, caller,
+                                                              fingerprint)
     if browser:
         args.append("--browser")
     return {SERVER: {"type": "stdio", "command": sys.executable, "args": args}}
@@ -711,12 +803,16 @@ CODEX_ENV = desktop_mcp.CODEX_ENV + ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_ST
                                      "AGENTVOICE_PERMISSION_TIMEOUT")
 
 
-def codex_config(program_name: str, agent: str = "", guard: bool = True) -> list[str]:
+def codex_config(program_name: str, agent: str = "", guard: bool = True,
+                 caller: str = "", fingerprint: str = "") -> list[str]:
     """The `-c` options that start this server inside one `codex exec`.
     `guard` is the Codex agent's own level (below Trusted), never the
     desktop server's condition. Codex's own approval is "approve" for this
-    server, because in exec it cannot ask and would refuse every write."""
-    args = [str(Path(__file__).resolve()), program_name] + ([agent] if agent else [])
+    server, because in exec it cannot ask and would refuse every write.
+    `caller`, `fingerprint`: an application agent's two guard words (E2a),
+    for E6c to pass."""
+    args = [str(Path(__file__).resolve())] + desktop_mcp._who(program_name, agent, caller,
+                                                              fingerprint)
     if guard:
         args.append("--guard")
     key = f"mcp_servers.{SERVER}"

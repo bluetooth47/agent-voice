@@ -221,6 +221,10 @@ class Agent(ClaudeCode):
     def cancel(self):
         self.cancelled += 1
 
+    def reload_settings(self):
+        # Counted as cancel() was: a settings reload (HPB round 1, S3).
+        self.cancelled += 1
+
 
 def crew_daemon(daemon, monkeypatch, entries):
     import wake_listen

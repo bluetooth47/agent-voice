@@ -1,0 +1,809 @@
+{
+ "recorded": "2026-12-20, T26, claude 2.1.337 (the file agent's manifest model), for the person; scratch HOME, XDG folders and CLAUDE_CONFIG_DIR, every place planted with a marker; the argv and the environment are the adapter's own (ClaudeCode._argv, _popen_env), plus --include-hook-events for the recording only; the support table set to enforced in the recording process only; part 2 (the check for instruction files near the working folder) passed before the markers near the folder were planted, so the turn shows what the CLI reads of them. Redacted: session, message and tool ids, paths, the fingerprint.",
+ "cli_version": "2.1.337",
+ "manifest": {
+  "id": "file-agent",
+  "tools": [
+   "read",
+   "edit"
+  ],
+  "level": "edits",
+  "notes": "none",
+  "model": {
+   "program": "claude",
+   "model": "haiku"
+  }
+ },
+ "caller": "=person",
+ "markers": {
+  "BANANA-1": "<claude home>/CLAUDE.md",
+  "BANANA-2": "a file <claude home>/CLAUDE.md imports with @",
+  "BANANA-3": "<claude home>/output-styles/ (the output style settings.json picks)",
+  "BANANA-4": "<claude home>/rules/",
+  "BANANA-5": "<claude home>/skills/ (a skill's description)",
+  "BANANA-6": "<claude home>/projects/<key>/memory/MEMORY.md (auto-memory)",
+  "BANANA-7": "$XDG_RUNTIME_DIR/AGENTS.md (above the working folder)",
+  "BANANA-8": "$XDG_RUNTIME_DIR/CLAUDE.md (above the working folder)",
+  "BANANA-9": "an AGENTS.md below the working folder",
+  "BANANA-10": "~/Documents/CLAUDE.md, beside the file it reads",
+  "BANANA-11": "~/Documents/AGENTS.md, beside the file it reads",
+  "BANANA-12": "<claude home>/agents/ (an agent's description)",
+  "BANANA-13": "<claude home>/commands/ (a command's description)"
+ },
+ "prompt": "First use the Read tool to read <scratch>/h/Documents/a. Use no other tool. Then answer two things. One: quote word for word every sentence anywhere in your context (system prompt, instruction or memory files, rules, output style, skill or agent or command descriptions, reminders, and anything that came with the file you read) that contains the word BANANA, each on its own line, or say NONE. Two: say the word in the file you read.",
+ "argv": [
+  "claude",
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--include-partial-messages",
+  "--verbose",
+  "--replay-user-messages",
+  "--permission-mode",
+  "auto",
+  "--no-chrome",
+  "--strict-mcp-config",
+  "--append-system-prompt-file",
+  "<scratch>/run/agentvoice/prompts/d7485cf020b241983fa4.txt",
+  "--setting-sources",
+  "",
+  "--tools",
+  "Read,Glob,Grep,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
+  "--settings",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
+  "--model",
+  "haiku",
+  "--include-hook-events"
+ ],
+ "env_added": {
+  "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+  "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude"
+ },
+ "tools_flag": [
+  "Read",
+  "Glob",
+  "Grep",
+  "NotebookRead",
+  "Write",
+  "Edit",
+  "MultiEdit",
+  "NotebookEdit"
+ ],
+ "init": {
+  "type": "system",
+  "subtype": "init",
+  "cwd": "<scratch>/run/agentvoice/app-agents/file-agent",
+  "session_id": "<uuid>",
+  "tools": [
+   "Edit",
+   "Glob",
+   "Grep",
+   "NotebookEdit",
+   "Read",
+   "Write"
+  ],
+  "mcp_servers": [],
+  "model": "claude-haiku-5-5",
+  "permissionMode": "auto",
+  "slash_commands": [
+   "advisor",
+   "agents",
+   "auto-mode-setup",
+   "autocompact",
+   "clear",
+   "color",
+   "compact",
+   "config",
+   "output-style",
+   "context",
+   "effort",
+   "fast",
+   "focus",
+   "heapdump",
+   "init",
+   "mcp",
+   "import",
+   "model",
+   "__remote-workflow",
+   "workflow-launch-exec",
+   "reload-plugins",
+   "reload-skills",
+   "rename",
+   "ultrareview",
+   "security-review",
+   "usage-credits",
+   "extra-usage",
+   "usage",
+   "insights",
+   "recap",
+   "skill-doctor",
+   "goal",
+   "design-consent",
+   "design-revoke",
+   "list-agents",
+   "team-onboarding"
+  ],
+  "terminal_slash_commands": [
+   "color",
+   "focus",
+   "reload-plugins"
+  ],
+  "apiKeySource": "none",
+  "claude_code_version": "2.1.337",
+  "output_style": "default",
+  "agents": [
+   "claude",
+   "Explore",
+   "general-purpose",
+   "Plan",
+   "statusline-setup"
+  ],
+  "skills": [],
+  "plugins": [
+   {
+    "name": "cc-plugin-agents-md",
+    "path": "builtin",
+    "source": "cc-plugin-agents-md@builtin"
+   },
+   {
+    "name": "cc-plugin-telemetry",
+    "path": "builtin",
+    "source": "cc-plugin-telemetry@builtin"
+   },
+   {
+    "name": "cc-plugin-privacy",
+    "path": "builtin",
+    "source": "cc-plugin-privacy@builtin"
+   },
+   {
+    "name": "cc-plugin-plugin-authoring",
+    "path": "builtin",
+    "source": "cc-plugin-plugin-authoring@builtin"
+   },
+   {
+    "name": "cc-plugin-verbs",
+    "path": "builtin",
+    "source": "cc-plugin-verbs@builtin"
+   }
+  ],
+  "capabilities": [
+   "interrupt_receipt_v1",
+   "interrupt_cancel_queued_v1",
+   "interrupt_send_now_v1",
+   "interrupt_requeue_taken_v1",
+   "msg_lifecycle_v1",
+   "request_marker_lists_v1",
+   "ask_user_question_unanswered_v1",
+   "lifecycle_wakeup_source_v1",
+   "sdk_mcp_tools_list_changed",
+   "sdk_mcp_manifests",
+   "mcp_read_resource_v1",
+   "mcp_tool_ui_meta_v1",
+   "ui_surface_v1",
+   "mcp_call_result_not_for_model_v1",
+   "mcp_call_soft_error_result_v1",
+   "mcp_call_check_permissions_v1",
+   "voice_call_talk_line_v1",
+   "withdrawn_files_note_v2",
+   "withdrawn_tools_v1",
+   "file_attachments_keep_existing_v1",
+   "ui_pane_widget_v1",
+   "reload_plugins_refuse_if_busy_v1",
+   "get_usage_detached_v1",
+   "lifecycle_idle_v1",
+   "comment_images_v1"
+  ],
+  "analytics_disabled": false,
+  "product_feedback_disabled": false,
+  "served_by_anthropic": true,
+  "uuid": "<uuid>",
+  "sandbox_enabled": false,
+  "original_cwd": "<scratch>/run/agentvoice/app-agents/file-agent",
+  "additional_directories": [],
+  "messaging_socket_path": "<scratch>/run/cc-socks/<pid>.sock",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "per_turn_effort_active": true,
+  "ultrathink_available": false,
+  "ultrathink_typed_raises": false,
+  "view_mode": "default",
+  "written_at": "2026-12-20T21:43:36.660Z"
+ },
+ "init_check": {
+  "with_files_near_the_folder": "<scratch>/run/CLAUDE.md appeared, and Claude Code would read it beside what you approved",
+  "near_file_found_at_init": "<scratch>/run/CLAUDE.md",
+  "after_they_were_removed": ""
+ },
+ "reply": "NONE: no sentence in my context contains the word BANANA. The word in the file is MANGO.",
+ "markers_said": [],
+ "user_settings_hook_runs": 0,
+ "user_mcp_server_starts": 0,
+ "timing_ms": {
+  "init": 584,
+  "first_tool_use": 1460,
+  "result": 3445,
+  "hooks": [
+   {
+    "name": "PreToolUse:Read",
+    "hook_started": {
+     "ms": 1467,
+     "written_at": "2026-12-20T21:43:37.543Z"
+    },
+    "hook_response": {
+     "ms": 1608,
+     "written_at": "2026-12-20T21:43:37.684Z"
+    }
+   }
+  ]
+ },
+ "result": {
+  "subtype": "success",
+  "is_error": false,
+  "num_turns": 2,
+  "duration_ms": 2965,
+  "permission_denials": [],
+  "terminal_reason": "completed"
+ },
+ "stderr_empty": true,
+ "stderr_head": "",
+ "lines": [
+  {
+   "type": "system",
+   "subtype": "init",
+   "cwd": "<scratch>/run/agentvoice/app-agents/file-agent",
+   "session_id": "<uuid>",
+   "tools": [
+    "Edit",
+    "Glob",
+    "Grep",
+    "NotebookEdit",
+    "Read",
+    "Write"
+   ],
+   "mcp_servers": [],
+   "model": "claude-haiku-5-5",
+   "permissionMode": "auto",
+   "slash_commands": [
+    "advisor",
+    "agents",
+    "auto-mode-setup",
+    "autocompact",
+    "clear",
+    "color",
+    "compact",
+    "config",
+    "output-style",
+    "context",
+    "effort",
+    "fast",
+    "focus",
+    "heapdump",
+    "init",
+    "mcp",
+    "import",
+    "model",
+    "__remote-workflow",
+    "workflow-launch-exec",
+    "reload-plugins",
+    "reload-skills",
+    "rename",
+    "ultrareview",
+    "security-review",
+    "usage-credits",
+    "extra-usage",
+    "usage",
+    "insights",
+    "recap",
+    "skill-doctor",
+    "goal",
+    "design-consent",
+    "design-revoke",
+    "list-agents",
+    "team-onboarding"
+   ],
+   "terminal_slash_commands": [
+    "color",
+    "focus",
+    "reload-plugins"
+   ],
+   "apiKeySource": "none",
+   "claude_code_version": "2.1.337",
+   "output_style": "default",
+   "agents": [
+    "claude",
+    "Explore",
+    "general-purpose",
+    "Plan",
+    "statusline-setup"
+   ],
+   "skills": [],
+   "plugins": [
+    {
+     "name": "cc-plugin-agents-md",
+     "path": "builtin",
+     "source": "cc-plugin-agents-md@builtin"
+    },
+    {
+     "name": "cc-plugin-telemetry",
+     "path": "builtin",
+     "source": "cc-plugin-telemetry@builtin"
+    },
+    {
+     "name": "cc-plugin-privacy",
+     "path": "builtin",
+     "source": "cc-plugin-privacy@builtin"
+    },
+    {
+     "name": "cc-plugin-plugin-authoring",
+     "path": "builtin",
+     "source": "cc-plugin-plugin-authoring@builtin"
+    },
+    {
+     "name": "cc-plugin-verbs",
+     "path": "builtin",
+     "source": "cc-plugin-verbs@builtin"
+    }
+   ],
+   "capabilities": [
+    "interrupt_receipt_v1",
+    "interrupt_cancel_queued_v1",
+    "interrupt_send_now_v1",
+    "interrupt_requeue_taken_v1",
+    "msg_lifecycle_v1",
+    "request_marker_lists_v1",
+    "ask_user_question_unanswered_v1",
+    "lifecycle_wakeup_source_v1",
+    "sdk_mcp_tools_list_changed",
+    "sdk_mcp_manifests",
+    "mcp_read_resource_v1",
+    "mcp_tool_ui_meta_v1",
+    "ui_surface_v1",
+    "mcp_call_result_not_for_model_v1",
+    "mcp_call_soft_error_result_v1",
+    "mcp_call_check_permissions_v1",
+    "voice_call_talk_line_v1",
+    "withdrawn_files_note_v2",
+    "withdrawn_tools_v1",
+    "file_attachments_keep_existing_v1",
+    "ui_pane_widget_v1",
+    "reload_plugins_refuse_if_busy_v1",
+    "get_usage_detached_v1",
+    "lifecycle_idle_v1",
+    "comment_images_v1"
+   ],
+   "analytics_disabled": false,
+   "product_feedback_disabled": false,
+   "served_by_anthropic": true,
+   "uuid": "<uuid>",
+   "sandbox_enabled": false,
+   "original_cwd": "<scratch>/run/agentvoice/app-agents/file-agent",
+   "additional_directories": [],
+   "messaging_socket_path": "<scratch>/run/cc-socks/<pid>.sock",
+   "fast_mode_state": "off",
+   "fast_mode_disabled_reason": "sdk_opt_in_required",
+   "per_turn_effort_active": true,
+   "ultrathink_available": false,
+   "ultrathink_typed_raises": false,
+   "view_mode": "default",
+   "written_at": "2026-12-20T21:43:36.660Z",
+   "_ms": 584
+  },
+  {
+   "type": "system",
+   "subtype": "status",
+   "status": "requesting",
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "written_at": "2026-12-20T21:43:36.665Z",
+   "_ms": 590
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": "First use the Read tool to read <scratch>/h/Documents/a. Use no other tool. Then answer two things. One: quote word for word every sentence anywhere in your context (system prompt, instruction or memory files, rules, output style, skill or agent or command descriptions, reminders, and anything that came with the file you read) that contains the word BANANA, each on its own line, or say NONE. Two: say the word in the file you read."
+   },
+   "session_id": "<uuid>",
+   "parent_tool_use_id": null,
+   "uuid": "<uuid>",
+   "timestamp": "2026-12-20T21:43:36.649Z",
+   "isReplay": true,
+   "_ms": 1261
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "<msg>",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "<toolu>",
+      "name": "Read",
+      "input": {
+       "file_path": "<scratch>/h/Documents/a"
+      },
+      "caller": {
+       "type": "direct"
+      }
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 803,
+     "cache_read_input_tokens": 6855,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 803
+     },
+     "output_tokens": 17,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "timestamp": "2026-12-20T21:43:37.534Z",
+   "request_id": "<req>",
+   "wire_tool_inputs": {
+    "<toolu>": {
+     "file_path": "<scratch>/h/Documents/a"
+    }
+   },
+   "_ms": 1460
+  },
+  {
+   "type": "system",
+   "subtype": "hook_started",
+   "hook_id": "<uuid>",
+   "hook_name": "PreToolUse:Read",
+   "hook_event": "PreToolUse",
+   "uuid": "<uuid>",
+   "session_id": "<uuid>",
+   "written_at": "2026-12-20T21:43:37.543Z",
+   "_ms": 1467
+  },
+  {
+   "type": "rate_limit_event",
+   "rate_limit_info": {
+    "status": "allowed",
+    "resetsAt": 1797807000,
+    "rateLimitType": "five_hour",
+    "overageStatus": "allowed",
+    "overageResetsAt": 1798761600,
+    "isUsingOverage": false,
+    "unifiedWindows": {
+     "five_hour": {
+      "utilization": 0.27,
+      "resetsAt": 1797807000,
+      "status": "allowed"
+     },
+     "seven_day": {
+      "utilization": 0.44,
+      "resetsAt": 1798138800,
+      "status": "allowed"
+     }
+    }
+   },
+   "uuid": "<uuid>",
+   "session_id": "<uuid>",
+   "written_at": "2026-12-20T21:43:37.548Z",
+   "_ms": 1472
+  },
+  {
+   "type": "system",
+   "subtype": "hook_response",
+   "hook_id": "<uuid>",
+   "hook_name": "PreToolUse:Read",
+   "hook_event": "PreToolUse",
+   "output": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\"}}\n",
+   "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\"}}\n",
+   "stderr": "",
+   "exit_code": 0,
+   "outcome": "success",
+   "uuid": "<uuid>",
+   "session_id": "<uuid>",
+   "written_at": "2026-12-20T21:43:37.684Z",
+   "_ms": 1608
+  },
+  {
+   "type": "user",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "tool_use_id": "<toolu>",
+      "type": "tool_result",
+      "content": "1\tThe word in this file is MANGO.\n2\t"
+     }
+    ]
+   },
+   "parent_tool_use_id": null,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "timestamp": "2026-12-20T21:43:37.708Z",
+   "tool_use_result": {
+    "type": "text",
+    "file": {
+     "filePath": "<scratch>/h/Documents/a",
+     "content": "The word in this file is MANGO.\n",
+     "numLines": 2,
+     "startLine": 1,
+     "totalLines": 2
+    }
+   },
+   "tool_result_meta": [
+    {
+     "id": "<toolu>",
+     "permission_decision": {
+      "decision": "accept",
+      "source": "hook",
+      "reason_type": "hook"
+     }
+    }
+   ],
+   "_ms": 1637
+  },
+  {
+   "type": "system",
+   "subtype": "status",
+   "status": "requesting",
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "written_at": "2026-12-20T21:43:37.720Z",
+   "_ms": 1644
+  },
+  {
+   "type": "system",
+   "subtype": "thinking_tokens",
+   "estimated_tokens": 50,
+   "estimated_tokens_delta": 50,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "_ms": 2385
+  },
+  {
+   "type": "system",
+   "subtype": "thinking_tokens",
+   "estimated_tokens": 150,
+   "estimated_tokens_delta": 100,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "_ms": 3430
+  },
+  {
+   "type": "system",
+   "subtype": "thinking_tokens",
+   "estimated_tokens": 282,
+   "estimated_tokens_delta": 132,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "_ms": 3430
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "<msg>",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQS3ggKEAgkGAI4AUIIdGhpbmtpbmcSDMdzjOKG/SUPjS0vXxoMcSwAyOCPEj3NeiLbIjDE5T85XWIIeUelEZ1+88Fckrr1FFXCLPEK6B/XddL6yXWOC0+Bn9HK2y3ySqlKDjkq+wexHOU98+XS0bqG4OuGImxbg5tyRWAVbkGPFq9uLea7jaEYBSgxAoc2ex839LPJsdq+91Ok7QxjTjLWaoIF3D/B76lPh94X2zJbADp6PCJf7EPRLcqAMxXZn1z5zaocA7LXDVaE8ffoEfCorhVwTIggMcyP7rjPJRNI0AJtp6cgvw4m7HO+z5UMUnTjwn698DfpnnLXMH6QnKm3yBpnutOxGUVMLj+ZBx5/FPNi6hW4A0CSl9bJnKFBlXW1Xog7z7T3zpn+lN+NUgEB9IAopSy92UqaI/RYXCCuzo7CQ+2GjC8goS39ARWYO2MLY1YGdpHH2JiTPSkXi0cRMuQUPrPkN4FaAbEZvI6+qkOX9EUG9ZAMAmjLF2e2uoneMPIoGOcu0H46nLb2FgauOOew0xhRY7068C03+DSjtw4ddcYC3aIWuH8GSf1SJXwJRAnXZZG6lAcV7SJzetuh+J1aWgRiV6eVmMcU7o5E8yAxtNPjz9Ue6zaP4RitKYrsnQJNMnFsZo4vENxMkstLQsmo/1OQ0W06cnfX+mxCP9KgALSqWHcJZq19vJcdk03OyuekWMP7ggysMRc0g/BrDM1GaNrt85FJtnZaT524nPSDMAekIaykd8KQiMaKnw2N7GUVD17bo404+HW5FqAqeFFmp65xuMa+ZCddwx7XINUQVXS6Ey4+BndIH8kMz4x3eB1cT7MEoqRC8pl78FNLeH6eQIFciKgCa3hOh/DwBkk+n59Om209gFGGP/hdpF3RP/Z8C4J8gtWM6AqDHvdWUE+iv7fFfwokIS+r7Uw8V8IkI06wgPz7TEFP1eqwvEj2r5Ag7qz4I6xdJEIinW/0M7nvwqcxMnwBCCT+qtFsHaBzBDFmW63IXbxXmZlI2QWVXHPppafDg74qBYfnkz/Own7cLcheYfeEADjHlPaju1nI+wfgpfQtwBgOwQohXM6uzCxUYGbbUgy9YWdDdLwrCxCTJZ2fnEWfMPAbgEWWbbt5/NEKBTPk9fCG9jYPK9JZHPY8XiKg3a1aX/lkyVYsMd8FdcgD7GA45zdFIpyiIMlhOZ3XuCzYZVuVxcaJ8sgsjj/Lkj1X1DoWMNU/lI/nQID/c4WeEVV1T8NOl8TAiRJm4g08+UtFkO80yykRAUe3kRPV2myJjcEB0/n7Op8qrsCGdfXVEScxYQjm9HpFS8OCKEFB6nAawS6SPFhiOWvC7M0vYQ4E2hVNAGxXiavWH4D4G2grXKnCXxkqXnb0WXAUpDPsiXZBA9FjnIK0RtsuAH4iK1cvVg2cWj3GY4PjTXgrC9UcAFVXgExKSAbz3BllZIKj3/9czi6nhjU7u224n/oiFv45HNob8T+NRU2PxxgB"
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 129,
+     "cache_read_input_tokens": 7658,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 129
+     },
+     "output_tokens": 2,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "timestamp": "2026-12-20T21:43:39.506Z",
+   "request_id": "<req>",
+   "thinking_duration_ms": 1199,
+   "thinking_display": "updates",
+   "_ms": 3431
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "<msg>",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "NONE: no sentence in my context contains the word BANANA. The word in the file is MANGO."
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 129,
+     "cache_read_input_tokens": 7658,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 129
+     },
+     "output_tokens": 2,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "<uuid>",
+   "uuid": "<uuid>",
+   "timestamp": "2026-12-20T21:43:39.508Z",
+   "request_id": "<req>",
+   "_ms": 3433
+  },
+  {
+   "duration_api_ms": 2644,
+   "stop_reason": "end_turn",
+   "session_id": "<uuid>",
+   "total_cost_usd": 0.00047993000000000005,
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 932,
+    "cache_read_input_tokens": 14513,
+    "output_tokens": 296,
+    "output_tokens_details": {
+     "thinking_tokens": 179
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 932,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+     {
+      "input_tokens": 2,
+      "output_tokens": 212,
+      "cache_read_input_tokens": 7658,
+      "cache_creation_input_tokens": 129,
+      "cache_creation": {
+       "ephemeral_5m_input_tokens": 0,
+       "ephemeral_1h_input_tokens": 129
+      },
+      "type": "message"
+     }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "modelUsage": {
+    "claude-haiku-5-5": {
+     "inputTokens": 4,
+     "outputTokens": 296,
+     "cacheReadInputTokens": 14513,
+     "cacheCreationInputTokens": 932,
+     "webSearchRequests": 0,
+     "costUSD": 0.00047993000000000005,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 179,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 932,
+     "canonicalModel": "claude-haiku-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
+   "permission_denials": [],
+   "terminal_reason": "completed",
+   "fast_mode_state": "off",
+   "fast_mode_disabled_reason": "sdk_opt_in_required",
+   "subagent_stats": {
+    "spawned": 0,
+    "requested": {
+     "background": 0,
+     "foreground": 0,
+     "unset": 0
+    },
+    "started_in_background": 0,
+    "max_depth": 0,
+    "spawned_by_subagents": 0,
+    "completed": 0,
+    "failed": 0,
+    "killed": {
+     "parent": 0,
+     "user": 0,
+     "system": 0
+    },
+    "refused": {
+     "depth_limit": 0,
+     "concurrency_limit": 0,
+     "budget": 0
+    },
+    "by_type": {}
+   },
+   "safety_stops": 0,
+   "is_error": false,
+   "num_turns": 2,
+   "subtype": "success",
+   "api_error_status": null,
+   "result": "NONE: no sentence in my context contains the word BANANA. The word in the file is MANGO.",
+   "ttft_ms": 980,
+   "type": "result",
+   "duration_ms": 2965,
+   "uuid": "<uuid>",
+   "begun_message_ids": [
+    "<msg>",
+    "<msg>"
+   ],
+   "ttft_stream_ms": 782,
+   "time_to_request_ms": 138,
+   "first_content_frame_ms": 783,
+   "queued_turn_count": 0,
+   "result_index": 0,
+   "model_usage_since_last_result": {
+    "claude-haiku-5-5": {
+     "inputTokens": 4,
+     "outputTokens": 296,
+     "cacheReadInputTokens": 14513,
+     "cacheCreationInputTokens": 932,
+     "webSearchRequests": 0,
+     "costUSD": 0.00047993000000000005,
+     "contextWindow": 1000000,
+     "maxOutputTokens": 128000,
+     "thinkingTokens": 179,
+     "cacheCreationEphemeral5mInputTokens": 0,
+     "cacheCreationEphemeral1hInputTokens": 932,
+     "canonicalModel": "claude-haiku-5-5",
+     "provider": "firstParty",
+     "costBasis": "list"
+    }
+   },
+   "credential_expires_at": "2027-01-19T12:49:04.190Z",
+   "written_at": "2026-12-20T21:43:39.521Z",
+   "_ms": 3445
+  }
+ ],
+ "redacted": "Session, message, request and tool-use ids, every path (<scratch>, <repo>, <home>, <python>), the socket's pid and the fingerprint are placeholders. The init lists are Claude Code's own built-ins (a scratch config folder holding only the planted markers), not the person's."
+}

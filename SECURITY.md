@@ -186,6 +186,377 @@ even if nothing malicious is ever hosted.
   list is for. It will not recognise a `prod-dump.sql` full of passwords, and
   no amount of pattern matching would.
 
+## Application agents
+
+An application agent is an agent with one job, made from a manifest the
+person writes and approves on the Application Agents tab
+(`docs/app-agents/recipe.md`). What follows is what its guard does and
+does not stop. The code is `daemon/permission_hook.py` (the app gate),
+`daemon/appagents.py`, `daemon/exclusions.py`, `daemon/runtime.py`
+(`app_launch_check`) and `daemon/adapters/claude_code.py`.
+
+**Which programs.** An application agent runs only on a program whose
+support table enforces every rule its manifest needs, read at every launch
+(`APP_SUPPORT` in each adapter). Today that is Claude Code alone, for the
+person and for other agents asking. Codex, Gemini, Antigravity and Copilot
+enforce none of the rules and the endpoint adapter has no table, so an
+application agent is refused on all of them and nothing below applies to
+them. Every rule below is a Claude Code rule, enforced by its
+`PreToolUse` hook, which an application agent gets on every tool at every
+level, Trusted included.
+
+**What holds.**
+
+- **Approval is the person's, and is re-read at every call.** The
+  fingerprint (a keyed hash of the manifest, the instructions and every
+  file of every named skill) is computed again by the hook at each tool
+  call and compared with the approval and with the fingerprint the process
+  was launched under; anything else denies. There is no approve verb. The
+  manifests folder and the approvals (a setting in `shell.json`) are under
+  the orders guard, which asks at every level. So is the key the
+  fingerprint is made with, for a read of it and for a content search
+  (Grep) that would read it, Trusted included: one from its folder or
+  above, judged by ripgrep's listing of that folder with the search's own
+  glob (split and anchored as Claude Code runs it) and type, and asked
+  whenever that listing cannot be had. For a
+  shell command this is text matching only: at Trusted a command such as
+  `grep -ra . ~/.local/share` reads the key with no card. And so is the
+  audit log (`audit.log`, the `audit.log.1` it is rotated to, and its
+  lock), so no agent rewrites its own record unasked.
+- **The caller word.** Every launch says who is asking: `=person`, which no
+  agent id can spell, or the asking agent's id. Absent, empty, malformed or
+  unknown denies.
+- **Lower wins, one way.** With another agent asking, the lower of the two
+  levels applies, no "allow all in this chat" grant counts and no project
+  folder widens Edits. The asking agent is never limited by the one it
+  asked.
+- **Declared changes.** With another agent asking, a change the manifest
+  does not declare is refused at every level, before the level is looked
+  at. A declared file write is judged on its target as written and after
+  following links, against the declared patterns. An instruction file
+  (`CLAUDE.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, Copilot's
+  `.github/copilot-instructions.md` and `*.instructions.md`, and the
+  others a CLI reads from its folder) is never written by the file tools
+  for another agent, even in a declared folder; the person's own
+  application agent is asked before writing one with them at every level,
+  Trusted and a declared folder included, and before writing any file
+  with a second name (a hard link), which could be one. A shell command
+  is text-matched only: at Trusted the person's own application agent's
+  `echo ... > AGENTS.md` is not asked. A declared shell command
+  cannot be judged, so every one is a card naming both agents; if the
+  person allows it, it runs with the agent's own rights, whatever it does.
+- **Excluded paths are refused, not asked.** A read, search or listing that
+  would touch one is refused whole, judged as written and after links; a
+  search too large to check is refused. With excluded paths a manifest may
+  use only the read, edit and web tools, so no shell can go round them.
+- **No chains.** A session another agent started offers no collaboration or
+  chat tools, and the daemon refuses a call from it anyway. Its file tools
+  are refused the crew and typed folders, other agents' folders, the saved
+  chats, the skills' copies, and each agent program's own record of
+  conversations, which holds every agent's chats too (under every Claude
+  Code home Agent Voice knows, `projects/`, the prompt history, todos,
+  plans, debug logs and `.claude.json`; Codex's `sessions/`, history,
+  thread stores and log; Gemini's and Antigravity's under `.gemini/`;
+  Copilot's), at
+  every level, by name, through a link or by a search from at or above
+  one. The person's own application agent is asked before reading those
+  records below Trusted, as for a credential. Its shell commands are
+  refused unless the manifest declares `shell`; a declared one is a card
+  every time (below).
+- **The init gate.** At the start of each turn Claude Code says what it
+  loaded; the daemon checks that against the approval and stops the turn on
+  any difference. Until the daemon has said this turn's init passed, the
+  hook denies every tool (below).
+- **Skills.** It gets exactly the skills its manifest names (below).
+- **Its chat never moves to a terminal**, where it would run without any of
+  this.
+
+**The init gate, and what it trusts.** The mark that a turn's init was
+checked lives in the daemon's memory only. The hook asks for it over a
+Unix socket in the runtime folder (`app-init/init.sock`, or a fresh name
+beside it when something else sits there) and believes only the process
+that launched its CLI: the CLI is the topmost of the hook's ancestors
+started with the launch's token, the launcher is that CLI's parent, and the
+process listening on the socket must be that very launcher, pinned by a
+pidfd the kernel gives for the other end (`SO_PEERPIDFD`), so a listener
+that exited and whose pid came round again is not it. The daemon in turn
+says yes only when the asking process, by the kernel's word, is or
+descends from that launch's process with the start time it was launched
+with. The socket takes a question and nothing else: nothing an agent runs
+can set a mark. What follows from that:
+
+- **What an agent with a shell can still do, during a turn whose init
+  passed** (it can only deny, never allow): delete or replace the socket,
+  so every application agent's tools are denied until the daemon serves a
+  fresh one at the next launch or turn; plant something at the socket's
+  path, so the next launch serves beside it and every warm process, other
+  agents' included, is let go and resumed in a fresh process at its next
+  turn; flood the socket; read its own launch's token, which is not a
+  secret. A flood's connections are read only a few at a time for its own
+  launch, but the one thread that accepts connections and the socket's
+  listen backlog are shared by every launch: a flood can make another
+  agent's hook wait past its limit, and that hook then denies
+  (`init-unasked`). Setting a mark in the daemon's memory would need ptrace
+  of the daemon (below, under what it relies on).
+- **A kernel without `SO_PEERPIDFD`** (Linux before 6.5, or an architecture
+  without it) cannot pin who answers, so no application agent is started
+  there: the launch check refuses the launch itself (`old-kernel`), the
+  person hears that the kernel is too old and that Linux 6.5 or newer is
+  needed, an agent asking is told the same, and the card says so. Should a
+  process start anyway, its hook still denies every tool, and the daemon
+  says so once in its journal.
+- **A program its shell starts is outside every gate.** The hook is not in
+  any settings file: each launch passes it on its own command line
+  (`--settings`). A `claude` that an agent's shell starts gets no Agent
+  Voice hook at all and reads the person's own settings, and any other
+  program runs with the person's rights. So an agent whose manifest gives
+  it `shell` can, once a command is allowed (at Trusted for the person
+  with no card, or on a card), do anything the person can, a fresh CLI
+  included; nothing on this page judges what that program does.
+- **A yes just before a refusal** still allows that one call; the refusal
+  stops the process.
+
+**Skills.** Claude Code is started with `--setting-sources ""`, so it reads
+no skills folder of the person's. Each skill the manifest names is copied,
+as the approved bytes, into a folder of the agent's own
+(`~/.local/share/agentvoice/agent-plugins/`), read-only files in 0700
+folders. A skill whose front matter could run something or change what
+the agent may do (`hooks`, `allowed-tools`, `shell` and the rest) or whose
+text runs a command on load is refused. The hook refuses any other skill's
+`Skill` call, and refuses the agent's file tools any write into the copies'
+folder, its own included; a shell command naming that folder is refused by
+text matching. The copy is checked byte for byte before every turn and made
+again when it differs. **The gap:** inside one turn, an agent whose manifest
+gives it a shell can change its copy with a command that does not spell the
+folder, and one handed an `mcp:` server that writes files can change it
+through that server, whose writes the hook does not see (below); either
+lasts until the turn ends.
+
+**The agents' trash.** Revoking an application agent (and so removing
+it) moves its own folder in the agents' folders, its notes, into
+`~/.local/share/agentvoice/agents/.trash/ID-YYYY-MM-DDTHHMMSS/` by one
+rename on the same filesystem (`runtime.trash_app_folder`): never copied,
+deleted or emptied, a taken name getting the next `-N`, a link under the
+id never followed or moved. After the rename the trash must still be the
+folder at its place and the moved folder the one that was checked;
+otherwise it is put back and the move refused. That check after the move,
+with the put-back, is the remaining defence against whoever can write the
+agents' folder itself and swaps the folder or `.trash` between the checks
+and the rename, which no rename can rule out. Who can: the person and the
+daemon; a voice agent, or the person's own application agent, through a
+file tool or a command spelling the folder only on a card the person
+allows (it holds what the agents are told), at every level; at Trusted, a
+shell command that does not spell it (`mv theo x` run in it) with no card,
+the text-matching gap below. An agent another agent called is refused the
+folder outright. A folder that cannot be
+moved (the trash a link, another filesystem, no `renameat2`) stays, the
+revoke says why, and approving the id again is refused as a leftover until
+the person moves it. So the agent approved again starts with no folder,
+and the record of folders kept across a revoke that this replaced is gone
+(a `.app-folders.json` left on disk is not read). The same folder is the
+voice agents' trash. No agent, voice or application, at any level, reads,
+writes, lists or searches it: refused outright, never asked
+(`permission_hook.trash_check`, straight after the app gate; a call it
+cannot judge is refused once the gate's own denials have had their say,
+before anything that can allow or ask). That covers:
+
+- the file tools on it or in it, as written and after links;
+- a Glob or Grep from a folder at or above it, as written or through a
+  link, whose ripgrep listing (from where it resolves, with the search's
+  own glob and type; an absolute Glob pattern split at its fixed folder,
+  the rest its glob) holds a file in it, and every search whose listing
+  cannot be had;
+- every call whose places or search cannot be judged (`~name/..`,
+  ripgrep escapes beside braces, an over-long path), whether or not it
+  spells `.trash`;
+- a shell command naming it: any spelling of its folder (`//` and `/./`
+  tidied), `trash-list`, and any word with a `.trash` segment whose folder
+  -- `~`, `$HOME` and the XDG variables expanded, joined to the folder
+  the command runs in and to each `cd` target, then wildcards matched
+  there -- is the agents' folders; a variable it cannot read before
+  `.trash` refuses, and so does a word or a chain of `cd`s that names
+  more than 64 folders (never judged on the first 64). The sweep lock is
+  matched as text too, so a command that merely prints `app-sweep.lock`
+  is refused.
+
+For this, a Trusted voice agent on Claude Code now hooks its reads and
+searches and every shell tool (`Monitor` too) as well: one hook process
+per read, about 0.1 s each here; every other read there is allowed
+unjudged, as before. A search from the home folder with no glob or type is
+refused whenever the trash holds a file, and the refusal says to search a
+narrower folder; none of the Grep and Glob calls in this machine's Claude
+Code transcripts started at home or above the trash. **The gaps:** a shell
+command is text matching, so one that does not spell the trash at all
+(`ls -R ~/.local/share/agentvoice`, `find ~`) gets past, at Trusted with
+no card; a hard link to a file in it from outside is not seen; a handed
+`mcp:` server or a found server's tool is judged only by the places its
+input names, and at Trusted an MCP tool is not in the hook's matcher at
+all, so the trash refusal never sees it; and a voice agent on Codex,
+Gemini, Antigravity or Copilot has no hook, so nothing on this page stops
+it reading the trash.
+
+**A throwaway's records.** Each question or task from another agent runs
+in a throwaway working folder, removed when the turn ends and, for one a
+crash left, by the sweep at start-up. With it go what Claude Code kept of
+the sessions Agent Voice gave it, and nothing else. Since G3 a throwaway's
+session id is Agent Voice's choice, never read from the child: a uuid4
+made before each launch, written with its settings folder to a record in
+the data folder (`app-sessions/`), signed with the fingerprint key, before
+the process is spawned, and passed as `--session-id`; no record, no
+launch (`session-unrecorded`, and the person is told). An init naming any
+other session (or none) is refused (`init-session`) before anything of
+the turn is used -- judged against the id that very process was launched
+with, never what the adapter holds later -- and nothing any line of its
+output says is ever recorded, so a line forged on its output cannot add
+another session's id. The assigned id is swept when the throwaway is let
+go -- after a success, a refusal or a stop -- once every process it
+started has ended (SIGTERM, 5 s, then SIGKILL and 5 s more); one that has
+still not ended keeps the record, so what it writes later is the start-up
+sweep's. After a crash the start-up sweep removes it from the record,
+transcript or none. Recorded on Claude Code 2.1.337
+(`tests/fixtures/app-agents/claude/tools/session-id-turn.json`): its init
+and every line carried the id given; with `--no-session-persistence` it
+wrote nothing on disk under that id (no transcript, checkpoints, todo
+list or debug log). A record G1 wrote (signed as version 1, its ids said
+by the child) gives its settings folder and no id: the version is inside
+the signed payload, so a record of the new kind cannot be passed off as
+one. The record is written under a random name made new
+(`O_EXCL`) in the record folder opened by descriptor, then renamed into
+place, so a name planted there is never written through; it is read
+without waiting or following a link, and only when it is a plain file, so
+a FIFO at its name cannot hold the sweep. For each recorded id,
+that session's transcript, file checkpoints (`file-history/ID`), todo list
+and debug log go, each by its exact name, never through a link; its
+`projects/<key>/` entry only once it is empty, since the key is lossy and
+another folder's sessions can share it. No id is read from disk, so a name
+planted in that entry deletes nothing. The start-up sweep does the same
+from each signed record whose settings folder Agent Voice knows, even when
+a reboot took the throwaway folder; a record that is not signed, or was
+changed, or whose MAC is not 64 hex digits, names nothing (one such
+record never stops the sweep of the rest). A record is deleted only once
+everything it names is gone, and never while it cannot be read: only an
+open error that says it is not there (ENOENT) or not a file (a link's
+ELOOP, a socket's ENXIO, a device's ENODEV), a file that is not a regular
+one of this account's, or a payload that is not a valid signed record
+make it no record, replaced and cleared like a FIFO. Any other error
+(EMFILE, EIO, EPERM, an EACCES that outlives the repair below, an error of
+the repair itself, the key unreadable for now) keeps it, since its ids may
+be the only note of a session to delete; nor is it deleted by a removal
+for another settings folder than the one it names. Adding an id to such
+a record, or one for another settings folder, is refused rather than
+written over it. The record folder made 0000 is given back 0700 before a
+read, through a descriptor (`O_DIRECTORY|O_NOFOLLOW`) checked against an
+lstat of its name, so a folder swapped for a link meanwhile cannot have
+the change land elsewhere; an own record made 0000 in it is given back
+0600 (through an `O_PATH` descriptor, never a link), and only when it has
+one name: a hard link there is refused before any change, and kept. So
+neither is kept for good. Each process a throwaway starts is noted in its
+signed record (pid and start time, `/proc/<pid>/stat` field 22); letting
+go counts its process group as ended only when `killpg(pgid, 0)` says
+ESRCH (a member left gets SIGKILL), and keeps the record otherwise; the
+start-up sweep leaves a record, its throwaway folder and its sessions
+alone while a process it notes still runs, and sweeps them at the first
+start after. A removal that
+failed for now is tried again at the next start,
+and a record whose settings folder is not known at this start deletes
+nothing and stays (one whose folder never comes back stays for good,
+deleting nothing). An agent with a shell can delete a record, and a crash
+then leaves that session's files behind. The shared files
+(`history.jsonl`, `.claude.json`) and `session-env/` keep their lines and
+folders. The sweep runs one at a time: a second run while one holds its
+lock (`app-sweep.lock` in the runtime folder) does nothing and says so,
+and no agent may name that file, so none can hold it to stop the sweep
+(a program the person runs can).
+
+**Known limits of the records and the recorders (G3, merged as they
+are).** `bench/scratch_pin.py`'s `forget` and `remove` trust the device,
+inode and path their caller passes: they are safe only as the recorder
+scripts use them, with `make`'s own output, and must never be called by
+hand on another folder. A process that can rename entries in /tmp, or
+bind-mount over the scratch folder, can race the helper's creation and
+cleanup. A liveness read that fails (EACCES, EMFILE) counts as "gone", and
+a transient failure reading a record at start-up can let its throwaway
+folder be removed. Only process-group leaders are noted, so after a
+restart a helper whose leader has exited is not seen; process notes past
+the cap (64), or not written after the launch, are not recorded. A record
+whose absence is judged from an error during its repair (ENOENT at
+`/proc/self/fd`) can be treated as gone. The check's temp-folder test
+trusts that `RUN_TMP` is still the folder it made. Two test runs started
+at the same moment can still trip each other's leak check through the
+shared short root.
+
+**What it relies on.**
+
+- **An undocumented switch.** Claude Code opens a messaging socket
+  (`cc-socks`) through which another local program can hand a running
+  session a turn. Agent Voice turns it off for an application agent with
+  `CLAUDE_CODE_HARBOR_KITE=0`, an environment variable Claude Code does not
+  document, found by reading and probing it
+  (`bench/app-agents/probe-messaging-socket.sh`, which, like every
+  recorder script here, makes its own scratch folder with
+  `bench/scratch_pin.py` and removes only that, through a descriptor
+  checked against the folder it made). If an update stops
+  honouring it, the init still reports the socket and the turn is refused
+  (`init-socket`): it fails closed. Voice agents and the person's own Claude
+  Code sessions still open that socket.
+- **The recorded version.** The init gate compares Claude Code's reported
+  version and lists with what was recorded; any other version refuses every
+  application agent until it is recorded again.
+- **Yama.** Nothing an agent runs can set a mark, short of ptrace of the
+  daemon, which runs as the same user. That rests on the kernel's Yama
+  `ptrace_scope` being 1 or more (a process may then trace only its own
+  descendants), and no code checks it: at 0 any process of the person's,
+  an agent's shell included, may trace the daemon and do anything it can.
+
+**What it does not stop.**
+
+- **For a shell, the orders guard and the crew guard are text matching.**
+  The guard on the manifests folder and the approvals, and the crew guard
+  on the typed route (`agentvoice type`, the typed folder) and on click to
+  talk (`agentvoice talk-to`), ask at every level, but for a shell they
+  match the command's text: a command that spells the path or the verb
+  some other way gets past the match, and below Trusted it is still a card.
+  This is exactly as strong as the guard on the permission level itself.
+  Click to talk is also taken only from the popup the live shell runs, the
+  way a card's allow is. A typed line to an application agent is refused
+  while any agent here runs on a program with no permission hook (that
+  agent could type to it as the person).
+- **A typed slash command.** A line the person types that starts with `/`
+  is read by Claude Code as a command or skill, which runs without the
+  `Skill` tool, so the hook's skill check does not see it. It can name
+  only what the init check let load (the agent's own skills and Claude
+  Code's recorded commands), and any tool it then calls still goes through
+  the hook.
+- **A handed `mcp:` server is judged by its name and the level only.**
+  The hook sees which server's tool is called, never what the server does
+  inside the call: the files it reads or writes, what it fetches, what it
+  starts. At an effective Trusted level its tools run with no card; below
+  that each call is asked. The excluded paths and the skills' copies are
+  not judged inside it, which is why a manifest with `excludedPaths` may
+  not name one.
+- **A declared shell change, once allowed**, runs with the agent's rights;
+  the card is the gate. A command that passes work on (`agentvoice pass`,
+  `agentvoice type`), allowed on that card, runs as if the person had.
+- **The card socket's asking side, on a kernel before Linux 6.5.** The
+  hook and the servers believe a card listener only when it is their own
+  ancestor (`cards.ask`), and `agentvoice pending|permit|talk-to` only one
+  of this account's (`cards._request`). Where the kernel gives a pidfd for
+  the other end (`SO_PEERPIDFD`, Linux 6.5) the listener is pinned by it,
+  as the init gate does, and checked again after its answer: one that
+  exited, and whose pid came round again as somebody else, is not
+  believed. Whether the kernel gives one is decided once per process, and
+  "no" only on affirmative evidence: the kernel's release below 6.5 and
+  the probe answering `ENOPROTOOPT`. Anything else (an `EINVAL` from a
+  syscall filter, a descriptor that is not a pidfd, a probe that cannot be
+  made) refuses the card rather than fall back. The release alone is
+  evidence enough, whatever the architecture: no kernel below 6.5 can hand
+  out a peer pidfd, so an unknown architecture needs no fallback of its
+  own. Where it does not, a voice agent's card keeps the
+  behaviour from before application agents, the pid the kernel reports
+  (`SO_PEERCRED`) alone and no check after the answer, so a listener that
+  exited and whose pid came round as one of the asker's ancestors would be
+  believed. An application agent is not started there at all (above).
+
 ## Scope
 
 The daemon, the installer, the control CLI, the permission hook and the

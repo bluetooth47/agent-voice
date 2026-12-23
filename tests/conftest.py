@@ -16,12 +16,104 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-_SANDBOX = Path(tempfile.mkdtemp(prefix="agentvoice-tests-"))
+
+# G3 (round 1): each test run gets a temp folder of its own, and a run that
+# leaves anything behind fails (pytest_sessionfinish below). Tests that made
+# temp folders and never removed them ran /tmp out of inodes (1,048,576) and
+# failed random tests with ENOSPC (2026-12-21).
+#
+# - The process that runs the session (one process, or xdist's controller)
+#   makes `agentvoice-run-XXXXXXXX` in the temp folder it was given (TMPDIR,
+#   else /tmp) and points TMPDIR and tempfile.tempdir at it, so workers,
+#   every child process and every bare tempfile/mktemp of a test land there.
+#   It must be empty when the run ends; it is then removed.
+# - Directly in /tmp (and the temp folder given), only names this project
+#   makes count: other programs of the account make entries there at any
+#   time (a shell's mktemp, a Rust tool's `.tmpXXXXXX`), and the listing
+#   cannot tell whose an entry is. A new entry with one of _OURS fails the
+#   run, but pytest's own `pytest-of-<this user>` and a configured
+#   --basetemp. Another run of this suite at the same moment can trip it;
+#   the check lock keeps runs apart.
+# - Not seen: a leak inside a folder that was already in /tmp (it is not
+#   new, and nothing walks other programs' folders).
+#
+#: Where short paths are made: Unix sockets (at most 107 bytes), and the
+#: sandbox below, whose runtime folder holds the daemon's sockets. /tmp
+#: itself, never the run's private folder, whose path may be long.
+#: AGENTVOICE_TEST_SHORT_ROOT sets another (tests/test_tmp_leak_check.py's
+#: inner runs: each its own, so runs side by side never see each other's).
+SHORT_ROOT = os.environ.get("AGENTVOICE_TEST_SHORT_ROOT") or (
+    "/tmp" if os.access("/tmp", os.W_OK | os.X_OK) else tempfile.gettempdir())
+_WORKER = bool(os.environ.get("PYTEST_XDIST_WORKER"))
+#: The temp folder this run was given, before it pointed TMPDIR at its own.
+_GIVEN_TMP = (os.environ.get("AGENTVOICE_TEST_TMPROOT") if _WORKER else None) or \
+    tempfile.gettempdir()
+_WATCHED = tuple(dict.fromkeys((SHORT_ROOT, _GIVEN_TMP)))
+#: The names this project's tests, bench scripts and daemon give temp
+#: entries (mkdtemp prefixes, mktemp templates), and pytest's: each exactly
+#: as made (G3 round 2: a bare "av" caught other programs' avahi-*).
+_OURS = ("av-", "avi-", "avb-", "agentvoice-", ".agentvoice-", "narration-", "guide-",
+         "pytest-of-", "record-claude.", "record-tools.", "record-skill.",
+         "record-crew-out.", "probe-messaging.")
+#: Another run's private temp folder (G3 round 2): a run started beside this
+#: one makes one directly in the same folder; its own is checked as itself.
+_OTHER_RUNS = "agentvoice-run-"
+
+
+def _listing(d: str) -> set[str] | None:
+    try:
+        return set(os.listdir(d))
+    except OSError:
+        return None
+
+
+#: What was directly in each watched folder before this run (the controller
+#: only; None for a folder that could not be listed, which fails the run).
+_TMP_BEFORE = None if _WORKER else {d: _listing(d) for d in _WATCHED}
+
+if _WORKER:
+    _PRIVATE = Path(os.environ["AGENTVOICE_TEST_TMPDIR"])
+else:
+    _PRIVATE = Path(tempfile.mkdtemp(prefix="agentvoice-run-", dir=_GIVEN_TMP))
+    os.environ["AGENTVOICE_TEST_TMPDIR"] = str(_PRIVATE)
+    os.environ["AGENTVOICE_TEST_TMPROOT"] = _GIVEN_TMP
+    # pytest's tmp_path root stays where it was (it keeps and prunes it
+    # itself), not in the private folder.
+    os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", _GIVEN_TMP)
+os.environ["TMPDIR"] = str(_PRIVATE)
+tempfile.tempdir = str(_PRIVATE)
+
+_SANDBOX = Path(tempfile.mkdtemp(prefix="agentvoice-tests-", dir=SHORT_ROOT))
 # Removed when this process ends. Without it every run left one per xdist
 # worker behind, about 226MB each with the shared fixtures, and 670 of them
 # filled /tmp's per-user quota until the suite failed on "Disk quota
-# exceeded" (2026-12-06).
+# exceeded" (2026-12-06). And at the session's end too (G3,
+# pytest_sessionfinish): a worker's goes before it tells the controller it
+# is done, and the controller's before it compares, so a sandbox left is a
+# leak that is named.
 atexit.register(shutil.rmtree, _SANDBOX, ignore_errors=True)
+
+
+def _onnxruntime_in_the_sandbox() -> None:
+    """onnxruntime's native code writes a session file, `$TMPDIR/.ses`, when
+    it is imported, once per process. Imported here first, with TMPDIR
+    pointed at this process's sandbox (removed with it), so the run's
+    private temp folder stays strictly empty without exempting any name
+    (G3 round 2). No onnxruntime: nothing to do."""
+    saved = os.environ.get("TMPDIR")
+    os.environ["TMPDIR"] = str(_SANDBOX)
+    try:
+        import onnxruntime  # noqa: F401
+    except Exception:  # noqa: BLE001 -- not installed, or broken: its tests say so
+        pass
+    finally:
+        if saved is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = saved
+
+
+_onnxruntime_in_the_sandbox()
 
 # A version manager's shim (mise) keeps the list of config files the person
 # trusted under XDG_STATE_HOME. Redirected below, that list vanishes while the
@@ -49,6 +141,134 @@ import runtime  # noqa: E402
 runtime.SHELL_JSON = _SANDBOX / "shell.json"
 
 import pytest  # noqa: E402
+
+
+#: What pytest_sessionfinish found left, said by pytest_terminal_summary:
+#: last, beside the counts, so the check's `tail -20` of a failed run shows
+#: it.
+_LEFT: list[str] = []
+
+
+def _pytest_user_root() -> str:
+    from _pytest.tmpdir import get_user
+    return f"pytest-of-{get_user() or 'unknown'}"
+
+
+def _what_was_left(config) -> list[str]:
+    """Every leftover of this run, one line each: the controller's own
+    sandbox, anything in the private temp folder (which is removed either
+    way), a project-named entry new directly in a watched folder, and any
+    folder that could not be listed or removed."""
+    out: list[str] = []
+    shutil.rmtree(_SANDBOX, ignore_errors=True)
+    if os.path.lexists(_SANDBOX):
+        out.append(f"  {_SANDBOX} (this run's own sandbox, which could not be removed)")
+    try:
+        left = sorted(os.listdir(_PRIVATE))
+    except OSError as e:
+        out.append(f"  {_PRIVATE}: this run's temp folder could not be listed ({e.strerror})")
+    else:
+        out += [f"  {_PRIVATE / n}" for n in left]
+        shutil.rmtree(_PRIVATE, ignore_errors=True)
+        if os.path.lexists(_PRIVATE):
+            out.append(f"  {_PRIVATE} (this run's temp folder, which could not be removed)")
+    basetemp = config.option.basetemp
+    basetemp = os.path.abspath(basetemp) if basetemp else None
+    mine = _pytest_user_root()
+    for d, before in (_TMP_BEFORE or {}).items():
+        now = _listing(d)
+        if before is None or now is None:
+            out.append(f"  {d}: could not be listed {'at the start' if before is None else 'now'}")
+            continue
+        for name in sorted(now - before):
+            path = os.path.join(d, name)
+            if (name.startswith(_OURS) and not name.startswith(_OTHER_RUNS)
+                    and name != mine and path != basetemp and path != str(_PRIVATE)):
+                out.append(f"  {path}")
+    return out
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session, exitstatus):
+    """G3: the run fails when it left anything behind (above, by
+    _GIVEN_TMP). A worker removes its own sandbox and compares nothing: the
+    controller compares after every worker has finished. A run that failed
+    already keeps its own exit status."""
+    if _WORKER:
+        shutil.rmtree(_SANDBOX, ignore_errors=True)     # a worker's: gone first
+        return
+    left = _what_was_left(session.config)
+    if not left:
+        return
+    _LEFT[:] = [f"FAILED: this test run left {len(left)} thing{'' if len(left) == 1 else 's'} "
+                f"behind (use tmp_path, or remove what a test makes):"] + left[:10] + (
+                [f"  ... and {len(left) - 10} more"] if len(left) > 10 else [])
+    if session.config.pluginmanager.get_plugin("terminalreporter") is None:
+        for line in _LEFT:
+            print(line, file=sys.stderr)
+    if session.exitstatus == 0:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_terminal_summary(terminalreporter):
+    for line in _LEFT:
+        terminalreporter.write_line(line, red=True)
+
+
+@pytest.fixture(autouse=True)
+def _no_runner_argv(monkeypatch):
+    """sys.argv is who the permission hook, the crew server and the desktop
+    server guard: program, agent id, and for an application agent a caller
+    word and a fingerprint (E2a). Run in one process (no xdist, as on the
+    bare runner), pytest's own argv has five words, which read as a
+    malformed application agent's -- denied every tool -- so every test that
+    calls the hook without saying who it is would be judged by how pytest
+    was started. Each test starts as the main agent's hook instead; a test
+    that wants another sets its own."""
+    monkeypatch.setattr(sys, "argv", [sys.argv[0] if sys.argv else "pytest"])
+
+
+#: The permission hook's real init check (HPC), kept before any test stands
+#: in for it.
+import permission_hook as _hook  # noqa: E402
+_REAL_INIT_VERDICT = _hook._init_verdict
+
+
+@pytest.fixture(autouse=True)
+def _app_init_checked(monkeypatch):
+    """HPC: an application agent's hook denies every tool until the daemon
+    that launched its CLI says the turn's init was checked and passed --
+    a question put over a socket to the hook's launcher, which a hook run
+    inside the test process has none of (and with no launch token it is a
+    denial). Every test that calls the hook in-process as an application
+    agent is about what comes after that yes, so the yes is stood in for
+    here; the tests of the check itself (test_hpc_init_*) take it away with
+    `real_init_check`. A hook run as its own process is never stood in for."""
+    monkeypatch.setattr(_hook, "_init_verdict", lambda: ("", ""))
+
+
+@pytest.fixture(autouse=True)
+def _own_init_marks(monkeypatch):
+    """HPC: each test gets init marks of its own, closed after it. The
+    daemon's are one module-global InitMarks, and the first real
+    ClaudeCode.send() for an application agent binds its socket at
+    RUNTIME_DIR/app-init/init.sock and serves it for as long as the process
+    lives -- in a test run, the rest of that xdist worker. So a later test
+    that needs nobody there (test_hpc_init_hook's no-socket denial) failed
+    or passed by which tests its worker ran first. A fresh InitMarks binds
+    nothing until start(), so a test that never launches costs nothing."""
+    from adapters import claude_code as cc
+    mine = cc.InitMarks()
+    monkeypatch.setattr(cc, "INIT_MARKS", mine)
+    yield mine
+    mine.close()
+
+
+@pytest.fixture
+def real_init_check(monkeypatch):
+    """The hook's own init check, not _app_init_checked's stand-in."""
+    monkeypatch.setattr(_hook, "_init_verdict", _REAL_INIT_VERDICT)
 
 
 @pytest.fixture(autouse=True)
@@ -169,6 +389,27 @@ def card_desk(monkeypatch):
     desk.summon = desk.summoned.append
     monkeypatch.setattr(cards, "LOCAL_DESK", desk)
     return desk
+
+
+@pytest.fixture
+def short_tmp():
+    """A short folder directly in /tmp (SHORT_ROOT), removed after the
+    test: a Unix socket's path is at most 107 bytes, which a tmp_path folder
+    or the run's private temp folder can pass.
+    Never a bare tempfile.mkdtemp in a test (G3: they were never removed,
+    and ran /tmp out of inodes)."""
+    d = short_dir()
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def short_dir() -> Path:
+    """A new folder directly in SHORT_ROOT (/tmp), whatever TMPDIR is: the
+    run's private temp folder can be long (G3 round 1). The caller removes
+    it."""
+    return Path(tempfile.mkdtemp(prefix="av-", dir=SHORT_ROOT))
 
 
 @pytest.fixture

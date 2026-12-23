@@ -1,6 +1,6 @@
 {
- "recorded": "2026-11-23, master plan M27 (again: --replay-user-messages is on every turn now), bin: Claude Code 2.1.330",
- "how": "three real turns, each on a new adapter object as reconcile_agent builds one; crew/desktop MCP servers off; reduced to the fields the adapter reads (tests/test_adapters.py replays them)",
+ "recorded": "2026-12-21, G3 (again: Trusted's hook matcher now holds the reads, every shell tool and Monitor|KillShell|KillBash), bin: Claude Code 2.1.337",
+ "how": "three real turns, each on a new adapter object as reconcile_agent builds one, through the adapter's own send(); crew/desktop MCP servers off; reduced to the fields the adapter reads (tests/test_adapters.py replays them); recorded by tests/fixtures/resume/record-claude.sh",
  "marker": "PELICAN-6914",
  "turns": [
   {
@@ -30,7 +30,7 @@
     {
      "type": "system",
      "subtype": "init",
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "model": "claude-haiku-5-5"
     },
     {
@@ -89,7 +89,7 @@
      "type": "result",
      "subtype": "success",
      "is_error": false,
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "result": "OK",
      "num_turns": 1
     }
@@ -99,7 +99,7 @@
   {
    "level": "trusted",
    "model": "sonnet",
-   "resumed": "2591a245-5de0-4c37-a6c6-449a64584525",
+   "resumed": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
    "argv": [
     "claude",
     "-p",
@@ -115,9 +115,9 @@
     "--no-chrome",
     "--strict-mcp-config",
     "--settings",
-    "<hook settings, matcher=Bash|Write|Edit|MultiEdit|NotebookEdit>",
+    "<hook settings, matcher=Bash|Write|Edit|MultiEdit|NotebookEdit|Read|NotebookRead|Glob|Grep|Monitor|KillShell|KillBash>",
     "--resume",
-    "2591a245-5de0-4c37-a6c6-449a64584525",
+    "6125b97d-f5ec-485e-bad0-1ab03841ca36",
     "--model",
     "sonnet"
    ],
@@ -125,7 +125,7 @@
     {
      "type": "system",
      "subtype": "init",
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "model": "claude-sonnet-5-5"
     },
     {
@@ -184,7 +184,7 @@
      "type": "result",
      "subtype": "success",
      "is_error": false,
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "result": "PELICAN-6914",
      "num_turns": 1
     }
@@ -194,7 +194,7 @@
   {
    "level": "ask",
    "model": "haiku",
-   "resumed": "2591a245-5de0-4c37-a6c6-449a64584525",
+   "resumed": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
    "argv": [
     "claude",
     "-p",
@@ -212,7 +212,7 @@
     "--settings",
     "<hook settings, matcher=.*>",
     "--resume",
-    "2591a245-5de0-4c37-a6c6-449a64584525",
+    "6125b97d-f5ec-485e-bad0-1ab03841ca36",
     "--model",
     "haiku"
    ],
@@ -220,7 +220,7 @@
     {
      "type": "system",
      "subtype": "init",
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "model": "claude-haiku-5-5"
     },
     {
@@ -279,7 +279,7 @@
      "type": "result",
      "subtype": "success",
      "is_error": false,
-     "session_id": "2591a245-5de0-4c37-a6c6-449a64584525",
+     "session_id": "6125b97d-f5ec-485e-bad0-1ab03841ca36",
      "result": "PELICAN-6914",
      "num_turns": 1
     }

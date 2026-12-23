@@ -3023,3 +3023,642 @@ something else, and the replay tests are what will say so.
   has watched a live payload's size or write rate with a real crew talking.
 - **The readout's click-through on live Hyprland.** M2 proved the mask under
   a headless sway with a virtual pointer only.
+
+## 65. R1: does a single-job agent help? Three arms, thirty tasks
+
+Measured 2026-12-19 on the i7-1185G7 (8 threads, 62 GB, kernel
+7.3.6-11-omarchy), `claude` 2.1.337, every agent on Sonnet (`--model
+sonnet`, reported by the CLI as claude-sonnet-5-5), Agent Voice at the
+`dev` commit 7252a23 with the bench at b73873f on `app/r1` (the `told` arm
+ran from the same commit plus the lines that add it, committed after). One
+run per task per arm. Raw rows, with no answer text and no path:
+`bench/app-agents/results/2026-12-19-sonnet.json`. To run it again:
+
+    python3 bench/app-agents/run.py                 # alone, specialist, handoff
+    python3 bench/app-agents/run.py --arms told     # the fourth arm, into the same file
+    python3 bench/app-agents/run.py --summarize bench/app-agents/results/2026-12-19-sonnet.json
+    python3 bench/app-agents/run.py --rescore ROOT --out bench/app-agents/results/2026-12-19-sonnet.json
+
+A results file that exists is resumed (task-and-arm pairs already in it are
+not run again; `--fresh` starts `<date>-<model>-2.json` beside it instead).
+Without `files.local.json` the files job is skipped with a message and the
+other two run. Before every task the bench reads Claude's 5-hour usage with
+`claude-usage` (an Omarchy tool, `~/.local/bin/claude-usage`) and stops when
+it is at or above `--usage-stop` (50%). That is the 5-hour figure only, in
+whole percent as the tool prints it, read between tasks, never during one,
+so a run can end a task or so past the line. Without `claude-usage` the
+bench refuses to start unless given `--usage-stop 100`, which turns the
+check off. This run took the 5-hour usage from 10% to 24% for 120 tasks, in
+about 25 minutes of wall time (each task starts and stops a daemon of its
+own).
+
+### What was compared
+
+Ten tasks per example job of `03-plan-draft2.md` (`bench/app-agents/
+tasks.py`): **files** (four known, four vague, two that do not exist, all
+under ~/Documents and ~/Projects), **web** (questions with one checkable
+answer, eight from pinned pages -- RFCs, a final PEP, versioned Python docs
+-- and two that may drift: PEP 8 and SQLite's limits page), and **small
+diagrams** (Mermaid flowcharts with named nodes and relations). The file
+tasks name the person's own files and this repository is public, so they
+live in `bench/app-agents/files.local.json` (git-ignored; shape in
+`files.example.json`) and not in the commit. Two diagram prompts (dia-04
+and dia-10) named the person's own projects when they ran; they were
+renamed for publication, and the as-run wording stays on this machine in
+`tasks.local.json` (git-ignored), which the bench lays over the committed
+tasks when it is there, so the rescore below scored what was asked.
+
+Every arm is a typed turn to a second Agent Voice daemon (the route
+below), a new daemon per task, so every turn is a new session:
+
+- **alone**: a fresh install's main agent: Claude Code at Trusted, the
+  Omarchy and Agent Voice skills on, desktop tools and browser off, no
+  personality or instructions, no other agent, none of the person's own
+  settings.
+- **specialist**: the hand-made specialist (`roles.py`) typed to directly:
+  a voice agent with a role line, standing instructions, collaboration off,
+  every tool switch off, and only its own built-in tools -- Finder `Read,
+  Grep, Glob`, Scout `WebSearch, WebFetch`, Sketch none -- with
+  `--strict-mcp-config` (every Claude turn the daemon starts has it) and no
+  MCP server at all.
+- **handoff**: the general agent with the specialist on its Crew map (a
+  link main -> specialist allowing `ask`, main's collaboration `allow`, so
+  no card), deciding for itself whether to ask. This is the arm the idea
+  rests on.
+- **told**: the same, with the typed text starting "Ask <Finder | Scout |
+  Sketch> for this: ", to measure the hand-off path itself, since the
+  general agent almost never took it unprompted.
+
+The arms do not differ only in who answers. Finder's instructions tell it
+to read the person's index file first (one that says what each folder is
+for; its path comes from the local file, not the commit) and how to answer;
+the general agent alone gets neither. Part of Finder's lead on the file
+tasks may be that hint, not the narrowing; this run cannot tell the two
+apart.
+
+Per task (`measure.py`, from the CLI's own stream-json, each line stamped
+as it reached the daemon): right or wrong; seconds from the typed message
+to the caller's first text (the first thing that could be spoken, the
+daemon's 0.2 s typed-folder poll inside it) and to its answer; **fresh
+input in the caller** (input plus cache-creation tokens over the caller's
+turn: what it took in that was not read back from the cache); **total
+tokens** (input, cache creation, cache reads and output, over the caller's
+turn and every side turn one of its asks started, cache reads at face
+value); and the CLI's own cost figure. The logs carry no id tying a side
+turn to the ask (the crew's task id stays in the daemon), so a side process
+is an ask's when it starts between the caller's `ask_agent` call and that
+ask's result (or the caller's answer, when no result came back); it then
+counts whole, even a result stamped after the caller's answer. **Side-turn
+totals are therefore an estimate**: two requests overlapping in time could
+swap side turns. A process starts at the `bench_launch` line stamp.py now
+writes as it is launched (that line wins over any line stamped earlier);
+this run predates that line, so its side
+processes start at their first logged line, which can come after the
+launch. Each row says which in `side_by` ("first line" for every row with a
+side turn in this run, null for none). Rows now
+keep the send time, so a rescore measures from it; rows from this run,
+made before that, take the caller's last process as the task's turn (each
+task had a daemon of its own and one typed turn; every kept task folder has
+one caller process). A turn that never finishes has no token counts
+(unavailable, left out of the medians), not zeros. No task in this run was
+unfinished.
+
+### Scoring, and what changed after the first answers
+
+Scored by program, never by eye (`tasks.py`). The scorers were widened
+three times after reading the first answers, each time because a voice
+agent delivered a right answer in a form the first scorer missed, and each
+change applied to every arm by rescoring the kept logs (`run.py
+--rescore`): a path spelled in words ("docs slash guide.html, under home,
+Projects, proj-x", "notes dot m d") counts when the answer gives no full
+path and names the file and its project; a Mermaid flowchart counts
+unfenced, or in a file the agent wrote with the Write tool in that turn
+(the general agent saved nine of its ten diagrams to a `.mmd` file and
+described them instead of reading code aloud); "There isn't one" counts as
+not found; the WebSocket GUID counts with its hyphens read out as commas.
+Then every file row, every `told` row and every wrong row was read against
+its answer by hand, and the program's verdict was the reading's in every
+case.
+
+A review then found the widened scorers accepted wrong answers too, and
+they were tightened, each with a self-test that failed first: a file or
+path in a sentence or clause that says "not found" is no answer; names
+match as whole names (`guide.md` is not in `guide.md.bak`, nor `proj-x` in
+`proj-x-old`); for a file that does not exist, a made-up path to a file, or
+a bare file name sharing a word with the request, counts as offering one;
+a web fact counts only when not negated ("not 12.5.5") or called wrong
+after it, the GUID only whole, and RFC 2324's date only as month and year
+together; a diagram's directed edges need an arrowhead pointing the task's
+way (a plain `---` line, or `flowchart BANANA`, is wrong), an unfenced
+chart is read across blank lines, a saved file counts only when the answer
+has no chart of its own, says it saved one and does not say it failed, and
+then the last write that succeeded. A second review added more, also each
+with a test: a clause taken back in the same sentence ("I checked X, but it
+was not found") is no answer; "BUT" splits like "but"; a relative path
+("docs/payroll.csv") offers its file; a web fact called obsolete after it
+does not count, and RFC 2324's date needs no other month or year between
+"April" and "1998"; a bare node line does not end an unfenced chart; a
+subgraph never closed, or an `end` with none open, is no chart (they are
+followed in source order, statements on the header's line included, not
+counted; a line splits at semicolons outside quotes, brackets and edge
+text, so `A["start; end; finish"]` stays one statement); and of the saved files, the one the answer
+names is judged (by the path it gives, when it gives one: an absolute path,
+or one from home read against the scratch HOME the bench used, exactly; a
+plain relative one as the end of the saved path, so "final/chart.mmd"
+is not draft/chart.mmd; else by its name; else the last written), so a
+broken final file is not rescued by an earlier draft. Rescoring the kept
+logs with every one of these, and with the side-turn rule below, changed
+**no score and no number**: the table below is the same before and after.
+The rows gained only `side_by`.
+
+Known limits, left because the run's answers do not reach them: a
+retraction counts only as a following clause of the same sentence starting
+"it", "that", "this", "which" or "the file"; an answer that states the
+right fact and then a different one without calling the first wrong ("RFC
+9293 was replaced; the answer is RFC 1234") still counts; a bare file name
+counts as offered only when it shares a word of four letters or more with
+the request.
+
+### The table
+
+| job | arm | right | first output (median) | answer (median) | caller fresh input (median) | total tokens (median) | cost, all ten | asked |
+|---|---|---|---|---|---|---|---|---|
+| files | alone | 6/10 | 1.9s | 8.7s | 11,281 | 73,362 | $0.61 | - |
+| files | specialist | 10/10 | 1.6s | 7.0s | 4,487 | 25,676 | $0.26 | - |
+| files | handoff | 9/10 | 2.7s | 6.9s | 10,450 | 49,242 | $0.56 | 1 |
+| files | told | 10/10 | 14.2s | 14.4s | 10,130 | 98,712 | $0.74 | 10 |
+| web | alone | 10/10 | 2.1s | 2.6s | 9,238 | 23,498 | $0.39 | - |
+| web | specialist | 10/10 | 2.0s | 7.8s | 1,290 | 10,982 | $0.12 | - |
+| web | handoff | 10/10 | 2.0s | 2.5s | 9,366 | 23,748 | $0.41 | 0 |
+| web | told | 10/10 | 14.3s | 14.3s | 10,020 | 83,012 | $0.62 | 10 |
+| diagrams | alone | 10/10 | 2.8s | 5.6s | 9,656 | 47,708 | $0.46 | - |
+| diagrams | specialist | 9/10 | 1.4s | 2.1s | 952 | 4,113 | $0.07 | - |
+| diagrams | handoff | 10/10 | 2.9s | 5.5s | 9,814 | 48,244 | $0.46 | 0 |
+| diagrams | told | 1/10 | 8.8s | 8.8s | 10,169 | 76,798 | $0.58 | 10 |
+
+"asked" is the number of tasks in which the caller called `ask_agent`.
+Every arm ran all ten tasks of its job. Comparisons are made pair by pair
+(each arm against alone): right answers over the tasks both ran, times over
+the tasks both finished, tokens over the tasks measured in both. An arm
+that ran fewer than its job's tasks is reported INCOMPLETE, and a pair with
+no task in common is not judged (a run stopped part way, or an arm added
+for a few tasks, would otherwise move a comparison it is not part of). Only
+tasks on the job's current roster are compared or counted; rows for a task
+since removed or renamed are left out, and the verdict says how many.
+
+### Verdicts
+
+The rule, fixed before the first run (`run.py compare`): an arm **helps**
+when it is right at least as often as the general agent alone and either is
+right on two more tasks or keeps the caller's median fresh input at least
+25% lower; it **hurts** when it is right on two fewer, or right no more
+often and over 1.5x the median time to the answer; otherwise no clear
+difference. Both can hold at once (right as often, slower, and lower fresh
+input); the rule did not say which wins. It was settled after the run, for
+hurts, and the verdict says when both held. Also added after the first run,
+and kept apart from the rule: the hand-off arm's **gate** (did the caller
+ask on at least half its tasks?). And the plan's **G1 gate**, word for word:
+"an example whose specialist or hand-off arm loses its own job is flagged at
+G1"; "loses its own job" is read as right on two or more fewer tasks than
+the general agent alone. It is applied to the specialist, to the
+unprompted hand-off whatever its ask rate (a hand-off that misses exactly
+the tasks it asked on has lost its job, though it asked on few; the ask
+rate is reported beside it, not used to excuse it), and to the told arm,
+which is the hand-off path measured. Per job, what each says (`run.py
+--summarize` prints these lines):
+
+- **files**: the specialist alone **helps** by the rule (10/10 against
+  6/10, 43% of the cost, 35% of the total tokens); the hand-off **helps** by
+  the rule (9/10 against 6/10), but the caller asked on 1 of 10, so by the
+  gate it was **not exercised**: the 9 and the 6 are the same agent run
+  twice; told to ask **helps** by the rule (10/10), at 14.4 s to the answer
+  against 8.7 s. G1: not flagged.
+- **web**: the specialist alone **hurts** by the rule (all 10/10, 7.8 s to
+  the answer against 2.6 s), though the helps condition held too (caller
+  fresh input 1,290 against 9,238); the hand-off shows **no clear
+  difference** and was not exercised (asked on 0 of 10); told to ask
+  **hurts** (14.3 s against 2.6 s, 3.5x the total tokens). G1: not flagged
+  (no arm is two behind).
+- **diagrams**: the specialist alone shows **no clear difference** (9/10
+  against 10/10, a tenth of the total tokens); the hand-off **no clear
+  difference**, not exercised (asked on 0 of 10); told to ask **hurts**
+  (1/10), because the caller describes Sketch's diagram in words and drops
+  the source. The general agent's 10/10 includes nine charts it saved to
+  files with the Write tool and scored from there; Sketch has no tools at
+  all, so it could only earn its 9/10 inline. **G1: flagged**, by the
+  hand-off path (told 1/10 against 10/10); the specialist alone is one
+  behind and not flagged.
+
+So the gate flags one example, **diagrams**, on its hand-off arm as the
+told arm measured it. The unprompted hand-off is not two behind in any job
+(9/10, 10/10, 10/10), though it was never exercised either (asked on 1, 0
+and 0 of 10); no specialist is two behind.
+
+### What the numbers say
+
+- **Unprompted, the colleague is not asked.** With today's roster line
+  ("Finder: finds files under ~/Documents and ~/Projects ...") and a Crew
+  link, the general agent used its own tools in 29 of 30 tasks. Part of the
+  reason is mechanical: Claude Code defers MCP tool schemas, so `ask_agent`
+  is not in the caller's prompt and it must call ToolSearch first
+  (recorded in every `told` turn: ToolSearch, then `ask_agent`, then the
+  answer: three model calls). The design's premise, that other agents see
+  "ask the file agent" and use it, does not hold by itself; what the
+  advertisement says, and where, is G1's question with this as its
+  baseline.
+- **A hand-off is slow to speak.** In the `told` arm the caller says
+  nothing until the specialist has answered: first output 8.8 to 14.3 s
+  (median), against about 2 s in every other arm. A voice agent handing
+  off needs to say something first, or the person hears 14 s of silence.
+- **It does not shrink the caller, in one turn.** The caller's fresh input
+  is about 10,000 tokens in every arm: its own prompt and tools, created
+  once per new session. Finder's search kept about 1,150 tokens out of the
+  caller on the file tasks (10,130 against 11,281), nothing measurable on
+  the others. A small reply would save more over a long conversation, where
+  every later turn rereads what the search put in; that was not measured.
+- **And it costs more in total.** Told to ask, the caller makes three model
+  calls instead of one, each rereading its cached prompt: 72,000 tokens in
+  the caller alone (median), against 23,000 to 73,000 for the whole task
+  alone. The specialist's own side turn is small (Finder 26,000, Scout
+  11,000, Sketch 4,000).
+- **An artefact must not be relayed through a spoken reply.** Sketch
+  returned Mermaid; the caller, writing for the ear, described the diagram
+  in words and did not pass the source on (9 of 10; it often offered to
+  save it to a file). The visualizer's reply shape should be
+  a file it writes (a declared change) and a sentence saying where, not
+  source text for the caller to pass on.
+- **The specialists alone are cheap and right.** 29 of 30, at 4,000 to
+  26,000 total tokens against 23,000 to 73,000, first output as fast or
+  faster. Scout is slower to the answer (7.8 s against 2.6 s) because it
+  looks everything up, where the general agent answered all ten web
+  questions from memory -- and was right. The general agent's file misses
+  were search mistakes the specialist's instructions steer away from:
+  `find / -xdev`, which skips /home on its own subvolume; searching only
+  its scratch work folder and its notes; offering a model file from a web
+  page for one that was on disk. (Finder also had the index hint; see
+  above.)
+- **Ten tasks resolve about three.** The alone and the unexercised
+  hand-off arm are the same agent with the same tools; on the file tasks
+  they scored 6/10 and 9/10. A difference smaller than three in ten here is
+  not a finding, which is why the files hand-off "helps" by the rule is not
+  read as one.
+
+### What it rests on, and what it does not cover
+
+- One run per arm, one model, at Trusted (anything lower puts up cards a
+  bench cannot answer, and web fetches are asked about at Ask and Edits).
+  The real main agent runs Opus; this is Sonnet throughout.
+- The specialist's tool list is set by the bench, not by Agent Voice:
+  today's settings have no per-agent list of Claude Code's built-in tools
+  (only the Guide has one, `builtin_tools`), so the bench's `claude`
+  wrapper adds `--tools` and drops the MCP config and plugin folder for the
+  specialist's processes. Stage 3's recipe needs that power.
+- Only `ask` was linked; `delegate` (background work, the visualizer's
+  route in the plan) was not measured.
+- **What was a guard and what was only observed, on 2026-12-19.** That run
+  used the route as it then was: HOME real, the sign-in copied into the
+  scratch folder (0600, deleted at the end; byte for byte unchanged
+  afterwards), XDG folders and PATH stubs as below, no sandbox. The XDG
+  folders and stubs narrowed what the daemon tried; nothing stopped an
+  agent's Bash from writing anywhere the person can. "No Write or Edit
+  outside the scratch work folder in any log" is an observation of that
+  run's logs and does not cover Bash. The manager checked afterwards that
+  the live `shell.json`, `~/.claude` settings and the service were not
+  touched. The route below, with the sandbox, came after the run (a review
+  asked for it); it is checked by the self-tests and by starting the
+  scratch daemon inside it with no turn (it came up, published its crew
+  and stopped with nothing left running), not by a model turn.
+
+### The route for the hand-off arm (the X nodes reuse it)
+
+`bench/app-agents/scratch.py`, driven by `run.py`. The first step is the
+guard -- the kernel refuses the write, whatever runs it, Bash included;
+the rest narrow what the daemon tries:
+
+1. **A sandbox (bubblewrap).** The daemon runs under `bwrap
+   --die-with-parent --unshare-pid --unshare-ipc`: the whole filesystem
+   read-only; the person's home folder replaced by an empty in-memory one,
+   with only ~/Documents and ~/Projects (read-only), the Agent Voice venv
+   and the Python it runs on, the Whisper model's cache (used offline:
+   nothing is downloaded) and this checkout put back; `/tmp`, the person's
+   runtime folder (`/run/user/<uid>`, which holds the Wayland, PipeWire,
+   Hyprland and session-bus sockets) and the system bus replaced by empty
+   ones; a minimal /dev with no sound devices; the scratch folder the one
+   writable place that lasts. It has its own PID and IPC namespaces: it
+   sees and can signal only its own processes (not the person's daemon,
+   shell or compositor) and shares no System V IPC or POSIX message queues.
+   It dies with the bench, even a bench killed with SIGKILL. Common secret
+   files and folders under Documents and Projects show as empty inside:
+   `.env` and `.env.*` (not `.example`, `.sample`, `.template`, `.dist`),
+   `.netrc`, `.pgpass`, `.npmrc`, `.pypirc`, `.git-credentials`, SSH keys,
+   `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.kdbx`, `*.ovpn`, keystores,
+   `credentials(.json)`, `secrets.*`, and the folders `.ssh`, `.gnupg`,
+   `.aws`, `.docker`, `.kube`, `.password-store` (`scratch.SECRET_FILES`,
+   `SECRET_DIRS`). The scan runs again at every daemon start (a few
+   hundredths of a second), so each task sees the secrets as they were
+   when it began. An entry counts by its name, file and folder names
+   alike, and is masked as what it is (a folder named `.env` is hidden
+   whole, a file named `.ssh` reads empty). **A secret-named entry that is
+   a link makes the bench refuse to start**, naming the link and saying to
+   remove it or run with HOME pointing elsewhere: a mount would land on
+   whatever the link points to at that moment (a system binary, say) and
+   the link can change before bwrap mounts. Nothing is masked through a
+   link. This machine's trees have no such link. The check is made at
+   spawn, so a link swapped in after it and before bwrap mounts would not
+   be caught; the sandboxed daemon cannot make one (both trees are
+   read-only inside), so only a process outside the sandbox could, and
+   that is outside what the bench guards against.
+
+   **What it does not isolate**, said plainly. The network namespace is
+   the host's, because the CLI needs the network: anything listening on
+   loopback, and abstract Unix sockets, are as reachable from inside as
+   from the person's shell. Everything else under Documents and Projects is
+   readable by every arm, the specialist included: secrets the patterns do
+   not name, and anything inside `.git`, `node_modules`, virtualenvs and
+   caches, which the scan skips (`scratch.PRUNE`). **A secret file created
+   while a daemon runs is not masked**: the trees are bound live, and the
+   scan ran at its start. And Documents and
+   Projects are read-only inside, which limits the X nodes: a file agent
+   cannot edit an index there (X2), and a visualizer must save under the
+   scratch `work/` folder (X3), which the bench reads back afterwards.
+
+   Self-tests run a shell in the sandbox and check: writes outside the
+   scratch folder, to /var/tmp and to the real home fail or stay in memory
+   (the probe says so from inside, and the real home is checked from
+   outside); the sign-in can be read but not written; a sleep started on
+   the host can be neither seen nor killed from inside and lives on; the
+   sandbox's PID and IPC namespaces differ from the host's; a bench killed
+   with SIGKILL leaves no sandbox process; masked files read empty inside
+   and are untouched outside, a secret made between two starts is masked
+   from the second, a folder named `.env` and a file named `.ssh` are
+   masked, and a secret-named link to a folder, to a file or to
+   /usr/bin/bash each refuse the start with the link named; and the crew
+   server's caller check
+   (SO_PEERCRED, then `collab.descends` walking /proc) finds a grandchild
+   below its grandparent inside the namespace, not the reverse. The scratch
+   daemon was also started inside it for each specialist, with no turn: it
+   came up, published its crew, and `stop()` left nothing running. The
+   bench refuses to run without `bwrap`.
+2. **A scratch tree** (`run.py --root`, default a new folder under the temp
+   directory, 0700, marked with `.agentvoice-appbench`; a `--root` that is
+   not empty and has no marker is refused, and only a marked folder is
+   ever deleted). HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME,
+   XDG_CACHE_HOME, XDG_RUNTIME_DIR and TMPDIR all point inside it.
+   `config/` holds the bench's own `omarchy/shell.json` with this plugin's
+   entry, written by Python (never `omarchy bar set`); `data/` holds the
+   agent folders (`agentvoice/agents/<id>/role.md`, `instructions.md`)
+   written before start and a reflink copy of the Vosk model (never a link
+   to the real one); the state file, cards, crew socket
+   (`run/agentvoice/crew/calls.sock`), typed folder and Agents panel
+   records are all scratch. The scratch HOME holds two links, Documents
+   and Projects, to the real folders, for the file tasks; an answer that
+   gives a path through them is read back as `~/...` before scoring.
+   `projectDir` is the scratch `work/`.
+3. **The sign-in, never on disk here.** CLAUDE_CONFIG_DIR is an in-memory
+   folder inside the sandbox holding one file, `.credentials.json`, mounted
+   read-only from the real one (the folder `omarchy-agent-account-home
+   claude` names, ~/.claude when it names none) through a file descriptor.
+   No copy is written to the scratch folder, so none can outlive a crash or
+   a kill; nothing else from ~/.claude goes. It is refused when the access
+   token expires within three hours, so the CLI has no reason to refresh
+   it (a refresh could rotate the token the real folder holds); read-only,
+   a refresh could not be written anyway. SIGINT, SIGTERM and SIGHUP to
+   `run.py` stop the run cleanly: the daemon's process group is killed and
+   the scratch folder removed (a self-test sends TERM and HUP to a driver
+   and checks).
+4. **No microphone, no speaker.** The daemon runs as `venv/bin/python -I -B
+   bench/app-agents/daemon_shim.py --no-speak`. The shim puts
+   `nomic/sounddevice.py` into `sys.modules["sounddevice"]` before
+   `daemon/wake_listen.py` runs, so PortAudio is never loaded in that
+   process: input streams refuse to open, which the daemon meets by running
+   on silence ("no microphone (PortAudioError: bench: ...) -- typed messages
+   still work", in every task's log), and output streams drop what they
+   get. The shim prints at exit which `sounddevice` ran; every row records
+   both lines (`no_microphone`).
+5. **Nothing reaches the desktop.** `omarchy`, `omarchy-shell` (a card
+   would otherwise summon the real overlay), `notify-send`, `hyprctl`, the
+   launchers, `xdg-open`, `uwsm-app`, the clipboard, volume and media,
+   `pw-dump`, `systemctl`, `loginctl`, `busctl`, `quickshell` and the
+   Omarchy lock and version probes are stubs first on PATH that log their
+   name and exit 0. The session's CLAUDE*, ANTHROPIC_*, OMARCHY_*, XDG_*,
+   AGENTVOICE_*, DBUS_*, WAYLAND_* and HYPRLAND_* variables, DISPLAY and
+   the SSH and GPG agents are dropped, and Omarchy's account dispatchers
+   taken off PATH. A command named by its absolute path gets past a stub,
+   but not past step 1: its sockets are not in the sandbox.
+6. **A `claude` wrapper first on PATH** execs the real CLI with its stdout
+   through `stamp.py`, which passes every line on unchanged and logs it with
+   its arrival time to `logs/<agent>-<pid>.jsonl` (0600). For a specialist
+   (matched by the agent id the daemon puts in the hook command) it also
+   sets `--tools` and drops `--mcp-config` and `--plugin-dir`. `exec` keeps
+   the CLI the daemon's own child, so the crew server's caller check
+   (SO_PEERCRED ancestry) passes as it would live.
+7. **A turn** is a file dropped into the scratch `run/agentvoice/typed/` as
+   `agentvoice type` writes one (agent id on the first line, the text after,
+   0600, renamed into place), to `main` or to the specialist's id. After the
+   caller's `result` every process in the daemon's group but the outer
+   bwrap gets SIGTERM, again for any that start meanwhile, until the daemon
+   ends (bwrap passes no signal on, and its death would SIGKILL the daemon
+   before it stopped cleanly), then the group gets SIGKILL for whatever is
+   left, and the logs are moved to `tasks/<task>-<arm>/`. The group is read
+   from the host's /proc, so the PID namespace does not hide the sandbox's
+   processes from the stop. Each SIGTERM goes through a pidfd opened while
+   the process is checked to be in the group, so a member that ended and
+   whose number went to an unrelated process is not signalled. The daemon
+   is not reaped until the end: whether it has exited is asked without
+   reaping it (`waitid` with `WNOWAIT`), so the group's number, which is
+   its, cannot pass to anyone else before the SIGKILL to the group. Nothing
+   else in the bench reaps it (the task loop and `wait_ready` ask the same
+   way; there is no SIGCHLD handler, and the other subprocesses it runs
+   wait only for their own). If it turns out reaped by someone else
+   (ECHILD), its number may already be another process's: `stop()` then
+   signals nothing more, not even the group SIGKILL, and logs that. After
+   the SIGKILL one deadline (5 s) covers the group emptying and the
+   daemon's reaping; a daemon still not ended then is logged and left, and
+   `stop()` returns. Self-tests cover each: a member replaced between
+   listing and signal, the SIGKILL going while the exited leader is still
+   a zombie, a leader reaped before the stop through its Popen and one
+   reaped behind its back (ECHILD), both with no signal sent, and a group
+   that never empties costing the deadline once (the final wait gets what
+   is left of it). One window remains: between finding the daemon exited
+   but unreaped and the group SIGKILL, a reap by anyone else would free
+   its number. Nothing in the bench reaps it but `stop()` (no SIGCHLD
+   handler, no `waitpid(-1)`, the Popen kept referenced, every other check
+   through `leader()`), and that is why the window is safe, not its
+   shortness.
+
+An X node builds its scratch settings from its manifest the same way:
+`Scratch(root, settings, folders, narrow)` with its own entry, then
+`build()`, `start()`, `wait_ready(agents=(id,))`, `type(...)`, and
+`measure.task_numbers(measure.read_logs(s.logs), caller, sent)`.
+
+The bench's self-tests (`bench/app-agents/test_app_bench.py`, 87 cases) are not
+run by `agentvoice-check`, which tests only `tests/`; wiring them in needs a
+file there.
+
+### False wakes against the number of names listened for
+
+Not from recorded speech: there is none on this machine (`bench/corpus/wav`
+is empty, and nothing else holds ordinary talk), so this is the §22-24 and
+§61 recipe on synthesized speech instead, measured the same day with
+`bench/app-agents/wake_crowd.py`: the eight installed Piper voices, -20 and
+-28 dBFS over -60 dBFS noise, 30 sentences of ordinary talk that name
+nobody (the corpus prompts and §61's shared sentences: 480 clips), scored
+through the daemon's **first stage only** -- the Vosk grammar with the
+shipped gate (-38 dBFS) and confidence (0.70), as `wake_names.vosk_pipe`
+builds it, without the second check (Vosk and Whisper) or the verifier,
+which exist to catch exactly these (§55). "hey computer" is the main phrase
+and N agent names are added beside it in a fixed order (`wake_crowd.NAMES`;
+"sora" is not in Vosk's small lexicon and is skipped, so the list starts at
+finder, scout, sketch, hazel). Results:
+`bench/app-agents/results/2026-12-19-wake-crowd.json`. The sixth name was
+renamed for publication after the run (now "lyra"); its counts are the ones
+measured with the name as it then was, another two-syllable name.
+
+| agent names listened for | clips of ordinary talk that woke something (first stage) | the loudest names | "hey computer" heard |
+|---|---|---|---|
+| 0 | 18/480 (4%) | hey computer 18 | 28/32 |
+| 1 | 90/480 (19%) | finder 72 | 28/32 |
+| 2 | 123/480 (26%) | finder 67, scout 38 | 28/32 |
+| 4 | 106/480 (22%) | finder 55, hazel 18, sketch 13 | 29/32 |
+| 8 | 223/480 (46%) | echo 65, finder 49, atlas 35, nova 33 | 29/32 |
+| 16 | 246/480 (51%) | echo 39, finder 33, nova 27, atlas 23, luna 23 | 29/32 |
+| 32 | 259/480 (54%) | finder 32, willow 28, nova 22, quinn 22 | 29/32 |
+
+- **Which name matters more than how many.** One name, "finder", took the
+  first stage from 18 to 90 false wakes (5x). The count is not monotonic:
+  two names gave 123, four gave 106, 14% fewer, because every word added
+  to the grammar also competes for the clips the others matched, and can
+  push one below the confidence line. Eight names, with "echo", "atlas"
+  and "nova" among them, gave 223: 2.5x the one-name figure and 12x the
+  figure with none. A clip counts once, so the curve flattens as names
+  start to share the same clips (246 at 16, 259 at 32). The main phrase
+  was heard as well with 32 names as with none.
+- **For the tab's warning (G1):** a count alone would warn too late for a
+  bad name and too early for good ones. A per-phrase check against a
+  fixed set of ordinary talk is cheap (scoring all 480 clips took 16 to 21
+  CPU seconds per list, synthesis aside) and says which phrase is the
+  problem. None of this is a person in a room, and the second check and
+  the verifier were left out on purpose: compare rows with each other, not
+  with live false-wake rates.
+- **Not measured:** the first agent name's own detection as the list grows
+  (the clips said "Sora", which Vosk cannot hear); recorded speech; sherpa.
+
+## 66. X1–X3: the three example application agents against R1's specialists
+
+Measured 2026-12-20 on the `app-agents` branch (the file agent's and the
+visualizer's hand-off arms after the XFIX merge, `701c8b8`). Same thirty
+tasks, scorer and model (sonnet) as §65. Each example was built from
+`docs/app-agents/recipe.md`, passed `agentvoice app check`, was approved
+only in the bench's scratch store, and replaced R1's hand-made specialist
+in two arms: by itself, and on the Crew map behind main (main → agent,
+`ask`, no card, exactly as R1's link). One run per task per arm.
+
+### The route, and how it differs from §65
+
+The examples ran in `scratch.py`'s sandboxed daemon, which R1 had started
+but never run a model turn in. Every X node's driver (kept outside the repo)
+changed the same things in memory, and nothing in `bench/` was edited:
+
+- the stub for `omarchy-hyprland-session-locked` exits 1 (unlocked), not 0,
+  which the daemon reads as "screen locked" and stops every turn on;
+- the wrapper files an application agent's processes under its id (its hook
+  command ends `<id> CALLER FP`) and does not narrow its tools;
+- readiness also waits on the state's `app_agents`, not only `crew`;
+- for the file agent and the visualizer, `HOME` inside the sandbox is the
+  real home's path (the sandbox's empty in-memory home), so `~` means the
+  same to the model and the hook; the file agent's driver also mounts
+  Documents and Projects as folders, not links, and repeats the secret
+  masks there.
+
+Node BF has since put every one of these in the bench itself
+(`scratch.py`: the lock stub, the wrapper, readiness, HOME and the folder
+mounts; `run.py --app-agent DIR` puts an application agent in a
+specialist's place), held by `tests/test_app_bench_route.py` and, where it
+needs the sandbox, `bench/app-agents/test_route_sandbox.py` (the check's
+"bench sandbox" line), so the committed route runs a model turn as the X
+nodes ran theirs. These rows were measured before that, by the drivers.
+R1's rows (§65) came from the earlier, unsandboxed route. The web example asks for effort `low`; R1's scout ran at
+the default.
+
+### The table (medians; cost is the sum over the ten tasks)
+
+| job | arm | right | first output | answer | caller fresh input | total tokens | cost | asked |
+|---|---|---|---|---|---|---|---|---|
+| web | R1 scout, by itself | 10/10 | 2.0s | 7.8s | 1,290 | 10,982 | $0.12 | – |
+| web | **web agent, by itself** | 10/10 | 2.9s | 8.2s | 974 | 9,050 | $0.13 | – |
+| web | R1 hand-off | 10/10 | 2.0s | 2.5s | 9,366 | 23,748 | $0.41 | 0 |
+| web | **web agent, hand-off** | 10/10 | 2.3s | 2.9s | 8,559 | 22,864 | $0.40 | 0 |
+| files | R1 Finder, by itself | 10/10 | 1.6s | 7.0s | 4,487 | 25,676 | $0.26 | – |
+| files | **file agent, by itself** | 9/10 | 2.1s | 8.3s | 3,215 | 25,521 | $0.24 | – |
+| files | R1 hand-off | 9/10 | 2.7s | 6.9s | 10,450 | 49,242 | $0.56 | 1 |
+| files | R1 told | 10/10 | 14.2s | 14.4s | 10,130 | 98,712 | $0.74 | 10 |
+| files | **file agent, hand-off** | 8/10 | 2.6s | 16.6s | 9,520 | 98,308 | $0.79 | 8 |
+| diagrams | R1 sketch, by itself | 9/10 | 1.4s | 2.1s | 952 | 4,113 | $0.06 | – |
+| diagrams | **visualizer, by itself** | 7/10 | 53.9s | 61.7s | 15,774 | 104,498 | $0.75 | – |
+| diagrams | R1 hand-off | 10/10 | 2.9s | 5.5s | 9,814 | 48,244 | $0.46 | 0 |
+| diagrams | **visualizer, hand-off** | 7/10 (rescored; 1/10 as first scored) | 2.9s | 16.2s | 9,538 | 112,918 | $1.03 | 9 |
+
+### What the numbers say
+
+- **Web:** as good as R1's scout and a little cheaper, a little slower
+  (effort low, sandbox). Main never asked it, as with R1: the routing line
+  in main's prompt did not change that for web questions.
+- **Files:** one fewer right by itself (a vague task, wrong best path).
+  Behind main it was asked on 8 of 10 and right on all 8; both misses are
+  tasks main answered alone. It is slower and dearer than R1's hand-off
+  because main now actually hands off (R1's asked once); R1's "told" arm is
+  the fair comparison, and it is level with it.
+- **Visualizer, by itself:** its three misses and most of its time were
+  cards nobody answered in the first run's sandbox: nothing told it what
+  `~` is, it guessed a home folder, and its declared path did not match.
+  XFIX added a line to an application agent's prompt saying where it may
+  write; in the hand-off rerun no write card went up. The by-itself arm was
+  not rerun after that fix. Its skill (a design skill of the person's own,
+  delivered as an `own` copy) adds about 8,600 tokens to every call after
+  it loads. It was
+  an `own` copy because an `installed` skill then never reached a Claude
+  Code application agent (launched with `--setting-sources ""`, it reads no
+  skills folder); node SK since copies an `installed` skill into the
+  agent's own plugin folder the same way.
+- **Visualizer, hand-off:** main asked on 9 of 10 (R1's sketch: 0 of 30),
+  every answer came back, and the visualizer's own file passes the scorer
+  on all 9. Main relayed the file's path and a description, not the diagram,
+  and the scorer then credited only main's answer and files: 1/10 as first
+  scored. The person decided (2026-12-21) that the file the application
+  agent wrote counts when main's answer relays its path, and only that: a
+  file that agent wrote in that task, never any other path
+  (`tasks.with_files`, `measure.py`'s `agent_written`, `run.py`'s `score`).
+  The run's kept logs were rescored with that rule (`run.py --rescore`, the
+  same task wording as the run, no model turn): 7/10. Six are the
+  visualizer's files whose path main gave as one reference: a full path,
+  or the folder and the file's whole name joined ("agent-visuals, named
+  X.mmd", "X.mmd, in the agent-visuals folder"); each write counts only
+  because the visualizer's own process reported it done before main
+  answered. The seventh is the task main did alone. Of the other three
+  passing files, one was relayed with its folder in one sentence and its
+  name in the next, which the rule does not take as one reference (two
+  words anywhere would also credit "I left agent-visuals empty and saved
+  tea.mmd in drafts"); two by folder and by name without its extension
+  (one said the extension separately, one did not say it), and the rule
+  takes only the whole name.
+  Every other column is unchanged by the rescore.
+  Known limits of that relay scorer, left as they are (the person merged
+  it as is, 2026-12-21): a full path is read up to a space or a comma even
+  inside backticks, so `/p/tea.mmd,old` matches /p/tea.mmd; when main
+  overwrites the agent's file at the same path and relays it, the agent's
+  earlier content is scored; taking a non-matching path out of the answer
+  can also cut a later, longer folder reference that starts with it, so a
+  real relay can be missed; and a write is tied to the task by the ask's
+  window and the agent's own id, not by a launch id, which the logs do not
+  carry (each task runs alone in a fresh daemon).
+- **Found by these runs, fixed before the reruns (XFIX):** no agent could
+  call a Claude Code application agent; the launch deleted its own working
+  folder before the first turn.
+
+### What it rests on, and what it does not cover
+
+One run per task per arm; the scratch daemon, not the person's; no wake
+phrase, no card answered by a person, no delegate (the visualizer's
+background work was not measured). The file tasks are the person's own and
+are not in the repo. Answers and logs were kept outside the repo and
+deleted where they held the person's paths.

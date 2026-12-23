@@ -32,6 +32,7 @@ listening while Voxtype, a call or a recorder has the microphone.
 - [First run](#first-run)
 - [Talking to it](#talking-to-it)
 - [Agents](#agents)
+- [Application agents](#application-agents)
 - [What an agent may do](#what-an-agent-may-do)
 - [The settings](#the-settings)
 - [Privacy](#privacy)
@@ -216,6 +217,55 @@ skills and notes that every agent shares.
 Agent Voice also gives its agents two references of its own: the exact
 Omarchy commands and key bindings on your machine, and how Agent Voice
 itself works. So "how do I keep the mic open?" gets a real answer.
+
+## Application agents
+
+An application agent does one job: finding files, looking things up on the
+web, drawing diagrams, whatever you need. You make one from a small folder,
+a manifest that says what it is, what it may use and what it asks for, and
+a file of instructions, in `~/.config/agentvoice/app-agents/<id>/`.
+[docs/app-agents/recipe.md](docs/app-agents/recipe.md) is the whole guide,
+and `docs/app-agents/examples/` has three: a web agent, a file agent and a
+visualizer.
+
+- **You approve it**, on the **Application Agents** page, and nowhere
+  else: there is no command that approves. The card shows what it asks for.
+  Change any of its files and it is unapproved until you approve it again.
+  `agentvoice app check FOLDER` says what is wrong with one and approves
+  nothing.
+- **You talk to it** by its wake phrase, by typing to it, or with **Talk**
+  on its chip in the popup. You can stop listening for its wake phrase and
+  still reach it the other ways. Typing to one is off while any of your
+  agents runs on a program with no permission hook (Codex, say), which
+  could type to it as you; the readout says so.
+- **Other agents ask it** only along a link you draw to it on the **Crew
+  map**, where application agents sit in a sidebar. A link lets an agent
+  ask it a question or give it a task, nothing else. With no link, no
+  agent can reach it. "Link everyone" leaves application agents out.
+- **It has only what it asked for**: its tools, its skills (copied from
+  what you approved, and no others) and its level. When another agent
+  asks, the lower of the two agents' levels applies, it may make only the
+  changes its manifest declares, and a card names both agents ("The agent
+  “Visualizer”, for Main, for you, wants to ..."). Paths it must never
+  read can be excluded, and a search that would touch one is refused.
+  It cannot ask other agents anything itself, and each request from
+  another agent starts a fresh conversation with a short reply.
+- **Only Claude Code runs one.** Each program has a table of the rules it
+  can enforce, and today only Claude Code enforces all of them; on the
+  others an application agent is refused, with the reason on its card.
+  Agent Voice checks, at the start of every turn, that Claude Code loaded
+  nothing you did not approve, and its version must be the one the guard
+  was recorded against.
+
+What it costs, measured on ten tasks per job (`bench/FINDINGS.md` §65 and
+§66): asked by itself, the web agent was right on 10 of 10 and the file
+agent on 9 of 10, against 10 and 10 for hand-made specialists; the
+visualizer on 7 of 10 against 9, its misses from write cards nobody
+answered, which a later fix stopped (that arm was not run again). Behind
+the main agent, a hand-off adds
+time: the file agent's answers took a median 16.6 s, against 8.3 s when
+asked directly. The main agent asked the file agent on 8 of 10 file tasks
+and the visualizer on 9 of 10, and never asked the web agent.
 
 ## What an agent may do
 

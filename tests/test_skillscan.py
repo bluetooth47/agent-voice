@@ -367,14 +367,14 @@ def test_claude_with_names_unknown_gets_no_skill_at_all():
 
 
 def test_the_override_is_the_shape_that_was_recorded_switching_a_skill_off():
-    """Replays the spike: the settings Agent Voice writes for "minecraft"
-    are exactly the ones whose turn left minecraft out and kept the
-    agent's own agentvoice:minecraft."""
+    """Replays the spike: the settings Agent Voice writes for "sample-game"
+    are exactly the ones whose turn left sample-game out and kept the
+    agent's own agentvoice:sample-game."""
     from adapters.claude_code import ClaudeCode
     rec = next(o for o in FIXTURE["claude"]["overrides"] if o.get("plugin_dir_also_holds"))
-    ours = json.loads(ClaudeCode._hook_settings("sora", skills_off=("minecraft",)))
+    ours = json.loads(ClaudeCode._hook_settings("sora", skills_off=("sample-game",)))
     assert {"skillOverrides": ours["skillOverrides"]} == rec["settings"]
-    assert rec["gone"] == ["minecraft"] and rec["kept"] == ["agentvoice:minecraft"]
+    assert rec["gone"] == ["sample-game"] and rec["kept"] == ["agentvoice:sample-game"]
     refused = FIXTURE["claude"]["skill_tool"][0]
     assert "disabled for model invocation" in refused["tool_result"]
     # A name that names nothing is not an error.
@@ -451,6 +451,7 @@ def test_a_switch_reaches_a_warm_process_and_lets_it_go(cfg_factory, monkeypatch
     a = ClaudeCode(named="sora")
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P("sora"))
     # Its Agent Voice skill's name is switched off where Claude looks, so a
     # same-named one of the CLI's is never offered beside it.
@@ -476,6 +477,7 @@ def test_an_unreadable_list_switches_off_every_native_skill_in_the_daemon(cfg_fa
                                           "skillsOff": {"no": 1}}]), monkeypatch, tmp_path)
     a = Codex(named="hazel")
     a.cancel = lambda: None
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P("hazel"))
     assert a.skills_off == ("crash", "deploy") and a.skills_unknown == ""
 
@@ -490,6 +492,7 @@ def test_a_folder_nobody_can_list_stops_the_codex_turn(cfg_factory, monkeypatch,
         skillscan.SkillsUnknown("skills cannot be listed (Permission denied)")))
     a = Codex(named="hazel")
     a.cancel = lambda: None
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     d.apply_extras(a, P("hazel"))
     assert a.skills_unknown and "Permission denied" in a.skills_unknown
     assert "Codex was not started" in list(a.send("hi"))[0].error

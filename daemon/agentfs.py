@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import codecs
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -1815,6 +1816,154 @@ def plugin_dir(agent_id: str, omarchy_root: str | None, off=frozenset(),
     return str(dest)
 
 
+# --- an application agent's plugin folder (E4a; SK) -----------------------------
+#
+# Every skill an application agent's approved manifest names that is a
+# folder -- `own` (skills/NAME/ beside its manifest) and `installed` (found
+# where its program finds skills and followed to its real folder, G1 item 3)
+# -- is written here from the very bytes its fingerprint was made from (the
+# launch's own reading, appagents' buffers kept), never read a second time,
+# and so loads as `agentvoice:NAME`. Its CLI reads no skills folder of its
+# own (`--setting-sources ""`), so this folder is the only way a named
+# skill reaches it, and nothing that was not fingerprinted can. Agent
+# Voice's own `omarchy` and `agentvoice` skills join it when the manifest
+# names them. Which skills, and under which names, is
+# appagents.skill_delivery's answer, the one the hook and the init check
+# read too. The writing and the check of what was written are runtime's
+# (_plugin_install, _plugin_holds: files 0400, folders 0700, no link).
+
+def app_plugin_dir(agent, omarchy_root: str | None = None,
+                   agentvoice_root: str | None = None) -> str | None:
+    """The --plugin-dir folder of an application agent's Claude Code
+    launch, in DATA_DIR/agent-plugins/<id>-<20 hex>/ (the folder the
+    permission hook knows as the agent's own), made from `agent`'s skills as
+    read by its launch check, with their bytes kept. Checked byte for byte
+    and folder for folder on every launch, and made again when anything
+    differs. None when it has nothing to give. Raises OSError, with nothing
+    written, when a skill was not read with every file its fingerprint
+    covers or the skills cannot all be delivered."""
+    planned = _app_plugin_plan(agent, omarchy_root, agentvoice_root)
+    if planned is None:
+        return None
+    dest, files = planned
+    import runtime
+    # One launch of this agent at a time from here to the end (G1 item 10).
+    lock = os.open(dest.parent / f".lock-{agent.id}",
+                   os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return runtime._plugin_install(agent, dest, files, dict(files))
+    finally:
+        os.close(lock)
+
+
+def app_plugin_holds(agent, path, omarchy_root: str | None = None,
+                     agentvoice_root: str | None = None) -> bool:
+    """Whether `path` (a warm process's --plugin-dir, or None) is still what
+    app_plugin_dir would give `agent` now: the same folder holding exactly
+    those bytes, or None when it has nothing to give."""
+    try:
+        planned = _app_plugin_plan(agent, omarchy_root, agentvoice_root)
+        if planned is None:
+            return path is None
+        import runtime
+        dest, files = planned
+        return (path is not None and str(path) == str(dest)
+                and runtime._plugin_holds(dest, dict(files)))
+    except Exception:  # noqa: BLE001 -- unsure: let it go (the launch refuses)
+        return False
+
+
+def _app_plugin_plan(agent, omarchy_root, agentvoice_root):
+    """(folder, [(relative path, bytes)]) app_plugin_dir gives `agent`, or
+    None when it has nothing to give. Raises OSError."""
+    import appagents
+    got = appagents.skill_delivery(agent.skills, "claude")
+    if got.problem:
+        raise OSError(errno.EINVAL, got.problem)
+    files: list[tuple[str, bytes]] = []
+    for root, name in ((omarchy_root, "omarchy"), (agentvoice_root, "agentvoice")):
+        if root and name in got.av:
+            data = _av_skill_bytes(root, name)
+            if data is not None:        # not built: not there (the init check says so)
+                # Agent Voice's own build, held to the same rule as any
+                # skill an application agent is given (SK round 2).
+                why = appagents.skill_runs_things(data)
+                if why:
+                    raise OSError(errno.EPERM, f"Agent Voice's {name} skill {why}")
+                files.append((f"skills/{name}/SKILL.md", data))
+    by_name = {sk.name: sk for sk in agent.skills}
+    for name, folder in got.copied:
+        if (not valid_skill_name(folder) or folder in (".", "..") or "/" in folder
+                or len(Path(folder).parts) != 1):
+            # Where it becomes a folder of the plugin: one plain component.
+            raise OSError(errno.EINVAL, f"the skill {name[:64]} cannot be a folder of its own")
+        sk = by_name.get(name)
+        # Exactly the files the fingerprint covers, as the bytes it was made
+        # from: a skill read without them (or with any other) is not given.
+        covered = {f[0] for f in getattr(sk, "files", None) or ()}
+        buffers = getattr(sk, "buffers", None) or {}
+        if sk is None or not buffers or set(buffers) != covered:
+            raise OSError(errno.EIO, f"the skill {name} was not read with its files")
+        for rel in sorted(buffers):
+            data = buffers[rel]
+            parts = Path(rel).parts
+            if (not isinstance(data, bytes) or Path(rel).is_absolute() or not parts
+                    or any(p in ("", ".", "..") for p in parts)):
+                raise OSError(errno.EIO, f"the skill {name} holds a path that is not inside it")
+            files.append((f"skills/{folder}/{rel}", data))
+    if not files:
+        return None
+    files.insert(0, (".claude-plugin/plugin.json", (json.dumps({
+        "name": appagents.SKILL_PLUGIN, "version": "1.0.0",
+        "description": "The skills of one Agent Voice application agent, as approved."},
+        indent=2) + "\n").encode()))
+    digest = hashlib.sha256()
+    for rel, data in files:
+        digest.update(f"{rel}\0{len(data)}\0".encode())
+        digest.update(data)
+    root = plugins_dir()
+    paths.private_dir(root)
+    if stat.S_ISLNK(os.lstat(root).st_mode):
+        raise OSError(errno.ELOOP, "the plugins folder is a link")
+    return root / f"{agent.id}-{digest.hexdigest()[:20]}", files
+
+
+def _av_skill_bytes(root, name: str) -> bytes | None:
+    """ROOT/skills/NAME/SKILL.md of one of Agent Voice's own skills (its
+    build's folder, resolved once), opened down from ROOT without following
+    a link and refused when it is hard-linked or not a plain file. None when
+    it is not built. Raises OSError for a link or anything else."""
+    fd = os.open(os.path.realpath(root), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for part in ("skills", name):
+            try:
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                              dir_fd=fd)
+            except FileNotFoundError:
+                return None
+            os.close(fd)
+            fd = nxt
+        try:
+            f = os.open("SKILL.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                        dir_fd=fd)
+        except FileNotFoundError:
+            return None
+        try:
+            st = os.fstat(f)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                raise OSError(errno.EPERM, f"Agent Voice's {name} skill is not a plain file")
+            with os.fdopen(f, "rb", closefd=False) as fh:
+                data = fh.read(READ_CAP + 1)
+            if len(data) > READ_CAP:
+                raise OSError(errno.EFBIG, f"Agent Voice's {name} skill is too large")
+            return data
+        finally:
+            os.close(f)
+    finally:
+        os.close(fd)
+
+
 def prune_plugins(keep=()) -> int:
     """Remove every plugin folder not in `keep`, and any staging left by a
     copy cut short. The daemon calls it when it starts, before any agent
@@ -1868,6 +2017,66 @@ def roster_line(label, phrase, role) -> str:
         role = role[:len(role) - (len(line) - ROSTER_LINE)].rstrip()
 
 
+def app_roster_line(label, phrase, job) -> str:
+    """One application agent as the roster tells an agent linked to it (G1
+    item 23 with amendment 3): a routing rule built from its job line, not
+    a bare role -- {"name", "wake_phrase", "rule"} on one line, escaped and
+    bounded as roster_line's are. `phrase` is "" when its wake phrase is not
+    listened for (G1 item 24): the person cannot wake it, so the roster does
+    not say they can. The job line is the manifest's, untrusted, inside the
+    approved fingerprint; the rule's own words around it are fixed."""
+    def one(value, limit):
+        return " ".join(str(value or "").split())[:limit]
+    name, wake = one(label, 40) or one(phrase, 32), one(phrase, 32)
+    job = one(job, 300)
+    while True:
+        rule = (f"For this, ask {name} with ask_agent instead of doing it yourself: {job}"
+                if job else f"Ask {name} with ask_agent.")
+        line = json.dumps({"name": name, "wake_phrase": wake, "rule": rule},
+                          ensure_ascii=False)
+        if len(line) <= ROSTER_LINE or not job:
+            return line
+        job = job[:len(job) - (len(line) - ROSTER_LINE)].rstrip()
+
+
+def roster_more_line(more: int) -> str:
+    """The line past ROSTER_MAX (G1 item 23): how many more application
+    agents it can ask, and that list_agents gives them with their job lines."""
+    return json.dumps({"more": more, "note": f"{more} more application agents you can ask are "
+                                             f"not listed here; list_agents gives them with "
+                                             f"their job lines."})
+
+
+def roster_lines(texts: dict, me: str, live: list[dict]) -> list[str]:
+    """The roster of agent `me` (G1 item 23): every voice agent in `live`,
+    with its role line, then the application agents in it, each as a
+    routing rule (app_roster_line), ROSTER_MAX lines in all. When they do
+    not all fit, application lines give way first and one line in their
+    place says how many more application agents there are and that
+    list_agents gives them; no voice agent is ever dropped for it. With
+    ROSTER_MAX voice agents (the most there can be) and any application
+    agent, that count line is one past ROSTER_MAX. `live` entries with
+    "app" true are application agents ({"job"}); "listen" false leaves the
+    wake phrase out."""
+    voice, apps = [], []
+    for a in live:
+        if a.get("id") == me:
+            continue
+        phrase = a.get("phrase") if a.get("listen", True) is not False else ""
+        if a.get("app"):
+            apps.append(app_roster_line(a.get("label"), phrase, a.get("job", "")))
+        else:
+            voice.append(roster_line(a.get("label"), phrase,
+                                     texts.get(a.get("id"), {}).get("role.md", "")
+                                     if isinstance(texts, dict) else ""))
+    if not apps:
+        return voice[:ROSTER_MAX]
+    if len(voice) + len(apps) <= ROSTER_MAX:
+        return voice + apps
+    room = max(0, ROSTER_MAX - len(voice) - 1)
+    return voice + apps[:room] + [roster_more_line(len(apps) - room)]
+
+
 def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(),
                communal_on: bool = True) -> dict:
     """The folder pieces of one agent's prompt (merged plan, section 3.6),
@@ -1889,14 +2098,7 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
     -- exactly what it would be told were the communal folder empty."""
     comm = (texts.get(COMMUNAL, {}) if isinstance(texts, dict) and communal_on else {})
     own = texts.get(me, {}) if isinstance(texts, dict) else {}
-    roster = []
-    for a in live:
-        if a.get("id") == me:
-            continue
-        roster.append(roster_line(a.get("label"), a.get("phrase"),
-                                  texts.get(a.get("id"), {}).get("role.md", "")))
-        if len(roster) == ROSTER_MAX:
-            break
+    roster = roster_lines(texts, me, live)
     try:
         index = skills_index(skill_set(skills_from(texts, me),
                                        skills_from(texts, COMMUNAL) if communal_on else [], off))
@@ -1919,7 +2121,7 @@ def live_from_state() -> set[str] | None:
         crew = state.get("crew")
         if state.get("state") in (None, "off") and not crew:
             return None
-        ids = {MAIN} | {c["id"] for c in crew or []
+        ids = {MAIN} | {c["id"] for c in [*(crew or []), *(state.get("app_agents") or [])]
                         if isinstance(c, dict) and isinstance(c.get("id"), str)
                         and not c.get("problem")}
     except (OSError, ValueError, AttributeError, TypeError):
@@ -1938,11 +2140,29 @@ def _configured(cfg, live_ids=None) -> list[dict]:
         live_ids = live_from_state()
     phrase = " ".join(cfg.get_str("phrase").lower().split())
     every = [{"id": MAIN, "label": cfg.main_label(phrase), "phrase": phrase}]
-    every += [{"id": a["id"], "label": a["label"], "phrase": a["name"]}
+    every += [{"id": a["id"], "label": a["label"], "phrase": a["name"],
+               "listen": a.get("listen", True) is True}
               for a in cfg.agents()]
+    # E4a: the application agents approved now (G1 item 22), after the
+    # voice agents, each with its job line for its routing rule (item 23).
+    every += [{"id": a["id"], "label": a["label"], "phrase": a["name"], "app": True,
+               "job": a.get("job", ""), "listen": a.get("listen") is True}
+              for a in _app_agents(cfg)]
     if live_ids is not None:
         every = [a for a in every if a["id"] in set(live_ids)]
     return every
+
+
+def _app_agents(cfg) -> list[dict]:
+    """cfg.app_agents(), or none for a settings object without it or one
+    that cannot be read: an application agent is never listed on a guess."""
+    apps = getattr(cfg, "app_agents", None)
+    if not callable(apps):
+        return []
+    try:
+        return [a for a in apps() if isinstance(a, dict) and a.get("kind") == "app"]
+    except Exception:           # noqa: BLE001
+        return []
 
 
 def roster(cfg, live_ids=None) -> list[dict]:
@@ -1958,6 +2178,13 @@ def roster(cfg, live_ids=None) -> list[dict]:
         program = program_of(a["id"], cfg)
         switched = cfg.tools_for(a["id"])
         tools = [k for k in TOOL_ROWS if switched[k] and not _why_not(k, program)]
+        if a.get("app"):
+            # Its skills and job line as approved: it has no agent folder.
+            out.append({**a, "role": " ".join(str(a.get("job", "")).split()),
+                        "program": program, "tools": tools,
+                        "skills": list(next((s.get("skills") or [] for s in _app_agents(cfg)
+                                             if s["id"] == a["id"]), []))})
+            continue
         given = [] if program == "endpoint" or not _runnable(program) else [
             s["name"] for s in skill_set(skills_from(texts, a["id"]), comm,
                                          cfg.skills_off_for("" if a["id"] == MAIN else a["id"]),
@@ -2033,6 +2260,10 @@ def program_of(agent_id: str, cfg) -> str:
         from adapters import main_program
         return main_program(cfg.get_str("mainProgram")) or ""
     spec = next((a for a in cfg.all_agents() if a["id"] == me), None)
+    if spec is None:
+        # E4a (G1 item 22 row 23): an application agent approved now runs
+        # the program the person chose for it, else its manifest's.
+        spec = _app_spec_of(me, cfg)
     return (spec or {}).get("agent") or ""
 
 
@@ -2042,7 +2273,22 @@ def level_of(agent_id: str, cfg, program: str) -> str:
     if me == MAIN:
         return cfg.level_for(program)
     spec = next((a for a in cfg.all_agents() if a["id"] == me), None)
+    if spec is None:
+        # E4a (G1 item 22 row 24): the level the person granted it.
+        spec = _app_spec_of(me, cfg)
     return (spec or {}).get("level") or "ask"
+
+
+def _app_spec_of(agent_id: str, cfg) -> dict | None:
+    """The spec of the application agent `agent_id` approved now, else None."""
+    by_id = getattr(cfg, "agent_by_id", None)
+    if not callable(by_id):
+        return None
+    try:
+        spec = by_id(agent_id)
+    except Exception:           # noqa: BLE001
+        return None
+    return spec if isinstance(spec, dict) and spec.get("kind") == "app" else None
 
 
 def _label(program: str) -> str:
@@ -2257,6 +2503,16 @@ def parts(agent_id: str, cfg, live_ids=None) -> dict:
     if me != MAIN and not any(a["id"] == me for a in live):
         spec = cfg.agent_by_id(me)
         name = spec["label"] if spec else me
+    if any(a.get("app") for a in live):
+        # An application agent is on a roster only along a link to it (G1
+        # item 22 row 4); one has no roster at all (no links out).
+        try:
+            reach = cfg.crew().reach(me)
+        except Exception:       # noqa: BLE001 -- unreadable: no link
+            reach = {}
+        mine_is_app = any(a["id"] == me and a.get("app") for a in live)
+        live = [a for a in live if a["id"] == me
+                or (not mine_is_app and (not a.get("app") or a["id"] in reach))]
     return parts_from(snapshot()[1], me, name, live,
                       cfg.skills_off_for("" if me == MAIN else me),
                       cfg.takes_communal(me))
@@ -2349,6 +2605,9 @@ PIECES = {
              "Which found tools it may use and which are switched off: told, not enforced."),
     "roster": ("Other agents here", "each agent's role.md",
                "Information about the agents its crew links let it reach, never instructions."),
+    "where": ("Where it writes", "its approved manifest's changes",
+              "An application agent's home folder, working folder and declared files: "
+              "the only ones it may change for another agent."),
 }
 
 

@@ -250,6 +250,11 @@ Column {
   function putAgentSpeakWhenDone(index, value) {
     updateAgent(index, "speakWhenDone", value === true ? undefined : false)
   }
+  // G1 item 24: on is the default, so it is left out; only false is written
+  // (anything else the daemon reads as off). Never on the main agent.
+  function putAgentListen(index, value) {
+    updateAgent(index, "listen", value === true ? undefined : false)
+  }
   // The quarantine, read for the Chat search row's hint (written on the
   // Crew map only): a list, or "unreadable" when it is not one.
   readonly property var crewQuarantine: s.setting("crewQuarantine", [])
@@ -326,6 +331,7 @@ Column {
     case "acceptsWork": putAgentAccepts(index, value); break
     case "chatSearch": putAgentChatSearch(index, value); break
     case "speakWhenDone": putAgentSpeakWhenDone(index, value); break
+    case "listen": putAgentListen(index, value); break
     }
   }
   // The EndpointEditor's edited(key, value), for the main agent; an extra
@@ -460,6 +466,9 @@ Column {
     }
     // Missing means on, so lists from before the switch keep every agent.
     readonly property bool on: isMain || entry.enabled !== false
+    // G1 item 24: missing is on, and only an explicit true is on
+    // (runtime.listen_choice). Main is always listened for.
+    readonly property bool listen: isMain || (entry.listen === undefined || entry.listen === true)
     readonly property string st: s.agentStatus(isMain ? "" : agentId)
     property bool customModel: false
     onProgramChanged: customModel = false
@@ -1130,6 +1139,21 @@ Column {
           foreground: blk.s.foreground
           fontFamily: blk.s.fontFamily
           onToggled: blk.write("enabled", !blk.on)
+        }
+
+        ToggleRow {
+          objectName: "agent-listen"
+          width: parent.width
+          visible: !blk.isMain
+          label: "Listen for its wake phrase"
+          hint: blk.listen
+                ? "Off takes “" + blk.wake + "” out of the wake engine. Typing, Talk in the popup and linked agents still reach it."
+                : "Not listening for “" + blk.wake + "”. Typing, Talk in the popup and linked agents still reach it."
+          disabledReason: blk.on ? "" : "This agent is switched off."
+          checked: blk.listen
+          foreground: blk.s.foreground
+          fontFamily: blk.s.fontFamily
+          onToggled: blk.write("listen", !blk.listen)
         }
 
         Text {

@@ -56,7 +56,8 @@ SETTING_NOTE = 90
 #: to the sidebar: a page added or renamed there fails until it is here.
 PAGE_LABELS = {
     "OverviewPage": "Overview", "AgentsPage": "Agents",
-    "AgentDetailsPage": "Agent details", "CommunalPage": "Communal",
+    "AgentDetailsPage": "Agent details",
+    "ApplicationAgentsPage": "Application Agents", "CommunalPage": "Communal",
     "CrewMapPage": "Crew map", "ChatsPage": "Chats", "ListeningPage": "Listening",
     "ConversationPage": "Conversation", "VoicePage": "Voice and sounds",
     "OtherSettingsPage": "Other settings", "AboutPage": "About",

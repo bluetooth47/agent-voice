@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import QtQuick.Controls as QQC
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -27,9 +28,16 @@ import "../ui"
 // business, kept in $XDG_STATE_HOME/agentvoice/crew-layout.json, which the
 // daemon never reads; with nothing saved they stand in a ring.
 //
+// Application agents (G1 items 16 to 18) are not on the map: each approved
+// one is a box in a sidebar of its own, because it is not a voice agent. A
+// link can be drawn into one and carries only ask and delegate; none is
+// drawn out of one; "Link everyone" leaves them out. Which agents those are
+// comes from `agentvoice app list --json` (the same reading the Application
+// Agents tab shows), and the saved links still go through `crew check`.
+//
 // What the page works out for itself -- whether the list can be read, what
-// each link allows once quarantine is applied, the effective line -- mirrors
-// crew_links.py, and tests/test_crew_links.py runs these functions in node
+// each link allows once quarantine and application agents are applied, the
+// effective line -- mirrors crew_links.py, and tests/test_crew_links.py runs these functions in node
 // against the Python over the same cases, so the page cannot promise what
 // the daemon will not do.
 Column {
@@ -59,7 +67,72 @@ Column {
   function labelOf(id) {
     if (id === "main") return page.s.mainLabel
     var e = entryOf(id)
-    return e ? page.s.agentLabel(e) : id
+    if (e) return page.s.agentLabel(e)
+    var row = appRowOf(id)
+    return row && typeof row.name === "string" && row.name !== "" ? row.name.slice(0, 40) : id
+  }
+
+  // A line's end: an agent, or "team:" + a team's name.
+  function endLabel(e) { return typeof e === "string" && e.indexOf("team:") === 0 ? e.slice(5) : labelOf(e) }
+
+  // --- application agents ----------------------------------------------------
+  // The list as the daemon reads it now. `appReport` null until it answers.
+  property var appReport: null
+  readonly property var appRows: appReport && Array.isArray(appReport.agents) ? appReport.agents : []
+  // runtime.APP_RESERVED_IDS: never an application agent's id.
+  readonly property var appReserved: ["main", "guide", "person"]
+  function appRowOf(id) {
+    for (var i = 0; i < page.appRows.length; i++)
+      if (page.appRows[i] && page.appRows[i].id === id) return page.appRows[i]
+    return null
+  }
+  // Approved now, from the report: the boxes in the sidebar.
+  readonly property var appIds: page.appRows.filter(function(r) {
+    return r && r.state === "approved" && page.validId(r.id) && page.appReserved.indexOf(r.id) < 0
+  }).map(function(r) { return r.id })
+  // runtime.Config.app_state: every other id an application agent claims, a
+  // folder not approved for any reason or an approval entry nobody backs.
+  readonly property var heldIds: {
+    var out = []
+    function add(id) {
+      if (page.validId(id) && page.appReserved.indexOf(id) < 0 && page.appIds.indexOf(id) < 0 && out.indexOf(id) < 0) out.push(id)
+    }
+    for (var i = 0; i < page.appRows.length; i++) if (page.appRows[i]) add(page.appRows[i].id)
+    var approvals = page.s.setting("appAgentApprovals", [])
+    if (Array.isArray(approvals))
+      for (var j = 0; j < approvals.length; j++) if (approvals[j] && typeof approvals[j] === "object") add(approvals[j].id)
+    return out
+  }
+  readonly property bool appsKnown: appReport !== null && appReport.readable === true
+  function isAppLike(id) { return page.appIds.indexOf(id) >= 0 || page.heldIds.indexOf(id) >= 0 }
+  function applicationLine(label) {
+    return label + " is an application agent: it can only be asked a question or given a task."
+  }
+  function waitingLine(label) {
+    return label + " is waiting for approval on the Application Agents tab: its link can only be narrowed until then."
+  }
+  function appLinkedFrom(id) {
+    return reachedBy(id).map(function(r) { return page.labelOf(r.id) })
+  }
+  Process {
+    id: appLister
+    property string out: ""
+    command: ["agentvoice", "app", "list", "--json"]
+    stdout: StdioCollector { onStreamFinished: appLister.out = text }
+    onRunningChanged: {
+      if (running) return
+      var d = null
+      try { d = JSON.parse(String(appLister.out).trim().split("\n").pop()) } catch (e) { d = null }
+      appLister.out = ""
+      if (d && typeof d === "object" && Array.isArray(d.agents)) page.appReport = d
+    }
+  }
+  Timer {
+    interval: 5000
+    repeat: true
+    running: page.visible
+    triggeredOnStart: true
+    onTriggered: if (!appLister.running) appLister.running = true
   }
   // runtime.collab_choice: missing is "announce", anything else unreadable
   // is "ask".
@@ -81,19 +154,30 @@ Column {
   }
   function isOff(id) {
     var e = entryOf(id)
-    return id !== "main" && (e === null || e.enabled === false)
+    if (id === "main" || page.appIds.indexOf(id) >= 0) return false     // an application agent has no switch
+    return e === null || e.enabled === false
   }
 
   // --- reading the two settings, as crew_links.py does ------------------------
   readonly property var abilities: ["ask", "delegate", "message", "pass"]
   readonly property var intoQuarantine: ["ask", "delegate"]
+  // crew_links.INTO_APP and LINKS_MAX (G1 items 17 and 18): a link into an
+  // application agent carries these and no more; the limit is flat.
+  readonly property var intoApp: ["ask", "delegate"]
+  readonly property int linksMax: 704
+  // The most `omarchy bar set` takes as one value is 120 KiB (runtime.
+  // BAR_SET_MAX); the page stops a little short, so JavaScript's JSON and
+  // Python's cannot differ across the line. And the most `agentvoice crew
+  // check` reads is 64 KiB (collab.CREW_CHECK_MAX), the saved lists included.
+  readonly property int writeMax: 112 * 1024
+  readonly property int checkMax: 256 * 1024
   readonly property var verbs: ({ ask: "ask", delegate: "give a task", message: "message", pass: "pass the conversation" })
 
   function validId(v) { return typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(v) }
   // { links, why }: links null when the list cannot be read.
   function parseLinks(raw) {
     if (!Array.isArray(raw)) return { links: null, why: "crewLinks is not a list" }
-    if (raw.length > 128) return { links: null, why: "crewLinks has more than 128 links" }
+    if (raw.length > page.linksMax) return { links: null, why: "crewLinks has more than " + page.linksMax + " links" }
     var out = [], pairs = {}
     for (var i = 0; i < raw.length; i++) {
       var e = raw[i], n = i + 1
@@ -149,12 +233,217 @@ Column {
     return null
   }
   // crew_links.Crew.abilities: none from a quarantined agent, only ask and
-  // delegate into one.
+  // delegate into one; none out of an application agent or into or out of a
+  // waiting one, only ask and delegate into an approved one.
   function effectiveOf(from, to) {
-    var l = linkOf(from, to)
-    if (!page.readable || !l || from === to || isQuarantined(from)) return []
-    if (isQuarantined(to)) return l.allow.filter(function(a) { return page.intoQuarantine.indexOf(a) >= 0 })
-    return l.allow.slice()
+    if (!page.readable) return []
+    return allowOn(linkOf(from, to), from, to, page.quarantine, page.appIds, page.heldIds)
+  }
+  // The same rule on lists handed in, so what is drawn can be worked out from
+  // the saved lists alone (drawPlan below).
+  function allowOn(l, from, to, q, apps, held) {
+    if (!l || from === to || q.indexOf(from) >= 0) return []
+    if (apps.indexOf(from) >= 0 || held.indexOf(from) >= 0 || held.indexOf(to) >= 0) return []
+    var allow = l.allow.slice()
+    if (q.indexOf(to) >= 0) allow = allow.filter(function(a) { return page.intoQuarantine.indexOf(a) >= 0 })
+    if (apps.indexOf(to) >= 0) allow = allow.filter(function(a) { return page.intoApp.indexOf(a) >= 0 })
+    return allow
+  }
+
+  // --- what is drawn: one pure function (node EM) ---------------------------------
+  // The drawing may never say more than the saved links. Everything on the map
+  // -- every line, every team outline, what each one carries -- is worked out
+  // here from `crewLinks`, the quarantine and the teams, and from nothing else;
+  // tests/test_crew_links.py runs it in node over every shape of list.
+  //
+  // An endpoint is an agent's id or "team:" + the team's name (an id has no
+  // colon). A team is drawn only with two or more members who are not
+  // quarantined (a quarantined agent sits in its zone, and the team keeps it
+  // saved); an agent is in one team, the first that names it.
+  //
+  //  - A team's outline is `complete` only while EVERY pair inside is linked
+  //    both ways, carrying the same and with the same ask-first; then it
+  //    stands for every link between its members and says what they carry.
+  //    Otherwise it is only a group and every link inside is drawn as its own.
+  //  - A team line stands for a link EVERY member has to the same agent (or
+  //    that agent has to every member), with the same abilities and ask-first.
+  //    One member lacking it, or carrying something else, means no team line:
+  //    each member's own link is drawn from its own box.
+  //  - Two lines between the same two ends, one each way, are one line with an
+  //    arrowhead at each end when both carry the same; otherwise two lines.
+  //  - A link that carries nothing now is never merged: it is drawn dashed.
+  // What a link carries is what it does now (allowOn): never more than saved.
+  function sigOf(allow, askFirst) { return allow.join(",") + (askFirst ? "!" : "") }
+  function teamEnd(name) { return "team:" + name }
+  function isTeamEnd(e) { return typeof e === "string" && e.indexOf("team:") === 0 }
+  // The way every member's link to `other` (or from it) reads, or null when
+  // any member lacks it, has it carry nothing, or carries something else.
+  function agreedSig(members, other, out, dmap) {
+    var first = null
+    var all = members.every(function(m) {
+      var d = dmap[out ? m + ">" + other : other + ">" + m]
+      if (!d || d.consumed || d.allow.length === 0) return false
+      if (first === null) first = d.sig
+      return d.sig === first
+    })
+    return all ? first : null
+  }
+  // The same for the pairs inside a team, every ordered pair.
+  function outlineSig(members, dmap) {
+    var first = null
+    var all = members.every(function(a) {
+      return members.every(function(b) {
+        if (a === b) return true
+        var d = dmap[a + ">" + b]
+        if (!d || d.allow.length === 0) return false
+        if (first === null) first = d.sig
+        return d.sig === first
+      })
+    })
+    return all ? first : null
+  }
+  function drawPlan(links, quarantine, teams, apps, held, ids) {
+    var dmap = {}, dl = [], i, j, k
+    for (i = 0; i < links.length; i++) {
+      var l = links[i]
+      if (ids.indexOf(l.from) < 0 || (ids.indexOf(l.to) < 0 && apps.indexOf(l.to) < 0)) continue
+      var got = allowOn(l, l.from, l.to, quarantine, apps, held)
+      var d = { from: l.from, to: l.to, allow: got, askFirst: l.askFirst === true,
+                sig: sigOf(got, l.askFirst === true), consumed: false }
+      dmap[d.from + ">" + d.to] = d
+      dl.push(d)
+    }
+    // The teams that can be drawn.
+    var owner = Object.create(null), names = Object.create(null), tl = []
+    for (i = 0; i < (teams || []).length; i++) {
+      var t = teams[i]
+      if (!t || typeof t.name !== "string" || !Array.isArray(t.members) || names[t.name]) continue
+      names[t.name] = true
+      var m = [], whole = t.whole !== false
+      for (j = 0; j < t.members.length; j++) {
+        var id = t.members[j]
+        if (typeof id !== "string") { whole = false; continue }
+        if (m.indexOf(id) >= 0) continue
+        if (ids.indexOf(id) >= 0 && quarantine.indexOf(id) < 0 && !owner[id]) m.push(id)
+        else whole = false
+      }
+      if (m.length < 2) continue
+      for (j = 0; j < m.length; j++) owner[m[j]] = t.name
+      // Every saved member must be here to speak for the team. One that is
+      // quarantined, in an earlier team, no agent or malformed makes it a group.
+      tl.push({ name: t.name, members: m, whole: whole, complete: false, allow: [], askFirst: false })
+    }
+    var lines = []
+    // Inside a team: replaced by the outline only while it is true of every pair.
+    for (i = 0; i < tl.length; i++) {
+      if (!tl[i].whole) continue
+      var inner = outlineSig(tl[i].members, dmap)
+      if (inner === null) continue
+      var one = dmap[tl[i].members[0] + ">" + tl[i].members[1]]
+      tl[i].complete = true
+      tl[i].allow = one.allow.slice()
+      tl[i].askFirst = one.askFirst
+      for (j = 0; j < tl[i].members.length; j++)
+        for (k = 0; k < tl[i].members.length; k++)
+          if (j !== k) dmap[tl[i].members[j] + ">" + tl[i].members[k]].consumed = true
+    }
+    // From the outline: a link every member has to one agent, or one agent has to every member.
+    var every = ids.concat(apps)
+    for (i = 0; i < tl.length; i++) {
+      if (!tl[i].whole) continue
+      var mem = tl[i].members
+      for (j = 0; j < every.length; j++) {
+        var x = every[j]
+        if (mem.indexOf(x) >= 0) continue
+        for (k = 0; k < 2; k++) {
+          var out = k === 0
+          if (!out && ids.indexOf(x) < 0) continue
+          var sig = agreedSig(mem, x, out, dmap)
+          if (sig === null) continue
+          var cover = []
+          for (var n = 0; n < mem.length; n++) {
+            var dd = dmap[out ? mem[n] + ">" + x : x + ">" + mem[n]]
+            dd.consumed = true
+            cover.push({ from: dd.from, to: dd.to })
+          }
+          var first = dmap[cover[0].from + ">" + cover[0].to]
+          lines.push({ from: out ? teamEnd(tl[i].name) : x, to: out ? x : teamEnd(tl[i].name),
+                       sig: sig, allow: first.allow.slice(), askFirst: first.askFirst, inert: false, links: cover })
+        }
+      }
+    }
+    // Every other link starts at its own agent's box.
+    for (i = 0; i < dl.length; i++)
+      if (!dl[i].consumed)
+        lines.push({ from: dl[i].from, to: dl[i].to, sig: dl[i].sig, allow: dl[i].allow.slice(), askFirst: dl[i].askFirst,
+                     inert: dl[i].allow.length === 0, links: [{ from: dl[i].from, to: dl[i].to }] })
+    // One line for a two-way link when both ways carry the same.
+    var byKey = Object.create(null), out2 = []
+    for (i = 0; i < lines.length; i++) byKey[lines[i].from + ">" + lines[i].to] = lines[i]
+    for (i = 0; i < lines.length; i++) {
+      var L = lines[i]
+      if (L.dropped) continue
+      var R = byKey[L.to + ">" + L.from]
+      L.two = false
+      L.opposite = false
+      if (R && !R.dropped) {
+        if (!L.inert && !R.inert && L.sig === R.sig) { L.two = true; L.links = L.links.concat(R.links); R.dropped = true }
+        else L.opposite = true
+      }
+      L.key = L.from + ">" + L.to
+      out2.push(L)
+    }
+    return { teams: tl, lines: out2, linkCount: dl.length }
+  }
+  function teamIn(plan, id) {
+    for (var i = 0; i < plan.teams.length; i++)
+      if (plan.teams[i].members.indexOf(id) >= 0) return plan.teams[i]
+    return null
+  }
+  function teamNamed(plan, name) {
+    for (var i = 0; i < plan.teams.length; i++)
+      if (plan.teams[i].name === name) return plan.teams[i]
+    return null
+  }
+  // Selecting an agent (or a team) keeps bright what applies to it: its own
+  // lines and every team line of a team it is in. { lines, nodes, teams } as
+  // lists, or null when nothing is focused (a line, or nothing, is selected).
+  function focusOn(plan, sel) {
+    if (!sel) return null
+    var ids = [], tnames = [], t
+    if (sel.kind === "agent") {
+      ids = [sel.id]
+      t = teamIn(plan, sel.id)
+      if (t) tnames = [t.name]
+    } else if (sel.kind === "team") {
+      t = teamNamed(plan, sel.name)
+      if (!t) return null
+      ids = t.members.slice()
+      tnames = [t.name]
+    } else return null
+    var lines = [], nodes = ids.slice(), tms = tnames.slice()
+    function mine(e) { return isTeamEnd(e) ? tnames.indexOf(e.slice(5)) >= 0 : ids.indexOf(e) >= 0 }
+    for (var i = 0; i < plan.lines.length; i++) {
+      var L = plan.lines[i]
+      if (!mine(L.from) && !mine(L.to)) continue
+      lines.push(L.key)
+      var ends = [L.from, L.to]
+      for (var j = 0; j < 2; j++) {
+        if (isTeamEnd(ends[j])) {
+          if (tms.indexOf(ends[j].slice(5)) < 0) tms.push(ends[j].slice(5))
+        } else if (nodes.indexOf(ends[j]) < 0) nodes.push(ends[j])
+      }
+    }
+    for (var n = 0; n < tms.length; n++) {
+      var tt = teamNamed(plan, tms[n])
+      for (var q = 0; tt && q < tt.members.length; q++) if (nodes.indexOf(tt.members[q]) < 0) nodes.push(tt.members[q])
+    }
+    // An outline holding a bright agent is bright, as the container it is in.
+    for (var c = 0; c < plan.teams.length; c++) {
+      if (tms.indexOf(plan.teams[c].name) >= 0) continue
+      if (plan.teams[c].members.some(function(id) { return nodes.indexOf(id) >= 0 })) tms.push(plan.teams[c].name)
+    }
+    return { lines: lines, nodes: nodes, teams: tms }
   }
   function reachOf(id) {
     var out = []
@@ -182,19 +471,23 @@ Column {
   }
 
   // "Theo → Sora: delegate · asks you first (link) · announces (Theo's level)"
-  function effectiveLine(from, to) {
+  function effectiveLineOn(from, to, links, q) {
     var head = labelOf(from) + " → " + labelOf(to) + ": "
     if (!page.readable) return head + "nothing, the crew links can't be read"
-    var l = linkOf(from, to)
+    var l = null
+    for (var i = 0; i < links.length; i++) if (links[i].from === from && links[i].to === to) l = links[i]
     if (!l) return head + "no link"
-    if (isQuarantined(from)) return head + "nothing, " + labelOf(from) + " is quarantined"
-    var got = effectiveOf(from, to)
+    if (q.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " is quarantined"
+    if (isAppLike(from)) return head + "nothing, " + labelOf(from) + " is an application agent and starts nothing"
+    if (page.heldIds.indexOf(to) >= 0) return head + "nothing, " + labelOf(to) + " is waiting for approval on the Application Agents tab"
+    var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
     var level = levelOf(from)
     var who = labelOf(from) + "'s level"
     if (level === "off") return head + "nothing, " + labelOf(from) + "'s collaboration is off"
     var bits = [got.join(", ")]
-    if (isQuarantined(to)) bits.push(labelOf(to) + " is quarantined: the brief alone")
+    if (q.indexOf(to) >= 0) bits.push(labelOf(to) + " is quarantined: the brief alone")
+    if (page.appIds.indexOf(to) >= 0 && l.allow.length > got.length) bits.push("only ask and delegate go into an application agent")
     if (isOff(to)) bits.push(labelOf(to) + " is switched off")
     if (l.askFirst)
       bits.push("asks you first (link" + (trustOf(from) === "trusted" ? "; advisory, " + labelOf(from) + " is Trusted" : "") + ")")
@@ -203,14 +496,20 @@ Column {
               : "goes quietly (" + who + ")")
     return head + bits.join(" · ")
   }
+  function effectiveLine(from, to) { return effectiveLineOn(from, to, page.links, page.quarantine) }
 
   // --- what a write is ---------------------------------------------------------
   // Each returns the whole new list; nothing here writes.
-  function everyoneLinks(list) {
+  // crew_links.everyone: every ordered pair, application agents (approved
+  // and waiting) left out at either end, so one is only ever linked on
+  // purpose.
+  function everyoneLinks(list, apps, held) {
+    var skip = (apps || []).concat(held || [])
+    var ids = list.filter(function(a, i) { return list.indexOf(a) === i && validId(a) && skip.indexOf(a) < 0 })
     var out = []
-    for (var i = 0; i < list.length; i++)
-      for (var j = 0; j < list.length; j++)
-        if (i !== j) out.push({ from: list[i], to: list[j], allow: page.abilities.slice(), askFirst: false })
+    for (var i = 0; i < ids.length; i++)
+      for (var j = 0; j < ids.length; j++)
+        if (i !== j) out.push({ from: ids[i], to: ids[j], allow: page.abilities.slice(), askFirst: false })
     return out
   }
   function copyLinks() {
@@ -219,24 +518,36 @@ Column {
   function withLink(from, to) {
     var out = copyLinks()
     if (from === to || !validId(from) || !validId(to) || linkOf(from, to)) return out
+    // Nothing leaves an application agent, and nothing new goes to a waiting one.
+    if (isAppLike(from) || page.heldIds.indexOf(to) >= 0) return out
     // A new line carries `ask`, as a link drawn on the map (M9) will.
     out.push({ from: from, to: to, allow: ["ask"], askFirst: false })
     return out
   }
   function withAbility(from, to, ability, on) {
     return copyLinks().map(function(l) {
-      if (l.from !== from || l.to !== to) return l
-      var allow = l.allow.filter(function(a) { return a !== ability })
-      if (on) allow.push(ability)
-      l.allow = page.abilities.filter(function(a) { return allow.indexOf(a) >= 0 })
-      return l
+      return l.from === from && l.to === to ? abilityTweaked(l, ability, on) : l
     })
+  }
+  // One copied link with one ability on or off, but never more than a link may
+  // carry: nothing but ask and delegate into an application agent, and a saved
+  // link into a waiting one is only narrowed (crew_links: it is carried, not new).
+  function abilityTweaked(l, ability, on) {
+    if (on && isAppLike(l.to) && page.intoApp.indexOf(ability) < 0) return l
+    if (on && page.heldIds.indexOf(l.to) >= 0 && l.allow.indexOf(ability) < 0) return l
+    var allow = l.allow.filter(function(a) { return a !== ability })
+    if (on) allow.push(ability)
+    l.allow = page.abilities.filter(function(a) { return allow.indexOf(a) >= 0 })
+    return l
   }
   function withAskFirst(from, to, on) {
     return copyLinks().map(function(l) {
-      if (l.from === from && l.to === to) l.askFirst = on === true
-      return l
+      return l.from === from && l.to === to ? askFirstTweaked(l, on) : l
     })
+  }
+  function askFirstTweaked(l, on) {
+    if (!(on !== true && page.heldIds.indexOf(l.to) >= 0)) l.askFirst = on === true
+    return l
   }
   function withoutLink(from, to) {
     return copyLinks().filter(function(l) { return !(l.from === from && l.to === to) })
@@ -264,18 +575,202 @@ Column {
   // refuses anything else, so the page trims first -- what it drops counts
   // for nothing in the daemon already (crew_links.Crew.abilities), and
   // quarantining from the page always dropped it.
+  // The same for application agents: none out of one, approved or waiting,
+  // and only ask and delegate into one.
   function trimmed(list, held) {
-    return list.filter(function(l) { return held.indexOf(l.from) < 0 }).map(function(l) {
+    return list.filter(function(l) { return held.indexOf(l.from) < 0 && !isAppLike(l.from) }).map(function(l) {
       var c = { from: l.from, to: l.to, allow: l.allow.slice(), askFirst: l.askFirst === true }
       if (held.indexOf(l.to) >= 0) c.allow = c.allow.filter(function(a) { return page.intoQuarantine.indexOf(a) >= 0 })
+      if (isAppLike(l.to)) c.allow = c.allow.filter(function(a) { return page.intoApp.indexOf(a) >= 0 })
       return c
     })
+  }
+  // What trimmed() would also take from a list that a gesture did not name: the
+  // links it leaves as they are in the saved list but cannot keep (out of a
+  // quarantined or application agent, or carrying more than may go into one).
+  // `same(l)` says the entry is as it is now, so it was not named by the write.
+  function trimLosses(list, q, same) {
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var l = list[i]
+      if (!same(l)) continue
+      var t = trimmed([l], q)
+      if (!t.length) out.push({ from: l.from, to: l.to, why: q.indexOf(l.from) >= 0 ? "quarantined" : "application" })
+      else if (t[0].allow.length < l.allow.length) out.push({ from: l.from, to: l.to, why: "narrowed" })
+    }
+    return out
+  }
+  function lossWords(losses) {
+    var parts = losses.slice(0, 4).map(function(x) {
+      var pair = labelOf(x.from) + " → " + labelOf(x.to)
+      return x.why === "quarantined" ? pair + ", which can't be saved while " + labelOf(x.from) + " is quarantined"
+           : x.why === "application" ? pair + ", which can't be saved because " + labelOf(x.from) + " is an application agent"
+           : pair + ", which loses what can't go into " + labelOf(x.to)
+    })
+    return parts.join("; ") + (losses.length > 4 ? "; and " + (losses.length - 4) + " more" : "")
+  }
+  // "" when saving `next` takes nothing else with it, else why the gesture is refused.
+  function writeLossNote(next) {
+    var losses = trimLosses(next, page.quarantine, function(l) {
+      var old = linkOf(l.from, l.to)
+      return old !== null && JSON.stringify(old) === JSON.stringify(l)
+    })
+    return losses.length ? "Not saved: this would also drop " + lossWords(losses) + ". Delete or fix those links first." : ""
   }
   // "Also allow the reverse": the same abilities and ask-first, the other way.
   function withReverse(from, to) {
     var l = linkOf(from, to), out = copyLinks()
-    if (!l || from === to || linkOf(to, from)) return out
+    if (!l || from === to || linkOf(to, from) || isAppLike(to)) return out
     out.push({ from: to, to: from, allow: l.allow.slice(), askFirst: l.askFirst === true })
+    return out
+  }
+
+
+  // --- teams: what a write is -----------------------------------------------------
+  // A team grants nothing. These build the list of teams (`crewTeams`, written by
+  // writeTeams alone) and, where a gesture on a team means links, the whole new
+  // list of links for commit() to check and save: one link per member.
+  function validTeamName(n) {
+    return typeof n === "string" && n.length >= 1 && n.length <= 40 && n.trim() !== "" && !/[\u0000-\u001f\u007f]/.test(n)
+  }
+  readonly property int teamsMax: 16
+  // What is saved, read as the daemon is told to read it (G1 item 21): at most
+  // sixteen teams, a name of 1 to 40 plain characters, members that are ids.
+  function parseTeams(raw) {
+    if (!Array.isArray(raw)) return []
+    var out = [], names = []
+    for (var i = 0; i < raw.length && out.length < page.teamsMax; i++) {
+      var t = raw[i]
+      if (!t || typeof t !== "object" || !validTeamName(t.name) || names.indexOf(t.name) >= 0 || !Array.isArray(t.members)) continue
+      var m = t.members.filter(function(id, k) { return validId(id) && t.members.indexOf(id) === k })
+      names.push(t.name)
+      // `whole` is false when the saved team names something that is no agent id
+      // (42, an empty string): the drawing then cannot speak for the team.
+      out.push({ name: t.name, members: m, whole: t.members.every(validId) })
+    }
+    return out
+  }
+  function teamHolding(list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].members.indexOf(id) >= 0) return list[i]
+    return null
+  }
+  function freshTeamName(list) {
+    for (var n = list.length + 1; n < list.length + 40; n++) {
+      var name = "Team " + n
+      if (!list.some(function(t) { return t.name === name })) return name
+    }
+    return "Team"
+  }
+  // A team of one is no team: dropped whenever a list is built.
+  function teamsKept(list) {
+    return list.filter(function(t) { return t.members.length >= 2 })
+  }
+  // `a` put with `b` (dragged onto it, or chosen from the keyboard): into b's
+  // team, else b into a's, else a new team of the two. `target` is an agent's id
+  // or "team:" + a team's name. { teams, name } -- name "" when nothing changed.
+  function teamsTogether(list, a, target) {
+    var copy = list.map(function(t) { return { name: t.name, members: t.members.slice() } })
+    var into = null
+    if (isTeamEnd(target)) {
+      for (var i = 0; i < copy.length; i++) if (copy[i].name === target.slice(5)) into = copy[i]
+      if (!into) return { teams: list, name: "" }
+    } else {
+      if (target === a) return { teams: list, name: "" }
+      into = teamHolding(copy, target)
+    }
+    var mine = teamHolding(copy, a)
+    if (into && mine === into) return { teams: list, name: "" }
+    if (!into && mine && !isTeamEnd(target)) {
+      mine.members.push(target)
+      return { teams: teamsKept(copy), name: mine.name }
+    }
+    if (into) {
+      if (mine) mine.members = mine.members.filter(function(id) { return id !== a })
+      into.members.push(a)
+      return { teams: teamsKept(copy), name: into.name }
+    }
+    if (copy.length >= page.teamsMax) return { teams: list, name: "" }
+    var name = freshTeamName(copy)
+    copy.push({ name: name, members: [target, a] })
+    return { teams: copy, name: name }
+  }
+  function teamsWithout(list, id) {
+    return teamsKept(list.map(function(t) { return { name: t.name, members: t.members.filter(function(m) { return m !== id }) } }))
+  }
+  function teamsRenamed(list, from, to) {
+    if (!validTeamName(to) || (to !== from && list.some(function(t) { return t.name === to }))) return list
+    return list.map(function(t) { return { name: t.name === from ? to : t.name, members: t.members.slice() } })
+  }
+  function teamsDisbanded(list, name) {
+    return list.filter(function(t) { return t.name !== name }).map(function(t) { return { name: t.name, members: t.members.slice() } })
+  }
+
+  // Link the outline: one link from each member (new, carrying ask, as a line
+  // drawn from an agent does), none where a member has one already, none from a
+  // member that starts nothing. Whatever is left out is not an error: the
+  // drawing then shows each member's own line.
+  function withTeamLink(members, to) {
+    var out = copyLinks()
+    if (!validId(to) || page.heldIds.indexOf(to) >= 0) return out
+    for (var i = 0; i < members.length; i++) {
+      var m = members[i]
+      if (m === to || !validId(m) || isAppLike(m) || isQuarantined(m) || linkOf(m, to)) continue
+      out.push({ from: m, to: to, allow: ["ask"], askFirst: false })
+    }
+    return out
+  }
+  // One link from `from` to each member of a team: the line drawn onto an outline.
+  function withLinkIntoTeam(from, members) {
+    var out = copyLinks()
+    if (!validId(from) || isAppLike(from) || isQuarantined(from)) return out
+    for (var i = 0; i < members.length; i++) {
+      var m = members[i]
+      if (m === from || !validId(m) || page.heldIds.indexOf(m) >= 0 || linkOf(from, m)) continue
+      out.push({ from: from, to: m, allow: ["ask"], askFirst: false })
+    }
+    return out
+  }
+  // The links a team line stands for, set together (ability, ask first) or taken away.
+  function withLineAbility(pairs, ability, on) {
+    return copyLinks().map(function(l) {
+      return pairs.some(function(p) { return p.from === l.from && p.to === l.to }) ? abilityTweaked(l, ability, on) : l
+    })
+  }
+  function withLineAskFirst(pairs, on) {
+    return copyLinks().map(function(l) {
+      return pairs.some(function(p) { return p.from === l.from && p.to === l.to }) ? askFirstTweaked(l, on) : l
+    })
+  }
+  function withoutLinks(pairs) {
+    return copyLinks().filter(function(l) { return !pairs.some(function(p) { return p.from === l.from && p.to === l.to }) })
+  }
+  // Putting an agent into a team offers it the team's links: each line that
+  // leaves the outline (a link every member has), as the agent's own, where it
+  // has none to that agent yet. Worked out from the drawing before it joined.
+  function offerFor(plan, links, name, agent, quarantine, apps, held) {
+    var out = []
+    if (quarantine.indexOf(agent) >= 0 || apps.indexOf(agent) >= 0 || held.indexOf(agent) >= 0) return out
+    for (var i = 0; i < plan.lines.length; i++) {
+      var L = plan.lines[i]
+      if (L.from !== teamEnd(name) || isTeamEnd(L.to) || L.to === agent || held.indexOf(L.to) >= 0 || L.allow.length === 0) continue
+      if (links.some(function(l) { return l.from === agent && l.to === L.to })) continue
+      out.push({ from: agent, to: L.to, allow: L.allow.slice(), askFirst: L.askFirst })
+    }
+    return out
+  }
+  // The offer as the saved lists make it now: the team's drawing without the
+  // agent, its links as saved. Worked out when it is shown and again when it is
+  // taken, never kept from the moment the agent joined.
+  function offerNow(links, quarantine, teams, apps, held, ids, name, agent) {
+    var before = drawPlan(links, quarantine, teamsWithout(teams, agent), apps, held, ids)
+    if (!teamNamed(before, name)) return []
+    return offerFor(before, links, name, agent, quarantine, apps, held)
+  }
+  function withLinksAdded(adds) {
+    var out = copyLinks()
+    for (var i = 0; i < adds.length; i++)
+      if (!linkOf(adds[i].from, adds[i].to) && !out.some(function(l) { return l.from === adds[i].from && l.to === adds[i].to }))
+        out.push({ from: adds[i].from, to: adds[i].to, allow: adds[i].allow.slice(), askFirst: adds[i].askFirst === true })
     return out
   }
 
@@ -296,11 +791,42 @@ Column {
   function savedPair() {
     return page.s.crewCanon(rawOf("crewLinks")) + "|" + page.s.crewCanon(rawOf("crewQuarantine"))
   }
+  // UTF-8 bytes of a string, as Python's .encode() counts them.
+  function byteLength(text) {
+    var n = 0
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i)
+      if (c < 0x80) n += 1
+      else if (c < 0x800) n += 2
+      else if (c >= 0xd800 && c < 0xdc00) { n += 4; i++ }
+      else n += 3
+    }
+    return n
+  }
+  // What `agentvoice crew check` is sent: the new pair and the saved one.
+  function checkBody(links, quarantine) {
+    return JSON.stringify({ crewLinks: links, crewQuarantine: quarantine,
+                            saved: { crewLinks: rawOf("crewLinks"), crewQuarantine: rawOf("crewQuarantine") } }) + "\n"
+  }
+  // "" when a pair can be checked and written, else why not. With 704 links
+  // of 48-character ids and every ability the list alone is 123,905 bytes:
+  // past what `omarchy bar set` takes; and the check, which is sent the saved
+  // list too, takes half of that.
+  function tooLong(links, quarantine) {
+    if (checkBody(links, quarantine).length > page.checkMax)
+      return "the links are too many to check at once (the check reads at most " + page.checkMax / 1024 + " KiB, the saved links counted too); delete some"
+    if (byteLength(JSON.stringify(links)) > page.writeMax)
+      return "the links are " + Math.ceil(byteLength(JSON.stringify(links)) / 1024) + " KiB, more than can be saved (" + page.writeMax / 1024 + " KiB); delete some"
+    return ""
+  }
   function commit(links, quarantine, what) {
     page.lastAction = what
     page.saveNote = ""
+    var trimmedLinks = trimmed(links, quarantine)
+    var big = tooLong(trimmedLinks, quarantine)
+    if (big !== "") { page.saveNote = "Not saved: " + big + "."; return }
     if (!page.queue.length) page.expectSaved = savedPair()
-    page.queue = page.queue.concat([{ crewLinks: trimmed(links, quarantine), crewQuarantine: quarantine.slice(), what: what }])
+    page.queue = page.queue.concat([{ crewLinks: trimmedLinks, crewQuarantine: quarantine.slice(), what: what }])
     nextCheck()
   }
   // Not while a crew list this page saved is still unconfirmed: the check
@@ -323,8 +849,7 @@ Column {
     checker.gotOut = false
     checker.gotExit = false
     checker.code = -1
-    checker.pending = JSON.stringify({ crewLinks: head.crewLinks, crewQuarantine: head.crewQuarantine,
-                                       saved: { crewLinks: rawOf("crewLinks"), crewQuarantine: rawOf("crewQuarantine") } }) + "\n"
+    checker.pending = checkBody(head.crewLinks, head.crewQuarantine)
     checker.running = true
   }
   // Saved only on exit status 0 *and* {"ok": true, both lists}: a checker
@@ -369,6 +894,20 @@ Column {
     page.s.crewOwnWrite(null, list)
     page.s.put("crewQuarantine", list)
   }
+  // `crewTeams` (G1 items 20, 21): the person's groups, drawn on the map and
+  // granting nothing. This is the only place it is written. What is drawn comes
+  // from drawPlan, which draws a team only while its links make it true.
+  readonly property var teams: parseTeams(page.s.setting("crewTeams", []))
+  function writeTeams(list) {
+    page.s.put("crewTeams", list)
+  }
+  // What the map draws, from the saved lists alone: an edit waiting for the check
+  // is not drawn (the page says it is checking), so the map never says more than
+  // what is saved.
+  readonly property var savedLinks: page.readLinks.links || []
+  readonly property var savedQuarantine: page.readQuarantine.ids || []
+  readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids)
+  readonly property var spotlight: focusOn(page.plan, page.selected)
   Connections {
     target: page.s.store
     function onPendingChanged() { if (!page.crewSettling()) page.nextCheck() }
@@ -424,7 +963,7 @@ Column {
     commit(copyLinks(), page.quarantine.filter(function(q) { return q !== id }), "release " + labelOf(id))
   }
   function linkEveryone() {
-    commit(everyoneLinks(page.ids), page.quarantine, "link everyone")
+    commit(everyoneLinks(page.ids.concat(page.appIds), page.appIds, page.heldIds), page.quarantine, "link everyone")
   }
   function removeLink(from, to) {
     commit(withoutLink(from, to), page.quarantine, "link delete " + labelOf(from) + " → " + labelOf(to))
@@ -432,6 +971,8 @@ Column {
   function addLink(from, to) {
     if (!page.readable) return
     if (isQuarantined(from)) { page.saveNote = labelOf(from) + " is quarantined, so it starts nothing: no link from it."; return }
+    if (isAppLike(from)) { page.saveNote = labelOf(from) + " is an application agent, so it starts nothing: links only go into one."; return }
+    if (page.heldIds.indexOf(to) >= 0) { page.saveNote = labelOf(to) + " is waiting for approval on the Application Agents tab; link it once it is approved."; return }
     if (from === to || linkOf(from, to)) return
     commit(withLink(from, to), page.quarantine, "link add " + labelOf(from) + " → " + labelOf(to))
   }
@@ -444,6 +985,71 @@ Column {
   function addReverse(from, to) {
     if (!page.readable || isQuarantined(to) || linkOf(to, from)) return
     commit(withReverse(from, to), page.quarantine, "link reverse " + labelOf(to) + " → " + labelOf(from))
+  }
+  // The outline linked to an agent: one link per member (withTeamLink).
+  function linkTeam(name, to) {
+    var t = teamNamed(page.plan, name)
+    if (!page.readable || !t || page.heldIds.indexOf(to) >= 0) return
+    if (!t.whole) { page.saveNote = name + " is only a group while a member is quarantined or no agent here: link its agents one at a time."; return }
+    if (t.members.indexOf(to) >= 0) { page.saveNote = "A team can't be linked to its own member."; return }
+    var next = withTeamLink(t.members, to)
+    if (next.length === page.links.length) return
+    var lost = writeLossNote(next)
+    if (lost !== "") { page.saveNote = lost; return }
+    commit(next, page.quarantine, "link team " + name + " → " + labelOf(to) + ": " + (next.length - page.links.length) + " links")
+  }
+  // An agent's line drawn onto an outline: one link to each member.
+  function linkIntoTeam(from, name) {
+    var t = teamNamed(page.plan, name)
+    if (!page.readable || !t) return
+    if (isQuarantined(from)) { page.saveNote = labelOf(from) + " is quarantined, so it starts nothing: no link from it."; return }
+    if (isAppLike(from)) { page.saveNote = labelOf(from) + " is an application agent, so it starts nothing: links only go into one."; return }
+    var next = withLinkIntoTeam(from, t.members)
+    if (next.length === page.links.length) return
+    var lost = writeLossNote(next)
+    if (lost !== "") { page.saveNote = lost; return }
+    commit(next, page.quarantine, "link " + labelOf(from) + " → team " + name + ": " + (next.length - page.links.length) + " links")
+  }
+  function setLineAbility(line, ability, on) {
+    var lost = writeLossNote(withLineAbility(line.links, ability, on))
+    if (lost !== "") { page.saveNote = lost; return }
+    commit(withLineAbility(line.links, ability, on), page.quarantine, "link " + ability + (on ? " on " : " off ") + endLabel(line.from) + " → " + endLabel(line.to))
+  }
+  function setLineAskFirst(line, on) {
+    var lost = writeLossNote(withLineAskFirst(line.links, on))
+    if (lost !== "") { page.saveNote = lost; return }
+    commit(withLineAskFirst(line.links, on), page.quarantine, "ask first " + (on ? "on " : "off ") + endLabel(line.from) + " → " + endLabel(line.to))
+  }
+  // What deleting a team line deletes, fixed when the confirmation opens: the
+  // exact pairs, and a key of those pairs as they are saved now. The delete
+  // runs only if the line still has that key.
+  function lineRemoval(line, links, q) {
+    if (!line) return null
+    var pairs = line.links.map(function(p) { return { from: p.from, to: p.to } })
+    var held = pairs.map(function(p) {
+      for (var i = 0; i < links.length; i++) if (links[i].from === p.from && links[i].to === p.to) return links[i]
+      return null
+    })
+    // What the trim in commit() would take besides the named pairs, said up front.
+    var left = links.filter(function(l) { return !pairs.some(function(p) { return p.from === l.from && p.to === l.to }) })
+    var also = trimLosses(left, q, function() { return true })
+    return { line: { from: line.from, to: line.to, links: pairs, allow: line.allow.slice(), askFirst: line.askFirst === true },
+             pairs: pairs, also: also, key: JSON.stringify(held) + JSON.stringify(also) }
+  }
+  function removalQuestion(r) {
+    if (!r) return ""
+    var c = lineCover(r.line)
+    return "Delete " + (c ? coverWords(c) : r.pairs.length + (r.pairs.length === 1 ? " link" : " links"))
+           + (r.also.length ? ", and also drop " + lossWords(r.also) : "") + "?"
+  }
+  function removeTeamLine(asked) {
+    if (!asked || page.saving) return
+    var now = lineRemoval(selectedLine(), page.savedLinks, page.savedQuarantine)
+    if (!now || now.key !== asked.key) {
+      page.saveNote = "Not deleted: the links under this line changed while you were asked. Look at the line again."
+      return
+    }
+    commit(withoutLinks(asked.pairs), page.quarantine, "team line delete " + endLabel(asked.line.from) + " → " + endLabel(asked.line.to))
   }
   // An unreadable list is replaced by none; the other, if readable, kept.
   function clearUnreadable() {
@@ -466,8 +1072,13 @@ Column {
 
   // Links whose two ends are both agents here: the ones that can be drawn.
   // The rest name an agent removed or renamed and are listed under the map.
-  function drawable() { return page.links.filter(function(l) { return page.ids.indexOf(l.from) >= 0 && page.ids.indexOf(l.to) >= 0 }) }
-  function strays() { return page.links.filter(function(l) { return page.ids.indexOf(l.from) < 0 || page.ids.indexOf(l.to) < 0 }) }
+  // Into an approved application agent counts: its box is in the sidebar.
+  function drawable() { return page.links.filter(function(l) { return page.ids.indexOf(l.from) >= 0 && (page.ids.indexOf(l.to) >= 0 || page.appIds.indexOf(l.to) >= 0) }) }
+  function known(id) { return page.ids.indexOf(id) >= 0 || page.isAppLike(id) }
+  function strays() { return page.links.filter(function(l) { return !known(l.from) || !known(l.to) }) }
+  // Links that name an application agent waiting for approval, or start at
+  // one: kept as saved, counted for nothing.
+  function waitingLinks() { return page.links.filter(function(l) { return known(l.from) && known(l.to) && !(drawable().indexOf(l) >= 0) }) }
   // "A D ?": what a line carries now, one letter each, "?" when it asks
   // you first, a dash when it carries nothing.
   readonly property var letters: ({ ask: "A", delegate: "D", message: "M", pass: "P" })
@@ -497,33 +1108,59 @@ Column {
     }
     return out
   }
-  function layoutText(spots) { return JSON.stringify({ version: 1, spots: spots }) + "\n" }
+  // A team's block (its outline and the boxes in it) stands where it was put:
+  // kept in the same file, by the team's name.
+  property var teamLayout: ({})
+  function parseTeamSpots(text) {
+    var out = {}
+    if (typeof text !== "string" || text.length > 65536) return out
+    var d
+    try { d = JSON.parse(text) } catch (e) { return out }
+    var spots = d && typeof d === "object" && d.teams && typeof d.teams === "object" && !Array.isArray(d.teams) ? d.teams : {}
+    for (var k in spots) {
+      var v = spots[k]
+      if (!validTeamName(k) || !v || typeof v !== "object") continue
+      if (typeof v.x !== "number" || typeof v.y !== "number" || !isFinite(v.x) || !isFinite(v.y)) continue
+      if (v.x < 0 || v.x > 1 || v.y < 0 || v.y > 1) continue
+      out[k] = { x: v.x, y: v.y }
+    }
+    return out
+  }
+  function layoutText(spots, teamSpots) { return JSON.stringify({ version: 1, spots: spots, teams: teamSpots || {} }) + "\n" }
+  function saveLayout() { layoutFile.setText(layoutText(page.layout, page.teamLayout)) }
   function saveSpot(id, fx, fy) {
     var l = Object.assign({}, page.layout)
     l[id] = { x: Math.round(Math.max(0, Math.min(1, fx)) * 10000) / 10000,
               y: Math.round(Math.max(0, Math.min(1, fy)) * 10000) / 10000 }
     page.layout = l
-    layoutFile.setText(layoutText(l))
+    saveLayout()
   }
   function forgetSpot(id) {
     var l = Object.assign({}, page.layout)
     delete l[id]
     page.layout = l
-    layoutFile.setText(layoutText(l))
+    saveLayout()
+  }
+  function saveTeamSpot(name, fx, fy) {
+    var l = Object.assign({}, page.teamLayout)
+    l[name] = { x: Math.round(Math.max(0, Math.min(1, fx)) * 10000) / 10000,
+                y: Math.round(Math.max(0, Math.min(1, fy)) * 10000) / 10000 }
+    page.teamLayout = l
+    saveLayout()
   }
   FileView {
     id: layoutFile
     path: page.layoutPath
     printErrors: false
     property bool retried: false
-    onLoaded: page.layout = page.parseLayout(text())
+    onLoaded: { page.layout = page.parseLayout(text()); page.teamLayout = page.parseTeamSpots(text()) }
     // The folder may not be there yet on a first save: made, then once more.
     onSaveFailed: if (!retried) { retried = true; mkdirLayout.running = true }
   }
   Process {
     id: mkdirLayout
     command: ["mkdir", "-p", page.layoutPath.replace(/\/[^\/]*$/, "")]
-    onExited: layoutFile.setText(page.layoutText(page.layout))
+    onExited: page.saveLayout()
   }
 
   // The ring: agents not quarantined around the middle of the space above
@@ -544,15 +1181,106 @@ Column {
     return Qt.point(w / 2 + rx * Math.cos(a), top / 2 + ry * Math.sin(a))
   }
   function centreOf(id, w, h, zoneH, boxW, boxH) {
-    var spot = page.layout[id]
     var held = isQuarantined(id) || id === page.pendingQuarantine
+    var team = held ? null : teamIn(page.plan, id)
+    if (team) return cellCentre(team, id, w, h, zoneH, boxW, boxH)
+    var spot = page.layout[id]
     if (spot) {
       var x = spot.x * w, y = spot.y * h
       var inZone = y > h - zoneH
       if (inZone === held)
         return Qt.point(Math.max(boxW / 2, Math.min(w - boxW / 2, x)), Math.max(boxH / 2, Math.min(h - boxH / 2, y)))
     }
+    if (!held && page.plan.teams.length > 0) {
+      var at = shelf(w, h, zoneH, boxW, boxH).loose[id]
+      if (at) return at
+    }
     return ringCentre(id, w, h, zoneH, boxW, boxH)
+  }
+
+  // --- teams on the map: a block --------------------------------------------------
+  // A team's boxes stand in one block, a grid inside its outline, and the block
+  // moves as one: dragging any of them, or the outline itself. Where it stands is
+  // kept by the team's name; with nothing kept, blocks and the agents in no team
+  // are laid out in rows (the ring is for a map with no team).
+  function blockSize(n, w, boxW, boxH) {
+    var padX = Style.space(8), gapIn = Style.space(6), head = Style.space(26)
+    var fit = Math.max(1, Math.floor((w - padX * 2 + gapIn) / (boxW + gapIn)))
+    var cols = Math.max(1, Math.min(n === 4 ? 2 : 3, n, fit))
+    var rows = Math.ceil(n / cols)
+    return { cols: cols, rows: rows, padX: padX, gapIn: gapIn, head: head,
+             w: cols * boxW + (cols - 1) * gapIn + padX * 2, h: head + rows * boxH + (rows - 1) * gapIn + padX }
+  }
+  function hasSpotAbove(id, h, zoneH) {
+    var spot = page.layout[id]
+    return !!spot && spot.y * h <= h - zoneH
+  }
+  // Default places: team blocks in rows from the top, then the agents in no team,
+  // all centred in the space above the zone.
+  function shelf(w, h, zoneH, boxW, boxH) {
+    var top = h - zoneH, margin = Style.space(10), gap = Style.space(14), rowGap = Style.space(12)
+    var out = { blocks: Object.create(null), loose: Object.create(null) }
+    var rows = [], row = [], rowW = 0, i
+    for (i = 0; i < page.plan.teams.length; i++) {
+      var t = page.plan.teams[i]
+      if (page.teamLayout[t.name] && page.teamLayout[t.name].y * h <= top) continue
+      var sz = blockSize(t.members.length, w, boxW, boxH)
+      if (row.length && rowW + gap + sz.w > w - margin * 2) { rows.push(row); row = []; rowW = 0 }
+      rowW += (row.length ? gap : 0) + sz.w
+      row.push({ t: t, sz: sz })
+    }
+    if (row.length) rows.push(row)
+    var loose = page.ids.filter(function(a) {
+      return !isQuarantined(a) && a !== page.pendingQuarantine && !teamIn(page.plan, a) && !hasSpotAbove(a, h, zoneH)
+    })
+    var per = Math.max(1, Math.floor((w - margin * 2 + gap) / (boxW + gap)))
+    var lrows = loose.length ? Math.ceil(loose.length / per) : 0
+    var inRow = lrows ? Math.ceil(loose.length / lrows) : 0
+    var blocksH = 0
+    for (i = 0; i < rows.length; i++) blocksH += Math.max.apply(null, rows[i].map(function(r) { return r.sz.h })) + (i ? gap : 0)
+    var looseH = lrows ? lrows * boxH + (lrows - 1) * rowGap : 0
+    // Blocks from the top, the agents in no team along the bottom, and room
+    // between for the lines that run from one to the other.
+    var y = rows.length && lrows ? margin : Math.max(margin, (top - blocksH - looseH) / 2)
+    for (i = 0; i < rows.length; i++) {
+      var rh = Math.max.apply(null, rows[i].map(function(r) { return r.sz.h }))
+      var rw = rows[i].reduce(function(acc, r, k) { return acc + (k ? gap : 0) + r.sz.w }, 0)
+      var x = (w - rw) / 2
+      for (var k = 0; k < rows[i].length; k++) {
+        out.blocks[rows[i][k].t.name] = Qt.point(x + rows[i][k].sz.w / 2, y + rh / 2)
+        x += rows[i][k].sz.w + gap
+      }
+      y += rh + gap
+    }
+    if (rows.length && lrows) y = Math.max(y, top - margin - looseH)
+    for (i = 0; i < lrows; i++) {
+      var mine = loose.slice(i * inRow, (i + 1) * inRow)
+      var lw = mine.length * boxW + (mine.length - 1) * gap
+      for (var j = 0; j < mine.length; j++)
+        out.loose[mine[j]] = Qt.point((w - lw) / 2 + boxW / 2 + j * (boxW + gap), y + boxH / 2)
+      y += boxH + rowGap
+    }
+    return out
+  }
+  function blockCentre(t, w, h, zoneH, boxW, boxH) {
+    var sz = blockSize(t.members.length, w, boxW, boxH), top = h - zoneH
+    var spot = page.teamLayout[t.name]
+    var c = spot && spot.y * h <= top ? Qt.point(spot.x * w, spot.y * h) : (shelf(w, h, zoneH, boxW, boxH).blocks[t.name] || Qt.point(w / 2, top / 2))
+    return clampBlock(c.x, c.y, sz, w, top)
+  }
+  function clampBlock(x, y, sz, w, top) {
+    return Qt.point(sz.w >= w ? w / 2 : Math.max(sz.w / 2, Math.min(w - sz.w / 2, x)),
+                    sz.h >= top ? top / 2 : Math.max(sz.h / 2, Math.min(top - sz.h / 2, y)))
+  }
+  // The centre of one member's box, given where the block's centre is.
+  function cellAt(t, id, bc, w, boxW, boxH) {
+    var sz = blockSize(t.members.length, w, boxW, boxH), i = Math.max(0, t.members.indexOf(id))
+    var col = i % sz.cols, row = Math.floor(i / sz.cols)
+    return Qt.point(bc.x - sz.w / 2 + sz.padX + col * (boxW + sz.gapIn) + boxW / 2,
+                    bc.y - sz.h / 2 + sz.head + row * (boxH + sz.gapIn) + boxH / 2)
+  }
+  function cellCentre(t, id, w, h, zoneH, boxW, boxH) {
+    return cellAt(t, id, blockCentre(t, w, h, zoneH, boxW, boxH), w, boxW, boxH)
   }
   // An agent's box let go at (x, y), in map pixels: into the zone asks
   // first, out of it releases, anywhere else only moves it.
@@ -573,9 +1301,91 @@ Column {
     var sel = page.selected
     return sel && sel.kind === "link" ? page.linkOf(sel.from, sel.to) : null
   }
+  function selectedTeam() {
+    var sel = page.selected
+    return sel && sel.kind === "team" ? teamNamed(page.plan, sel.name) : null
+  }
+  // A line with an outline at one end is selected as a link between those ends
+  // ("team:" + name for the outline).
+  function selectedLine() {
+    var sel = page.selected
+    if (!sel || sel.kind !== "link" || !(isTeamEnd(sel.from) || isTeamEnd(sel.to))) return null
+    for (var i = 0; i < page.plan.lines.length; i++) if (page.plan.lines[i].key === sel.from + ">" + sel.to) return page.plan.lines[i]
+    return null
+  }
+  // A drawn line is the selected one when it stands for the selected link
+  // (either way, for a line that is two-way) or is the selected team line.
+  function isSelectedLine(L) {
+    var sel = page.selected
+    if (!sel || sel.kind !== "link") return false
+    return L.key === sel.from + ">" + sel.to || L.links.some(function(p) { return p.from === sel.from && p.to === sel.to })
+  }
+  function selectLine(L) {
+    page.select({ kind: "link", from: L.from, to: L.to })
+  }
+  // What a team line stands for, said by direction from the links it covers:
+  // { team, other, toOther, fromOther } -- counts of covered links into the other
+  // end and out of it. null for a line with no team end.
+  function lineCover(L) {
+    var team = isTeamEnd(L.from) ? L.from : (isTeamEnd(L.to) ? L.to : "")
+    if (team === "") return null
+    var other = team === L.from ? L.to : L.from, toOther = 0, fromOther = 0
+    for (var i = 0; i < L.links.length; i++) {
+      if (L.links[i].to === other) toOther++
+      else if (L.links[i].from === other) fromOther++
+    }
+    return { team: team.slice(5), other: other, toOther: toOther, fromOther: fromOther }
+  }
+  function coverWords(c) {
+    var parts = []
+    if (c.toOther) parts.push(c.toOther + (c.toOther === 1 ? " link" : " links") + " from the agents in " + c.team + " to " + labelOf(c.other) + ", one each")
+    if (c.fromOther) parts.push(c.fromOther + (c.fromOther === 1 ? " link" : " links") + " from " + labelOf(c.other) + " to the agents in " + c.team + ", one each")
+    return parts.join(" and ")
+  }
+  // What a screen reader hears for a line, and the words for a team. Built from
+  // the plan's own line, each direction said on its own: a two-way line is two
+  // sentences, never "the same" with one side's wording for both.
+  function lineSentence(L) {
+    var c = lineCover(L)
+    if (c === null) {
+      var one = effectiveLineOn(L.from, L.to, page.savedLinks, page.savedQuarantine)
+      return L.two ? one + " · " + effectiveLineOn(L.to, L.from, page.savedLinks, page.savedQuarantine) : one
+    }
+    var carry = L.allow.join(", ") + (L.askFirst ? " · asks you first (link)" : "")
+    return endLabel(L.from) + (L.two ? " ↔ " : " → ") + endLabel(L.to) + ": " + carry + " · " + coverWords(c)
+  }
+  function teamSentence(t) {
+    return "Team " + t.name + ", " + t.members.length + " agents: " + t.members.map(labelOf).join(", ") + ". "
+           + (t.complete ? "Every pair is linked both ways with " + (t.allow.join(", ")) + (t.askFirst ? ", asking you first" : "") + "."
+              : !t.whole ? "A member is quarantined, in another team or no agent here, so this is only a group: its outline stands for none of the links."
+                         : "Not every pair is linked the same way, so its outline stands for none of the links between them.")
+           + " Enter selects it; arrow keys move it."
+  }
+  // "A D ?" for what a line or an outline carries.
+  function carryText(allow, askFirst) {
+    var t = allow.length ? allow.map(function(a) { return page.letters[a] }).join(" ") : "–"
+    return t + (askFirst && allow.length ? " ?" : "")
+  }
+  function isTwoWay(from, to) {
+    return page.plan.lines.some(function(L) {
+      return L.two && L.links.some(function(p) { return p.from === from && p.to === to })
+    })
+  }
+  // What an agent may be put with, from the keyboard: each team drawn and each
+  // other voice agent that is in none and is not quarantined.
+  function teamChoices(id) {
+    var out = []
+    for (var i = 0; i < page.plan.teams.length; i++)
+      out.push({ value: teamEnd(page.plan.teams[i].name), label: "Join " + page.plan.teams[i].name })
+    for (var j = 0; j < page.ids.length; j++) {
+      var o = page.ids[j]
+      if (o !== id && !isQuarantined(o) && !teamIn(page.plan, o)) out.push({ value: o, label: "Team up with " + labelOf(o) })
+    }
+    return out
+  }
   function selectedAgent() {
     var sel = page.selected
-    return sel && sel.kind === "agent" && page.ids.indexOf(sel.id) >= 0 ? sel.id : ""
+    return sel && sel.kind === "agent" && (page.ids.indexOf(sel.id) >= 0 || page.appIds.indexOf(sel.id) >= 0) ? sel.id : ""
   }
   property bool deleteAsked: false
   function armDelete() { page.deleteAsked = true }
@@ -583,8 +1393,93 @@ Column {
   // the one already there, selected either way.
   function drawLink(from, to) {
     if (!from || !to || from === to) return
+    if (isTeamEnd(from) && isTeamEnd(to)) { page.saveNote = "Link a team to one agent at a time: draw from its dot onto an agent."; return }
+    if (isTeamEnd(from)) {
+      // Not onto one of its own members: it would write only some of the team's
+      // own links, as the keyboard's picker never offers it.
+      var mine = teamNamed(page.plan, from.slice(5))
+      if (mine && mine.members.indexOf(to) >= 0) { page.saveNote = "A team can't be linked to its own member."; return }
+      linkTeam(from.slice(5), to)
+      page.select({ kind: "link", from: from, to: to })
+      return
+    }
+    if (isTeamEnd(to)) {
+      var own = teamIn(page.plan, from)
+      if (own && teamEnd(own.name) === to) return
+      linkIntoTeam(from, to.slice(5)); page.select({ kind: "link", from: from, to: to }); return }
     if (!linkOf(from, to)) addLink(from, to)
     if (linkOf(from, to)) select({ kind: "link", from: from, to: to })
+  }
+
+  // --- teams: the gestures ------------------------------------------------------------
+  // The links offered to an agent just put in a team: { team, agent, links }.
+  property var teamOffer: null
+  // `a` put with `target` (an agent, or "team:" + a team): dragged onto it, or
+  // chosen from the keyboard. Joining a team that is drawn offers the team's links.
+  function teamUp(a, target) {
+    if (!page.readable || isQuarantined(a) || isAppLike(a)) return
+    var r = teamsTogether(page.teams, a, target)
+    if (r.name === "") {
+      if (page.teams.length >= page.teamsMax && !teamHolding(page.teams, a) && !teamHolding(page.teams, target)) page.saveNote = "There are already " + page.teamsMax + " teams; disband one first."
+      return
+    }
+    var offer = offerNow(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids, r.name, a)
+    page.saveNote = ""
+    writeTeams(r.teams)
+    page.teamOffer = offer.length ? { team: r.name, agent: a } : null
+    page.select({ kind: "team", name: r.name })
+  }
+  // The links the offer would write now, from the saved lists; none once the
+  // agent is no longer in that team.
+  readonly property var offerLinks: {
+    var o = page.teamOffer
+    if (!o || !page.readable) return []
+    var t = teamNamed(page.plan, o.team)
+    if (!t || t.members.indexOf(o.agent) < 0) return []
+    return offerNow(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids, o.team, o.agent)
+  }
+  function giveTeamLinks() {
+    var o = page.teamOffer
+    if (!o || !page.readable || page.saving) return
+    var links = page.offerLinks
+    page.teamOffer = null
+    if (!links.length) { page.saveNote = "Nothing to give now: the team's links have changed."; return }
+    var lost = writeLossNote(withLinksAdded(links))
+    if (lost !== "") { page.saveNote = lost; return }
+    commit(withLinksAdded(links), page.quarantine, "give " + labelOf(o.agent) + " " + o.team + "'s links: " + links.length + " links")
+  }
+  function leaveTeam(id) {
+    writeTeams(teamsWithout(page.teams, id))
+    page.teamOffer = null
+  }
+  function renameTeam(from, to) {
+    var name = String(to).trim()
+    if (name === from) return
+    if (!validTeamName(name) || page.teams.some(function(t) { return t.name === name })) {
+      page.saveNote = "Not renamed: a team's name is 1 to 40 characters and no two teams share one."
+      return
+    }
+    page.saveNote = ""
+    writeTeams(teamsRenamed(page.teams, from, name))
+    if (page.teamLayout[from]) {
+      var l = Object.assign({}, page.teamLayout)
+      l[name] = l[from]
+      delete l[from]
+      page.teamLayout = l
+      saveLayout()
+    }
+    page.select({ kind: "team", name: name })
+  }
+  function disbandTeam(name) {
+    writeTeams(teamsDisbanded(page.teams, name))
+    page.teamOffer = null
+    page.select(null)
+  }
+  function offerText(o, links) {
+    var names = links.map(function(l) { return labelOf(l.to) + " (" + carryText(l.allow, l.askFirst) + ")" })
+    var shown = names.slice(0, 3).join(", ") + (names.length > 3 ? " and " + (names.length - 3) + " more" : "")
+    return labelOf(o.agent) + " is in " + o.team + " now. Give " + labelOf(o.agent) + " the team's links, to " + shown
+           + "? That writes " + links.length + (links.length === 1 ? " link." : " links.")
   }
   function quarantineQuestion(id) {
     var lose = quarantineLoses(id)
@@ -654,9 +1549,9 @@ Column {
     DangerButton {
       text: "Link everyone as before"
       iconText: "\u{f0337}"
-      question: "Let all " + page.ids.length + " agents ask, give work to, pass to and message each other?"
+      question: "Let all " + page.ids.length + " agents ask, give work to, pass to and message each other? Application agents are left out: link each one on purpose."
       confirmText: "Link everyone"
-      tooltipText: "Writes a link each way between every two agents, allowing everything, none asking you first."
+      tooltipText: "Writes a link each way between every two voice agents, allowing everything, none asking you first. Application agents are left out."
       maxWidth: parent.width
       enabled: page.ids.length > 1
       foreground: page.s.foreground
@@ -725,281 +1620,582 @@ Column {
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
+    // The map, and beside it the application agents' sidebar. They share
+    // one coordinate frame (the map is at 0, 0), so a line can run from a
+    // voice agent's box into an application agent's.
     Item {
-      id: map
-      objectName: "crewMap"
+      id: stage
+      objectName: "crewStage"
       width: parent.width
-      readonly property real zoneH: Style.space(78)
-      readonly property real boxW: Math.max(Style.space(64), Math.min(Style.space(116), width / 4.6))
+      height: map.height
+      readonly property real pad: Style.space(10)
+      readonly property real gap: Style.space(12)
+      readonly property real boxW: Math.max(Style.space(64), Math.min(Style.space(116), width / 5.4))
       readonly property real boxH: Style.space(34)
-      height: Math.round(Math.max(Style.space(280), Math.min(Style.space(420), width * 0.6))) + zoneH
-      clip: true
-
-      // Past this many lines the labels would cover the map: only the lines
-      // of the selected agent or link keep theirs, and the rest go faint.
-      readonly property bool crowded: page.drawable().length > 14
-      // An agent being dragged: its centre, so the lines follow it.
-      property string dragId: ""
-      property real dragX: 0
-      property real dragY: 0
-      // A link being drawn from an agent's dot to the pointer.
-      property string linkFrom: ""
-      property real linkX: 0
-      property real linkY: 0
-
-      function centreAt(id) {
-        if (id === dragId) return Qt.point(dragX, dragY)
-        return page.centreOf(id, width, height, zoneH, boxW, boxH)
+      readonly property real sideW: boxW + pad * 2
+      readonly property real headH: Style.space(48)
+      readonly property real rowH: boxH + Style.space(24)
+      function appCentre(id) {
+        return Qt.point(width - sideW / 2, headH + page.appIds.indexOf(id) * rowH + boxH / 2 - sideFlick.contentY)
       }
-      function agentAt(x, y) {
-        for (var i = 0; i < page.ids.length; i++) {
-          var c = centreAt(page.ids[i])
-          if (Math.abs(x - c.x) <= boxW / 2 + 4 && Math.abs(y - c.y) <= boxH / 2 + 4) return page.ids[i]
+      // Inside the sidebar's window: a box scrolled out has no line.
+      function appVisible(id) {
+        var y = appCentre(id).y
+        return y - boxH / 2 >= headH - 1 && y + boxH / 2 <= height - pad + 1
+      }
+      function appAt(x, y) {
+        for (var i = 0; i < page.appIds.length; i++) {
+          var c = appCentre(page.appIds[i])
+          if (appVisible(page.appIds[i]) && Math.abs(x - c.x) <= boxW / 2 + 4 && Math.abs(y - c.y) <= boxH / 2 + 4) return page.appIds[i]
         }
         return ""
       }
-
-      // A click on nothing clears what was selected.
-      MouseArea {
-        anchors.fill: parent
-        onClicked: page.select(null)
+      function targetAt(x, y) {
+        var v = map.agentAt(x, y, "")
+        if (v !== "") return v
+        v = appAt(x, y)
+        return v !== "" ? v : map.teamAt(x, y)
       }
 
-      Rectangle {
-        id: zone
-        objectName: "quarantineZone"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: map.zoneH
-        radius: Style.space(8)
-        color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.10)
-        border.color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.55)
-        border.width: 1
-        Text {
+      Item {
+        id: map
+        objectName: "crewMap"
+        width: stage.width - stage.sideW - stage.gap
+        readonly property real zoneH: Style.space(78)
+        readonly property real boxW: stage.boxW
+        readonly property real boxH: stage.boxH
+        height: Math.round(Math.max(Style.space(280), Math.min(Style.space(420), width * 0.6))) + zoneH
+        // Not clipped: a line into the sidebar leaves the map. A box cannot,
+        // its drag is bounded.
+
+        // An agent being dragged: its centre, so the lines follow it.
+        property string dragId: ""
+        property real dragX: 0
+        property real dragY: 0
+        // A team's block being moved: where its centre is now.
+        property string teamDrag: ""
+        property real teamDragX: 0
+        property real teamDragY: 0
+        // Where a box or block being dragged would be put on drop: an agent's id
+        // or "team:" + a team's name, to join it, else "".
+        property string dropHint: ""
+        // A link being drawn from an agent's (or a team's) dot to the pointer.
+        property string linkFrom: ""
+        property real linkX: 0
+        property real linkY: 0
+
+        function planTeam(name) { return page.teamNamed(page.plan, name) }
+        function blockOf(t) {
+          if (t.name === teamDrag) return Qt.point(teamDragX, teamDragY)
+          return page.blockCentre(t, width, height, zoneH, boxW, boxH)
+        }
+        function sizeOf(t) { return page.blockSize(t.members.length, width, boxW, boxH) }
+        // The outline's box: centre and size, in map pixels.
+        function teamRect(name) {
+          var t = planTeam(name)
+          if (!t) return { cx: 0, cy: 0, w: 0, h: 0 }
+          var c = blockOf(t), sz = sizeOf(t)
+          return { cx: c.x, cy: c.y, w: sz.w, h: sz.h }
+        }
+        // The centre of an agent's box where it stands, drag aside.
+        function homeOf(id) {
+          var t = page.teamIn(page.plan, id)
+          if (t && !page.isQuarantined(id) && id !== page.pendingQuarantine) return page.cellAt(t, id, blockOf(t), width, boxW, boxH)
+          return page.centreOf(id, width, height, zoneH, boxW, boxH)
+        }
+        function centreAt(id) {
+          if (page.isTeamEnd(id)) { var r = teamRect(id.slice(5)); return Qt.point(r.cx, r.cy) }
+          if (id === dragId) return Qt.point(dragX, dragY)
+          if (page.appIds.indexOf(id) >= 0) return stage.appCentre(id)
+          return homeOf(id)
+        }
+        // Half the size of the box or outline a line ends at.
+        function halfW(e) { return page.isTeamEnd(e) ? teamRect(e.slice(5)).w / 2 : boxW / 2 }
+        function halfH(e) { return page.isTeamEnd(e) ? teamRect(e.slice(5)).h / 2 : boxH / 2 }
+        function agentAt(x, y, except) {
+          for (var i = 0; i < page.ids.length; i++) {
+            if (page.ids[i] === except) continue
+            var c = centreAt(page.ids[i])
+            if (Math.abs(x - c.x) <= boxW / 2 + 4 && Math.abs(y - c.y) <= boxH / 2 + 4) return page.ids[i]
+          }
+          return ""
+        }
+        // "team:" + name where (x, y) is inside an outline but on no box.
+        function teamAt(x, y) {
+          for (var i = 0; i < page.plan.teams.length; i++) {
+            var r = teamRect(page.plan.teams[i].name)
+            if (Math.abs(x - r.cx) <= r.w / 2 && Math.abs(y - r.cy) <= r.h / 2) return page.teamEnd(page.plan.teams[i].name)
+          }
+          return ""
+        }
+        // What dropping a box (or starting a team) at (x, y) would put it with.
+        function dropTarget(x, y, except) {
+          var a = agentAt(x, y, except)
+          if (a !== "") return page.isQuarantined(a) ? "" : a
+          return teamAt(x, y)
+        }
+        // A team's block moved by (dx, dy) from where it stood: its centre kept inside the map above the zone.
+        function dragTeam(name, start, dx, dy) {
+          var t = planTeam(name)
+          if (!t) return
+          var c = page.clampBlock(start.x + dx, start.y + dy, sizeOf(t), width, height - zoneH)
+          teamDrag = name
+          teamDragX = c.x
+          teamDragY = c.y
+        }
+        function dropTeam() {
+          if (teamDrag === "") return
+          var name = teamDrag
+          teamDrag = ""
+          page.saveTeamSpot(name, teamDragX / width, teamDragY / height)
+        }
+
+        // A click on nothing clears what was selected.
+        MouseArea {
+          anchors.fill: parent
+          onClicked: page.select(null)
+        }
+
+        Rectangle {
+          id: zone
+          objectName: "quarantineZone"
           anchors.left: parent.left
-          anchors.top: parent.top
-          anchors.margins: Style.space(6)
-          textFormat: Text.PlainText
-          text: "Quarantine: drag an agent here"
-          color: page.s.urgent
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-      }
-
-      Repeater {
-        model: page.drawable()
-        delegate: Item {
-          id: eItem
-          required property var modelData
-          readonly property string from: modelData.from
-          readonly property string to: modelData.to
-          readonly property bool chosen: page.isSelectedLink(from, to)
-          readonly property bool inert: page.effectiveOf(from, to).length === 0
-          readonly property bool both: page.linkOf(to, from) !== null
-          // Touching what is selected: drawn in full on a crowded map.
-          readonly property bool near: chosen || page.isSelectedAgent(from) || page.isSelectedAgent(to) || page.isSelectedAgent(map.dragId)
-                                       || map.dragId === from || map.dragId === to
-          readonly property bool shown: !map.crowded || near
-          width: map.width
-          height: map.height
-
-          CrewEdge {
-            id: edge
-            anchors.fill: parent
-            x1: map.centreAt(eItem.from).x
-            y1: map.centreAt(eItem.from).y
-            x2: map.centreAt(eItem.to).x
-            y2: map.centreAt(eItem.to).y
-            halfW: map.boxW / 2
-            halfH: map.boxH / 2
-            bend: eItem.both ? Style.space(34) : 0
-            chipT: eItem.both ? 0.36 : 0.5
-            inert: eItem.inert
-            lineWidth: eItem.chosen ? 2.5 : 1.5
-            color: eItem.chosen ? page.s.accent
-                 : eItem.inert ? page.s.dim
-                 : Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.75)
-            opacity: eItem.shown ? 1 : 0.22
-          }
-          Rectangle {
-            id: chip
-            objectName: "edge:" + eItem.from + ">" + eItem.to
-            visible: eItem.shown
-            x: edge.midX - width / 2
-            y: edge.midY - height / 2
-            width: chipLabel.implicitWidth + Style.space(10)
-            height: chipLabel.implicitHeight + Style.space(4)
-            radius: height / 2
-            color: eItem.chosen ? page.s.accent : page.s.background
-            border.color: chip.activeFocus ? page.s.accent : (eItem.inert ? page.s.dim : page.s.faint)
-            border.width: chip.activeFocus ? 2 : 1
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: page.effectiveLine(eItem.from, eItem.to)
-            Keys.onPressed: function(e) {
-              if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
-                page.select({ kind: "link", from: eItem.from, to: eItem.to }); e.accepted = true
-              } else if (e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) {
-                page.select({ kind: "link", from: eItem.from, to: eItem.to })
-                page.armDelete()
-                e.accepted = true
-              }
-            }
-            Text {
-              id: chipLabel
-              anchors.centerIn: parent
-              textFormat: Text.PlainText
-              text: page.chipText(eItem.from, eItem.to)
-              color: eItem.chosen ? page.s.background : page.s.foreground
-              font.family: page.s.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            MouseArea {
-              anchors.fill: parent
-              anchors.margins: -Style.space(4)
-              cursorShape: Qt.PointingHandCursor
-              onClicked: page.select({ kind: "link", from: eItem.from, to: eItem.to })
-            }
-          }
-        }
-      }
-
-      // The line that follows the pointer while a link is being drawn.
-      CrewEdge {
-        anchors.fill: parent
-        visible: map.linkFrom !== ""
-        x1: map.linkFrom !== "" ? map.centreAt(map.linkFrom).x : 0
-        y1: map.linkFrom !== "" ? map.centreAt(map.linkFrom).y : 0
-        x2: map.linkX
-        y2: map.linkY
-        halfW: map.boxW / 2
-        halfH: map.boxH / 2
-        color: page.s.accent
-        inert: map.agentAt(map.linkX, map.linkY) === ""
-      }
-
-      Repeater {
-        model: page.ids
-        delegate: Rectangle {
-          id: node
-          required property var modelData
-          readonly property string aid: modelData
-          readonly property bool held: page.isQuarantined(aid)
-          readonly property bool asking: page.pendingQuarantine === aid
-          readonly property point home: page.centreOf(aid, map.width, map.height, map.zoneH, map.boxW, map.boxH)
-          objectName: "agent:" + aid
-          width: map.boxW
-          height: map.boxH
-          x: home.x - width / 2
-          y: home.y - height / 2
-          radius: Style.space(6)
-          color: page.isSelectedAgent(aid) ? Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.22) : page.s.background
-          border.color: node.activeFocus || page.isSelectedAgent(aid) ? page.s.accent : (held || asking ? page.s.urgent : page.s.faint)
-          border.width: node.activeFocus ? 2 : 1
-          opacity: page.isOff(aid) ? 0.6 : 1
-          activeFocusOnTab: true
-          Accessible.role: Accessible.Button
-          Accessible.name: page.labelOf(aid) + (held ? ", quarantined" : "")
-
-          function rebind() {
-            node.x = Qt.binding(function() { return node.home.x - node.width / 2 })
-            node.y = Qt.binding(function() { return node.home.y - node.height / 2 })
-          }
-          // Moved with the arrow keys: the same as a drag let go there.
-          function nudge(dx, dy) {
-            var c = node.home
-            page.dropped(node.aid, Math.max(map.boxW / 2, Math.min(map.width - map.boxW / 2, c.x + dx)),
-                         Math.max(map.boxH / 2, Math.min(map.height - map.boxH / 2, c.y + dy)),
-                         map.width, map.height, map.zoneH, page.layout[node.aid] || null)
-          }
-          Keys.onPressed: function(e) {
-            var step = (e.modifiers & Qt.ShiftModifier) ? Style.space(48) : Style.space(12)
-            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
-              page.select({ kind: "agent", id: node.aid }); e.accepted = true
-            } else if (e.key === Qt.Key_Left) { node.nudge(-step, 0); e.accepted = true }
-            else if (e.key === Qt.Key_Right) { node.nudge(step, 0); e.accepted = true }
-            else if (e.key === Qt.Key_Up) { node.nudge(0, -step); e.accepted = true }
-            else if (e.key === Qt.Key_Down) { node.nudge(0, step); e.accepted = true }
-          }
-
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          height: map.zoneH
+          radius: Style.space(8)
+          color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.10)
+          border.color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.55)
+          border.width: 1
           Text {
             anchors.left: parent.left
-            anchors.right: dot.left
-            anchors.leftMargin: Style.space(8)
-            anchors.rightMargin: Style.space(4)
-            anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight
+            anchors.top: parent.top
+            anchors.margins: Style.space(6)
             textFormat: Text.PlainText
-            text: page.labelOf(node.aid)
-            color: node.held || node.asking ? page.s.urgent : page.s.foreground
+            text: "Quarantine: drag an agent here"
+            color: page.s.urgent
             font.family: page.s.fontFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: Style.font.caption
           }
-          MouseArea {
-            id: body
-            anchors.fill: parent
-            preventStealing: true
-            cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-            drag.target: node
-            // The box stays under the pointer where it was grabbed, rather
-            // than trailing it by the drag threshold.
-            drag.smoothed: false
-            drag.minimumX: 0
-            drag.minimumY: 0
-            drag.maximumX: map.width - node.width
-            drag.maximumY: map.height - node.height
-            property var before: null
-            onPressed: body.before = page.layout[node.aid] || null
-            onPositionChanged: if (drag.active) {
-              map.dragX = node.x + node.width / 2
-              map.dragY = node.y + node.height / 2
-              map.dragId = node.aid
+        }
+
+        // A team: one outline round its boxes. It is only a drawing; its lines
+        // (below) say what the saved links say.
+        Repeater {
+          model: page.plan.teams
+          delegate: Rectangle {
+            id: outline
+            required property var modelData
+            readonly property string tname: modelData.name
+            readonly property var rect: map.teamRect(tname)
+            readonly property bool chosen: page.selected !== null && page.selected.kind === "team" && page.selected.name === tname
+            readonly property bool dim: page.spotlight !== null && page.spotlight.teams.indexOf(tname) < 0
+            readonly property bool aimed: map.dropHint === page.teamEnd(tname)
+            objectName: "team:" + tname
+            x: rect.cx - rect.w / 2
+            y: rect.cy - rect.h / 2
+            width: rect.w
+            height: rect.h
+            radius: Style.space(10)
+            color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, chosen || aimed ? 0.16 : 0.07)
+            border.color: outline.activeFocus || chosen || aimed ? page.s.accent : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.55)
+            border.width: outline.activeFocus || aimed ? 2.5 : chosen ? 2 : 1.5
+            opacity: outline.dim ? 0.35 : 1
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: page.teamSentence(modelData)
+            Accessible.description: "Drag to move the team; Enter opens it"
+            Keys.onPressed: function(e) {
+              var step = (e.modifiers & Qt.ShiftModifier) ? Style.space(48) : Style.space(12)
+              if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                page.select({ kind: "team", name: outline.tname }); e.accepted = true
+              } else if (e.key === Qt.Key_Left) { outline.nudge(-step, 0); e.accepted = true }
+              else if (e.key === Qt.Key_Right) { outline.nudge(step, 0); e.accepted = true }
+              else if (e.key === Qt.Key_Up) { outline.nudge(0, -step); e.accepted = true }
+              else if (e.key === Qt.Key_Down) { outline.nudge(0, step); e.accepted = true }
             }
-            onReleased: {
-              if (map.dragId === node.aid) {
-                var cx = node.x + node.width / 2, cy = node.y + node.height / 2
-                map.dragId = ""
-                page.dropped(node.aid, cx, cy, map.width, map.height, map.zoneH, body.before)
-              } else {
-                page.select({ kind: "agent", id: node.aid })
+            // Moved with the arrow keys: the same as a drag let go there.
+            function nudge(dx, dy) {
+              map.dragTeam(outline.tname, Qt.point(outline.rect.cx, outline.rect.cy), dx, dy)
+              map.dropTeam()
+            }
+            Row {
+              x: Style.space(8)
+              y: Style.space(4)
+              width: parent.width - Style.space(16) - Style.space(26)
+              height: Style.space(20)
+              spacing: Style.space(6)
+              Text {
+                id: teamTitle
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width * 0.55)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: outline.tname
+                color: page.s.foreground
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
               }
-              node.rebind()
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, parent.width - teamTitle.width - teamChip.width - parent.spacing * 2)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: outline.modelData.complete ? "all reach each other" : "links drawn"
+                color: page.s.dim
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Rectangle {
+                id: teamChip
+                visible: outline.modelData.complete
+                anchors.verticalCenter: parent.verticalCenter
+                width: visible ? teamChipText.implicitWidth + Style.space(10) : 0
+                height: teamChipText.implicitHeight + Style.space(4)
+                radius: height / 2
+                color: page.s.background
+                border.color: page.s.faint
+                Text {
+                  id: teamChipText
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: page.carryText(outline.modelData.allow, outline.modelData.askFirst)
+                  color: page.s.foreground
+                  font.family: page.s.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
             }
-            onCanceled: { map.dragId = ""; node.rebind() }
+            // The whole outline moves its block; a click on it opens the team.
+            MouseArea {
+              anchors.fill: parent
+              preventStealing: true
+              cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+              property point press
+              property point from
+              property bool moved: false
+              onPressed: function(m) {
+                var q = mapToItem(map, m.x, m.y)
+                press = Qt.point(q.x, q.y)
+                from = Qt.point(outline.rect.cx, outline.rect.cy)
+                moved = false
+              }
+              onPositionChanged: function(m) {
+                if (!pressed) return
+                var q = mapToItem(map, m.x, m.y)
+                if (!moved && Math.abs(q.x - press.x) + Math.abs(q.y - press.y) < 5) return
+                moved = true
+                map.dragTeam(outline.tname, from, q.x - press.x, q.y - press.y)
+              }
+              onReleased: if (moved) map.dropTeam(); else page.select({ kind: "team", name: outline.tname })
+              onCanceled: map.teamDrag = ""
+            }
           }
-          // The dot a link is drawn from. None on a quarantined agent: it
-          // starts nothing.
-          Rectangle {
-            id: dot
-            objectName: "dot:" + node.aid
-            visible: !node.held
-            anchors.right: parent.right
-            anchors.rightMargin: Style.space(5)
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(12)
+        }
+
+        // The links: one line each, worked out by drawPlan from the saved ones.
+        Repeater {
+          model: page.plan.lines
+          delegate: Item {
+            id: eItem
+            required property var modelData
+            readonly property var line: modelData
+            readonly property string from: modelData.from
+            readonly property string to: modelData.to
+            readonly property bool chosen: page.isSelectedLine(line)
+            readonly property bool inert: line.inert
+            readonly property bool lit: page.spotlight !== null && page.spotlight.lines.indexOf(line.key) >= 0
+            readonly property bool dim: page.spotlight !== null && !lit
+            readonly property bool intoApp: page.appIds.indexOf(to) >= 0
+            readonly property bool shown: !intoApp || stage.appVisible(to)
+            visible: shown
+            width: stage.width
+            height: stage.height
+
+            CrewEdge {
+              id: edge
+              anchors.fill: parent
+              x1: map.centreAt(eItem.from).x
+              y1: map.centreAt(eItem.from).y
+              x2: map.centreAt(eItem.to).x
+              y2: map.centreAt(eItem.to).y
+              halfW: map.halfW(eItem.to)
+              halfH: map.halfH(eItem.to)
+              startHalfW: map.halfW(eItem.from)
+              startHalfH: map.halfH(eItem.from)
+              startGap: page.isTeamEnd(eItem.from) ? 0 : 2
+              startDot: page.isTeamEnd(eItem.from)
+              bothEnds: eItem.line.two
+              bend: eItem.line.opposite ? Style.space(34) : 0
+              chipT: eItem.line.opposite ? 0.36 : 0.5
+              inert: eItem.inert
+              lineWidth: eItem.chosen || eItem.lit ? 2.5 : 1.5
+              color: eItem.chosen || eItem.lit ? page.s.accent
+                   : eItem.inert ? page.s.dim
+                   : Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.75)
+              opacity: eItem.dim ? 0.18 : 1
+            }
+            Rectangle {
+              id: chip
+              objectName: "edge:" + eItem.from + ">" + eItem.to
+              x: edge.midX - width / 2
+              y: edge.midY - height / 2
+              width: chipLabel.implicitWidth + Style.space(10)
+              height: chipLabel.implicitHeight + Style.space(4)
+              radius: height / 2
+              color: eItem.chosen ? page.s.accent : page.s.background
+              border.color: chip.activeFocus ? page.s.accent : (eItem.inert ? page.s.dim : page.s.faint)
+              border.width: chip.activeFocus ? 2 : 1
+              opacity: eItem.dim ? 0.3 : 1
+              activeFocusOnTab: true
+              Accessible.role: Accessible.Button
+              Accessible.name: page.lineSentence(eItem.line)
+              Keys.onPressed: function(e) {
+                if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                  page.selectLine(eItem.line); e.accepted = true
+                } else if ((e.key === Qt.Key_Delete || e.key === Qt.Key_Backspace) && !page.isTeamEnd(eItem.from) && !page.isTeamEnd(eItem.to)) {
+                  page.selectLine(eItem.line)
+                  page.armDelete()
+                  e.accepted = true
+                }
+              }
+              Text {
+                id: chipLabel
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: page.carryText(eItem.line.allow, eItem.line.askFirst)
+                color: eItem.chosen ? page.s.background : page.s.foreground
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              MouseArea {
+                anchors.fill: parent
+                anchors.margins: -Style.space(4)
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.select({ kind: "link", from: eItem.from, to: eItem.to })
+              }
+            }
+          }
+        }
+
+        Repeater {
+          model: page.ids
+          delegate: Rectangle {
+            id: node
+            required property var modelData
+            readonly property string aid: modelData
+            readonly property bool held: page.isQuarantined(aid)
+            readonly property bool asking: page.pendingQuarantine === aid
+            // In a drawn team: its box is a cell of the team's block, which moves as one.
+            readonly property var team: held || asking ? null : page.teamIn(page.plan, aid)
+            readonly property bool member: team !== null
+            readonly property bool dim: page.spotlight !== null && page.spotlight.nodes.indexOf(aid) < 0
+            readonly property point home: map.homeOf(aid)
+            objectName: "agent:" + aid
+            width: map.boxW
+            height: map.boxH
+            x: home.x - width / 2
+            y: home.y - height / 2
+            radius: Style.space(6)
+            color: page.isSelectedAgent(aid) ? Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.22) : page.s.background
+            border.color: node.activeFocus || page.isSelectedAgent(aid) || map.dropHint === aid ? page.s.accent : (held || asking ? page.s.urgent : page.s.faint)
+            border.width: node.activeFocus || map.dropHint === aid ? 2 : 1
+            opacity: page.isOff(aid) ? 0.6 : node.dim ? 0.35 : 1
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: page.labelOf(aid) + (held ? ", quarantined" : "") + (member ? ", in team " + team.name : "")
+
+            function rebind() {
+              node.x = Qt.binding(function() { return node.home.x - node.width / 2 })
+              node.y = Qt.binding(function() { return node.home.y - node.height / 2 })
+            }
+            // Moved with the arrow keys: the same as a drag let go there. In a
+            // team it is the whole block that moves.
+            function nudge(dx, dy) {
+              if (node.member) {
+                var r = map.teamRect(node.team.name)
+                map.dragTeam(node.team.name, Qt.point(r.cx, r.cy), dx, dy)
+                map.dropTeam()
+                return
+              }
+              var c = node.home
+              page.dropped(node.aid, Math.max(map.boxW / 2, Math.min(map.width - map.boxW / 2, c.x + dx)),
+                           Math.max(map.boxH / 2, Math.min(map.height - map.boxH / 2, c.y + dy)),
+                           map.width, map.height, map.zoneH, page.layout[node.aid] || null)
+            }
+            Keys.onPressed: function(e) {
+              var step = (e.modifiers & Qt.ShiftModifier) ? Style.space(48) : Style.space(12)
+              if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                page.select({ kind: "agent", id: node.aid }); e.accepted = true
+              } else if (e.key === Qt.Key_Left) { node.nudge(-step, 0); e.accepted = true }
+              else if (e.key === Qt.Key_Right) { node.nudge(step, 0); e.accepted = true }
+              else if (e.key === Qt.Key_Up) { node.nudge(0, -step); e.accepted = true }
+              else if (e.key === Qt.Key_Down) { node.nudge(0, step); e.accepted = true }
+            }
+
+            Text {
+              anchors.left: parent.left
+              anchors.right: dot.left
+              anchors.leftMargin: Style.space(8)
+              anchors.rightMargin: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: page.labelOf(node.aid)
+              color: node.held || node.asking ? page.s.urgent : page.s.foreground
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.body
+            }
+            MouseArea {
+              id: body
+              anchors.fill: parent
+              preventStealing: true
+              cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+              // A box of a team moves its whole block, by hand (below); any other
+              // is dragged itself.
+              drag.target: node.member ? null : node
+              // The box stays under the pointer where it was grabbed, rather
+              // than trailing it by the drag threshold.
+              drag.smoothed: false
+              drag.minimumX: 0
+              drag.minimumY: 0
+              drag.maximumX: map.width - node.width
+              drag.maximumY: map.height - node.height
+              property var before: null
+              property point press
+              property point blockFrom
+              property bool moved: false
+              function begin(m) {
+                var q = body.mapToItem(map, m.x, m.y)
+                press = Qt.point(q.x, q.y)
+                moved = false
+                if (node.member) { var r = map.teamRect(node.team.name); blockFrom = Qt.point(r.cx, r.cy) }
+              }
+              onPressed: function(m) { body.before = page.layout[node.aid] || null; body.begin(m) }
+              onPositionChanged: function(m) {
+                if (node.member) {
+                  if (!pressed) return
+                  var q = body.mapToItem(map, m.x, m.y)
+                  if (!moved && Math.abs(q.x - press.x) + Math.abs(q.y - press.y) < 5) return
+                  moved = true
+                  map.dragTeam(node.team.name, blockFrom, q.x - press.x, q.y - press.y)
+                  return
+                }
+                if (!drag.active) return
+                map.dragX = node.x + node.width / 2
+                map.dragY = node.y + node.height / 2
+                map.dragId = node.aid
+                map.dropHint = map.dropTarget(map.dragX, map.dragY, node.aid)
+              }
+              onReleased: {
+                if (node.member) {
+                  if (moved) map.dropTeam(); else page.select({ kind: "agent", id: node.aid })
+                  return
+                }
+                if (map.dragId === node.aid) {
+                  var cx = node.x + node.width / 2, cy = node.y + node.height / 2
+                  var over = cy > map.height - map.zoneH ? "" : map.dropTarget(cx, cy, node.aid)
+                  map.dragId = ""
+                  map.dropHint = ""
+                  // Let go on another box or an outline: put with it.
+                  if (over !== "") page.teamUp(node.aid, over)
+                  else page.dropped(node.aid, cx, cy, map.width, map.height, map.zoneH, body.before)
+                } else {
+                  page.select({ kind: "agent", id: node.aid })
+                }
+                node.rebind()
+              }
+              onCanceled: { map.dragId = ""; map.teamDrag = ""; map.dropHint = ""; node.rebind() }
+            }
+            // The dot a link is drawn from. None on a quarantined agent: it
+            // starts nothing.
+            Rectangle {
+              id: dot
+              objectName: "dot:" + node.aid
+              visible: !node.held
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(5)
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(12)
+              height: width
+              radius: width / 2
+              color: map.linkFrom === node.aid ? page.s.accent : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.55)
+              border.color: page.s.accent
+              MouseArea {
+                anchors.fill: parent
+                anchors.margins: -Style.space(5)
+                preventStealing: true
+                cursorShape: Qt.CrossCursor
+                onPressed: function(m) {
+                  var q = mapToItem(stage, m.x, m.y)
+                  map.linkX = q.x; map.linkY = q.y
+                  map.linkFrom = node.aid
+                }
+                onPositionChanged: function(m) {
+                  var q = mapToItem(stage, m.x, m.y)
+                  map.linkX = q.x; map.linkY = q.y
+                }
+                onReleased: function(m) {
+                  var q = mapToItem(stage, m.x, m.y)
+                  var target = stage.targetAt(q.x, q.y)
+                  var from = map.linkFrom
+                  map.linkFrom = ""
+                  if (target === "" || target === from) return
+                  page.drawLink(from, target)
+                }
+                onCanceled: map.linkFrom = ""
+              }
+            }
+          }
+        }
+
+        // The dot on each outline: draw from it onto an agent to link every
+        // member to it, one link each; or onto another outline's agent. It takes
+        // Tab: Enter opens the team, whose inspector has the same as a menu.
+        Repeater {
+          model: page.plan.teams.filter(function(t) { return t.whole })
+          delegate: Rectangle {
+            id: handle
+            required property var modelData
+            readonly property string tname: modelData.name
+            readonly property var rect: map.teamRect(tname)
+            readonly property bool dim: page.spotlight !== null && page.spotlight.teams.indexOf(tname) < 0
+            objectName: "dot:team:" + tname
+            x: rect.cx + rect.w / 2 - width - Style.space(7)
+            y: rect.cy - rect.h / 2 + Style.space(7)
+            width: Style.space(14)
             height: width
             radius: width / 2
-            color: map.linkFrom === node.aid ? page.s.accent : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.55)
+            color: map.linkFrom === page.teamEnd(tname) || activeFocus ? page.s.accent : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.55)
             border.color: page.s.accent
+            border.width: activeFocus ? 2 : 1
+            opacity: handle.dim ? 0.35 : 1
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: "Link " + tname + " to an agent: one link from each of its " + modelData.members.length + " agents. Draw from here onto an agent, or press Enter to open the team and choose one."
+            Keys.onPressed: function(e) {
+              if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                page.select({ kind: "team", name: handle.tname }); e.accepted = true
+              }
+            }
             MouseArea {
               anchors.fill: parent
               anchors.margins: -Style.space(5)
               preventStealing: true
               cursorShape: Qt.CrossCursor
               onPressed: function(m) {
-                var q = mapToItem(map, m.x, m.y)
+                var q = mapToItem(stage, m.x, m.y)
                 map.linkX = q.x; map.linkY = q.y
-                map.linkFrom = node.aid
+                map.linkFrom = page.teamEnd(handle.tname)
               }
               onPositionChanged: function(m) {
-                var q = mapToItem(map, m.x, m.y)
+                var q = mapToItem(stage, m.x, m.y)
                 map.linkX = q.x; map.linkY = q.y
               }
               onReleased: function(m) {
-                var q = mapToItem(map, m.x, m.y)
-                var target = map.agentAt(q.x, q.y)
+                var q = mapToItem(stage, m.x, m.y)
+                var target = stage.targetAt(q.x, q.y)
                 var from = map.linkFrom
                 map.linkFrom = ""
                 if (target === "" || target === from) return
@@ -1010,14 +2206,174 @@ Column {
           }
         }
       }
+
+      // --- the application agents' own place, not a voice agent's -----------
+      // Links only go in, so a box here has no dot to draw from and cannot be
+      // dragged; it is a pill with a diamond where a voice agent is a
+      // rounded box with a dot, on a tinted ground of its own.
+      Rectangle {
+        id: side
+        objectName: "applicationAgents"
+        x: stage.width - stage.sideW
+        width: stage.sideW
+        height: stage.height
+        radius: Style.space(8)
+        color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.06)
+        border.color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.35)
+        border.width: 1
+
+        Column {
+          x: stage.pad
+          y: Style.space(8)
+          width: parent.width - stage.pad * 2
+          spacing: Style.space(2)
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: "Application agents"
+            color: page.s.foreground
+            font.family: page.s.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: true
+          }
+          Text {
+            width: parent.width
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: "links only go in"
+            color: page.s.dim
+            font.family: page.s.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+        Text {
+          x: stage.pad
+          y: stage.headH
+          width: parent.width - stage.pad * 2
+          visible: page.appIds.length === 0
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: page.appReport === null ? "Reading them…"
+                : !page.appsKnown ? "Could not read them" + (page.appReport.why ? ": " + String(page.appReport.why).slice(0, 120) : ".")
+                : "None approved yet. Approve one on the Application Agents tab."
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flickable {
+          id: sideFlick
+          y: stage.headH
+          width: parent.width
+          height: parent.height - stage.headH - stage.pad
+          contentHeight: page.appIds.length * stage.rowH
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+          // Tab to a box scrolled out of the window brings it in.
+          function reveal(i) {
+            var top = i * stage.rowH, bottom = top + stage.boxH + Style.space(20)
+            if (top < contentY) contentY = top
+            else if (bottom > contentY + height) contentY = Math.max(0, bottom - height)
+          }
+
+          Repeater {
+            model: page.appIds
+            delegate: Item {
+              id: approw
+              required property var modelData
+              required property int index
+              readonly property string aid: modelData
+              readonly property var from: page.appLinkedFrom(aid)
+              readonly property bool aimed: map.linkFrom !== "" && stage.targetAt(map.linkX, map.linkY) === aid
+              y: index * stage.rowH
+              width: sideFlick.width
+              height: stage.rowH
+
+              Rectangle {
+                id: abox
+                objectName: "app:" + approw.aid
+                x: stage.pad
+                width: stage.boxW
+                height: stage.boxH
+                radius: height / 2
+                color: page.isSelectedAgent(approw.aid) ? Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.28)
+                       : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.12)
+                border.color: abox.activeFocus || page.isSelectedAgent(approw.aid) || approw.aimed ? page.s.accent : Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.5)
+                border.width: abox.activeFocus || approw.aimed ? 2 : 1
+                opacity: page.spotlight !== null && page.spotlight.nodes.indexOf(approw.aid) < 0 ? 0.35 : 1
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: page.labelOf(approw.aid) + ", application agent, "
+                                 + (approw.from.length ? "linked from " + approw.from.join(", ") : "nobody linked yet")
+                onActiveFocusChanged: if (activeFocus) sideFlick.reveal(approw.index)
+                Keys.onPressed: function(e) {
+                  if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                    page.select({ kind: "agent", id: approw.aid }); e.accepted = true
+                  }
+                }
+                Text {
+                  anchors.fill: parent
+                  anchors.leftMargin: Style.space(10)
+                  anchors.rightMargin: Style.space(10)
+                  verticalAlignment: Text.AlignVCenter
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                  text: "\u25c6 " + page.labelOf(approw.aid)
+                  color: page.s.foreground
+                  font.family: page.s.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.select({ kind: "agent", id: approw.aid })
+                }
+              }
+              // Only where no line arrives: a line's arrowhead lands on the
+              // box, and a caption under it would be struck through.
+              Text {
+                visible: approw.from.length === 0
+                x: stage.pad + Style.space(6)
+                y: stage.boxH + Style.space(2)
+                width: stage.boxW - Style.space(6)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: approw.from.length === 0 ? "nobody linked yet" : approw.from.length === 1 ? "from " + approw.from[0] : "from " + approw.from.length + " agents"
+                color: page.s.dim
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+          }
+        }
+      }
+
+      // The line that follows the pointer while a link is being drawn: over
+      // the map and the sidebar both.
+      CrewEdge {
+        anchors.fill: parent
+        visible: map.linkFrom !== ""
+        x1: map.linkFrom !== "" ? map.centreAt(map.linkFrom).x : 0
+        y1: map.linkFrom !== "" ? map.centreAt(map.linkFrom).y : 0
+        x2: map.linkX
+        y2: map.linkY
+        halfW: map.boxW / 2
+        halfH: map.boxH / 2
+        startHalfW: map.halfW(map.linkFrom)
+        startHalfH: map.halfH(map.linkFrom)
+        startGap: page.isTeamEnd(map.linkFrom) ? 0 : 2
+        color: page.s.accent
+        inert: stage.targetAt(map.linkX, map.linkY) === ""
+      }
     }
 
     Text {
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand. A line goes one way; the arrow is at the agent it reaches." +
-            (map.crowded ? " With this many lines, click an agent to label its own." : "")
+      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand. A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (right) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it." +
+            (page.plan.lines.length ? " " + page.plan.linkCount + (page.plan.linkCount === 1 ? " saved link is" : " saved links are") + " drawn as " + page.plan.lines.length + (page.plan.lines.length === 1 ? " line." : " lines.") : "")
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -1045,13 +2401,78 @@ Column {
       font.pixelSize: Style.font.caption
     }
 
+    Text {
+      width: parent.width
+      visible: page.waitingLinks().length > 0
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: page.waitingLinks().length + (page.waitingLinks().length === 1 ? " link names" : " links name") +
+            " an application agent that is waiting for approval, so " + (page.waitingLinks().length === 1 ? "it counts" : "they count") +
+            " for nothing until it is approved on the Application Agents tab. They come back as they were."
+      color: page.s.dim
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    // An agent put in a team is offered the team's links.
+    Rectangle {
+      id: offerBar
+      objectName: "teamOffer"
+      width: parent.width
+      visible: page.teamOffer !== null && page.offerLinks.length > 0
+      height: offerColumn.implicitHeight + Style.space(16)
+      radius: Style.space(8)
+      color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.08)
+      border.color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.5)
+      Column {
+        id: offerColumn
+        x: Style.space(10)
+        y: Style.space(8)
+        width: parent.width - Style.space(20)
+        spacing: Style.space(6)
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: page.teamOffer && page.offerLinks.length ? page.offerText(page.teamOffer, page.offerLinks) : ""
+          color: page.s.foreground
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flow {
+          width: parent.width
+          spacing: Style.space(8)
+          ActionButton {
+            objectName: "giveTeamLinks"
+            text: page.offerLinks.length ? "Give " + page.offerLinks.length + (page.offerLinks.length === 1 ? " link" : " links") : "Give links"
+            bordered: true
+            focusable: true
+            enabled: !page.saving
+            tooltipText: "Writes each as the agent's own link, with what the team's line carries now."
+            fontFamily: page.s.fontFamily
+            foreground: page.s.foreground
+            onClicked: page.giveTeamLinks()
+          }
+          ActionButton {
+            objectName: "skipTeamLinks"
+            text: "Not now"
+            bordered: true
+            focusable: true
+            fontFamily: page.s.fontFamily
+            foreground: page.s.foreground
+            onClicked: page.teamOffer = null
+          }
+        }
+      }
+    }
+
     // --- the inspector: what was clicked --------------------------------------------
     Text {
       width: parent.width
-      visible: page.selectedLink() === null && page.selectedAgent() === ""
+      visible: page.selectedLink() === null && page.selectedAgent() === "" && page.selectedTeam() === null && page.selectedLine() === null
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "Nothing selected. Tab reaches each agent and each line's label; Enter opens it, the arrow keys move an agent, Delete on a line's label asks to delete it."
+      text: "Nothing selected. Tab reaches each agent, each team's outline and its dot, and each line's label; Enter opens it, the arrow keys move an agent or a team, Delete on a line's label asks to delete it. To group agents, drag one onto another, or open an agent and use Team with. To link into an application agent, open an agent and use Link to."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -1074,6 +2495,16 @@ Column {
         color: page.s.foreground
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.body
+      }
+      Text {
+        width: parent.width
+        visible: linkInspector.from !== "" && page.isTwoWay(linkInspector.from, linkInspector.to)
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "Drawn as one line because " + page.labelOf(linkInspector.to) + " → " + page.labelOf(linkInspector.from) + " carries the same. Change this way alone and it becomes two lines."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
       LinkEditor {
         width: parent.width
@@ -1126,19 +2557,23 @@ Column {
       visible: page.selectedAgent() !== ""
       readonly property string aid: page.selectedAgent()
       readonly property bool held: aid !== "" && page.isQuarantined(aid)
+      readonly property bool app: aid !== "" && page.appIds.indexOf(aid) >= 0
+      readonly property var team: aid === "" ? null : page.teamIn(page.plan, aid)
       property string linkTo: ""
+      property string teamWith: ""
       Rectangle { width: parent.width; height: 1; color: page.s.faint }
       Text {
         width: parent.width
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : page.labelOf(agentInspector.aid) + (agentInspector.held ? "  · quarantined" : "") + (page.isOff(agentInspector.aid) ? "  · switched off" : "")
+        text: agentInspector.aid === "" ? "" : page.labelOf(agentInspector.aid) + (agentInspector.app ? "  · application agent" : "") + (agentInspector.held ? "  · quarantined" : "") + (page.isOff(agentInspector.aid) ? "  · switched off" : "")
         color: agentInspector.held ? page.s.urgent : page.s.foreground
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.body
       }
       Text {
         width: parent.width
+        visible: !agentInspector.app
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: agentInspector.aid === "" ? "" : "Can reach: " + page.reachWords(page.reachOf(agentInspector.aid))
@@ -1155,17 +2590,27 @@ Column {
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
       }
+      Text {
+        width: parent.width
+        visible: agentInspector.app
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
       // Linking from the keyboard: the same as drawing a line.
       Flow {
         width: parent.width
         spacing: Style.space(8)
-        visible: !agentInspector.held
+        visible: !agentInspector.held && !agentInspector.app
         Dropdown {
           id: linkToChoice
           width: Style.space(170)
           showLabel: false
-          readonly property var others: page.ids.filter(function(id) { return id !== agentInspector.aid })
-          options: others.map(function(id) { return { value: id, label: "Link to " + page.labelOf(id) } })
+          readonly property var others: page.ids.concat(page.appIds).filter(function(id) { return id !== agentInspector.aid })
+          options: others.map(function(id) { return { value: id, label: "Link to " + page.labelOf(id) + (page.appIds.indexOf(id) >= 0 ? " (application agent)" : "") } })
           value: others.indexOf(agentInspector.linkTo) >= 0 ? agentInspector.linkTo : (others.length ? others[0] : "")
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
@@ -1182,9 +2627,61 @@ Column {
           onClicked: page.drawLink(agentInspector.aid, linkToChoice.value)
         }
       }
+      // Teams: a way to group agents, nothing more.
+      Text {
+        width: parent.width
+        visible: agentInspector.team !== null
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: agentInspector.team ? "In " + agentInspector.team.name + ". A team grants nothing: its outline and lines are drawn from the saved links." : ""
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
+        ActionButton {
+          objectName: "leaveTeam"
+          visible: agentInspector.team !== null
+          text: "Leave " + (agentInspector.team ? agentInspector.team.name : "team")
+          bordered: true
+          focusable: true
+          tooltipText: "Takes it out of the team. No link changes."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.leaveTeam(agentInspector.aid)
+        }
+        Dropdown {
+          id: teamWithChoice
+          objectName: "teamWith"
+          visible: agentInspector.team === null
+          width: Style.space(190)
+          showLabel: false
+          readonly property var choices: agentInspector.aid === "" || agentInspector.team !== null ? [] : page.teamChoices(agentInspector.aid)
+          options: choices
+          value: choices.some(function(c) { return c.value === agentInspector.teamWith }) ? agentInspector.teamWith : (choices.length ? choices[0].value : "")
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onChanged: function(v) { agentInspector.teamWith = v }
+        }
+        ActionButton {
+          objectName: "teamUp"
+          visible: agentInspector.team === null
+          text: "Team up"
+          bordered: true
+          focusable: true
+          enabled: teamWithChoice.value !== ""
+          tooltipText: teamWithChoice.value === "" ? "There is nobody to team up with." : "Puts it in a team with the one chosen. A team grants nothing."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.teamUp(agentInspector.aid, teamWithChoice.value)
+        }
+      }
       DangerButton {
         id: quarantineButton
-        visible: !agentInspector.held && agentInspector.aid !== ""
+        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
         text: "Quarantine"
         question: agentInspector.aid !== "" ? page.quarantineQuestion(agentInspector.aid) : ""
         confirmText: "Quarantine"
@@ -1203,6 +2700,194 @@ Column {
         fontFamily: page.s.fontFamily
         foreground: page.s.foreground
         onClicked: page.releaseAgent(agentInspector.aid)
+      }
+    }
+    // A team's inspector: what it is, its name, linking all of it at once.
+    Column {
+      id: teamInspector
+      objectName: "teamInspector"
+      width: parent.width
+      spacing: Style.space(6)
+      visible: page.selectedTeam() !== null
+      readonly property var team: page.selectedTeam()
+      readonly property string tname: team ? team.name : ""
+      property string linkTo: ""
+      Rectangle { width: parent.width; height: 1; color: page.s.faint }
+      Text {
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: teamInspector.team ? teamInspector.tname + "  · team of " + teamInspector.team.members.length : ""
+        color: page.s.foreground
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: teamInspector.team ? page.teamSentence(teamInspector.team).replace(/ Enter selects it; arrow keys move it\.$/, "") : ""
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Row {
+        spacing: Style.space(8)
+        TextField {
+          id: teamNameField
+          objectName: "teamName"
+          width: Style.space(190)
+          text: teamInspector.tname
+          foreground: page.s.foreground
+          font.family: page.s.fontFamily
+          Accessible.name: "Team name"
+          onEditingFinished: page.renameTeam(teamInspector.tname, text)
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "name"
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        readonly property var mine: teamInspector.team ? page.plan.lines.filter(function(L) { return L.from === page.teamEnd(teamInspector.tname) }) : []
+        text: "Reaches, one link from each member: " + (mine.length ? mine.map(function(L) { return page.labelOf(L.to) + " (" + L.allow.join(", ") + ")" }).join(" · ") : "nobody yet")
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      // Linking from the keyboard: the same as drawing from the outline's dot.
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        Dropdown {
+          id: teamLinkToChoice
+          objectName: "teamLinkTo"
+          width: Style.space(190)
+          showLabel: false
+          readonly property var others: teamInspector.team ? page.ids.concat(page.appIds).filter(function(id) { return teamInspector.team.members.indexOf(id) < 0 }) : []
+          options: others.map(function(id) { return { value: id, label: "Link all to " + page.labelOf(id) + (page.appIds.indexOf(id) >= 0 ? " (application agent)" : "") } })
+          value: others.indexOf(teamInspector.linkTo) >= 0 ? teamInspector.linkTo : (others.length ? others[0] : "")
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onChanged: function(v) { teamInspector.linkTo = v }
+        }
+        ActionButton {
+          objectName: "teamAddLinks"
+          readonly property int adds: teamInspector.team && teamLinkToChoice.value !== "" ? page.withTeamLink(teamInspector.team.members, teamLinkToChoice.value).length - page.links.length : 0
+          text: adds > 0 ? "Add " + adds + (adds === 1 ? " link" : " links") : "Add links"
+          bordered: true
+          focusable: true
+          enabled: adds > 0 && teamInspector.team !== null && teamInspector.team.whole
+          tooltipText: teamInspector.team && !teamInspector.team.whole ? "This team is only a group while a member is quarantined or no agent here: link its agents one at a time."
+                     : adds > 0 ? "Writes one link from each member that has none to " + page.labelOf(teamLinkToChoice.value) + ", each carrying ask; add more in the line's inspector."
+                                : "Every member already has a link to that agent."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.drawLink(page.teamEnd(teamInspector.tname), teamLinkToChoice.value)
+        }
+        ActionButton {
+          objectName: "disbandTeam"
+          text: "Disband team"
+          bordered: true
+          focusable: true
+          tooltipText: "Ungroups the agents. No link changes: a team grants nothing."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.disbandTeam(teamInspector.tname)
+        }
+      }
+    }
+
+    // A team line's inspector: one link from each member, edited together.
+    Column {
+      id: teamLineInspector
+      objectName: "teamLineInspector"
+      width: parent.width
+      spacing: Style.space(6)
+      visible: page.selectedLine() !== null
+      readonly property var line: page.selectedLine()
+      Rectangle { width: parent.width; height: 1; color: page.s.faint }
+      Text {
+        width: parent.width
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: teamLineInspector.line ? page.endLabel(teamLineInspector.line.from) + "  →  " + page.endLabel(teamLineInspector.line.to) + (teamLineInspector.line.two ? "  · the same both ways" : "") : ""
+        color: page.s.foreground
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: teamLineInspector.line ? page.lineSentence(teamLineInspector.line) + ". A change here is made on each of those saved links." : ""
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      ToggleChips {
+        width: parent.width
+        visible: teamLineInspector.line !== null
+        options: page.abilities.map(function(a) {
+          var l = teamLineInspector.line
+          var to = l ? (page.isTeamEnd(l.to) ? "" : l.to) : ""
+          var why = to !== "" && page.isAppLike(to) && page.intoApp.indexOf(a) < 0 ? page.applicationLine(page.labelOf(to))
+                  : to !== "" && page.isQuarantined(to) && page.intoQuarantine.indexOf(a) < 0
+                    ? page.labelOf(to) + " is quarantined: a link into it carries only ask and delegate." : ""
+          return { value: a, label: a, tooltip: "Lets each member " + page.verbs[a] + " " + (l ? page.endLabel(l.to) : "") + ".", disabledReason: why }
+        })
+        chipStates: {
+          var st = {}, l = teamLineInspector.line
+          for (var i = 0; i < page.abilities.length; i++) st[page.abilities[i]] = l && l.allow.indexOf(page.abilities[i]) >= 0 ? "on" : "off"
+          return st
+        }
+        foreground: page.s.foreground
+        accent: page.s.accent
+        fontFamily: page.s.fontFamily
+        onToggled: function(value, state) { page.setLineAbility(teamLineInspector.line, value, state === "on") }
+      }
+      Row {
+        spacing: Style.space(8)
+        FocusSwitch {
+          objectName: "teamAskFirst"
+          accessibleName: "Ask me first"
+          checked: teamLineInspector.line !== null && teamLineInspector.line.askFirst === true
+          foreground: page.s.foreground
+          accent: page.s.accent
+          onToggled: page.setLineAskFirst(teamLineInspector.line, !(teamLineInspector.line !== null && teamLineInspector.line.askFirst === true))
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "Ask me first"
+          color: page.s.foreground
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+      DangerButton {
+        id: deleteTeamLine
+        text: "Delete line"
+        // Fixed when it is armed: what the question says is what is deleted.
+        property var asked: null
+        question: page.removalQuestion(deleteTeamLine.armed ? deleteTeamLine.asked : page.lineRemoval(teamLineInspector.line, page.savedLinks, page.savedQuarantine))
+        confirmText: "Delete"
+        enabled: !page.saving
+        maxWidth: teamLineInspector.width
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onArmedChanged: if (armed) asked = page.lineRemoval(teamLineInspector.line, page.savedLinks, page.savedQuarantine)
+        onConfirmed: {
+          page.removeTeamLine(deleteTeamLine.asked)
+          page.select(null)
+        }
       }
     }
     // A drop in the zone arms the confirm; a Delete on a line's label arms
@@ -1227,7 +2912,7 @@ Column {
     width: parent.width
     visible: page.readable && page.view === "table"
     title: "Links"
-    subtitle: page.links.length === 1 ? "1 link. A link goes one way." : page.links.length + " links. A link goes one way."
+    subtitle: (page.links.length === 1 ? "1 link" : page.links.length + " links") + " (at most " + page.linksMax + "). A link goes one way."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
@@ -1311,7 +2996,7 @@ Column {
       Dropdown {
         width: Style.space(150)
         showLabel: false
-        options: page.ids.map(function(id) { return { value: id, label: "To " + page.labelOf(id) } })
+        options: page.ids.concat(page.appIds).map(function(id) { return { value: id, label: "To " + page.labelOf(id) } })
         value: adder.addTo
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
@@ -1549,6 +3234,76 @@ Column {
     }
   }
 
+  // --- teams, listed -----------------------------------------------------------------
+  // The map draws them (an outline round the boxes); this lists what is saved,
+  // including a team the map cannot draw now (a member quarantined), and ungroups.
+  Card {
+    objectName: "crewTeams"
+    width: parent.width
+    title: "Teams"
+    subtitle: "Group agents on the Crew map: drag one agent onto another, or open an agent and use Team with. Teams grant nothing by themselves; saved links still decide."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+
+    Text {
+      width: parent.width
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: page.teams.length === 0 ? "No teams saved yet."
+            : page.teams.length === 1 ? "1 team saved."
+            : page.teams.length + " teams saved."
+      color: page.s.dim
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Repeater {
+      model: page.teams
+      delegate: Item {
+        id: trow
+        required property var modelData
+        width: parent ? parent.width : 0
+        height: Math.max(tlabel.implicitHeight, tdisband.implicitHeight)
+        Text {
+          id: tlabel
+          anchors.left: parent.left
+          anchors.right: tdisband.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: trow.modelData.name + ": " + trow.modelData.members.map(function(id) { return page.labelOf(id) }).join(", ")
+                + (page.teamNamed(page.plan, trow.modelData.name) ? "" : "  (not drawn now: it needs two agents that are not quarantined)")
+          color: page.s.foreground
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        ActionButton {
+          id: tdisband
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Disband"
+          bordered: true
+          focusable: true
+          accessibleName: "Disband " + trow.modelData.name
+          tooltipText: "Ungroups the agents. No link changes."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          onClicked: page.disbandTeam(trow.modelData.name)
+        }
+      }
+    }
+    ActionButton {
+      visible: page.teams.length > 1
+      text: "Clear teams"
+      bordered: true
+      focusable: true
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onClicked: page.writeTeams([])
+    }
+  }
+
   // One link's abilities, Ask me first and what it amounts to: a table row
   // and the map's inspector both draw this, and both edit through `pg`.
   component LinkEditor: Column {
@@ -1562,7 +3317,10 @@ Column {
     ToggleChips {
       width: parent.width
       options: ed.pg.abilities.map(function(a) {
-        var why = ed.pg.isQuarantined(ed.from) ? ed.pg.labelOf(ed.from) + " is quarantined, so it starts nothing."
+        var why = ed.pg.isAppLike(ed.from) ? ed.pg.labelOf(ed.from) + " is an application agent, so it starts nothing."
+                : ed.pg.isAppLike(ed.to) && ed.pg.intoApp.indexOf(a) < 0 ? ed.pg.applicationLine(ed.pg.labelOf(ed.to))
+                : ed.pg.heldIds.indexOf(ed.to) >= 0 && !(ed.link && ed.link.allow.indexOf(a) >= 0) ? ed.pg.waitingLine(ed.pg.labelOf(ed.to))
+                : ed.pg.isQuarantined(ed.from) ? ed.pg.labelOf(ed.from) + " is quarantined, so it starts nothing."
                 : ed.pg.isQuarantined(ed.to) && ed.pg.intoQuarantine.indexOf(a) < 0
                   ? ed.pg.labelOf(ed.to) + " is quarantined: a link into it carries only ask and delegate." : ""
         return { value: a, label: a, tooltip: "Lets " + ed.pg.labelOf(ed.from) + " " + ed.pg.verbs[a] + " " + ed.pg.labelOf(ed.to) + ".",
@@ -1584,6 +3342,7 @@ Column {
       FocusSwitch {
         // Found by name by bench/preview/targets/crew.qml.
         objectName: "askFirst"
+        enabled: !(ed.pg.heldIds.indexOf(ed.to) >= 0 && ed.link !== null && ed.link.askFirst === true)
         accessibleName: "Ask me first"
         checked: ed.link !== null && ed.link.askFirst === true
         foreground: ed.pg.s.foreground

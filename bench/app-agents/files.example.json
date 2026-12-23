@@ -1,0 +1,6 @@
+{"index": "~/Documents/folders.md",
+ "tasks": [
+  {"id": "files-01", "kind": "known", "prompt": "Where is the file that pins the model hashes in the Agent Voice clone?",
+   "expect": ["~/Projects/agent-voice/models.lock"]},
+  {"id": "files-02", "kind": "missing", "prompt": "Find my 1999 tax return.", "expect": []}
+ ]}

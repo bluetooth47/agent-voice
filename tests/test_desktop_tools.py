@@ -398,16 +398,26 @@ def test_the_daemon_applies_both_and_keeps_the_conversation(cfg_factory, tmp_pat
     from wake_listen import Daemon
     from adapters.claude_code import ClaudeCode
     d = Daemon.__new__(Daemon)
-    d.cfg = cfg_factory(desktopTools=True, omarchySkill=True)
+    # skill_dir is the Omarchy folder alone only while nothing else is to be
+    # delivered. The worker's sandbox is shared and other tests leave the Agent
+    # Voice skill (built by any daemon poll) and skills in it, so pin every
+    # input apply_extras reads for it: no Agent Voice skill, and no skill of
+    # the agent's or communal.
+    import agentfs
+    import agentvoice_skill
+    monkeypatch.setattr(agentvoice_skill, "plugin_dir", lambda: None)
+    monkeypatch.setattr(agentfs, "skills", lambda *a, **k: [])
+    d.cfg = cfg_factory(desktopTools=True, omarchySkill=True, agentvoiceSkill=False)
     monkeypatch.setattr(omarchy_skill, "plugin_dir", lambda: str(tmp_path))
     a = ClaudeCode()
     cancelled = []
     a.cancel = lambda: cancelled.append(1)
+    a.reload_settings = a.cancel    # a settings reload (HPB round 1, S3)
     assert d.apply_extras(a) is True
     assert (a.desktop_tools, a.skill_dir) == (True, str(tmp_path))
     assert cancelled == [1]
     assert d.apply_extras(a) is False            # nothing changed: nothing let go
-    d.cfg = cfg_factory(desktopTools=False, omarchySkill=False)
+    d.cfg = cfg_factory(desktopTools=False, omarchySkill=False, agentvoiceSkill=False)
     assert d.apply_extras(a) is True
     assert (a.desktop_tools, a.skill_dir) == (False, None)
 

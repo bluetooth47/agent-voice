@@ -517,6 +517,30 @@ class TestDroppedTurnsKeepTheChat:
         assert daemon.session_id == "sess-0001" and daemon._main.chat_id == "chat-1"
 
 
+    @pytest.mark.parametrize("left", ["typed", "talk"])
+    def test_what_another_test_left_in_the_mailbox_is_not_heard(self, daemon, monkeypatch,
+                                                                 left):
+        """G3 round 1: the runtime folder is shared by every test of a
+        worker, and a typed message or a `talk` command left there was
+        taken by the drive above as the person's, so it failed in a full
+        run and passed alone. A drive starts with the mailbox empty.
+        Mutation: drop the clearing at the top of frame_loop.drive and both
+        fail."""
+        from paths import RUNTIME_DIR
+        RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        if left == "typed":
+            (RUNTIME_DIR / "typed").mkdir(exist_ok=True)
+            (RUNTIME_DIR / "typed" / "0001.msg").write_text("main\nhello there")
+        else:
+            (RUNTIME_DIR / "command").write_text("talk")
+        try:
+            self.test_nothing_heard_and_too_short(daemon, monkeypatch)
+        finally:
+            (RUNTIME_DIR / "command").unlink(missing_ok=True)
+            for msg in (RUNTIME_DIR / "typed").glob("*.msg"):
+                msg.unlink()
+
+
 # --- commands inside sentences (phase M4) -------------------------------------
 
 def test_its_own_reminder_heard_back_does_not_close_it(daemon):

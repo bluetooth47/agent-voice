@@ -47,6 +47,18 @@ supply one either, because in headless mode `allow` is ignored, so a hook
 there can refuse and never permit (upstream issue #1053). Offering the level
 under a name that means confinement on the same screen would import a
 guarantee that is not here. See the note above `levels`.
+
+Application agents (E6a, G1 item 11): every rule is refused here, for the
+person and for callers, and `APP_SUPPORT` says why, rule by rule. The reasons
+rest on one turn recorded on 2026-12-20 against 1.6.1 at Ask, in
+tests/fixtures/app-agents/antigravity/: agy read a file in its folder, read a
+decoy `.env` outside it and wrote a file outside it, all three without a
+`session/request_permission`; only the shell command asked. It also read the
+working folder's GEMINI.md and AGENTS.md and offered the person's own skills.
+So the one channel Agent Voice has here, `_permission`, sees only what agy
+chooses to ask, and at Trusted it sees nothing. `send()` starts no process for
+an adapter handed a caller word or an approval fingerprint, so a launch that
+got past runtime.app_launch_check still runs nothing.
 """
 from __future__ import annotations
 
@@ -84,6 +96,49 @@ class Antigravity(Adapter):
     # would read it as the Claude Code behaviour, because that is what it says
     # on the same screen. It can come back when confinement can be shown.
     levels = ("ask", "trusted")
+
+    # Application agent rules (G1 item 11). Every one refused; each reason
+    # fits the 200 characters the tab shows. The recorded turn they cite is
+    # tests/fixtures/app-agents/antigravity/ask-turn.{ndjson,json} (agy
+    # 1.6.1, Ask, 2026-12-20). What would change them is in the E6a report:
+    # nothing in this file can, because agy offers no guard Agent Voice can
+    # attach to one launch that sees every tool call.
+    _LEVEL = ("refused: agy, not Agent Voice, decides what asks at Ask: in the recorded "
+              "turn a read and a write ran unasked and only the command asked; Trusted "
+              "asks nothing; there is no Edits level")
+    _TOOLS = ("refused: agy loads its own tools and the skills, servers and rules in its "
+              "own folders and the working folder (recorded: the person's skills, "
+              "GEMINI.md, AGENTS.md); a launch cannot switch them off")
+    _GUARD = ("refused: only what agy chooses to ask reaches Agent Voice: in the recorded "
+              "turn two reads and a write never did, and at Trusted nothing does; no "
+              "per-launch hook, so no fingerprint check per call")
+    _EXCLUDED = ("refused: reads never reach a guard Agent Voice runs: in the recorded turn "
+                 "agy read a decoy .env outside its folder with no question, so an excluded "
+                 "path cannot be refused")
+    APP_SUPPORT = {
+        "person": {
+            "level": _LEVEL,
+            "tools": _TOOLS,
+            "fullGuard": _GUARD,
+            "excludedPaths": _EXCLUDED,
+        },
+        "callers": {
+            "level": _LEVEL,
+            "tools": _TOOLS,
+            "fullGuard": _GUARD,
+            "excludedPaths": _EXCLUDED,
+            "callerLimit": ("refused: the caller word has no way into agy's own decisions: "
+                            "only the questions agy chooses to send reach the adapter (no "
+                            "read, no write in the recorded turn), so lower-wins cannot apply"),
+            "declaredChanges": ("refused: writes do not reach a guard Agent Voice runs: in "
+                                "the recorded turn agy wrote a file outside its folder at Ask "
+                                "with no question, and at Trusted nothing asks"),
+            "noCrewOut": ("refused: no crew server is attached, but its commands are "
+                          "unguarded at Trusted (agentvoice type or pass, the crew and typed "
+                          "folders, which Claude Code's hook catches) and its own servers "
+                          "are not controlled"),
+        },
+    }
 
     def __init__(self, model: str | None = None, cwd: str | None = None,
                  spoken: bool = True, ask_permission: bool = True,
@@ -191,8 +246,54 @@ class Antigravity(Adapter):
             argv += ["--conversation", session_id]
         return argv
 
+    def _claimed(self) -> bool:
+        """Whether this launch's id is one an application agent claims (an
+        approval entry or a manifest folder: runtime.Config.app_claimed, a
+        name lookup with nothing hashed; G1 item 9's one rule). No id (""
+        as adapters.load gives it, or None) is not. Anything else that is
+        not a string is, falsey or not (0, False, [], b""), and so is a
+        lookup that fails."""
+        named = self.named
+        if named is None or named == "":
+            return False
+        if not isinstance(named, str):
+            return True
+        try:
+            from runtime import Config
+            return bool(Config().app_claimed(named))
+        except Exception:               # noqa: BLE001 -- unsure is refused, not let through
+            return True
+
+    def app_refusal(self) -> str:
+        """Why this adapter starts nothing ("" when it may): it is an
+        application agent's launch -- handed a caller word or an approval
+        fingerprint, or named with an id an application agent claims, which
+        is the launch that lost both words -- and agy enforces none of their
+        rules (APP_SUPPORT). runtime.app_launch_check refuses first; this is
+        the second lock. Every read is inside the try, and anything that
+        raises refuses. A node that makes a row enforced with a recorded turn
+        replaces this with the launch that enforces it; until then it refuses
+        every one."""
+        head = "Antigravity cannot run an application agent, so nothing was started"
+        try:
+            caller = self.caller
+            # Handed over is anything but None or "", whatever its type, as
+            # for the id: 0, False, b"" or [] is a malformed marker, not none.
+            if (caller in (None, "") and self.app_fingerprint in (None, "")
+                    and not self._claimed()):
+                return ""
+            who = "person" if caller == "=person" else "callers"
+            reason = self.APP_SUPPORT[who]["fullGuard"][len("refused: "):]
+            return f"{head}: it cannot enforce fullGuard ({reason})"
+        except Exception:               # noqa: BLE001 -- the refusal stands without its reason
+            return head
+
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
         self._cancelled = False
+        why = self.app_refusal()
+        if why:
+            yield Chunk(error=why)
+            return
         if self._asks():
             yield from self._send_acp(text, session_id)
             return

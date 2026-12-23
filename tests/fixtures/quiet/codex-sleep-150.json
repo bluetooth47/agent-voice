@@ -10,7 +10,7 @@
   "--json",
   "--skip-git-repo-check",
   "-c",
-  "mcp_servers.cua-driver.enabled=false",
+  "mcp_servers.sample-driver.enabled=false",
   "-c",
   "mcp_servers.node_repl.enabled=false"
  ],

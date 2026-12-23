@@ -205,7 +205,8 @@ def test_an_exploding_decision_is_a_denial(monkeypatch, capsys):
         raise RuntimeError("disk on fire")
 
     monkeypatch.setattr(hook, "decide", boom)
-    monkeypatch.setattr("sys.stdin", io.StringIO('{"tool_name": "Bash"}'))
+    monkeypatch.setattr("sys.stdin", io.StringIO(
+        '{"tool_name": "Bash", "tool_input": {"command": "ls"}}'))
     assert hook.main() == 0
     out = json.loads(capsys.readouterr().out)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -394,13 +395,15 @@ class TestContentSearch:
         monkeypatch.setattr(hook, "_settings", lambda: ("trusted", None))
         assert hook.decide("Grep", {"pattern": "token", "path": root})[0] == "allow"
 
-    def test_a_tree_it_cannot_enumerate_is_asked_about(self, monkeypatch):
-        """Fail closed. "Could not tell" is not "nothing there"."""
+    def test_a_tree_it_cannot_enumerate_is_asked_about(self, tmp_path, monkeypatch):
+        """Fail closed. "Could not tell" is not "nothing there". (A folder
+        that does not hold the fingerprint key: one that does is judged for
+        the key first, FXA 3.)"""
         monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
         monkeypatch.setattr(hook, "_searchable", lambda root: None)
         monkeypatch.setattr(hook, "_ask",
                             lambda t, i, note="", session="": ("deny", note))
-        decision, note = hook.decide("Grep", {"pattern": "x", "path": "/"})
+        decision, note = hook.decide("Grep", {"pattern": "x", "path": str(tmp_path)})
         assert decision != "allow"
         assert "too large" in note
 
@@ -464,13 +467,15 @@ class TestContentSearch:
         assert body.count("max(left(), 0.1)") >= 2, \
             "each strategy must take what is left of the budget, not all of it"
 
-    def test_trusted_does_not_pay_for_a_search_it_will_ignore(self, monkeypatch):
-        """The level is consulted before the enumeration, not after."""
+    def test_trusted_does_not_pay_for_a_search_it_will_ignore(self, tmp_path, monkeypatch):
+        """The level is consulted before the enumeration, not after. (Over
+        a folder that does not hold the fingerprint key, which is judged
+        for it at every level first, FXA 3.)"""
         monkeypatch.setattr(hook, "_settings", lambda: ("trusted", None))
         called = []
         monkeypatch.setattr(hook, "_searchable",
                             lambda root: called.append(root) or [])
-        assert hook.decide("Grep", {"pattern": "x", "path": "/"})[0] == "allow"
+        assert hook.decide("Grep", {"pattern": "x", "path": str(tmp_path)})[0] == "allow"
         assert not called, "it enumerated the tree and then allowed anyway"
 
 

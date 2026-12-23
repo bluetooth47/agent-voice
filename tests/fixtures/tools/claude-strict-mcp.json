@@ -46,7 +46,7 @@
    "--mcp-config",
    "<0600 file: spike-file>",
    "--settings",
-   "{\"skillOverrides\":{\"minecraft\":\"off\"}}"
+   "{\"skillOverrides\":{\"sample-game\":\"off\"}}"
   ],
   "init": {
    "mcp_servers": [
@@ -65,7 +65,7 @@
    "spike-file.started"
   ],
   "skills_left_out": [
-   "minecraft"
+   "sample-game"
   ]
  },
  "plugin_loose": {

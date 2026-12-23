@@ -29,6 +29,8 @@ from typing import Iterator
 from .base import (
     Adapter, Chunk, Drain, Watchdog, feed, installed,
     stop_tree,
+    KILL_CODES,
+    cut_short_error,
 )
 
 #: agent id -> (argv template, verified?). "{prompt}" is substituted.
@@ -68,9 +70,139 @@ TEMPLATES: dict[str, tuple[str, bool]] = {
     "copilot":      ("copilot --allow-all", True),
 }
 
+# --- application agents (G1 item 11; E6p) -------------------------------------
+#
+# Each template answers for itself, in APP_TABLES: a template with no entry
+# has no table, and an application agent on it is refused whole. Two places
+# read a table, and they are handed different things:
+#
+# - runtime.app_launch_check, before every launch, is handed the adapter
+#   instance, so it reads that template's own table (`self.APP_SUPPORT`,
+#   set in __init__; None for a template with none or a malformed one);
+# - the checks by program name (appagents.program_refusal: the tab, `app
+#   list`, the wake roster) get the class, which cannot tell one template
+#   from another. So the class's table is the weakest of them all: a row is
+#   "enforced" there only when every template's table says so, and a
+#   template with no table, or a malformed one, refuses every row
+#   (shared_table). A template
+#   added later with no table cannot borrow another's answers.
+#
+# A row says "enforced" only with a recorded turn under
+# tests/fixtures/app-agents/<template>/ (tests/test_app_support_copilot.py
+# holds it). Copilot has none: it is not signed in on the machine this was
+# built on, so no turn could run. Each reason also says what the CLI itself
+# lacks, read off `copilot --help` 1.0.121 (the lines relied on are in
+# tests/fixtures/app-agents/copilot/help-1.0.121.json): read, not observed,
+# and none of it is a reason to say "enforced".
+
+#: The rules a table answers, as appagents.RULES names them (held here so
+#: an adapter imports nothing of the daemon's; a test holds the two equal,
+#: and a rule missing here makes the table malformed, which refuses).
+_RULES = {
+    "person": ("level", "tools", "fullGuard", "excludedPaths"),
+    "callers": ("level", "tools", "fullGuard", "excludedPaths", "callerLimit",
+                "declaredChanges", "noCrewOut"),
+}
+_ENFORCED = "enforced"
+_REFUSED = "refused: "
+
+#: Every reason ends with this: a row flips only with a recorded turn.
+_NO_TURN = "no turn recorded: not signed in"
+
+COPILOT_APP_SUPPORT = {
+    "person": {
+        "level": ("refused: Copilot's levels are only --allow-all kept (trusted) or dropped "
+                  "(ask); what -p does at ask with a tool that would ask is from its help; "
+                  f"{_NO_TURN}"),
+        "tools": ("refused: the template passes no tool list, and Copilot loads its own MCP "
+                  f"servers, skills, plugins, hooks and AGENTS.md files; {_NO_TURN}"),
+        "fullGuard": ("refused: no Agent Voice guard runs: Copilot gets no hook, "
+                      "permission_hook.py knows only Claude Code's tools, and a Copilot hook "
+                      f"allows on timeout; {_NO_TURN}"),
+        "excludedPaths": ("refused: nothing judges its reads: no guard runs, and Copilot's "
+                          "read(path) rules use other globs and skip shell commands; "
+                          f"{_NO_TURN}"),
+    },
+}
+COPILOT_APP_SUPPORT["callers"] = {
+    **COPILOT_APP_SUPPORT["person"],
+    "callerLimit": ("refused: no channel carries the caller word to anything that judges it: "
+                    f"no Agent Voice hook or server runs in a Copilot turn; {_NO_TURN}"),
+    "declaredChanges": ("refused: nothing judges a write against the declared changes: no "
+                        "guard runs, and Copilot's write(path) rules use other globs and skip "
+                        f"shell; {_NO_TURN}"),
+    "noCrewOut": ("refused: no crew server is attached, but no guard stops its shell running "
+                  "agentvoice or writing the crew folders, and its MCP config may name any; "
+                  f"{_NO_TURN}"),
+}
+
+#: template -> its application agent support table. A template not here
+#: has none, so an application agent on it is refused whole.
+APP_TABLES: dict[str, dict] = {"copilot": COPILOT_APP_SUPPORT}
+
+
+def _table_ok(table) -> bool:
+    """Whether `table` is a support table, by appagents.table_problem's rule
+    (a test holds the two to the same answers): exactly the two maps, each
+    naming exactly its rules, each answer "enforced" or "refused: <reason>".
+    A table that is not is no table: it refuses whole (G1 item 11)."""
+    if not isinstance(table, dict) or set(table) != set(_RULES):
+        return False
+    for who, rules in _RULES.items():
+        row = table[who]
+        if not isinstance(row, dict) or set(row) != set(rules):
+            return False
+        for rule in rules:
+            v = row[rule]
+            if not isinstance(v, str) or not (
+                    v == _ENFORCED or (v.startswith(_REFUSED) and v[len(_REFUSED):].strip())):
+                return False
+    return True
+
+
+def own_table(template: str) -> dict | None:
+    """`template`'s own support table, or None when it has none or its
+    table is malformed (both refuse every application agent on it)."""
+    table = APP_TABLES.get(template)
+    return table if _table_ok(table) else None
+
+
+def shared_table(templates, tables) -> dict:
+    """The support table the class answers with, for the checks by program
+    name, which cannot tell its templates apart: a row is "enforced" only
+    when every template in `templates` has a table in `tables` saying so.
+    Otherwise it is the first refusing template's answer (by name; the
+    template named in it when there is more than one). A template whose
+    table is missing or malformed (judged whole, first: _table_ok) counts as
+    having none and refuses every row, the person's too; no templates at
+    all refuses every row."""
+    names = sorted(templates)
+    good = {name: tables.get(name) for name in names if _table_ok(tables.get(name))}
+    out: dict = {}
+    for who, rules in _RULES.items():
+        out[who] = {}
+        for rule in rules:
+            answer = _ENFORCED if names else _REFUSED + "no command template"
+            for name in names:
+                if name not in good:
+                    answer = f"{_REFUSED}{name} has no support table"
+                    break
+                mine = good[name][who][rule]
+                if mine == _ENFORCED:
+                    continue
+                answer = (f"{_REFUSED}{name}: {mine[len(_REFUSED):]}" if len(names) > 1
+                          else mine)
+                break
+            out[who][rule] = answer
+    return out
+
 
 class CliAgent(Adapter):
     """Runs one configured command per turn and streams its stdout."""
+
+    #: What the checks by program name read: the weakest of every template's
+    #: table (shared_table). An instance reads its own template's instead.
+    APP_SUPPORT = shared_table(TEMPLATES, APP_TABLES)
 
     #: The flag each template uses to skip approvals. Removed when the user
     #: has asked to be consulted, since none of these can consult anyone.
@@ -78,11 +210,18 @@ class CliAgent(Adapter):
                     "--auto", "--permission-mode", "bypassPermissions")
 
     def __init__(self, agent: str, spoken: bool = True, cwd: str | None = None,
-                 ask_permission: bool = True):
+                 ask_permission: bool = True, named: str = ""):
         template, verified = TEMPLATES[agent]
+        #: The agent's own id, "" for the main agent: send() asks, on every
+        #: turn, whether an application agent claims it (app_refusal).
+        self.named = named
         self.name = agent
         self.template = template
         self.verified = verified
+        #: This template's own support table, None when it has none (an
+        #: application agent on it is then refused whole). What
+        #: runtime.app_launch_check reads, being handed this instance.
+        self.APP_SUPPORT = own_table(agent)
         self.spoken = spoken
         self.cwd = cwd
         self.ask_permission = ask_permission
@@ -119,7 +258,66 @@ class CliAgent(Adapter):
     def launch_argv(self, session_id: str | None = None) -> list[str] | None:
         return self._argv(self.PROMPT_SLOT, session_id)
 
+    @staticmethod
+    def _handed(word) -> bool:
+        """Whether a guard word was handed over: anything but None and ""
+        counts, whatever its type (0, False, b"", [] included)."""
+        return not (word is None or (isinstance(word, str) and word == ""))
+
+    def _claimed(self) -> bool:
+        """Whether this launch's id is one an application agent claims (an
+        approval entry or a manifest folder: runtime.Config.app_claimed, a
+        name lookup, asked fresh on every turn, never cached). None and ""
+        are no id; anything else that is not a string is claimed. A lookup
+        that raises is left to app_refusal's catch, which refuses."""
+        named = self.named
+        if named is None or (isinstance(named, str) and named == ""):
+            return False
+        if not isinstance(named, str):
+            return True
+        from runtime import Config
+        return bool(Config().app_claimed(named))
+
+    def app_refusal(self) -> str:
+        """Why send() starts nothing ("" when it may): this is an application
+        agent's turn -- handed a caller word or an approval fingerprint, or
+        named with an id an application agent claims (the launch that lost
+        both words) -- and no rule of this template's table is shown
+        enforced by a recorded turn, so nothing below would enforce it. The
+        daemon refuses first (runtime.app_launch_check, program_refusal);
+        this is the second lock, before any process exists. It refuses every
+        such turn whatever the table says: a node that flips a row with a
+        recorded turn replaces this with the launch that enforces it. Every
+        read is inside the catch, and anything that raises refuses."""
+        head = f"Agent Voice did not start it: {self.name} cannot run an application agent"
+        try:
+            caller = self.caller
+            if not (self._handed(caller) or self._handed(self.app_fingerprint)
+                    or self._claimed()):
+                return ""
+        except Exception as e:  # noqa: BLE001 -- unsure is refused, not let through
+            return f"{head} (whether this is one could not be checked: {type(e).__name__})"
+        try:
+            who = "person" if caller == "=person" else "callers"
+            table = self.APP_SUPPORT
+            if not _table_ok(table):
+                return f"{head}: it has no support table"
+            for rule in _RULES[who]:
+                answer = table[who][rule]
+                if answer != _ENFORCED:
+                    side = "for you" if who == "person" else "for other agents"
+                    return f"{head}: it cannot enforce {rule} {side} ({answer[len(_REFUSED):]})"
+            return f"{head}: no launch that enforces its table is built"
+        except Exception:  # noqa: BLE001 -- the refusal stands without its reason
+            return head
+
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
+        # An application agent's turn starts nothing on a template whose
+        # rules no recorded turn shows enforced (E6p, the second lock).
+        why = self.app_refusal()
+        if why:
+            yield Chunk(error=why)
+            return
         prompt = self.with_preamble(text)
         argv = self._argv(prompt, session_id)
         # A template with no {prompt} means "this CLI reads it on stdin",
@@ -168,7 +366,12 @@ class CliAgent(Adapter):
                 yield Chunk(error=f"{self.binary} stopped responding after "
                                   f"{dog.idle_s:.0f}s")
                 return
-            if code != 0 and not got_text and code not in (-15, 143, -9, 137):
+            if code in KILL_CODES and not self._we_stopped(proc):
+                # HPB round 2: killed from outside, mid-answer or before it:
+                # an error and no `done`, so no half answer is handed on.
+                yield Chunk(error=cut_short_error(self.binary, code))
+                return
+            if code != 0 and not got_text and code not in KILL_CODES:
                 err = errors.text().splitlines()
                 yield Chunk(error=(err[-1] if err else f"{self.binary} exited {code}"))
         finally:
@@ -183,8 +386,16 @@ class CliAgent(Adapter):
 
         yield Chunk(done=True)
 
+    def _we_stopped(self, proc) -> bool:
+        """Whether cancel() stopped `proc` (HPB round 2)."""
+        with self._lock:
+            return getattr(self, "_stopped_proc", None) is proc
+
     def cancel(self) -> None:
         with self._lock:
             proc = self._proc
+            # Marked under the lock its turn registers the process under, so
+            # the turn tells our stop from a kill from outside (HPB round 2).
+            self._stopped_proc = proc
         if proc and proc.poll() is None:
             stop_tree(proc, signal.SIGTERM)

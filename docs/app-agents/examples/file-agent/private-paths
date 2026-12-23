@@ -1,0 +1,5 @@
+# Added to the built-in excluded list (gitignore syntax). This file can only
+# add: a line starting with ! is refused, and nothing here removes a
+# built-in pattern.
+~/Documents/private/
+*.kdbx

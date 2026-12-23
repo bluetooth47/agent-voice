@@ -119,7 +119,10 @@ var ENTRIES = [
 {"key": "owwModel", "label": "Wake model", "page": "agents", "agent": "main", "anchor": "set-owwModel", "when": "openWakeWord is chosen and installed", "words": "openwakeword phrase wake word jarvis alexa mycroft marvin"},
 {"field": "narration", "label": "Talk while it works", "page": "agents", "anchor": "agent-narration", "words": "narration progress updates"},
 {"field": "enabled", "label": "On", "page": "agents", "anchor": "agent-enabled", "words": "switch off disable enable agent"},
+{"field": "listen", "label": "Listen for its wake phrase", "page": "agents", "anchor": "agent-listen", "words": "listen wake phrase voice silent mute agent"},
 {"key": "voiceAgents", "label": "Add an agent", "page": "agents", "anchor": "addAgent", "words": "new agent add more agents another"},
+
+{"key": "appAgentApprovals", "label": "Application agents", "page": "appagents", "anchor": "appAgentApprovals", "words": "application agents approvals manifests approve listen model"},
 
 {"key": "mainTools", "field": "tools", "label": "Tools", "page": "agentdetails", "tab": "tools", "anchor": "toolsTab", "words": "tools mcp servers desktop browser cli switches"},
 {"key": "mainSkillsOff", "field": "skillsOff", "label": "Skills", "page": "agentdetails", "tab": "tools", "anchor": "skillsHeading", "words": "skills switch off unused"},
@@ -139,6 +142,7 @@ var ENTRIES = [
 
 {"key": "crewLinks", "label": "Crew links", "page": "crew", "anchor": "crewMap", "words": "crew map links who may reach collaboration delegate"},
 {"key": "crewQuarantine", "label": "Quarantine", "page": "crew", "anchor": "quarantineZone", "words": "quarantine isolate untrusted crew"},
+{"key": "crewTeams", "label": "Teams", "page": "crew", "anchor": "crewTeams", "words": "crew teams group map outline"},
 
 {"action": "service", "label": "Voice service on or off", "page": "overview", "anchor": "serviceSwitch", "words": "service start stop turn off on power enable disable"},
 {"action": "mute", "label": "Mute mic", "page": "overview", "anchor": "muteButton", "words": "mute unmute pause listening microphone deafen privacy"},

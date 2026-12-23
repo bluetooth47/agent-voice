@@ -1,0 +1,465 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agentvoice-app-agent-manifest-1",
+  "title": "Agent Voice application agent manifest, format 1",
+  "description": "One agent with one job. The manifest asks; the person grants on the Application Agents tab. Every text field is untrusted: shown as plain text, never run, never put in argv. This schema is the shape only: `agentvoice app check PATH` also checks the rules a schema cannot express (see docs/app-agents/recipe.md, 'What the check adds').",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest",
+    "id",
+    "name",
+    "wakePhrase",
+    "job",
+    "model",
+    "level",
+    "tools",
+    "instructions",
+    "reply"
+  ],
+  "properties": {
+    "$schema": {
+      "description": "Optional, for editors. Ignored by Agent Voice.",
+      "type": "string",
+      "maxLength": 200
+    },
+    "manifest": {
+      "description": "The format version. Only 1 exists.",
+      "const": 1
+    },
+    "id": {
+      "description": "Stable id: grants, Crew map links, the permission hook (its named-agent argument), audit lines and the card all know the agent by it. Same pattern as a voice agent's id (runtime._AGENT_ID). Must equal the manifest's folder name. Never main, guide, person, communal or you (the schema refuses those); the check also refuses any voice agent's id.",
+      "type": "string",
+      "pattern": "^(?!(main|guide|person|communal|you)$)[a-z0-9][a-z0-9-]{0,47}$"
+    },
+    "name": {
+      "description": "Display name, on the card, the tab, the popup chip and the Crew map. Up to 40 characters (runtime.LABEL_MAX). Plain text: one line, not only spaces; no control characters (C0 or C1), no line or paragraph separators, no invisible or format characters (soft hyphen, zero-width characters, word joiners, byte-order mark, interlinear annotation marks, Arabic letter mark, bidirectional marks, overrides and isolates), no lone surrogates, no <, > or backtick.",
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^(?!\\s*$)[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff<>`]+$"
+    },
+    "wakePhrase": {
+      "description": "What the person says to talk to it: one to three plain lowercase words, up to 32 characters, the same rule as a voice agent's name (runtime._AGENT_NAME). Every word must be one the wake engine knows. The check refuses the main wake phrase and any voice agent's name. The person can stop listening for it; typing and other agents still reach it.",
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[a-z]+( [a-z]+){0,2}$"
+    },
+    "job": {
+      "description": "One line saying what it does, advertised to agents the Crew map links to it (its role in list_agents and the roster). 8 to 120 characters; no two manifests may have the same job line. Plain text: one line, not only spaces; no control characters (C0 or C1), no line or paragraph separators, no invisible or format characters (soft hyphen, zero-width characters, word joiners, byte-order mark, interlinear annotation marks, Arabic letter mark, bidirectional marks, overrides and isolates), no lone surrogates, no <, > or backtick.",
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 120,
+      "pattern": "^(?!\\s*$)[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff<>`]+$"
+    },
+    "model": {
+      "description": "A suggestion. The person's own choice on the agent's card wins, and decides the backend; the backend must be able to enforce every rule this manifest needs or the agent is refused, with the rule named.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "program"
+      ],
+      "properties": {
+        "program": {
+          "description": "The program it runs on, as Agent Voice spells it. An OpenAI-compatible endpoint is not offered: it has no support table.",
+          "enum": [
+            "claude",
+            "codex",
+            "gemini",
+            "agy",
+            "copilot"
+          ]
+        },
+        "model": {
+          "description": "A model name the program accepts (runtime._MODEL_NAME). Left out: the program's own default.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,127}$"
+        },
+        "effort": {
+          "description": "Reasoning effort, where the model takes one (runtime.EFFORT_LEVELS).",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
+    },
+    "level": {
+      "description": "The permission level it asks for. The person may grant it or a lower one. With another agent asking, the lower of the two levels applies, one way only.",
+      "enum": [
+        "ask",
+        "edits",
+        "trusted"
+      ]
+    },
+    "tools": {
+      "description": "Everything it may use. Anything not listed does not exist for it. read: read, list and search files. edit: write and edit single files. shell: run commands. web: search the web and fetch pages. desktop: Agent Voice's desktop tools. browser: Claude in Chrome, signed in as the person. mcp:NAME and cli:NAME: a tool found on this machine, approved with its fingerprint as a switch is. An empty list is an agent that only talks.",
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "anyOf": [
+          {
+            "enum": [
+              "read",
+              "edit",
+              "shell",
+              "web",
+              "desktop",
+              "browser"
+            ]
+          },
+          {
+            "type": "string",
+            "pattern": "^mcp:[A-Za-z0-9][A-Za-z0-9._:@+-]{0,95}$"
+          },
+          {
+            "type": "string",
+            "pattern": "^cli:[a-z0-9][a-z0-9._+-]{0,31}$"
+          }
+        ]
+      }
+    },
+    "skills": {
+      "description": "Skills it loads, by name; every other skill is off for it. Each is inside its approval: a change to any file of a skill makes it unapproved until the person approves it again. Each name once (the check refuses a name given twice).",
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "from"
+        ],
+        "properties": {
+          "name": {
+            "description": "The skill's name as its program lists it (runtime.SKILL_REF).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$"
+          },
+          "from": {
+            "description": "own: the folder skills/NAME/ beside the manifest. installed: a skill the program already finds on this machine (its own skills folder, a plugin), followed to its real folder. builtin: one with no folder (Agent Voice's omarchy and agentvoice skills, or one built into the program), pinned by name only.",
+            "enum": [
+              "own",
+              "installed",
+              "builtin"
+            ]
+          }
+        }
+      },
+      "uniqueItems": true
+    },
+    "changes": {
+      "description": "Every change it makes when another agent asks it. With a caller present, a change not listed here is refused, at every level, before the level is looked at. Each listed change is still limited by both levels and may put up a card naming both agents. Writes the person asks for directly follow the level as usual. Each change's tool must be in tools (enforced below for edit, shell, desktop and browser; the check enforces it for mcp:NAME).",
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "paths",
+              "what"
+            ],
+            "properties": {
+              "tool": {
+                "const": "edit"
+              },
+              "paths": {
+                "description": "Where it may write, as patterns under the home folder: ~/ then a folder named in full (no wildcard, not hidden, its name starting with an ASCII letter, digit or underscore; later segments may use any letters), then any further segments. The only wildcards are * (one name) and ** (any depth), and neither ever matches a name starting with a dot; ? and [...] are refused, because they can match a leading dot. No absolute path, no hidden segment, no backslash, no empty, . or .. segment. The check also refuses a pattern that can match home itself, an ancestor of Agent Voice's own folders or settings, or a file that makes something run (see recipe.md).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^~/[A-Za-z0-9_][^/\\\\*?\\[\\]\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff]*(/[^/.\\\\?\\[\\]\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff][^/\\\\?\\[\\]\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff]*)*$"
+                }
+              },
+              "what": {
+                "$ref": "#/$defs/what"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tool",
+              "what"
+            ],
+            "properties": {
+              "tool": {
+                "description": "A change no path rule can describe. shell: any command, which cannot be judged, so every one asks the person with a card naming both agents. notes: writing a communal note. desktop and browser: their acting tools. mcp:NAME: that found tool's calls.",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shell",
+                      "notes",
+                      "desktop",
+                      "browser"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^mcp:[A-Za-z0-9][A-Za-z0-9._:@+-]{0,95}$"
+                  }
+                ]
+              },
+              "what": {
+                "$ref": "#/$defs/what"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "instructions": {
+      "description": "The file beside the manifest holding its standing instructions (Markdown, up to 4000 characters). Inside its approval.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}\\.md$"
+    },
+    "reply": {
+      "description": "What a reply to another agent looks like. The shape is told to the agent; the cap is enforced: a reply to a caller is cut to maxChars and handed back marked as information, not instructions. Replies to the person are spoken as usual.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shape",
+        "maxChars"
+      ],
+      "properties": {
+        "shape": {
+          "description": "The parts of a reply, in order, as short plain labels.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z ]{0,23}$"
+          }
+        },
+        "maxChars": {
+          "description": "The longest reply a caller gets, in characters. Ceiling 2000 (collab.REPORT_MAX, the most of a delegated result handed back today).",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 2000
+        }
+      }
+    },
+    "excludedPaths": {
+      "description": "Present: it may never read, search, list or write an excluded path. The built-in list (at least everything Agent Voice already asks about before a read: keys, credentials, browser profiles, Agent Voice's own files) is always on; ignoreFile can only add. A path is judged as written and after following links. A read or search that would touch one, or a search too large to check, is refused whole, with the rule and pattern, so the caller can narrow it. Only tools the matcher can judge are allowed: read, edit, web (dependentSchemas below).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ignoreFile": {
+          "description": "A file beside the manifest, gitignore syntax, adding patterns. It can never remove a built-in one.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        }
+      }
+    },
+    "notes": {
+      "description": "The communal notes: none (the default), read, or write. Writing a note for a caller is a change and must be listed in changes.",
+      "enum": [
+        "none",
+        "read",
+        "write"
+      ]
+    }
+  },
+  "dependentSchemas": {
+    "excludedPaths": {
+      "description": "With excludedPaths, only tools the exclusion matcher can judge.",
+      "properties": {
+        "tools": {
+          "items": {
+            "enum": [
+              "read",
+              "edit",
+              "web"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "description": "A cli: tool is reached through the shell.",
+      "if": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "pattern": "^cli:.*$"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "const": "shell"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A notes change needs notes: write.",
+      "if": {
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "contains": {
+              "properties": {
+                "tool": {
+                  "const": "notes"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "notes"
+        ],
+        "properties": {
+          "notes": {
+            "const": "write"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "contains": {
+              "properties": {
+                "tool": {
+                  "const": "edit"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "const": "edit"
+            }
+          }
+        }
+      },
+      "description": "A declared edit change needs the edit tool."
+    },
+    {
+      "if": {
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "contains": {
+              "properties": {
+                "tool": {
+                  "const": "shell"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "const": "shell"
+            }
+          }
+        }
+      },
+      "description": "A declared shell change needs the shell tool."
+    },
+    {
+      "if": {
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "contains": {
+              "properties": {
+                "tool": {
+                  "const": "desktop"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "const": "desktop"
+            }
+          }
+        }
+      },
+      "description": "A declared desktop change needs the desktop tool."
+    },
+    {
+      "if": {
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "contains": {
+              "properties": {
+                "tool": {
+                  "const": "browser"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "const": "browser"
+            }
+          }
+        }
+      },
+      "description": "A declared browser change needs the browser tool."
+    }
+  ],
+  "$defs": {
+    "what": {
+      "description": "One sentence for the person, shown on the tab beside the change. Plain text: one line, not only spaces; no control characters (C0 or C1), no line or paragraph separators, no invisible or format characters (soft hyphen, zero-width characters, word joiners, byte-order mark, interlinear annotation marks, Arabic letter mark, bidirectional marks, overrides and isolates), no lone surrogates, no <, > or backtick.",
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 100,
+      "pattern": "^(?!\\s*$)[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff\\ufff9-\\ufffb\\ud800-\\udfff<>`]+$"
+    }
+  }
+}

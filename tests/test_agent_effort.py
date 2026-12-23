@@ -156,6 +156,10 @@ class FakeClaude(ClaudeCode):
     def cancel(self):
         self.cancelled += 1
 
+    def reload_settings(self):
+        # Counted as cancel() was: a settings reload (HPB round 1, S3).
+        self.cancelled += 1
+
 
 class TestReconcile:
     """Effort is a flag on the waiting process, not part of the conversation."""
