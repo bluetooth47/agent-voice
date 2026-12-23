@@ -883,6 +883,7 @@ REFUSAL_SAID = {
     "init-unasked": "it tried a tool and Agent Voice could not be asked whether what Claude "
                     "Code loaded was checked",
     "not-current": "its approval, its program or who asked does not hold now",
+    "focused": "it is focused, not enforced, so only the person can use it",
     "not-accepted": "the person has not accepted what Claude Code also reads for it",
     "no-words": "its launch lacked its id, who asked or its approval",
     "skills-unwritable": "its skills could not be given to it",

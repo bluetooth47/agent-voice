@@ -198,10 +198,23 @@ does not stop. The code is `daemon/permission_hook.py` (the app gate),
 **Which programs.** An application agent runs only on a program whose
 support table enforces every rule its manifest needs, read at every launch
 (`APP_SUPPORT` in each adapter). Today that is Claude Code alone, for the
-person and for other agents asking. Codex, Gemini, Antigravity and Copilot
-enforce none of the rules and the endpoint adapter has no table, so an
-application agent is refused on all of them and nothing below applies to
-them. Every rule below is a Claude Code rule, enforced by its
+person and for other agents asking. Codex, Gemini and Copilot enforce none
+of the rules and the endpoint adapter has no table, so an application agent
+is refused on all of them and nothing below applies to them.
+
+**Focused, not enforced (Antigravity).** For the person only, an application
+agent may also run on Antigravity, where nothing makes it keep to its job:
+it is told its tools, files and private paths, and that is all. It can read
+any file you can without asking (a recorded turn read a decoy `.env`), and
+may write one without asking. What still holds is what Agent Voice does
+itself: the approval, read again before every turn; no other agent can use
+it; always Ask, so what agy asks about is a card; the lock and the stop. The
+list on its card is agy's own report, kept in a file any agent with a shell
+could change: a help, not evidence. Because it has no hook, it could type to
+another application agent as you, so typing to any other is off while one is
+approved to run there.
+
+Nothing in the rest of this section applies to a focused agent. Every rule below is a Claude Code rule, enforced by its
 `PreToolUse` hook, which an application agent gets on every tool at every
 level, Trusted included.
 

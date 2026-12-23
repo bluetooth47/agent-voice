@@ -103,6 +103,11 @@ Column {
       for (var j = 0; j < approvals.length; j++) if (approvals[j] && typeof approvals[j] === "object") add(approvals[j].id)
     return out
   }
+  // Focused, not enforced: it answers the person only, so a link carries nothing.
+  function isFocusedApp(id) {
+    var r = page.appRowOf(id)
+    return r !== null && r.state === "approved" && !!r.backend && r.backend.focused === true
+  }
   readonly property bool appsKnown: appReport !== null && appReport.readable === true
   function isAppLike(id) { return page.appIds.indexOf(id) >= 0 || page.heldIds.indexOf(id) >= 0 }
   function applicationLine(label) {
@@ -480,6 +485,7 @@ Column {
     if (q.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " is quarantined"
     if (isAppLike(from)) return head + "nothing, " + labelOf(from) + " is an application agent and starts nothing"
     if (page.heldIds.indexOf(to) >= 0) return head + "nothing, " + labelOf(to) + " is waiting for approval on the Application Agents tab"
+    if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " is focused, not enforced, so only you can use it"
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
     var level = levelOf(from)
@@ -2305,6 +2311,7 @@ Column {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: page.labelOf(approw.aid) + ", application agent, "
+                                 + (page.isFocusedApp(approw.aid) ? "focused, not enforced, only you can use it, " : "")
                                  + (approw.from.length ? "linked from " + approw.from.join(", ") : "nobody linked yet")
                 onActiveFocusChanged: if (activeFocus) sideFlick.reveal(approw.index)
                 Keys.onPressed: function(e) {
@@ -2333,13 +2340,13 @@ Column {
               // Only where no line arrives: a line's arrowhead lands on the
               // box, and a caption under it would be struck through.
               Text {
-                visible: approw.from.length === 0
+                visible: approw.from.length === 0 || page.isFocusedApp(approw.aid)
                 x: stage.pad + Style.space(6)
                 y: stage.boxH + Style.space(2)
                 width: stage.boxW - Style.space(6)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: approw.from.length === 0 ? "nobody linked yet" : approw.from.length === 1 ? "from " + approw.from[0] : "from " + approw.from.length + " agents"
+                text: page.isFocusedApp(approw.aid) ? "focused, only you" : approw.from.length === 0 ? "nobody linked yet" : approw.from.length === 1 ? "from " + approw.from[0] : "from " + approw.from.length + " agents"
                 color: page.s.dim
                 font.family: page.s.fontFamily
                 font.pixelSize: Style.font.caption
@@ -2595,7 +2602,9 @@ Column {
         visible: agentInspector.app
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
+        text: page.isFocusedApp(agentInspector.aid)
+              ? "Focused, not enforced: it is told to keep to its job, but nothing makes it. Only you can use it, so a link into it carries nothing. Manage it on the Application Agents tab."
+              : "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption

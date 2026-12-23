@@ -48,17 +48,19 @@ there can refuse and never permit (upstream issue #1053). Offering the level
 under a name that means confinement on the same screen would import a
 guarantee that is not here. See the note above `levels`.
 
-Application agents (E6a, G1 item 11): every rule is refused here, for the
-person and for callers, and `APP_SUPPORT` says why, rule by rule. The reasons
-rest on one turn recorded on 2026-12-20 against 1.6.1 at Ask, in
-tests/fixtures/app-agents/antigravity/: agy read a file in its folder, read a
-decoy `.env` outside it and wrote a file outside it, all three without a
-`session/request_permission`; only the shell command asked. It also read the
-working folder's GEMINI.md and AGENTS.md and offered the person's own skills.
-So the one channel Agent Voice has here, `_permission`, sees only what agy
-chooses to ask, and at Trusted it sees nothing. `send()` starts no process for
-an adapter handed a caller word or an approval fingerprint, so a launch that
-got past runtime.app_launch_check still runs nothing.
+Application agents run here *focused*, not enforced (the person's choice,
+2026-12-22): told to keep to the job, with nothing that makes them. For the
+person only, at Ask only. `APP_SUPPORT` says so rule by rule, and why callers
+stay refused. The reasons rest on one turn recorded on 2026-12-20 against
+1.6.1 at Ask, in tests/fixtures/app-agents/antigravity/: agy read a file in
+its folder, read a decoy `.env` outside it and wrote a file outside it, all
+three without a `session/request_permission`; only the shell command asked. It
+also read the working folder's GEMINI.md and AGENTS.md and offered the
+person's own skills. So the one channel Agent Voice has here, `_permission`,
+sees only what agy chooses to ask. What stands in for a guard is focused.py:
+the manifest as a brief, and a log of what the stream says each turn did.
+`app_refusal()` still checks the approval, the program and who asked before
+every turn, and starts nothing when any of it does not hold.
 """
 from __future__ import annotations
 
@@ -97,12 +99,13 @@ class Antigravity(Adapter):
     # on the same screen. It can come back when confinement can be shown.
     levels = ("ask", "trusted")
 
-    # Application agent rules (G1 item 11). Every one refused; each reason
-    # fits the 200 characters the tab shows. The recorded turn they cite is
-    # tests/fixtures/app-agents/antigravity/ask-turn.{ndjson,json} (agy
-    # 1.6.1, Ask, 2026-12-20). What would change them is in the E6a report:
-    # nothing in this file can, because agy offers no guard Agent Voice can
-    # attach to one launch that sees every tool call.
+    # Application agent rules (G1 item 11). For the person "focused": what
+    # stands in for the rule, and nothing enforces it. For callers refused;
+    # each reason fits the 200 characters the tab shows. The recorded turn
+    # they cite is tests/fixtures/app-agents/antigravity/ask-turn.{ndjson,json}
+    # (agy 1.6.1, Ask, 2026-12-20). Nothing in this file can make a row
+    # "enforced": agy offers no guard Agent Voice can attach to one launch
+    # that sees every tool call.
     _LEVEL = ("refused: agy, not Agent Voice, decides what asks at Ask: in the recorded "
               "turn a read and a write ran unasked and only the command asked; Trusted "
               "asks nothing; there is no Edits level")
@@ -117,10 +120,12 @@ class Antigravity(Adapter):
                  "path cannot be refused")
     APP_SUPPORT = {
         "person": {
-            "level": _LEVEL,
-            "tools": _TOOLS,
-            "fullGuard": _GUARD,
-            "excludedPaths": _EXCLUDED,
+            "level": ("focused: always Ask, and agy decides what asks: the commands and "
+                      "edits it asks about are cards"),
+            "tools": "focused: told to use only these; agy's own tools and skills are still there",
+            "fullGuard": ("focused: no guard sees its calls; what agy reports is listed on the "
+                          "card afterwards"),
+            "excludedPaths": "focused: told never to open them; nothing stops a read",
         },
         "callers": {
             "level": _LEVEL,
@@ -264,35 +269,77 @@ class Antigravity(Adapter):
         except Exception:               # noqa: BLE001 -- unsure is refused, not let through
             return True
 
+    #: This turn's launch check (runtime.AppLaunch) and log (focused.Did),
+    #: for a focused application agent; None for any other agent.
+    _focus = None
+    _did = None
+
     def app_refusal(self) -> str:
-        """Why this adapter starts nothing ("" when it may): it is an
-        application agent's launch -- handed a caller word or an approval
-        fingerprint, or named with an id an application agent claims, which
-        is the launch that lost both words -- and agy enforces none of their
-        rules (APP_SUPPORT). runtime.app_launch_check refuses first; this is
-        the second lock. Every read is inside the try, and anything that
-        raises refuses. A node that makes a row enforced with a recorded turn
-        replaces this with the launch that enforces it; until then it refuses
-        every one."""
+        """Why this adapter starts nothing ("" when it may). An application
+        agent's launch is one handed a caller word or an approval
+        fingerprint, or named with an id an application agent claims (which
+        is the launch that lost both words). It goes ahead only for the
+        person, at Ask, with tools, and when runtime.app_launch_check, read
+        fresh before every turn, finds its approval and program hold. Every
+        read is inside the try, and anything that raises refuses."""
+        self._focus = None
         head = "Antigravity cannot run an application agent, so nothing was started"
         try:
-            caller = self.caller
+            from runtime import app_launch_check
+            caller, fingerprint = self.caller, self.app_fingerprint
             # Handed over is anything but None or "", whatever its type, as
             # for the id: 0, False, b"" or [] is a malformed marker, not none.
-            if (caller in (None, "") and self.app_fingerprint in (None, "")
+            if (caller in (None, "") and fingerprint in (None, "")
                     and not self._claimed()):
                 return ""
-            who = "person" if caller == "=person" else "callers"
-            reason = self.APP_SUPPORT[who]["fullGuard"][len("refused: "):]
-            return f"{head}: it cannot enforce fullGuard ({reason})"
+            if not all(isinstance(v, str) and v for v in (self.named, caller, fingerprint)):
+                return f"{head}: its launch lacked its id, who asked or its approval"
+            if self.level != "ask" or self.no_tools:
+                return f"{head}: a focused agent runs at Ask only, where its cards are"
+            got = app_launch_check(self.named, fingerprint, caller, self)
+            if got.why or not isinstance(got.spec, dict):
+                return f"{head}: {got.why or 'its approval could not be read'}"
+            self._focus = got
+            return ""
         except Exception:               # noqa: BLE001 -- the refusal stands without its reason
             return head
+
+    def _focus_skills(self) -> list[tuple[str, str]]:
+        """(name, folder) of each skill the approved manifest names, as this
+        turn's check read and hashed them."""
+        agent = self._focus.agent
+        return [(sk.name, sk.folder or str(agent.folder / "skills" / sk.name))
+                for sk in agent.skills]
+
+    def preamble_pieces(self) -> list[tuple[str, str]]:
+        """A focused application agent is told its whole brief, which says
+        where it may write too, in place of where_line."""
+        out = super().preamble_pieces()
+        if self._focus is None:
+            return out
+        import focused
+        return ([x for x in out if x[0] != "where"]
+                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self.cwd))])
+
+    def _send_focused(self, text: str, session_id: str | None) -> Iterator[Chunk]:
+        """A focused application agent's turn, and its line in the log
+        however it ends."""
+        import focused
+        did = self._did = focused.Did(self._focus.spec, self.cwd, self._focus_skills())
+        try:
+            yield from self._send_acp(text, session_id)
+        finally:
+            self._did = None
+            focused.record(self.named, did.items(), words=_keeps_words())
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
         self._cancelled = False
         why = self.app_refusal()
         if why:
             yield Chunk(error=why)
+            return
+        if self._focus is not None:
+            yield from self._send_focused(text, session_id)
             return
         if self._asks():
             yield from self._send_acp(text, session_id)
@@ -529,6 +576,8 @@ class Antigravity(Adapter):
             name = msg.get("method")
             if name == "session/update":
                 if turn["talking"]:
+                    if self._did is not None:
+                        self._did.saw(_tool_call(msg.get("params")))
                     for chunk in _update_chunks(msg.get("params")):
                         turn["heard"] = turn["heard"] or bool(chunk.text.strip())
                         yield chunk
@@ -544,6 +593,7 @@ class Antigravity(Adapter):
         anything else. Never raises; every failure is the refusal."""
         refuse = {"outcome": {"outcome": "cancelled"}}
         what = "use a tool"
+        call: dict = {}
         try:
             params = params if isinstance(params, dict) else {}
             options = [o for o in params.get("options") or []
@@ -566,9 +616,7 @@ class Antigravity(Adapter):
                 # nobody saw. Refused without a card.
                 yes = None
             if not yes:
-                turn["denied"].append(what)
-                turn["heard"] = False
-                return refuse
+                return self._denied(turn, what, call, refuse)
 
             def stop() -> bool:
                 dog.poke()              # a card waiting is not a hung agy
@@ -581,8 +629,13 @@ class Antigravity(Adapter):
                 return {"outcome": {"outcome": "selected", "optionId": yes}}
         except Exception:               # noqa: BLE001 -- every failure is a no
             pass
+        return self._denied(turn, what, call, refuse)
+
+    def _denied(self, turn, what: str, call: dict, refuse: dict) -> dict:
         turn["denied"].append(what)
         turn["heard"] = False
+        if self._did is not None:
+            self._did.refused(call)
         return refuse
 
     def _card(self, call: dict) -> dict:
@@ -670,6 +723,25 @@ def _error_text(error, method: str) -> str:
     if isinstance(error, dict) and isinstance(error.get("message"), str) and error["message"]:
         return error["message"]
     return f"agy refused {method}"
+
+
+def _keeps_words() -> bool:
+    """Whether the person saves chats: what a focused agent searched for or
+    ran is kept in its log only then. Unsure is no."""
+    try:
+        from runtime import Config
+        return Config().get_bool("saveChats") is True
+    except Exception:                   # noqa: BLE001
+        return False
+
+
+def _tool_call(params) -> dict | None:
+    """The tool call one `session/update` reports, or None."""
+    update = params.get("update") if isinstance(params, dict) else None
+    if isinstance(update, dict) and update.get("sessionUpdate") in ("tool_call",
+                                                                    "tool_call_update"):
+        return update
+    return None
 
 
 def _update_chunks(params) -> list[Chunk]:

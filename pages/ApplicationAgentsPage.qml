@@ -774,11 +774,17 @@ Column {
     readonly property bool canApprove: (a.state === "unapproved" || a.state === "changed")
     readonly property var backend: a.backend && typeof a.backend === "object" ? a.backend : null
     readonly property var also: page.alsoLoadsOf(a)
+    // Told to keep to its job, not made to (a program with no guard of ours).
+    // Its suggested model and effort, while it runs on the program they are for.
+    readonly property var suggested: a.asks && a.asks.model && (!backend || backend.program === a.asks.model.program) ? a.asks.model : ({})
+    readonly property bool focusedOnly: backend !== null && backend.focused === true
     readonly property string askedLevel: a.asks && typeof a.asks.level === "string" ? a.asks.level : "ask"
     // Only Agent Voice's own word for it reaches the screen: a level that is not
     // one of ours reads "unknown", whatever the manifest says.
     readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
+    readonly property string stillReach: focusedOnly ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
     property bool tableOpen: false
+    property bool didAll: false
 
     objectName: "app:" + aid
     title: a.name !== "" ? a.name : aid
@@ -808,6 +814,16 @@ Column {
         urgent: page.s.urgent
         fontFamily: page.s.fontFamily
       }
+      Pill {
+        objectName: "focused:" + card.aid
+        visible: card.focusedOnly && card.a.state !== "refused"
+        text: "Focused"
+        tone: "busy"
+        foreground: page.s.foreground
+        accent: page.s.accent
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+      }
     }
     Text {
       width: parent.width
@@ -818,6 +834,16 @@ Column {
       color: page.s.foreground
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.body
+    }
+    Text {
+      width: parent.width
+      visible: card.focusedOnly && card.a.state !== "refused"
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: "Focused, not enforced: it is told to keep to this job, but nothing makes it."
+      color: page.s.foreground
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.caption
     }
     // Why it is refused or not approved (Agent Voice's own sentence).
     Text {
@@ -903,7 +929,9 @@ Column {
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: card.backend === null ? "" : card.backend.ok
+        text: card.backend === null ? "" : card.backend.ok && card.focusedOnly
+              ? "Runs on " + card.backend.program + ", for you only and always at Ask. No other agent can use it there."
+              : card.backend.ok
               ? "Runs on " + card.backend.program + ", which can enforce everything it asks for."
               : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
         color: card.backend !== null && card.backend.ok ? page.s.dim : page.s.urgent
@@ -939,6 +967,54 @@ Column {
             Text { width: table.colW; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: page.cell(card.backend.callers, rule.modelData); color: page.cellOk(card.backend.callers, rule.modelData) ? page.s.foreground : page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
           }
         }
+      }
+    }
+
+    // --- what a focused agent did, by its program's own report ------------------------------
+    Column {
+      width: parent.width
+      spacing: Style.space(2)
+      visible: card.focusedOnly && card.approved
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: "What it reported doing"
+        color: page.s.foreground
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+      Text {
+        width: parent.width
+        visible: page.list(card.a.did).length === 0
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "Nothing yet. Each file, search and command it reports shows here after a turn."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Repeater {
+        // Newest first.
+        model: page.list(card.a.did).slice(-(card.didAll ? 12 : 4)).reverse()
+        delegate: Text {
+          required property var modelData
+          width: parent ? parent.width : 0
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: page.didLine(modelData)
+          color: page.plain(modelData.outside) !== "" ? page.s.urgent : page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+      TextLink {
+        visible: page.list(card.a.did).length > 4
+        text: card.didAll ? "Show fewer" : "Show more"
+        accessibleName: text + " of what " + card.aid + " reported doing"
+        foreground: page.s.foreground
+        accent: page.s.accent
+        onActivated: card.didAll = !card.didAll
       }
     }
 
@@ -1044,10 +1120,10 @@ Column {
         ModelPicker {
           models: page.s.agentModelChoices(card.hasEntry ? page.plain(page.entryOf(card.aid).program) : "", card.hasEntry ? page.plain(page.entryOf(card.aid).model) : "")
           model: card.hasEntry ? page.plain(page.entryOf(card.aid).model) : ""
-          modelPlaceholder: card.a.asks && card.a.asks.model && card.a.asks.model.model ? card.a.asks.model.model + " (its suggestion)" : "default model"
+          modelPlaceholder: card.suggested.model ? card.suggested.model + " (its suggestion)" : "default model"
           efforts: page.s.effortChoices(page.efforts)
           effort: card.hasEntry ? page.plain(page.entryOf(card.aid).effort) : ""
-          effortPlaceholder: card.a.asks && card.a.asks.model && card.a.asks.model.effort ? card.a.asks.model.effort : "default"
+          effortPlaceholder: card.suggested.effort || "default"
           foreground: page.s.foreground
           accent: page.s.accent
           fontFamily: page.s.fontFamily
@@ -1074,7 +1150,7 @@ Column {
       width: parent.width
       stacked: true
       label: "Permission it gets"
-      hint: "It asks for " + card.askedLevelLabel + ". You can give it that or less; it never gets more."
+      hint: "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + card.backend.program + " it always gets ask first." : ". You can give it that or less; it never gets more.")
       foreground: page.s.foreground
       accent: page.s.accent
       fontFamily: page.s.fontFamily
@@ -1083,8 +1159,8 @@ Column {
         Dropdown {
           width: Style.space(230)
           showLabel: false
-          options: page.levelsUpTo(card.askedLevel).map(function(l) { return { value: l, label: page.levelLabel(l) } })
-          value: card.hasEntry ? page.grantedLevel(page.entryOf(card.aid), card.askedLevel) : card.askedLevel
+          options: (card.focusedOnly ? ["ask"] : page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: page.levelLabel(l) } })
+          value: card.focusedOnly ? "ask" : card.hasEntry ? page.grantedLevel(page.entryOf(card.aid), card.askedLevel) : card.askedLevel
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
           onChanged: function(v) { page.setLevel(card.aid, card.askedLevel, v) }
@@ -1099,8 +1175,8 @@ Column {
       width: parent.width
       label: "Listen for its wake phrase"
       hint: !card.hasEntry ? "Yours to choose once it is approved."
-            : card.listening ? "Off takes “" + card.a.wakePhrase + "” out of the wake engine. Typing, Talk in the popup and linked agents still reach it."
-            : "Not listening for “" + card.a.wakePhrase + "”. Typing, Talk in the popup and linked agents still reach it."
+            : card.listening ? "Off takes “" + card.a.wakePhrase + "” out of the wake engine. " + card.stillReach
+            : "Not listening for “" + card.a.wakePhrase + "”. " + card.stillReach
       disabledReason: card.hasEntry ? "" : "Approve it first."
       checked: card.listening
       foreground: page.s.foreground
@@ -1114,7 +1190,9 @@ Column {
       textFormat: Text.PlainText
       visible: card.approved || card.links.length > 0
       text: card.links.length > 0
-            ? (card.approved ? "Linked to it: " : "Linked, but counting for nothing until you approve it again: ") + page.linkedWords(card.a) + "."
+            ? (card.focusedOnly && card.approved ? "Linked, but counting for nothing while it is focused, not enforced: "
+               : card.approved ? "Linked to it: " : "Linked, but counting for nothing until you approve it again: ") + page.linkedWords(card.a) + "."
+            : card.focusedOnly ? "Only you can use it: a link counts for nothing while it is focused, not enforced."
             : "No agent is linked to it, so none can ask it anything. Link one on the Crew map."
       color: card.links.length > 0 ? page.s.foreground : page.s.dim
       font.family: page.s.fontFamily
@@ -1131,7 +1209,7 @@ Column {
       font.pixelSize: Style.font.caption
     }
     TextLink {
-      visible: card.approved && card.links.length === 0
+      visible: card.approved && card.links.length === 0 && !card.focusedOnly
       text: "Open the Crew map"
       accessibleName: "Open the Crew map to link " + card.aid
       foreground: page.s.foreground
@@ -1246,10 +1324,21 @@ Column {
                                       excludedPaths: "Secret paths refused", callerLimit: "Limited to what both may do",
                                       declaredChanges: "Declared changes", noCrewOut: "No calls to other agents" })
   function cellOk(col, rule) { return col && col[rule] === "enforced" }
+  // One line of a focused agent's log (focused.py): when, what, how it went.
+  function didLine(d) {
+    var verbs = { web: "Web", read: "Read", edit: "Write", shell: "Command", other: "Other" }
+    var t = new Date(Number(d.at) * 1000)
+    var what = plain(d.what) !== "" ? plain(d.what)
+             : d.tool === "web" || d.tool === "shell" ? "(words not kept: chats are not saved)" : plain(d.name)
+    return Qt.formatDateTime(t, "d MMM HH:mm") + "  " + (verbs[d.tool] || "Other") + ": " + what
+           + (d.how === "failed" ? " · failed" : d.how === "refused" ? " · you did not allow it" : d.how === "started" ? " · not finished" : "")
+           + (plain(d.outside) !== "" ? "  ⚠ " + plain(d.outside) : "")
+  }
   function cell(col, rule) {
     var v = col ? col[rule] : undefined
     if (typeof v !== "string") return "–"
     if (v === "enforced") return "✓ enforced"
+    if (v.indexOf("focused: ") === 0) return "○ " + v.slice(9).slice(0, 120)
     return "✕ " + (v.indexOf("refused: ") === 0 ? v.slice(9) : v).slice(0, 120)
   }
 }

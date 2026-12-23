@@ -121,12 +121,17 @@ The tables:
 | Claude Code (`claude_code.py`) | every rule enforced | every rule enforced | |
 | Codex (`codex.py`) | every rule refused | every rule refused | its levels are its own approval modes; its own `~/.codex/AGENTS.md`, sub-agent tools and the account's app connectors are always there; a recorded hook runs before its shell and `apply_patch` only; nothing judges what its shell reads or writes; its shell is unguarded, so `noCrewOut` is refused too (it was a hypothesis of "enforceable" in R2's draft) |
 | Gemini (`gemini.py`) | every rule refused | every rule refused | the CLI refuses headless use on this account (Code Assist for individuals), so no turn could be recorded; besides, no guard of Agent Voice's runs |
-| Antigravity (`antigravity.py`) | every rule refused | every rule refused | agy decides what asks (in the recorded turn a read and a write ran unasked); its own tools, skills and servers load; no per-launch hook |
+| Antigravity (`antigravity.py`) | every rule focused, at Ask only | every rule refused | agy decides what asks (in the recorded turn a read and a write ran unasked); its own tools, skills and servers load; no per-launch hook |
 | Copilot (`cli_agent.py`, `copilot`) | every rule refused | every rule refused | no turn recorded (not signed in); no hook, no tool list |
 | Endpoint (`openai_compat.py`) | no table: refused | no table: refused | |
 
-So only Claude Code can run an application agent, for the person or for
-another agent.
+So only Claude Code can run an application agent for another agent, or
+enforce one for the person. Antigravity runs one for the person *focused*:
+an answer "focused: <what stands in>" in the person's column means the rule
+is told and nothing holds it (`daemon/focused.py`: the brief and the log).
+It is never accepted for callers, and `appagents.level_on` holds such an
+agent at Ask. Recorded turns: `web-agent-turn` and `visualizer-turn` under
+`tests/fixtures/app-agents/antigravity/`.
 
 Other facts from R2's reading at `7252a23`, with what became of them:
 

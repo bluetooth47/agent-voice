@@ -475,11 +475,17 @@ it enforces, shown on the agent's card, and an agent is refused on a program
 that cannot enforce a rule it needs, with the rule named.
 
 Today only **Claude Code** enforces them all, for you and for other agents
-asking. Codex, Gemini, Antigravity and Copilot enforce none of them, each
-for a reason its card gives (Codex's own tools and connectors reach no guard
-of Agent Voice's; Gemini's CLI refuses this account's headless use; agy
-decides for itself what asks; Copilot has no recorded turn), so an
-application agent cannot run on them at all. An endpoint (an
+asking. Codex, Gemini and Copilot enforce none of them, each for a reason
+its card gives (Codex's own tools and connectors reach no guard of Agent
+Voice's; Gemini's CLI refuses this account's headless use; Copilot has no
+recorded turn), so an application agent cannot run on them at all.
+
+On **Antigravity** it runs *focused*, not enforced: it is told to keep to
+its job, but nothing makes it. Its job, tools, files and private paths go to
+it as a brief, and its card lists what it reported doing. Only you can use
+it there, always at Ask, whatever level you granted. A manifest that needs
+`desktop`, `browser`, an `mcp:` tool, notes or a `builtin` skill is refused,
+because Agent Voice hands those to Claude Code only. An endpoint (an
 OpenAI-compatible address) has no table and is refused.
 
 ## When the check or the tab refuses it

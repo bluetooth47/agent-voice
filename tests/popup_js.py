@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PANEL = ROOT / "Panel.qml"
 NODE = shutil.which("node")
 
-FUNCS = ["appAgentsFrom", "pickAgent", "isApp", "appEntry", "labelFor", "sendTyped",
+FUNCS = ["appAgentsFrom", "pickAgent", "isApp", "appTypingOff", "appEntry", "labelFor", "sendTyped",
          "sendNextTyped", "chipStop", "toggleAppsFold", "crewEntry", "agentId", "cleanLabel",
          "agentLabel", "capitalised", "activate", "readAppState", "probeSaid", "appRunEnded",
          "stateWritten", "listenNote"]
@@ -82,7 +82,7 @@ def _prelude(text: str) -> str:
     parts = ["var voice = {};",
              "var typer = { pending: '', command: [], started: [] };",
              """Object.assign(voice, {
-  typeTarget: "", appPublished: [], appTyping: "", serviceActive: true,
+  typeTarget: "", appPublished: [], appTyping: "", appTypingOk: [], serviceActive: true,
   appSeenRun: -1, appStaleRun: -1, crew: [], agentStops: {}, typedQueue: [], note: "",
   appsUnfolded: false, cursorActive: false, cursorName: "", mainLabel: "Main",
   hudCards: [], opened: true, engineInstalled: true,

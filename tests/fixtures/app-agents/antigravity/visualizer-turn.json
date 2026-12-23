@@ -1,0 +1,14 @@
+{
+ "argv": [
+  "agy",
+  "acp"
+ ],
+ "level": "ask",
+ "prompt": "Draw a small SVG picture of a blue circle on a white background. Name it blue-circle.",
+ "asked": [
+  {
+   "tool": "write_file",
+   "allowed": true
+  }
+ ]
+}

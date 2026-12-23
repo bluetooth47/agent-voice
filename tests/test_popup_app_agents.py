@@ -237,10 +237,12 @@ def test_the_popup_sends_a_typed_line_one_way_only():
             in send)
     assert send.index("return false") < send.index("voice.typedQueue =")
     leave = function_source("sendNextTyped")
-    assert ('if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTyping !== "")) {'
+    assert ('if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTypingOff(to))) {'
             in leave)
     assert leave.index("kind !== next.kind") < leave.index("typer.running = true")
-    assert "readonly property bool typingRefused: voice.isApp(voice.typeTarget) && voice.appTyping !== \"\"" in s.src
+    assert "readonly property bool typingRefused: voice.appTypingOff(voice.typeTarget)" in s.src
+    assert ('return voice.isApp(key) && voice.appTyping !== "" '
+            '&& voice.appTypingOk.indexOf(String(key)) < 0') in s.src
     # The words stay in the field when nothing was sent.
     assert "if (!voice.sendTyped(t)) return" in s.src
     more = s.src[s.src.index('objectName: "popupAppAgentsMore"'):]
@@ -564,3 +566,16 @@ def test_each_application_chip_is_its_own_agent():
     assert re.findall(r"agentKey: (.*)", chip) == ["modelData"]
     assert "required property string modelData" in chip
     assert "tooltipText: chip.agentKey" in s and "voice.listenNote(chip.appInfo)" in s
+
+
+@needs_node
+def test_a_focused_agent_may_be_typed_to_while_the_others_may_not():
+    """The daemon excepts it by id (`app_typing_ok`). Mutation: drop the
+    appTypingOk test in appTypingOff and its field is refused too."""
+    state = json.loads(live([APP, WEB], typing="typing is off while Web agent runs on agy"))
+    state["app_typing_ok"] = ["web-agent", 3]
+    got = js.run(f"""
+read({json.dumps(state)});
+result = ["web-agent", "file-agent", ""].map(voice.appTypingOff);
+""")
+    assert got == [False, True, False]

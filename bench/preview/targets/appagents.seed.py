@@ -8,7 +8,8 @@ The approvals go in the scratch shell.json, with the fingerprints the real
 `agentvoice app list --json` reports for these files and the scratch key.
 PREVIEW_ARG: "empty" writes nothing (the tab with no manifests); "crowd"
 adds twelve approved agents; "unaccepted" leaves file-agent's approval
-without the sentence of what Claude Code also reads accepted; "plain" adds an approved agent whose name is entities (the sidebar scrolls, the wake phrases are many).
+without the sentence of what Claude Code also reads accepted; "focused" puts
+web-agent (approved, with a log) and memo-agent (waiting) on Antigravity; "plain" adds an approved agent whose name is entities (the sidebar scrolls, the wake phrases are many).
 
 For the Crew map's drawing (node EM): "map9" is nine agents (the main one and
 eight voice agents) and eight approved application agents; "map20" the same
@@ -64,6 +65,8 @@ shutil.copytree(EXAMPLES / "file-agent", folder / "memo-agent", dirs_exist_ok=Tr
 _m = json.loads((folder / "memo-agent" / "manifest.json").read_text())
 _m.update(id="memo-agent", name="Memo agent", wakePhrase="memo agent",
           job="Writes a one-line note of what was decided, into a file you name, and nothing else.")
+if arg in ("focused", "focusedmap"):
+    _m["model"] = {"program": "agy"}
 (folder / "memo-agent" / "manifest.json").write_text(json.dumps(_m))
 if arg == "plain":
     # A name written the way markup is: entities, which a rich-text renderer
@@ -136,7 +139,22 @@ for e in approvals:
 write_setting("appAgentApprovals", approvals)
 # web-agent asks again: its instructions were edited after it was approved
 # (not on the Crew map's drawing, which wants eight and twenty approved).
-if arg not in MAP:
+if arg in ("focused", "focusedmap"):
+    approvals[1]["program"] = "agy"
+    write_setting("appAgentApprovals", approvals)
+    log = data / "app-activity" / "web-agent.json"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"version": 1, "items": [
+        {"at": 1797990000 + 60 * i, "tool": t, "name": n, "what": w, "how": h, "outside": o}
+        for i, (t, n, w, h, o) in enumerate([
+            ("web", "search_web", "python 3.14 release date", "done", ""),
+            ("web", "search_web", "", "done", ""),
+            ("shell", "run_command", "ls ~/Documents", "refused", "not one of its tools"),
+            ("read", "read_file", "/home/user/a-long-folder-name/another-long-folder/notes-about-the-release.txt",
+             "done", "not one of its tools"),
+            ("web", "search_web", "python 3.14 release schedule pep 745", "done", ""),
+            ("other", "invoke_subagent", "", "started", "")])]}))
+elif arg not in MAP:
     with (folder / "web-agent" / "instructions.md").open("a") as f:
         f.write("\nAlso open every link the page offers.\n")
 doc = json.loads(shell.read_text())

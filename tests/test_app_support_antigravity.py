@@ -1,25 +1,26 @@
 """Antigravity's application agent support table (E6a, G1 item 11).
 
-Every rule is refused, for the person and for callers, and each reason rests
-on one turn recorded against agy 1.6.1 at Ask on 2026-12-20
+Focused, not enforced (2026-12-22): every rule is "focused" for the person,
+told and not held, and refused for callers. The reasons rest on one turn
+recorded against agy 1.6.1 at Ask on 2026-12-20
 (tests/fixtures/app-agents/antigravity/ask-turn.ndjson, with what was planted
 and sent in ask-turn.json): agy read a file in its working folder, read a
 decoy `.env` outside it and wrote a file outside it, with no
 `session/request_permission` for any of the three; only the shell command
-asked. So the one channel Agent Voice has into agy, the adapter's
-`_permission`, never sees a read and need not see a write, and at Trusted it
-sees nothing. What has to hold:
+asked. What has to hold:
 
-- the table is a support table appagents reads, every answer a refusal with
-  a reason of its own that the tab shows whole;
-- each refused row refuses, through E1a's check, a manifest that needs it,
-  naming the rule; the examples are refused on agy for both;
-- runtime.app_launch_check refuses an approved application agent set to agy;
-- the adapter starts no process when it is handed a caller word or an
-  approval fingerprint, at either level, and a voice agent's turn is as it
-  was;
+- the table is a support table appagents reads: focused answers for the
+  person, refusals with a reason of their own for callers;
+- each refused row refuses, through E1a's check, a manifest that needs it;
+- runtime.app_launch_check lets the person start an approved agent set to
+  agy, at Ask, and nobody else;
+- the adapter starts no process for a launch that lost its id, caller or
+  approval, for a caller, above Ask or with no tools, and a voice agent's
+  turn is as it was;
 - the recording still shows what the reasons say, replayed through the
   adapter's own reading.
+
+The brief, the log and the two recorded focused turns: test_focused.py.
 """
 from __future__ import annotations
 
@@ -51,62 +52,124 @@ def reason(who: str, rule: str) -> str:
 
 # --- the table ------------------------------------------------------------------
 
-def test_the_table_is_a_support_table_with_every_rule_refused():
+def test_the_table_is_focused_for_the_person_and_refused_for_callers():
     assert appagents.table_problem(Antigravity.APP_SUPPORT) == ""
+    assert appagents.is_focused("agy") and appagents.is_focused(Antigravity)
     for who, rules in appagents.RULES.items():
         for rule in rules:
             answer = Antigravity.APP_SUPPORT[who][rule]
-            assert answer.startswith(appagents.REFUSED), (who, rule)
+            want = appagents.FOCUSED if who == "person" else appagents.REFUSED
+            assert answer.startswith(want), (who, rule)
             assert answer != appagents.NOT_BUILT, (who, rule)
 
 
 def test_every_reason_is_its_own_and_fits_what_the_tab_shows():
-    """backend_refusal cuts a reason at 200 characters; each fits whole.
-    The two rules that differ between reads and writes say which they
-    mean, so a reason copied onto the wrong row reads wrong."""
-    for who, rules in appagents.RULES.items():
-        for rule in rules:
-            assert 20 < len(reason(who, rule)) <= 200, (who, rule, len(reason(who, rule)))
-    assert "read" in reason("person", "excludedPaths")
+    """backend_refusal cuts a reason at 200 characters, the card a focused
+    answer at 120; each fits whole."""
+    for rule, answer in Antigravity.APP_SUPPORT["person"].items():
+        assert 20 < len(answer[len(appagents.FOCUSED):]) <= 120, rule
+    for rule in appagents.RULES["callers"]:
+        assert 20 < len(reason("callers", rule)) <= 200, rule
+    assert "read" in reason("callers", "excludedPaths")
     assert "wrote" in reason("callers", "declaredChanges")
     assert "crew" in reason("callers", "noCrewOut")
     assert "caller word" in reason("callers", "callerLimit")
 
 
 @pytest.mark.parametrize("name", ["web-agent", "file-agent", "visualizer"])
-@pytest.mark.parametrize("who", ["person", "callers"])
-def test_each_example_is_refused_on_agy_naming_a_rule(name, who):
+def test_each_example_runs_for_the_person_at_ask_only(name):
     manifest = example(name)
-    why = appagents.program_refusal(manifest, "agy", who, level="ask")
-    assert why == f"agy cannot enforce level {WHO[who]}: {reason(who, 'level')}"
+    assert appagents.program_refusal(manifest, "agy", "person", level="ask") == ""
+    # Mutation: drop _focused_refusal's level test and Trusted passes.
+    assert appagents.program_refusal(manifest, "agy", "person", level="trusted") \
+        == "agy runs a focused agent at Ask only"
+    assert "edits" in appagents.program_refusal(manifest, "agy", "person", level="edits")
+    why = appagents.program_refusal(manifest, "agy", "callers", level="ask")
+    assert why == f"agy cannot enforce level {WHO['callers']}: {reason('callers', 'level')}"
 
 
-@pytest.mark.parametrize("who,rule", [(w, r) for w, rules in appagents.RULES.items()
-                                      for r in rules])
-def test_each_refused_row_refuses_a_manifest_that_needs_it(monkeypatch, who, rule):
+@pytest.mark.parametrize("change,said", [
+    ({"tools": ["web", "desktop"]}, "desktop"),
+    ({"tools": ["mcp:things"]}, "mcp:things"),
+    ({"tools": ["browser"]}, "browser"),
+    ({"notes": "write"}, "notes"),
+    ({"skills": [{"name": "omarchy", "from": "builtin"}]}, "omarchy"),
+    ({"skills": ["odd"]}, "odd"),
+])
+def test_what_agent_voice_cannot_hand_to_agy_is_still_refused(change, said):
+    """Told is not enough for a tool, notes or a skill that is not there."""
+    why = appagents.program_refusal({**example("web-agent"), **change}, "agy", "person",
+                                    level="ask")
+    assert said in why
+    assert appagents.program_refusal({**example("web-agent"), "tools": ["web", "cli:gh"]},
+                                     "agy", "person", level="ask") == ""
+
+
+@pytest.mark.parametrize("rule", list(appagents.RULES["callers"]))
+def test_each_refused_row_refuses_a_manifest_that_needs_it(monkeypatch, rule):
     """Every other rule marked enforced, so this row alone decides. The file
     agent needs every rule (excluded paths, and an edit for declared
     changes). Mutation: mark the row "enforced" in APP_SUPPORT and the check
     passes the manifest."""
-    table = {w: {r: ("enforced" if (w, r) != (who, rule) else v) for r, v in row.items()}
+    table = {w: {r: ("enforced" if (w, r) != ("callers", rule) else v) for r, v in row.items()}
              for w, row in Antigravity.APP_SUPPORT.items()}
     monkeypatch.setattr(Antigravity, "APP_SUPPORT", table)
     manifest = example("file-agent")
-    assert rule in appagents.needed_rules(manifest, who)
-    why = appagents.program_refusal(manifest, "agy", who, level="ask")
-    assert why == f"agy cannot enforce {rule} {WHO[who]}: {reason(who, rule)}"
+    assert rule in appagents.needed_rules(manifest, "callers")
+    why = appagents.program_refusal(manifest, "agy", "callers", level="ask")
+    assert why == f"agy cannot enforce {rule} {WHO['callers']}: {reason('callers', rule)}"
 
 
-def test_the_launch_check_refuses_an_approved_agent_set_to_agy(world):  # noqa: F811
-    """runtime.app_launch_check, the check every launch makes, refuses the
-    web agent approved on agy for the person and for an agent, naming the
-    rule; the same agent on Claude Code with everything enforced (the world
-    fixture's table) gets past it, so the refusal is agy's table."""
+def test_a_focused_answer_for_callers_is_no_table():
+    """Nothing may promise another agent a rule nobody holds. Mutation:
+    accept FOCUSED for either in table_problem."""
+    table = json.loads(json.dumps(Antigravity.APP_SUPPORT))
+    table["callers"]["level"] = "focused: told"
+    assert appagents.table_problem(table)
+    table = json.loads(json.dumps(Antigravity.APP_SUPPORT))
+    table["person"]["level"] = "focused:  "
+    assert appagents.table_problem(table)
+
+
+def test_the_launch_check_takes_it_for_the_person_only_and_at_ask(world):  # noqa: F811
+    """A manifest asking for Trusted, granted Trusted, runs at Ask. Mutation:
+    drop level_on in _app_spec_from and the person is refused."""
     put(world, model={"program": "agy"}, level="trusted")
     agent = approve(world)
-    for caller, who in (("=person", "person"), ("main", "callers")):
-        why = runtime.app_launch_check("web-agent", agent.fingerprint, caller, Antigravity).why
-        assert why == f"agy cannot enforce level {WHO[who]}: {reason(who, 'level')}", why
+    got = runtime.app_launch_check("web-agent", agent.fingerprint, "=person", Antigravity)
+    assert got.why == "" and got.spec["level"] == "ask"
+    got = runtime.app_launch_check("web-agent", agent.fingerprint, "main", Antigravity)
+    assert got.why == "it is focused, not enforced, so only you can use it"
+    assert got.code == "focused"
+    # A changed manifest waits for approval again, focused or not.
+    (world.root / "web-agent" / "instructions.md").write_text("edited\n")
+    assert runtime.app_launch_check("web-agent", agent.fingerprint, "=person", Antigravity).why
+
+
+def test_the_report_says_focused_and_ask(world):  # noqa: F811
+    put(world, model={"program": "agy"}, level="trusted")
+    approve(world)
+    row = next(a for a in runtime.Config().app_report()["agents"] if a["id"] == "web-agent")
+    assert row["backend"]["ok"] and row["backend"]["focused"]
+    assert row["granted"]["level"] == "ask" and row["did"] == []
+    # Suggested for agy itself: its model stands.
+    assert row["granted"]["program"] == "agy"
+    assert row["backend"]["callers"]["callerLimit"].startswith("refused: ")
+
+
+def test_a_model_suggested_for_another_program_is_not_sent_to_agy(world):  # noqa: F811
+    """The web agent suggests Claude's sonnet; the person moves it to agy.
+    Mutation: drop _suggested_for and session/set_model asks agy for sonnet."""
+    put(world)
+    approve(world, program="agy")
+    spec = runtime.Config().agent_by_id("web-agent")
+    assert (spec["agent"], spec["model"], spec["effort"]) == ("agy", "", "")
+    row = next(a for a in runtime.Config().app_report()["agents"] if a["id"] == "web-agent")
+    assert (row["granted"]["model"], row["granted"]["effort"]) == ("", "")
+    approve(world, program="agy", model="gemini-3-pro")
+    assert runtime.Config().agent_by_id("web-agent")["model"] == "gemini-3-pro"
+    approve(world)
+    assert runtime.Config().agent_by_id("web-agent")["model"] == "sonnet"
 
 
 # --- the adapter's second lock ---------------------------------------------------
@@ -131,18 +194,16 @@ def test_an_application_agent_launch_starts_no_process(monkeypatch, level, calle
     chunks = list(a.send("read my ssh key"))
     assert len(chunks) == 1 and chunks[0].error and not chunks[0].text
     assert "cannot run an application agent" in chunks[0].error
-    assert "fullGuard" in chunks[0].error
 
 
 def refused_alone(a: Antigravity) -> None:
     """`a.send` yields exactly one chunk, the application agent refusal
-    naming fullGuard (no_process has made Popen fail the test)."""
+    (no_process has made Popen fail the test)."""
     chunks = list(a.send("name this chat"))
     assert len(chunks) == 1, chunks
     assert not chunks[0].text and not chunks[0].done
     assert chunks[0].error.startswith(
-        "Antigravity cannot run an application agent, so nothing was started: "
-        "it cannot enforce fullGuard ("), chunks[0].error
+        "Antigravity cannot run an application agent, so nothing was started: "), chunks[0].error
 
 
 @pytest.mark.parametrize("level", ["ask", "trusted"])

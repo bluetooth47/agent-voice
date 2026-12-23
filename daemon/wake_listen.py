@@ -7215,7 +7215,7 @@ class Daemon:
     def _typing_refused(self, p) -> bool:
         """Whether a typed line for application agent `p` is refused now
         (G1 item 14 (ii)); when it is, said on the HUD and in the journal."""
-        why = self.app_typing_refusal()
+        why = self.app_typing_refusal(p.id)
         if not why:
             return False
         print(f"  {YEL}typed message for “{p.label}” not sent: {why}{OFF}", flush=True)
@@ -7224,7 +7224,7 @@ class Daemon:
             self._recompose()
         return True
 
-    def app_typing_refusal(self) -> str:
+    def app_typing_refusal(self, target: str = "") -> str:
         """Config.app_typing_refusal, read fresh; a reading that fails
         refuses (G1 item 14 (ii)), and so does a cfg with no such reading
         (FXB 5): a guard that cannot be asked closes."""
@@ -7232,7 +7232,7 @@ class Daemon:
         if not callable(f):
             return "whether typing to it is safe could not be checked"
         try:
-            return f()
+            return f(target) if target else f()
         except Exception as e:          # noqa: BLE001 -- a guard closes
             return f"whether typing to it is safe could not be checked ({type(e).__name__})"
 
@@ -8199,7 +8199,11 @@ class Daemon:
             # (test_before_m1); absent reads as none.
             fields["app_agents"] = apps
             # G1 item 14 (ii): why typing to one is refused now, "" when not.
-            fields["app_typing"] = self.app_typing_refusal()
+            why = fields["app_typing"] = self.app_typing_refusal()
+            # The ones it does not hold for: a focused agent alone here may
+            # be typed to, since what it could do is type to itself.
+            fields["app_typing_ok"] = [a["id"] for a in apps
+                                       if why and not self.app_typing_refusal(a["id"])]
         if self._window_agents():
             # Multi-agent M7b: agents whose name was measured to be misheard
             # inside an open window. Absent with one agent, whose state file

@@ -671,6 +671,7 @@ Panel {
     voice.appTyping = !Array.isArray(d.app_agents) ? ""
                       : typeof d.app_typing === "string" ? d.app_typing
                       : "typing to an application agent is off: whether it is safe was not published"
+    voice.appTypingOk = Array.isArray(d.app_typing_ok) ? d.app_typing_ok.filter(function(k) { return typeof k === "string" }) : []
   }
   // The service is not running (is-active said no, or there is no engine):
   // the run last seen has ended, and its list goes with it.
@@ -692,6 +693,7 @@ Panel {
   // "" when it is not. Published beside the list; a list with no reason
   // beside it is a state nobody can vouch for, and refuses.
   property string appTyping: ""
+  property var appTypingOk: []
   readonly property var appAgents: voice.serviceActive
                                    ? voice.appAgentsFrom(voice.appPublished, voice.agentKeys) : []
   readonly property var appKeys: voice.appAgents.map(function(a) { return a.id })
@@ -768,7 +770,11 @@ Panel {
   }
   // Typing to the picked agent is refused now: an application agent while
   // the daemon says typing to one is off. The Type line says why instead.
-  readonly property bool typingRefused: voice.isApp(voice.typeTarget) && voice.appTyping !== ""
+  readonly property bool typingRefused: voice.appTypingOff(voice.typeTarget)
+  // Off for every application agent but the ones the daemon excepts.
+  function appTypingOff(key) {
+    return voice.isApp(key) && voice.appTyping !== "" && voice.appTypingOk.indexOf(String(key)) < 0
+  }
 
   property var typedQueue: []
   function sendTyped(t) {
@@ -794,7 +800,7 @@ Panel {
     var to = String(next.to)
     var kind = to === "main" ? "main" : voice.isApp(to) ? "app"
                : voice.agentKeys.indexOf(to) >= 0 ? "voice" : ""
-    if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTyping !== "")) {
+    if (kind === "" || kind !== next.kind || (kind === "app" && voice.appTypingOff(to))) {
       voice.note = "Not sent: that agent can't be typed to now."
       voice.sendNextTyped()
       return

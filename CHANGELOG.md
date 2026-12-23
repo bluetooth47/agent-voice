@@ -5,6 +5,28 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Focused application agents on Antigravity (2026-12-22)
+
+An application agent can run on Antigravity, told to keep to its job rather
+than made to. Its card says so: "Focused, not enforced: it is told to keep to
+this job, but nothing makes it."
+
+- **For you only, at Ask only**, whatever level was granted. A link into one
+  carries nothing, and the Crew map says why.
+- **A third answer in the support table**, `focused: <what stands in>`,
+  beside enforced and refused, for the person's column only. What can be
+  checked still is: the approval before every turn, and a tool, notes or a
+  skill that only Claude Code is handed is refused.
+- **The brief** (`daemon/focused.py`): job, tools, files it may write,
+  private paths and its skills' files, from the approved manifest.
+- **What it reported doing** is on the card, with anything outside its job
+  marked. A search's or command's words are kept only while chats are saved.
+- **Typing to any other application agent is off** while one is approved on
+  Antigravity, which has no hook to stop it typing as you.
+- **Recorded on agy 1.6.2**: a web agent turn (three searches, no card) and a
+  visualizer turn (read its skill, one card, one file written). Not tried in
+  the running service.
+
 ## The guard recorded on Claude Code 2.1.356 (2026-12-22)
 
 Claude Code moved from 2.1.337, so the check, the deploy and every

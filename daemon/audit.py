@@ -114,6 +114,8 @@ APP_REFUSALS = frozenset({
                             # it not asked (no token, no socket, a listener
                             # that is not its launcher, no answer)
     "not-current",          # the approval, caller or program does not hold now
+    "focused",              # the launch: another agent asked a focused agent
+                            # (told its rules, not held to them: person only)
     "not-accepted",         # the launch: what Claude Code also reads not accepted
     "no-words",             # the launch lacks its id, caller or fingerprint
     "skills-unwritable",    # its skills folder could not be written

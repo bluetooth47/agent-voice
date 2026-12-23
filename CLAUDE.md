@@ -368,6 +368,9 @@ everyone" (which leaves them out) can. A link into one carries only ask
 and delegate, none out of one counts, and it counts only while the agent's
 approval holds now (`Crew` is told the approved ids and the waiting ones;
 a link into a waiting one counts for nothing until it is approved again).
+On Antigravity one runs *focused*, told its rules and not held to them
+(`focused.py`), so there it answers the person only, at Ask only, and a link
+into it counts for nothing: a "focused" answer is never accepted for callers.
 The person talking, typing or pressing Talk needs no link, so nothing an
 agent runs may pass for the person: the typed folder, `agentvoice type`
 and `agentvoice talk-to` are behind the crew guard, and a new way to reach

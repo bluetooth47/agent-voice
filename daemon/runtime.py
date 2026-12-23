@@ -1906,14 +1906,16 @@ class Config:
                             "kind": "app"})
         return out
 
-    def app_typing_refusal(self) -> str:
+    def app_typing_refusal(self, target: str = "") -> str:
         """Why a typed line to an application agent is not taken now, "" when
         it is (G1 item 14, its interim rule (ii)). The typed folder and
         `agentvoice type` are guarded by the permission hook's text match, and
         an agent on a backend with no hook never reaches that match: it could
         type to an application agent as the person. So while any agent that
         runs here is on such a backend, a typed line to an application agent
-        is refused and this says why; speaking to it still works. Until the
+        is refused and this says why; speaking to it still works. A focused
+        application agent (Antigravity) is such a backend too, except for a
+        line to itself (`target`): it gains nothing by asking itself. Until the
         popup check (item 14 (i), with click to talk) exists."""
         if not self.settings_readable():
             return ("the settings can't be read, so whether every agent here has the permission "
@@ -1927,6 +1929,11 @@ class Config:
         for s in self._agents()[0]:
             if s.get("agent") and s.get("agent") not in HOOKED_PROGRAMS:
                 unguarded.append((s["label"], s["agent"]))
+        for s in self.app_agents():
+            if s["id"] != target and s["agent"] and s["agent"] not in HOOKED_PROGRAMS:
+                import appagents
+                if appagents.is_focused(s["agent"]):        # any other runs nowhere
+                    unguarded.append((s["label"], s["agent"]))
         if not unguarded:
             return ""
         who, program = unguarded[0]
@@ -2445,6 +2452,14 @@ def _person_choice(entry: dict, key: str, suggested, ok) -> str:
     return raw if isinstance(raw, str) and ok(raw) else ""
 
 
+def _suggested_for(suggest: dict, program: str) -> dict:
+    """The manifest's suggested model and effort when they are for
+    `program`; nothing once the person chose another. A Claude model's name
+    means nothing to Antigravity, whose turn would fail on it."""
+    named = suggest.get("program")
+    return suggest if not named or named == program else {}
+
+
 #: A pinned definition in an approval's `detected` (G1 item 2): written as
 #: the switch writes it ("on:<fingerprint>") or bare.
 _BARE_FP = re.compile(r"[0-9a-f]{32}")
@@ -2483,18 +2498,22 @@ def _app_spec_from(agent, entry: dict, home: Path) -> dict:
     switch = {"desktop": "desktop" in tools, "browser": "browser" in tools,
               "omarchySkill": "omarchy" in named, "agentvoiceSkill": "agentvoice" in named}
     phrase = " ".join(str(m["wakePhrase"]).lower().split())
+    import appagents
+    program = _person_choice(entry, "program", suggest.get("program"),
+                             lambda v: bool(_PROGRAM.fullmatch(v)))
+    suggest = _suggested_for(suggest, program)
     return {
         "kind": "app",
         "id": agent.id,
         "name": phrase,
         "label": display_name(m.get("name"), phrase),
-        "agent": _person_choice(entry, "program", suggest.get("program"),
-                                lambda v: bool(_PROGRAM.fullmatch(v))),
+        "agent": program,
         "model": _person_choice(entry, "model", suggest.get("model"),
                                 lambda v: bool(_MODEL_NAME.fullmatch(v))),
         "effort": _person_choice(entry, "effort", suggest.get("effort"),
                                  lambda v: v in EFFORT_LEVELS),
-        "level": _granted_level(entry, m.get("level")),
+        # A focused program (Antigravity) runs it at Ask whatever was granted.
+        "level": appagents.level_on(program, _granted_level(entry, m.get("level"))),
         "projectDir": "",
         # The built-in switches, from what the manifest names: on or off,
         # never "inherit" (nothing global reaches it).
@@ -2871,6 +2890,10 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
         if why:
             return AppLaunch(why, code="not-accepted")
     who = "person" if caller == PERSON_CALLER else "callers"
+    if who == "callers" and appagents.is_focused(adapter):
+        # Its rules are told, not enforced, so nothing would limit what one
+        # agent could have it do for another: the person only.
+        return AppLaunch("it is focused, not enforced, so only you can use it", code="focused")
     why = appagents.backend_refusal(agent.manifest, adapter, who, spec["level"],
                                     program=program)
     if why:
@@ -3974,7 +3997,7 @@ def _backend(manifest: dict | None, program: str, level: str) -> dict:
     and for callers, and whether the effective program can run it."""
     import appagents
     if not isinstance(manifest, dict):
-        return {"program": program, "ok": False, "person": {}, "callers": {},
+        return {"program": program, "ok": False, "focused": False, "person": {}, "callers": {},
                 "why": "it is refused, so no program runs it"}
     person = appagents.program_refusal(manifest, program, "person", level)
     callers = appagents.program_refusal(manifest, program, "callers", level)
@@ -3990,8 +4013,11 @@ def _backend(manifest: dict | None, program: str, level: str) -> dict:
         rows = {who: dict(table[who]) for who in appagents.RULES}
     # G1: the card says what the launch would (app_launch_check), first.
     kernel = kernel_refusal()
-    why = kernel or person or callers
-    return {"program": program, "ok": not why,
+    # A focused program answers the person only: its card says so, and that
+    # is no reason it cannot run.
+    focused = appagents.is_focused(program)
+    why = kernel or person or ("" if focused else callers)
+    return {"program": program, "ok": not why, "focused": focused,
             "person": rows["person"], "callers": rows["callers"], "why": why}
 
 
@@ -4010,6 +4036,7 @@ def _with_clash(agent, voice_ids) -> list[str]:
 def _app_report(cfg: "Config") -> dict:
     import appagents
     import crew_links
+    import focused
     view = cfg.app_view()
     apps, held = cfg.app_ids()
     try:
@@ -4051,10 +4078,12 @@ def _app_report(cfg: "Config") -> dict:
             e = entry if isinstance(entry, dict) else {}
             suggest = m.get("model") if isinstance(m.get("model"), dict) else {}
             level = _granted_level(e, m.get("level")) if entry is not None else m.get("level")
+            program = _person_choice(e, "program", suggest.get("program"),
+                                     lambda v: bool(_PROGRAM.fullmatch(v)))
+            suggest = _suggested_for(suggest, program)
             granted = {
                 "level": level, "listen": listen_choice(e, "listen"),
-                "program": _person_choice(e, "program", suggest.get("program"),
-                                          lambda v: bool(_PROGRAM.fullmatch(v))),
+                "program": program,
                 "model": _person_choice(e, "model", suggest.get("model"),
                                         lambda v: bool(_MODEL_NAME.fullmatch(v))),
                 "effort": _person_choice(e, "effort", suggest.get("effort"),
@@ -4066,6 +4095,7 @@ def _app_report(cfg: "Config") -> dict:
                     "notes": m.get("notes", "none"),
                     "reply": json.loads(json.dumps(m.get("reply", {}))),
                     "model": json.loads(json.dumps(suggest))}
+            level = granted["level"] = appagents.level_on(granted["program"], level)
             backend = _backend(m, granted["program"], level)
         # G1 item 26 part 4: on Claude Code, the sentence the card shows of
         # what it also reads beside the approved files, the digest Approve
@@ -4097,6 +4127,8 @@ def _app_report(cfg: "Config") -> dict:
             "links": [{"from": ln["from"], "allow": list(ln["allow"]),
                        "askFirst": ln["askFirst"]} for ln in links if ln["to"] == agent.id],
             "backend": backend,
+            # What a focused agent's program said it did, newest last.
+            "did": focused.read(agent.id)[-12:] if backend["focused"] else [],
             "alsoLoads": also})
     return out
 
@@ -4211,7 +4243,9 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
                                               for ln in found["links"]) or "none")), file=out)
         b = found["backend"]
         print(plain(f"backend: {b['program'] or '?'} "
-                    + ("can run it" if b["ok"] else f"cannot: {b['why']}")), file=out)
+                    + (f"cannot: {b['why']}" if not b["ok"]
+                       else "focused, not enforced: told to keep to its job, for you only"
+                       if b["focused"] else "can run it")), file=out)
         return 0
     if verb == "check" and len(rest) == 1:
         got = _check_manifest(rest[0], cfg or Config())
@@ -4742,6 +4776,8 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
                       f"not the folder that was checked (it was replaced while this ran); "
                       f"look at it before keeping or deleting it", file=err)
                 return 1
+            import focused
+            focused.forget(agent_id)        # what a focused agent did, with it
             print(f"removed {agent_id}: its folder is now .trash/{name}", file=out)
             return 0
         finally:

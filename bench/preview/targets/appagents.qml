@@ -12,6 +12,8 @@
 //   crew   the Crew map, application agent file-agent selected.
 //   unaccepted  the tab, file-agent approved without what Claude Code also
 //          reads accepted: its card shows the sentence and Accept these.
+//   focused  web-agent approved on Antigravity with a log, memo-agent waiting
+//          to be; focusedmap: the Crew map with that web-agent selected.
 //   clicks Approve on memo-agent with a real click (the approvals list must
 //          then hold the fingerprint the card showed), then Remove on it
 //          (armed, confirmed): `agentvoice app remove memo-agent` is logged
@@ -58,7 +60,7 @@ ShellRoot {
   Settings {
     id: overlay
     readonly property string mode: (Quickshell.env("PREVIEW_ARG") || "tab").split(":")[0]
-    readonly property bool onMap: overlay.mode === "crew" || overlay.mode.indexOf("map") === 0 || overlay.mode === "teamkeys"
+    readonly property bool onMap: overlay.mode === "crew" || overlay.mode === "focusedmap" || overlay.mode.indexOf("map") === 0 || overlay.mode === "teamkeys"
     Component.onCompleted: overlay.open(overlay.onMap ? '{"page":"crew"}' : '{"page":"appagents"}')
 
     property int passed: 0
@@ -365,10 +367,10 @@ ShellRoot {
     }
 
     // "tab:3" scrolls to 3 tenths of the way down, for the shots below the fold
-    // ("unaccepted:3" the same).
+    // ("unaccepted:3" and "focused:3" the same).
     Timer {
       interval: 5000
-      running: overlay.mode === "tab" || overlay.mode === "unaccepted"
+      running: overlay.mode === "tab" || overlay.mode === "unaccepted" || overlay.mode === "focused"
       onTriggered: {
         var f = Number((Quickshell.env("PREVIEW_ARG") || "").split(":")[1] || 0) / 10
         var sc = overlay.pageScroll
@@ -379,10 +381,10 @@ ShellRoot {
     // The crew mode: select the application agent so its inspector is drawn.
     Timer {
       interval: 3500
-      running: overlay.mode === "crew"
+      running: overlay.mode === "crew" || overlay.mode === "focusedmap"
       onTriggered: {
         var page = overlay.findIn(overlay.pageScroll, function(i) { return i.commit !== undefined && i.linksQuarantining !== undefined })
-        if (page) page.select({ kind: "agent", id: "file-agent" })
+        if (page) page.select({ kind: "agent", id: (overlay.mode === "focusedmap" ? "web-agent" : "file-agent") })
       }
     }
 

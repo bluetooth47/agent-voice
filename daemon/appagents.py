@@ -130,6 +130,15 @@ RULES = {
 }
 ENFORCED = "enforced"
 REFUSED = "refused: "
+#: Told, not held to (focused.py): the program is given the rule as part of
+#: its brief and nothing stops it going past. An answer for the person only,
+#: and only at FOCUSED_LEVEL.
+FOCUSED = "focused: "
+FOCUSED_LEVEL = "ask"
+#: The tools a focused program has of its own. Any other (desktop, browser,
+#: mcp:) is a server Agent Voice hands over, which it does only on Claude
+#: Code; `cli:` runs through its own shell.
+FOCUSED_TOOLS = ("web", "read", "edit", "shell")
 #: Where every row starts. A node flips a row only with a recorded turn.
 NOT_BUILT = "refused: not built yet"
 _WHO = {"person": "for you", "callers": "for other agents"}
@@ -144,7 +153,8 @@ def empty_table() -> dict:
 def table_problem(table) -> str:
     """Why `table` is not a support table ("" when it is): exactly the two
     maps, each naming exactly its rules, each answer "enforced" or
-    "refused: <reason>". Anything else refuses every manifest on it."""
+    "refused: <reason>", or for the person "focused: <what stands in>".
+    Anything else refuses every manifest on it."""
     if not isinstance(table, dict) or set(table) != set(RULES):
         return "its support table is not the two maps, person and callers"
     for who, rules in RULES.items():
@@ -154,8 +164,53 @@ def table_problem(table) -> str:
         for rule in rules:
             v = row[rule]
             if not isinstance(v, str) or not (
-                    v == ENFORCED or (v.startswith(REFUSED) and v[len(REFUSED):].strip())):
+                    v == ENFORCED or (v.startswith(REFUSED) and v[len(REFUSED):].strip())
+                    or (who == "person" and v.startswith(FOCUSED)
+                        and v[len(FOCUSED):].strip())):
                 return f"its support table's answer for {rule} {_WHO[who]} is not one it can give"
+    return ""
+
+
+def is_focused(program) -> bool:
+    """Whether `program` (a name, or an adapter) runs an application agent
+    focused: any answer of its table for the person is told, not enforced."""
+    if program in ("", "claude"):
+        return False            # asked on every hook call: no adapters to import
+    try:
+        adapter = adapter_for(program) if isinstance(program, str) else program
+        table = getattr(adapter, "APP_SUPPORT", None)
+        return (table is not None and not table_problem(table)
+                and any(v.startswith(FOCUSED) for v in table["person"].values()))
+    except Exception:  # noqa: BLE001 -- what cannot be read is enforced or refused, by its table
+        return False
+
+
+def level_on(program: str, level):
+    """The level an agent granted `level` runs at on `program`: a focused
+    one always at FOCUSED_LEVEL, whatever was granted (the person's choice,
+    2026-12-22)."""
+    return FOCUSED_LEVEL if is_focused(program) else level
+
+
+def _focused_refusal(manifest: dict, name: str, level) -> str:
+    """What a focused program can be checked for and fails."""
+    if level != FOCUSED_LEVEL:
+        return f"{name} runs a focused agent at Ask only"
+    for tool in manifest.get("tools") or []:
+        if tool not in FOCUSED_TOOLS and not str(tool).startswith("cli:"):
+            return (f"Agent Voice hands the tool {str(tool)[:64]} to Claude Code only, so "
+                    f"{name} would run without it")
+    if manifest.get("notes", "none") != "none":
+        return f"Agent Voice hands its notes to Claude Code only, so {name} would run without them"
+    return _focused_skills(manifest.get("skills"), name)
+
+
+def _focused_skills(skills, name: str) -> str:
+    """A focused program is told to read a skill's file, so it must be one."""
+    for skill in skills or []:
+        if not isinstance(skill, dict) or skill.get("from") not in ("own", "installed"):
+            named = str(skill.get("name") if isinstance(skill, dict) else skill)[:64]
+            return f"the skill {named} is built into Claude Code, so {name} does not have it"
     return ""
 
 
@@ -201,8 +256,10 @@ def backend_refusal(manifest, adapter, who: str, level: str | None = None,
     (the manifest's own when None). Refused: an unknown adapter, one with no
     `APP_SUPPORT` table (the endpoint adapter `openai_compat.py`), a
     malformed table, a rule the manifest needs that the table does not
-    answer "enforced" (every rule on Codex, Gemini, Antigravity and Copilot,
-    whose tables refuse them all), and a level the adapter does not list.
+    answer "enforced" (every rule on Codex, Gemini and Copilot, whose tables
+    refuse them all, and for callers on Antigravity), and a level the
+    adapter does not list. "focused" is let through for the person, and
+    then only what _focused_refusal finds is refused.
     Only Claude Code's table enforces every rule. The reason names the rule. Run at every launch (the
     backend follows the person's choice of model, which changes without the
     manifest changing)."""
@@ -228,13 +285,15 @@ def _backend_refusal(manifest, adapter, who, level, program) -> str:
         return f"{name}: {why}"
     for rule in needed_rules(manifest, who):
         answer = table[who][rule]
-        if answer != ENFORCED:
+        if answer.startswith(REFUSED):
             return (f"{name} cannot enforce {rule} {_WHO[who]}: "
                     f"{answer[len(REFUSED):].strip()[:200]}")
     want = manifest.get("level") if level is None else level
     levels = getattr(adapter, "levels", ())
     if not isinstance(want, str) or not isinstance(levels, tuple) or want not in levels:
         return f"{name} cannot enforce level {_WHO[who]}: it has no “{str(want)[:16]}” level"
+    if is_focused(adapter):
+        return _focused_refusal(manifest, name, want)
     if manifest.get("skills"):
         # Every skill it names reaches it on this program, or it is not
         # started (SK): the person's choice of program can differ from the
@@ -1253,7 +1312,9 @@ def _rules(m: dict, folder_name: str, env, taken_names) -> list[str]:
         # silently not loaded. The launch asks again for the program the
         # person chose (backend_refusal).
         model = m.get("model") if isinstance(m.get("model"), dict) else {}
-        why = skill_delivery(m["skills"], model.get("program", "")).problem
+        suggested = model.get("program", "")
+        why = (_focused_skills(m["skills"], suggested) if is_focused(suggested)
+               else skill_delivery(m["skills"], suggested).problem)
         if why:
             out.append(why)
     for i, ch in enumerate(m.get("changes", []), 1):

@@ -559,7 +559,7 @@ def run_app(*args, setter=None):
 
 AGENT_KEYS = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerprint",
               "approvedFingerprint", "asks", "manifest", "parts", "detected", "approved", "granted",
-              "links", "backend", "alsoLoads"}
+              "links", "backend", "did", "alsoLoads"}
 
 
 def test_app_list_json_is_in_the_frozen_shape(world):
@@ -590,7 +590,7 @@ def test_app_list_json_is_in_the_frozen_shape(world):
                              "model": "haiku", "effort": ""}
     assert fa["links"] == [{"from": "main", "allow": ["ask"], "askFirst": False}]
     assert fa["approved"]["id"] == "file-agent"
-    assert set(fa["backend"]) == {"program", "ok", "person", "callers", "why"}
+    assert set(fa["backend"]) == {"program", "ok", "focused", "person", "callers", "why"}
     assert set(fa["backend"]["person"]) == set(appagents.RULES["person"])
     assert set(fa["backend"]["callers"]) == set(appagents.RULES["callers"])
     # Claude Code's table enforces every rule for both since NCO (noCrewOut,

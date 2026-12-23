@@ -314,7 +314,7 @@ def test_the_published_state_lists_it_and_drops_it_when_the_approval_lapses(d, w
         "id": "web-agent", "label": "Web agent", "name": "web agent", "listen": True,
         "problem": "", "program": "claude"}
     assert entry["alsoLoads"].startswith(runtime.ALSO_LOADS_HEAD)
-    assert fields["app_typing"] == ""
+    assert fields["app_typing"] == "" and fields["app_typing_ok"] == []
     set_listen(world, "web-agent", False)
     poll(d)
     assert d.crew_fields()["app_agents"][0]["listen"] is False
