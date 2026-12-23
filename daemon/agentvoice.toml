@@ -3,7 +3,7 @@
 [wake]
 # Trigger phrase. Must be ordinary English words; Vosk pins it with a
 # grammar, so obscure spellings will not resolve.
-# Tested clean: "hey computer", "hey claude", "hey agent", "hey jarvis".
+# Tested clean: "hey computer", "hey claude", "hey agent".
 phrase = "hey computer"
 
 [timing]

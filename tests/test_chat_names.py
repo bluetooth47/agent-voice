@@ -411,7 +411,7 @@ class TestSearch:
         assert self.ids(three, "wake agent:Sora") == [self.sora]
         assert self.ids(three, "wake agent:main") == [self.theo]
         assert self.ids(three, "wake agent:theo") == [self.theo], "the name it answered under"
-        assert self.ids(three, 'wake agent:"Hey Jarvis"', names={"hey jarvis": "sora"}) == [self.sora]
+        assert self.ids(three, 'wake agent:"Hey Otto"', names={"hey otto": "sora"}) == [self.sora]
         assert set(self.ids(three, "wake agent:sora agent:main")) == {self.theo, self.sora}
         assert self.ids(three, "wake agent:nobody") == []
 

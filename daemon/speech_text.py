@@ -1154,7 +1154,7 @@ def find_command(text: str, mode: str = "alone", names=()) -> Found | None:
     mode -- is found first. Then, if `mode` allows it, one at the start or
     end of what was said ("edges"), or in a clause of its own ("clause"),
     as the policy in each command's `where` permits. `names` are what the
-    agents answer to: for "pass this to …", and so that "Hey Jarvis, keep
+    agents answer to: for "pass this to …", and so that "Hey Otto, keep
     listening" leaves nothing to send.
     """
     text = str(text or "")

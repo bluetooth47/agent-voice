@@ -37,7 +37,7 @@ from typing import Any, Iterator
 from launch_extras import LaunchRefused
 
 from .base import (
-    Adapter, Chunk, Drain, Watchdog, feed, hung_error, installed,
+    Adapter, Chunk, Drain, Watchdog, feed, hung_error, installed, not_installed,
     stop_tree,
     KILL_CODES,
     cut_short_error,
@@ -590,7 +590,7 @@ class Codex(Adapter):
 
     def why_unavailable(self) -> str:
         if not installed("codex"):
-            return "codex is not installed"
+            return not_installed("codex")
         return "codex is not signed in — run: codex login"
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:

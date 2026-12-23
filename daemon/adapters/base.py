@@ -296,6 +296,24 @@ def watched(dog, chunks):
         yield chunk
 
 
+#: How each program is installed, for the line that says it is missing. Omarchy
+#: has an installer for every one but Gemini, which is in Arch's own repository.
+INSTALL_WITH = {
+    "claude": "omarchy install ai cli claude",
+    "codex": "omarchy install ai cli codex",
+    "agy": "omarchy install ai cli agy",
+    "copilot": "omarchy install ai cli copilot",
+    "gemini": "sudo pacman -S gemini-cli",
+}
+
+
+def not_installed(binary: str) -> str:
+    """"codex is not installed" and what to do about it: said on its own, it
+    left the person choosing a program for a new agent with nowhere to go."""
+    how = INSTALL_WITH.get(binary)
+    return f"{binary} is not installed" + (f" — run: {how}" if how else "")
+
+
 def installed(binary: str) -> bool:
     """True only when the command is really there, not a cold stub.
 

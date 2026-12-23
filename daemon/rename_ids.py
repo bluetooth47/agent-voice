@@ -1,0 +1,258 @@
+"""Give agents new ids, carrying everything kept under the old ones
+(the bug backlog, 2026-12-22).
+
+An agent's id is made from its first name and never changes by itself, so an
+agent offered "jarvis" as a name and called Hazel ever since is still
+`jarvis-ajc` underneath. This moves such an id:
+
+    agentvoice agents rename-ids OLD=NEW [OLD=NEW ...]           what it would do
+    agentvoice agents rename-ids OLD=NEW [OLD=NEW ...] --apply   do it
+
+What moves: the settings (the agent's entry, the crew links, quarantine and
+every other list of ids), its folder, its chats and their sessions, its
+notes' authorship, its figures, its place on the Crew map, its environment.
+What does not: the audit log, which says what happened under the name it
+happened under, and the trash.
+
+It refuses while the service runs: the daemon holds chats and settings in
+memory and would write the old ids back. Everything it changes is copied
+aside first, and a failure part way puts all of it back. The way back
+afterwards is the same command the other way round.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import agentfs
+import paths
+
+PLUGIN = "duaneoca.agentvoice"
+ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+RESERVED = {"main", "guide", agentfs.COMMUNAL}
+#: Fields that hold words, not ids. An id is matched whole everywhere else,
+#: but an agent may be *called* what its id is, or a message may be one word.
+WORDS = {"name", "label", "title", "text", "heard", "reply", "said", "summary",
+         "description", "instructions", "phrase", "query", "note", "display",
+         # A voice or a program may share an agent's plain-word id.
+         "mainName", "voice", "model", "agent", "program", "endpointModel", "effort"}
+
+
+class RenameError(Exception):
+    """Nothing was changed, and why."""
+
+
+def swap(value, ids: dict[str, str], field: str = ""):
+    """`value` with every whole string, and every key, that is an old id
+    made the new one, except in the fields that hold words."""
+    if isinstance(value, dict):
+        return {ids.get(k, k): swap(v, ids, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [swap(v, ids, field) for v in value]
+    if isinstance(value, str) and field not in WORDS:
+        return ids.get(value, value)
+    return value
+
+
+def _state_home() -> Path:
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+
+
+def stores() -> list[Path]:
+    """Every JSON file that may hold an agent's id."""
+    data, out = paths.DATA_DIR, []
+    for folder, pattern in ((data / "chats", "*.json"), (data / "stats", "*.json"),
+                            (paths.AGENTS_DIR / ".transfers", "*.json"),
+                            (paths.AGENTS_DIR, ".state.json"),
+                            (paths.AGENTS_DIR, "*/notes/.meta.json"),
+                            (paths.COMMUNAL_DIR, "notes/.meta.json"),
+                            (paths.CONFIG_DIR, "agent-env.json"),
+                            (_state_home() / "agentvoice", "crew-layout.json"),
+                            (_state_home() / "agentvoice", "tools-notice.json")):
+        out += [p for p in sorted(folder.glob(pattern)) if p.is_file() and not p.is_symlink()]
+    return out
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Into place by rename, keeping the file's mode."""
+    mode = path.stat().st_mode & 0o777
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.rename")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def service_running() -> bool:
+    """Anything but a clear "no" counts as running."""
+    try:
+        got = subprocess.run(["systemctl", "--user", "is-active", "agentvoice"],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return got not in ("inactive", "failed", "unknown")
+
+
+def save_setting(key: str, value) -> None:
+    done = subprocess.run(["omarchy", "bar", "set", PLUGIN, key, json.dumps(value), "--json"],
+                          capture_output=True, text=True, timeout=30)
+    if done.returncode != 0:
+        raise RenameError(f"{key} could not be saved: "
+                          f"{(done.stderr or done.stdout).strip()[-200:] or 'no reason given'}")
+
+
+def parse(pairs: list[str]) -> dict[str, str]:
+    ids: dict[str, str] = {}
+    for p in pairs:
+        old, eq, new = p.partition("=")
+        if not eq or not ID.fullmatch(old) or not ID.fullmatch(new):
+            raise RenameError(f"{p!r} is not OLD=NEW, two ids of letters, digits and dashes")
+        if old in RESERVED or new in RESERVED:
+            raise RenameError(f"{p}: {old if old in RESERVED else new} is kept for Agent Voice itself")
+        if old in ids or new in ids.values():
+            raise RenameError(f"{p}: that id is named twice")
+        ids[old] = new
+    if set(ids) & set(ids.values()):
+        raise RenameError("an id cannot be both given up and taken in one go")
+    return ids
+
+
+def plan(ids: dict[str, str], settings: dict, taken=()) -> dict:
+    """What would change: {"settings": {key: new value}, "files": [(path,
+    new bytes)], "folders": [(old, new)]}. Reads only; raises RenameError
+    for anything that makes the whole of it unsafe."""
+    entries = settings.get("voiceAgents")
+    have = {e.get("id") for e in entries if isinstance(e, dict)} if isinstance(entries, list) else set()
+    for old, new in ids.items():
+        if old not in have:
+            raise RenameError(f"no agent in the settings has the id {old}")
+        if new in have or new in set(taken) or os.path.lexists(paths.AGENTS_DIR / new):
+            raise RenameError(f"{new} is taken")
+        inbox = paths.RUNTIME_DIR / "crew" / "inbox" / f"{old}.jsonl"
+        if inbox.exists() and inbox.stat().st_size:
+            raise RenameError(f"{old} has a message waiting, signed for that id; "
+                              "let it be delivered first")
+    changed = {}
+    for key, value in settings.items():
+        new_value = swap(value, ids, key)
+        if new_value != value:
+            if key == "appAgentApprovals":
+                # An approval is for one manifest under one id. Never carried.
+                raise RenameError("an application agent's approval names that id")
+            changed[key] = new_value
+    files = []
+    for path in stores():
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            raise RenameError(f"{path} cannot be read ({e.strerror})") from None
+        if not any(old.encode() in raw for old in ids):
+            continue
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            raise RenameError(f"{path} is not JSON, so what it says about an agent "
+                              "cannot be moved") from None
+        moved = swap(value, ids)
+        if moved != value:
+            indent = 1 if raw.count(b"\n") > 2 else None
+            files.append((path, json.dumps(moved, ensure_ascii=False, indent=indent).encode()))
+    folders = [(paths.AGENTS_DIR / o, paths.AGENTS_DIR / n) for o, n in ids.items()
+               if (paths.AGENTS_DIR / o).is_dir()]
+    return {"settings": changed, "files": files, "folders": folders}
+
+
+def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None = None) -> Path:
+    """Do it, or put back everything done so far and raise. Returns the
+    folder the old copies are in."""
+    root = backup_root or paths.DATA_DIR / "backups"
+    paths.private_dir(root)
+    kept = root / f"rename-ids-{time.strftime('%Y-%m-%d-%H%M%S')}"
+    kept.mkdir(mode=0o700)
+    old_settings = {k: settings[k] for k in p["settings"]}
+    (kept / "settings.json").write_text(json.dumps(old_settings, indent=1, ensure_ascii=False))
+    os.chmod(kept / "settings.json", 0o600)
+    copies = []
+    for i, (path, _) in enumerate(p["files"]):
+        copy = kept / f"{i:04d}-{path.name.lstrip('.')}"
+        shutil.copy2(path, copy)
+        copies.append((path, copy))
+    (kept / "files.json").write_text(json.dumps([[str(a), b.name] for a, b in copies], indent=1))
+    undo = []
+    try:
+        # Files first, by their old paths: a notes list sits in a folder
+        # that is about to move.
+        for (path, data), (_, copy) in zip(p["files"], copies):
+            undo.append(lambda path=path, copy=copy: _write(path, copy.read_bytes()))
+            _write(path, data)
+        for old, new in p["folders"]:
+            os.rename(old, new)
+            undo.append(lambda old=old, new=new: os.rename(new, old))
+        for key, value in p["settings"].items():
+            undo.append(lambda key=key: save(key, old_settings[key]))
+            save(key, value)
+    except BaseException as e:
+        stuck = []
+        for back in reversed(undo):
+            try:
+                back()
+            except Exception as again:                 # keep putting the rest back
+                stuck.append(str(again))
+        if stuck:
+            raise RenameError(f"it failed ({e}) and not all of it could be put back "
+                              f"({'; '.join(stuck)}); the old copies are in {kept}") from e
+        if isinstance(e, Exception):
+            raise RenameError(f"nothing was changed: {e}") from e
+        raise
+    return kept
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="agentvoice agents rename-ids",
+                                 description="Give agents new ids, and move everything kept under the old ones.")
+    ap.add_argument("pairs", nargs="+", metavar="OLD=NEW")
+    ap.add_argument("--apply", action="store_true", help="do it; without this, only say what would change")
+    a = ap.parse_args(argv)
+    from chats import ChatStore
+    from runtime import Config
+    from speech_text import safe_for_terminal as safe
+    try:
+        ids = parse(a.pairs)
+        if a.apply and service_running():
+            raise RenameError("stop Agent Voice first (agentvoice stop): it keeps the old ids "
+                              "in memory and would write them back")
+        with agentfs._locked(), ChatStore()._locked():
+            cfg = Config()
+            if not cfg.settings_readable():
+                raise RenameError("the settings cannot be read")
+            settings = cfg._from_shell_json()
+            p = plan(ids, settings, taken=cfg.app_ids()[0])
+            for old, new in ids.items():
+                print(f"{old} → {new}")
+            print(f"  settings: {', '.join(sorted(p['settings'])) or 'none'}")
+            print(f"  files:    {len(p['files'])}")
+            print(f"  folders:  {len(p['folders'])}")
+            if not a.apply:
+                print("Nothing was changed. Add --apply to do it.")
+                return 0
+            kept = apply(p, settings)
+        print(f"Done. The old copies are in {kept}. Start Agent Voice again: agentvoice start")
+        return 0
+    except (RenameError, agentfs.AgentFsError, OSError) as e:
+        print(f"agentvoice agents rename-ids: {safe(str(e))}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    with contextlib.suppress(BrokenPipeError):
+        sys.exit(main(sys.argv[1:]))

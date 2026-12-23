@@ -957,7 +957,7 @@ from speech_text import is_take_over, pass_command  # noqa: E402
     ("pass this chat to sora, and ask her about the weather",
      ("sora", "ask her about the weather")),
     ("Please send the conversation to Sora", ("sora", "")),
-    ("pass it over to hey jarvis and then summarize it", ("hey jarvis", "summarize it")),
+    ("pass it over to hey otto and then summarize it", ("hey otto", "summarize it")),
     ("pass to Sora", ("sora", "")),
     ("pass this to the left", ("", "")),
     ("move this to a terminal", ("", "")),
@@ -966,7 +966,7 @@ from speech_text import is_take_over, pass_command  # noqa: E402
     ("tell sora to pass this to theo", ("", "")),
 ])
 def test_pass_command(said, want):
-    assert pass_command(said, ["sora", "theo", "hey jarvis", "jarvis"]) == want
+    assert pass_command(said, ["sora", "theo", "hey otto", "otto"]) == want
 
 
 @pytest.mark.parametrize("said, want", [
@@ -3048,7 +3048,7 @@ class TestInbox:
         with in_turn(d, "main"):
             assert call(d, "main", "message_agent", {"to": "sora", "text": f"x {CALL_MARK}"})["ok"]
         moved = (d.collab.root / "inbox" / "sora.jsonl").read_bytes()
-        (d.collab.root / "inbox" / "jarvis-ajc.jsonl").write_bytes(moved)
+        (d.collab.root / "inbox" / "hazel.jsonl").write_bytes(moved)
         assert d.collab.deliveries(d.crew["hazel"]) == ""
 
 

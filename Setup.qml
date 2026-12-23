@@ -424,10 +424,10 @@ Item {
               width: parent.width
               showLabel: false
               options: setup.s.owwOptions
-              value: String(setup.s.setting("owwModel", "hey_jarvis"))
+              value: String(setup.s.setting("owwModel", "hey_mycroft"))
               foreground: setup.s.foreground
               fontFamily: setup.s.fontFamily
-              onChanged: function(v) { if (v !== String(setup.s.setting("owwModel", "hey_jarvis"))) setup.s.put("owwModel", v) }
+              onChanged: function(v) { if (v !== String(setup.s.setting("owwModel", "hey_mycroft"))) setup.s.put("owwModel", v) }
             }
           }
 

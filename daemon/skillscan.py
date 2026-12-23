@@ -762,6 +762,52 @@ def import_path(path: str, target: str) -> dict:
     return _recorded(agentfs.import_skill(target, folder.name, folder))
 
 
+def addable(cfg, agent_id: str, scanned=None) -> dict:
+    """What "Add a skill" on an agent's page offers: every skill on this
+    machine the agent does not have, one per name, each with the command
+    that gives it a copy. `via` "import" is one found outside Agent Voice
+    (`source` is its id), "copy" one in another agent's folder or Communal's
+    (`source` is that folder's id). One that cannot be added is listed with
+    `blocked`, why, so a skill the person knows they have is never just
+    absent. An agent whose program takes no skills is offered none."""
+    agents = _agents(cfg)
+    me = next((a for a in agents if a["id"] == agent_id), None)
+    if me is None:
+        raise agentfs.AgentFsError(f"no agent has the id {agent_id!r}")
+    if me["delivery"] == "none":
+        return {"skills": [], "takes_skills": False, "problems": []}
+    scanned = scanned if scanned is not None else scan()
+    external = scanned.get("skills") or []
+    folder = agentfs.skills(agentfs.COMMUNAL)
+    mine = agentfs.skills(agent_id)
+    view = agent_view(me["program"], cfg.skills_off_for(me["agent_id"]), mine, folder,
+                      external, me["delivery"], me["takes_communal"])
+    # Its own folder's by name even when one is broken: the name is taken.
+    taken = set(has_names(view, agent_id, me["takes_communal"])) | {s["name"] for s in mine}
+    out: dict[str, dict] = {}
+
+    def offer(name, via, source, where, s, blocked):
+        if name in taken:
+            return
+        row = {"name": name, "description": s.get("description", ""), "where": where,
+               "via": via, "source": source, "blocked": blocked}
+        # The first that can be added wins its name; else the first there is.
+        if name not in out or (out[name]["blocked"] and not blocked):
+            out[name] = row
+
+    for a in [None] + [a for a in agents if a["id"] != agent_id]:
+        frm = a["id"] if a else agentfs.COMMUNAL
+        for s in agentfs.skills(frm) if a else folder:
+            offer(s["name"], "copy", frm, f"{a['label']}'s folder" if a else "Communal's folder",
+                  s, s.get("problem") or needs_confirm(cfg, frm, agent_id))
+    for s in external:
+        # Copied under its folder's name, so that is the name to compare.
+        offer(s["folder"], "import", s["id"], s["source_label"], s,
+              s.get("problem") or s.get("copy_problem") or "")
+    rows = sorted(out.values(), key=lambda r: (bool(r["blocked"]), r["name"]))
+    return {"skills": rows, "takes_skills": True, "problems": scanned.get("problems") or []}
+
+
 def _recorded(got: dict) -> dict:
     import transfer
     rec = transfer.record_import(got["target"], got["name"])
@@ -791,6 +837,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("lanes", help="every skill, in its owner's lane")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("communal", help="every skill, who has it, and which are communal")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("addable", help="the skills an agent does not have, and could be given")
+    p.add_argument("agent", help="an agent's folder id")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("import", help="give an agent or Communal a copy of a skill found here")
     p.add_argument("source", help="its id, from `lanes --json`, or a folder's path (with a /)")
@@ -830,6 +879,19 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {safe(s['name'])}  [{safe(s['source_label'])}]  {safe(s['id'])}")
                 for p in got["problems"]:
                     print(f"  ! {safe(p)}")
+            return 0
+        if a.cmd == "addable":
+            from runtime import Config
+            got = addable(Config(), a.agent)
+            if a.json:
+                print(json.dumps(got))
+            else:
+                from speech_text import safe_for_terminal as safe
+                if not got["takes_skills"]:
+                    print("its program takes no skills")
+                for s in got["skills"]:
+                    print(safe(f"{s['name']}  [{s['where']}]  {s['source']}"
+                               + (f"  cannot be added: {s['blocked']}" if s["blocked"] else "")))
             return 0
         if a.cmd == "communal":
             from runtime import Config

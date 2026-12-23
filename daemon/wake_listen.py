@@ -3370,6 +3370,7 @@ class Daemon:
             name = self.main_program() or ""
             self.state.describe(agent=name, level="ask", levels=["ask"],
                                 posture=explain_agent(name) or "no agent",
+                                main_problem=explain_agent(name),
                                 **self.crew_fields())
             return
         # An endpoint takes precedence over the desktop's agent, which is a

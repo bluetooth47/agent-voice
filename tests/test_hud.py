@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -284,6 +287,37 @@ def test_the_four_readout_settings_exist_in_all_three_places():
     assert schema["hudSize"]["options"] == ["locked", "dynamic"]
     assert schema["hudPosition"]["options"] == ["top", "bottom"]
     assert schema["hudTextSize"]["options"] == ["small", "medium", "large"]
+
+
+def test_the_monitor_setting_exists_in_all_three_places():
+    import runtime
+    manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
+    schema = {k["key"]: k for k in manifest["schema"]}
+    assert manifest["defaults"]["hudMonitor"] == schema["hudMonitor"]["defaultValue"] == ""
+    assert runtime.DEFAULTS["hudMonitor"] == ""
+    assert 'page.s.put("hudMonitor"' in _code(ROOT / "pages" / "OtherSettingsPage.qml")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node")
+@pytest.mark.parametrize("chosen, bars, focused, want", [
+    ("DP-6", ["DP-5", "DP-6", "DP-7"], "DP-5", "DP-6"),   # the one chosen, not the focused
+    ("", ["DP-5", "DP-6"], "DP-6", "DP-6"),               # none chosen: follows the focus
+    ("HDMI-A-1", ["DP-5", "DP-6"], "DP-6", "DP-6"),       # chosen but unplugged: as if none
+    ("DP-6", ["DP-5"], "DP-5", ""),                       # one bar: nothing to choose
+])
+def test_the_readout_goes_to_the_monitor_chosen(chosen, bars, focused, want):
+    """Run readoutScreen() as Panel.qml has it."""
+    import popup_js as js
+    body = js.function("readoutScreen")
+    got = js.run(f"""
+voice.pref = function(k, d) {{ return k === "hudMonitor" ? {json.dumps(chosen)} : d; }};
+voice.moduleName = "m";
+voice.bar = {{
+  moduleWidgets: function() {{ return {json.dumps(bars)}.map(function(n) {{ return {{ screenName: n }}; }}); }},
+  focusedScreenName: function() {{ return {json.dumps(focused)}; }}
+}};
+result = ({body[body.index("function"):]})();""")
+    assert got == want
 
 
 def test_an_unreadable_value_falls_back_to_the_steady_one():

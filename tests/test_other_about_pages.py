@@ -28,7 +28,7 @@ SETTINGS = (ROOT / "Settings.qml").read_text()
 
 #: What Display wrote before M26, and Other settings writes now: nothing
 #: added, nothing lost.
-KEYS = {"hud", "hudLingerMs", "hudSize", "hudKeepReply", "hudPosition", "hudTextSize",
+KEYS = {"hud", "hudMonitor", "hudLingerMs", "hudSize", "hudKeepReply", "hudPosition", "hudTextSize",
         "hudLayout", "agentsPanel", "yieldToRecorders", "logSpeech", "keepStats"}
 
 

@@ -469,7 +469,7 @@ NOTE_WORDS = ("agentvoice notes move", "agentvoice notes copy", "agentvoice note
 #: Since M17 also `agents duplicate`, `reset` and `unreset`, and `agents env
 #: ID set|unset|clear` (`env ID list` and `flags check` only read).
 FOLDER_WORDS = re.compile(
-    r"(?:agentvoice agents|agentfs\.py) (?:"
+    r"rename_ids\.py(?![\w-])|(?:agentvoice agents|agentfs\.py) (?:rename-ids(?![\w-])|"
     r"(?:write|revert|ack|trash|restore|create|migrate)(?![\w-])(?! --dry-run)"
     r"|traits set(?![\w-])"
     r"|notes \S+ (?:write|lock|unlock|restore)(?![\w-])"

@@ -24,7 +24,7 @@ b = store.record(chat_id=None, agent_id="", agent_label="Theo", backend="claude"
                  exchange={"transcript": "What is the synthetic weather today?",
                            "reply": "Mild and grey, as synthetic weather tends to be."},
                  now=now - 3600)
-store.share(b, "jarvis-ajc")
+store.share(b, "otto-ajc")
 store.record(chat_id=None, agent_id="", agent_label="Theo", backend="claude",
              session_id="s-theo-3", project_dir="/tmp",
              exchange={"transcript": "Name three synthetic colours.",

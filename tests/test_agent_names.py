@@ -23,17 +23,17 @@ from conftest import ROOT
 
 class TestIds:
     def test_an_old_agent_gets_its_wake_phrase_as_its_id(self, cfg_factory):
-        cfg = cfg_factory(voiceAgents=[{"name": "hey jarvis"}, {"name": "friday"}])
-        assert [a["id"] for a in cfg.agents()] == ["hey-jarvis", "friday"]
+        cfg = cfg_factory(voiceAgents=[{"name": "hey otto"}, {"name": "friday"}])
+        assert [a["id"] for a in cfg.agents()] == ["hey-otto", "friday"]
 
     def test_the_old_id_is_what_the_panel_already_called_it(self, cfg_factory):
         from agents_panel import slug
-        cfg = cfg_factory(voiceAgents=[{"name": "hey jarvis"}])
-        assert cfg.agents()[0]["id"] == slug("hey jarvis")
+        cfg = cfg_factory(voiceAgents=[{"name": "hey otto"}])
+        assert cfg.agents()[0]["id"] == slug("hey otto")
 
     def test_a_saved_id_is_kept(self, cfg_factory):
-        cfg = cfg_factory(voiceAgents=[{"name": "nova", "id": "jarvis-k3f9"}])
-        assert cfg.agents()[0]["id"] == "jarvis-k3f9"
+        cfg = cfg_factory(voiceAgents=[{"name": "nova", "id": "otto-k3f9"}])
+        assert cfg.agents()[0]["id"] == "otto-k3f9"
 
     @pytest.mark.parametrize("bad", ["", "  ", "Has Caps", "-lead", "a/b", "x" * 49,
                                      "main", 7, None, ["a"]])
@@ -64,8 +64,8 @@ class TestIds:
 
 class TestNames:
     def test_a_missing_name_is_the_wake_phrase_capitalised(self, cfg_factory):
-        cfg = cfg_factory(voiceAgents=[{"name": "hey jarvis"}])
-        assert cfg.agents()[0]["label"] == "Hey Jarvis"
+        cfg = cfg_factory(voiceAgents=[{"name": "hey otto"}])
+        assert cfg.agents()[0]["label"] == "Hey Otto"
 
     def test_a_name_is_any_text(self, cfg_factory):
         cfg = cfg_factory(voiceAgents=[{"name": "theo", "label": "Théo — the 2nd!"}])
@@ -130,7 +130,7 @@ def recon(daemon, monkeypatch):
     monkeypatch.setattr(wake_listen, "load_adapter", load)
     monkeypatch.setattr(wake_listen, "takes_effort", lambda a: True)
     monkeypatch.setattr(wake_listen, "takes_model", lambda a: True)
-    daemon.pipe = type("P", (), {"phrase": "computer", "names": ["jarvis", "nova"],
+    daemon.pipe = type("P", (), {"phrase": "computer", "names": ["otto", "nova"],
                                  "unheard": {}})()
     daemon.make_speaker = lambda voice: Voice(voice, [])
     daemon.agent = SlowAgent()
@@ -140,7 +140,7 @@ def recon(daemon, monkeypatch):
 
 class TestRename:
     def test_a_new_name_and_wake_phrase_keep_the_conversation(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "id": "j1"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "id": "j1"}]
         recon.reconcile_crew()
         p = recon.crew["j1"]
         p.session_id = "keep"
@@ -153,7 +153,7 @@ class TestRename:
         assert (p.name, p.label, p.id) == ("nova", "Research", "j1")
 
     def test_the_hook_is_handed_the_id_not_the_name(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "id": "j1"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "id": "j1"}]
         recon.reconcile_crew()
         assert recon.built[0][1]["named"] == "j1"
 
@@ -211,7 +211,7 @@ class TestHook:
         work = tmp_path / "work"
         work.mkdir()
         self.values = {"voiceAgents": [
-            {"name": "jarvis", "id": "j1", "agent": "claude", "level": "edits",
+            {"name": "otto", "id": "j1", "agent": "claude", "level": "edits",
              "projectDir": str(work), "label": "Research"}]}
         monkeypatch.setattr(runtime, "Config", lambda: cfg_factory(**self.values))
         monkeypatch.setattr(permission_hook, "GRANTS", tmp_path / "grants")
@@ -224,7 +224,7 @@ class TestHook:
         assert hook._settings()[0] == "edits"
 
     def test_an_id_nobody_has_is_asked_about(self, hook, monkeypatch):
-        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "jarvis"])
+        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "otto"])
         assert hook._settings() == ("ask", None)
 
     def test_a_grant_survives_a_rename(self, hook):

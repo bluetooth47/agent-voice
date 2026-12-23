@@ -35,7 +35,7 @@ COMPUTER K AH0 M P Y UW1 T ER0
 HEY HH EY1
 SARAH S EH1 R AH0
 SARAH S AA1 R AH0
-JARVIS JH AA1 R V IH0 S
+OTTO AA1 T OW0
 THEO TH IY1 OW0
 """
 
@@ -160,7 +160,7 @@ class FakeSherpa:
         self.heard = ""
 
     def knows(self, word):
-        return word.lower() in {"hey", "computer", "sarah", "jarvis"}
+        return word.lower() in {"hey", "computer", "sarah", "otto"}
 
     def listen_for(self, phrases, threshold, also=None, short_boost=None):
         self.phrases, self.threshold = list(phrases), threshold
@@ -241,9 +241,9 @@ def test_threshold_and_names_change_the_stream_not_the_model(monkeypatch, tmp_pa
     pipe.apply(cfg)
     assert pipe._sherpa.streams[-1] == (("computer", "sarah"), 0.40)
 
-    cfg["names"] = ["sarah", "jarvis"]
+    cfg["names"] = ["sarah", "otto"]
     pipe.apply(cfg)
-    assert pipe._sherpa.streams[-1] == (("computer", "sarah", "jarvis"), 0.40)
+    assert pipe._sherpa.streams[-1] == (("computer", "sarah", "otto"), 0.40)
 
     assert FakeSherpa.built == 1, "a slider move or a new agent reloaded the model"
 
@@ -260,10 +260,10 @@ def test_nothing_changed_means_no_new_stream(monkeypatch, tmp_path):
 def test_a_new_phrase_does_rebuild(monkeypatch, tmp_path):
     pipe, cfg = _pipe(monkeypatch, tmp_path)
     pipe.apply(cfg)
-    cfg["phrase"] = "hey jarvis"
+    cfg["phrase"] = "hey otto"
     pipe.apply(cfg)
     assert FakeSherpa.built == 2
-    assert pipe._sherpa.phrases[0] == "hey jarvis"
+    assert pipe._sherpa.phrases[0] == "hey otto"
 
 
 def test_it_is_fed_below_the_gate_and_says_which_phrase(monkeypatch, tmp_path):
@@ -307,9 +307,9 @@ def test_after_a_fallback_a_new_name_reaches_the_vosk_grammar(monkeypatch, tmp_p
     pipe.apply(cfg)
     assert len(pipe._vosk_built) == 1, "a settled fallback must not rebuild every poll"
 
-    cfg["names"] = ["sarah", "jarvis"]
+    cfg["names"] = ["sarah", "otto"]
     pipe.apply(cfg)
-    assert pipe._vosk_built[-1] == ("computer", ("sarah", "jarvis"))
+    assert pipe._vosk_built[-1] == ("computer", ("sarah", "otto"))
 
 
 def test_a_phrase_word_it_lacks_falls_back_with_the_reason(monkeypatch, tmp_path, capsys):

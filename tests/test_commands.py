@@ -40,7 +40,7 @@ REAL_RECORDING_ELSEWHERE = wake_listen.Daemon.__dict__["recording_elsewhere"]
 REAL_LOCKED_NOW = wake_listen.Daemon.__dict__["locked_now"]
 
 FIXTURES = ROOT / "tests" / "fixtures" / "commands"
-NAMES = ("sora", "theo", "hey jarvis", "jarvis")
+NAMES = ("sora", "theo", "hey otto", "otto")
 
 
 # --- the table -----------------------------------------------------------------
@@ -300,7 +300,7 @@ def test_what_is_left_is_the_request_and_nothing_else():
     found = find_command("Okay, I'm going to take notes, and keep listening, "
                          "because I might pause.", "clause")
     assert found.rest == "Okay, I'm going to take notes, because I might pause."
-    found = find_command("Hey Jarvis, keep listening.", "edges", ("hey jarvis",))
+    found = find_command("Hey Otto, keep listening.", "edges", ("hey otto",))
     assert found.rest == ""                 # a name and a greeting say nothing
     found = find_command("No, keep listening.", "edges")
     assert found.rest == "No"               # an answer is not filler

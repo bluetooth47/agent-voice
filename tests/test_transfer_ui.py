@@ -45,8 +45,13 @@ def test_confirm_is_added_only_in_the_two_confirmed_functions():
 
 
 def test_no_page_moves_copies_imports_or_undoes_a_skill():
+    """"Add a skill" on an agent's page is the one exception (the user's
+    decision, 2026-12-22): it copies in and undoes that, and never moves."""
     for path in overlay_qml():
         src = scan(path).nocomment
+        if path.name == "SkillAdder.qml":
+            assert '"skills", "move"' not in src
+            continue
         for verb in ("move", "copy", "import", "undo"):
             assert f'"skills", "{verb}"' not in src, (path.name, verb)
         assert "transferSkill" not in src and "importSkill" not in src, path.name

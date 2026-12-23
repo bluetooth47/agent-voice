@@ -638,14 +638,18 @@ def test_reading_the_lanes_is_not_asked():
     assert hook.orders_write("Bash", {"command": "agentvoice skills lanes --json"}) == ""
 
 
-def test_the_import_stays_a_cli_verb_and_no_page_reaches_it():
-    """Phase M31 took Give a copy off Agent details (the user's decision,
-    2026-11-27); `agentvoice skills import` stays, refusing a copy into
-    Communal without --confirm (tested above), until the delegation flow
-    decides how it comes back. No page builds it."""
+def test_one_control_imports_a_skill_and_never_into_communal():
+    """Phase M31 took Give a copy off Agent details; the user asked for it
+    back as "Add a skill" (2026-12-22): one agent, a click, an Undo. It is
+    the only QML that builds the import, always for the agent on the page,
+    and it never passes --confirm: a copy into Communal, or out of a
+    quarantined agent, stays refused there."""
     from qml_scan import overlay_qml, scan
-    for path in overlay_qml():
-        assert '"skills", "import"' not in scan(path).nocomment, path.name
+    built = [p.name for p in overlay_qml() if '"skills", "import"' in scan(p).nocomment]
+    assert built == ["SkillAdder.qml"]
+    adder = scan(ROOT / "ui" / "SkillAdder.qml").nocomment
+    assert "--confirm" not in adder and '"communal"' not in adder
+    assert '["agentvoice", "skills", "import", skill.source, agentId]' in adder
     import contextlib
     import io
     with contextlib.redirect_stdout(io.StringIO()) as out, pytest.raises(SystemExit):
@@ -973,3 +977,52 @@ def test_a_name_in_two_of_codexs_folders_is_one_skill(cfg_factory, tmp_path):
     got = skillscan.lanes(cfg)
     assert [s["source"] for s in got["lanes"][0]["skills"]] == ["codex-user"]
     assert got["unused"] == []
+
+
+# --- "Add a skill" on an agent's page (bug backlog, batch 4) ----------------------
+
+def _sora(cfg_factory, **kw):
+    return cfg_factory(voiceAgents=[{"id": "sora", "name": "sora", "agent": "codex", **kw}])
+
+
+def test_addable_offers_what_the_agent_does_not_have_and_how_to_add_it(cfg_factory):
+    write_skill(claude_home() / "skills" / "weekly", "weekly")
+    write_skill(codex_home() / "skills" / "deploy", "deploy")
+    own("main", "tea")
+    own("sora", "mine")
+    got = {s["name"]: s for s in skillscan.addable(_sora(cfg_factory), "sora")["skills"]}
+    # Codex finds its own, and hers is hers: neither is offered.
+    assert set(got) == {"weekly", "tea"}
+    assert (got["weekly"]["via"], got["weekly"]["source"]) == ("import", "claude-user:weekly")
+    assert (got["tea"]["via"], got["tea"]["source"]) == ("copy", "main")
+    # Each row's command works, and what was added is not offered again.
+    skillscan.import_skill(got["weekly"]["source"], "sora")
+    import transfer
+    transfer.copy(got["tea"]["source"], "tea", "sora")
+    assert skillscan.addable(_sora(cfg_factory), "sora")["skills"] == []
+    assert {s["name"] for s in agentfs.skills("sora")} == {"mine", "weekly", "tea"}
+
+
+def test_addable_lists_one_that_cannot_be_added_last_with_why(cfg_factory):
+    write_skill(claude_home() / "skills" / "aaa", "aaa", text="no front matter")
+    write_skill(claude_home() / "skills" / "zzz", "zzz")
+    rows = skillscan.addable(_sora(cfg_factory), "sora")["skills"]
+    assert [r["name"] for r in rows] == ["zzz", "aaa"]
+    assert rows[0]["blocked"] == "" and rows[1]["blocked"]
+
+
+def test_addable_does_not_offer_a_quarantined_agents_skill(cfg_factory):
+    own("main", "tea")
+    cfg = _sora(cfg_factory)
+    cfg._values["crewQuarantine"] = ["main"]
+    row, = skillscan.addable(cfg, "sora")["skills"]
+    assert "quarantined" in row["blocked"]
+
+
+def test_addable_is_empty_for_a_program_that_takes_no_skills_and_refuses_a_stranger(cfg_factory, monkeypatch):
+    own("main", "tea")
+    monkeypatch.setattr(agentfs, "delivery_of", lambda program: ("none", "none"))
+    got = skillscan.addable(_sora(cfg_factory), "sora")
+    assert got["takes_skills"] is False and got["skills"] == []
+    with pytest.raises(agentfs.AgentFsError):
+        skillscan.addable(_sora(cfg_factory), "ghost")

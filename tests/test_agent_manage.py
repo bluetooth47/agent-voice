@@ -99,13 +99,13 @@ def test_a_reset_keeps_who_it_is_and_nothing_else():
 
 def test_a_copys_name_is_its_own():
     assert agent_manage.copy_name("sora", set()) == "sora copy"
-    assert agent_manage.copy_name("hey jarvis", {"jarvis copy"}) == "jarvis second copy"
+    assert agent_manage.copy_name("hey otto", {"otto copy"}) == "otto second copy"
     assert agent_manage.copy_name("", set()) == "agent copy"
     taken = {f"sora {w}" for w in agent_manage._COPY_WORDS}
     with pytest.raises(agent_manage.Refused):
         agent_manage.copy_name("sora", taken)
     import runtime
-    for name in ("sora copy", "jarvis second copy", "agent copy"):
+    for name in ("sora copy", "otto second copy", "agent copy"):
         assert runtime._AGENT_NAME.fullmatch(name)
 
 

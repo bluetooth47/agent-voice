@@ -41,6 +41,7 @@ SettingRow 1.0 SettingRow.qml
 SettingsSearch 1.0 SettingsSearch.qml
 SettingsStore 1.0 SettingsStore.qml
 SidebarNav 1.0 SidebarNav.qml
+SkillAdder 1.0 SkillAdder.qml
 SkillCard 1.0 SkillCard.qml
 SliderRow 1.0 SliderRow.qml
 StageBlock 1.0 StageBlock.qml

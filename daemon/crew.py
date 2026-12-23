@@ -38,7 +38,7 @@ FLOOR_LEASE_S = 1.5
 #: agent by then, this one's moment has passed.
 FOLLOW_UP_STALE_S = 2.0
 
-#: Said before a name and not part of it: "hey jarvis, ..." is for jarvis.
+#: Said before a name and not part of it: "hey otto, ..." is for otto.
 _GREETINGS = ("hey", "okay", "ok", "hi")
 
 _EDGE = re.compile(r"^[^\w']+|[^\w']+$")
@@ -218,8 +218,8 @@ def route(text: str, names) -> tuple[str, str]:
     """Who `text` is addressed to, and what is left of it once the name is off.
 
     ("", text) when it does not open with one of `names`. A name counts only
-    at the very start -- "ask jarvis about it" is not for jarvis -- and may
-    follow a greeting: "Hey Jarvis, what time is it?" is ("jarvis", "what
+    at the very start -- "ask otto about it" is not for otto -- and may
+    follow a greeting: "Hey Otto, what time is it?" is ("otto", "what
     time is it?"). Matched on whole words, longest name first, ignoring case
     and the punctuation Whisper puts around them.
     """

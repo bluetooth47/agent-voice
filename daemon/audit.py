@@ -141,7 +141,7 @@ LEVELS = frozenset({"ask", "edits", "trusted"})
 _TOOL = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 #: How a task ended: collab.DONE, kept here so this file imports nothing.
 STATES = frozenset({"completed", "cancelled", "failed", "refused"})
-#: An agent's external id ("main", "sora", "jarvis-ajc"), "you", or
+#: An agent's external id ("main", "sora", "otto-ajc"), "you", or
 #: "communal" for the shared folder.
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 #: A note's name (notes.NAME) or, from Phase 16, a task id.

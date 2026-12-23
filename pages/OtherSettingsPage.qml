@@ -305,6 +305,47 @@ Column {
     }
 
     SettingRow {
+      id: monitorRow
+      objectName: "set-hudMonitor"
+      width: parent.width
+      disabledReason: page.s.setting("hud", true) === true ? "" : "Only while the readout is shown."
+      label: "Monitor"
+      hint: "Which monitor it appears on."
+      help: "“The one I'm using” follows your focus each time a readout starts. If the one you " +
+            "chose is not connected, it does the same until it is back. Applies from the next readout."
+      changed: page.s.changed("hudMonitor")
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      onReset: page.s.resetKey("hudMonitor")
+      readonly property string chosen: String(page.s.setting("hudMonitor", "") || "")
+      CompactSelector {
+        objectName: "hudMonitorChoice"
+        accessibleName: "Readout monitor"
+        // An empty value draws the placeholder, never its option's label.
+        placeholder: "The one I'm using"
+        options: {
+          var out = [{ value: "", label: "The one I'm using" }]
+          var there = false
+          for (var i = 0; i < Quickshell.screens.length; i++) {
+            var name = String(Quickshell.screens[i].name || "")
+            var model = String(Quickshell.screens[i].model || "")
+            if (name === "") continue
+            if (name === monitorRow.chosen) there = true
+            out.push({ value: name, label: model !== "" ? name + " · " + model : name })
+          }
+          if (monitorRow.chosen !== "" && !there)
+            out.push({ value: monitorRow.chosen, label: monitorRow.chosen + " (not connected)" })
+          return out
+        }
+        value: monitorRow.chosen
+        foreground: page.s.foreground
+        accent: page.s.accent
+        fontFamily: page.s.fontFamily
+        onCommitted: function(v) { page.s.put("hudMonitor", v) }
+      }
+    }
+
+    SettingRow {
       objectName: "set-hudTextSize"
       width: parent.width
       disabledReason: page.s.setting("hud", true) === true ? "" : "Only while the readout is shown."

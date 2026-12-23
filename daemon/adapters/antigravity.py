@@ -72,7 +72,7 @@ import threading
 from typing import Iterator
 
 from .base import (
-    Adapter, Chunk, Drain, Watchdog, feed, installed,
+    Adapter, Chunk, Drain, Watchdog, feed, installed, not_installed,
     stop_tree,
 )
 from .listed_models import ListedModels, parse_agy
@@ -175,7 +175,7 @@ class Antigravity(Adapter):
 
     def why_unavailable(self) -> str:
         if not installed("agy"):
-            return "agy is not installed — mise use -g agy"
+            return not_installed("agy")
         return "agy is not signed in — run: agy"
 
     def posture(self, level: str) -> str:

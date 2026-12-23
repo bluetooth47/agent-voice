@@ -195,10 +195,10 @@ def test_the_page_no_longer_writes_an_agents_tools():
 
 @needs_node
 def test_an_entry_from_before_ids_gets_its_derived_id_and_nothing_else():
-    old = [{"name": "jarvis ajc", "agent": "claude", "zz": 1}, {"name": "max", "label": "Max"}]
+    old = [{"name": "otto ajc", "agent": "claude", "zz": 1}, {"name": "max", "label": "Max"}]
     r = harness(old, {}, ['writeField(1, "level", "edits")'])[0]
     saved = r["puts"][0][1]
-    assert saved[0] == {"name": "jarvis ajc", "agent": "claude", "zz": 1, "id": "jarvis-ajc"}
+    assert saved[0] == {"name": "otto ajc", "agent": "claude", "zz": 1, "id": "otto-ajc"}
     assert saved[1] == {"name": "max", "label": "Max", "id": "max", "level": "edits"}
     # Key order: everything as it was, the id appended.
     assert list(saved[0]) == ["name", "agent", "zz", "id"]

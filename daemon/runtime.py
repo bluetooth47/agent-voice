@@ -378,7 +378,7 @@ def agent_id_for(name: str) -> str:
 def display_name(value, fallback: str) -> str:
     """A display name as shown: any text, one line, at most LABEL_MAX
     characters, control characters dropped. Empty falls back to the wake
-    phrase with each word capitalised ("hey jarvis" -> "Hey Jarvis")."""
+    phrase with each word capitalised ("hey computer" -> "Hey Computer")."""
     text = " ".join((value if isinstance(value, str) else "").split())
     text = "".join(c for c in text if c.isprintable())[:LABEL_MAX].strip()
     return text or " ".join(w[:1].upper() + w[1:] for w in (fallback or "").split())
@@ -404,7 +404,7 @@ _ALSO_PHONES = re.compile(r"[A-Z]{1,3}[0-2]?( [A-Z]{1,3}[0-2]?){0,11}")
 DEFAULTS = {
     "engine": "vosk",
     "phrase": "hey computer",
-    "owwModel": "hey_jarvis",
+    "owwModel": "hey_mycroft",
     "owwThresholdPct": 90,
     # sherpa-onnx keywords_threshold, as a percent like the others. 25 is the
     # library's default and held up in FINDINGS §23; 50 lost half the wakes.
@@ -480,6 +480,7 @@ DEFAULTS = {
     "hudSize": "locked",
     "hudKeepReply": True,
     "hudPosition": "top",
+    "hudMonitor": "",      # a monitor's name; "" or one not there: the focused one
     "hudTextSize": "medium",
     "hudLayout": "cards",  # multi-agent M2; screen-only like the four above
     "bargeFactor": 150,

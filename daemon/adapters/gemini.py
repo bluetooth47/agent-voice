@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .base import (
-    Adapter, Chunk, Drain, Watchdog, feed, installed,
+    Adapter, Chunk, Drain, Watchdog, feed, installed, not_installed,
     stop_tree,
     KILL_CODES,
     cut_short_error,
@@ -302,7 +302,7 @@ class Gemini(Adapter):
 
     def why_unavailable(self) -> str:
         if not installed("gemini"):
-            return "gemini is not installed"
+            return not_installed("gemini")
         trusted, why = folder_trust(self.cwd or os.getcwd())
         if not trusted:
             where = self.cwd or os.getcwd()

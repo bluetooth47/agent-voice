@@ -160,7 +160,7 @@ or a quiet moment, and the switch when you are done for the day.
 The main agent follows Omarchy's default agent, so changing it there changes
 who answers. You can add up to eight more on the **Agents** page. Each has
 its own name, wake phrase, program and model, voice, permission level,
-project folder and conversation. Say "hey computer" for one and "jarvis" for
+project folder and conversation. Say "hey computer" for one and "otto" for
 another, or start a sentence with a name ("Sora, check the build") to reach
 that agent from anywhere. They can work at the same time and take turns to
 speak. Inside an open window (open mic, or the few seconds after a reply), say

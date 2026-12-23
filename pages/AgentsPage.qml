@@ -511,6 +511,7 @@ Column {
              : isMain
                ? (!pg.endpointChosen && pg.main === ""
                   ? "No default agent is set. Choose one with `omarchy default agent`."
+                  : s.serviceActive && s.vMainProblem !== "" ? s.vMainProblem
                   : s.projectDir.trim() === "" && pg.mainLevel === "edits" && !pg.endpointChosen
                     ? "No project folder, so “edits are fine” has nothing to be inside: every change is asked about."
                     : s.nameProblem("main"))
@@ -1185,7 +1186,7 @@ Column {
             fontFamily: blk.s.fontFamily
             foreground: blk.s.foreground
             options: blk.s.owwOptions
-            value: blk.s.setting("owwModel", "hey_jarvis")
+            value: blk.s.setting("owwModel", "hey_mycroft")
             onChanged: function(v) { blk.s.put("owwModel", v) }
           }
         }

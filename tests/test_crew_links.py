@@ -651,7 +651,11 @@ def test_the_daemon_never_reads_the_map_layout():
     for path in list((ROOT / "daemon").rglob("*.py")) + list((ROOT / "bin").iterdir()) + [ROOT / "install.sh"]:
         if path.is_file() and "crew-layout" in path.read_text(errors="replace"):
             hits.append(str(path.relative_to(ROOT)))
-    assert hits == []
+    # The one exception moves a renamed agent's box, with the service
+    # stopped; nothing the daemon runs imports it.
+    assert hits == ["daemon/rename_ids.py"]
+    for path in (ROOT / "daemon").rglob("*.py"):
+        assert "import rename_ids" not in path.read_text(), path
     src = PAGE.read_text()
     assert '"/agentvoice/crew-layout.json"' in src and "XDG_STATE_HOME" in src
     assert "crew-layout" not in (ROOT / "manifest.json").read_text()

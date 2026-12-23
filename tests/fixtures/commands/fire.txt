@@ -14,7 +14,7 @@ edges  | open_mic      | start  | I'm going to read you a list.      | Keep list
 edges  | open_mic      | start  | I'll think out loud for a bit.     | Please keep listening. I'll think out loud for a bit.
 edges  | open_mic      | start  | -                                  | Can you keep listening?
 edges  | open_mic      | start  | -                                  | Alright, keep listening please.
-edges  | open_mic      | start  | -                                  | Hey Jarvis, keep listening.
+edges  | open_mic      | start  | -                                  | Hey Otto, keep listening.
 edges  | open_mic      | end    | No                                 | No, keep listening.
 edges  | open_mic      | end    | Draft the email                    | Draft the email, then leave the mic open.
 edges  | open_mic      | start  | Let's brainstorm names.            | Open the mic, let's brainstorm names.

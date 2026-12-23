@@ -128,7 +128,7 @@ ShellRoot {
           // first is answered.
           var second = JSON.parse(JSON.stringify(overlay.card))
           second.id = "f6e5d4c3b2a1"
-          second.who = "jarvis-ajc"; second.label = "Hazel"
+          second.who = "otto-ajc"; second.label = "Hazel"
           second.summary = "rm -rf build/ && make"
           second.length = second.summary.length
           nextWriter.command = ["sh", "-c", 'printf "%s\\n" "$1" > "$2"', "sh",

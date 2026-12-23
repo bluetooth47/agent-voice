@@ -10,9 +10,14 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
+
+import pytest
 
 from adapters import listed_models
 from adapters.listed_models import ListedModels, parse_agy, parse_gemini
+
+ROOT = Path(__file__).resolve().parent.parent
 
 AGY_OK = (
     "Fetching available models...\n"
@@ -201,3 +206,32 @@ def test_a_program_installed_later_is_noticed_without_a_setting_change(daemon, m
     there["now"] = True
     daemon.reconcile_crew()
     assert p.agent is not None and p.problem == "" and published == [1, 1]
+
+
+@pytest.mark.parametrize("program", ["claude", "codex", "gemini", "agy", "copilot"])
+def test_a_missing_program_says_how_to_install_it(program, monkeypatch):
+    """Choosing a program that is not there used to end at "is not
+    installed", with no way forward."""
+    import importlib
+
+    import adapters
+    for name in ("claude_code", "codex", "gemini", "antigravity", "cli_agent"):
+        monkeypatch.setattr(importlib.import_module(f"adapters.{name}"), "installed", lambda b: False)
+    said = adapters.explain(program)
+    assert said.startswith(f"{program} is not installed — run: ")
+    assert ("gemini-cli" if program == "gemini" else f"omarchy install ai cli {program}") in said
+
+
+def test_the_main_agent_says_why_it_cannot_answer_and_stops_saying_it(daemon, monkeypatch):
+    import wake_listen
+    described = []
+    monkeypatch.setattr(daemon.state, "describe", lambda **kw: described.append(kw))
+    monkeypatch.setattr(wake_listen, "explain_agent", lambda name: "codex is not installed — run: x")
+    monkeypatch.setattr(daemon, "main_program", lambda: "codex")
+    daemon.agent = None
+    daemon.publish_agent()
+    assert described[-1]["main_problem"] == "codex is not installed — run: x"
+    settings = (ROOT / "Settings.qml").read_text()
+    # A field that is not sent clears it, unlike its neighbours.
+    assert 'root.vMainProblem = String(d.main_problem || "")' in settings
+    assert "s.vMainProblem" in (ROOT / "pages" / "AgentsPage.qml").read_text()

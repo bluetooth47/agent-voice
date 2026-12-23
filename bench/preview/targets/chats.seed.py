@@ -4,7 +4,7 @@ through the real ChatStore into PREVIEW_DATA:
 - a chat passed from Theo (main) to Sora, with an aside to Hazel and a
   reply that thought first;
 - a pinned chat with a very long title;
-- a chat whose agent was renamed since (saved as "Jarvis", now "Hazel");
+- a chat whose agent was renamed since (saved as "Otto", now "Hazel");
 - a chat from an agent that has been removed;
 - unicode in a title and a reply;
 - text that looks like HTML in a title, a request and a reply -- drawn as
@@ -66,7 +66,7 @@ b = rec(None, "", "Theo",
 store.pin(b)
 
 # 3. Saved under a name the agent no longer has (now "Hazel").
-rec(None, "hazel", "Jarvis", "What is the synthetic forecast for the weekend?",
+rec(None, "hazel", "Otto", "What is the synthetic forecast for the weekend?",
     "Grey on Saturday, bright on Sunday.", now - 2 * DAY)
 
 # 4. From an agent that has since been removed.
@@ -98,7 +98,7 @@ named(a, "The synthetic garden: shady and sunny beds",
 store.rename(b, "Release checklist")
 named(b, "Twelve-step synthetic release checklist",
       "Tag, build, check, sign, upload, verify and announce, in that order.")
-forecast = next(c["id"] for c in store.list() if c["agent_label"] == "Jarvis")
+forecast = next(c["id"] for c in store.list() if c["agent_label"] == "Otto")
 named(forecast, "Synthetic weekend forecast", "Grey on Saturday, bright on Sunday.")
 
 if os.environ.get("PREVIEW_ARG", "") == "names":

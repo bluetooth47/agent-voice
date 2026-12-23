@@ -792,10 +792,16 @@ _TEXT_WRITER = (
 )
 
 
+#: `agentvoice agents rename-ids` writes the links back with one id changed
+#: (the user's decision, 2026-12-22). tests/test_rename_ids.py holds that it
+#: adds no link and refuses to touch an approval; an agent is always asked.
+_ALLOWED_WRITERS = {("daemon/runtime.py", "_bar_set"), ("daemon/rename_ids.py", "save_setting")}
+
+
 def _writer_offenders(root: Path) -> list[str]:
     """Every place under daemon/, bin/ and bench/ that writes a setting
     through `omarchy bar set` or calls runtime._bar_set, read statically
-    (called or not), but the two allowed: _bar_set's own argv, and the one
+    (called or not), but the three allowed: _bar_set's own argv, the rename's, and the one
     reference that hands it to revoke (cli_app's `setter or _bar_set`)."""
     out = []
     files = [f for d in ("daemon", "bin", "bench") for f in sorted((root / d).rglob("*"))
@@ -829,7 +835,7 @@ def _writer_offenders(root: Path) -> list[str]:
             if isinstance(n, (ast.List, ast.Tuple)):
                 words = [e.value for e in n.elts if isinstance(e, ast.Constant)]
                 hit = any(a == "bar" and b == "set" for a, b in zip(words, words[1:]))
-                hit = hit and not (rel == "daemon/runtime.py" and within(n) == "_bar_set")
+                hit = hit and (rel, within(n)) not in _ALLOWED_WRITERS
             elif isinstance(n, ast.Call) and (getattr(n.func, "attr", "") in _RUNNERS
                                               or getattr(n.func, "id", "") in _RUNNERS):
                 hit = any(isinstance(c, ast.Constant) and isinstance(c.value, str)

@@ -1483,6 +1483,18 @@ Column {
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
       }
+      // Above the list, so a new agent's empty page starts with the way to
+      // fill it. A program that takes no skills says so above instead.
+      SkillAdder {
+        width: parent.width
+        visible: toolsTab.c !== null && toolsTab.c.delivery !== "none"
+        agentId: page.target
+        agentName: page.name
+        foreground: page.s.foreground
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+        onChanged: { page.s.folders.refresh(); page.loadCatalog() }
+      }
       Repeater {
         model: toolsTab.ownCards
         SkillCard {

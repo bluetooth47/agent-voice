@@ -535,6 +535,7 @@ case "${1:-status}" in
     # checked copy of one found outside Agent Voice; the original is never
     # changed. Asked about when an agent runs it (the orders guard).
     #   agentvoice skills lanes [--json]
+    #   agentvoice skills addable AGENT_ID [--json]
     #   agentvoice skills import SOURCE_ID AGENT_ID|communal
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
     PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
@@ -633,9 +634,15 @@ case "${1:-status}" in
     #   agentvoice agents flags check PROGRAM < JSON list   would each extra flag pass
     #   agentvoice agents env ID list [--json] | set NAME [--line] < value | unset NAME | clear
     #                              an agent's environment variables; never prints a value
+    #   agentvoice agents rename-ids OLD=NEW ... [--apply]   new ids, with
+    #                              everything kept under the old ones; stopped only
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
     PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
     shift
+    if [ "${1:-}" = rename-ids ]; then
+      shift
+      exec "$PY" "$REPO/daemon/rename_ids.py" "$@"
+    fi
     exec "$PY" "$REPO/daemon/agentfs.py" "$@"
     ;;
   endpoint)

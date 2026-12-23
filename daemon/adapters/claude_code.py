@@ -30,7 +30,7 @@ from typing import Iterator
 from launch_extras import LaunchRefused
 
 from .base import (
-    Adapter, Chunk, Drain, SPOKEN_STYLE, Unprompted, Watchdog, hung_error, installed,
+    Adapter, Chunk, Drain, SPOKEN_STYLE, Unprompted, Watchdog, hung_error, installed, not_installed,
     private_config_file, prompt_file, stop_tree, watched,
 )
 
@@ -1615,6 +1615,9 @@ class ClaudeCode(Adapter):
 
     def available(self) -> bool:
         return installed("claude")
+
+    def why_unavailable(self) -> str:
+        return not_installed("claude")
 
     def _argv(self, text: str, session_id: str | None) -> list[str]:
         # No prompt here at all: turns arrive on stdin as stream-json, because

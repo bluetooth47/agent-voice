@@ -27,7 +27,7 @@ import threading
 from typing import Iterator
 
 from .base import (
-    Adapter, Chunk, Drain, Watchdog, feed, installed,
+    Adapter, Chunk, Drain, Watchdog, feed, installed, not_installed,
     stop_tree,
     KILL_CODES,
     cut_short_error,
@@ -238,7 +238,7 @@ class CliAgent(Adapter):
     def why_unavailable(self) -> str:
         # Omarchy puts a stub on PATH for every agent it knows, so "missing"
         # here usually means "never actually installed", not "not on PATH".
-        return f"{self.binary} is not installed — run it once to install it"
+        return not_installed(self.binary)
 
     #: What launch_argv shows where a template would put the prompt (none
     #: of the templates offered does: copilot reads it on stdin).

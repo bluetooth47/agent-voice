@@ -280,7 +280,7 @@ def test_a_whole_table_lets_a_well_formed_launch_start(gemini_world, tmp_path, m
 
 
 def test_a_voice_agent_whose_id_is_not_claimed_runs(gemini_world, tmp_path):
-    g = Gemini(cwd=str(tmp_path), named="jarvis")
+    g = Gemini(cwd=str(tmp_path), named="otto")
     chunks = list(g.send("hello"))
     assert len(gemini_world.started) == 1
     assert [c.error for c in chunks] == ["could not start gemini: no process in this test"]
@@ -293,7 +293,7 @@ def test_a_lookup_that_fails_refuses(gemini_world, tmp_path, monkeypatch):
         raise OSError("cannot look")
 
     monkeypatch.setattr(runtime.Config, "app_claimed", broken)
-    g = Gemini(cwd=str(tmp_path), named="jarvis")
+    g = Gemini(cwd=str(tmp_path), named="otto")
     chunks = list(g.send("hello"))
     assert gemini_world.started == []
     assert len(chunks) == 1 and chunks[0].error.startswith("Agent Voice did not start it: ")

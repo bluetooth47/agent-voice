@@ -21,6 +21,21 @@ told apart by commit (About shows both the settings' and the service's).
   Omarchy's two seconds. It now writes where each thread was, cleans up and
   leaves after 1.3 s. What held it those two times is not known; the next
   time says.
+- **Add a skill** on an agent's Tools & skills: a searchable list of the
+  skills on this machine it does not have, each with an Add, and Undo. The
+  skill is copied into the agent's folder; nothing leaves where it was.
+- **The readout can stay on one monitor**: Other settings → Monitor
+  (`hudMonitor`). Unset, or unplugged, it follows you as before.
+- **A missing program says how to install it**, on the agent's card and the
+  Overview, the main agent's included.
+- **"Jarvis" is gone** from the suggested names, the example phrases and the
+  examples. openWakeWord's default is now "hey mycroft": on that engine with
+  no wake model chosen, say that, or choose "hey jarvis" again.
+- **`agentvoice agents rename-ids OLD=NEW`** gives an agent a new id and
+  moves everything kept under the old one: settings, crew links, folder,
+  chats and sessions, notes, figures. It says what it would do until
+  `--apply`, refuses while the service runs, and puts all of it back if any
+  part fails. The audit log keeps the names things happened under.
 
 ## Focused application agents on Antigravity (2026-12-22)
 

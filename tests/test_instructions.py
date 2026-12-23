@@ -44,9 +44,9 @@ def test_the_main_agent_ships_with_none(cfg_factory):
 
 def test_an_extra_agent_keeps_its_own(cfg_factory):
     cfg = cfg_factory(voiceAgents=[{"name": "friday", "instructions": " be terse "},
-                                   {"name": "jarvis"}])
+                                   {"name": "otto"}])
     got = {a["name"]: a["instructions"] for a in cfg.agents()}
-    assert got == {"friday": "be terse", "jarvis": ""}
+    assert got == {"friday": "be terse", "otto": ""}
 
 
 # --- the preamble ------------------------------------------------------------

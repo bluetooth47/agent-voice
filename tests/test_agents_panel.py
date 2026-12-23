@@ -99,7 +99,7 @@ class TestRecord:
         assert "is not a word it knows" in n and "Agents page" in n
 
     def test_a_name_makes_a_file_name(self):
-        assert slug("jarvis") == "jarvis"
+        assert slug("otto") == "otto"
         assert slug("mister smith") == "mister-smith"
         assert slug("") == "main"
 
@@ -215,17 +215,17 @@ class TestDaemon:
         daemon.pipe = type("P", (), {"phrase": "computer", "_oww": None,
                                      "unheard": {"friday": "not a word it knows"}})()
         daemon.cfg._values["voiceAgents"] = [
-            {"name": "jarvis", "agent": "codex", "level": "ask"},
+            {"name": "otto", "agent": "codex", "level": "ask"},
             {"name": "friday"}]
-        jarvis = daemon.crew["jarvis"] = Persona("jarvis", {"name": "jarvis", "id": "jarvis"})
-        jarvis.agent = type("A", (), {"name": "codex", "model": "", "effort": None})()
-        jarvis.state = "speaking"
-        jarvis.thread = type("T", (), {"is_alive": lambda self: True})()
+        otto = daemon.crew["otto"] = Persona("otto", {"name": "otto", "id": "otto"})
+        otto.agent = type("A", (), {"name": "codex", "model": "", "effort": None})()
+        otto.state = "speaking"
+        otto.thread = type("T", (), {"is_alive": lambda self: True})()
         daemon.crew["friday"] = Persona("friday", {"name": "friday", "id": "friday"})
         daemon._mic_shown = ("listening", {})
-        agents = {a["key"]: a for a in daemon.panel_agents({"state": "speaking", "who": "jarvis"})}
+        agents = {a["key"]: a for a in daemon.panel_agents({"state": "speaking", "who": "otto"})}
         assert agents["main"]["activity"] == "idle"
-        assert agents["jarvis"]["activity"] == "speaking" and agents["jarvis"]["program"] == "codex"
+        assert agents["otto"]["activity"] == "speaking" and agents["otto"]["program"] == "codex"
         assert agents["friday"]["program"] == "" and "not a word" in agents["friday"]["problem"]
 
 

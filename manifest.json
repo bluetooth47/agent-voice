@@ -49,7 +49,7 @@
       "wakeConfidencePct": 70,
       "echoTailMs": 350,
       "engine": "vosk",
-      "owwModel": "hey_jarvis",
+      "owwModel": "hey_mycroft",
       "owwThresholdPct": 90,
       "sherpaThresholdPct": 15,
       "wakeCrossCheck": true,
@@ -117,6 +117,7 @@
       "hudSize": "locked",
       "hudKeepReply": true,
       "hudPosition": "top",
+      "hudMonitor": "",
       "hudTextSize": "medium",
       "hudLayout": "cards",
       "useVerifier": true,
@@ -396,7 +397,7 @@
           "hey_mycroft",
           "hey_marvin"
         ],
-        "defaultValue": "hey_jarvis",
+        "defaultValue": "hey_mycroft",
         "description": "Only these four ship pretrained. Any other phrase has to be trained."
       },
       {
@@ -851,6 +852,13 @@
         ],
         "defaultValue": "top",
         "description": "Which edge of the screen the readout sits at, on the right, clear of the bar. The popup stays under its bar icon."
+      },
+      {
+        "key": "hudMonitor",
+        "type": "string",
+        "label": "Readout monitor",
+        "defaultValue": "",
+        "description": "Which monitor the readout appears on, by its name (DP-1, eDP-1). Empty is the one you are using; so is one that is not connected."
       },
       {
         "key": "hudTextSize",

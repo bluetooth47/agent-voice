@@ -169,7 +169,7 @@ Item {
 
   readonly property var phraseOptions: [
     "hey computer", "okay computer", "hey agent", "hey claude", "okay claude",
-    "hey assistant", "hey jarvis", "hey machine", "computer"
+    "hey assistant", "hey machine", "computer"
   ]
   // The four that ship in the wheel, plus anything the user has trained into
   // ~/.local/share/agentvoice/wakewords/. A custom model is the only way to
@@ -361,6 +361,8 @@ Item {
   property string vAgent: ""
   property string permissionLevel: "ask"
   property string vPosture: ""
+  // Why the main agent has no program to answer with, and what to do.
+  property string vMainProblem: ""
   // What the running agent can honour. All three until the daemon says
   // otherwise, so the choice is not narrowed to two while the service is off;
   // the daemon then holds an agent that cannot ask read-only, and says so.
@@ -736,7 +738,7 @@ Item {
   // Vosk and sherpa-onnx know ("ziggy" was here; sherpa-onnx's lexicon lacks
   // it). The first not already taken is offered.
   readonly property var nameSuggestions: [
-    "jarvis", "friday", "atlas", "nova", "sage", "echo", "alfred", "otto",
+    "friday", "atlas", "nova", "sage", "echo", "alfred", "otto",
     "max", "hal"
   ]
 
@@ -890,7 +892,7 @@ Item {
   // key and the inactive one stays in shell.json, so reading the raw
   // setting would name a phrase nothing is listening for.
   readonly property string activePhrase:
-    root.usingOww ? String(root.setting("owwModel", "hey_jarvis")).replace(/_/g, " ")
+    root.usingOww ? String(root.setting("owwModel", "hey_mycroft")).replace(/_/g, " ")
                   : String(root.setting("phrase", "hey computer"))
   readonly property string projectDir: String(setting("projectDir", ""))
 
@@ -952,6 +954,8 @@ Item {
     if (usingOww && voiceAgents.length > 0)
       out.push({ text: "openWakeWord hears only its own phrase, so your other agents cannot be woken.",
                  page: "listening" })
+    if (serviceActive && vMainProblem !== "")
+      out.push({ text: mainLabel + ": " + vMainProblem, page: "agents", agent: "main" })
     for (var i = 0; i < vCrew.length; i++) {
       var c = vCrew[i] || {}
       if (String(c.problem || "") !== "")
@@ -2644,6 +2648,7 @@ Item {
         if (d.agent !== undefined) root.vAgent = String(d.agent)
         if (d.level !== undefined) root.permissionLevel = String(d.level)
         if (d.posture !== undefined) root.vPosture = String(d.posture)
+        root.vMainProblem = String(d.main_problem || "")
         if (d.levels !== undefined) root.agentLevels = d.levels
         if (d.remembers !== undefined) root.vRemembers = (d.remembers === true)
         if (d.overriding !== undefined) root.vOverriding = String(d.overriding)

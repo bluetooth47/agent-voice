@@ -60,7 +60,7 @@ def settings(**values):
 
 
 SORA = {"name": "sora", "id": "sora", "label": "Sora", "agent": "claude", "level": "ask"}
-HAZEL = {"name": "hazel", "id": "jarvis-ajc", "label": "Hazel", "agent": "codex",
+HAZEL = {"name": "hazel", "id": "otto-ajc", "label": "Hazel", "agent": "codex",
          "level": "ask"}
 
 
@@ -521,10 +521,10 @@ def test_unreadable_settings_deny_rather_than_take_the_default(monkeypatch):
 
 def test_the_writer_is_recorded_by_its_external_id(monkeypatch):
     settings(voiceAgents=[HAZEL])
-    as_agent(monkeypatch, "codex", "jarvis-ajc")
+    as_agent(monkeypatch, "codex", "otto-ajc")
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
     got = notes.read_note("communal", "n")
-    assert got["author"] == "jarvis-ajc" and not got["tainted"]     # Codex: no browser
+    assert got["author"] == "otto-ajc" and not got["tainted"]     # Codex: no browser
     out = crew_mcp.call("notes_read", {"scope": "communal", "name": "n"})
     assert "last written by Hazel" in out
 
@@ -562,7 +562,7 @@ def asked(monkeypatch):
 
 def test_the_guard_asks_before_a_write_at_ask_and_never_before_a_read(monkeypatch, asked):
     settings(voiceAgents=[HAZEL])
-    as_agent(monkeypatch, "codex", "jarvis-ajc")
+    as_agent(monkeypatch, "codex", "otto-ajc")
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     monkeypatch.setattr(crew_mcp, "GUARD", True)
     with pytest.raises(ToolError, match="asked"):
@@ -578,7 +578,7 @@ def test_the_guard_asks_before_a_write_at_ask_and_never_before_a_read(monkeypatc
 
 def test_the_guard_does_not_ask_about_a_denied_or_locked_write(monkeypatch, asked):
     settings(voiceAgents=[{**HAZEL, "notesWrite": "deny"}])
-    as_agent(monkeypatch, "codex", "jarvis-ajc")
+    as_agent(monkeypatch, "codex", "otto-ajc")
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     monkeypatch.setattr(crew_mcp, "GUARD", True)
     with pytest.raises(ToolError, match="aren't allowed"):
@@ -705,13 +705,13 @@ def test_codex_takes_the_guard_on_its_own_level_with_desktop_tools_off(ask, guar
     """A14-3: with desktopTools off, a Codex agent below Trusted still gets
     the notes server, and with --guard."""
     from adapters.codex import Codex
-    a = Codex(ask_permission=ask, named="jarvis-ajc")
+    a = Codex(ask_permission=ask, named="otto-ajc")
     assert a.desktop_tools is False
     c = _codex_configs(a._argv("", None))
     key = "mcp_servers.agentvoice-crew"
     args = json.loads(c[f"{key}.args"])
     assert args[0] == str(ROOT / "daemon/crew_mcp.py")
-    assert args[1:3] == ["codex", "jarvis-ajc"]
+    assert args[1:3] == ["codex", "otto-ajc"]
     assert ("--guard" in args) is guard
     assert not any(k.startswith("mcp_servers.agentvoice-desktop") for k in c)
     env = json.loads(c[f"{key}.env_vars"])
@@ -899,7 +899,7 @@ def test_the_catalog_says_what_notes_do_at_its_level(cfg_factory):
     assert agentfs.catalog("sora", cfg)["notes"] == {
         "can": True, "why_not": "", "write": "allow",
         "asks": "Reads without asking; asks before each write."}
-    assert agentfs.catalog("jarvis-ajc", cfg)["notes"]["asks"] == "Reads and writes without asking."
+    assert agentfs.catalog("otto-ajc", cfg)["notes"]["asks"] == "Reads and writes without asking."
     assert agentfs.catalog("gem", cfg)["notes"]["why_not"] == "Notes need Claude Code or Codex."
     assert agentfs.catalog("dot", cfg)["notes"]["write"] == "deny"
 
@@ -962,7 +962,7 @@ def test_a_deny_set_while_the_question_waits_still_refuses(monkeypatch):
     """The store reads the knob again inside its lock: a deny that lands
     while the person is being asked beats the yes."""
     settings(voiceAgents=[HAZEL])
-    as_agent(monkeypatch, "codex", "jarvis-ajc")
+    as_agent(monkeypatch, "codex", "otto-ajc")
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     monkeypatch.setattr(hook, "granted", lambda s: False)
     monkeypatch.setattr(crew_mcp, "GUARD", True)
@@ -979,7 +979,7 @@ def test_a_deny_set_while_the_question_waits_still_refuses(monkeypatch):
 def test_a_lock_set_while_the_question_waits_still_refuses(monkeypatch):
     settings(voiceAgents=[HAZEL])
     notes.write("communal", "n", "text")
-    as_agent(monkeypatch, "codex", "jarvis-ajc")
+    as_agent(monkeypatch, "codex", "otto-ajc")
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     monkeypatch.setattr(hook, "granted", lambda s: False)
     monkeypatch.setattr(crew_mcp, "GUARD", True)

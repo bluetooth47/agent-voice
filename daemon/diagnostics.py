@@ -225,7 +225,7 @@ def about(plugin: Path | None = None, app: Path | None = None) -> dict:
 #: _WORD as well: a hand-edited value that is not a plain word is "(other)".
 ENUM_KEYS = frozenset({
     "engine", "model", "owwModel", "narration", "commandsInSentences", "hudSize",
-    "hudPosition", "hudTextSize", "mainProgram", "voice", "mainNotesWrite",
+    "hudPosition", "hudMonitor", "hudTextSize", "mainProgram", "voice", "mainNotesWrite",
     "mainCollaboration", "mainChatSearch", "chatSummaries", "chatRetention",
     "endpointModel", "crossCheckEngines", "livePartials",
 })

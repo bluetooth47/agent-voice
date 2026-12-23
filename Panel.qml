@@ -219,7 +219,7 @@ Panel {
   readonly property string engine: setting("engine", "vosk")
   readonly property bool usingOww: engine === "openwakeword"
   readonly property string phrase: setting("phrase", "hey computer")
-  readonly property string owwModel: setting("owwModel", "hey_jarvis")
+  readonly property string owwModel: setting("owwModel", "hey_mycroft")
   readonly property string activePhrase:
       usingOww ? owwModel.replace(/_/g, " ") : phrase
   // Only what the panel actually shows. Every other knob is edited on the
@@ -1068,7 +1068,8 @@ Panel {
   readonly property var ownWindow: voice.QsWindow.window
   readonly property string screenName: voice.ownWindow && voice.ownWindow.screen
                                        ? String(voice.ownWindow.screen.name || "") : ""
-  // Which bar's HUD shows a readout (Hud.chooseScreen): the focused output
+  // Which bar's HUD shows a readout (Hud.chooseScreen): the monitor chosen
+  // in Other settings (hudMonitor), else the focused output
   // when a bar is there, else the first, by name, so every widget picks the
   // same one. "" with a single bar: there is nothing to choose between.
   function readoutScreen() {
@@ -1080,6 +1081,9 @@ Panel {
       if (n !== "" && names.indexOf(n) < 0) names.push(n)
     }
     if (names.length < 2) return ""
+    // The monitor chosen in Other settings, while it is connected.
+    var chosen = String(voice.pref("hudMonitor", "") || "")
+    if (chosen !== "" && names.indexOf(chosen) >= 0) return chosen
     var focused = voice.bar && typeof voice.bar.focusedScreenName === "function"
                   ? String(voice.bar.focusedScreenName() || "") : ""
     return names.indexOf(focused) >= 0 ? focused : names.sort()[0]

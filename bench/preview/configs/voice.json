@@ -40,9 +40,9 @@
               "speed": 130
             },
             {
-              "name": "jarvis",
-              "label": "Jarvis",
-              "id": "jarvis",
+              "name": "otto",
+              "label": "Otto",
+              "id": "otto",
               "agent": "claude"
             },
             {

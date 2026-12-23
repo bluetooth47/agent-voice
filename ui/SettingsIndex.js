@@ -85,6 +85,7 @@ var ENTRIES = [
 {"key": "hudSize", "label": "Readout size", "page": "other", "anchor": "set-hudSize", "words": "hud readout size locked dynamic"},
 {"key": "hudKeepReply", "label": "Keep the last answer on screen while I talk", "page": "other", "anchor": "set-hudKeepReply", "words": "hud readout keep reply answer"},
 {"key": "hudPosition", "label": "Readout position", "page": "other", "anchor": "set-hudPosition", "words": "hud readout top bottom position"},
+{"key": "hudMonitor", "label": "Readout monitor", "page": "other", "anchor": "set-hudMonitor", "words": "hud readout monitor screen display which output"},
 {"key": "hudTextSize", "label": "Readout text size", "page": "other", "anchor": "set-hudTextSize", "words": "hud readout font text size small large"},
 {"key": "hudLayout", "label": "Readout layout", "page": "other", "anchor": "set-hudLayout", "words": "hud readout layout cards stacked single one agents floor"},
 {"action": "hudPreview", "label": "Preview the readout", "page": "other", "anchor": "hudPreview", "words": "hud readout preview test"},

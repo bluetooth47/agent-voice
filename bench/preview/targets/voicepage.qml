@@ -190,10 +190,10 @@ ShellRoot {
           overlay.check(overlay.buttonIn(lessac, function(i) { return i.tooltipText === "Delete it from this machine" }) === null,
                         "the default voice has no trash button")
           // Agents, read from the settings.
-          var sora = overlay.agentRow("Sora"), jarvis = overlay.agentRow("Jarvis"), main = overlay.agentRow("Theo")
+          var sora = overlay.agentRow("Sora"), otto = overlay.agentRow("Otto"), main = overlay.agentRow("Theo")
           overlay.check(sora !== null && sora.pace === "130%" && sora.voiceName === "Amy", "Sora: Amy at 130%")
-          overlay.check(jarvis !== null && jarvis.note === "follows the main agent" && jarvis.voiceName === "Lessac" && jarvis.pace === "100%",
-                        "Jarvis follows the main agent (" + (jarvis ? jarvis.note : "missing") + ")")
+          overlay.check(otto !== null && otto.note === "follows the main agent" && otto.voiceName === "Lessac" && otto.pace === "100%",
+                        "Otto follows the main agent (" + (otto ? otto.note : "missing") + ")")
           overlay.check(main !== null && main.voiceName === "Lessac", "the main agent: Lessac")
           var friday = overlay.agentRow("Friday")
           overlay.check(friday !== null && friday.note === "speed follows the main agent" && friday.canTest === true,
@@ -206,10 +206,10 @@ ShellRoot {
           overlay.click(overlay.buttonIn(overlay.agentRow("Sora"), function(i) { return i.text === "▶ Test" }), "test Sora")
           break
         case 4:
-          overlay.click(overlay.buttonIn(overlay.agentRow("Jarvis"), function(i) { return i.text === "Change on Agents →" }), "Jarvis: Change on Agents")
+          overlay.click(overlay.buttonIn(overlay.agentRow("Otto"), function(i) { return i.text === "Change on Agents →" }), "Otto: Change on Agents")
           break
         case 5:
-          overlay.check(overlay.page === "agents" && overlay.focusAgent === "jarvis", "Change on Agents opens that agent's card (" + overlay.page + ", " + overlay.focusAgent + ")")
+          overlay.check(overlay.page === "agents" && overlay.focusAgent === "otto", "Change on Agents opens that agent's card (" + overlay.page + ", " + overlay.focusAgent + ")")
           overlay.goTo("voice")
           break
         case 6:

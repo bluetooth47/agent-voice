@@ -1,0 +1,174 @@
+"""agentvoice agents rename-ids (bug backlog): an agent's new id takes
+everything kept under the old one, or nothing changes at all."""
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+import agentfs
+import paths
+import permission_hook as hook
+import rename_ids as r
+
+OLD, NEW = "jarvis-ajc", "hazel"
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    d = tmp_path / "data"
+    monkeypatch.setattr(paths, "DATA_DIR", d)
+    monkeypatch.setattr(paths, "AGENTS_DIR", d / "agents")
+    monkeypatch.setattr(paths, "COMMUNAL_DIR", d / "communal")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(paths, "RUNTIME_DIR", tmp_path / "run")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+
+    def put(path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value if isinstance(value, str) else json.dumps(value))
+        path.chmod(0o600)
+    put(d / "agents" / OLD / "role.md", "Answers questions.")
+    put(d / "agents" / OLD / "notes" / ".meta.json", {"notes": {"a": {"author": OLD}}})
+    put(d / "communal" / "notes" / ".meta.json", {"notes": {"b": {"author": OLD}}})
+    put(d / "chats" / "aa.json", {
+        "agent_id": OLD, "owner": OLD, "title": OLD, "participants": ["main", OLD],
+        "shared_with": [OLD], "sessions": {OLD: {"id": "s1"}, "main": {"id": "s2"}},
+        "exchanges": [{"agent_id": OLD, "heard": OLD, "reply": f"I am {OLD}"}]})
+    put(d / "chats" / "bb.json", {"agent_id": "main"})
+    put(d / "stats" / "2026-12-22.json", {"turns": {OLD: 3}})
+    put(d / "audit.log", json.dumps({"from": OLD}) + "\n")
+    put(tmp_path / "config" / "agent-env.json", {"version": 1, "agents": {OLD: {"A": "b"}}})
+    put(tmp_path / "state" / "agentvoice" / "crew-layout.json", {"spots": {OLD: [1, 2]}})
+    return d
+
+
+def settings():
+    return {"voiceAgents": [{"id": "sora", "name": "sora"},
+                            {"id": OLD, "name": "hazel", "label": OLD, "skillsOff": ["x"]}],
+            "crewLinks": [{"from": "sora", "to": OLD, "ask": True}],
+            "crewQuarantine": [OLD], "communalOff": [OLD], "phrase": "hey computer"}
+
+
+def tree(d):
+    return {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*")
+            if p.is_file() and "backups" not in p.parts}
+
+
+def test_everything_kept_under_the_old_id_moves(home, tmp_path):
+    s, saved = settings(), {}
+    kept = r.apply(r.plan({OLD: NEW}, s), s, save=saved.__setitem__)
+    assert saved["voiceAgents"][1] == {"id": NEW, "name": "hazel", "label": OLD, "skillsOff": ["x"]}
+    assert saved["crewLinks"] == [{"from": "sora", "to": NEW, "ask": True}]
+    assert saved["crewQuarantine"] == saved["communalOff"] == [NEW]
+    assert set(saved) == {"voiceAgents", "crewLinks", "crewQuarantine", "communalOff"}
+    chat = json.loads((home / "chats" / "aa.json").read_text())
+    assert chat["agent_id"] == chat["owner"] == NEW and chat["participants"] == ["main", NEW]
+    assert chat["sessions"] == {NEW: {"id": "s1"}, "main": {"id": "s2"}}
+    # What somebody said is not an id, whatever the words are.
+    assert chat["title"] == OLD and chat["exchanges"] == [
+        {"agent_id": NEW, "heard": OLD, "reply": f"I am {OLD}"}]
+    assert not (home / "agents" / OLD).exists()
+    assert (home / "agents" / NEW / "role.md").read_text() == "Answers questions."
+    for path in (home / "agents" / NEW / "notes" / ".meta.json", home / "communal" / "notes" / ".meta.json",
+                 home / "stats" / "2026-12-22.json", tmp_path / "config" / "agent-env.json",
+                 tmp_path / "state" / "agentvoice" / "crew-layout.json"):
+        assert OLD not in path.read_text() and NEW in path.read_text(), path
+        assert path.stat().st_mode & 0o777 == 0o600
+    # The audit log says what happened, under the name it happened under.
+    assert OLD in (home / "audit.log").read_text()
+    assert kept.stat().st_mode & 0o777 == 0o700
+
+
+def test_the_way_back_is_the_same_command_reversed(home):
+    s, saved = settings(), {}
+    before = {k: json.loads(v) for k, v in tree(home).items() if k.endswith(".json")}
+    r.apply(r.plan({OLD: NEW}, s), s, save=saved.__setitem__)
+    back = {}
+    now = {**s, **saved}
+    r.apply(r.plan({NEW: OLD}, now), now, save=back.__setitem__, backup_root=home / "backups" / "2")
+    assert {**now, **back} == s
+    assert {k: json.loads(v) for k, v in tree(home).items() if k.endswith(".json")} == before
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3, 4])
+def test_a_failure_part_way_puts_everything_back(home, fail_at):
+    s, saved, calls = settings(), {}, []
+    before = tree(home)
+
+    def save(key, value):
+        calls.append(key)
+        if len(calls) == fail_at:
+            raise r.RenameError("omarchy said no")
+        saved[key] = value
+    with pytest.raises(r.RenameError, match="nothing was changed"):
+        r.apply(r.plan({OLD: NEW}, s), s, save=save)
+    assert tree(home) == before
+    assert all(saved[k] == s[k] for k in saved)
+
+
+@pytest.mark.parametrize("pairs, why", [
+    (["jarvis-ajc"], "not OLD=NEW"), (["a=../b"], "not OLD=NEW"), (["a=main"], "kept for"),
+    (["guide=a"], "kept for"), (["a=communal"], "kept for"), (["a=c", "b=c"], "twice"),
+    (["a=b", "b=c"], "in one go")])
+def test_a_bad_pair_is_refused(pairs, why):
+    with pytest.raises(r.RenameError, match=why):
+        r.parse(pairs)
+
+
+def test_what_makes_it_unsafe_is_refused_before_anything_changes(home):
+    before = tree(home)
+    for ids, taken, why in (({"ghost": NEW}, (), "no agent"), ({OLD: "sora"}, (), "taken"),
+                            ({OLD: NEW}, (NEW,), "taken")):
+        with pytest.raises(r.RenameError, match=why):
+            r.plan(ids, settings(), taken=taken)
+    (home / "agents" / NEW).mkdir()
+    with pytest.raises(r.RenameError, match="taken"):
+        r.plan({OLD: NEW}, settings())
+    (home / "agents" / NEW).rmdir()
+    inbox = paths.RUNTIME_DIR / "crew" / "inbox" / f"{OLD}.jsonl"
+    inbox.parent.mkdir(parents=True)
+    inbox.write_text("{}\n")
+    with pytest.raises(r.RenameError, match="message waiting"):
+        r.plan({OLD: NEW}, settings())
+    inbox.unlink()
+    (home / "chats" / "cc.json").write_text(f"{OLD} not json")
+    with pytest.raises(r.RenameError, match="not JSON"):
+        r.plan({OLD: NEW}, settings())
+    (home / "chats" / "cc.json").unlink()
+    assert tree(home) == before
+
+
+def test_an_application_agents_approval_is_never_rewritten(home):
+    with pytest.raises(r.RenameError, match="approval"):
+        r.plan({OLD: NEW}, {**settings(), "appAgentApprovals": [{"id": OLD}]})
+
+
+def test_a_rename_gives_no_link_nobody_drew(home):
+    """It writes crewLinks, so: the same links, abilities and all, with the
+    one id changed, and nothing added."""
+    s = settings()
+    new = r.plan({OLD: NEW}, s)["settings"]["crewLinks"]
+    assert r.swap(new, {NEW: OLD}) == s["crewLinks"]
+
+
+def test_it_does_not_run_beside_the_daemon(home, monkeypatch, capsys):
+    monkeypatch.setattr(r, "service_running", lambda: True)
+    before = tree(home)
+    assert r.main([f"{OLD}={NEW}", "--apply"]) == 1
+    assert "stop Agent Voice first" in capsys.readouterr().err
+    assert tree(home) == before
+
+
+@pytest.mark.parametrize("said, running", [("active", True), ("activating", True), ("deactivating", True),
+                                           ("inactive", False), ("failed", False), ("", True)])
+def test_anything_but_a_clear_no_counts_as_running(said, running, monkeypatch):
+    monkeypatch.setattr(r.subprocess, "run",
+                        lambda *a, **k: type("Done", (), {"stdout": said + "\n"})())
+    assert r.service_running() is running
+
+
+def test_an_agent_is_asked_about_it():
+    for cmd in ("agentvoice agents rename-ids a=b --apply", "python3 daemon/rename_ids.py a=b --apply"):
+        assert hook.orders_write("Bash", {"command": cmd}), cmd

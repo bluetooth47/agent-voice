@@ -44,11 +44,11 @@ class TestConfigAgents:
 
     def test_a_well_formed_agent_comes_through(self, cfg_factory):
         cfg = cfg_factory(voiceAgents=[{
-            "name": "Jarvis", "agent": "claude", "model": "sonnet",
+            "name": "Otto", "agent": "claude", "model": "sonnet",
             "effort": "high", "voice": "amy-medium", "level": "edits",
             "projectDir": "~/code"}])
         assert cfg.agents() == [{
-            "name": "jarvis", "id": "jarvis", "label": "Jarvis", "agent": "claude", "model": "sonnet",
+            "name": "otto", "id": "otto", "label": "Otto", "agent": "claude", "model": "sonnet",
             "effort": "high", "voice": "amy-medium", "speed": 0, "narration": "", "instructions": "", "level": "edits",
             "tools": {"desktop": "inherit", "browser": "inherit", "omarchySkill": "inherit",
                       "agentvoiceSkill": "inherit"},
@@ -70,7 +70,7 @@ class TestConfigAgents:
         assert cfg_factory(voiceAgents=[{"name": "friday"}]).agents()[0]["agent"] == "claude"
 
     @pytest.mark.parametrize("name", [
-        "", "   ", "r2d2", "jarvis!", "one two three four", "-rf", "ünïcode",
+        "", "   ", "r2d2", "otto!", "one two three four", "-rf", "ünïcode",
         "a" * 200, None, 7,
     ])
     def test_a_name_that_could_never_be_heard_is_dropped(self, cfg_factory, name):
@@ -96,7 +96,7 @@ class TestConfigAgents:
         cfg = cfg_factory(voiceAgents=[{"name": "friday", "level": level}])
         assert cfg.agents()[0]["level"] == "ask"
 
-    @pytest.mark.parametrize("raw", [None, "jarvis", {"name": "jarvis"}, 3, [None, 4, "x"]])
+    @pytest.mark.parametrize("raw", [None, "otto", {"name": "otto"}, 3, [None, 4, "x"]])
     def test_a_malformed_list_is_no_agents(self, cfg_factory, raw):
         assert cfg_factory(voiceAgents=raw).agents() == []
 
@@ -109,8 +109,8 @@ class TestConfigAgents:
 
     def test_an_agent_switched_off_is_left_out(self, cfg_factory):
         cfg = cfg_factory(voiceAgents=[{"name": "friday", "enabled": False},
-                                       {"name": "jarvis"}])
-        assert [a["name"] for a in cfg.agents()] == ["jarvis"]
+                                       {"name": "otto"}])
+        assert [a["name"] for a in cfg.agents()] == ["otto"]
         assert cfg.disabled_agents() == {"friday"}
         assert cfg.agent_named("friday") is None
 
@@ -141,13 +141,13 @@ class TestConfigAgents:
     def test_an_off_agent_is_not_listened_for(self, cfg_factory):
         from wake_listen import wanted_names
         cfg = cfg_factory(voiceAgents=[{"name": "friday", "enabled": False},
-                                       {"name": "jarvis"}])
-        assert wanted_names(cfg) == ["jarvis"]
+                                       {"name": "otto"}])
+        assert wanted_names(cfg) == ["otto"]
 
     def test_agent_named(self, cfg_factory):
         cfg = cfg_factory(voiceAgents=[{"name": "friday", "level": "trusted"}])
         assert cfg.agent_named("friday")["level"] == "trusted"
-        assert cfg.agent_named("jarvis") is None
+        assert cfg.agent_named("otto") is None
         assert cfg.agent_named("") is None
 
     def test_it_is_declared_in_all_the_places_a_setting_lives(self):
@@ -164,17 +164,17 @@ class TestConfigAgents:
 # --- who a sentence is for ----------------------------------------------------
 
 class TestRoute:
-    NAMES = ["computer", "jarvis", "mister fox"]
+    NAMES = ["computer", "otto", "mister fox"]
 
     @pytest.mark.parametrize("text,expect", [
-        ("Jarvis, what time is it?", ("jarvis", "what time is it?")),
-        ("jarvis what time is it", ("jarvis", "what time is it")),
-        ("Hey Jarvis, what time is it?", ("jarvis", "what time is it?")),
-        ("Okay, Jarvis. Stop.", ("jarvis", "Stop.")),
+        ("Otto, what time is it?", ("otto", "what time is it?")),
+        ("otto what time is it", ("otto", "what time is it")),
+        ("Hey Otto, what time is it?", ("otto", "what time is it?")),
+        ("Okay, Otto. Stop.", ("otto", "Stop.")),
         ("Mister Fox, list the files.", ("mister fox", "list the files.")),
-        ("Jarvis.", ("jarvis", "")),
-        ("Ask Jarvis about it.", ("", "Ask Jarvis about it.")),
-        ("Jarvisson, hello", ("", "Jarvisson, hello")),
+        ("Otto.", ("otto", "")),
+        ("Ask Otto about it.", ("", "Ask Otto about it.")),
+        ("Ottoson, hello", ("", "Ottoson, hello")),
         ("What time is it?", ("", "What time is it?")),
         ("", ("", "")),
     ])
@@ -184,7 +184,7 @@ class TestRoute:
 
     def test_a_main_phrase_with_a_greeting_in_it(self):
         from crew import route
-        assert route("Hey computer, hi", ["hey computer", "jarvis"]) == \
+        assert route("Hey computer, hi", ["hey computer", "otto"]) == \
             ("hey computer", "hi")
 
 
@@ -198,7 +198,7 @@ class FakeModel:
         return 1 if word in self.known else -1
 
 
-def _pipe(known=("computer", "jarvis", "friday", "hey")):
+def _pipe(known=("computer", "otto", "friday", "hey")):
     import wake_listen
     pipe = object.__new__(wake_listen.Pipeline)
     pipe._model = FakeModel(known)
@@ -210,13 +210,13 @@ def _pipe(known=("computer", "jarvis", "friday", "hey")):
 class TestWakeNames:
     def test_names_the_engine_knows_are_listened_for(self):
         pipe = _pipe()
-        pipe._choose_names(["jarvis", "friday"])
-        assert pipe.names == ["jarvis", "friday"] and pipe.unheard == {}
+        pipe._choose_names(["otto", "friday"])
+        assert pipe.names == ["otto", "friday"] and pipe.unheard == {}
 
     def test_a_word_it_does_not_know_is_refused_and_said(self):
         pipe = _pipe()
-        pipe._choose_names(["omarchy", "jarvis"])
-        assert pipe.names == ["jarvis"]
+        pipe._choose_names(["omarchy", "otto"])
+        assert pipe.names == ["otto"]
         assert "omarchy" in pipe.unheard["omarchy"]
 
     def test_the_main_phrase_cannot_be_taken(self):
@@ -232,9 +232,9 @@ class TestWakeNames:
 
     def test_which_phrase_was_heard(self):
         pipe = _pipe()
-        pipe._choose_names(["jarvis"])
+        pipe._choose_names(["otto"])
         assert pipe.phrase_in("computer") == "computer"
-        assert pipe.phrase_in("[unk] jarvis") == "jarvis"
+        assert pipe.phrase_in("[unk] otto") == "otto"
         assert pipe.phrase_in("[unk]") == ""
 
     def test_longest_first(self):
@@ -244,7 +244,7 @@ class TestWakeNames:
 
     def test_the_grammar_holds_every_name(self, monkeypatch):
         pipe = _pipe()
-        pipe._choose_names(["jarvis"])
+        pipe._choose_names(["otto"])
         seen = {}
 
         class Rec:
@@ -256,7 +256,7 @@ class TestWakeNames:
 
         pipe._vosk = type("V", (), {"KaldiRecognizer": Rec})
         pipe._reset_wake()
-        assert seen["grammar"] == ["computer", "jarvis", "[unk]"]
+        assert seen["grammar"] == ["computer", "otto", "[unk]"]
 
     def test_a_new_name_rebuilds_the_engine(self, cfg_factory, monkeypatch):
         """The names are part of the grammar, so they belong in the wake spec
@@ -271,10 +271,10 @@ class TestWakeNames:
         pipe.apply(cfg)
         pipe.apply(cfg)
         assert built == ["vosk"]
-        cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        cfg._values["voiceAgents"] = [{"name": "otto"}]
         pipe.apply(cfg)
         assert built == ["vosk", "vosk"]
-        assert wake_listen.wanted_names(cfg) == ["jarvis"]
+        assert wake_listen.wanted_names(cfg) == ["otto"]
 
     # A short name said on its own, then a pause. Frames under the gate never
     # reach the grammar, so it cannot finish the word by hearing the silence;
@@ -520,14 +520,14 @@ def crew(daemon):
     daemon.enabled, daemon.locked, daemon.yielded = True, False, False
     daemon._frames = queue.Queue()
     daemon.pipe = type("P", (), {"conversation": False, "phrase": "computer",
-                                 "names": ["jarvis", "friday"], "unheard": {}})()
+                                 "names": ["otto", "friday"], "unheard": {}})()
     daemon._main.name = "computer"
     daemon._main.agent = SlowAgent(["Main one.", "Main two."])
     daemon._main.speaker = Voice("main", log)
     # The settings they were built from: an agent the settings do not have
     # is one that was deleted, and takes no new turn (M2).
-    daemon.cfg._values["voiceAgents"] = [{"name": "jarvis"}, {"name": "friday"}]
-    for name in ("jarvis", "friday"):
+    daemon.cfg._values["voiceAgents"] = [{"name": "otto"}, {"name": "friday"}]
+    for name in ("otto", "friday"):
         p = daemon.crew[name] = Persona(name, {"name": name, "id": name,
                                                "label": name.title()})
         p.agent = SlowAgent([f"{name} one.", f"{name} two."])
@@ -550,25 +550,25 @@ class TestSideBySide:
 
     def test_two_agents_think_at_once(self, crew):
         gate = threading.Event()
-        crew.crew["jarvis"].agent.wait = gate
+        crew.crew["otto"].agent.wait = gate
         crew.crew["friday"].agent.wait = gate
-        assert crew.dispatch(crew.crew["jarvis"], "a", {})
+        assert crew.dispatch(crew.crew["otto"], "a", {})
         assert crew.dispatch(crew.crew["friday"], "b", {})
         # Both are inside send() at the same moment, blocked on the gate.
-        assert _until(lambda: crew.crew["jarvis"].agent.sent
+        assert _until(lambda: crew.crew["otto"].agent.sent
                       and crew.crew["friday"].agent.sent)
-        assert crew.crew["jarvis"].busy and crew.crew["friday"].busy
+        assert crew.crew["otto"].busy and crew.crew["friday"].busy
         gate.set()
         _wait_idle(crew)
 
     def test_only_one_speaks_at_a_time_and_replies_do_not_interleave(self, crew):
         # Two sentences each, with a pause between them like a real stream:
         # the other agent is ready to speak during that pause, and must wait.
-        for name in ("jarvis", "friday"):
+        for name in ("otto", "friday"):
             crew.crew[name].agent = SlowAgent(
                 [f"This is the first thing {name} has to say.",
                  f"And this is the second thing {name} has to say."], gap=0.15)
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         crew.dispatch(crew.crew["friday"], "b", {})
         _wait_idle(crew)
         speaking = 0
@@ -576,20 +576,20 @@ class TestSideBySide:
             speaking += 1 if what == "start" else -1
             assert speaking <= 1, crew.log
         order = [who for who, what, _ in crew.log if what == "start"]
-        assert sorted(order) == ["friday", "friday", "jarvis", "jarvis"]
+        assert sorted(order) == ["friday", "friday", "otto", "otto"]
         # Whoever started first finished before the other began.
         assert order[0] == order[1] and order[2] == order[3], order
 
     def test_each_agent_speaks_in_its_own_voice_and_keeps_its_own_conversation(self, crew):
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         _wait_idle(crew)
-        assert {who for who, *_ in crew.log} == {"jarvis"}
-        assert crew.crew["jarvis"].session_id == f"s-{id(crew.crew['jarvis'].agent)}"
+        assert {who for who, *_ in crew.log} == {"otto"}
+        assert crew.crew["otto"].session_id == f"s-{id(crew.crew['otto'].agent)}"
         assert crew._main.session_id is None and crew.crew["friday"].session_id is None
 
     def test_nobody_is_talked_over(self, crew):
         crew._hold(True)
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         time.sleep(0.3)
         assert crew.log == [], "a reply started while somebody was talking"
         crew._hold(False)
@@ -598,11 +598,11 @@ class TestSideBySide:
 
     def test_stopping_one_stops_that_one(self, crew):
         gate = threading.Event()
-        crew.crew["jarvis"].agent.wait = gate
+        crew.crew["otto"].agent.wait = gate
         crew.crew["friday"].agent.delay = 0.3
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         crew.dispatch(crew.crew["friday"], "b", {})
-        crew.crew["jarvis"].stop()
+        crew.crew["otto"].stop()
         gate.set()
         _wait_idle(crew)
         said = {who for who, what, _ in crew.log if what == "start"}
@@ -611,14 +611,14 @@ class TestSideBySide:
 
     def test_silence_from_inside_a_turn_is_about_that_turn(self, crew):
         from crew import Persona  # noqa: F401
-        jarvis, friday = crew.crew["jarvis"], crew.crew["friday"]
-        with crew._as(jarvis):
+        otto, friday = crew.crew["otto"], crew.crew["friday"]
+        with crew._as(otto):
             crew._here.turn = True
             try:
                 crew.silence()
             finally:
                 crew._here.turn = False
-        assert jarvis.interrupt.is_set()
+        assert otto.interrupt.is_set()
         assert not friday.interrupt.is_set() and not crew._main.interrupt.is_set()
 
     def test_silence_from_the_loop_stops_everyone(self, crew):
@@ -631,11 +631,11 @@ class TestSideBySide:
         gate = threading.Event()
         for p in crew.crew.values():
             p.agent.wait = gate
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         crew.dispatch(crew.crew["friday"], "b", {})
-        assert _until(lambda: crew.crew["jarvis"].busy and crew.crew["friday"].busy)
+        assert _until(lambda: crew.crew["otto"].busy and crew.crew["friday"].busy)
         crew._on_interrupt()
-        assert crew.crew["jarvis"].interrupt.is_set()
+        assert crew.crew["otto"].interrupt.is_set()
         assert crew.crew["friday"].interrupt.is_set()
         gate.set()
         _wait_idle(crew)
@@ -669,9 +669,9 @@ class TestWhoItIsFor:
         assert crew._main.agent.sent == []
 
     def test_otherwise_it_goes_to_whoever_was_woken(self, crew):
-        crew._send(crew.crew["jarvis"], "what is up?", {}, {})
+        crew._send(crew.crew["otto"], "what is up?", {}, {})
         _wait_idle(crew)
-        assert crew.crew["jarvis"].agent.sent == ["what is up?"]
+        assert crew.crew["otto"].agent.sent == ["what is up?"]
 
     def test_a_named_stop_stops_that_agent_and_sends_nothing(self, crew):
         gate = threading.Event()
@@ -692,15 +692,15 @@ class TestWhoItIsFor:
         crew.dispatch(crew._main, "job a", {})
         crew.dispatch(crew.crew["friday"], "job b", {})
         assert _until(lambda: crew._main.busy and crew.crew["friday"].busy)
-        crew.crew["jarvis"].follow_up = True
-        crew._send(crew.crew["jarvis"], "Jarvis, full stop.", {}, {})
+        crew.crew["otto"].follow_up = True
+        crew._send(crew.crew["otto"], "Otto, full stop.", {}, {})
         assert crew._main.interrupt.is_set()
         assert crew.crew["friday"].interrupt.is_set()
-        assert not crew.crew["jarvis"].follow_up
+        assert not crew.crew["otto"].follow_up
         for g in gates.values():
             g.set()
         _wait_idle(crew)
-        assert crew.crew["jarvis"].agent.sent == []
+        assert crew.crew["otto"].agent.sent == []
 
     def test_goodbye_closes_that_agents_window_and_sends_nothing(self, crew):
         crew.crew["friday"].follow_up = True
@@ -713,12 +713,12 @@ class TestWhoItIsFor:
         gate = threading.Event()
         for p in crew.personas():
             p.agent.wait = gate
-        crew.dispatch(crew.crew["jarvis"], "a", {})
+        crew.dispatch(crew.crew["otto"], "a", {})
         crew.dispatch(crew.crew["friday"], "b", {})
-        assert _until(lambda: crew.crew["jarvis"].busy and crew.crew["friday"].busy)
-        crew.pipe.heard_phrase = "jarvis"
-        assert crew._woken() is crew.crew["jarvis"]
-        assert crew.crew["jarvis"].interrupt.is_set()
+        assert _until(lambda: crew.crew["otto"].busy and crew.crew["friday"].busy)
+        crew.pipe.heard_phrase = "otto"
+        assert crew._woken() is crew.crew["otto"]
+        assert crew.crew["otto"].interrupt.is_set()
         assert not crew.crew["friday"].interrupt.is_set()
         gate.set()
         _wait_idle(crew)
@@ -729,15 +729,15 @@ class TestWhoItIsFor:
 
     def test_asking_a_busy_agent_again_replaces_its_turn(self, crew):
         gate = threading.Event()
-        jarvis = crew.crew["jarvis"]
-        jarvis.agent.wait = gate
-        crew.dispatch(jarvis, "first", {})
-        assert _until(lambda: jarvis.agent.sent == ["first"])
-        jarvis.agent.wait = None
+        otto = crew.crew["otto"]
+        otto.agent.wait = gate
+        crew.dispatch(otto, "first", {})
+        assert _until(lambda: otto.agent.sent == ["first"])
+        otto.agent.wait = None
         threading.Timer(0.05, gate.set).start()
-        assert crew.dispatch(jarvis, "second", {})
+        assert crew.dispatch(otto, "second", {})
         _wait_idle(crew)
-        assert jarvis.agent.sent == ["first", "second"]
+        assert otto.agent.sent == ["first", "second"]
 
     def test_an_agent_that_cannot_answer_says_why(self, crew):
         friday = crew.crew["friday"]
@@ -751,23 +751,23 @@ class TestWhoItIsFor:
 class TestReadout:
     def test_the_microphone_wins_while_it_is_doing_something(self, crew):
         gate = threading.Event()
-        crew.crew["jarvis"].agent.wait = gate
-        crew.dispatch(crew.crew["jarvis"], "a", {"transcript": "a"})
+        crew.crew["otto"].agent.wait = gate
+        crew.dispatch(crew.crew["otto"], "a", {"transcript": "a"})
         crew._capture_for = crew.crew["friday"]
         state, extra = crew._compose("capture", {"transcript": ""})
         assert state == "capture" and extra["who"] == "friday"
-        assert extra["live"]["jarvis"] == "thinking"
+        assert extra["live"]["otto"] == "thinking"
         gate.set()
         _wait_idle(crew)
 
     def test_an_idle_microphone_shows_the_working_agent(self, crew):
         gate = threading.Event()
-        crew.crew["jarvis"].agent.wait = gate
-        crew.dispatch(crew.crew["jarvis"], "a", {"transcript": "a"})
-        assert _until(lambda: crew.crew["jarvis"].state == "thinking")
+        crew.crew["otto"].agent.wait = gate
+        crew.dispatch(crew.crew["otto"], "a", {"transcript": "a"})
+        assert _until(lambda: crew.crew["otto"].state == "thinking")
         state, extra = crew._compose("listening", {"level_db": -50.0})
-        assert state == "thinking" and extra["who"] == "jarvis"
-        assert extra["who_label"] == "Jarvis"
+        assert state == "thinking" and extra["who"] == "otto"
+        assert extra["who_label"] == "Otto"
         assert extra["transcript"] == "a" and extra["level_db"] == -50.0
         gate.set()
         _wait_idle(crew)
@@ -808,7 +808,7 @@ class TestReconcile:
         monkeypatch.setattr(wake_listen, "load_adapter", load)
         monkeypatch.setattr(wake_listen, "takes_effort", lambda a: True)
         monkeypatch.setattr(wake_listen, "takes_model", lambda a: True)
-        daemon.pipe = type("P", (), {"phrase": "computer", "names": ["jarvis"],
+        daemon.pipe = type("P", (), {"phrase": "computer", "names": ["otto"],
                                      "unheard": {"omarchy": "unknown word"}})()
         daemon.make_speaker = lambda voice: Voice(voice, [])
         daemon.agent = SlowAgent()
@@ -817,26 +817,26 @@ class TestReconcile:
 
     def test_builds_what_the_engine_can_hear(self, recon):
         recon.cfg._values["voiceAgents"] = [
-            {"name": "jarvis", "agent": "codex", "model": "o3", "level": "edits",
+            {"name": "otto", "agent": "codex", "model": "o3", "level": "edits",
              "voice": "amy-medium"},
             {"name": "omarchy"}]
         recon.reconcile_crew()
-        assert list(recon.crew) == ["jarvis"]
+        assert list(recon.crew) == ["otto"]
         program, kw = recon.built[0]
-        assert program == "codex" and kw["named"] == "jarvis"
+        assert program == "codex" and kw["named"] == "otto"
         assert kw["level"] == "edits" and kw["ask_permission"] is True
         assert kw["model"] == "o3"
-        assert recon.crew["jarvis"].speaker.name == "amy-medium"
+        assert recon.crew["otto"].speaker.name == "amy-medium"
         assert recon._main.name == "computer"
         fields = {c["name"]: c for c in recon.crew_fields()["crew"]}
         assert fields["omarchy"]["problem"] == "unknown word"
-        assert fields["jarvis"]["problem"] == ""
+        assert fields["otto"]["problem"] == ""
 
     def test_an_agent_on_its_own_endpoint_gets_one(self, recon, monkeypatch):
         import wake_listen
         monkeypatch.setattr(wake_listen, "endpoint_key", lambda host: "k-" + host)
         recon.cfg._values["voiceAgents"] = [
-            {"name": "jarvis", "agent": "endpoint", "endpointUrl": "localhost:11434",
+            {"name": "otto", "agent": "endpoint", "endpointUrl": "localhost:11434",
              "endpointModel": "qwen3:4b", "instructions": "be brief"}]
         recon.reconcile_crew()
         program, kw = recon.built[0]
@@ -845,21 +845,21 @@ class TestReconcile:
                                   "is_agent": False, "timeout_s": 0, "history_turns": 8,
                                   "key": "k-localhost:11434"}
         assert kw["instructions"] == "be brief"
-        assert recon.crew["jarvis"].problem == ""
+        assert recon.crew["otto"].problem == ""
 
     def test_an_endpoint_with_no_model_says_so(self, recon):
         recon.cfg._values["voiceAgents"] = [
-            {"name": "jarvis", "agent": "endpoint", "endpointUrl": "localhost:11434"}]
+            {"name": "otto", "agent": "endpoint", "endpointUrl": "localhost:11434"}]
         recon.reconcile_crew()
         assert recon.built == []
-        assert "address and a model" in recon.crew["jarvis"].problem
+        assert "address and a model" in recon.crew["otto"].problem
 
     def test_an_effort_change_keeps_the_conversation(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto"}]
         recon.reconcile_crew()
-        p = recon.crew["jarvis"]
+        p = recon.crew["otto"]
         p.session_id = "keep"
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "effort": "low"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "effort": "low"}]
         recon.reconcile_crew()
         assert p.session_id == "keep" and p.agent.effort == "low"
         assert len(recon.built) == 1
@@ -868,59 +868,59 @@ class TestReconcile:
         """SlowAgent claims no `carries_session_across`, so a new model is a
         new conversation for it, and says why (phase M2: a backend shown to
         resume under the new model keeps it -- see test_sessions.py)."""
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto"}]
         recon.reconcile_crew()
-        p = recon.crew["jarvis"]
+        p = recon.crew["otto"]
         p.session_id = "old"
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "model": "haiku"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "model": "haiku"}]
         recon.reconcile_crew()
         assert p.session_id is None and len(recon.built) == 2
         assert "model change" in recon._compose("listening", {})[1]["notice"]
 
     def test_a_busy_agent_is_left_alone(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto"}]
         recon.reconcile_crew()
-        p = recon.crew["jarvis"]
+        p = recon.crew["otto"]
         gate = threading.Event()
         p.agent.wait = gate
         recon.dispatch(p, "a", {})
         assert _until(lambda: p.busy)
         recon.cfg._values["voiceAgents"] = []
         recon.reconcile_crew()
-        assert "jarvis" in recon.crew, "removed mid-turn"
+        assert "otto" in recon.crew, "removed mid-turn"
         gate.set()
         _wait_idle(recon)
         recon.reconcile_crew()
-        assert "jarvis" not in recon.crew
+        assert "otto" not in recon.crew
 
     def test_switching_an_agent_off_stops_its_turn(self, recon):
         """A deleted agent finishes its turn; one switched off is stopped
         at once, then removed when its thread has ended."""
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto"}]
         recon.reconcile_crew()
-        p = recon.crew["jarvis"]
+        p = recon.crew["otto"]
         p.agent.delay = 5.0
         recon.dispatch(p, "a", {})
         # Until the request is with the agent: the stand-in clears its stop
         # flag when send() starts, so a cancel before that would be lost.
         assert _until(lambda: p.busy and p.agent.sent)
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "enabled": False}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "enabled": False}]
         recon.reconcile_crew()
         assert p.interrupt.is_set() and p.agent.cancelled >= 1
         _wait_idle(recon)
         recon.reconcile_crew()
-        assert "jarvis" not in recon.crew
+        assert "otto" not in recon.crew
 
     def test_an_agent_switched_back_on_comes_back(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "enabled": False}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "enabled": False}]
         recon.reconcile_crew()
-        assert "jarvis" not in recon.crew
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis", "enabled": True}]
+        assert "otto" not in recon.crew
+        recon.cfg._values["voiceAgents"] = [{"name": "otto", "enabled": True}]
         recon.reconcile_crew()
-        assert "jarvis" in recon.crew
+        assert "otto" in recon.crew
 
     def test_the_main_agent_is_not_rebuilt_under_its_own_turn(self, recon):
-        recon.cfg._values["voiceAgents"] = [{"name": "jarvis"}]
+        recon.cfg._values["voiceAgents"] = [{"name": "otto"}]
         recon.reconcile_crew()
         gate = threading.Event()
         recon._main.agent = SlowAgent(wait=gate)
@@ -941,7 +941,7 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
     a fake sounddevice delivers real-sized frames from its own thread, and
     only the wake engine and Whisper are scripted.
 
-    "jarvis, <first>" -- jarvis starts work and is still working when
+    "otto, <first>" -- otto starts work and is still working when
     "computer, <second>" reaches the main agent. Nothing about the first
     stops the second, and the second does not stop the first.
     """
@@ -952,7 +952,7 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
 
     loud = b"\x00\x40" * 3200
     quiet = b"\x00\x00" * 3200
-    wakes = ["jarvis", "computer"]
+    wakes = ["otto", "computer"]
     said = ["first request", "second request"]
 
     class Capture:
@@ -982,7 +982,7 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
 
     class Pipe:
         phrase = "computer"
-        names = ["jarvis"]
+        names = ["otto"]
         unheard: dict = {}
         heard_phrase = ""
         lead_in_ms, trailing_ms, quick_end_ms = 5000, 0, 0
@@ -1038,7 +1038,7 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
         monkeypatch.setattr(crew, name, lambda *a, **k: None)
     crew.pipe = Pipe()
     gate = threading.Event()
-    crew.crew["jarvis"].agent.wait = gate
+    crew.crew["otto"].agent.wait = gate
 
     sends = []
     real_send = crew._send
@@ -1060,14 +1060,14 @@ def test_the_loop_hands_a_second_agent_work_while_the_first_is_busy(
     try:
         with pytest.raises(Done):
             crew.run(device=None)
-        assert sends == [("jarvis", "first request"), ("computer", "second request")]
-        jarvis = crew.crew["jarvis"]
-        assert jarvis.busy and jarvis.agent.cancelled == 0, \
+        assert sends == [("otto", "first request"), ("computer", "second request")]
+        otto = crew.crew["otto"]
+        assert otto.busy and otto.agent.cancelled == 0, \
             "the second agent's turn stopped the first"
         assert _until(lambda: crew._main.agent.sent == ["second request"])
-        assert jarvis.agent.sent == ["first request"]
+        assert otto.agent.sent == ["first request"]
     finally:
         gate.set()
         _wait_idle(crew)
     said_by = [who for who, what, _ in crew.log if what == "start"]
-    assert "main" in said_by and "jarvis" in said_by
+    assert "main" in said_by and "otto" in said_by
