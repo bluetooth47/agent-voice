@@ -426,8 +426,10 @@ def test_every_agent_is_drawn_by_the_one_card():
     assert "model: page.s.voiceAgents.length + 1" in text
     for tab in ("Setup", "Personality", "Tools", "Notes", "Advanced"):
         assert len(re.findall(r"\bAgent" + tab + r"Tab \{", text)) == 1, tab
-    for card in ("Identity", "Endpoint", "Permissions", "Voice", "While it works"):
+    for card in ("Identity", "Permission", "Voice", "While it works"):
         assert f'title: "{card}"' in SETUP.read_text(), card
+    # The endpoint's own block sits inside Identity, under "Runs on".
+    assert 'objectName: "agent-endpoint"' in SETUP.read_text()
 
 
 @needs_node
@@ -552,10 +554,9 @@ def test_a_stale_effort_can_be_cleared_and_a_long_model_cannot_hide_effort():
     row has a reset for when the model takes none. The model half of the
     picker is given what is left after effort, so a long name elides."""
     text = scan(SETUP).nocomment
-    row = text[text.index('label: "Model"'):text.index("TextField {", text.index('label: "Model"'))]
+    row = text[text.index('label: "Effort"'):text.index('objectName: "agent-endpoint"')]
     assert 'onReset: page.write("effort", "")' in row and "changed: staleEffort" in row
-    assert "effort: page.effort\n" in row
-    assert "width: Math.min(implicitWidth, parent.width)" in row
+    assert "value: page.effort\n" in row
     picker = scan(ROOT / "ui" / "ModelPicker.qml").nocomment
     assert "picker.width - 2 -" in picker and "effortSel.width + 1" in picker
     # Its own preferred width from natural widths, never from given ones.
