@@ -118,7 +118,7 @@ ShellRoot {
         case 7: overlay.toggleFor(["Only answer if it's meant for you"]); break
         case 8: overlay.toggleFor(["Open the mic after every wake"]); break
         case 9: overlay.chipFor("Own clause"); break
-        case 10: overlay.chipFor("Detailed"); break
+        case 10: break                    // was narration, on Agents → Setup now
         case 11: overlay.knobFor("Quiet before it says anything", 12); break
         case 12: overlay.knobFor("Time to start speaking", 6500); break
         case 13: overlay.knobFor("Pause that ends a turn", 1500); break
