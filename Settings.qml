@@ -26,9 +26,8 @@ import "pages"
 // subject, in pages/*.qml:
 //
 //   Overview      what is happening, and anything that needs fixing
-//   Agents        every agent as the same card, main one included
-//   Agent details one agent's folder: role, personality, instructions,
-//                 what it is told, its chats
+//   Agents        every agent across the top, and the chosen one in five
+//                 tabs: setup, personality, tools and skills, notes, advanced
 //   Communal      the rules and defaults every agent is told
 //   Crew map      who may reach whom, and quarantine
 //   Chats         saved conversations and this session's, and what is kept
@@ -61,21 +60,35 @@ Item {
   // "settings" or "permission". The summon payload picks; an old payload's
   // "history" opens the Chats page (phase M18).
   property string mode: "settings"
-  // Which settings page, and which agent's card to open on the Agents page.
+  // Which settings page, and an agent for it to open: the Crew map selects
+  // the one goTo() names, and the Agents page one just added or put back.
   property string page: "overview"
   property string focusAgent: ""
-  // With focusAgent: mark that agent's Tools card (Phase 13; a card since M5).
-  property bool focusTools: false
   // A control on the page to bring into view and mark, by its setting's key:
   // {"page": "conversation", "focus": "maxUtteranceMs"} (phase M24: the
   // limit note's "Raise it"). Set after goTo(), which clears it, so a page
   // reached any other way opens at the top. A page that has no such control
   // ignores it.
   property string focusKey: ""
-  // The agent and tab Agent details shows, kept for the session so leaving
-  // the page and coming back finds them where they were.
+  // The agent and tab the Agents page shows, kept for the session so leaving
+  // the page and coming back finds them where they were. The tab is "setup",
+  // "personality", "tools", "notes" or "advanced", or "all" for the All
+  // view, which remembers the tab it was opened from.
   property string detailsAgent: "main"
-  property string detailsTab: "prompt"
+  property string detailsTab: "setup"
+  property string detailsLastTab: "setup"
+  onDetailsTabChanged: if (detailsTab !== "all") detailsLastTab = detailsTab
+  // Where the chosen agent is in voiceAgents, when it was picked from the
+  // roster: two entries with one id (a hand edit) are told apart by it.
+  property int detailsAt: -1
+  // A note to open on the Notes screen gone to next: {home, name}, or null.
+  // Set just before goTo(); the page that opens it clears it.
+  property var noteLink: null
+  // "Endpoint" chosen for the main agent with no address typed yet: not in
+  // use until there is one, so nothing is saved. Only for this visit to the
+  // Agents page.
+  property bool mainEndpointChosen: false
+  readonly property bool mainOnEndpoint: usingEndpoint || mainEndpointChosen
   // Communal's tab (Phases 13, 14): "rules", "skills" or "notes".
   property string communalTab: "rules"
   property var request: ({})
@@ -110,8 +123,7 @@ Item {
 
   readonly property var pages: [
     { id: "overview",     label: "Overview",     icon: "\u{f0570}", badge: problems.length > 0 ? String(problems.length) : "" },
-    { id: "agents",       label: "Agents",       icon: "\u{f06a9}", badge: agentProblems > 0 ? "!" : "" },
-    { id: "agentdetails", label: "Agent details", icon: "\u{f0219}", badge: changedOutside("agents") > 0 ? "!" : "" },
+    { id: "agents",       label: "Agents",       icon: "\u{f06a9}", badge: agentProblems > 0 || changedOutside("agents") > 0 ? "!" : "" },
     { id: "appagents",    label: "Application Agents", icon: "\u{f03d6}" },
     { id: "communal",     label: "Communal",     icon: "\u{f0849}", badge: changedOutside("communal") > 0 ? "!" : "" },
     { id: "crew",         label: "Crew map",     icon: "\u{f0b58}", badge: crewUnreadable || crewOutsideAt !== "" ? "!" : "" },
@@ -166,6 +178,28 @@ Item {
   function put(key, value) { store.set(key, value) }
   function changed(key) { return !store.isDefault(key) }
   function resetKey(key) { store.reset(key) }
+  // The main agent's settings that are kept by program, in three maps
+  // (agentModels, agentEfforts, permissions), so switching Omarchy's default
+  // agent and back finds each one's where it left them. A level is a
+  // judgement about one program, and a model name means something to one CLI
+  // and nothing to the next: neither may follow `omarchy default agent`.
+  function mapValue(key, agent) {
+    var all = setting(key, {})
+    if (!all || typeof all !== "object" || agent === "") return ""
+    var v = all[agent]
+    return typeof v === "string" ? v : ""
+  }
+  function putMap(key, agent, value) {
+    if (agent === "") return
+    var all = {}
+    var current = setting(key, {})
+    if (current && typeof current === "object")
+      for (var k in current) all[k] = current[k]
+    var v = String(value).trim()
+    if (v === "") delete all[agent]
+    else all[agent] = v
+    put(key, all)
+  }
 
   readonly property var phraseOptions: [
     "hey computer", "okay computer", "hey agent", "hey claude", "okay claude",
@@ -427,7 +461,7 @@ Item {
   // For bench/preview targets, which drive its controls.
   readonly property alias sendSheetView: sendSheet
   // Over whichever settings page it was asked from (phase M18: the Chats
-  // page, and the browser on Agent details and Communal).
+  // page and the browser on Communal).
   function openSendSheet(fromId, chatId) {
     if (root.mode !== "settings") return
     sendSheet.open(fromId, chatId)
@@ -448,6 +482,11 @@ Item {
   // What the daemon runs, else what it will run: its own choice, else Omarchy's.
   readonly property string mainAgent: vAgent !== "" ? vAgent
                                       : (String(setting("mainProgram", "")) || defaultAgent)
+  // How the main agent sounds, which an extra agent set to "same as the
+  // main agent" follows.
+  readonly property string mainVoice: String(setting("voice", "lessac-medium"))
+  readonly property bool mainSpeaks: setting("speakReplies", true) === true
+  readonly property int mainSpeed: Number(setting("voiceSpeed", 100)) || 100
   readonly property bool usingEndpoint: String(setting("endpointUrl", "")) !== ""
                                         && String(setting("endpointModel", "")) !== ""
 
@@ -749,6 +788,39 @@ Item {
     return ({})
   }
 
+  // An entry as it was, every field its own property. Defined rather than
+  // assigned: a field named "__proto__" (JSON.parse makes it an ordinary
+  // field) would otherwise go through the prototype setter and vanish from
+  // the saved list (Codex review, M5).
+  function copyEntry(a) {
+    var copy = {}
+    var keys = Object.keys(a || {})
+    for (var k = 0; k < keys.length; k++)
+      Object.defineProperty(copy, keys[k], { value: a[keys[k]], enumerable: true, writable: true, configurable: true })
+    return copy
+  }
+
+  // One field of one entry. Every other field of that entry, and every other
+  // entry, is copied as it was -- including fields this build does not know,
+  // so a newer build's settings survive an edit here (test_agents_page.py
+  // runs this function and compares the rest byte for byte).
+  function updateAgent(index, key, value) {
+    var list = []
+    for (var i = 0; i < voiceAgents.length; i++) {
+      var a = voiceAgents[i] || {}
+      var copy = copyEntry(a)
+      // Written down before anything changes, the wake phrase above all: an
+      // entry from before ids existed is known by the one derived from it.
+      copy.id = agentId(a)
+      if (i === index) {
+        if (value === undefined) delete copy[key]
+        else copy[key] = value
+      }
+      list.push(copy)
+    }
+    put("voiceAgents", list)
+  }
+
   // --- names and ids ------------------------------------------------------------
   // Every agent has a Name (any text, what it is called on screen) and a wake
   // phrase (`name` in the saved entry, as it always was), and an `id` that
@@ -914,7 +986,7 @@ Item {
   // Every entry here is something that makes a control silently not do what
   // it says; each used to be a red paragraph somewhere down the old page.
   // Files in agent or communal folders changed outside Settings, which
-  // Agent details and Communal offer to keep or revert.
+  // the Agents page and Communal offer to keep or revert.
   // `which` is "communal" or "agents" (every agent folder).
   function changedOutside(which) {
     var n = 0
@@ -1035,7 +1107,7 @@ Item {
     interval: 3000
     repeat: true
     running: root.opened && root.mode === "settings"
-             && ["agents", "agentdetails", "communal"].indexOf(root.page) >= 0
+             && ["agents", "communal"].indexOf(root.page) >= 0
     onTriggered: folders.refresh()
   }
 
@@ -1093,12 +1165,12 @@ Item {
       })
       if (probe) probe.running = true
     } else {
-      // A deep link: {"page": "agents", "agent": "sarah"} opens that card.
+      // A deep link: {"page": "agents", "agent": "sarah"} opens that agent.
       if (mode === "settings") {
         goTo(String(p.page || "overview"), String(p.agent || ""),
              // Every tab goTo() opens: Communal's "who" and "preview" (M15)
              // were missing here, so a deep link to them landed on Rules.
-             /^(prompt|tools|notes|chats|advanced|rules|who|preview|skills)$/.test(String(p.tab || "")) ? String(p.tab) : "")
+             /^(setup|personality|prompt|tools|notes|chats|advanced|all|rules|who|preview|skills)$/.test(String(p.tab || "")) ? String(p.tab) : "")
         // A setting's key and nothing else: it is compared, never run.
         if (/^[A-Za-z]{1,40}$/.test(String(p.focus || ""))) focusKey = String(p.focus)
       }
@@ -1109,9 +1181,9 @@ Item {
     }
   }
 
-  // Which page a Ctrl+key goes to, by index in `pages`, or -1. Eleven pages
-  // since phase M18: About, the eleventh, is reached by a click and by
-  // Ctrl+PgDn (and, from M28, by search).
+  // Which page a Ctrl+key goes to, by index in `pages`, or -1. Eleven pages:
+  // About, the eleventh, is reached by a click and by Ctrl+PgDn (and, from
+  // M28, by search).
   function pageForKey(key) {
     if (key >= Qt.Key_1 && key <= Qt.Key_9) return key - Qt.Key_1
     if (key === Qt.Key_0) return 9
@@ -1120,6 +1192,17 @@ Item {
     if (key === Qt.Key_PageUp) return Math.max(0, here - 1)
     if (key === Qt.Key_PageDown) return Math.min(pages.length - 1, here + 1)
     return -1
+  }
+
+  readonly property var pageItem: pageLoader.item
+  // A plain key for the page shown, when it has keys of its own (the Agents
+  // page). Never from a text box, which may leave a key it cannot use, nor
+  // during the tour, which holds the page it describes.
+  function pageKey(e) {
+    if (page !== "agents" || tourActive || (e.modifiers & (Qt.AltModifier | Qt.MetaModifier))) return false
+    var at = card.Window.activeFocusItem
+    if (at && "cursorPosition" in at) return false
+    return pageItem && typeof pageItem.key === "function" ? pageItem.key(e.key) : false
   }
 
   function goTo(pageId, agent, tab) {
@@ -1131,6 +1214,10 @@ Item {
     // lands there.
     if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }
     if (pageId === "chats" && agent) { filterChatsTo(agent); agent = "" }
+    // Agent details became part of the Agents page; its links still land,
+    // on the tab that has what they were for. It opened on its text.
+    var details = pageId === "agentdetails"
+    if (details) pageId = "agents"
     var known = false
     for (var i = 0; i < pages.length; i++) if (pages[i].id === pageId) known = true
     page = known ? pageId : "overview"
@@ -1139,16 +1226,19 @@ Item {
     flashItem = null
     revealing = null
     searchNote = ""
-    // {"page": "agentdetails", "agent": "sora"} opens that agent's details,
-    // on its first tab unless "tab" names another.
-    if (page === "agentdetails") {
-      var validTab = /^(prompt|tools|notes|advanced)$/.test(String(tab || ""))
-      if (agent) { detailsAgent = agent; detailsTab = validTab ? tab : "prompt" }
-      else if (validTab) detailsTab = tab
+    // {"page": "agents", "agent": "sora"} opens that agent, on Setup unless
+    // "tab" names another. With no agent, the one looked at last.
+    if (page === "agents") {
+      if (tab === "prompt") tab = "personality"
+      var validTab = /^(setup|personality|tools|notes|advanced|all)$/.test(String(tab || ""))
+      if (agent) {
+        detailsAt = -1
+        detailsAgent = agent
+        detailsTab = validTab ? tab : details ? "personality" : "setup"
+      } else if (validTab) detailsTab = tab
       focusAgent = ""
     } else {
       if (page === "communal" && /^(rules|who|preview|tools|skills|notes|chats)$/.test(String(tab || ""))) communalTab = tab
-      focusTools = page === "agents" && tab === "tools"
       focusAgent = ""
       focusAgent = agent || ""
     }
@@ -1456,7 +1546,8 @@ Item {
   // Stop 11's Add one now: the Agents page adds the agent, exactly as its
   // own button does, and the tour lights the new one's name and phrase.
   readonly property bool tourCanAdd: voiceAgents.length < maxAgents
-  // Answered by the Agents page (pages/AgentsPage.qml) with its own addAgent().
+  // Answered by the Agents page (pages/AgentsPage.qml) with its own
+  // addAgent(), which leaves the new agent's id in focusAgent.
   signal tourAddAgent()
   function tourAddOne() {
     if (!tourActive || page !== "agents" || !tourCanAdd) return
@@ -1496,11 +1587,13 @@ Item {
     var lists = v.targets || []
     if (v.practice || lists.length === 0) return { items: [], note: "" }
     var where = v.scope ? findNamed(pageLoader.item, String(v.scope)) : card
+    // The chosen agent's tabs are "agent-ID" and its card is "roster-ID".
+    var beside = v.scope ? findNamed(pageLoader.item, String(v.scope).replace(/^agent-/, "roster-")) : null
     var found = []
     for (var i = 0; where && i < lists.length; i++) {
       var hit = null
       for (var a = 0; a < lists[i].length && !hit; a++) {
-        var it = findNamed(where, String(lists[i][a]))
+        var it = findNamed(where, String(lists[i][a])) || findNamed(beside, String(lists[i][a]))
         if (it && it.visible !== false) hit = it
       }
       if (hit) found.push(hit)
@@ -1786,6 +1879,8 @@ Item {
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
       scope = findNamed(top, "agent-" + String(r.agent))
     var target = scope ? findNamed(scope, String(r.anchor)) : null
+    // An agent's On switch is on its roster card.
+    if (!target && scope !== top) target = findNamed(findNamed(top, "roster-" + String(r.agent)), String(r.anchor))
     if (!target) {
       if (++revealTries < 16) { revealTimer.restart(); return }
       revealing = null
@@ -1853,7 +1948,7 @@ Item {
   property string openChat: ""
   // The agent whose chats the Chats page's filter is set to, from a summons
   // ({"page":"chats","agent":ID}: the popup's and the readout's Open chat)
-  // or an old link to Agent details → Chats; an id checked whole, as the
+  // or an old link to an agent's Chats tab; an id checked whole, as the
   // chat id is, and set through "" so the same agent twice is heard twice.
   // Chats.qml takes it only if its filter lists that agent.
   property string chatsAgent: ""
@@ -2252,7 +2347,7 @@ Item {
 
   // The library's "Use for": the one place outside the Agents page that sets
   // a voice. Through here rather than a second put("voice") in a page, so the
-  // Agents card stays the voice's home and this is a shortcut to it.
+  // Setup tab stays the voice's home and this is a shortcut to it.
   function assignVoice(who, v) {
     if (who === "") root.put("voice", v)
     else {
@@ -2276,7 +2371,7 @@ Item {
   // "on:<fingerprint>", the definition it approves). "inherit" leaves the key
   // out, so an entry nobody changed stays as it was. Every other field of
   // that agent, and every other agent, is copied as it was, fields this
-  // build does not know included. Called from Agent details' Tools & skills
+  // build does not know included. Called from an agent's Tools & skills tab
   // only (test_tool_controls.py counts the callers).
   function setAgentTool(agentId, key, value) {
     var builtin = ["desktop", "browser", "omarchySkill", "agentvoiceSkill"].indexOf(key) >= 0
@@ -2325,7 +2420,7 @@ Item {
   // Phase M11: switch one skill on or off for one agent, by name -- its own
   // copy, the communal one and the one its CLI finds by itself, together.
   // The one writer of mainSkillsOff and every voiceAgents[i].skillsOff
-  // (FIELD_HOMES), called from Agent details' Tools & skills only. Keeps
+  // (FIELD_HOMES), called from an agent's Tools & skills tab only. Keeps
   // every other field and agent as it is. A list that cannot be read (not
   // a list, or holding something that is no skill name) is left alone:
   // rewriting it would turn back on whatever it was trying to switch off.
@@ -2377,8 +2472,8 @@ Item {
 
   // Phase M17: how an extra agent is launched -- whether its conversation is
   // resumed, its hung-turn limit, its extra flags. The one writer of those
-  // three voiceAgents[i] fields (FIELD_HOMES), called from Agent details'
-  // Advanced only; the main agent's twins are written there directly
+  // three voiceAgents[i] fields (FIELD_HOMES), called from an agent's
+  // Advanced tab only; the main agent's twins are written there directly
   // (mainResume, mainIdleTimeoutS, mainExtraArgs; mainWorkTimeoutS since
   // multi-agent M10, with workTimeoutS here). Keeps every other field
   // and agent as it is. The flags are checked again by the daemon at
@@ -2735,9 +2830,8 @@ Item {
 
       Keys.onEscapePressed: root.dismiss()
       // Ctrl+1..9 jump to the first nine pages in sidebar order, Ctrl+0 to
-      // the tenth (phase M8, the Crew map made ten), and Ctrl+PgUp/PgDn
-      // step to the page above or below, so a page past the tenth -- About,
-      // since Chats made eleven (M18) -- is still reachable from the keyboard.
+      // the tenth, and Ctrl+PgUp/PgDn step to the page above or below, so
+      // the eleventh, About, is still reachable from the keyboard.
       Keys.onPressed: function(e) {
         // During the tour, Tab from a lit control stays on the stop (TourMark).
         if (root.tourActive && root.mode === "settings" && (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab)) {
@@ -2745,7 +2839,13 @@ Item {
           e.accepted = true
           return
         }
-        if (root.mode !== "settings" || !(e.modifiers & Qt.ControlModifier)) return
+        if (root.mode !== "settings") return
+        if (!(e.modifiers & Qt.ControlModifier)) {
+          // The Agents page's own keys, 1-5 and [ ], wherever the focus is
+          // except in a text box (pageKey).
+          if (root.pageKey(e)) e.accepted = true
+          return
+        }
         // Master plan M28: Ctrl+F is the search box at the top of the sidebar.
         if (e.key === Qt.Key_F) {
           // The search box lives in the full sidebar: unfold it first.
@@ -3132,7 +3232,8 @@ Item {
             Text {
               width: parent.width
               wrapMode: Text.WordWrap
-              text: "ctrl+f to search · ctrl+1–9, 0 or pgup/pgdn to switch pages"
+              text: "ctrl+f to search · ctrl+1–9, 0 or pgup/pgdn to switch pages" +
+                    (root.page === "agents" ? "\n1–5 for tabs · [ ] for agents" : "")
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -3227,11 +3328,10 @@ Item {
             Loader {
               id: pageLoader
               width: formScroll.width - Style.space(14)
-              // Built when shown and dropped when left: nine pages of
+              // Built when shown and dropped when left: eleven pages of
               // controls bound to live state, of which one is ever on screen.
               active: root.opened && root.mode === "settings"
               sourceComponent: root.page === "agents" ? agentsPage
-                             : root.page === "agentdetails" ? agentDetailsPage
                              : root.page === "appagents" ? applicationAgentsPage
                              : root.page === "communal" ? communalPage
                              : root.page === "crew" ? crewPage
@@ -3247,7 +3347,6 @@ Item {
 
           Component { id: overviewPage;     OverviewPage { s: root } }
           Component { id: agentsPage;       AgentsPage { s: root } }
-          Component { id: agentDetailsPage; AgentDetailsPage { s: root } }
           Component { id: applicationAgentsPage; ApplicationAgentsPage { s: root } }
           Component { id: communalPage;     CommunalPage { s: root } }
           Component { id: crewPage;         CrewMapPage { s: root } }

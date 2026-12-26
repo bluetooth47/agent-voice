@@ -17,7 +17,13 @@ FocusScope {
   // What a screen reader calls it (master plan M29).
   property string accessibleName: ""
   property color foreground: Commons.Color.foreground
+  property color accent: Commons.Color.accent
   property string fontFamily: Style.font.family
+  // Tabs standing on a line, the chosen one marked under its name, for a
+  // page whose body is the tab (the Agents page). Off, they are buttons.
+  property bool lined: false
+  // The number that opens each, after its name, when the page answers them.
+  property bool numbered: false
 
   signal picked(string id)
 
@@ -46,13 +52,76 @@ FocusScope {
     else if (e.key === Qt.Key_L) { step(1); e.accepted = true }
   }
 
+  Rectangle {
+    visible: strip.lined
+    anchors.bottom: parent.bottom
+    width: parent.width
+    height: 1
+    color: Qt.rgba(strip.foreground.r, strip.foreground.g, strip.foreground.b, 0.18)
+  }
+
   Flow {
     id: flow
     width: parent.width
-    spacing: Style.space(6)
+    spacing: strip.lined ? Style.space(2) : Style.space(6)
 
     Repeater {
-      model: strip.options
+      model: strip.lined ? strip.options : []
+
+      Rectangle {
+        id: lineTab
+        required property var modelData
+        required property int index
+        readonly property bool chosen: modelData.id === strip.current
+        width: tabWords.implicitWidth + Style.space(20)
+        height: tabWords.implicitHeight + Style.space(12)
+        color: chosen ? Qt.rgba(strip.foreground.r, strip.foreground.g, strip.foreground.b, 0.06)
+               : tabArea.containsMouse ? Qt.rgba(strip.foreground.r, strip.foreground.g, strip.foreground.b, 0.04)
+               : "transparent"
+        // The focus ring sits on the chosen tab while the strip has focus.
+        border.width: chosen && strip.activeFocus ? 1 : 0
+        border.color: strip.accent
+        Rectangle {
+          visible: lineTab.chosen
+          anchors.bottom: parent.bottom
+          width: parent.width
+          height: Math.max(2, Style.space(2))
+          color: strip.accent
+        }
+        Row {
+          id: tabWords
+          anchors.centerIn: parent
+          spacing: Style.space(6)
+          Text {
+            text: lineTab.modelData.label
+            textFormat: Text.PlainText
+            color: strip.foreground
+            opacity: lineTab.chosen || tabArea.containsMouse ? 1 : 0.7
+            font.family: strip.fontFamily
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            visible: strip.numbered
+            anchors.verticalCenter: parent.verticalCenter
+            text: String(lineTab.index + 1)
+            color: strip.foreground
+            opacity: 0.5
+            font.family: strip.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+        MouseArea {
+          id: tabArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { strip.forceActiveFocus(); strip.picked(lineTab.modelData.id) }
+        }
+      }
+    }
+
+    Repeater {
+      model: strip.lined ? [] : strip.options
 
       Button {
         required property var modelData

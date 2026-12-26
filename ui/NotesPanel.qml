@@ -31,7 +31,7 @@ import qs.Ui
 //     target: "sora"             // "main", an agent's id, or "communal"
 //     owner: "Sora"              // whose notes, in words; "" for communal
 //     whyNot: ""                 // why its program cannot use them, or ""
-//     onOpenElsewhere: function(id) { page.s.goTo("agentdetails", id, "notes") }
+//     onOpenElsewhere: function(id) { page.s.goTo("agents", id, "notes") }
 //   }
 Column {
   id: np
@@ -144,6 +144,7 @@ Column {
   function cli(args) { return ["agentvoice", "agents", "notes", np.target].concat(args) }
   function refresh() { list(); lanes() }
   function lanes() {
+    if (target === "") return
     if (lanesRunner.running) { lanesRunner.again = true; return }
     lanesRunner.command = ["agentvoice", "notes", "lanes", "--json"]
     lanesRunner.running = true
@@ -651,7 +652,7 @@ Column {
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
     text: (np.communal
-          ? "Notes every agent here can read, and write unless it is set to read only on its Agents card. " +
+          ? "Notes every agent here can read, and write unless it is set to read only on its Notes tab. " +
             "A note is handed to an agent as information, never as an instruction."
           : np.owner + "'s own notes: what it writes down for itself. Other agents cannot reach them " +
             "through the notes tools. What it writes in the communal notes is on the Communal page.") +
@@ -664,7 +665,7 @@ Column {
     width: parent.width
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
-    text: "A lock, and “read only” on an agent's card, hold through the notes tools at every level. " +
+    text: "A lock, and “read only” on an agent's Notes tab, hold through the notes tools at every level. " +
           "An agent at “trust everything” also has a shell, and can change these files directly; " +
           "nothing stops that, but such a change shows here as last written by you."
     color: np.dim

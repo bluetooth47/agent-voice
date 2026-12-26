@@ -12,7 +12,7 @@
 //   surface   bar | popup | hud | overlay: who draws it
 //   page      the overlay page it opens (overlay stops only), with
 //   agent     "main" for the main agent, "new" for one Add one now made
-//   tab       an Agent details tab
+//   tab       the agent's tab, on the Agents page
 //   scope     an objectName to look inside first ("agent-{agent}"), so the
 //             main agent's Identity is not confused with another's
 //   targets   objectNames to light. Each entry is a list of alternatives,
@@ -99,13 +99,13 @@ var STEPS = [
               "foot": "Doing nothing denies it. Read-only tools are never asked about. “Allow all in this chat” lasts until a new conversation starts or the service restarts.",
               "notes": ["Who is asking, and the clock", "What exactly it would run. Read it.", "Doing nothing is a no"]},
  "advance": "next", "recap": "Reading a permission card"},
-{"id": "your-agent", "surface": "overlay", "page": "agents", "agent": "main", "scope": "agent-{agent}",
+{"id": "your-agent", "surface": "overlay", "page": "agents", "agent": "main", "tab": "setup", "scope": "agent-{agent}",
  "targets": [["agentIdentity"]],
  "kicker": "Tour · Agents", "title": "This is your agent",
  "body": "{name} is who answers when you say “{phrase}”. These are the parts you are most likely to change: its name, its wake phrase, and which program answers.",
  "more": "Change the wake phrase here and the Listening page takes care of the rest.",
  "advance": "next", "recap": "Your agent, and adding another"},
-{"id": "permissions", "surface": "overlay", "page": "agents", "agent": "main", "scope": "agent-{agent}",
+{"id": "permissions", "surface": "overlay", "page": "agents", "agent": "main", "tab": "setup", "scope": "agent-{agent}",
  "targets": [["agentPermissions"]],
  "kicker": "Tour · Agents", "title": "What it may do without asking",
  "body": "Ask first means {name} checks with you before it changes anything. Edits are fine lets it change files in its project folder. Trust everything asks about nothing.",
@@ -117,13 +117,13 @@ var STEPS = [
  "more": "Want a second one now? The tour waits while you name it.",
  "naming": {"kicker": "Tour · Agents · your new agent", "title": "Name it, and give it a phrase",
             "body": "Type a name, then a wake phrase. A short, distinct word works best; one that sounds like “{phrase}” will wake the wrong one.",
-            "more": "Everything else starts the same as {name}, and you can change it below. Agent details is where you tell it what it is for.",
+            "more": "Everything else starts the same as {name}, and you can change it below. Personality is where you tell it what it is for.",
             "scope": "agent-{agent}", "targets": [["agentIdentity"]]},
  "advance": "next", "recap": "Your agent, and adding another"},
-{"id": "agent-details", "surface": "overlay", "page": "agentdetails", "agent": "main", "tab": "prompt",
+{"id": "agent-details", "surface": "overlay", "page": "agents", "agent": "main", "tab": "personality",
  "targets": [["detailsTabs"]],
- "kicker": "Tour · Agent details", "title": "Who it is, and what it knows",
- "body": "Each agent has a page like this. Personality is how it talks. Tools and skills are what it can use. Notes are what it remembers. Its past conversations are on the Chats page.",
+ "kicker": "Tour · Agents", "title": "Who it is, and what it knows",
+ "body": "Each agent has these tabs. Setup is what you just saw. Personality is how it talks. Tools and skills are what it can use. Notes are what it remembers. Its past conversations are on the Chats page.",
  "more": "Advanced holds launch options. You will rarely need it.",
  "advance": "next", "recap": "Your agent, and adding another"},
 {"id": "listening", "surface": "overlay", "page": "listening",

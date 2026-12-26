@@ -561,37 +561,20 @@ Column {
       accent: page.s.accent
       fontFamily: page.s.fontFamily
 
+      // Whether each agent does it is its own setting, on its Setup tab.
       SettingRow {
-        objectName: "set-narration"
         width: parent.width
         stacked: true
         label: "Talk while it works"
-        hint: page.s.setting("narration", "off") === "detailed"
-              ? "Names files, searches and pages: \"I'm reading Panel.qml.\""
-              : page.s.setting("narration", "off") === "brief"
-              ? "Names the stage only: \"I'm running the tests.\""
-              : "Silent between its first sentence and its answer."
-        help: "Every sentence comes from a tool the agent really ran, never a guess. " +
-              "It waits for a quiet stretch, spaces its sentences further apart as a " +
-              "turn goes on, never repeats itself, and stops the moment the agent " +
-              "starts talking. Secret files are \"a config file\" and a command line is " +
-              "never read out. Claude Code and Codex report their tools; Gemini, " +
-              "Antigravity, Copilot and endpoints do not, so they stay quiet. Each " +
-              "agent's card can choose for itself."
-        changed: page.s.changed("narration")
+        hint: "Set for each agent: Agents → Setup. The main agent's choice is what the others follow unless they have their own."
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
-        onReset: page.s.resetKey("narration")
-        SegmentedChoice {
-          options: [
-            { value: "off", label: "Off" },
-            { value: "brief", label: "Brief" },
-            { value: "detailed", label: "Detailed" }
-          ]
-          value: page.s.setting("narration", "off")
+        ActionButton {
+          text: "Main agent's setup →"
+          bordered: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onCommitted: function(v) { page.s.put("narration", v) }
+          onClicked: page.s.goTo("agents", "main", "setup")
         }
       }
 

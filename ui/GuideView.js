@@ -186,9 +186,8 @@ function view(light, extra) {
   return v
 }
 
-var PAGES = { overview: "Overview", agents: "Agents", agentdetails: "Agent details",
-              communal: "Communal", crew: "Crew map", chats: "Chats", listening: "Listening",
-              conversation: "Conversation", voice: "Voice and sounds", other: "Other settings",
+var PAGES = { overview: "Overview", agents: "Agents", communal: "Communal", crew: "Crew map",
+              chats: "Chats", listening: "Listening", conversation: "Conversation", voice: "Voice and sounds", other: "Other settings",
               about: "About", display: "Readout" }
 function pageName(page) { return PAGES[String(page || "")] || String(page || "") }
 
@@ -197,7 +196,7 @@ var SHORT = { "bar-icon": "The bar icon", "mute": "Mute versus the service", "op
               "agents-row": "Picking an agent, typing", "try-it": "Saying “{phrase}”",
               "readout": "Stop and More", "practice-card": "A permission card",
               "your-agent": "Your agent's name and phrase", "permissions": "What it may do",
-              "add-agent": "Adding another agent", "agent-details": "Agent details",
+              "add-agent": "Adding another agent", "agent-details": "Who it is, and what it knows",
               "listening": "Listening", "conversation": "Conversation", "voice": "Voice and sounds",
               "chats": "Chats", "later": "The pages that can wait" }
 
