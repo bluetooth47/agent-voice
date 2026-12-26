@@ -562,20 +562,13 @@ Column {
       fontFamily: page.s.fontFamily
 
       // Whether each agent does it is its own setting, on its Setup tab.
-      SettingRow {
-        width: parent.width
-        stacked: true
-        label: "Talk while it works"
-        hint: "Set for each agent: Agents → Setup. The main agent's choice is what the others follow unless they have their own."
+      TextLink {
+        text: "Turn it on for each agent: Agents → Setup ›"
+        accessibleName: "Open the main agent's setup, to turn talk while it works on or off"
         foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        ActionButton {
-          text: "Main agent's setup →"
-          bordered: true
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onClicked: page.s.goTo("agents", "main", "setup")
-        }
+        accent: page.s.accent
+        font.family: page.s.fontFamily
+        onActivated: page.s.goTo("agents", "main", "setup")
       }
 
       SliderRow {
