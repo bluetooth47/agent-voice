@@ -468,7 +468,7 @@ a recording before the task ends and keep it going.
   **Expect:** it is stopped at the agent's hung-turn limit, and the
   sentence saying so is spoken. Listen to the wording, then
   `kill -CONT` or end it.
-- **d.** Agent details → Advanced shows both limits. Set "Stop a turn
+- **d.** Agents → (the agent) → Advanced shows both limits. Set "Stop a turn
   after" to 600 and "While a step is unfinished" to 120. **Expect:** the
   hint says the 600-second limit applies. Press Stop on the card of an
   agent in (a): **expect** it ends. **Put it back:** both limits to what

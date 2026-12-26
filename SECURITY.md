@@ -169,6 +169,20 @@ even if nothing malicious is ever hosted.
   own tools or a shell. What an agent then repeats in a chat that is shared
   is seen by whoever shares that chat. A way past the scope *through the
   tools* is a report.
+- **Who reads a note holds through the notes tools, not over the files
+  (2026-12-26).** A note's readers are its folder, every agent (`communal`),
+  or the agents on its own list (`communal/shared-notes/`). The daemon checks
+  them on every list, read, search, write, append, history, restore, lock,
+  move, copy, combine and undo, and before a prompt names a note; a note the
+  agent is not on the list for is answered as if it did not exist. Only the
+  person changes a list (`agentvoice notes readers`, and the
+  pages once they show it); no agent tool does. A damaged or missing list
+  leaves nobody but the person reading the shared notes. Below Trusted, a
+  Claude agent's direct read of `shared-notes` is asked about, as another
+  agent's folder is. **What it does not stop:** an agent at Trust everything
+  has a shell and can open the files, read any note and edit its list, and a
+  Codex agent, which has no hook, can read the files with its own tools. A
+  way past the list *through the tools* is a report.
 - **Background work keeps going behind a lock (M27).** Before M27 a lock
   stopped every agent's process, idle ones included, and with it anything
   the agent had started in the background. Now an idle Claude Code process

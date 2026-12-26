@@ -202,13 +202,16 @@ way, can ask you first, and can be deleted while work is under way.
 Quarantine holds an agent apart from the rest. An agent may have one task
 open with each agent it has a delegate link to, and the work it hands out
 shows up as cards ("Delegated · for Theo"), so you can see who is doing
-what for whom.
+what for whom. Each agent's collaboration, whether it takes work from
+others, and whether it may search saved chats are set in the panel of the
+agent you click on the Crew map.
 
 ![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](docs/images/crew-map.png)
 
-**Tools and skills.** On **Agent details**, each agent has switches for
-desktop tools (windows, workspaces, media, clipboard), the browser, the MCP
-servers and command-line tools found on your machine, and skills.
+**Tools and skills.** On an agent's **Tools & skills** tab, under
+**Agents**, each agent has switches for desktop tools (windows, workspaces,
+media, clipboard), the browser, the MCP servers and command-line tools found
+on your machine, and skills.
 Everything found on the machine starts switched off. **Communal** sets rules,
 skills and notes that every agent shares.
 
@@ -311,9 +314,11 @@ sherpa-onnx catches short names with the fewest false wakes.
 ![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](docs/images/listening.png)
 
 **Conversation** sets the pace (Patient, Balanced or Snappy), the follow-up
-window, open mic, talking while it works, and talking over an answer. It
-says whether talking over an answer works right now, with your current
-output, and **Check microphone** tests your room for it.
+window, open mic, how long an agent stays quiet before it speaks while it
+works, and talking over an answer. Whether an agent talks while it works is
+set on its **Setup** tab. Conversation says whether talking over an answer
+works right now, with your current output, and **Check microphone** tests
+your room for it.
 
 ![The Conversation page: the pace, follow-ups, and open mic switched on with Theo holding the floor](docs/images/conversation-open-mic.png)
 
@@ -330,9 +335,13 @@ by voice too.
 ![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats-crew.png)
 
 The rest: **Overview** (what it is doing and how it has been going),
-**Agents**, **Agent details**, **Communal**, **Crew map**, **Other
-settings** (the readout, key bindings, logs and repairs) and **About**
-(versions, the tour, diagnostics and removal).
+**Agents** (every agent's Setup, Personality, Tools & skills, Notes and
+Advanced tabs), **Communal**, **Crew map**, **Other settings** (the readout,
+key bindings, logs and repairs) and **About** (versions, the tour,
+diagnostics and removal).
+
+The settings window can be resized from its bottom-right corner. Its title
+row sets the text size, from 80 to 220 percent. Both are remembered.
 
 ## Privacy
 
