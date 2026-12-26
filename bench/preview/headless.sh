@@ -3,8 +3,7 @@
 # directory, so nothing is drawn on the real screen and several can run at
 # once. Takes the same options and target as preview.sh.
 #
-#   bench/preview/headless.sh --state bench/preview/states/showcase.json \
-#     --size 1100x760 --out /tmp/me/shot settings
+#   bench/preview/headless.sh --state bench/preview/states/showcase.json --size 1100x760 --out /tmp/me/shot settings
 #
 # HEADLESS_SCREEN=WxH sets the pretend monitor (default 3840x2160, scale 1).
 # HEADLESS_RENDERER=pixman draws in software (default gles2, on the GPU).
