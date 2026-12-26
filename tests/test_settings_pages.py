@@ -4,7 +4,7 @@ The settings page was scattered: agent settings in three boxes, the wake word
 in four. Splitting it into pages fixes that only while each setting stays on
 the page it belongs to, so this holds it: every key the manifest declares is
 *changed* on exactly one settings page. A key read elsewhere (the Overview
-shows the gate, the Agents card names the voice) is fine; a second control
+shows the gate, the roster names the voice) is fine; a second control
 for it is the scattering coming back.
 
 The popup's five quick toggles and voice are the deliberate exception, and
@@ -15,7 +15,7 @@ exactly those seven. Its permission level was one too until M3
 removed it (bug D): permissions are per agent, with one home on the Agents
 page. So is the Voice page's
 library, whose "Use for" sets an agent's voice: it goes through the overlay's
-`assignVoice`, never a page's own put, so the Agents card stays the voice's
+`assignVoice`, never a page's own put, so the agent's Setup tab stays the voice's
 one home and the library is a shortcut to it (held below).
 """
 from __future__ import annotations
@@ -60,8 +60,13 @@ def test_a_reset_goes_back_to_the_manifest_default():
 
 def test_every_page_is_reachable_from_the_sidebar():
     settings = (ROOT / "Settings.qml").read_text()
+    agents = (ROOT / "pages" / "AgentsPage.qml").read_text()
     for p in PAGES:
-        assert f"{p.stem} {{ s: root }}" in settings, f"{p.name} is never shown"
+        if p.stem.endswith("Page"):
+            assert f"{p.stem} {{ s: root }}" in settings, f"{p.name} is never shown"
+        else:
+            # A part of the Agents page: a tab, All, or the chosen agent.
+            assert re.search(r"\b" + p.stem + r" \{", agents), f"{p.name} is never shown"
 
 
 def test_the_voice_librarys_shortcut_goes_through_one_function():
@@ -94,44 +99,44 @@ FIELD_HOMES: dict[str, tuple[str | None, str | None]] = {
     "enabled": ("AgentsPage.qml", None),          # the main agent cannot be switched off
     # G1 item 24: whether the wake engine listens for an extra voice agent's
     # wake phrase; the main agent is always listened for (no main* twin).
-    "listen": ("AgentsPage.qml", None),
-    "label": ("AgentsPage.qml", "mainName"),
-    "name": ("AgentsPage.qml", "phrase"),
-    "agent": ("AgentsPage.qml", "mainProgram"),
-    "model": ("AgentsPage.qml", "agentModels"),
-    "effort": ("AgentsPage.qml", "agentEfforts"),
-    "level": ("AgentsPage.qml", "permissions"),
-    "voice": ("AgentsPage.qml", "voice"),
-    "speed": ("AgentsPage.qml", "voiceSpeed"),
-    "narration": ("AgentsPage.qml", "narration"),
-    "projectDir": ("AgentsPage.qml", "projectDir"),
-    # Since M10 through the overlay's setAgentTool, called from Agent
-    # details' Tools & skills only (OVERLAY_HOMES below).
-    "tools": ("AgentDetailsPage.qml", "mainTools"),
+    "listen": ("AgentSetupTab.qml", None),
+    "label": ("AgentSetupTab.qml", "mainName"),
+    "name": ("AgentSetupTab.qml", "phrase"),
+    "agent": ("AgentSetupTab.qml", "mainProgram"),
+    "model": ("AgentSetupTab.qml", "agentModels"),
+    "effort": ("AgentSetupTab.qml", "agentEfforts"),
+    "level": ("AgentSetupTab.qml", "permissions"),
+    "voice": ("AgentSetupTab.qml", "voice"),
+    "speed": ("AgentSetupTab.qml", "voiceSpeed"),
+    "narration": ("AgentSetupTab.qml", "narration"),
+    "projectDir": ("AgentSetupTab.qml", "projectDir"),
+    # Since M10 through the overlay's setAgentTool, called from the Tools &
+    # skills tab only (OVERLAY_HOMES below).
+    "tools": ("AgentToolsTab.qml", "mainTools"),
     # Phase M11: through the overlay's setAgentSkill, the same way.
-    "skillsOff": ("AgentDetailsPage.qml", "mainSkillsOff"),
-    "notesWrite": ("AgentsPage.qml", "mainNotesWrite"),
-    "collaboration": ("AgentsPage.qml", "mainCollaboration"),
-    "acceptsWork": ("AgentsPage.qml", "mainAcceptsWork"),
+    "skillsOff": ("AgentToolsTab.qml", "mainSkillsOff"),
+    "notesWrite": ("AgentNotesTab.qml", "mainNotesWrite"),
+    "collaboration": ("CrewMapPage.qml", "mainCollaboration"),
+    "acceptsWork": ("CrewMapPage.qml", "mainAcceptsWork"),
     # Master plan M20: which saved chats its chat tools may search, on the
-    # Agents page's Collaboration, notes & chats card.
-    "chatSearch": ("AgentsPage.qml", "mainChatSearch"),
+    # Crew map's panel for the agent, with the two above.
+    "chatSearch": ("CrewMapPage.qml", "mainChatSearch"),
     # Master plan M27: whether it speaks up when background work finishes,
-    # on the Agents page's Voice card.
-    "speakWhenDone": ("AgentsPage.qml", "mainSpeakWhenDone"),
-    "endpointUrl": ("AgentsPage.qml", "endpointUrl"),
-    "endpointModel": ("AgentsPage.qml", "endpointModel"),
-    "endpointIsAgent": ("AgentsPage.qml", "endpointIsAgent"),
-    "endpointTimeoutS": ("AgentsPage.qml", "endpointTimeoutS"),
-    "endpointHistoryTurns": ("AgentsPage.qml", "endpointHistoryTurns"),
-    # Phase M17: how it is launched, on Agent details → Advanced; an extra
+    # on Setup's While it works.
+    "speakWhenDone": ("AgentSetupTab.qml", "mainSpeakWhenDone"),
+    "endpointUrl": ("AgentSetupTab.qml", "endpointUrl"),
+    "endpointModel": ("AgentSetupTab.qml", "endpointModel"),
+    "endpointIsAgent": ("AgentSetupTab.qml", "endpointIsAgent"),
+    "endpointTimeoutS": ("AgentSetupTab.qml", "endpointTimeoutS"),
+    "endpointHistoryTurns": ("AgentSetupTab.qml", "endpointHistoryTurns"),
+    # Phase M17: how it is launched, on the Advanced tab; an extra
     # agent's through the overlay's setAgentField (OVERLAY_HOMES below), the
     # main agent's twins put there directly.
-    "resume": ("AgentDetailsPage.qml", "mainResume"),
-    "idleTimeoutS": ("AgentDetailsPage.qml", "mainIdleTimeoutS"),
+    "resume": ("AgentAdvancedTab.qml", "mainResume"),
+    "idleTimeoutS": ("AgentAdvancedTab.qml", "mainIdleTimeoutS"),
     # Multi-agent M10: the limit while a step it started is unfinished.
-    "workTimeoutS": ("AgentDetailsPage.qml", "mainWorkTimeoutS"),
-    "extraArgs": ("AgentDetailsPage.qml", "mainExtraArgs"),
+    "workTimeoutS": ("AgentAdvancedTab.qml", "mainWorkTimeoutS"),
+    "extraArgs": ("AgentAdvancedTab.qml", "mainExtraArgs"),
     "id": (None, None),
     "instructions": (None, None),
 }
@@ -148,6 +153,9 @@ VIA_PIECE = {"EndpointEditor": ("endpointUrl", "endpointModel", "endpointIsAgent
 # documented exception (module docstring); its level picker went in M3.
 OUTSIDE_WRITERS: dict[tuple[str, str], set[str]] = {
     ("Settings.qml", "function assignVoice"): {"voice", "voiceAgents", "field:voice"},
+    # One field of one agent's entry, for the tab that names the field
+    # (_field_writers reads the field at each call).
+    ("Settings.qml", "function updateAgent"): {"voiceAgents"},
     # Phase M10: an agent's own tool switches, the one overlay function the
     # Tools & skills tab writes them through.
     ("Settings.qml", "function setAgentTool"): {"mainTools", "voiceAgents", "field:tools"},
@@ -185,13 +193,13 @@ DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
                  # on Communal → Tools.
                  "sharedTools",
                  # Phase M11: the main agent's skills switched off, a list
-                 # written on Agent details → Tools & skills.
+                 # written on Agents → Tools & skills.
                  "mainSkillsOff",
                  # Phase M15: the agents that take nothing from Communal, a
                  # list written on Communal → Who gets it.
                  "communalOff",
                  # Phase M17: the main agent's extra flags, a list written on
-                 # Agent details → Advanced.
+                 # Agents → Advanced.
                  "mainExtraArgs",
                  # Phase M31: which skills are communal beyond the ones every
                  # agent has, a map written on Communal → Skills.
@@ -208,16 +216,16 @@ DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
 # one page that calls it (phase M10). The page is its home: a call from any
 # other page is a second home.
 OVERLAY_HOMES: dict[str, tuple[str, str]] = {
-    "mainTools": ("setAgentTool", "AgentDetailsPage.qml"),
-    "field:tools": ("setAgentTool", "AgentDetailsPage.qml"),
-    "mainSkillsOff": ("setAgentSkill", "AgentDetailsPage.qml"),
-    "field:skillsOff": ("setAgentSkill", "AgentDetailsPage.qml"),
+    "mainTools": ("setAgentTool", "AgentToolsTab.qml"),
+    "field:tools": ("setAgentTool", "AgentToolsTab.qml"),
+    "mainSkillsOff": ("setAgentSkill", "AgentToolsTab.qml"),
+    "field:skillsOff": ("setAgentSkill", "AgentToolsTab.qml"),
     # Phase M17: an extra agent's launch fields. (The main agent's twins are
     # put by that page directly, so they need no entry here.)
-    "field:resume": ("setAgentField", "AgentDetailsPage.qml"),
-    "field:idleTimeoutS": ("setAgentField", "AgentDetailsPage.qml"),
-    "field:workTimeoutS": ("setAgentField", "AgentDetailsPage.qml"),
-    "field:extraArgs": ("setAgentField", "AgentDetailsPage.qml"),
+    "field:resume": ("setAgentField", "AgentAdvancedTab.qml"),
+    "field:idleTimeoutS": ("setAgentField", "AgentAdvancedTab.qml"),
+    "field:workTimeoutS": ("setAgentField", "AgentAdvancedTab.qml"),
+    "field:extraArgs": ("setAgentField", "AgentAdvancedTab.qml"),
 }
 
 
@@ -379,9 +387,9 @@ def test_field_homes_catches_a_second_writer():
     """Mutation, on the table rather than a file: a field claimed by a page
     that does not write it is reported, so the test is not vacuous."""
     writers = _field_writers()
-    assert writers["voice"] >= {"AgentsPage.qml"}
+    assert writers["voice"] >= {"AgentSetupTab.qml"}
     assert "ConversationPage.qml" not in writers.get("narration", set())
-    assert writers["endpointUrl"] == {"AgentsPage.qml"}
+    assert writers["endpointUrl"] == {"AgentSetupTab.qml"}
 
 
 def test_the_popup_no_longer_writes_a_permission_level():
@@ -394,7 +402,7 @@ def test_the_popup_no_longer_writes_a_permission_level():
     assert '"permissions"' not in panel
     for gone in ("setMainLevel", "trustPending", "Trust it"):
         assert gone not in panel, gone
-    agents = (ROOT / "pages" / "AgentsPage.qml").read_text()
+    agents = (ROOT / "pages" / "AgentSetupTab.qml").read_text()
     assert re.search(r'\b(?:put|putMap)\("permissions"', agents), "its one home"
 
 
@@ -514,32 +522,32 @@ def test_voice_agent_listen_field_is_read_and_never_main(cfg_factory):
         cfg = cfg_factory(voiceAgents=[{"name": "sora", **entry}])
         assert cfg.agents()[0]["listen"] is expected[label], label
 
-    assert FIELD_HOMES["listen"] == ("AgentsPage.qml", None)
+    assert FIELD_HOMES["listen"] == ("AgentSetupTab.qml", None)
 
-    agents_path = ROOT / "pages" / "AgentsPage.qml"
+    agents_path = ROOT / "pages" / "AgentSetupTab.qml"
     sc = scan(agents_path)
     src = sc.nocomment
 
-    # Main agent's writeField branch never writes `listen`.
-    main_branch = src[src.index("if (index < 0) {"):src.index("return\n    }")]
+    # The main agent's branch of write() never writes `listen`.
+    main_branch = src[src.index("if (a.isMain) {"):src.index("return\n    }")]
     assert '"listen"' not in main_branch
 
-    # Tie `visible: !blk.isMain` to the `agent-listen` ToggleRow itself.
+    # Tie `visible: !page.isMain` to the `agent-listen` ToggleRow itself.
     m = re.search(r'objectName:\s*"agent-listen"', src)
-    assert m, "no agent-listen control on AgentsPage.qml"
+    assert m, "no agent-listen control on AgentSetupTab.qml"
     assert sc.element_of(m.start()) == "ToggleRow"
     brace = sc.enclosing(m.start())[0]
     row = src[brace:sc.closes[brace] + 1]
-    assert re.search(r"\bvisible\s*:\s*!blk\.isMain\b", row), row
-    assert re.search(r"\bchecked\s*:\s*blk\.listen\b", row), row
-    assert re.search(r'\bonToggled\s*:\s*blk\.write\(\s*"listen"\s*,\s*!blk\.listen\s*\)', row), row
+    assert re.search(r"\bvisible\s*:\s*!page\.isMain\b", row), row
+    assert re.search(r"\bchecked\s*:\s*page\.listen\b", row), row
+    assert re.search(r'\bonToggled\s*:\s*page\.write\(\s*"listen"\s*,\s*!page\.listen\s*\)', row), row
 
-    # Extract the page's `listen` predicate inside AgentBlock and verify it
+    # Extract AgentContext's `listen` predicate and verify it
     # agrees with runtime.listen_choice on every case (and assert the exact
     # expression so bare runners without node still hold it).
-    block = src[src.index("component AgentBlock:"):src.index("AgentBlock { pg: page }")]
+    block = scan(ROOT / "pages" / "AgentContext.qml").nocomment
     pm = re.search(r"readonly property bool listen\s*:\s*([^\n]+)", block)
-    assert pm, "no listen property on AgentBlock"
+    assert pm, "no listen property on AgentContext"
     expr = pm.group(1).strip()
     node = shutil.which("node")
     if node:

@@ -329,7 +329,7 @@ def test_the_setting_is_three_things():
     assert keys["mainSpeakWhenDone"]["defaultValue"] is True
     assert bar["defaults"]["mainSpeakWhenDone"] is True
     assert runtime.DEFAULTS["mainSpeakWhenDone"] is True
-    page = (announce.Path(__file__).resolve().parent.parent / "pages" / "AgentsPage.qml").read_text()
+    page = (announce.Path(__file__).resolve().parent.parent / "pages" / "AgentSetupTab.qml").read_text()
     assert 's.put("mainSpeakWhenDone", value)' in page
     assert 'updateAgent(index, "speakWhenDone"' in page
 

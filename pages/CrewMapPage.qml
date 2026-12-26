@@ -3201,7 +3201,7 @@ Column {
   // Tasks between agents (collab.py): what one asked, delegated or passed
   // to another, open first, then the last few finished. Here because a task
   // only travels along a link above and is judged against it at every step;
-  // until the Chats tab went it sat on each agent's Agent details → Chats,
+  // until the Chats tab went it sat on each agent's Agents → Chats,
   // filtered to that agent. Read from the state file's `tasks` (s.vTasks);
   // Cancel is `agentvoice tasks cancel ID`, the one the CLI offers.
   readonly property var collaborationTasks: {

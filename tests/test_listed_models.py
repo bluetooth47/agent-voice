@@ -234,4 +234,4 @@ def test_the_main_agent_says_why_it_cannot_answer_and_stops_saying_it(daemon, mo
     settings = (ROOT / "Settings.qml").read_text()
     # A field that is not sent clears it, unlike its neighbours.
     assert 'root.vMainProblem = String(d.main_problem || "")' in settings
-    assert "s.vMainProblem" in (ROOT / "pages" / "AgentsPage.qml").read_text()
+    assert "s.vMainProblem" in (ROOT / "pages" / "AgentContext.qml").read_text()

@@ -67,17 +67,19 @@ def test_eighteen_stops_in_the_plans_order():
         assert isinstance(x["targets"], list) and all(isinstance(t, list) and t for t in x["targets"]), x["id"]
 
 
-def test_three_stops_on_the_agents_page_and_add_one_now_names_the_new_agent():
+def test_four_stops_on_the_agents_page_and_add_one_now_names_the_new_agent():
     on_agents = [x for x in steps() if x.get("page") == "agents"]
-    assert [x["id"] for x in on_agents] == ["your-agent", "permissions", "add-agent"]
-    naming = on_agents[-1]["naming"]
+    assert [x["id"] for x in on_agents] == ["your-agent", "permissions", "add-agent", "agent-details"]
+    # Setup, then (after the new agent is named) who it is.
+    assert [x.get("tab") for x in on_agents] == ["setup", "setup", None, "personality"]
+    naming = on_agents[2]["naming"]
     # The naming half lights the *new* agent's card, not the main one's.
     assert naming["scope"] == "agent-{agent}" and naming["targets"] == [["agentIdentity"]]
 
 
 def test_the_settings_are_walked_a_page_at_a_time():
     walked = [x["page"] for x in steps()[8:16]]
-    assert walked == ["agents", "agents", "agents", "agentdetails", "listening", "conversation", "voice", "chats"]
+    assert walked == ["agents", "agents", "agents", "agents", "listening", "conversation", "voice", "chats"]
 
 
 def _object_names(paths) -> set[str]:
@@ -93,8 +95,7 @@ def _object_names(paths) -> set[str]:
 # what it is built from. The sidebar is on every page.
 PAGE_FILES = {
     "overview": ["pages/OverviewPage.qml"],
-    "agents": ["pages/AgentsPage.qml"],
-    "agentdetails": ["pages/AgentDetailsPage.qml"],
+    "agents": ["pages/AgentsPage.qml", "pages/AgentSetupTab.qml"],
     "listening": ["pages/ListeningPage.qml"],
     "conversation": ["pages/ConversationPage.qml"],
     "voice": ["pages/VoicePage.qml"],
@@ -147,7 +148,7 @@ def test_every_stop_the_overlay_draws_lights_a_control_that_exists():
     sidebar = scan(ROOT / "ui" / "SidebarNav.qml").src
     assert 'objectName: "nav-" + modelData.id' in sidebar
     agent_strip = (ROOT / "pages" / "AgentsPage.qml").read_text()
-    assert 'objectName: "agent-" + agentId' in agent_strip
+    assert 'objectName: "agent-" + page.target' in agent_strip
     checked = 0
     for st in steps():
         if st["surface"] != "overlay":

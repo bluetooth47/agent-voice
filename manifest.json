@@ -761,7 +761,7 @@
         "type": "bool",
         "label": "Main agent resumes its conversation",
         "defaultValue": true,
-        "description": "Whether each turn carries on the main agent's conversation. Off, every turn starts fresh and it remembers nothing between them. Set on Agent details, Advanced."
+        "description": "Whether each turn carries on the main agent's conversation. Off, every turn starts fresh and it remembers nothing between them. Set on Agents, Advanced tab."
       },
       {
         "key": "mainIdleTimeoutS",
@@ -771,7 +771,7 @@
         "max": 600,
         "step": 10,
         "defaultValue": 90,
-        "description": "How long the main agent's program may say nothing at all before its turn is stopped. A turn that is still producing output is never stopped. Set on Agent details, Advanced."
+        "description": "How long the main agent's program may say nothing at all before its turn is stopped. A turn that is still producing output is never stopped. Set on Agents, Advanced tab."
       },
       {
         "key": "mainWorkTimeoutS",
@@ -781,7 +781,7 @@
         "max": 3600,
         "step": 60,
         "defaultValue": 900,
-        "description": "How long the main agent's program may say nothing while something it started has not finished, such as a long command, or for a delegated task. Never shorter than the hung-turn limit: the longer of the two applies. Set on Agent details, Advanced."
+        "description": "How long the main agent's program may say nothing while something it started has not finished, such as a long command, or for a delegated task. Never shorter than the hung-turn limit: the longer of the two applies. Set on Agents, Advanced tab."
       },
       {
         "key": "bargeOnHeadset",

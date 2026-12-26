@@ -1,13 +1,12 @@
-"""The Agents page (master plan M5): one block for every agent, and the
-writes it makes.
+"""The Agents page: a roster, five tabs, and the writes they make.
 
 `voiceAgents` is one setting holding every extra agent, written whole: an
 edit to one field of one agent rewrites the list. So the page's save path is
 the most fragile thing in the overlay -- a copy that dropped a field it did
 not know, or touched a neighbour, would lose settings with nothing on screen
 to say so. These tests *run* that path rather than read it: the functions
-are taken out of AgentsPage.qml as they are and executed in node, with a
-stub for the overlay, and what they would save is compared byte for byte
+are taken out of Settings.qml, the tabs and the Crew map as they are and
+executed in node, with a stub for the store, and what they would save is compared byte for byte
 with what was there.
 
 node is not a dependency of the project. GitHub's runners have it, and so
@@ -29,6 +28,11 @@ from qml_scan import scan
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "pages" / "AgentsPage.qml"
+SETUP = ROOT / "pages" / "AgentSetupTab.qml"
+NOTES = ROOT / "pages" / "AgentNotesTab.qml"
+CREW = ROOT / "pages" / "CrewMapPage.qml"
+CONTEXT = ROOT / "pages" / "AgentContext.qml"
+OVERLAY = ROOT / "Settings.qml"
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed, so the page's JavaScript cannot be run")
@@ -51,39 +55,52 @@ def run_js(script: str):
     return json.loads(out.stdout)
 
 
-PAGE_FUNCTIONS = ["copyEntry", "mapValue", "putMap", "setLevel", "setModel", "setEffort", "saveAgents",
-                  "updateAgent", "putAgentNotes",
-                  "putAgentCollab", "putAgentAccepts", "writeField",
-                  "putMainEndpoint", "runOn"]
+# The overlay's own, that every tab saves through.
+OVERLAY_FUNCTIONS = ["agentId", "copyEntry", "mapValue", "putMap", "updateAgent"]
 
 
 def harness(agents, settings, calls, replace: dict[str, str] | None = None) -> list:
     """Run `calls` (JavaScript statements) against the page's functions, one
-    fresh overlay per call, and return what each call wrote."""
-    fns = []
-    for name in PAGE_FUNCTIONS:
-        src = function_source(PAGE, name)
-        fns.append((replace or {}).get(name, src))
-    agent_id = function_source(ROOT / "Settings.qml", "agentId")
+    fresh overlay per call, and return what each call wrote. `writeField(i,
+    field, value)` is the write of whichever tab has that field's control,
+    for the agent at `i` (-1 is the main agent)."""
+    fns = "\n".join((replace or {}).get(n, function_source(OVERLAY, n)) for n in OVERLAY_FUNCTIONS)
+    setup = "\n".join(function_source(SETUP, n) for n in ("write", "putMainEndpoint", "runOn"))
     script = f"""
-{agent_id}
-{chr(10).join(fns)}
 var AGENTS = JSON.parse({json.dumps(json.dumps(agents))});
 var SETTINGS = {json.dumps(settings)};
 var CALLS = {json.dumps(calls)};
-var s, page, results = [];
+var voiceAgents, puts, chose, s, a, results = [];
+function put(k, v) {{ puts.push([k, JSON.parse(JSON.stringify(v === undefined ? null : v))]) }}
+function setting(k, d) {{ return Object.prototype.hasOwnProperty.call(SETTINGS, k) ? SETTINGS[k] : d }}
+{fns}
+var setup = (function() {{ {setup}
+  return {{ write: write, putMainEndpoint: putMainEndpoint }} }})();
+var notes = (function() {{ {function_source(NOTES, "write")}
+  return {{ write: write }} }})();
+var crew = (function() {{ {function_source(CREW, "writeAgent")}
+  return {{ write: writeAgent }} }})();
+var roster = (function() {{ {function_source(PAGE, "setEnabled")}
+  return {{ setEnabled: setEnabled }} }})();
+var putMainEndpoint = setup.putMainEndpoint;
+function writeField(i, field, value) {{
+  a = {{ isMain: i < 0, index: i }};
+  if (["collaboration", "acceptsWork", "chatSearch"].indexOf(field) >= 0) crew.write(a, field, value);
+  else if (field === "notesWrite") notes.write(field, value);
+  else if (field === "enabled") roster.setEnabled(i, value);
+  else setup.write(field, value);
+}}
 for (var c = 0; c < CALLS.length; c++) {{
+  voiceAgents = JSON.parse(JSON.stringify(AGENTS));
+  puts = []; chose = [];
   s = {{
-    voiceAgents: JSON.parse(JSON.stringify(AGENTS)),
-    puts: [], chose: [],
-    put: function(k, v) {{ this.puts.push([k, JSON.parse(JSON.stringify(v === undefined ? null : v))]) }},
-    setting: function(k, d) {{ return Object.prototype.hasOwnProperty.call(SETTINGS, k) ? SETTINGS[k] : d }},
-    chooseVoice: function(v) {{ this.chose.push(v) }},
-    agentId: agentId
+    voiceAgents: voiceAgents, put: put, setting: setting, agentId: agentId,
+    putMap: putMap, updateAgent: updateAgent,
+    chooseVoice: function(v) {{ chose.push(v) }},
+    mainAgent: "claude", mainEndpointChosen: false
   }};
-  page = {{ s: s, main: "claude", endpointChosen: false, mainProgram: "" }};
   eval(CALLS[c]);
-  results.push({{ puts: s.puts, chose: s.chose, endpointChosen: page.endpointChosen }});
+  results.push({{ puts: puts, chose: chose, endpointChosen: s.mainEndpointChosen }});
 }}
 console.log(JSON.stringify(results));
 """
@@ -124,6 +141,12 @@ EXTRA_WRITES = [
     ('writeField(I, "collaboration", "announce")', "collaboration", None),
     ('writeField(I, "acceptsWork", false)', "acceptsWork", False),
     ('writeField(I, "acceptsWork", true)', "acceptsWork", None),
+    ('writeField(I, "chatSearch", "off")', "chatSearch", "off"),
+    ('writeField(I, "chatSearch", "own")', "chatSearch", None),
+    ('writeField(I, "speakWhenDone", false)', "speakWhenDone", False),
+    ('writeField(I, "speakWhenDone", true)', "speakWhenDone", None),
+    ('writeField(I, "listen", false)', "listen", False),
+    ('writeField(I, "listen", true)', "listen", None),
     ('updateAgent(I, "endpointUrl", "https://api.example.com/v1")', "endpointUrl", "https://api.example.com/v1"),
     ('updateAgent(I, "endpointModel", "m")', "endpointModel", "m"),
     ('updateAgent(I, "endpointIsAgent", true)', "endpointIsAgent", True),
@@ -181,16 +204,26 @@ def test_saving_one_field_of_one_agent_leaves_everything_else_byte_identical():
     assert _check_extra_writes(results, calls) == []
 
 
-def test_the_page_no_longer_writes_an_agents_tools():
-    """Phase M10: an agent's own tool switches have one home, Agent details'
-    Tools & skills, through `s.setAgentTool` (test_tool_controls.py runs
-    it). The Agents card shows a summary and links there."""
-    from qml_scan import scan
-    src = scan(PAGE).nocomment
-    assert 'put("mainTools"' not in src
-    assert not re.search(r'updateAgent\([^)]*"tools"', src)
-    assert "setAgentTool" not in src
-    assert 'onDetailsAsked: blk.s.goTo("agentdetails", blk.agentId, "tools")' in src
+def test_a_write_for_an_agent_that_is_gone_saves_nothing():
+    """Setup keeps the agent it was built for, so a box left open while that
+    agent is removed writes after it has no entry. (-1 is the main agent's
+    place in the list, and must not be taken for it.)"""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    gone = "a = { isMain: false, index: -1 }; "
+    calls = [gone + 'setup.write("label", "Ghost")', gone + 'notes.write("notesWrite", "deny")',
+             gone + 'crew.write(a, "collaboration", "off")']
+    assert [r["puts"] for r in harness(AGENTS, {}, calls)] == [[], [], []]
+
+
+def test_an_agents_tools_are_written_on_their_own_tab_alone():
+    """Phase M10: an agent's own tool switches have one home, Tools &
+    skills, through `s.setAgentTool` (test_tool_controls.py runs it)."""
+    for path in (PAGE, SETUP, NOTES, CREW):
+        src = scan(path).nocomment
+        assert 'put("mainTools"' not in src
+        assert not re.search(r'updateAgent\([^)]*"tools"', src)
+        assert "setAgentTool" not in src
 
 
 @needs_node
@@ -209,14 +242,14 @@ def test_the_guard_is_not_vacuous():
     """Mutation, inside the suite: an updateAgent that copies only the fields
     this build knows -- the obvious way to write it -- loses `futureField`,
     and the comparison above says so."""
-    copy = function_source(PAGE, "copyEntry")
+    copy = function_source(OVERLAY, "copyEntry")
     mutated = ("function copyEntry(a) { var copy = {}; var known = ['id','name','label','agent','model',"
                "'effort','voice','speed','narration','level','projectDir','tools','collaboration','notesWrite',"
                "'acceptsWork','enabled','endpointUrl','endpointModel','endpointIsAgent','endpointTimeoutS',"
                "'endpointHistoryTurns','instructions']; for (var q = 0; q < known.length; q++) "
                "if (known[q] in a) copy[known[q]] = a[known[q]]; return copy }")
     assert "Object.defineProperty" in copy
-    src = function_source(PAGE, "updateAgent")
+    src = function_source(OVERLAY, "updateAgent")
     calls = [(0, EXTRA_WRITES[2])]
     results = harness(AGENTS, {}, ['writeField(0, "label", "Renamed")'], replace={"copyEntry": mutated})
     assert any("other fields changed" in w for w in _check_extra_writes(results, calls))
@@ -243,6 +276,10 @@ MAIN_WRITES = [
     ('writeField(-1, "notesWrite", "deny")', [["mainNotesWrite", "deny"]]),
     ('writeField(-1, "collaboration", "allow")', [["mainCollaboration", "allow"]]),
     ('writeField(-1, "acceptsWork", false)', [["mainAcceptsWork", False]]),
+    ('writeField(-1, "chatSearch", "off")', [["mainChatSearch", "off"]]),
+    ('writeField(-1, "narration", "brief")', [["narration", "brief"]]),
+    ('writeField(-1, "speakWhenDone", false)', [["mainSpeakWhenDone", False]]),
+    ('writeField(-1, "listen", false)', []),
     ('writeField(-1, "agent", "codex")', [["mainProgram", "codex"]]),
     ('writeField(-1, "agent", "omarchy")', []),
     ('writeField(-1, "agent", "endpoint")', []),
@@ -287,49 +324,18 @@ console.log(JSON.stringify([a, {{ expanded: expanded, asked: asked }}]))
     controlled, free = run_js(script)
     assert controlled == {"expanded": False, "asked": [True]}
     assert free == {"expanded": True, "asked": [True]}
-    assert "controlled: true" in PAGE.read_text()
-
-
-# --- where a tool's value comes from ------------------------------------------------
-
-@needs_node
-@pytest.mark.parametrize("program,choices,globals_,want", [
-    ("claude", {}, {"desktop": True, "browser": False, "omarchySkill": True},
-     ["on, as for every agent", "off, as for every agent", "on, as for every agent"]),
-    ("claude", {"desktop": "off", "browser": "on"}, {"desktop": True},
-     ["off, this agent's own", "on, this agent's own", "off, as for every agent"]),
-    ("codex", {"browser": "on"}, {"desktop": False, "omarchySkill": False},
-     ["off, as for every agent", "not available", "off, as for every agent"]),
-    ("endpoint", {"desktop": "on"}, {"desktop": True},
-     ["not available", "not available", "not available"]),
-])
-def test_the_tools_card_says_where_each_value_comes_from(program, choices, globals_, want):
-    """An inherited "off" must read as the setting for every agent, not as a
-    switch that is missing (the plan's words for the Tools card)."""
-    qml = ROOT / "ui" / "ToolSwitches.qml"
-    text = qml.read_text()
-    tables = "\n".join(f"var {n} = {re.search(n + r':\s*(\[[^\]]*\])', text).group(1)};"
-                       for n in ("desktopPrograms", "browserPrograms"))
-    fns = "\n".join(function_source(qml, n) for n in ("choice", "whyNot", "source"))
-    script = f"""
-var program = {json.dumps(program)}, choices = {json.dumps(choices)}, globals = {json.dumps(globals_)};
-{tables}
-{fns}
-console.log(JSON.stringify(["desktop", "browser", "omarchySkill"].map(source)))
-"""
-    assert run_js(script) == want
+    assert "controlled: true" in (ROOT / "pages" / "AgentsAllView.qml").read_text()
 
 
 # --- bug E: the switches for every agent live on Communal ---------------------------
 
 def test_the_agents_page_no_longer_writes_the_tools_for_every_agent():
-    page = scan(PAGE)
-    for key in ("desktopTools", "browserTools", "omarchySkill"):
-        assert not re.search(r'\bput\("' + key + '"', page.nocomment), key
-    assert "ON THE DESKTOP" not in page.src
-    assert "SettingsGroup {" not in page.clean
-    # The card and the foot of the page say where they went.
-    assert page.src.count('goTo("communal", "", "tools")') == 2
+    for path in (PAGE, SETUP, ROOT / "pages" / "AgentToolsTab.qml"):
+        page = scan(path)
+        for key in ("desktopTools", "browserTools", "omarchySkill"):
+            assert not re.search(r'\bput\("' + key + '"', page.nocomment), key
+    # The tab says where they went.
+    assert 'goTo("communal", "", "tools")' in (ROOT / "pages" / "AgentToolsTab.qml").read_text()
 
 
 def test_communal_draws_them_on_its_own_tools_tab():
@@ -346,34 +352,79 @@ def test_communal_draws_them_on_its_own_tools_tab():
     assert '["who", "preview", "tools", "skills", "notes", "chats"].includes(s.communalTab)' in s.src
 
 
+GO_TO = """
+var pages = [{id: "overview"}, {id: "agents"}, {id: "communal"}, {id: "crew"}, {id: "chats"}];
+var page = "", communalTab = "rules", focusAgent = "", focusKey = "", mode = "", flashItem = null,
+    revealing = null, searchNote = "", detailsAt = 3, detailsAgent = "main", detailsTab = "setup",
+    pageScroll = null, filtered = "";
+var Qt = { callLater: function() {} };
+function filterChatsTo(id) { filtered = id }
+"""
+
+
 @needs_node
 def test_a_deep_link_can_open_communal_on_its_tools_tab():
-    go = function_source(ROOT / "Settings.qml", "goTo")
-    script = f"""
-var pages = [{{id: "overview"}}, {{id: "agents"}}, {{id: "communal"}}, {{id: "agentdetails"}}];
-var page = "", communalTab = "rules", focusTools = false, focusAgent = "", mode = "",
-    detailsAgent = "", detailsTab = "", pageScroll = null;
-var Qt = {{ callLater: function() {{}} }};
-{go}
+    go = function_source(OVERLAY, "goTo")
+    script = f"""{GO_TO}{go}
 var out = [];
 goTo("communal", "", "tools"); out.push([page, communalTab]);
 goTo("communal", "", "bogus"); out.push([page, communalTab]);
-goTo("agents", "sora", "tools"); out.push([page, focusAgent, focusTools]);
+goTo("crew", "sora"); out.push([page, focusAgent]);
 console.log(JSON.stringify(out))
 """
-    assert run_js(script) == [["communal", "tools"], ["communal", "tools"], ["agents", "sora", True]]
+    assert run_js(script) == [["communal", "tools"], ["communal", "tools"], ["crew", "sora"]]
 
 
-def test_every_agent_is_drawn_by_the_one_block():
+# (goTo's arguments, the page, agent and tab it must open)
+AGENT_LINKS = [
+    (["agents", "sora"], ["agents", "sora", "setup"]),
+    (["agents", "sora", "tools"], ["agents", "sora", "tools"]),
+    (["agents", "sora", "notes"], ["agents", "sora", "notes"]),
+    (["agents", "", "all"], ["agents", "hazel", "all"]),
+    # No agent named: the one looked at last, on the tab it was on.
+    (["agents"], ["agents", "hazel", "advanced"]),
+    (["agents", "sora", "bogus"], ["agents", "sora", "setup"]),
+    # Agent details' links, from before the two pages were one. It opened
+    # on its text unless a tab was named.
+    (["agentdetails", "sora"], ["agents", "sora", "personality"]),
+    (["agentdetails", "sora", "prompt"], ["agents", "sora", "personality"]),
+    (["agentdetails", "sora", "tools"], ["agents", "sora", "tools"]),
+    (["agentdetails", "sora", "notes"], ["agents", "sora", "notes"]),
+    (["agentdetails", "sora", "advanced"], ["agents", "sora", "advanced"]),
+    (["agentdetails"], ["agents", "hazel", "advanced"]),
+    (["agentdetails", "", "tools"], ["agents", "hazel", "tools"]),
+]
+
+
+@needs_node
+def test_every_link_to_an_agent_opens_it_on_the_right_tab_old_ones_included():
+    go = function_source(OVERLAY, "goTo")
+    script = f"""{GO_TO}{go}
+var out = [];
+{json.dumps([c for c, _ in AGENT_LINKS])}.forEach(function(c) {{
+  detailsAgent = "hazel"; detailsTab = "advanced"; filtered = "";
+  goTo.apply(null, c); out.push([page, detailsAgent, detailsTab]);
+}});
+goTo("agentdetails", "sora", "chats"); out.push([page, filtered]);
+console.log(JSON.stringify(out))
+"""
+    got = run_js(script)
+    assert got[-1] == ["chats", "sora"]
+    for (call, want), g in zip(AGENT_LINKS, got):
+        assert g == want, call
+
+
+def test_every_agent_is_drawn_by_the_one_card():
     """The main agent and the extra ones were two copies of every row, and
-    drifted (M5). One block now; the Repeater keeps building by count."""
+    drifted (M5). One card and one set of tabs now; the Repeater keeps
+    building by count."""
     text = PAGE.read_text()
-    assert text.count("component AgentBlock:") == 1
-    assert text.count("AgentBlock {") == 2
-    assert "model: page.s.voiceAgents.length" in text
-    assert "AgentCard {" not in text
-    for card in ("Identity", "Endpoint", "Permissions", "Voice", "Tools", "Collaboration, notes & chats", "Agent"):
-        assert f'title: "{card}"' in text, card
+    assert text.count("AgentRosterCard {") == 1
+    assert "model: page.s.voiceAgents.length + 1" in text
+    for tab in ("Setup", "Personality", "Tools", "Notes", "Advanced"):
+        assert len(re.findall(r"\bAgent" + tab + r"Tab \{", text)) == 1, tab
+    for card in ("Identity", "Endpoint", "Permissions", "Voice", "While it works"):
+        assert f'title: "{card}"' in SETUP.read_text(), card
 
 
 @needs_node
@@ -418,19 +469,24 @@ def test_a_field_named_proto_survives_an_edit_of_another_agent():
 
 
 def test_each_extra_agent_writes_through_its_own_index():
-    """The tests above call writeField with the index they mean. What hands
-    a block that index is the Repeater's delegate, and every write in the
-    block goes through it; `agentIndex: 0` there would make editing the
-    second agent overwrite the first (Codex review, M5)."""
-    s = scan(PAGE)
-    text = s.nocomment
-    rep = text[text.index("model: page.s.voiceAgents.length"):]
-    delegate = rep[:rep.index("\n  }\n")]
-    assert re.search(r"delegate: AgentBlock \{\s*required property int index\s*pg: page\s*agentIndex: index\s*\}", delegate)
-    assert "function write(field, value) { pg.writeField(agentIndex, field, value) }" in text
-    block = text[text.index("component AgentBlock:"):text.index("AgentBlock { pg: page }")]
-    for call in re.finditer(r"\b(?:updateAgent|removeAgent|writeTool|writeField)\(([^,)]*)", block):
-        assert call.group(1).strip() in ("blk.agentIndex", "agentIndex"), call.group(0)
+    """The tests above call the writes with the index they mean. On the page
+    it is the AgentContext's, read from the list by the agent's id, and
+    every literal write goes through it; a fixed 0 there would make editing
+    the second agent overwrite the first (Codex review, M5)."""
+    for path in (SETUP, NOTES, CREW):
+        s = scan(path)
+        for call in re.finditer(r"\bupdateAgent\(([^,)]*)", s.nocomment):
+            assert call.group(1).strip() in ("index", "a.index", "page.a.index"), (path.name, call.group(0))
+    assert "var index = a.index\n" in function_source(SETUP, "write")
+    # The roster's switch: the card's own place in the list.
+    page = scan(PAGE).nocomment
+    assert "readonly property int at: index - 1" in page
+    assert "onSwitched: page.setEnabled(rosterCard.at, !who.on)" in page
+    assert "onPicked: page.pick(rosterCard.at)" in page
+    # Setup is built again for each agent, with a context that stays on it.
+    assert "function setEnabled(index, value) { s.updateAgent(index, \"enabled\", value) }" in page
+    own = page[page.index("sourceComponent: AgentSetupTab {"):]
+    assert "a: own" in own[:own.index("AgentPersonalityTab {")]
 
 
 @needs_node
@@ -469,19 +525,19 @@ console.log(JSON.stringify(out))
 def test_the_test_button_asks_for_and_recognises_the_same_pace():
     """A speed out of range plays at the main agent's; the button must
     compare with that pace, or it says Test while its sample plays."""
-    text = scan(PAGE).nocomment
-    assert "testPace: speedHeard >= 50 && speedHeard <= 200 ? speedHeard : pg.mainSpeed" in text
-    assert "blk.s.samplePace === blk.testPace" in text
-    assert "blk.s.playSample(blk.voiceHeard, blk.testPace)" in text
+    text = scan(SETUP).nocomment
+    assert "testPace: a.speedHeard >= 50 && a.speedHeard <= 200 ? a.speedHeard : s.mainSpeed" in text
+    assert "page.s.samplePace === page.testPace" in text
+    assert "page.s.playSample(page.voiceHeard, page.testPace)" in text
 
 
 def test_an_effort_is_called_stale_only_on_the_daemons_answer():
     """An extra agent the daemon has not built yet is listed with no efforts;
     that must not offer to clear a valid saved effort (Codex review, M5)."""
-    text = scan(PAGE).nocomment
+    text = scan(SETUP).nocomment
     assert 'Array.isArray(info.efforts) && String(info.posture || "") !== ""' in text
     assert "s.serviceActive && s.vEffortsKnown" in text
-    assert 'staleEffort: blk.effort !== "" && blk.effortsKnown &&' in text
+    assert 'staleEffort: page.effort !== "" && page.effortsKnown &&' in text
     settings = scan(ROOT / "Settings.qml").nocomment
     assert "root.vEffortsKnown = Array.isArray(d.efforts)" in settings
 
@@ -492,10 +548,10 @@ def test_a_stale_effort_can_be_cleared_and_a_long_model_cannot_hide_effort():
     "Default" commits even when the model in force does not take it, and the
     row has a reset for when the model takes none. The model half of the
     picker is given what is left after effort, so a long name elides."""
-    text = scan(PAGE).nocomment
+    text = scan(SETUP).nocomment
     row = text[text.index('label: "Model"'):text.index("TextField {", text.index('label: "Model"'))]
-    assert 'onReset: blk.write("effort", "")' in row and "changed: staleEffort" in row
-    assert "effort: blk.effort\n" in row
+    assert 'onReset: page.write("effort", "")' in row and "changed: staleEffort" in row
+    assert "effort: page.effort\n" in row
     assert "width: Math.min(implicitWidth, parent.width)" in row
     picker = scan(ROOT / "ui" / "ModelPicker.qml").nocomment
     assert "picker.width - 2 -" in picker and "effortSel.width + 1" in picker

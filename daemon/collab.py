@@ -3155,7 +3155,7 @@ class Runtime:
         if crew is None:
             crew = self._crew()
         if self._level(me) == "off":
-            return ("Collaboration is switched off for you on your Agents card, so nothing "
+            return ("Collaboration is switched off for you on the Crew map, so nothing "
                     "was sent."), "off"
         # Phase M8: the crew links. Unreadable refuses everything, and a
         # quarantined caller starts nothing, whoever it names.
@@ -3304,7 +3304,7 @@ class Runtime:
                                               quarantined=task.into_quarantine,
                                               app=task.fresh)):
                 return False, ("I couldn't say that out loud, so nothing was sent. On the "
-                               "Agents card, collaboration can be set to ask first or to go "
+                               "Crew map, collaboration can be set to ask first or to go "
                                "quietly."), "unheard", level
             task.not_before = time.time() + CANCEL_WINDOW_S
         return True, "", "", level

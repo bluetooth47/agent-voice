@@ -98,7 +98,7 @@ def test_a_long_sidebar_label_wraps_rather_than_running_into_the_page():
 
 
 def test_keep_is_called_accept_file_change_everywhere_it_acknowledges_one():
-    for rel in ("ui/FileEditor.qml", "pages/AgentDetailsPage.qml", "pages/CommunalPage.qml"):
+    for rel in ("ui/FileEditor.qml", "pages/AgentToolsTab.qml", "pages/CommunalPage.qml"):
         text = (ROOT / rel).read_text()
         assert 'text: "Keep"' not in text, rel
         assert 'text: "Accept file change"' in text, rel
@@ -144,7 +144,7 @@ def test_every_reason_the_skill_validator_gives_has_a_next_step():
 def test_each_skill_card_with_a_problem_shows_its_next_step():
     card = (ROOT / "ui" / "SkillCard.qml").read_text()
     assert 'text: card.fix !== "" ? "To fix: " + card.fix : ""' in card
-    for rel, want in (("pages/AgentDetailsPage.qml", 2), ("pages/CommunalPage.qml", 2)):
+    for rel, want in (("pages/AgentToolsTab.qml", 2), ("pages/CommunalPage.qml", 2)):
         text = (ROOT / rel).read_text()
         assert text.count("fix: page.s.skillFix(modelData.problem)") == want, rel
 

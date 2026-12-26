@@ -904,9 +904,9 @@ def test_the_catalog_says_what_notes_do_at_its_level(cfg_factory):
     assert agentfs.catalog("dot", cfg)["notes"]["write"] == "deny"
 
 
-def test_the_cards_copy_of_the_notes_programs_matches_agentfs():
+def test_the_notes_tabs_copy_of_the_notes_programs_matches_agentfs():
     import re
-    qml = (ROOT / "ui/ToolSwitches.qml").read_text()
+    qml = (ROOT / "pages/AgentNotesTab.qml").read_text()
     m = re.search(r'notesPrograms:\s*\[([^\]]*)\]', qml)
     assert tuple(re.findall(r'"([a-z-]+)"', m.group(1))) == agentfs.NOTES_PROGRAMS
 

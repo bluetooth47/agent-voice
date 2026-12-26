@@ -12,7 +12,7 @@ import "../ui"
 // the overlay behind a lone "Conversation" button on its top row -- a name
 // the Conversation settings page already had.
 //
-// The page is the browser (Chats.qml), the same one Agent details and
+// The page is the browser (Chats.qml), the same one the Agents page and
 // Communal show filtered, given the whole window: a title, an intro line
 // and a card above it left the open chat room for three messages.
 //

@@ -2344,7 +2344,7 @@ class Daemon:
         #: from the state file a previous run of the daemon left, so a restart
         #: (an install) does not wipe the count the Conversation page shows.
         self.limit_hits = _limit_hits_from(state)
-        #: phase M16: each agent's last structural log lines (Agent details
+        #: phase M16: each agent's last structural log lines (the Agents page
         #: → Advanced), typed fields only, never anything said; and what was
         #: last published about what each agent runs (runinfo.json).
         self.agent_ring = runinfo.Ring()
@@ -4318,7 +4318,7 @@ class Daemon:
     RUNINFO_EVERY_S = 10.0
 
     def publish_runinfo(self, agents, now: float | None = None) -> bool:
-        """What each agent runs, for Agent details → Advanced (phase M16):
+        """What each agent runs, for Agents → Advanced (phase M16):
         its adapter's own next launch line and its last real one (redacted),
         session, timeouts, the servers it is given, its log ring. Built from
         the live adapters (runinfo.record_for), so it is what runs. Written
@@ -4654,7 +4654,7 @@ class Daemon:
             return {"resume": True, "idle_s": 90, "work_s": 900, "args": ()}
 
     def apply_launch(self, agent, p=None) -> bool:
-        """Hand `agent` how it is launched (phase M17, Agent details →
+        """Hand `agent` how it is launched (phase M17, Agents →
         Advanced): its extra flags and environment variables, whether its
         conversation is resumed, and its hung-turn limit. True when the
         flags or the environment changed: both are read when its process
@@ -8316,7 +8316,7 @@ class Daemon:
         engine cannot hear is not built, has its own `problem` already, and
         its name is in no window's prompt -- calling it misheard there
         would be a second, wrong line about it. Kept apart from `problem`,
-        which means it cannot be reached at all -- Agent details says
+        which means it cannot be reached at all -- the Agents page says
         "Cannot be reached" and the send sheet leaves it out -- while this
         agent answers its wake word and every message typed to it. Empty
         with no extra agent: alone, nobody else can be handed its sentence
@@ -9865,7 +9865,7 @@ class Daemon:
                         agent_id, text, chat_id = typed
                         self.handle_typed(agent_id, text, crew, chat_id)
                         continue
-                    # phase M6: Agent details' Try it, between captures too.
+                    # phase M6: the Personality tab's Try it, between captures too.
                     trial = self.take_try()
                     if trial is not None:
                         self.handle_try(*trial)

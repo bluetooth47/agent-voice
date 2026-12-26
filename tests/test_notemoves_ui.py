@@ -86,9 +86,9 @@ def test_the_panel_names_no_setting_and_reads_quarantine_from_the_lanes():
 
 
 def test_the_pages_open_another_lane_on_its_own_tab():
-    for page in ("AgentDetailsPage.qml", "CommunalPage.qml"):
+    for page in ("AgentNotesTab.qml", "CommunalPage.qml"):
         src = (ROOT / "pages" / page).read_text()
-        assert 'onOpenElsewhere: function(id)' in src and 'goTo("agentdetails", id, "notes")' in src
+        assert 'onOpenElsewhere: function(id)' in src and 'goTo("agents", id, "notes")' in src
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

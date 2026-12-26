@@ -185,6 +185,11 @@ def test_the_page_labels_are_the_sidebars():
     assert sorted(l for _, l in labels) == sorted(av.PAGE_LABELS.values())
     files = {p.stem for p in (ROOT / "pages").glob("*Page.qml")}
     assert files == set(av.PAGE_LABELS)
+    # A tab that writes a setting has its label; one that writes none has none.
+    tabs = {p.stem for p in (ROOT / "pages").glob("*Tab.qml")
+            if re.search(r'\b(?:put|putMap)\("', p.read_text())}
+    assert tabs == set(av.TAB_LABELS)
+    assert all(v.split(", ")[0] in av.PAGE_LABELS.values() for v in av.TAB_LABELS.values())
 
 
 def test_what_an_agent_cannot_do_is_said():
@@ -734,7 +739,7 @@ def test_the_setting_has_its_three_parts():
     page = (ROOT / "pages" / "CommunalPage.qml").read_text()
     assert 'put("agentvoiceSkill"' in page
     assert '"agentvoiceSkill"' in (ROOT / "Settings.qml").read_text()      # setAgentTool
-    assert "agentvoiceSkill" in (ROOT / "ui" / "ToolSwitches.qml").read_text()
+    # The agent's own switch is a row of the catalog (the test below).
 
 
 def test_the_catalog_lists_the_row_with_why_not_for_an_endpoint(cfg_factory):

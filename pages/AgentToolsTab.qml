@@ -33,7 +33,7 @@ Column {
   // own switch, or the setting for every agent), whether its program can use
   // it and why not, and whether it asks first at its level; then its skills.
   // Since M10 this is the home of an agent's own tool switches, written
-  // through `s.setAgentTool` (the Agents card shows a summary), and of the
+  // through `s.setAgentTool` (the agent's Setup tab shows a summary), and of the
   // tools found on this machine (tooldetect.py).
   property var catalog: null
   property string catalogError: ""

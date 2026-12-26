@@ -185,22 +185,22 @@ def test_the_endpoint_is_what_the_main_agent_runs_on():
     a choice on the main agent's card, and clearing it is choosing Omarchy's
     agent again.
     """
-    agents = page("Agents")
-    # Since M5 every agent is one block: the main agent's endpoint is its
+    agents = (ROOT / "pages" / "AgentSetupTab.qml").read_text()
+    # Every agent is one Setup tab: the main agent's endpoint is its
     # Endpoint card, written through putMainEndpoint, which names each key.
     put_main = agents[agents.index("function putMainEndpoint("):]
     put_main = put_main[:put_main.index("\n  }")]
     for key in ("endpointUrl", "endpointModel", "endpointIsAgent"):
         assert f's.put("{key}", value)' in put_main, key
-    assert "if (blk.isMain) blk.pg.putMainEndpoint(key, value)" in agents
+    assert "if (page.isMain) page.putMainEndpoint(key, value)" in agents
     runs_on = agents[agents.index('label: "Runs on"'):]
     runs_on = runs_on[:runs_on.index("\n        }")]
-    assert 'blk.write("agent", v)' in runs_on
+    assert 'page.write("agent", v)' in runs_on
     assert 'value: "omarchy"' in runs_on
-    write = agents[agents.index("function writeField("):]
+    write = agents[agents.index("function write("):]
     assert 'case "agent": runOn(value); break' in write[:write.index("\n  }")]
     # The choice itself, shared by the picker and its reset.
     run_on = agents[agents.index("function runOn("):]
     run_on = run_on[:run_on.index("\n  }")]
-    assert 'page.s.put("endpointUrl", "")' in run_on, \
+    assert 's.put("endpointUrl", "")' in run_on, \
         "choosing Omarchy's agent must clear the endpoint, or it keeps answering"

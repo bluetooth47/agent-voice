@@ -31,7 +31,7 @@ from test_transfer_ui import calls_of
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMUNAL = ROOT / "pages" / "CommunalPage.qml"
-DETAILS = ROOT / "pages" / "AgentDetailsPage.qml"
+DETAILS = ROOT / "pages" / "AgentToolsTab.qml"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
@@ -363,7 +363,7 @@ def test_the_confirms_say_who_has_it_and_that_nothing_is_copied_or_switched_off(
     assert "stays out of Communal until you add it back" in fn
 
 
-def test_exclude_on_agent_details_is_its_skills_off_switch():
+def test_exclude_on_an_agents_tab_is_its_skills_off_switch():
     src = scan(DETAILS).nocomment
     assert 'text: modelData.on === true ? "Exclude" : "Include again"' in src
     assert "onClicked: page.switchSkill(modelData.name, modelData.on !== true)" in src
@@ -385,7 +385,8 @@ def test_new_skill_text_is_plain(path):
     """A skill's name and description are whatever its author wrote."""
     src = scan(path).src
     start = src.index("communalRows" if path == COMMUNAL else "Phase M31: only this agent")
-    src = src[:src.index("--- Notes (Phase 14)", start)]
+    end = src.find("--- Notes (Phase 14)", start)      # the tab's file ends with its skills
+    src = src[:end] if end > 0 else src
     for m in re.finditer(r"\bText \{", src[start:]):
         body = src[start + m.start():start + m.start() + 700]
         assert "textFormat: Text.PlainText" in body or 'text: "' in body.split("\n")[1] \

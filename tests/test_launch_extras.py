@@ -709,7 +709,7 @@ def test_three_places_per_key():
     assert DEFAULTS["mainWorkTimeoutS"] == 900 == manifest["defaults"]["mainWorkTimeoutS"]
     w = schema["mainWorkTimeoutS"]
     assert (w["type"], w["min"], w["max"], w["defaultValue"]) == ("integer", 120, 3600, 900)
-    page = (ROOT / "pages/AgentDetailsPage.qml").read_text()
+    page = (ROOT / "pages/AgentAdvancedTab.qml").read_text()
     for key in ("mainResume", "mainIdleTimeoutS", "mainWorkTimeoutS", "mainExtraArgs"):
         assert f's.put("{key}"' in page
 
@@ -719,7 +719,7 @@ def test_the_page_checks_flags_with_the_launch_judge_and_keeps_values_off_argv()
     and holds no copy of its own. A value goes on stdin, as one JSON line,
     and is forgotten once written."""
     from qml_scan import scan
-    src = scan(ROOT / "pages/AgentDetailsPage.qml").nocomment
+    src = scan(ROOT / "pages/AgentAdvancedTab.qml").nocomment
     assert '["agentvoice", "agents", "flags", "check", page.program]' in src
     for name in ("dangerously-skip-permissions", "strict-mcp-config", "append-system-prompt"):
         assert name not in src, name

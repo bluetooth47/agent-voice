@@ -1,4 +1,4 @@
-"""What is running: Agent details → Advanced (phase M16). Read only.
+"""What is running: Agents → Advanced (phase M16). Read only.
 
 Four things the page shows about one agent, each from the place that
 actually knows it rather than from a second copy of the logic:

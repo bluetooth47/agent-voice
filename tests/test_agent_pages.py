@@ -1,4 +1,4 @@
-"""The Agent details and Communal pages (merged plan, Phase 12).
+"""The Agents page's tabs and Communal (merged plan, Phase 12).
 
 The QML is not run here (CLAUDE.md: its behaviour is exercised by hand and
 by bench/preview's `details` target); what is held is what can be read off
@@ -9,7 +9,7 @@ it, and the CLI it stands on:
   `agents write`.
 - The new pages write no setting; the shared AgentFolders writes only the
   agent list, as the second half of a folder move.
-- Nine pages fit Ctrl+1..9, with Agent details and Communal after Agents.
+- Every page has a key, with Communal after Agents.
 - `agents export` copies a folder's files and nothing else, privately; the
   trash list says which entries were folders with no agent.
 """
@@ -79,23 +79,24 @@ def test_only_the_file_editor_runs_agents_write():
     assert writers == ["ui/FileEditor.qml"]
 
 
-def test_the_agents_card_shows_a_summary_and_links_to_the_editor():
-    page = text("pages/AgentsPage.qml")
-    assert "FileEditor {" not in page and "InstructionsBox {" not in page
-    # Once: since M5 the main agent and the extra ones are one block.
-    assert page.count("Edit in Agent details →") == 1
-    assert page.count("pg.folderSummary(") == 1
+def test_the_page_itself_edits_no_file():
+    for rel in ("pages/AgentsPage.qml", "pages/AgentSetupTab.qml", "pages/AgentsAllView.qml"):
+        page = text(rel)
+        assert "FileEditor {" not in page and "InstructionsBox {" not in page, rel
 
 
 # --- what the pages may write ---------------------------------------------------
 
-def test_agent_details_writes_only_its_launch_settings():
-    """Agent details wrote no setting until M17, whose Advanced tab is the
-    home of how an agent is launched: the main agent's three twins, put in
-    one function (`putLaunch`), and nothing else put anywhere on the page.
-    The tool and skill switches go through overlay functions (M10, M11)."""
+def test_advanced_writes_only_its_launch_settings():
+    """The Advanced tab is the home of how an agent is launched: the main
+    agent's twins, put in one function (`putLaunch`), and nothing else put
+    anywhere in it. Personality puts nothing at all: its text is files. The
+    tool and skill switches go through overlay functions (M10, M11)."""
     from qml_scan import scan
-    src = scan(ROOT / "pages" / "AgentDetailsPage.qml").nocomment
+    for name in ("AgentPersonalityTab.qml", "AgentToolsTab.qml", "AgentsAllView.qml", "AgentContext.qml"):
+        other = scan(ROOT / "pages" / name).nocomment
+        assert not re.search(r"\b(put|putMap|updateAgent)\(", other), name
+    src = scan(ROOT / "pages" / "AgentAdvancedTab.qml").nocomment
     at = src.index("function putLaunch(")
     body = src[at:src.index("\n  }", at)]
     rest = src[:at] + src[at + len(body):]
@@ -134,21 +135,20 @@ def test_text_from_files_is_never_rich():
 
 def test_every_page_has_a_key_with_the_new_ones_after_agents():
     """Ctrl+1..9 for the first nine pages in sidebar order, Ctrl+0 for the
-    tenth (phase M8: the Crew map made ten), Ctrl+PgUp/PgDn to step. Since
-    phase M18 there are eleven: Chats after the Crew map, and About, the
-    eleventh, reached by a click and Ctrl+PgDn."""
+    tenth, Ctrl+PgUp/PgDn to step. There are eleven: About, the last, is
+    reached by a click and Ctrl+PgDn."""
     s = text("Settings.qml")
-    ids = re.findall(r'\{ id: "(\w+)",\s+label:', s[s.index("readonly property var pages:"):])[:12]
-    assert ids == ["overview", "agents", "agentdetails", "appagents", "communal", "crew", "chats",
+    ids = re.findall(r'\{ id: "(\w+)",\s+label:', s[s.index("readonly property var pages:"):])[:11]
+    assert ids == ["overview", "agents", "appagents", "communal", "crew", "chats",
                    "listening", "conversation", "voice", "other", "about"]
     assert "ctrl+1–9, 0 or pgup/pgdn to switch pages" in s
     assert "n >= 0 && n < root.pages.length" in s
     keys = s[s.index("function pageForKey("):s.index("function goTo(")]
     for want in ("key - Qt.Key_1", "key === Qt.Key_0) return 9", "Qt.Key_PageUp", "Qt.Key_PageDown"):
         assert want in keys, want
-    # A deep link picks the agent Agent details opens on.
+    # A deep link picks the agent the Agents page opens on.
     go = s[s.index("function goTo("):s.index("function showPage(")]
-    assert 'if (page === "agentdetails")' in go and "detailsAgent = agent" in go
+    assert 'if (page === "agents")' in go and "detailsAgent = agent" in go
 
 
 # --- export -----------------------------------------------------------------------
@@ -209,7 +209,8 @@ def test_the_trash_list_says_which_entries_were_folders_with_no_agent():
 
 BOX = text("ui/FileEditor.qml")
 FOLDERS = text("AgentFolders.qml")
-DETAILS = text("pages/AgentDetailsPage.qml")
+PAGE = text("pages/AgentsPage.qml")
+PERSONALITY = text("pages/AgentPersonalityTab.qml")
 
 
 def test_an_edit_made_during_a_save_is_saved_next_not_dropped():
@@ -283,19 +284,19 @@ def test_a_restored_entry_takes_the_id_its_folder_came_back_under():
 
 
 def test_the_picker_and_the_tab_stay_bound():
-    # Since M6 the picker is AgentTabs: its `current` is bound to the page's
-    # agent and a pick only asks the overlay, so it can never stay on a
-    # removed agent the way the Dropdown's own assignment once did.
-    import re
-    assert re.search(r'AgentTabs \{\s*id: agentPicker[^}]*current: page\.target', DETAILS)
-    assert not re.search(r"\bcurrent\s*=", DETAILS[DETAILS.index("AgentTabs {"):][:900])
-    assert "readonly property string tab: s.detailsTab" in DETAILS
-    assert "function pickTab(id) { s.detailsTab = id }" in DETAILS
+    # The chosen card and the chosen tab are bound to the overlay and a pick
+    # only asks it, so neither can stay on a removed agent the way the
+    # Dropdown's own assignment once did.
+    assert "chosen: !page.all && page.target === who.agentId" in PAGE
+    assert "current: page.tab" in PAGE
+    assert not re.search(r"\b(current|chosen)\s*=[^=]", PAGE)
+    assert "function pickTab(id) { s.detailsTab = id }" in PAGE
 
 
 def test_an_agent_with_the_reserved_id_reaches_no_folder():
-    assert 'readonly property string folderTarget: reserved ? "" : target' in DETAILS
-    assert DETAILS.count("target: page.folderTarget") == 3
+    assert 'readonly property string folderTarget: reserved ? "" : agentId' in text("pages/AgentContext.qml")
+    assert 'folderTarget: seen ? a.folderTarget : ""' in PERSONALITY
+    assert PERSONALITY.count("target: page.folderTarget") == 3
 
 
 def test_hints_and_labels_are_plain_text():

@@ -32,10 +32,11 @@ PAGE = ROOT / "pages" / "ConversationPage.qml"
 TIMELINE = ROOT / "ui" / "TurnTimeline.qml"
 
 #: Everything the Conversation page changed before M24 (bench/key-inventory.py
-#: at M23): none may move, none may be lost.
+#: at M23): none may be lost. One has moved since: `narration`, the main
+#: agent's, is on Agents → Setup with every other agent's (2026-12-26).
 KEYS = {
     "leadInMs", "trailingSilenceMs", "quickEndMs", "minUtteranceMs", "maxUtteranceMs",
-    "echoTailMs", "conversationMode", "followUpMs", "narration", "narrationSilenceS",
+    "echoTailMs", "conversationMode", "followUpMs", "narrationSilenceS",
     "openMicIdleMin", "openMicAddressedOnly", "openMicAuto", "commandsInSentences",
     "fullStopAnytime", "bargeOnHeadset", "bargeIn", "bargeFactor",
 }

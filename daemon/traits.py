@@ -1,4 +1,4 @@
-"""The trait chips on Agent details (phase M6, feedback item 10).
+"""The trait chips on the Agents page (phase M6, feedback item 10).
 
 Three choices about how an agent sounds -- tone, length and formality --
 kept as one managed line at the top of its personality.md:

@@ -664,7 +664,7 @@ def test_the_page_draws_everything_as_plain_text_and_writes_only_its_launch_sett
     `putLaunch` -- the main agent's three twins, or the overlay's
     setAgentField for an extra agent -- and nowhere else in the part."""
     from qml_scan import scan
-    scanned = scan(ROOT / "pages/AgentDetailsPage.qml")
+    scanned = scan(ROOT / "pages/AgentAdvancedTab.qml")
     src = scanned.src
     start = src.index("// What is running (phase M16)")
     end = src.index('label: "Id"')

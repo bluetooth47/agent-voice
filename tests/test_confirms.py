@@ -91,8 +91,8 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
                      [call("folders.resetAgent")]),
     # And an environment variable removed, one or all: the value is kept
     # nowhere else (launch_extras), so it cannot be put back but by typing.
-    "agents env unset": ({"AgentDetailsPage.qml": ["removeEnv"]}, [call("removeEnv")]),
-    "agents env clear": ({"AgentDetailsPage.qml": ["clearEnv"]}, [call("clearEnv")]),
+    "agents env unset": ({"AgentAdvancedTab.qml": ["removeEnv"]}, [call("removeEnv")]),
+    "agents env clear": ({"AgentAdvancedTab.qml": ["clearEnv"]}, [call("clearEnv")]),
     # Master plan M21: every day of the Overview's numbers, from Other
     # settings → Privacy (Display until M26) -- a Process started only by clearStats(), which only the
     # DangerButton's onConfirmed calls.
@@ -147,7 +147,6 @@ SPELLING = {
 # checked, by the patterns above. A function of the same name anywhere else
 # earns nothing (Codex review, M1).
 WRAPPERS = {("AgentFolders.qml", "function remove"), ("AgentFolders.qml", "function trashOrphan"),
-            ("pages/AgentsPage.qml", "function removeAgent"),
             ("Settings.qml", "function removeEverything"), ("Settings.qml", "function clearSession"),
             ("pages/CrewMapPage.qml", "function removeLink"),
             ("pages/CrewMapPage.qml", "function linkEveryone"),

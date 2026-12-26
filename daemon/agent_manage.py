@@ -1,6 +1,6 @@
 """Duplicate an agent, or reset one to its defaults (phase M17).
 
-Both live on Agent details → Advanced, beside Export and Remove. The folder
+Both live on Agents → Advanced, beside Export and Remove. The folder
 work is agentfs's (duplicate_folder, reset_folder, undo_reset), under its
 lock and its rule against links; this module decides what the settings
 entry of the result holds, because that is where a copy could carry more
