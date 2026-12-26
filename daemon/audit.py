@@ -60,6 +60,8 @@ KINDS = frozenset({
     # and its record entry), several combined into one topic, or a move or
     # copy undone, by the person (phase M13): ids, the name and sizes.
     "note_move", "note_copy", "note_combine", "note_undo",
+    # Who reads a note changed, by the person: the homes, the name, its size.
+    "note_readers",
     # Rules, defaults and skills imported into Communal from a folder, or
     # an import undone, by the person (phase M15): the operation's id and
     # its size; each skill also gets a skill_import line.
@@ -150,6 +152,8 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 #: words, which could carry anything.
 REASONS = frozenset({"", "denied", "locked", "stale", "unreadable-record",
                      "too-long", "too-many", "bad-name", "not-configured",
+                     # an agent that is not a reader of the note it named
+                     "not-reader",
                      # Why a collaboration call an agent made was refused
                      # (Phase 16): collab's codes, never its sentences.
                      "off", "unknown", "self", "disabled", "unreachable", "no-work",
