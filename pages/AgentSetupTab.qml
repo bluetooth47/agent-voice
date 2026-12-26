@@ -77,15 +77,20 @@ Column {
     if (isMain) return s.serviceActive && !s.vTakesModel ? s.mainAgent + " does not take a model from here." : ""
     return info.takes_model === false ? s.programLabel(program) + " does not take a model from here." : ""
   }
+  // An endpoint works on its own machine; the main agent's daemon says when
+  // that is so (a half-filled one is not in use yet, and the program answers).
+  readonly property bool endpointNote: endpoint && (!isMain || s.vOverriding !== "" || !s.vGoverned)
   readonly property var programChoices: s.programOptions.map(function(o) {
     return o.value === "endpoint" ? { value: "endpoint", label: "OpenAI-compatible endpoint" } : o })
 
   // --- open questions ----------------------------------------------------------------
   // "Other…" picked in the model list: shows the box to type one in.
   property bool customModel: false
-  onProgramChanged: customModel = false
-  // A move to "trusted" waits here for a second click.
+  // A move to "trusted" waits here for a second click. It is dropped when the
+  // program changes (the level is saved per program) and when the tab is left.
   property bool trustPending: false
+  onProgramChanged: { customModel = false; trustPending = false }
+  onActiveChanged: if (!active) trustPending = false
 
   // --- every write, by field ----------------------------------------------------------
   // Each key and each field is named, so the page that writes it says so in
@@ -204,6 +209,7 @@ Column {
           fontFamily: page.s.fontFamily
           onReset: page.isMain ? page.s.resetKey("mainName") : page.write("label", "")
           TextField {
+            Accessible.name: "Name"
             text: page.isMain ? String(page.s.setting("mainName", "")) : page.s.cleanLabel(page.entry.label)
             placeholderText: page.s.capitalised(page.wake) || "a name to show"
             foreground: page.s.foreground
@@ -217,19 +223,24 @@ Column {
         }
 
         SettingRow {
+          id: wakeRow
           objectName: "agent-name"
           width: names.cell
           stacked: true
           label: "Wake phrase"
-          hint: page.isMain && page.s.owwLive ? "A wake model, below." : "What wakes it."
+          property bool refused: false
+          hint: refused ? "⚠  Not saved: one to three plain words, letters only."
+                : page.isMain && page.s.owwLive ? "A wake model, below." : "What wakes it."
           help: (page.isMain ? "What you say to start a turn with this agent, such as a name. "
                             : "What you say to wake it. Changing it keeps the conversation. ") +
                 "One to three plain words; Enter saves."
           changed: page.isMain && !page.s.owwLive && page.s.changed("phrase")
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onReset: page.s.resetKey("phrase")
+          onReset: { wakeRow.refused = false; page.s.resetKey("phrase") }
           TextField {
+            id: wakeField
+            Accessible.name: "Wake phrase"
             visible: !(page.isMain && page.s.owwLive)
             text: page.isMain ? page.s.setting("phrase", "hey computer") : page.wake
             placeholderText: page.isMain ? "a name or phrase — the words that wake it" : "the word that wakes it"
@@ -237,10 +248,16 @@ Column {
             font.family: page.s.fontFamily
             onEditingFinished: {
               var v = text.trim().toLowerCase().replace(/\s+/g, " ")
+              wakeRow.refused = false
               if (page.isMain) {
                 // The main phrase is checked here; an extra agent's is
                 // saved as typed and its header says what is wrong.
-                if (!/^[a-z']+( [a-z']+){0,2}$/.test(v)) { text = page.s.setting("phrase", "hey computer"); return }
+                if (!/^[a-z']+( [a-z']+){0,2}$/.test(v)) {
+                  // Back to the saved one, still following it.
+                  text = Qt.binding(function() { return page.s.setting("phrase", "hey computer") })
+                  wakeRow.refused = true
+                  return
+                }
                 if (v !== page.s.setting("phrase", "hey computer")) page.write("name", v)
               } else if (v !== page.wake) page.write("name", v)
             }
@@ -326,108 +343,194 @@ Column {
         }
       }
 
-      // The model and its effort, joined: effort means nothing without the
-      // model it belongs to. Only the levels the model in force takes,
+      // The model and its effort, side by side: effort means nothing without
+      // the model it belongs to. Only the levels the model in force takes,
       // which the daemon publishes.
-      SettingRow {
-        objectName: "agent-model"
+      Grid {
+        id: models
         width: parent.width
         visible: !page.endpoint
-        stacked: true
-        label: "Model"
-        // An effort saved that the model in force does not take: the
-        // picker shows it as saved, so "Default" clears it, and when the
-        // model takes no effort at all the reset link does (Codex review,
-        // M5; the old Effort row had a reset of its own).
-        readonly property bool staleEffort: page.effort !== "" && page.effortsKnown && page.efforts.indexOf(page.effort) < 0
-        hint: staleEffort
-              ? (page.efforts.length > 0 ? "⚠  The effort saved is not one this model takes, so the default is in use."
-                                        : "⚠  An effort is saved, and this model takes none: reset clears it.")
-              : "Only for voice. A new model starts a new conversation; effort keeps it."
-        changed: staleEffort
-        onReset: page.write("effort", "")
-        help: "Your other sessions keep their own model. Effort is how hard it thinks before answering."
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        Column {
-          width: parent.width
-          spacing: Style.space(6)
-          ModelPicker {
-            // Never wider than the card: a long model name elides, and the
-            // effort half stays in reach.
-            width: Math.min(implicitWidth, parent.width)
-            models: page.s.agentModelChoices(page.program, page.model)
-            model: page.customModel ? "__other__" : page.model
-            modelReason: page.modelProblem()
-            efforts: page.efforts.length > 0 ? page.s.effortChoices(page.efforts) : []
-            effort: page.effort
-            effortReason: page.efforts.length > 0 ? ""
-                          : page.s.serviceActive ? "This model takes no effort level."
-                          : "Shown once the service is running, for a model that takes one."
+        columns: width >= Style.space(200) ? 2 : 1
+        columnSpacing: Style.space(10)
+        rowSpacing: Style.space(8)
+        readonly property real cell: columns === 2 ? (width - columnSpacing) / 2 : width
+
+        SettingRow {
+          objectName: "agent-model"
+          width: models.cell
+          stacked: true
+          label: "Model"
+          hint: "Starts a new chat."
+          help: "Only for voice: your other sessions keep their own model."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+            CompactSelector {
+              width: parent.width
+              accessibleName: "Model"
+              // As tall as the lists around it.
+              height: Style.space(30)
+              options: page.s.agentModelChoices(page.program, page.model)
+              value: page.customModel ? "__other__" : page.model
+              placeholder: "default model"
+              disabledReason: page.modelProblem()
+              foreground: page.s.foreground
+              accent: page.s.accent
+              fontFamily: page.s.fontFamily
+              onCommitted: function(v) {
+                if (v === "__other__") { page.customModel = true; return }
+                page.customModel = false
+                if (v !== page.model) page.write("model", v)
+              }
+            }
+            TextField {
+              width: parent.width
+              visible: page.customModel
+              text: page.model
+              placeholderText: "type a model name or full model id"
+              Accessible.name: "Model name"
+              foreground: page.s.foreground
+              font.family: page.s.fontFamily
+              onEditingFinished: {
+                if (text.trim() !== page.model) page.write("model", text.trim())
+              }
+            }
+            // A click or Enter on a selector that cannot be used shows this
+            // for a moment; said here too, so it is not a puzzle.
+            Text {
+              width: parent.width
+              visible: text !== ""
+              wrapMode: Text.WordWrap
+              text: page.modelProblem()
+              textFormat: Text.PlainText
+              color: page.s.dim
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              visible: page.model !== ""
+                       && !/^[A-Za-z0-9][A-Za-z0-9._:\/@\[\]-]{0,127}$/.test(page.model)
+              text: "⚠  Not accepted as a model name, so the default is in use."
+              color: page.s.urgent
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+
+        SettingRow {
+          id: effortRow
+          width: models.cell
+          stacked: true
+          label: "Effort"
+          // An effort saved that the model in force does not take: the
+          // selector shows it as saved, so "Default" clears it, and when the
+          // model takes no effort at all the reset link does (Codex review,
+          // M5; the old Effort row had a reset of its own).
+          readonly property bool staleEffort: page.effort !== "" && page.effortsKnown && page.efforts.indexOf(page.effort) < 0
+          readonly property string reason: page.efforts.length > 0 ? ""
+              : page.effortsKnown ? "This model takes no effort level."
+              : page.s.serviceActive ? "Not known yet which levels this model takes."
+              : "Shown once the service is running, for a model that takes one."
+          hint: staleEffort
+                ? (page.efforts.length > 0 ? "⚠  The effort saved is not one this model takes, so the default is in use."
+                                          : "⚠  An effort is saved, and this model takes none: reset clears it.")
+                : reason !== "" ? reason : "Keeps the chat."
+          changed: staleEffort
+          onReset: page.write("effort", "")
+          help: "How hard it thinks before answering."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          CompactSelector {
+            width: parent.width
+            accessibleName: "Effort"
+            height: Style.space(30)
+            options: page.efforts.length > 0 ? page.s.effortChoices(page.efforts) : []
+            value: page.effort
+            placeholder: "default"
+            disabledReason: effortRow.reason
             foreground: page.s.foreground
             accent: page.s.accent
             fontFamily: page.s.fontFamily
-            onModelCommitted: function(v) {
-              if (v === "__other__") { page.customModel = true; return }
-              page.customModel = false
-              if (v !== page.model) page.write("model", v)
-            }
-            onEffortCommitted: function(v) { if (v !== page.effort) page.write("effort", v) }
+            onCommitted: function(v) { if (v !== page.effort) page.write("effort", v) }
           }
-          TextField {
-            width: parent.width
-            visible: page.customModel
-            text: page.model
-            placeholderText: "type a model name or full model id"
-            foreground: page.s.foreground
-            font.family: page.s.fontFamily
-            onEditingFinished: {
-              if (text.trim() !== page.model) page.write("model", text.trim())
-            }
-          }
+        }
+      }
+
+      // --- its endpoint, set off under "Runs on" ----------------------------
+      Item {
+        objectName: "agent-endpoint"
+        width: parent.width
+        visible: page.endpoint
+        implicitHeight: endpointColumn.implicitHeight
+        height: implicitHeight
+
+        Rectangle {
+          width: Math.max(1, Style.space(2))
+          height: parent.height
+          color: page.s.accent
+        }
+        Column {
+          id: endpointColumn
+          x: Style.space(12)
+          width: parent.width - x
+          spacing: Style.space(8)
+
           Text {
             width: parent.width
-            wrapMode: Text.WordWrap
-            visible: page.model !== ""
-                     && !/^[A-Za-z0-9][A-Za-z0-9._:\/@\[\]-]{0,127}$/.test(page.model)
-            text: "⚠  Not accepted as a model name, so the default is in use."
-            color: page.s.urgent
+            text: "Endpoint"
+            textFormat: Text.PlainText
+            color: page.s.foreground
             font.family: page.s.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.font.body
+            font.bold: true
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+          }
+          EndpointEditor {
+            width: parent.width
+            keeper: page.s
+            // What an endpoint is sent, beside the address it goes to.
+            addressNote: page.a.program === "endpoint" && page.a.endpointHost !== ""
+                         ? "Everything under “What " + page.label + " is told” on Personality is sent to " +
+                           page.a.endpointHost + " with each request, the other agents' names and roles included."
+                         : ""
+            url: page.a.endpointUrl
+            model: page.a.endpointModel
+            isAgent: page.isMain ? page.s.setting("endpointIsAgent", false) === true : page.entry.endpointIsAgent === true
+            timeoutS: Number(page.isMain ? page.s.setting("endpointTimeoutS", 0) : (page.entry.endpointTimeoutS || 0))
+            historyTurns: page.isMain ? Number(page.s.setting("endpointHistoryTurns", 8))
+                          : page.entry.endpointHistoryTurns === undefined ? 8 : Number(page.entry.endpointHistoryTurns)
+            foreground: page.s.foreground
+            urgent: page.s.urgent
+            fontFamily: page.s.fontFamily
+            onEdited: function(key, value) { if (page.isMain) page.putMainEndpoint(key, value); else if (page.a.index >= 0) page.s.updateAgent(page.a.index, key, value) }
           }
         }
       }
     }
 
-    // --- Endpoint (endpoint agents only) -----------------------------------------
-    // The model, effort, permission and folder rows do not apply to one:
-    // agentvoice offers an endpoint no tools.
+    // --- Permissions -----------------------------------------------------------
+    // The directory and what is allowed in it are one decision, not two: a
+    // permission level with no root to apply to means nothing.
     Card {
-      objectName: "agent-endpoint"
-      visible: page.endpoint
-      title: "Endpoint"
+      objectName: "agentPermissions"
+      visible: !page.endpoint || page.endpointNote
+      title: "Permission"
       foreground: page.s.foreground
       fontFamily: page.s.fontFamily
 
-      EndpointEditor {
-        width: parent.width
-        url: String(page.isMain ? page.s.setting("endpointUrl", "") : (page.entry.endpointUrl || ""))
-        model: String(page.isMain ? page.s.setting("endpointModel", "") : (page.entry.endpointModel || ""))
-        isAgent: page.isMain ? page.s.setting("endpointIsAgent", false) === true : page.entry.endpointIsAgent === true
-        timeoutS: Number(page.isMain ? page.s.setting("endpointTimeoutS", 0) : (page.entry.endpointTimeoutS || 0))
-        historyTurns: page.isMain ? Number(page.s.setting("endpointHistoryTurns", 8))
-                      : page.entry.endpointHistoryTurns === undefined ? 8 : Number(page.entry.endpointHistoryTurns)
-        foreground: page.s.foreground
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-        onEdited: function(key, value) { if (page.isMain) page.putMainEndpoint(key, value); else if (page.a.index >= 0) page.s.updateAgent(page.a.index, key, value) }
-      }
-      // An extra agent's endpoint has no folder of ours (the daemon reports
-      // it as not governed), so this always applies to one.
+      // Model, effort, level and folder mean nothing to an endpoint:
+      // agentvoice offers one no tools. An extra agent's has no folder of ours
+      // (the daemon reports it as not governed), so this always applies to one.
       Text {
         width: parent.width
         wrapMode: Text.WordWrap
-        visible: !page.isMain || page.s.vOverriding !== "" || !page.s.vGoverned
+        visible: page.endpointNote
         text: (page.isMain && page.s.vOverriding !== ""
                ? "⚠  Answering instead of " + page.s.vOverriding + ", Omarchy's default. " : "⚠  ") +
               "It works on its own machine, in a directory it chooses: the project " +
@@ -438,20 +541,10 @@ Column {
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
       }
-    }
-
-    // --- Permissions -----------------------------------------------------------
-    // The directory and what is allowed in it are one decision, not two: a
-    // permission level with no root to apply to means nothing.
-    Card {
-      objectName: "agentPermissions"
-      visible: !page.endpoint
-      title: "Permissions"
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
 
       SettingRow {
         objectName: "agent-level"
+        visible: !page.endpoint
         width: parent.width
         stacked: true
         label: "Level"
@@ -482,7 +575,7 @@ Column {
             options: page.s.levelChoices(page.levels)
             value: page.trustPending ? "trusted" : page.level
             foreground: page.s.foreground
-            accent: page.level === "trusted" ? page.s.urgent : page.s.accent
+            accent: page.level === "trusted" || page.trustPending ? page.s.urgent : page.s.accent
             fontFamily: page.s.fontFamily
             onCommitted: function(v) {
               if (v === "trusted") { page.trustPending = true; return }
@@ -490,33 +583,53 @@ Column {
               page.write("level", v)
             }
           }
-          Flow {
+          // Nothing is saved until the button in here is pressed.
+          Rectangle {
             width: parent.width
             visible: page.trustPending
-            spacing: Style.space(10)
-            Text {
-              width: Math.min(implicitWidth, parent.width)
-              wrapMode: Text.WordWrap
-              text: page.isMain ? "Let a spoken sentence run anything here?"
-                               : "Let a spoken sentence run anything in its folder?"
-              color: page.s.urgent
-              font.family: page.s.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            ActionButton {
-              text: "Trust it"
-              bordered: true
-              foreground: page.s.urgent
-              accent: page.s.urgent
-              fontFamily: page.s.fontFamily
-              onClicked: { page.trustPending = false; page.write("level", "trusted") }
-            }
-            ActionButton {
-              text: "Cancel"
-              bordered: true
-              foreground: page.s.foreground
-              fontFamily: page.s.fontFamily
-              onClicked: page.trustPending = false
+            implicitHeight: ask.implicitHeight + Style.space(16)
+            height: implicitHeight
+            radius: Style.cornerRadius
+            color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.1)
+            border.width: 1
+            border.color: Qt.rgba(page.s.urgent.r, page.s.urgent.g, page.s.urgent.b, 0.6)
+            Column {
+              id: ask
+              x: Style.space(8)
+              y: Style.space(8)
+              width: parent.width - x * 2
+              spacing: Style.space(8)
+              Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: "Trust everything for " + page.label + ": nothing is asked. A spoken sentence " +
+                      "could run any command, starting in " +
+                      (page.projectDir.trim() !== "" ? page.projectDir : "your home directory") + "."
+                textFormat: Text.PlainText
+                color: page.s.foreground
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              Flow {
+                width: parent.width
+                spacing: Style.space(10)
+                ActionButton {
+                  text: "Trust it"
+                  Accessible.name: "Trust " + page.label + " with everything"
+                  bordered: true
+                  foreground: page.s.urgent
+                  accent: page.s.urgent
+                  fontFamily: page.s.fontFamily
+                  onClicked: { page.trustPending = false; page.write("level", "trusted") }
+                }
+                ActionButton {
+                  text: "Cancel"
+                  bordered: true
+                  foreground: page.s.foreground
+                  fontFamily: page.s.fontFamily
+                  onClicked: page.trustPending = false
+                }
+              }
             }
           }
         }
@@ -524,6 +637,7 @@ Column {
 
       SettingRow {
         objectName: "agent-projectDir"
+        visible: !page.endpoint
         width: parent.width
         stacked: true
         label: "Project folder"
@@ -534,6 +648,7 @@ Column {
         fontFamily: page.s.fontFamily
         onReset: page.isMain ? page.s.resetKey("projectDir") : page.write("projectDir", "")
         TextField {
+          Accessible.name: "Project folder"
           text: page.projectDir
           placeholderText: page.isMain ? "~  (your home directory)" : "its folder  (empty: your home directory)"
           foreground: page.s.foreground
@@ -644,7 +759,7 @@ Column {
               "again as fast. Piper stretches or squeezes each sound, so it stays the " +
               "same voice rather than going higher. Takes effect from the next reply " +
               "with nothing reloaded. Double-click the slider for 100."
-        enabled: page.s.mainSpeaks
+        disabledReason: page.s.mainSpeaks ? "" : "Replies are not spoken."
         value: page.s.setting("voiceSpeed", 100)
         defaultValue: page.s.defaults.voiceSpeed !== undefined ? page.s.defaults.voiceSpeed : 100
         changed: page.s.changed("voiceSpeed")
@@ -660,6 +775,7 @@ Column {
         visible: !page.isMain
         stacked: true
         label: "Speaking speed"
+        disabledReason: page.s.mainSpeaks ? "" : "Replies are not spoken."
         hint: page.speed > 0 ? "Its own pace, whatever the main agent's is."
                             : "Follows the main agent (" + page.s.mainSpeed + "%)."
         changed: page.speed > 0
@@ -673,7 +789,7 @@ Column {
             width: parent.width
             wrap: true
             options: [
-              { value: "main", label: "Same as the main agent" },
+              { value: "main", label: "Same as main (" + page.s.mainSpeed + "%)" },
               { value: "own", label: "Its own" }
             ]
             value: page.speed > 0 ? "own" : "main"
@@ -689,7 +805,7 @@ Column {
             width: parent.width
             visible: page.speed > 0
             foreground: page.s.foreground; fontFamily: page.s.fontFamily
-            label: "Speed"
+            label: "Its own speed"
             value: page.speed > 0 ? page.speed : 100
             defaultValue: 100
             minimum: 50; maximum: 200; stepSize: 5
@@ -716,7 +832,13 @@ Column {
         width: parent.width
         stacked: true
         label: "Talk while it works"
-        hint: !page.isMain && page.narration === "" ? "Follows the main agent (" + String(page.s.setting("narration", "off")) + ")."
+        // What it would do, and why a program that does not report its
+        // tools stays quiet whatever is chosen.
+        readonly property bool quiet: page.program !== "claude" && page.program !== "codex"
+        disabledReason: page.s.mainSpeaks ? "" : "Replies are not spoken."
+        hint: quiet ? "Stays quiet: " + (page.endpoint ? "an endpoint does" : (page.s.programLabel(page.program) || "its program") + " does") +
+                      " not report its tools." + (page.isMain ? " The other agents still follow this choice." : "")
+              : !page.isMain && page.narration === "" ? "Follows the main agent (" + String(page.s.setting("narration", "off")) + ")."
               : page.narration === "detailed" ? "Names files, searches and pages: \"I'm reading Panel.qml.\""
               : page.narration === "brief" ? "Names the stage only: \"I'm running the tests.\""
               : "Silent between its first sentence and its answer."
@@ -734,7 +856,7 @@ Column {
         SegmentedChoice {
           width: parent.width
           wrap: true
-          options: (page.isMain ? [] : [{ value: "", label: "Same as main" }]).concat([
+          options: (page.isMain ? [] : [{ value: "", label: "Same as main (" + String(page.s.setting("narration", "off")) + ")" }]).concat([
             { value: "off", label: "Off" },
             { value: "brief", label: "Brief" },
             { value: "detailed", label: "Detailed" }
