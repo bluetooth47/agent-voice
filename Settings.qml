@@ -3412,6 +3412,7 @@ Item {
             anchors.top: parent.top
             width: sidebar.width
             resultsWidth: Math.min(Style.space(440), settingsArea.width - Style.space(12))
+            resultsBottom: settingsArea.height
             pages: root.pages
             agents: root.searchAgents
             note: root.searchNote

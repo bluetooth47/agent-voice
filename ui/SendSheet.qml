@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -64,6 +65,7 @@ Rectangle {
     var c = sheet.candidates
     sheet.toId = c.length > 0 ? c[0].value : ""
     sheet.shown = true
+    scroll.contentY = 0
     briefBox.reset("")
     if (sheet.chatId !== "") { sheet.loaded = false; chatFile.reload() }
     else { briefBox.reset(sheet.sessionBrief()); sheet.loaded = true }
@@ -279,138 +281,190 @@ Rectangle {
   }
 
   // --- the sheet ------------------------------------------------------------------
-  Column {
+  // It scrolls when the window is too short for all of it, and follows the
+  // keyboard, so Send and what it says above it can always be reached.
+  Flickable {
+    id: scroll
     anchors.fill: parent
     anchors.margins: Style.spacing.panelPadding
-    spacing: Style.space(10)
-
-    Text {
-      width: parent.width
-      text: "Send to another agent"
-      color: sheet.s.foreground
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.subtitle
-      font.bold: true
-    }
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "From " + sheet.nameOf(sheet.fromId) +
-            (sheet.chatId !== "" && sheet.chat.title ? ", the chat “" + sheet.chat.title + "”"
-                                                     : ", this session's conversation") + "."
-      color: sheet.s.dim
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-
-    Text {
-      visible: sheet.candidates.length === 0
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: sheet.s.serviceActive
-            ? "No other agent can take it right now: each one is switched off, cannot be heard by the wake engine, or is not set up."
-            : "The service is not running, so nothing can be passed."
-      color: sheet.s.urgent
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.body
-    }
-    Dropdown {
-      visible: sheet.candidates.length > 0
-      width: parent.width
-      label: "To"
-      fontFamily: sheet.s.fontFamily
-      foreground: sheet.s.foreground
-      options: sheet.candidates
-      value: sheet.toId
-      onChanged: function(v) { sheet.toId = v }
-    }
-
-    Text {
-      width: parent.width
-      text: "Brief"
-      color: sheet.s.foreground
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.body
-    }
-    InstructionsBox {
-      id: briefBox
-      width: parent.width
-      maxLength: 2000
-      minHeight: Style.space(110)
-      placeholder: "What they should know. The last exchange is filled in; change it as you like."
-      editingHint: "sent as it is"
-      foreground: sheet.s.foreground
-      accent: sheet.s.accent
-      fontFamily: sheet.s.fontFamily
-    }
-
-    // What travels, said before it does (open question 3: the target
-    // joins the chat). The words match collab.sees_line.
-    Text {
-      visible: sheet.toId !== ""
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: sheet.nameOf(sheet.toId) + " will see this whole chat (up to 8000 characters) and the brief, " +
-            "and answers in it from now on. " + sheet.nameOf(sheet.fromId) +
-            "'s session, tool results and approvals do not go with it."
-      color: sheet.s.foreground
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      visible: sheet.host !== ""
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: sheet.nameOf(sheet.toId) + " is an endpoint: the chat and the brief are sent to " +
-            sheet.host + ", off this machine."
-      color: sheet.s.urgent
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      visible: sheet.denied !== ""
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: sheet.denied
-      color: sheet.s.urgent
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      visible: sheet.note !== ""
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: sheet.note
-      color: sheet.sent ? sheet.s.accent : sheet.s.urgent
-      font.family: sheet.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-
-    Row {
-      spacing: Style.space(8)
-      ActionButton {
-        text: sheet.sending ? "Sending…" : "Send"
-        bordered: true
-        focusable: true
-        enabled: sheet.toId !== "" && sheet.denied === "" && sheet.loaded && !sheet.sending && !sheet.sent
-                 && sheet.s.serviceActive
-        fontFamily: sheet.s.fontFamily
-        foreground: sheet.s.foreground
-        onClicked: sheet.send()
+    contentWidth: width
+    contentHeight: form.implicitHeight
+    clip: interactive
+    interactive: contentHeight > height + 0.5
+    boundsBehavior: Flickable.StopAtBounds
+    flickableDirection: Flickable.VerticalFlick
+    QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+    readonly property var focusNow: Window.activeFocusItem
+    onFocusNowChanged: follow.restart()
+    onHeightChanged: follow.restart()
+    // After the text box has grown and scrolled itself to its caret.
+    Timer { id: follow; interval: 50; onTriggered: scroll.followFocus() }
+    // In a text box it is the caret that is followed: the box scrolls by
+    // itself, so its own size says nothing about what of it shows.
+    function followFocus() {
+      var it = focusNow, a = it
+      while (a && a !== form) a = a.parent
+      if (!a || !interactive) return
+      var r = it.cursorRectangle !== undefined ? it.cursorRectangle : Qt.rect(0, 0, it.width, it.height)
+      var y = it.mapToItem(form, r.x, r.y).y
+      if (it.cursorRectangle !== undefined) {
+        // Wheeled away inside the box, it is still in the box.
+        var top = briefBox.mapToItem(form, 0, 0).y
+        y = Math.max(top, Math.min(y, top + briefBox.height - r.height))
       }
-      ActionButton {
-        text: "Cancel"
-        bordered: true
-        focusable: true
+      if (y >= contentY && y + r.height <= contentY + height) return
+      contentY = Math.max(0, Math.min(y < contentY || r.height > height ? y : y + r.height - height,
+                                      contentHeight - height))
+    }
+    // What became of Send is said just above it, at the foot of the sheet.
+    Timer {
+      id: showNote
+      interval: 50
+      onTriggered: scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height)
+    }
+    Connections {
+      target: sheet
+      function onNoteChanged() { if (sheet.note !== "") { follow.stop(); showNote.restart() } }
+    }
+    Connections {
+      target: scroll.focusNow
+      ignoreUnknownSignals: true
+      function onCursorRectangleChanged() { follow.restart() }
+    }
+
+    Column {
+      id: form
+      width: scroll.width
+      spacing: Style.space(10)
+
+      Text {
+        width: parent.width
+        text: "Send to another agent"
+        color: sheet.s.foreground
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "From " + sheet.nameOf(sheet.fromId) +
+              (sheet.chatId !== "" && sheet.chat.title ? ", the chat “" + sheet.chat.title + "”"
+                                                       : ", this session's conversation") + "."
+        color: sheet.s.dim
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      Text {
+        visible: sheet.candidates.length === 0
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: sheet.s.serviceActive
+              ? "No other agent can take it right now: each one is switched off, cannot be heard by the wake engine, or is not set up."
+              : "The service is not running, so nothing can be passed."
+        color: sheet.s.urgent
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Dropdown {
+        visible: sheet.candidates.length > 0
+        width: parent.width
+        label: "To"
         fontFamily: sheet.s.fontFamily
         foreground: sheet.s.foreground
-        onClicked: sheet.close()
+        options: sheet.candidates
+        value: sheet.toId
+        onChanged: function(v) { sheet.toId = v }
+      }
+
+      Text {
+        width: parent.width
+        text: "Brief"
+        color: sheet.s.foreground
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      InstructionsBox {
+        id: briefBox
+        width: parent.width
+        maxLength: 2000
+        minHeight: Style.space(110)
+        placeholder: "What they should know. The last exchange is filled in; change it as you like."
+        editingHint: "sent as it is"
+        foreground: sheet.s.foreground
+        accent: sheet.s.accent
+        fontFamily: sheet.s.fontFamily
+      }
+
+      // What travels, said before it does (open question 3: the target
+      // joins the chat). The words match collab.sees_line.
+      Text {
+        visible: sheet.toId !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: sheet.nameOf(sheet.toId) + " will see this whole chat (up to 8000 characters) and the brief, " +
+              "and answers in it from now on. " + sheet.nameOf(sheet.fromId) +
+              "'s session, tool results and approvals do not go with it."
+        color: sheet.s.foreground
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        visible: sheet.host !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: sheet.nameOf(sheet.toId) + " is an endpoint: the chat and the brief are sent to " +
+              sheet.host + ", off this machine."
+        color: sheet.s.urgent
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        visible: sheet.denied !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: sheet.denied
+        color: sheet.s.urgent
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        visible: sheet.note !== ""
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: sheet.note
+        color: sheet.sent ? sheet.s.accent : sheet.s.urgent
+        font.family: sheet.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      Row {
+        spacing: Style.space(8)
+        ActionButton {
+          text: sheet.sending ? "Sending…" : "Send"
+          bordered: true
+          focusable: true
+          enabled: sheet.toId !== "" && sheet.denied === "" && sheet.loaded && !sheet.sending && !sheet.sent
+                   && sheet.s.serviceActive
+          fontFamily: sheet.s.fontFamily
+          foreground: sheet.s.foreground
+          onClicked: sheet.send()
+        }
+        ActionButton {
+          text: "Cancel"
+          bordered: true
+          focusable: true
+          fontFamily: sheet.s.fontFamily
+          foreground: sheet.s.foreground
+          onClicked: sheet.close()
+        }
       }
     }
   }
