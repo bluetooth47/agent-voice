@@ -944,9 +944,11 @@ def _saved_places(tdir: Path, name: str) -> list:
 
 
 def _an_apps(agent_id: str) -> bool:
+    """Whether an application agent has an approval under this id, holding
+    now or not: one that lapsed can hold again. Cannot tell: yes."""
     from runtime import Config
-    spec = Config().agent_by_id(agent_id)
-    return isinstance(spec, dict) and spec.get("kind") == "app"
+    cfg = Config()
+    return not cfg.settings_readable() or agent_id in cfg._approval_ids()
 
 
 def _give_back(agent: str, places: list) -> None:
@@ -1030,8 +1032,9 @@ def restore(name: str) -> dict:
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
         if _an_apps(agent_id):
-            raise AgentFsError(f"{agent_id} is an application agent's id now, and it would get this "
-                               "one's folder and the notes shared with it; revoke that one first")
+            raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
+                               "say so cannot be read: it would get this one's folder and the "
+                               f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
         _forget_places(agent_id)        # nobody's since, or an agent's that had no folder
         os.rename(src, dest)
         _give_back(agent_id, _saved_places(tdir, name))

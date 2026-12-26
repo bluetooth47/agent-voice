@@ -1402,16 +1402,18 @@ def test_text_saved_while_a_list_is_changed_is_not_shown(monkeypatch):
     assert e.value.code == "changed" and readers_of() == ["theo"] and not transfer.pending()
 
 
-def test_an_agent_is_not_restored_under_an_application_agents_id(monkeypatch):
+def test_an_agent_is_not_restored_under_an_application_agents_id():
     share()
     name = agentfs.trash("theo", ENTRY)
-    real = runtime.Config.agent_by_id
-    monkeypatch.setattr(runtime.Config, "agent_by_id", lambda self, i:
-                        {"id": "theo", "kind": "app"} if i == "theo" else real(self, i))
-    with pytest.raises(agentfs.AgentFsError, match="application agent"):
-        agentfs.restore(name)
+    # An approval, holding now or lapsed; and settings that cannot be read.
+    write_settings(appAgentApprovals=[{"id": "theo"}])
+    good = runtime.SHELL_JSON.read_text()
+    for text in (good, "{broken"):
+        runtime.SHELL_JSON.write_text(text)
+        with pytest.raises(agentfs.AgentFsError, match="application agent"):
+            agentfs.restore(name)
     assert readers_of() == [] and not (paths.AGENTS_DIR / "theo").exists()
-    monkeypatch.setattr(runtime.Config, "agent_by_id", real)
+    write_settings()
     agentfs.restore(name)
     assert readers_of() == ["theo"]
 

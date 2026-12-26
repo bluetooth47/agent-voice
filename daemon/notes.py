@@ -1236,6 +1236,8 @@ def is_locked(home: str, name: str, *, reader) -> bool:
     a question about a write that cannot happen. The write itself checks
     again. Unsure is locked; a note `reader` does not read is answered for
     as a name no note has (write_refusal has the words for it)."""
+    if reader is not PERSON and home not in (agentfs.COMMUNAL, reader):
+        return True
     try:
         with _locked_within(HOOK_WAIT_S):
             view = _Home(home)
