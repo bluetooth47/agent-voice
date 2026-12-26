@@ -681,7 +681,7 @@ def test_the_page_draws_everything_as_plain_text_and_writes_only_its_launch_sett
     import re
     assert set(re.findall(r's\.put\("(\w+)"', body)) == {"mainResume", "mainIdleTimeoutS",
                                                           "mainWorkTimeoutS", "mainExtraArgs"}
-    assert "s.setAgentField(page.target, field, value)" in body
+    assert "s.setAgentField(who.id, field, value, who.index)" in body
     # M16's read-only rows, from the command line to the decisions, still
     # call nothing that writes: not even putLaunch.
     m16 = part[part.index('label: "Command line"'):part.index('label: "Recent permission decisions"')]
