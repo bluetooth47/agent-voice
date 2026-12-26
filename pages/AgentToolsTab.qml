@@ -392,11 +392,11 @@ Column {
     }
 
     // Two cards side by side where there is room, as the two skill cards
-    // below; one above the other where there is not.
+    // below; one above the other where there is not. Both grids stay when
+    // nothing could be read, for the links, the folder and Rescan in them.
     CardGrid {
       width: parent.width
       wideAt: Style.space(660)
-      visible: toolsTab.c !== null
 
       // --- built in -------------------------------------------------------------
       Card {
@@ -463,7 +463,8 @@ Column {
           fontFamily: page.s.fontFamily
         }
         ActionButton {
-          text: "Collaboration: " + page.name + " on the Crew map →"
+          text: "Collaboration on the Crew map →"
+          accessibleName: "Collaboration: " + page.name + " on the Crew map"
           focusable: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
@@ -484,6 +485,7 @@ Column {
       // --- found on this machine (M10) ------------------------------------------
       Card {
         objectName: "foundTools"
+        visible: toolsTab.c !== null
         title: "Found on this machine"
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
@@ -701,11 +703,11 @@ Column {
     CardGrid {
       width: parent.width
       wideAt: Style.space(660)
-      visible: toolsTab.c !== null
       Card {
         objectName: "fromCommunal"
         title: "From communal" + (toolsTab.fromCommunal.length > 0 ? " · " + toolsTab.fromCommunal.length : "")
-        subtitle: toolsTab.c && toolsTab.c.takes_communal === false
+        subtitle: toolsTab.c === null ? ""
+                  : toolsTab.c.takes_communal === false
                   ? page.name + " takes nothing from Communal (Communal → Who gets it), so every skill it has is listed as its own."
                   : "Exclude takes one out for " + page.name + " alone."
         foreground: page.s.foreground
@@ -774,14 +776,15 @@ Column {
       Card {
         objectName: "ownSkills"
         title: page.name + "'s own skills" + (toolsTab.ownCards.length > 0 ? " · " + toolsTab.ownCards.length : "")
-        subtitle: toolsTab.c && toolsTab.nativeCount > 0
+        subtitle: toolsTab.c === null ? ""
+                  : toolsTab.nativeCount > 0
                   ? "In its folder, and those " + toolsTab.c.program_label + " finds by itself."
                   : "In its own skills folder."
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
         Text {
           width: parent.width
-          visible: toolsTab.ownCards.length === 0
+          visible: toolsTab.c !== null && toolsTab.ownCards.length === 0
           wrapMode: Text.WordWrap
           textFormat: Text.PlainText
           text: "None in " + page.name + "'s folder" +
@@ -839,7 +842,8 @@ Column {
           width: parent.width
           spacing: Style.space(8)
           ActionButton {
-            text: "Open " + page.name + "'s skills folder"
+            text: "Open its skills folder"
+            accessibleName: "Open " + page.name + "'s skills folder"
             bordered: true
             focusable: true
             foreground: page.s.foreground

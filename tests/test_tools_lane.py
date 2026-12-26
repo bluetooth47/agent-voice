@@ -48,3 +48,14 @@ def test_a_lifted_skill_card_goes_to_the_scaled_scene_when_there_is_one():
     """Contract section 5 rule 6."""
     src = scan(ROOT / "ui" / "SkillCard.qml").nocomment
     assert src.index('a.objectName === "settingsScene"') < src.index("ghost.parent = top")
+
+
+def test_the_links_and_the_folder_stay_when_nothing_could_be_read():
+    """A catalog that cannot be read must leave the ways on and to retry."""
+    src = scan(TAB).nocomment
+    for at in [m.start() for m in re.finditer(r"CardGrid \{", src)]:
+        head = src[at:src.index("Card {", at + len("CardGrid {"))]
+        assert "visible:" not in head
+    for name in ("builtIn", "fromCommunal", "ownSkills"):
+        head = src[src.index('objectName: "%s"' % name):]
+        assert "visible:" not in head[:head.index("title:")], name
