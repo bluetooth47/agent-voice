@@ -958,7 +958,9 @@ def _approval(agent_id: str) -> str | None:
         return None
     if agent_id not in cfg._approval_ids():
         return ""
-    mine = [e for e in cfg._values["appAgentApprovals"]
+    # Which approval it is, not how the agent is set up since: its model or
+    # level changes in the same entry.
+    mine = [[e.get("at"), e.get("fingerprint")] for e in cfg._values["appAgentApprovals"]
             if isinstance(e, dict) and e.get("id") == agent_id]
     return hashlib.sha256(json.dumps(mine, sort_keys=True).encode()).hexdigest()
 

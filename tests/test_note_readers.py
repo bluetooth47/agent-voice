@@ -1436,6 +1436,7 @@ def test_an_application_agents_own_folder_comes_back_under_the_same_approval():
     write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
     orphan = json.dumps({"id": "cad", "orphan": True, "approval": "made up"})
     name = agentfs.trash("cad", orphan)
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1, "model": "opus", "listen": False}])
     assert agentfs.restore(name) == {"id": "cad", "orphan": True}
     assert readers_of() == ["cad", "theo"]
     name = agentfs.trash("cad", orphan)
@@ -1450,7 +1451,7 @@ def test_undo_of_a_move_whose_readers_changed_since_says_changed():
     change("communal", "plan", "set", "sora")
     with pytest.raises(notes.NotesError) as e:
         notemoves.undo(op)
-    assert e.value.code == "changed" and readers_of() == ["sora"]
+    assert e.value.code == "changed" and e.value.extra["readers"] == ["sora"] == readers_of()
 
 
 def test_why_a_change_is_stuck_always_fits_its_record():

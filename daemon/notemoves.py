@@ -319,7 +319,9 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
     if data is None:
         raise notes.NotesError(f"{_label(frm)} has no note called {name}"
                                + (" any more; Undo is refused" if undo_of else ""),
-                               code="changed" if undo_of else "not-found")
+                               code="changed" if undo_of else "not-found",
+                               **({"readers": _readers_now(notes.home_of(frm), name)}
+                                  if undo_of else {}))
     try:
         notes._decode(data)
     except notes.NotesError as e:
@@ -828,6 +830,13 @@ def _readers_in(target: str, entry: dict | None):
     return [target]
 
 
+def _readers_now(home: str, name: str):
+    """Who reads the note in this home now; None when none, or cannot tell."""
+    view = notes._Home(home)
+    at = view.at(name)
+    return view.readers(at[0], name) if len(at) == 1 else None
+
+
 def _was(rec: dict):
     """Who read the note before a move, copy or change."""
     return list(rec["was"]) if rec["from"] == SHARED else _readers_in(rec["from"], None)
@@ -1192,11 +1201,9 @@ def _undo_readers(rec: dict) -> dict:
             or got.get(name) is None or e is None \
             or (folder == COMMUNAL and _list_stamp(name) != rec.get("left_at", -1)) \
             or (folder == SHARED and e["readers_at"] != rec["entry"]["readers_at"]):
-        view = notes._Home(notes.home_of(folder))
-        at = view.at(name)
         raise notes.NotesError(f"who reads {name} has changed since; Undo is refused",
                                code="changed",
-                               readers=view.readers(at[0], name) if len(at) == 1 else None)
+                               readers=_readers_now(notes.home_of(folder), name))
     tied = {}
     if notes.home_of(rec["from"]) != COMMUNAL or _gains(_readers_in(folder, e), then):
         tied = {"expect": rec["digest"], "expect_rev": rec["entry"]["rev"]}
