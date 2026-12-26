@@ -11,7 +11,7 @@ import qs.Ui
 // Who is asked is the daemon's to decide: a command goes without --confirm,
 // and one that needs it comes back `needs-confirm` with its reasons (every
 // agent, a quarantined agent, web text). Only then is the question put, and
-// --confirm is added in confirmJob() alone, called only from the
+// --confirm is added in transferNote() alone, called only from the
 // ToolConfirm's onConfirmed (tests/test_notemoves_ui.py). Every command says
 // who was shown as reading the note (--was) and its rev, so one that changed
 // meanwhile is refused and nothing is done on a stale screen.
@@ -28,6 +28,9 @@ Column {
 
   // NoteReading: names, who(), readersArg().
   property var reading: null
+  // Whose screen this is. What was asked for one agent is not answered,
+  // asked about or offered an Undo under the next.
+  property string scope: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -75,13 +78,14 @@ Column {
     launch(job, ["agentvoice", "notes"].concat(job.argv, ["--json"]))
   }
   function launch(job, command) {
+    job.scope = scope
     runner.job = job
     runner.out = ""; runner.errText = ""; runner.done = false
     runner.command = command
     runner.running = true
   }
   // The confirmed one: only ever from the ToolConfirm below.
-  function confirmJob(p) {
+  function transferNote(p) {
     pending = null
     if (busy || p === null) return
     launch(p.job, ["agentvoice", "notes"].concat(p.job.argv, ["--json", "--confirm"]))
@@ -108,6 +112,7 @@ Column {
     if (runner.done || runner.running) return
     runner.done = true
     var job = runner.job
+    if (job.scope !== scope) { changed(); return }
     var d = null
     try { d = JSON.parse(runner.out) } catch (e) { d = null }
     if (d !== null && d.error) {
@@ -146,6 +151,7 @@ Column {
     if (busy || c === null) return
     combiner.home = c.home
     combiner.into = c.into
+    combiner.scope = scope
     combiner.out = ""; combiner.errText = ""; combiner.done = false
     combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, ["--json"])
     combiner.running = true
@@ -153,6 +159,7 @@ Column {
   function combineDone() {
     if (combiner.done || combiner.running) return
     combiner.done = true
+    if (combiner.scope !== scope) { changed(); return }
     var d = null
     try { d = JSON.parse(combiner.out) } catch (e) { d = null }
     if (d !== null && d.action === "combine") {
@@ -169,6 +176,7 @@ Column {
     if (last === null || busy) return
     note = ""; said = ""
     undoer.out = ""; undoer.errText = ""; undoer.done = false
+    undoer.scope = scope
     undoer.command = ["agentvoice", "notes", "undo", last.op, "--json"]
     last = null
     undoer.running = true
@@ -176,6 +184,7 @@ Column {
   function undone() {
     if (undoer.done || undoer.running) return
     undoer.done = true
+    if (undoer.scope !== scope) { changed(); return }
     var d = null
     try { d = JSON.parse(undoer.out) } catch (e) { d = null }
     if (d !== null && !d.error && d.name) {
@@ -252,7 +261,7 @@ Column {
     confirmText: mover.pending === null ? "" : mover.pending.confirmText
     foreground: mover.foreground
     fontFamily: mover.fontFamily
-    onConfirmed: mover.confirmJob(mover.pending)
+    onConfirmed: mover.transferNote(mover.pending)
     onCancelled: mover.pending = null
   }
   ToolConfirm {
@@ -292,6 +301,7 @@ Column {
     id: combiner
     property string home: ""
     property string into: ""
+    property string scope: ""
     property string out: ""
     property string errText: ""
     property bool done: true
@@ -302,6 +312,7 @@ Column {
   Timer { id: combineCheck; interval: 200; onTriggered: mover.combineDone() }
   Process {
     id: undoer
+    property string scope: ""
     property string out: ""
     property string errText: ""
     property bool done: true

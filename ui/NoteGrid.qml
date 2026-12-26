@@ -1,0 +1,855 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// Communal's Notes tab: every note against every agent, the one place that
+// changes several agents at once. A tick is what `agentvoice notes lanes`
+// says now; pressing one sends a change and nothing moves until the daemon
+// has answered, so a refused or failed change is still shown as it was, with
+// why (ui/NoteMover.qml). A record that cannot be read is drawn closed.
+//
+// "Every agent" means new ones too; clearing it leaves a list of the agents
+// there are now. The names column stays put while the agent columns scroll
+// sideways in a narrow window; the arrow keys walk the boxes.
+//
+//   NoteGrid { width: parent.width; active: true; onOpenElsewhere: ... }
+Column {
+  id: ng
+
+  property bool active: false
+  // A note to open, {home, name}, or null. linkUsed() once it has been.
+  property var link: null
+  property color foreground: Commons.Color.foreground
+  property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
+  property string fontFamily: Style.font.family
+
+  signal openElsewhere(string agentId)
+  signal linkUsed()
+
+  width: parent ? parent.width : 0
+  spacing: Style.space(10)
+
+  property string query: ""
+  property var hits: null                 // {home/name: true}, or null: not answered
+  property bool moreHits: false
+  property string waiting: ""             // the note a change is being made to
+  property bool more: false
+  property bool combining: false
+  property var picked: []                 // [{home, name}], the first kept
+  property bool copying: false
+  property bool showGone: false
+  property bool showFiles: false
+  property string actionNote: ""
+
+  readonly property var all: reading.notes.slice().sort(function(a, b) {
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : a.home < b.home ? -1 : a.home > b.home ? 1 : 0
+  })
+  readonly property var rows: {
+    if (query === "") return all
+    var q = query.toLowerCase()
+    return all.filter(function(n) {
+      return ng.hits !== null ? ng.hits[n.home + "/" + n.name] === true
+             : (n.name + " " + (n.first_line || "")).toLowerCase().indexOf(q) >= 0
+    })
+  }
+  readonly property var agents: reading.agents
+  readonly property var gone: reading.own && Array.isArray(reading.own.gone) ? reading.own.gone : []
+  readonly property var files: reading.own && Array.isArray(reading.own.files) ? reading.own.files : []
+  readonly property string sharedFolder: reading.own && reading.own.shared_folder ? reading.own.shared_folder : ""
+  readonly property string problems: {
+    var out = []
+    reading.lanes.forEach(function(l) { if (l.problem) out.push(l.label + ": " + l.problem) })
+    if (reading.got !== null && reading.got.quarantine_readable === false)
+      out.push("The quarantine list cannot be read, so every agent counts as quarantined.")
+    return out.join(" ")
+  }
+  readonly property string footnotes: {
+    var out = []
+    agents.forEach(function(a) {
+      if (a.why_not) out.push(a.label + ": " + a.why_not + ". A tick is kept for when it can.")
+      if (a.quarantined) out.push(a.label + " is quarantined: it still reads what it is ticked for, and cannot write " +
+                                  "Communal notes.")
+    })
+    return out.join(" ")
+  }
+  readonly property var keptDrafts: {
+    var open = editor.isOpen ? editor.key() : ""
+    return editor.drafts().filter(function(d) {
+      return (d.creating ? "new:" + d.home : d.home + "/" + d.name) !== open
+    })
+  }
+
+  // Readers the grid has no column for (an agent no longer here): said, never
+  // hidden.
+  function uncolumned(n) {
+    var here = agents.map(function(a) { return a.id })
+    var extra = reading.ids(n.readers).filter(function(i) { return here.indexOf(i) < 0 })
+    return extra.length === 0 ? "" : "Also read by " +
+           reading.join(extra.map(function(i) { return reading.name(i) }))
+  }
+  // "" or why this box cannot be changed. `a` is null for Every agent.
+  function reasonFor(n, a) {
+    if (n.path !== undefined) return n.problem || "Two notes have this name; rename one of the files."
+    if (n.readers === null) return n.name + " is closed: who reads it cannot be read, so no agent does."
+    if (a === null) return ""
+    if (n.readers === "all") return "Every agent has it. Clear Every agent to choose."
+    if (a.folder === false && !reading.reads(n, a.id))
+      return a.label + " has no folder yet, so nothing can be shared with it until it does."
+    return ""
+  }
+  function toggle(n, a) {
+    if (mover.busy || !reading.current) { mover.note = "Still reading the notes; try again in a moment."; return }
+    if (editor.isOpen && editor.noteHome === n.home && editor.noteName === n.name && (editor.holding || editor.saving)) {
+      mover.note = "Save " + n.name + ", or discard what you typed in it, first."
+      return
+    }
+    actionNote = ""
+    waiting = n.home + "/" + n.name
+    if (a === null) mover.change(n, n.readers === "all" ? "each" : "all", [])
+    else mover.change(n, reading.reads(n, a.id) ? "remove" : "add", [a.id])
+  }
+  function step(row, col, dx, dy) {
+    var r = Math.max(0, Math.min(rows.length - 1, row + dy))
+    var c = Math.max(0, Math.min(agents.length, col + dx))
+    var item = rowItems.itemAt(r)
+    if (item) item.cellAt(c).forceActiveFocus(Qt.TabFocusReason)
+  }
+  // The column the keyboard is on is brought into the sideways view.
+  function reveal(col) {
+    var x = col * table.colWidth
+    if (x < head.contentX) head.contentX = x
+    else if (x + table.colWidth > head.contentX + head.width)
+      head.contentX = Math.max(0, x + table.colWidth - head.width)
+  }
+  function openNote(home, name) {
+    actionNote = ""
+    if (editor.openNote(home, name)) Qt.callLater(editor.focusFirst)
+  }
+  function lock(n) {
+    if (locker.running) return
+    locker.command = ["agentvoice", "agents", "notes", n.home, n.locked ? "unlock" : "lock", n.name]
+    locker.running = true
+  }
+  function startNew() { actionNote = ""; editor.startNew("communal") }
+  function search(text) {
+    query = text.trim()
+    hits = null
+    moreHits = false
+    if (query === "") return
+    if (searcher.running) { searcher.again = true; return }
+    searcher.forQuery = query
+    searcher.pending = JSON.stringify(query) + "\n"
+    searcher.command = ["agentvoice", "notes", "search", "--line", "--json"]
+    searcher.running = true
+  }
+  function pickable(n) {
+    if (n.problem || n.path !== undefined) return false
+    if (picked.length === 0) return true
+    var first = reading.find(picked[0].home, picked[0].name)
+    return first !== null && n.home === first.home && reading.readersArg(n.readers) === reading.readersArg(first.readers)
+  }
+  function pickedAt(n) {
+    for (var i = 0; i < picked.length; i++) if (picked[i].home === n.home && picked[i].name === n.name) return i
+    return -1
+  }
+  function togglePick(n) {
+    var c = picked.slice()
+    var i = pickedAt(n)
+    if (i >= 0) c.splice(i, 1); else c.push({ home: n.home, name: n.name })
+    picked = c
+  }
+  function askCombine() {
+    var parts = []
+    picked.forEach(function(p) {
+      var n = reading.find(p.home, p.name)
+      if (n !== null) parts.push(n)
+    })
+    mover.askCombine(parts)
+  }
+  function copyFor(id) {
+    var n = editor.entry
+    if (n === null || editor.holding || editor.saving) return
+    mover.makeCopy(n, id)
+    copying = false
+  }
+  function restoreGone(g) {
+    if (goneRestorer.running) return
+    actionNote = ""
+    var args = ["agentvoice", "agents", "notes", "communal", "restore", g.name, g.latest, "--json"]
+    var was = reading.readersArg(g.readers)
+    if (was !== "") args = args.concat(["--was", was])
+    goneRestorer.command = args
+    goneRestorer.running = true
+  }
+  function openFolder() {
+    folderer.command = ["agentvoice", "agents", "notes", "communal", "folder"]
+    folderer.running = true
+  }
+  function openPath(path) {
+    opener.command = ["xdg-open", path]
+    opener.running = true
+  }
+  function useLink() {
+    if (!active || link === null || reading.got === null) return
+    var home = link.home, name = link.name
+    linkUsed()
+    if (reading.find(home, name) === null) return
+    searchField.text = name
+    search(name)
+    openNote(home, name)
+  }
+  onLinkChanged: useLink()
+  onActiveChanged: if (!active) { combining = false; picked = []; copying = false }
+
+  NoteReading {
+    id: reading
+    home: "communal"
+    active: ng.active
+    // Later, not here: what is read out of `got` is not yet the new reading.
+    onGotChanged: Qt.callLater(function() { ng.useLink(); editor.sync() })
+    onAppliedChanged: { if (!mover.busy && mover.pending === null) ng.waiting = ""; Qt.callLater(editor.sync) }
+  }
+
+  Process {
+    id: searcher
+    property string forQuery: ""
+    property string pending: ""
+    property bool again: false
+    stdinEnabled: true
+    onStarted: { write(searcher.pending); searcher.pending = "" }
+    onRunningChanged: if (!running && again) { again = false; Qt.callLater(function() { ng.search(ng.query) }) }
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (searcher.forQuery !== ng.query) return
+        var d
+        try { d = JSON.parse(String(text)) } catch (e) { return }
+        if (!d || !Array.isArray(d.hits)) return
+        var out = {}
+        d.hits.forEach(function(h) { out[h.home + "/" + h.name] = true })
+        ng.hits = out
+        ng.moreHits = d.more === true
+      }
+    }
+  }
+  Process {
+    id: locker
+    stderr: StdioCollector {
+      onStreamFinished: {
+        var t = String(text).trim()
+        if (t !== "") ng.actionNote = "Not changed: " + reading.err(t)
+      }
+    }
+    onRunningChanged: if (!running) reading.refresh()
+  }
+  Process {
+    id: goneRestorer
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var d
+        try { d = JSON.parse(String(text)) } catch (e) { return }
+        if (!d) return
+        if (typeof d.rev === "number") ng.actionNote = "Put back: " + d.name + "."
+        else if (d.error) ng.actionNote = "Not put back: " + String(d.error.message)
+      }
+    }
+    onRunningChanged: if (!running) reading.refresh()
+  }
+  Process {
+    id: folderer
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = String(text).trim()
+        if (path !== "") ng.openPath(path)
+      }
+    }
+  }
+  Process { id: opener }
+
+  // --- what it draws --------------------------------------------------------------
+  Card {
+    width: parent.width
+    title: "Who gets each note"
+    foreground: ng.foreground
+    fontFamily: ng.fontFamily
+
+    Text {
+      width: parent.width
+      text: "Tick the agents that may read a note. To choose agents one by one, clear Every agent first. " +
+            "This is the one place that changes several agents at once."
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      text: reading.error !== "" ? "Could not read the notes, so none are shown: " + reading.error : ng.problems
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.urgent
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+    Flow {
+      width: parent.width
+      spacing: Style.space(10)
+      ActionButton {
+        text: "New note"
+        iconText: "\u{f0415}"
+        bordered: true
+        foreground: Commons.Color.accent
+        fontFamily: ng.fontFamily
+        onClicked: ng.startNew()
+      }
+      Text {
+        width: Math.min(implicitWidth, parent.width)
+        text: "A new note is read by no agent until you tick one."
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: ng.dim
+        font.family: ng.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+    NoteMover {
+      id: mover
+      width: parent.width
+      reading: reading
+      foreground: ng.foreground
+      fontFamily: ng.fontFamily
+      onChanged: reading.refresh()
+      onPendingChanged: if (pending === null && !busy && reading.current) ng.waiting = ""
+      onDone: function(d) {
+        if (d.action !== "copy" && editor.noteName === d.name &&
+            (editor.noteHome === d.from || editor.noteHome === d.home)) editor.follow(d.home, d.rev)
+      }
+      onCombined: function(home, into) {
+        ng.combining = false; ng.picked = []
+        if (editor.noteHome === home && editor.noteName === into) editor.read()
+      }
+    }
+    Repeater {
+      model: ng.keptDrafts
+      Flow {
+        required property var modelData
+        width: parent.width
+        spacing: Style.space(8)
+        Text {
+          width: Math.min(implicitWidth, parent.width)
+          text: "Text you typed for " + (modelData.creating ? "a new note" : modelData.name) + " is not saved."
+          textFormat: Text.PlainText
+          wrapMode: Text.WordWrap
+          color: Commons.Color.urgent
+          font.family: ng.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        ActionButton {
+          text: "Open it"
+          bordered: true
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: modelData.creating ? editor.startNew(modelData.home)
+                                        : ng.openNote(modelData.home, modelData.name)
+        }
+      }
+    }
+    SearchField {
+      id: searchField
+      width: Math.min(parent.width, Style.space(420))
+      placeholder: "Search every note"
+      foreground: ng.foreground
+      fontFamily: ng.fontFamily
+      onSearched: function(t) { ng.search(t) }
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      text: reading.got === null && reading.error === "" ? "Reading…"
+            : reading.got !== null && ng.all.length === 0 ? "No notes yet."
+            : ng.query !== "" && ng.rows.length === 0 ? "No note matches."
+            : ng.moreHits ? "Only the first matches are shown; type more of the words." : ""
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Column {
+      id: table
+      width: parent.width
+      spacing: 0
+      visible: ng.rows.length > 0
+      readonly property real nameWidth: Math.round(Math.min(Style.space(240), width * 0.42))
+      readonly property real room: width - nameWidth
+      readonly property real colWidth: Math.round(Math.max(Style.space(72),
+                                       Math.min(Style.space(116), room / (ng.agents.length + 1))))
+      readonly property real colsWidth: colWidth * (ng.agents.length + 1)
+      readonly property real shift: head.contentX
+
+      Row {
+        width: parent.width
+        Text {
+          width: table.nameWidth
+          anchors.bottom: parent.bottom
+          text: "Note"
+          textFormat: Text.PlainText
+          color: ng.dim
+          font.family: ng.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Flickable {
+          id: head
+          width: table.room
+          height: headRow.implicitHeight + (bar.visible ? bar.implicitHeight : 0)
+          contentWidth: table.colsWidth
+          contentHeight: height
+          flickableDirection: Flickable.HorizontalFlick
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
+          QQC.ScrollBar.horizontal: QQC.ScrollBar {
+            id: bar
+            visible: table.colsWidth > table.room
+            policy: QQC.ScrollBar.AlwaysOn
+          }
+          Row {
+            id: headRow
+            Repeater {
+              model: ng.agents.length
+              Column {
+                required property int index
+                readonly property var agent: ng.agents[index]
+                width: table.colWidth
+                spacing: Style.space(1)
+                TextLink {
+                  width: parent.width
+                  horizontalAlignment: Text.AlignHCenter
+                  elide: Text.ElideRight
+                  text: agent ? agent.label : ""
+                  accessibleName: agent ? "Open " + agent.label + "'s notes" : ""
+                  foreground: ng.foreground
+                  dim: ng.foreground
+                  font.family: ng.fontFamily
+                  onActivated: if (agent && editor.mayLeave()) ng.openElsewhere(agent.id)
+                }
+                Text {
+                  width: parent.width
+                  visible: text !== ""
+                  horizontalAlignment: Text.AlignHCenter
+                  text: !agent ? "" : agent.quarantined ? "quarantined" : agent.why_not ? "no tools"
+                        : agent.kind === "app" ? "application" : ""
+                  textFormat: Text.PlainText
+                  elide: Text.ElideRight
+                  color: agent && agent.quarantined ? Commons.Color.urgent : ng.dim
+                  font.family: ng.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+            }
+            Column {
+              width: table.colWidth
+              Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "Every agent"
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: ng.foreground
+                font.family: ng.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+              Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "new ones too"
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                color: ng.dim
+                font.family: ng.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+          }
+        }
+      }
+
+      Repeater {
+        id: rowItems
+        // By count, so a tick that comes back keeps the focus where it was.
+        model: ng.rows.length
+        Item {
+          id: line
+          required property int index
+          readonly property var n: ng.rows[index] !== undefined ? ng.rows[index] : null
+          readonly property string key: n === null ? "" : n.home + "/" + n.name
+          width: table.width
+          height: Math.max(words.implicitHeight + Style.space(10), Style.space(40))
+          function cellAt(c) { return c < ng.agents.length ? boxes.itemAt(c) : every }
+
+          Rectangle { width: parent.width; height: 1; color: Qt.rgba(ng.foreground.r, ng.foreground.g, ng.foreground.b, 0.14) }
+          Rectangle {
+            anchors.fill: parent
+            visible: line.n !== null && editor.noteHome === line.n.home && editor.noteName === line.n.name
+            color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.08)
+          }
+          Column {
+            id: words
+            y: Style.space(5)
+            width: table.nameWidth - Style.space(8)
+            spacing: Style.space(2)
+            TextLink {
+              width: Math.min(implicitWidth, parent.width)
+              elide: Text.ElideRight
+              text: line.n === null ? "" : line.n.name
+              accessibleName: line.n === null ? "" : "Open " + line.n.name
+              foreground: ng.foreground
+              dim: ng.foreground
+              font.family: ng.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              font.bold: true
+              onActivated: if (line.n !== null) ng.openNote(line.n.home, line.n.name)
+            }
+            Text {
+              width: parent.width
+              visible: text !== ""
+              text: line.n === null ? "" : line.n.first_line || ""
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              color: ng.dim
+              font.family: ng.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              width: parent.width
+              text: line.n === null ? "" : "Read by " + reading.who(line.n.readers) +
+                    (line.n.home !== "communal" ? " · " + reading.name(line.n.home) + " keeps it" : "")
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              color: ng.dim
+              font.family: ng.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              width: parent.width
+              visible: text !== ""
+              text: line.n === null ? "" : [line.n.problem || "", ng.uncolumned(line.n),
+                    line.n.tainted ? "May contain text from web pages" : "", line.n.locked ? "Locked" : ""]
+                    .filter(function(t) { return t !== "" }).join(" · ")
+              textFormat: Text.PlainText
+              wrapMode: Text.Wrap
+              color: Commons.Color.urgent
+              font.family: ng.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(8)
+              TextLink {
+                text: line.n !== null && line.n.locked ? "Unlock" : "Lock"
+                visible: line.n !== null && line.n.path === undefined
+                accessibleName: line.n === null ? "" : (line.n.locked ? "Unlock " : "Lock ") + line.n.name
+                foreground: ng.foreground
+                font.family: ng.fontFamily
+                onActivated: if (line.n !== null) ng.lock(line.n)
+              }
+              TextLink {
+                text: "Open folder"
+                visible: line.n !== null && line.n.path !== undefined
+                accessibleName: line.n === null ? "" : "Open the folder of " + line.n.name
+                foreground: ng.foreground
+                font.family: ng.fontFamily
+                onActivated: if (line.n !== null) ng.openPath(String(line.n.path).replace(/\/[^\/]*$/, ""))
+              }
+              TextLink {
+                readonly property int at: line.n === null ? -1 : ng.pickedAt(line.n)
+                visible: ng.combining && line.n !== null && ng.pickable(line.n)
+                text: at === 0 ? "Kept ✓" : at > 0 ? "Picked ✓" : "Pick"
+                lit: at >= 0
+                accessibleName: line.n === null ? "" : text + " " + line.n.name + " for combining"
+                foreground: Commons.Color.accent
+                dim: Commons.Color.accent
+                font.family: ng.fontFamily
+                onActivated: if (line.n !== null) ng.togglePick(line.n)
+              }
+            }
+          }
+          Item {
+            x: table.nameWidth
+            width: table.room
+            height: parent.height
+            clip: true
+            Row {
+              x: -table.shift
+              height: parent.height
+              Repeater {
+                id: boxes
+                model: ng.agents.length
+                NoteCheck {
+                  required property int index
+                  readonly property var agent: ng.agents[index] !== undefined ? ng.agents[index] : null
+                  width: table.colWidth
+                  height: line.height
+                  checked: line.n !== null && agent !== null && reading.reads(line.n, agent.id)
+                  waiting: ng.waiting === line.key && mover.pending === null
+                  reason: line.n === null || agent === null ? "" : ng.reasonFor(line.n, agent)
+                  accessibleName: line.n === null || agent === null ? "" : agent.label + " reads " + line.n.name
+                  foreground: ng.foreground
+                  fontFamily: ng.fontFamily
+                  onToggled: if (line.n !== null && agent !== null) ng.toggle(line.n, agent)
+                  onRefused: function(why) { mover.note = why }
+                  onStep: function(dx, dy) { ng.step(line.index, index, dx, dy) }
+                  onActiveFocusChanged: if (activeFocus) ng.reveal(index)
+                }
+              }
+              NoteCheck {
+                id: every
+                width: table.colWidth
+                height: line.height
+                checked: line.n !== null && line.n.readers === "all"
+                waiting: ng.waiting === line.key && mover.pending === null
+                reason: line.n === null ? "" : ng.reasonFor(line.n, null)
+                accessibleName: line.n === null ? "" : "Every agent reads " + line.n.name
+                foreground: ng.foreground
+                fontFamily: ng.fontFamily
+                onToggled: if (line.n !== null) ng.toggle(line.n, null)
+                onRefused: function(why) { mover.note = why }
+                onStep: function(dx, dy) { ng.step(line.index, ng.agents.length, dx, dy) }
+                onActiveFocusChanged: if (activeFocus) ng.reveal(ng.agents.length)
+              }
+            }
+          }
+        }
+      }
+    }
+    Text {
+      width: parent.width
+      visible: text !== ""
+      text: ng.footnotes
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+
+    NoteEditor {
+      id: editor
+      width: parent.width
+      reading: reading
+      lockable: entry !== null && entry.path === undefined
+      newReaders: "@none"
+      newHint: "No agent reads it until you tick one in the grid."
+      taken: function(name) {
+        return ng.all.some(function(n) { return n.home === "communal" && n.name === name })
+               ? "There is already a Communal note called " + name + "." : ""
+      }
+      foreground: ng.foreground
+      fontFamily: ng.fontFamily
+      onChanged: reading.refresh()
+      onGone: function(message) { ng.actionNote = message }
+    }
+    Text {
+      width: parent.width
+      visible: ng.actionNote !== ""
+      text: ng.actionNote
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.urgent
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    ActionButton {
+      text: (ng.more ? "▾ " : "▸ ") + "More"
+      accessibleName: ng.more ? "Hide more about notes" : "More about notes"
+      foreground: ng.foreground
+      fontFamily: ng.fontFamily
+      onClicked: ng.more = !ng.more
+    }
+    Column {
+      width: parent.width
+      spacing: Style.space(6)
+      visible: ng.more
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        ActionButton {
+          text: ng.combining ? "Stop combining" : "Combine notes…"
+          tooltipText: "Merge notes kept in one place and read by the same agents"
+          bordered: true
+          enabled: ng.combining || ng.all.length >= 2
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: { ng.combining = !ng.combining; ng.picked = [] }
+        }
+        ActionButton {
+          text: "Make a copy for…"
+          tooltipText: editor.entry === null ? "Open a note first"
+                       : "A second note of " + editor.noteName + " for one agent, with its history"
+          bordered: true
+          enabled: editor.entry !== null
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.copying = !ng.copying
+        }
+        ActionButton {
+          text: "Earlier notes (" + ng.gone.length + ")"
+          bordered: true
+          enabled: ng.gone.length > 0
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.showGone = !ng.showGone
+        }
+        ActionButton {
+          text: "Other files (" + ng.files.length + ")"
+          bordered: true
+          enabled: ng.files.length > 0
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.showFiles = !ng.showFiles
+        }
+        ActionButton {
+          text: "Open folder"
+          tooltipText: "The notes every agent reads"
+          bordered: true
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.openFolder()
+        }
+        ActionButton {
+          visible: ng.sharedFolder !== ""
+          text: "Open shared folder"
+          tooltipText: "The notes only chosen agents read"
+          bordered: true
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.openPath(ng.sharedFolder)
+        }
+      }
+      Text {
+        width: parent.width
+        visible: editor.entry === null
+        text: "To copy a note, open it first."
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: ng.dim
+        font.family: ng.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        visible: ng.combining
+        text: ng.picked.length === 0
+              ? "Pick the notes to combine, in the grid. The first you pick is kept; the others must be kept in the same place and read by the same agents."
+              : "Kept: " + ng.picked[0].name + (ng.picked.length > 1
+                  ? ". Added under it: " + ng.picked.slice(1).map(function(p) { return p.name }).join(", ") + "."
+                  : ". Pick at least one more.")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: ng.dim
+        font.family: ng.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      ActionButton {
+        visible: ng.combining
+        text: "Combine " + ng.picked.length + " notes…"
+        bordered: true
+        enabled: ng.picked.length >= 2 && !mover.busy
+        foreground: ng.foreground
+        fontFamily: ng.fontFamily
+        onClicked: ng.askCombine()
+      }
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: ng.copying && editor.entry !== null
+        Text {
+          text: "Copy " + editor.noteName + " for"
+          textFormat: Text.PlainText
+          color: ng.foreground
+          font.family: ng.fontFamily
+          font.pixelSize: Style.font.bodySmall
+        }
+        Repeater {
+          model: ng.copying ? ng.agents.filter(function(a) { return a.id !== editor.noteHome }) : []
+          ActionButton {
+            required property var modelData
+            text: modelData.label
+            accessibleName: "Copy " + editor.noteName + " to " + modelData.label
+            bordered: true
+            enabled: !mover.busy && modelData.folder !== false
+            foreground: ng.foreground
+            fontFamily: ng.fontFamily
+            onClicked: ng.copyFor(modelData.id)
+          }
+        }
+      }
+      Repeater {
+        model: ng.showGone ? ng.gone : []
+        Flow {
+          required property var modelData
+          width: parent.width
+          spacing: Style.space(8)
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            text: modelData.name + " · " + modelData.versions +
+                  (modelData.versions === 1 ? " saved version" : " saved versions") +
+                  " · comes back read by " + reading.who(modelData.readers)
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: ng.foreground
+            font.family: ng.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+          ActionButton {
+            text: "Put back"
+            accessibleName: "Put back " + modelData.name
+            tooltipText: "Make it a note again from its newest saved version"
+            bordered: true
+            enabled: !goneRestorer.running
+            fontSize: Style.font.caption
+            foreground: ng.foreground
+            fontFamily: ng.fontFamily
+            onClicked: ng.restoreGone(modelData)
+          }
+        }
+      }
+      Text {
+        width: parent.width
+        visible: ng.showFiles && ng.files.length > 0
+        text: "Other files in the communal folders. Agents do not see them; click one to open it."
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: ng.dim
+        font.family: ng.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Repeater {
+        model: ng.showFiles ? ng.files : []
+        ActionButton {
+          required property var modelData
+          text: modelData.name + (modelData.kind !== "file" ? "  (" + modelData.kind + ")" : "")
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.openPath((modelData.folder || reading.own.folder) + "/" + modelData.name)
+        }
+      }
+    }
+    Text {
+      width: parent.width
+      text: "These choices hold in the notes tools. An agent that can run commands on this computer can still " +
+            "open the note files; one at “Trust everything” has a shell and can change them."
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+  }
+}

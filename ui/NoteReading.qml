@@ -57,24 +57,26 @@ Item {
     if (list.length < 2) return list.join("")
     return list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
   }
+  // A list of ids. Not Array.isArray: a note that has been through a
+  // Repeater's model carries its lists as Qt's own sequence.
+  function isList(r) { return r !== null && typeof r === "object" && typeof r.length === "number" }
+  function ids(r) { return isList(r) ? Array.prototype.slice.call(r) : [] }
   // Who reads it, in words. null is a record that cannot be read: nobody.
   function who(readers) {
     if (readers === "all") return "every agent"
-    if (!Array.isArray(readers) || readers.length === 0) return "no agent"
-    if (readers.length === 1) return "only " + name(readers[0])
-    return join(readers.map(function(i) { return reading.name(i) }))
+    if (ids(readers).length === 0) return "no agent"
+    return join(ids(readers).map(function(i) { return reading.name(i) }))
   }
   // What `--was` and `--readers` take.
   function readersArg(readers) {
     if (readers === "all") return "@all"
-    if (!Array.isArray(readers)) return ""
-    return readers.length === 0 ? "@none" : readers.join(",")
+    if (!isList(readers)) return ""
+    return readers.length === 0 ? "@none" : ids(readers).join(",")
   }
-  function reads(note, id) {
-    return note.readers === "all" || (Array.isArray(note.readers) && note.readers.indexOf(id) >= 0)
-  }
+  function reads(note, id) { return note.readers === "all" || ids(note.readers).indexOf(id) >= 0 }
   function onlyReader(note, id) {
-    return Array.isArray(note.readers) && note.readers.length === 1 && note.readers[0] === id
+    var r = ids(note.readers)
+    return r.length === 1 && r[0] === id
   }
   function find(noteHome, noteName) {
     for (var i = 0; i < notes.length; i++)
@@ -93,11 +95,6 @@ Item {
     wanted++
     read()
     list()
-  }
-  // Another folder: nothing of the last one's stays up.
-  function forget() {
-    got = null; own = null; shared = null; error = ""
-    refresh()
   }
   function read() {
     if (lanesRunner.running) { lanesRunner.again = true; return }
@@ -119,8 +116,9 @@ Item {
     p.running = true
   }
 
-  onHomeChanged: if (active) forget()
-  onActiveChanged: if (active) refresh()
+  onHomeChanged: { own = null; shared = null; if (active) refresh() }
+  // Off screen nothing is kept: coming back shows a new reading, not old ticks.
+  onActiveChanged: { if (active) refresh(); else { got = null; wanted++ } }
   Component.onCompleted: if (active) refresh()
 
   Timer {

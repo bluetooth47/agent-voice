@@ -99,8 +99,8 @@ Column {
 
   function sharingWords(n) {
     if (n.readers === "all") return "Every agent has this"
-    if (!Array.isArray(n.readers) || reading.onlyReader(n, np.target)) return ""
-    return "Also " + reading.join(n.readers.filter(function(i) { return i !== np.target })
+    if (!reading.isList(n.readers) || reading.onlyReader(n, np.target)) return ""
+    return "Also " + reading.join(reading.ids(n.readers).filter(function(i) { return i !== np.target })
                                   .map(function(i) { return reading.name(i) }))
   }
   function warningOf(n) {
@@ -199,8 +199,9 @@ Column {
     id: reading
     home: np.target
     active: np.active && np.target !== ""
-    onGotChanged: { np.useLink(); editor.sync() }
-    onAppliedChanged: editor.sync()
+    // Later, not here: what is read out of `got` is not yet the new reading.
+    onGotChanged: Qt.callLater(function() { np.useLink(); editor.sync() })
+    onAppliedChanged: Qt.callLater(editor.sync)
   }
 
   Process {
@@ -234,11 +235,19 @@ Column {
   Card {
     width: parent.width
     title: "What " + np.owner + " can look up"
-    subtitle: "Notes " + np.owner + " keeps, and notes you share with it. Sharing or taking away here changes " +
-              np.owner + " only."
     foreground: np.foreground
     fontFamily: np.fontFamily
 
+    Text {
+      width: parent.width
+      text: "Notes " + np.owner + " keeps, and notes you share with it. Sharing or taking away here changes " +
+            np.owner + " only."
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: np.dim
+      font.family: np.fontFamily
+      font.pixelSize: Style.font.caption
+    }
     Text {
       width: parent.width
       visible: np.whyNot !== ""
@@ -283,6 +292,7 @@ Column {
       id: mover
       width: parent.width
       reading: reading
+      scope: np.target
       foreground: np.foreground
       fontFamily: np.fontFamily
       onChanged: reading.refresh()
@@ -294,7 +304,10 @@ Column {
           else editor.follow(d.home, d.rev)
         }
       }
-      onCombined: function(home, into) { np.combining = false; np.picked = []; editor.follow(home) }
+      onCombined: function(home, into) {
+        np.combining = false; np.picked = []
+        if (editor.noteHome === home && editor.noteName === into) editor.read()
+      }
     }
     Repeater {
       model: np.keptDrafts
