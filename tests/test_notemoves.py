@@ -950,6 +950,45 @@ def test_an_agent_moving_notes_or_writing_as_the_person_is_asked_at_every_level(
 
 
 @pytest.mark.parametrize("cmd", [
+    # An option in any position argparse takes it.
+    "agentvoice agents notes --json hazel write x",
+    "agentvoice agents notes hazel --json unlock x",
+    "agentvoice agents notes --base 3 hazel unlock x",
+    "agentvoice agents -- notes hazel unlock x",
+    "agentvoice notes -- move a b c",
+    "agentvoice agents env --line hazel set KEY",
+    "agentvoice agents traits --base x set hazel",
+    # The same programs as modules.
+    "python3 -m agentfs notes hazel unlock x",
+    "cd daemon && python3 -Bm agentfs write hazel role.md",
+    "python3 -m daemon.agentfs notes hazel restore x v",
+    "python3 -m notemoves move a b c",
+    "python3 -mnotemoves undo 1234567890123456789-deadbeef",
+    "python3 -m 'agentfs' trash hazel",
+    "python3 -m skillscan move a b c",
+    "python3 -m communal_import dir",
+    "python3 -m rename_ids a=b --apply",
+])
+@pytest.mark.parametrize("level", ["ask", "edits", "trusted"])
+def test_an_option_or_the_module_form_does_not_get_round_the_question(cmd, level, monkeypatch):
+    """Until this, a Trusted agent could lift the person's lock on a note
+    with no card, by putting --json before the action or running the module.
+    Mutation: drop _MODULE from _command_forms, or _ARGS from FOLDER_WORDS."""
+    assert hook.orders_write("Bash", {"command": cmd}), cmd
+    monkeypatch.setattr(hook, "_settings", lambda *a: (level, None))
+    monkeypatch.setattr(hook, "_ask", lambda *a, **k: ("asked", k.get("note", "")))
+    assert hook.decide("Bash", {"command": cmd})[0] == "asked"
+
+
+@pytest.mark.parametrize("cmd", [
+    'git commit -m "notes write up"', "git commit -m 'agent work'", "python3 -m pytest tests",
+    "python3 -m http.server", "agentvoice agents env hazel list --json",
+    "agentvoice agents list; echo write"])
+def test_ordinary_commands_are_still_not_asked(cmd):
+    assert hook.orders_write("Bash", {"command": cmd}) == "", cmd
+
+
+@pytest.mark.parametrize("cmd", [
     "agentvoice notes lanes --json", "agentvoice notes history",
     "agentvoice agents notes communal list --json", "agentvoice agents notes theo show garden",
     "agentvoice agents notes theo history garden", "agentvoice agents list",
