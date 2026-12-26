@@ -796,9 +796,11 @@ Column {
                   required property var modelData
                   readonly property string why: page.flagsOffered ? page.envWhy(String(modelData)) : ""
                   width: parent.width
-                  height: Math.max(envText.implicitHeight, envRemove.height)
+                  height: envRemove.armed ? envRemove.height : Math.max(envText.implicitHeight, envRemove.height)
                   Text {
                     id: envText
+                    // The question under Remove takes the row, and names the variable.
+                    visible: !envRemove.armed
                     anchors.left: parent.left
                     anchors.right: envRemove.left
                     anchors.rightMargin: Style.space(8)

@@ -172,3 +172,11 @@ def test_the_tab_draws_the_refusal():
     src = scan(ADVANCED).nocomment
     assert "page.envRefused = d.refused || ({})" in src
     assert '"   · refused: " + envItem.why' in src
+
+
+def test_an_armed_remove_has_the_variables_row_to_itself():
+    """The question can take the whole row; the name and reason, wrapped into
+    what was left, drew over it or made the row jump."""
+    src = scan(ADVANCED).nocomment
+    assert "visible: !envRemove.armed" in src
+    assert "height: envRemove.armed ? envRemove.height : " in src
