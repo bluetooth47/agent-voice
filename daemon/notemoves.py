@@ -317,7 +317,9 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
     if isinstance(data, notes.NotesError):
         raise notes.NotesError(f"{name} cannot be moved: {data}")
     if data is None:
-        raise notes.NotesError(f"{_label(frm)} has no note called {name}", code="not-found")
+        raise notes.NotesError(f"{_label(frm)} has no note called {name}"
+                               + (" any more; Undo is refused" if undo_of else ""),
+                               code="changed" if undo_of else "not-found")
     try:
         notes._decode(data)
     except notes.NotesError as e:

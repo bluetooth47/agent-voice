@@ -943,12 +943,35 @@ def _saved_places(tdir: Path, name: str) -> list:
     return got if isinstance(got, list) else []
 
 
-def _an_apps(agent_id: str) -> bool:
-    """Whether an application agent has an approval under this id, holding
-    now or not: one that lapsed can hold again. Cannot tell: yes."""
+#: What trash() keeps of an application agent's approval, in the settings
+#: file beside its folder.
+APPROVAL = "approval"
+
+
+def _approval(agent_id: str) -> str | None:
+    """What is approved under this id for an application agent, as a digest:
+    holding now or not, since one that lapsed can hold again. "" when
+    nothing is; None when it cannot be told."""
     from runtime import Config
     cfg = Config()
-    return not cfg.settings_readable() or agent_id in cfg._approval_ids()
+    if not cfg.settings_readable():
+        return None
+    if agent_id not in cfg._approval_ids():
+        return ""
+    mine = [e for e in cfg._values["appAgentApprovals"]
+            if isinstance(e, dict) and e.get("id") == agent_id]
+    return hashlib.sha256(json.dumps(mine, sort_keys=True).encode()).hexdigest()
+
+
+def _not_another_apps(agent_id: str, entry: dict) -> None:
+    """Refuse to put a folder back under an id an application agent has been
+    approved with since: it would get the folder, and the notes shared with
+    whoever had it. Its own folder, trashed under the same approval, is its."""
+    kept, now = entry.pop(APPROVAL, ""), _approval(agent_id)
+    if now is None or (now and now != kept):
+        raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
+                           "say so cannot be read: it would get this one's folder and the "
+                           f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
 
 
 def _give_back(agent: str, places: list) -> None:
@@ -985,6 +1008,10 @@ def trash(agent_id: str, settings_json: str) -> str:
         src = _base(agent_id)
         _no_link(src)
         places = _forget_places(agent_id)
+        entry.pop(APPROVAL, None)           # said here, never by the caller
+        approval = _approval(agent_id)
+        if approval:
+            entry[APPROVAL] = approval
         try:
             _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
             if places:
@@ -1031,10 +1058,7 @@ def restore(name: str) -> dict:
         if not isinstance(entry, dict):
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
-        if _an_apps(agent_id):
-            raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
-                               "say so cannot be read: it would get this one's folder and the "
-                               f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
+        _not_another_apps(agent_id, entry)
         _forget_places(agent_id)        # nobody's since, or an agent's that had no folder
         os.rename(src, dest)
         _give_back(agent_id, _saved_places(tdir, name))
@@ -1126,6 +1150,7 @@ def undo_reset(name: str) -> dict:
         if not isinstance(entry, dict):
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
+        _not_another_apps(agent_id, entry)
         dest = _base(agent_id)
         _no_link(paths.AGENTS_DIR)
         _no_link(dest)

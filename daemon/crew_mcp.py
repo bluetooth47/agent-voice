@@ -259,7 +259,8 @@ def me() -> str:
     who = agentfs.folder_id(named())
     if who in ("communal", "you"):
         raise ToolError(f"an agent whose id is {who!r} has no notes of its own: that name is "
-                        f"taken; the person can give it another id on its Agents card")
+                        f"taken; the person can remove it on its Advanced tab (Agents) and "
+                        "add one under another name")
     return who
 
 
@@ -493,7 +494,7 @@ def collaborate(name: str, args: dict) -> str:
     Raises ToolError with the daemon's reason on a refusal."""
     import collab
     if collaboration() == "off":
-        raise ToolError("Collaboration is switched off for you on your Agents card, so nothing "
+        raise ToolError("Collaboration is switched off for you on the Crew map page, so nothing "
                         "was sent.")
     if quarantined():
         # The daemon refuses it too, and decides; this only saves the trip.
@@ -518,7 +519,7 @@ def search_chats(name: str, args: dict) -> str:
     argv, and nothing here writes it anywhere."""
     import collab
     if chat_scope() == "off":
-        raise ToolError("Chat search is switched off for you on your Agents card, so no saved "
+        raise ToolError("Chat search is switched off for you on the Crew map page, so no saved "
                         "chat was searched.")
     if quarantined():
         # The daemon refuses it too, and decides; this only saves the trip.

@@ -300,7 +300,8 @@ def test_the_file_tools_do_not_open_a_shared_note_unasked(tool, field, monkeypat
     "python3 daemon/crew_mcp.py claude hazel", "cd daemon; python3 -m crew_mcp claude hazel",
     "\"$PY\" 'daemon/crew_mcp.py' claude hazel", "$(command -v agentvoice) notes lanes",
     "python3 -c 'import notes; print(notes.list_notes(\"communal\", reader=notes.PERSON))'",
-    "python3 -c 'from daemon.notes import PERSON'", "python3 -c 'import sys, notemoves'"])
+    "python3 -c 'from daemon.notes import PERSON'", "python3 -c 'import sys, notemoves'",
+    "python3 -c 'import json as j, notes'"])
 @pytest.mark.parametrize("level", ["ask", "edits", "trusted"])
 def test_the_notes_commands_are_asked_at_every_level(cmd, level, monkeypatch):
     monkeypatch.setattr(hook, "_settings", lambda *a: (level, None))
@@ -1416,6 +1417,40 @@ def test_an_agent_is_not_restored_under_an_application_agents_id():
     write_settings()
     agentfs.restore(name)
     assert readers_of() == ["theo"]
+
+
+def test_a_reset_is_not_undone_under_an_application_agents_id():
+    share()
+    name = agentfs.reset_folder("theo", ENTRY)["trash"]
+    agentfs.trash("theo", ENTRY)
+    write_settings(appAgentApprovals=[{"id": "theo"}])
+    with pytest.raises(agentfs.AgentFsError, match="application agent"):
+        agentfs.undo_reset(name)
+    assert readers_of() == [] and not (paths.AGENTS_DIR / "theo").exists()
+
+
+def test_an_application_agents_own_folder_comes_back_under_the_same_approval():
+    agentfs.create("cad")
+    share()
+    hand("plan", "cad", "theo")
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
+    orphan = json.dumps({"id": "cad", "orphan": True, "approval": "made up"})
+    name = agentfs.trash("cad", orphan)
+    assert agentfs.restore(name) == {"id": "cad", "orphan": True}
+    assert readers_of() == ["cad", "theo"]
+    name = agentfs.trash("cad", orphan)
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 2}])      # another agent's
+    with pytest.raises(agentfs.AgentFsError, match="application agent"):
+        agentfs.restore(name)
+
+
+def test_undo_of_a_move_whose_readers_changed_since_says_changed():
+    notes.write("theo", "plan", "x", reader=ME)
+    op = notemoves.move("theo", "plan", "communal", confirmed=True)["op"]
+    change("communal", "plan", "set", "sora")
+    with pytest.raises(notes.NotesError) as e:
+        notemoves.undo(op)
+    assert e.value.code == "changed" and readers_of() == ["sora"]
 
 
 def test_why_a_change_is_stuck_always_fits_its_record():

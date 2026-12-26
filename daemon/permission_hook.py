@@ -474,7 +474,7 @@ _ARGS = r"(?:[^\s;|&]+ )*?"
 NOTES_CLI = re.compile(
     r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])"
     r"|(?<![\w-])(?:notemoves|crew_mcp)(?:\.py)?(?![\w-])"
-    r"|(?<![\w-])(?:import|from) (?:[\w.]+, ?)*(?:\w+\.)*(?:notes|agentfs|notemoves|crew_mcp|"
+    r"|(?<![\w-])(?:import|from) (?:[\w.]+(?: as \w+)?, ?)*(?:\w+\.)*(?:notes|agentfs|notemoves|crew_mcp|"
     r"rename_ids|transfer)(?![\w-])")
 
 #: SKILL_WORDS' verbs with an option before them.
@@ -3333,7 +3333,7 @@ def detected_refusal(tool_name: str, gate=_FRESH) -> str:
     if tooldetect.tool_server_key(tool_name) in keys:
         return ""
     return ("that tool server is switched off for this agent in Agent Voice "
-            "(Agent details, Tools & skills).")
+            "(Agents, its Tools & skills tab).")
 
 
 def _named() -> str:
