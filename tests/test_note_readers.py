@@ -1473,6 +1473,70 @@ def test_an_agent_that_may_not_write_learns_nothing_of_any_note(as_agent):
             notes.append("communal", name, "x", reader="sora", author="sora", allowed=lambda: False)
 
 
+def test_the_server_asks_nobody_about_a_write_by_a_non_reader(as_agent, monkeypatch):
+    share()
+    asked = []
+    monkeypatch.setattr(crew_mcp, "guarded", lambda *a: asked.append(a))
+    for tool in ("notes_append", "notes_write"):
+        with pytest.raises(ToolError, match="taken"):
+            as_agent("sora", tool, name="plan", text="x")
+    assert asked == []
+    as_agent("theo", "notes_append", name="plan", text="x")
+    assert len(asked) == 1
+
+
+def test_the_hook_tells_a_quarantined_agent_the_same_of_any_note(monkeypatch):
+    share()
+    write_settings(crewQuarantine=["sora"])
+    said = {hook_as(monkeypatch, "sora", "notes_append", "trusted", name=n, text="x")[0]
+            for n in ("plan", "nope")}
+    assert len(said) == 1 and "quarantined" in str(said) and "deny" in str(said)
+
+
+def test_text_too_long_is_said_before_any_note_is_looked_at():
+    share()
+    for name in ("plan", "nope"):
+        for fn in (notes.write, notes.append):
+            with pytest.raises(notes.NotesError, match="at most"):
+                fn("communal", name, "x" * (notes.NOTE_MAX + 1), reader="sora", author="sora",
+                   allowed=lambda: True)
+
+
+def test_a_lock_kept_by_a_gone_note_is_not_told_apart():
+    for n in ("plan", "nope"):
+        notes.write("communal", n, "x", reader=ME)
+        notes.set_locked("communal", n, True, reader=ME)
+        (paths.COMMUNAL_DIR / f"notes/{n}.md").unlink()
+    share()
+    assert notes.is_locked("communal", "plan", reader="sora") \
+        == notes.is_locked("communal", "nope", reader="sora")
+
+
+def test_undo_sees_a_move_to_an_agent_and_back():
+    share()
+    op = change("communal", "plan", "all")["op"]
+    notemoves.move("communal", "plan", "hazel")
+    notemoves.move("hazel", "plan", "communal", confirmed=True)
+    with pytest.raises(notes.NotesError, match="changed since"):
+        notemoves.undo(op)
+
+
+@pytest.mark.parametrize("at", ["recorded", "finishing"])
+def test_a_stuck_combine_of_a_removed_agent_touches_no_new_one(at):
+    for n in ("a", "b"):
+        notes.write("theo", n, "same", reader=ME)
+    crash(STEPS[at], lambda: notemoves.combine("theo", "both", ["a", "b"]))
+    (paths.AGENTS_DIR / "theo/notes/.meta.json").write_text("{")
+    transfer.recover()
+    assert transfer.pending()
+    agentfs.trash("theo", ENTRY)
+    agentfs.create("theo")
+    transfer.recover()
+    assert not transfer.pending()
+    notes.write("theo", "a", "same", reader=ME)
+    assert notes.read_note("theo", "a", reader=ME)["text"] == "same"
+
+
 def test_a_lock_is_not_told_apart_over_a_broken_record():
     share()
     (paths.COMMUNAL_DIR / "notes").mkdir(exist_ok=True)
@@ -1496,11 +1560,16 @@ def test_a_shared_folder_that_cannot_be_opened_names_nothing():
     d = paths.COMMUNAL_DIR / "notes"
     d.mkdir(exist_ok=True)
     (d / "plan.md").write_text("x")
-    shared_dir().chmod(0)
-    try:
-        assert "plan" not in notes.index_for("sora")["communal"]
-    finally:
-        shared_dir().chmod(0o700)
+    for mode in (0, 0o400):
+        shared_dir().chmod(mode)
+        try:
+            assert "plan" not in notes.index_for("sora")["communal"]
+            try:
+                assert not notes.may_read("communal", "plan", "sora")
+            except (OSError, agentfs.AgentFsError):
+                pass
+        finally:
+            shared_dir().chmod(0o700)
 
 
 @pytest.mark.parametrize("gone", ["from", "to"])

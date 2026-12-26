@@ -2100,6 +2100,13 @@ def _notes_question(crew: str, tool_input) -> tuple[dict, str, str]:
             import agentfs
             me = agentfs.folder_id(_named())
             target = "communal" if scope == "communal" else me
+            if target == "communal":
+                # Before anything about the note, as the notes server does.
+                import runtime
+                held = runtime.Config().quarantined()
+                if held is None or me in held:
+                    return clean, note, ("You are quarantined, so you can't write the communal "
+                                         "notes. You can still read them, and write your own.")
             locked = notes.write_refusal(target, name, reader=me)
         except Exception:
             return clean, note, "Whether you may read that note could not be told."

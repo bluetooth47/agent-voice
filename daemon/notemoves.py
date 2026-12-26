@@ -456,7 +456,8 @@ def _finish(rec: dict) -> dict:
     is safe to repeat."""
     action, frm, to, name, op = rec["action"], rec["from"], rec["to"], rec["name"], rec["op"]
     if action == "combine":
-        _finish_combine(rec)
+        if not rec.get("from_gone"):
+            _finish_combine(rec)
     elif action in ("move", "copy") and not (rec.get("from_gone") or rec.get("to_gone")):
         # A move is about to remove them all, so all there are now.
         _copy_versions(_dir(frm), _dir(to), name, rec["versions"] if action == "copy" else
@@ -492,6 +493,13 @@ def _finish(rec: dict) -> dict:
         if orig is not None and orig.get("state") == "done":
             orig["state"], orig["undone_by"] = "undone", op
             transfer._save(orig)
+    if action == "move" and frm == COMMUNAL and to != SHARED:
+        # Not every agent's any more: what _undo_readers goes by.
+        sd = _dir(SHARED)
+        meta = notes._load_meta(sd)
+        if meta and name in meta:
+            meta[name]["readers_at"] = notes._stamp(meta)
+            notes._save_meta(sd, meta)
     if rec.get("change") and to == COMMUNAL:
         rec["left_at"] = _list_stamp(name)
     rec["state"] = "done"
@@ -739,6 +747,9 @@ def settle(rec: dict) -> str:
         # folder is taken out below; one that landed stays.
         action = "copy" if action == "move" else action
     stage, hidden, file = f".t-{op}.md", f".t-{op}-gone.md", name + notes.SUFFIX
+    if action == "combine" and rec.get("from_gone"):
+        transfer._forget(rec)
+        return "set aside: its agent is gone"
     if action == "combine":
         d = _dir(to)
         data = _bytes(d, file)

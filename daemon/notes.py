@@ -338,6 +338,17 @@ def _note_names(d: Path) -> list[str]:
     return sorted(out)
 
 
+def _there(d: Path) -> set[str]:
+    """Every name something in the folder has, a link or a pipe too, from its
+    listing: asking after one path says "not there" when it may not look."""
+    try:
+        return {n[:-len(SUFFIX)] for n in os.listdir(d) if n.endswith(SUFFIX)}
+    except (FileNotFoundError, NotADirectoryError):
+        return set()
+    except OSError as e:
+        raise NotesError(f"the notes folder cannot be read ({e.strerror})") from None
+
+
 def _read_note_bytes(path: Path) -> bytes | None:
     """The note's bytes, None when it is missing. A note too large to be
     one, a link or something that is not a file is an error, not a crash."""
@@ -476,6 +487,7 @@ class _Home:
         self.parts = {home: _current(home, create=create, make_folder=make_folder)}
         if home == agentfs.COMMUNAL:
             self.parts[SHARED] = _current(SHARED)
+        self.there = {t: _there(d) for t, (d, _, _) in self.parts.items()}
         self.blocked = {n for h, n in transfer.blocked() if h == home}
 
     def at(self, name: str) -> list[str]:
@@ -484,8 +496,8 @@ class _Home:
         name that is not one: it would be a path out of the folder."""
         if not valid_name(name):
             return []
-        return [t for t, (d, _, got) in self.parts.items()
-                if got.get(name) is not None or os.path.lexists(d / (name + SUFFIX))]
+        return [t for t, (_, _, got) in self.parts.items()
+                if got.get(name) is not None or name in self.there[t]]
 
     def entry(self, target: str, name: str) -> dict | None:
         return (self.parts[target][1] or {}).get(name)
@@ -680,15 +692,11 @@ def index_for(agent: str, block: bool = False) -> dict | None:
             for n, e in (_load_meta(listed) or {}).items():
                 if agent in e["readers"] and e["hash"] != "":
                     mine.append(n)
-            here = set(_note_names(listed))
-            if os.path.isdir(listed):
-                os.scandir(listed).close()      # not to be read: no name is told from it
-            found = [n for n in mine if n in here
-                     and not os.path.lexists(every / (n + SUFFIX))]
+            here, in_every, in_listed = set(_note_names(listed)), _there(every), _there(listed)
+            found = [n for n in mine if n in here and n not in in_every]
             if found and not _has_place(agent):
                 found = []
-            found += [n for n in _note_names(every)
-                      if not os.path.lexists(listed / (n + SUFFIX))]
+            found += [n for n in _note_names(every) if n not in in_listed]
             out["communal"] = sorted(n for n in found if (agentfs.COMMUNAL, n) not in held)
         return out
     except BlockingIOError:
@@ -969,13 +977,14 @@ def _place_of(view: _Home, name: str, readers, version: str | None) -> str:
 
 
 def _write(target: str, name: str, produce, *, reader, author: str, allowed, base, kind: str,
-           check_base: bool, readers=None, was=None, version: str | None = None) -> dict:
+           check_base: bool, size: int = 0, readers=None, was=None, version: str | None = None) -> dict:
     """The one write path, under the lock. `produce(old_text, entry, folder)`
     gives the new text and whether it is tainted (old_text is None when there
     is no note; entry is its record, or None).
     `reader` is who writes, checked before anything else about the write.
     `allowed` is None for the person's own writes, else a function, read
     here inside the lock, saying whether this agent may write notes at all.
+    `size`: how long the text is, where that is known before the note is.
     `check_base`: a replacing write must name the rev it was based on.
     `readers`: who reads a note the person makes (EVERY or a list). `was`:
     who the person was shown reads it; refused when that is not so now."""
@@ -1016,6 +1025,9 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
             if not ok:
                 raise refuse("You aren't allowed to write notes here. You can still read "
                              "them.", "denied")
+        if size > NOTE_MAX:
+            raise refuse(f"a note holds at most {NOTE_MAX} characters, and this would be "
+                         f"{size}", "too-long")
         if isinstance(readers, list) and readers:
             # Here, so no agent goes, and no other takes its id, in between.
             import notemoves
@@ -1160,8 +1172,8 @@ def write(target: str, name: str, text: str, base: int | None = None, *, reader,
     """Replace (or create) a note. Replacing needs the rev it was read at.
     Its taint is the writer's: the text is all theirs now. A note an agent
     makes in `communal` is every agent's; the person may give `readers`."""
-    _clean(text)                        # its own faults before any note is looked at
-    return _write(target, name, lambda _old, _e, _d: (text, tainted), reader=reader,
+    size = len(_clean(text))            # its own faults before any note is looked at
+    return _write(target, name, lambda _old, _e, _d: (text, tainted), reader=reader, size=size,
                   author=author, allowed=allowed, base=base, kind="note_write", check_base=True,
                   readers=readers, was=was)
 
@@ -1179,7 +1191,7 @@ def append(target: str, name: str, text: str, *, reader, author: str = YOU,
         joined = add if not old else old.rstrip("\n") + "\n" + add
         return joined, bool(tainted) or bool(e and e["tainted"] and old is not None)
     return _write(target, name, produce, reader=reader, author=author, allowed=allowed,
-                  base=None, kind="note_append", check_base=False)
+                  base=None, kind="note_append", check_base=False, size=len(add))
 
 
 def _person_only(reader) -> None:
@@ -1229,9 +1241,7 @@ def is_locked(home: str, name: str, *, reader) -> bool:
             view = _Home(home)
             if not _may(view, name, reader):
                 # A name with no note: the lock a tombstone keeps.
-                e = None
-                if reader is PERSON or not _reader_refusal(view, name, reader):
-                    e = view.entry(home, name) if not view.at(name) else None
+                e = view.entry(home, name) if home not in view.at(name) else None
                 return view.parts[home][1] is None or bool(e and e["locked"])
             place = (view.at(name) or [home])[0]
             return view.parts[place][1] is None or bool((view.entry(place, name)
