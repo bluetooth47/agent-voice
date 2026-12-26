@@ -453,28 +453,49 @@ SKILL_WORDS = ("agentvoice skills import", "skillscan.py import",
                "agentvoice skills move", "agentvoice skills copy", "agentvoice skills undo",
                "skillscan.py move", "skillscan.py copy", "skillscan.py undo", "transfer.py")
 
-#: Command text that moves, copies or combines a note, or undoes a move
-#: (phase M13): only the person does, and a move can widen who reads a note
-#: and its past versions. The same text match.
-NOTE_WORDS = ("agentvoice notes move", "agentvoice notes copy", "agentvoice notes combine",
-              "agentvoice notes undo", "notemoves.py move", "notemoves.py copy",
-              "notemoves.py combine", "notemoves.py undo")
+#: Command text that reads or changes notes as the person (phase M13; every
+#: verb since notes have readers): through the CLI a caller is the person, so
+#: reading there would step round who reads a note, as writing does its lock.
+#: An agent's own way is its notes tools. The same text match; NOTES_CLI is
+#: the rest of it.
+NOTE_WORDS = ("agentvoice notes", "notemoves.py move", "notemoves.py copy",
+              "notemoves.py combine", "notemoves.py undo", "notemoves.py readers")
+
+#: Options where argparse takes them: before a verb (`agents -- notes`), and
+#: words between a verb and its action (`notes --base 3 hazel unlock x`),
+#: never past the end of the command.
+_OPTS = r"(?:-\S* )*"
+_ARGS = r"(?:[^\s;|&]+ )*?"
+
+#: The same for notes, where a word alone will not do: `agents notes` in any
+#: form; `agents preview` and `prompt`, which print the names of the notes an
+#: agent reads; the notes server started by hand, which takes the agent it
+#: speaks for from its own command line; and any of these programs imported.
+NOTES_CLI = re.compile(
+    r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])"
+    r"|(?<![\w-])(?:notemoves|crew_mcp)(?:\.py)?(?![\w-])"
+    r"|(?<![\w-])(?:import|from) (?:[\w.]+(?: as \w+)?, ?)*(?:\w+\.)*(?:notes|agentfs|notemoves|crew_mcp|"
+    r"rename_ids|transfer)(?![\w-])")
+
+#: SKILL_WORDS' verbs with an option before them.
+PERSON_VERBS = re.compile(
+    r"(?:agentvoice skills|skillscan\.py) " + _OPTS + r"(?:import|move|copy|undo)(?![\w-])")
 
 #: The person's own command-line ways to change an agent's folder (phase
 #: M13, found reading the notes CLI). Through them a write is the person's:
 #: a note written or restored there is "you", held by no `notesWrite=deny`
 #: and no lock, and `notes ... unlock` lifts a lock the person set. So an
 #: agent running one is asked at every level, as for a raw write into the
-#: folder. Reading (list, show, history, version, folder, export, apply) is
-#: not asked. The same text match, on the words with whitespace folded.
+#: folder. Reading an agent's files (list, show, history, version, export,
+#: apply) is not asked; its notes are NOTES_CLI's. The same text match, on
+#: the words with whitespace folded.
 #: Since M15 also `agents import` and `import-undo` (import-history reads).
 #: Since M17 also `agents duplicate`, `reset` and `unreset`, and `agents env
 #: ID set|unset|clear` (`env ID list` and `flags check` only read).
 FOLDER_WORDS = re.compile(
-    r"rename_ids\.py(?![\w-])|(?:agentvoice agents|agentfs\.py) (?:rename-ids(?![\w-])|"
+    r"rename_ids\.py(?![\w-])|(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:rename-ids(?![\w-])|"
     r"(?:write|revert|ack|trash|restore|create|migrate)(?![\w-])(?! --dry-run)"
-    r"|traits set(?![\w-])"
-    r"|notes \S+ (?:write|lock|unlock|restore)(?![\w-])"
+    r"|traits " + _ARGS + r"set(?![\w-])"
     # Phase M15: an import into Communal changes what every agent that takes
     # it is told, and its undo puts that back; the dry run is asked too,
     # since only the token it prints separates it from the commit.
@@ -485,7 +506,7 @@ FOLDER_WORDS = re.compile(
     # sending its traffic elsewhere, had the list missed it). Only the
     # person does these.
     r"|(?:duplicate|reset|unreset)(?![\w-])"
-    r"|env \S+ (?:set|unset|clear)(?![\w-]))"
+    r"|env " + _ARGS + r"(?:set|unset|clear)(?![\w-]))"
     r"|communal_import\.py")
 
 
@@ -640,6 +661,12 @@ _BRACED_VAR = re.compile(r"\$\{(\w+)(?:[:#%/^,@]?[-=?+]?[^}]*)?\}")
 _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*\)"
                     r"|`\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*`")
 
+#: `python3 -m agentfs`, `-mnotemoves`, `-Bm daemon.agentfs`: Agent Voice's own
+#: programs run as modules, read as the script they are (`agentfs.py`), so the
+#: text checks need name each only once.
+_MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
+                     r"crew_mcp|communal_import|rename_ids|cards|try_it)(?![\w.-])")
+
 
 def _command_forms(cmd: str) -> list[str]:
     """The ways the text checks read one command (E2a review): as written;
@@ -647,13 +674,15 @@ def _command_forms(cmd: str) -> list[str]:
     the shell; and that with its quotes and backslashes taken out, each
     `${VAR...}` read as `$VAR`, and a `$(command -v X)` read as X -- so
     `agentvoice app 'revoke'`, `"$XDG_CONFIG_HOME"/agentvoice` and
-    `${XDG_CONFIG_HOME:-}/agentvoice` read as their plain spellings. Still a
+    `${XDG_CONFIG_HOME:-}/agentvoice` read as their plain spellings, and one of
+    Agent Voice's programs run as a module reads as its script. Still a
     match on text: a command built to hide what it runs gets past it."""
     flat = " ".join(cmd.split())
     bare = re.sub(r"[\"'\\]", "", flat)
     bare = _FOUND.sub(lambda m: m.group(1) or m.group(2), bare)
     bare = _BRACED_VAR.sub(lambda m: "$" + m.group(1), bare)
     bare = " ".join(bare.split())
+    bare = _MODULE.sub(lambda m: m.group(1) + ".py", bare)
     return [cmd, flat, bare]
 
 
@@ -719,17 +748,22 @@ def _command_orders(cmd: str) -> str:
     if frag:
         return ("this command could pass work between agents as if you had, "
                 f"stepping round the Crew map ({frag})")
-    frag = hit(NOTE_WORDS)
+    frag = hit(NOTE_WORDS) or next((m.group(0) for f in forms[1:]
+                                    for m in [NOTES_CLI.search(f)] if m), "")
     if frag:
-        return f"this command moves, copies or combines notes, which only you do ({frag})"
+        return (f"this command reads or changes notes as you, past any lock and whoever may "
+                f"read them ({frag[:80]})")
     frag = hit(SKILL_WORDS)
     if frag:
         return f"this command gives, moves or takes back a skill, which only you do ({frag})"
     for flat in forms[1:]:
+        m = PERSON_VERBS.search(flat)
+        if m:
+            return ("this command gives, moves or takes back a skill, which only you do "
+                    f"({m.group(0)})")
         m = FOLDER_WORDS.search(flat)
         if m:
-            return ("this command changes an agent's folder or notes as you, past any lock "
-                    f"({m.group(0)})")
+            return f"this command changes an agent's folder as you ({m.group(0)})"
     return ""
 
 
@@ -790,7 +824,8 @@ def _under(p: Path, base: Path) -> bool:
 def _foreign(path: str) -> bool:
     """True when `path` is in another agent's folder (merged plan, Phase 9).
 
-    An agent may read its own folder and the communal one; another agent's
+    An agent may read its own folder and the communal one, but not, past its
+    notes tools, the communal notes only some agents read; another agent's
     instructions, notes and skills are asked about below Trusted, the way a
     credential is. Its own folder is told apart by the id this hook was
     started with (argv[2]; the main agent's is "", its folder `main`).
@@ -811,6 +846,8 @@ def _foreign(path: str) -> bool:
             owner, _, digest = p.relative_to(plugins).parts[0].rpartition("-")
             return not (owner == me and len(digest) == 20
                         and all(c in "0123456789abcdef" for c in digest))
+        if _under(p, COMMUNAL_DIR / "shared-notes"):
+            return True
         root = AGENTS_DIR.resolve()
         if p == root:
             return True
@@ -2031,9 +2068,11 @@ def _notes_question(crew: str, tool_input) -> tuple[dict, str, str]:
     """For a notes write about to be asked about: the input as the card
     shows it (only the fields the tool declares, so an extra `command`
     cannot put words on the card that are not what runs), one line saying
-    what it writes where, and the refusal when the note is locked (nobody
-    is asked about a write the store would refuse). Unsure of the lock is
-    not a refusal here: the store checks it again, inside its own lock."""
+    what it writes where, and the refusal when this agent does not read the
+    note, or the note is locked (nobody is asked about a write the store
+    would refuse, and only a reader is told of a lock). Unsure whether it is
+    a reader is a refusal; unsure of the lock is not: the store checks both
+    again, inside its own lock."""
     raw = tool_input if isinstance(tool_input, dict) else {}
     keep = ("scope", "name", "text") + (("base",) if crew == "notes_write" else ())
     clean = {k: raw[k] for k in keep if k in raw}
@@ -2059,8 +2098,20 @@ def _notes_question(crew: str, tool_input) -> tuple[dict, str, str]:
         try:
             import notes
             import agentfs
-            target = "communal" if scope == "communal" else agentfs.folder_id(_named())
-            if notes.is_locked(target, name):
+            me = agentfs.folder_id(_named())
+            target = "communal" if scope == "communal" else me
+            if target == "communal":
+                # Before anything about the note, as the notes server does.
+                import runtime
+                held = runtime.Config().quarantined()
+                if held is None or me in held:
+                    return clean, note, ("You are quarantined, so you can't write the communal "
+                                         "notes. You can still read them, and write your own.")
+            locked = notes.write_refusal(target, name, reader=me)
+        except Exception:
+            return clean, note, "Whether you may read that note could not be told."
+        try:
+            if not locked and notes.is_locked(target, name, reader=me):
                 locked = (f"The note {name} is locked by the person: it is read-only for "
                           f"every agent.")
         except Exception:
@@ -3282,7 +3333,7 @@ def detected_refusal(tool_name: str, gate=_FRESH) -> str:
     if tooldetect.tool_server_key(tool_name) in keys:
         return ""
     return ("that tool server is switched off for this agent in Agent Voice "
-            "(Agent details, Tools & skills).")
+            "(Agents, its Tools & skills tab).")
 
 
 def _named() -> str:

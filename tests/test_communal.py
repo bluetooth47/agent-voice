@@ -784,9 +784,8 @@ def test_an_agent_importing_is_asked_at_every_level(cmd, monkeypatch):
 
 
 @pytest.mark.parametrize("cmd", ["agentvoice agents import-history --json",
-                                 "agentvoice agents prompt sora --json",
                                  "agentvoice agents version communal rules.md 1-x.md"])
-def test_reading_imports_prompts_and_versions_is_not_asked(cmd):
+def test_reading_imports_and_versions_is_not_asked(cmd):
     assert hook.orders_write("Bash", {"command": cmd}) == "", cmd
 
 
