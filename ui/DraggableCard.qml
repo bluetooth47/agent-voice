@@ -171,6 +171,10 @@ Rectangle {
       // Lifted out of the page, so a Flickable's clip or a lane's
       // bounds cannot cut the ghost off mid-drag.
       var top = card.Window.contentItem
+      // Not out of the settings window's scaled scene, where the ghost
+      // would be another size and land beside the pointer.
+      for (var a = card.parent; a; a = a.parent)
+        if (a.objectName === "settingsScene") { top = a; break }
       if (top) {
         var p = card.mapToItem(top, 0, 0)
         ghost.parent = top
