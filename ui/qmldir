@@ -28,7 +28,12 @@ LevelMeter 1.0 LevelMeter.qml
 MenuList 1.0 MenuList.qml
 MiniBars 1.0 MiniBars.qml
 ModelPicker 1.0 ModelPicker.qml
+NoteCheck 1.0 NoteCheck.qml
+NoteEditor 1.0 NoteEditor.qml
+NoteGrid 1.0 NoteGrid.qml
 NoteMover 1.0 NoteMover.qml
+NoteReading 1.0 NoteReading.qml
+NoteRow 1.0 NoteRow.qml
 NotesPanel 1.0 NotesPanel.qml
 PageHeader 1.0 PageHeader.qml
 Pill 1.0 Pill.qml
