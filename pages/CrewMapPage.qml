@@ -1435,14 +1435,16 @@ Column {
     return null
   }
   // Who an agent can reach now, not only along which links: nobody when it
-  // starts nothing, no application agent the daemon keeps for the person,
+  // starts nothing or is switched off, nobody switched off, no application
+  // agent the daemon keeps for the person,
   // and no work to one that takes questions only.
   function startsNothing(id) {
+    if (isOff(id)) return true
     var a = contextOf(id)
     return a !== null && ["off", "cannot", "nothing"].indexOf(handsOn(a)) >= 0
   }
   function carriedNow(to, allow) {
-    if (isFocusedApp(to)) return []
+    if (isFocusedApp(to) || isOff(to)) return []
     var a = contextOf(to)
     return a === null || a.acceptsWork ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
   }
