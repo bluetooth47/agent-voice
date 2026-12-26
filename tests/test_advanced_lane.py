@@ -6,6 +6,7 @@ import shutil
 
 import pytest
 
+import launch_extras
 from qml_scan import ROOT, scan
 from test_agents_page import function_source, run_js
 
@@ -118,3 +119,56 @@ def test_every_danger_button_fits_the_card_it_is_in():
         for at in [i for i in range(len(s.clean)) if s.clean.startswith("DangerButton {", i)]:
             brace = s.clean.index("{", at)
             assert "maxWidth:" in s.src[at:s.closes[brace]], f"{path.name}:{s.lineno(at)}"
+
+
+# --- an environment name written by hand that a launch refuses --------------------------
+
+SECRET = "PREVIEW-SECRET-0042"
+
+
+@pytest.fixture
+def hand_written_env():
+    path = launch_extras.env_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "agents": {"main": {
+        "LD_PRELOAD": SECRET, "OPENAI_API_KEY": SECRET, "OTHER_KEY": SECRET + "\x00"}}}))
+    path.chmod(0o600)
+    yield path
+    path.unlink(missing_ok=True)
+
+
+def test_a_refused_name_is_reported_with_why_and_never_a_value(hand_written_env, capsys):
+    assert launch_extras.env_cli("main", "list", None, False, True) == 0
+    out = capsys.readouterr().out
+    got = json.loads(out)
+    assert got["names"] == ["LD_PRELOAD", "OPENAI_API_KEY", "OTHER_KEY"]
+    assert set(got["refused"]) == {"LD_PRELOAD", "OTHER_KEY"}
+    assert got["refused"]["LD_PRELOAD"].startswith("LD_PRELOAD is never set for an agent: ")
+    assert got["refused"]["OTHER_KEY"] == "OTHER_KEY has a value that cannot be passed"
+    assert launch_extras.env_cli("main", "list", None, False, False) == 0
+    text = capsys.readouterr()
+    assert "refused: LD_PRELOAD" in text.err
+    assert SECRET not in out + text.out + text.err
+
+
+@pytest.mark.parametrize("program", ["claude", "codex"])
+def test_the_launch_still_refuses_it(hand_written_env, program):
+    env, problem = launch_extras.env_for("main")
+    assert problem == ""
+    with pytest.raises(launch_extras.LaunchRefused) as e:
+        launch_extras.popen_env(program, env)
+    assert "LD_PRELOAD is never set" in str(e.value) and SECRET not in str(e.value)
+
+
+def test_removing_the_refused_ones_clears_the_report_and_the_launch(hand_written_env):
+    for name in ("LD_PRELOAD", "OTHER_KEY"):
+        assert launch_extras.unset_env("main", name)
+    assert launch_extras.env_refused("main") == {}
+    env, _ = launch_extras.env_for("main")
+    assert launch_extras.popen_env("claude", env)["OPENAI_API_KEY"] == SECRET
+
+
+def test_the_tab_draws_the_refusal():
+    src = scan(ADVANCED).nocomment
+    assert "page.envRefused = d.refused || ({})" in src
+    assert '"   · refused: " + envItem.why' in src
