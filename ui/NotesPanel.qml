@@ -514,6 +514,7 @@ Column {
           reading: reading
           lockable: entry !== null && reading.onlyReader(entry, np.target)
           showWhoLink: true
+          newHome: np.target
           newHint: "Only " + np.owner + " will read it."
           taken: function(name) {
             return np.visibleNotes.some(function(n) { return n.name === name })
@@ -552,7 +553,7 @@ Column {
         text: "See every note and who gets it ›"
         foreground: np.foreground
         font.family: np.fontFamily
-        onActivated: if (editor.mayLeave()) np.everyNote()
+        onActivated: if (editor.mayLeave(function() { np.everyNote() })) np.everyNote()
       }
     }
     Column {

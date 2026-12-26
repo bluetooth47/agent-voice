@@ -6,7 +6,7 @@
 //
 //   headless.sh --state bench/preview/states/agents.json \
 //     --config bench/preview/configs/transfer3.json --scratch-data \
-//     --wait 215 --out /tmp/me/nm notemoves
+//     --wait 250 --out /tmp/me/nm notemoves
 //   grep PREVIEW /tmp/me/nm.log
 //
 // Every check reads what the daemon says now, not what was clicked. DONE
@@ -336,6 +336,28 @@ ShellRoot {
            function() { return editor() !== null && box().text === "Not to be lost." && editor().noteNote !== "" })
       step("and Discard and close then discards it", function() { click(button("Discard and close"), "Discard") },
            function() { return editor() === null })
+
+      step("a note of Sora's to lose",
+           function() { sh("printf '%s\\n' '\"Short lived.\"' | agentvoice agents notes sora write short-lived --line >/dev/null") },
+           function() { return note("sora", "short-lived") !== null && row("short-lived") === null })
+      step("opened from the grid", function() {
+             var f = find(content(), function(i) { return i.placeholder === "Search every note" })
+             f.clear(); grid().openNote("sora", "short-lived") },
+           function() { return editor() !== null && editor().noteName === "short-lived" && editor().noteLoaded })
+      step("a refused save, then the file goes",
+           function() {
+             sh("printf '%s\\n' '\"Changed.\"' | agentvoice agents notes sora write short-lived --line --base 1 >/dev/null",
+                function() { box().reset("Words to keep."); editor().save("Words to keep.") }) },
+           function() { return editor().conflictRev === 2 })
+      step("(removed)", function() { sh('rm "$(agentvoice agents notes sora folder)/short-lived.md"') },
+           function() { return editor().noteGone && button("Save as a new note") !== null })
+      step("Save as a new note keeps the text, in Communal from the grid",
+           function() { click(button("Save as a new note"), "as new") },
+           function() { return editor().creating && editor().noteHome === "communal" && box().text === "Words to keep." &&
+                               editor().nameInput !== null })
+      step("and saves it, read by no agent",
+           function() { editor().nameInput.text = "rescued"; editor().save(box().text) },
+           function() { return readers("communal", "rescued") === "[]" })
 
       // --- a damaged record ------------------------------------------------------
       step("a damaged shared record is drawn closed",

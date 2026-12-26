@@ -27,6 +27,8 @@ Column {
   property bool lockable: false
   // "" or why a new note may not have this name.
   property var taken: function(name) { return "" }
+  // Whose folder a new note made here goes into.
+  property string newHome: "communal"
   // What `--readers` a new note is made with; "" for none (an agent's own).
   property string newReaders: ""
   // Said beside a new note before it exists.
@@ -191,7 +193,8 @@ Column {
   function focusFirst() { closeButton.forceActiveFocus() }
   function close() {
     // Said on the button: closing over unsaved text discards it.
-    if (saving) { afterSave = function() { ed.close() }; noteNote = "Saving first…"; return }
+    // Not over anything typed after Close was pressed.
+    if (saving) { afterSave = function() { if (!ed.unsaved) ed.close() }; noteNote = "Saving first…"; return }
     if (justRefused) return
     if (isOpen) { Drafts.drop(key()); draftTick++ }
     clearEditor()
@@ -200,7 +203,7 @@ Column {
   // The note went to the other communal folder or into one (who reads it
   // changed here): the box goes with it and keeps its text.
   function follow(home, rev) {
-    if (!isOpen || creating) return
+    if (!isOpen || creating || typeof home !== "string" || home === "") return
     var d = Drafts.get(key())
     if (d !== null) Drafts.drop(key())
     noteHome = home
@@ -213,9 +216,10 @@ Column {
     if (!isOpen || creating || !noteLoaded || saving || paused || !reading || !reading.current) return
     var e = reading.find(noteHome, noteName)
     var busy = box.editing || holding
+    if (e !== null) noteGone = false
     if (e === null) {
       if (reading.got === null) return
-      if (busy) { noteNote = noteName + " is no longer where it was; what you typed is kept."; return }
+      if (busy) { noteGone = true; noteNote = noteName + " is no longer where it was; what you typed is kept."; return }
       var left = noteName
       close()
       gone(left + " is no longer here: it was moved, combined or deleted.")
@@ -270,14 +274,19 @@ Column {
   }
   // What was typed for a note that is gone, as a new one.
   function asNew() {
-    var home = noteHome, t = box.text
-    Drafts.drop(key()); draftTick++
+    var home = newHome, t = box.text, old = key()
+    if (Drafts.get("new:" + home) !== null) {
+      noteNote = "There is already a new note here that is not saved: save or discard it first."
+      return
+    }
     clearEditor()
     noteName = ""; noteHome = home; creating = true; noteLoaded = true
     resetting = true
     held = t; holding = true
     box.reset(t)
     resetting = false
+    stash()                              // kept under its new key before the old one goes
+    Drafts.drop(old); draftTick++
     noteNote = "Give it a name, then Save."
   }
   function save(t) {
@@ -366,9 +375,16 @@ Column {
       }
     }
     changed()
+    // Cleared with the editor, so it is always the open note's. A queued save
+    // runs first.
     var then = afterSave
-    afterSave = null
-    if (then && mine && !hasQueued && !holding) then()
+    if (!hasQueued) {
+      afterSave = null
+      if (then && !holding) {
+        if (noteNote === "Saving first…") noteNote = ""
+        then()
+      }
+    }
     if (hasQueued && !saving) {
       var next = queued
       var go = queuedSession === session && conflictRev < 0
@@ -703,7 +719,7 @@ Column {
     ActionButton {
       id: closeButton
       // What it does to unsaved text, said on the button.
-      text: ed.holding ? "Discard and close" : "Close"
+      text: ed.holding && !box.dirty ? "Discard and close" : "Close"
       bordered: true
       foreground: ed.foreground
       fontFamily: ed.fontFamily

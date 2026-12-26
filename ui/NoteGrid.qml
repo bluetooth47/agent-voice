@@ -667,6 +667,7 @@ Column {
       reading: reading
       lockable: entry !== null && entry.path === undefined
       newReaders: "@none"
+      newHome: "communal"
       newHint: "No agent reads it until you tick one in the grid."
       taken: function(name) {
         return ng.all.some(function(n) { return n.home === "communal" && n.name === name })
