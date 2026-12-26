@@ -1277,14 +1277,16 @@ Column {
   }
 
   // --- Notes (Phase 14) -----------------------------------------------------------
-  NotesPanel {
+  // Who gets each note: every note against every agent (ui/NoteGrid.qml).
+  NoteGrid {
     width: parent.width
     visible: page.tab === "notes"
-    target: "communal"
+    active: page.tab === "notes"
+    link: page.tab === "notes" ? page.s.noteLink : null
+    onLinkUsed: page.s.noteLink = null
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
-    // Phase M13: every agent's notes are lanes here too; one opens on that
-    // agent's own Notes tab.
+    // A column's name opens that agent's own Notes tab.
     onOpenElsewhere: function(id) { page.s.goTo("agents", id, "notes") }
   }
 
