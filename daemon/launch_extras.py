@@ -396,6 +396,23 @@ def env_refusal(name) -> str | None:
     return f"{shown} is never set for an agent: {ENV_WHY[key]}"
 
 
+def _launch_why(name, value) -> str | None:
+    """Why this variable stops a launch, or None. Never holds the value."""
+    why = env_refusal(name)
+    if why is None and (not isinstance(value, str) or "\x00" in value
+                        or len(value) > ENV_VALUE_MAX):
+        why = f"{name} has a value that cannot be passed"
+    return why
+
+
+def env_refused(agent_id: str) -> dict:
+    """{name: why} for each variable set for `agent_id` that a launch would
+    refuse (only a hand edit of the file makes one), for the page to show."""
+    every, _ = env_for(agent_id)
+    out = {name: _launch_why(name, value) for name, value in every.items()}
+    return {name: why for name, why in sorted(out.items()) if why is not None}
+
+
 def checked_env(program: str, env) -> dict:
     """`env` when every name may be set for `program`; LaunchRefused
     otherwise. {} for a program extras are not passed to, and for none."""
@@ -405,10 +422,7 @@ def checked_env(program: str, env) -> dict:
         raise LaunchRefused("Agent Voice did not start it: its environment variables cannot be "
                             "read. Clear them on Agents, Advanced.")
     for name, value in env.items():
-        why = env_refusal(name)
-        if why is None and (not isinstance(value, str) or "\x00" in value
-                            or len(value) > ENV_VALUE_MAX):
-            why = f"{name} has a value that cannot be passed"
+        why = _launch_why(name, value)
         if why is not None:
             raise LaunchRefused(f"Agent Voice did not start it: {why}. Remove it on Agent "
                                 f"details, Advanced.")
@@ -651,10 +665,16 @@ def env_cli(agent_id: str, action: str, name: str | None, line: bool, as_json: b
         _agent_ok(agent_id)
         if action == "list":
             names, problem = env_names(agent_id)
+            refused = env_refused(agent_id)
             if as_json:
-                print(json.dumps({"names": names, "problem": problem}))
+                out = {"names": names, "problem": problem}
+                if refused:
+                    out["refused"] = refused
+                print(json.dumps(out))
             else:
                 print("\n".join(names) or "none set")
+                for why in refused.values():
+                    print(f"! refused: {why}", file=sys.stderr)
                 if problem:
                     print(f"! {env_path()}: {problem}", file=sys.stderr)
             return 0

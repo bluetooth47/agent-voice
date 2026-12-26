@@ -191,7 +191,7 @@ ShellRoot {
         else chip(main_(), "Browser", "Same as every agent", "main browser → every agent")
       },
       function() { chip(section(main_(), "Notes"), "Notes", "Read only", "main notes read only") },
-      function() { chip(section(main_(), "Collab"), "Collaboration", "Quietly", "main collaboration quietly") },
+      function() { chip(section(main_(), "Collab"), "Hands work to other agents", "Quietly", "main collaboration quietly") },
       function() { chip(section(main_(), "Collab"), "Takes work from agents", "Questions only", "main questions only") },
       function() { type(section(main_(), "Permissions"), "Project folder", "~/Projects/other", "main project folder") },
       function() { unfold(sora(), "sora") },
@@ -207,7 +207,7 @@ ShellRoot {
         else if (newLayout) clickItem(find(section(sora(), "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Desktop tools") === 0 && i.clicked !== undefined }), "sora desktop off")
         else chip(sora(), "Desktop tools", "Off", "sora desktop off")
       },
-      function() { chip(section(sora(), "Collab"), "Collaboration", "Announce", "sora collaboration announce") },
+      function() { chip(section(sora(), "Collab"), "Hands work to other agents", "Announce", "sora collaboration announce") },
       function() { chip(section(sora(), "Notes"), "Notes", "May write", "sora notes may write") },
       function() { chip(section(sora(), "Collab"), "Takes work from agents", "Yes", "sora takes work") },
       function() { chip(section(sora(), tabs ? "While it works" : "Voice"), "Talk while it works", "Brief", "sora narration brief") },

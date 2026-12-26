@@ -7,7 +7,8 @@
 //     --wait 40 --out /tmp/cc crew
 //   grep PREVIEW /tmp/cc.log; cat /tmp/cc.writes
 //
-// PREVIEW_ARG: MODE or MODE:WIDTH, WIDTH the card's for the narrow layout.
+// PREVIEW_ARG: MODE or MODE:WIDTH, WIDTH the card's for the narrow layout;
+// WIDTHxHEIGHT sizes it both ways, to shoot the whole page at once.
 //   empty   the page as it opens on an upgrade: no links, the banner.
 //   linked  links written first, through the page's own functions:
 //           everyone, the first link asking first, the last agent
@@ -18,6 +19,11 @@
 //           me first, Delete (cancelled, then confirmed), Add link,
 //           Quarantine, Release. Each step's result is checked against the
 //           list the step should have written ("PREVIEW PASS/FAIL ...").
+//   panel   the agent's card and Every agent at a glance: each setting
+//           written to the agent picked and no other, and a question left up
+//           gone when another agent is picked.
+//             preview.sh --config bench/preview/configs/crew3.json --arg panel \
+//               --wait 50 --out /tmp/cp crew; grep PREVIEW /tmp/cp.log
 //   keys    a team made, linked and an agent selected with the keyboard
 //           alone, from a page with no team and no link: every control is
 //           reached by Tab presses (none is given the focus by the script),
@@ -44,7 +50,9 @@ ShellRoot {
     // "linked" or "linked:520": the mode, and a card width for the narrow
     // layout (cropping a big screen's shot never gives it).
     readonly property string mode: (Quickshell.env("PREVIEW_ARG") || "empty").split(":")[0]
-    readonly property int cardWidth: Number((Quickshell.env("PREVIEW_ARG") || "").split(":")[1] || 0)
+    readonly property var cardSize: ((Quickshell.env("PREVIEW_ARG") || "").split(":")[1] || "").split("x")
+    readonly property int cardWidth: Number(cardSize[0] || 0)
+    readonly property int cardHeight: Number(cardSize[1] || 0)
     // A third field: "table" to draw the table instead of the map, "sparse"
     // for a map with a few lines rather than everyone linked.
     readonly property string extra: (Quickshell.env("PREVIEW_ARG") || "").split(":")[2] || ""
@@ -55,6 +63,7 @@ ShellRoot {
       var w = overlay.pageScroll ? overlay.pageScroll.Window.window : null
       var c = w ? find(w.contentItem, function(i) { return i.objectName === "settingsCard" }) : null
       if (c) c.width = overlay.cardWidth
+      if (c && overlay.cardHeight) c.height = overlay.cardHeight
     }
     property int passed: 0
     property int failed: 0
@@ -105,7 +114,115 @@ ShellRoot {
     property var before: []
     property var steps: [function() { overlay.narrow() }].concat(
       mode === "clicks" ? clickSteps : mode === "drags" ? dragSteps : mode === "keys" ? keySteps
-      : mode === "linked" ? linkedSteps : [function() { overlay.log("empty") }])
+      : mode === "panel" ? panelSteps : mode === "linked" ? linkedSteps : [function() { overlay.log("empty") }])
+
+    // --- panel: the clicked agent's card ----------------------------------------
+    function entry(id) {
+      var l = overlay.voiceAgents
+      for (var i = 0; i < l.length; i++) if (overlay.agentId(l[i]) === id) return l[i]
+      return {}
+    }
+    function collab() { return overlay.named("agent-collab") }
+    function cardTitle() { var c = overlay.named("agentCard"); return c ? c.title : "" }
+    function chipIn(rowLabel, text) {
+      var row = overlay.find(overlay.collab(), function(i) { return i.label === rowLabel && i.reset !== undefined })
+      return overlay.find(row, function(i) { return i.clicked !== undefined && i.text === text })
+    }
+    function everyChat() { return overlay.find(overlay.collab(), function(i) { return i.confirmText === "Allow every chat" }) }
+    function says(id) {
+      var b = overlay.named("glance:" + id)
+      return b ? b.accessibleName : ""
+    }
+    function quarantineButton() {
+      return overlay.find(overlay.pageScroll, function(i) { return i.confirmText === "Quarantine" && i.arm !== undefined })
+    }
+    property var panelSteps: [
+      function() {
+        overlay.check(overlay.cardTitle() === "" && overlay.collab() === null, "nothing picked, no agent's card")
+        overlay.check(overlay.says("main").indexOf("hands on: announce, takes: work, chats: its own and shared") >= 0,
+                      "Theo's line: " + overlay.says("main"))
+        overlay.check(overlay.says("sora").indexOf("hands on: ask me first, takes: questions only") >= 0,
+                      "Sora's line: " + overlay.says("sora"))
+        overlay.click(overlay.named("glance:sora"), "Sora at a glance")
+      },
+      function() {
+        overlay.check(overlay.cardTitle() === "Sora" && overlay.collab() !== null, "picked from the list, Sora's card is up")
+        var f = overlay.pageScroll, c = overlay.named("agentCard")
+        var y = c.mapToItem(f.contentItem, 0, 0).y
+        overlay.check(y >= f.contentY - 1 && y < f.contentY + f.height / 2 + 1,
+                      "and in view (card " + Math.round(y) + ", page at " + Math.round(f.contentY) + ")")
+        overlay.click(overlay.chipIn("Hands work to other agents", "Quietly"), "Sora Quietly")
+      },
+      function() {
+        overlay.check(overlay.entry("sora").collaboration === "allow" && overlay.setting("mainCollaboration", "") === "announce"
+                      && overlay.entry("hazel").collaboration === undefined, "written on Sora alone")
+        overlay.click(overlay.named("agent:hazel"), "Hazel's box")
+      },
+      function() {
+        overlay.check(overlay.cardTitle() === "Hazel", "the card follows the box clicked")
+        overlay.click(overlay.chipIn("Takes work from agents", "Questions only"), "Hazel questions only")
+      },
+      function() {
+        overlay.check(overlay.entry("hazel").acceptsWork === false && overlay.setting("mainAcceptsWork", true) === true,
+                      "written on Hazel alone")
+        overlay.click(overlay.chipIn("May search saved chats", "Every chat"), "Hazel Every chat")
+      },
+      function() {
+        overlay.check(overlay.everyChat() !== null, "the question is up")
+        overlay.click(overlay.named("glance:main"), "Theo at a glance, over the question")
+      },
+      function() {
+        overlay.check(overlay.cardTitle() === "Theo" && overlay.everyChat() === null, "another agent, no question left")
+        overlay.check(overlay.entry("hazel").chatSearch === undefined && overlay.setting("mainChatSearch", "own") === "own",
+                      "and nothing written for either")
+        overlay.click(overlay.named("agent:sora"), "Sora's box")
+      },
+      function() { overlay.click(overlay.button("\u26a0 Quarantine"), "Quarantine: arm for Sora") },
+      function() {
+        overlay.check(overlay.quarantineButton().armed, "armed")
+        overlay.click(overlay.named("agent:hazel"), "Hazel's box, over the question")
+      },
+      function() {
+        overlay.check(overlay.cardTitle() === "Hazel" && !overlay.quarantineButton().armed, "the question went with Sora")
+        overlay.check(overlay.saved("crewQuarantine").length === 0, "nobody quarantined")
+        var m = overlay.mapItem(); overlay.scrollTo(m); overlay.spot = overlay.centre("sora")
+        overlay.dragBox("sora", m.width * 0.3, m.height - m.zoneH / 2)
+      },
+      function() {
+        overlay.check(overlay.crewPage().pendingQuarantine === "sora" && overlay.quarantineButton().armed, "the drop asks about Sora")
+        overlay.click(overlay.named("glance:hazel"), "Hazel, over the drop's question")
+      },
+      function() {
+        var c = overlay.centre("sora")
+        overlay.check(overlay.crewPage().pendingQuarantine === "" && !overlay.quarantineButton().armed
+                      && Math.abs(c.x - overlay.spot.x) < 2 && Math.abs(c.y - overlay.spot.y) < 2,
+                      "picking another puts Sora back and asks nothing")
+        overlay.click(overlay.button("\u26a0 Quarantine"), "Quarantine: arm for Hazel")
+      },
+      function() { var m = overlay.mapItem(); overlay.scrollTo(m); overlay.dragBox("sora", m.width * 0.3, m.height - m.zoneH / 2) },
+      function() {
+        overlay.check(overlay.crewPage().pendingQuarantine === "sora" && overlay.quarantineButton().armed,
+                      "a drop over another's question asks about the one dropped")
+        overlay.click(overlay.button("Quarantine"), "Quarantine: confirm")
+      },
+      function() {
+        overlay.check(JSON.stringify(overlay.saved("crewQuarantine")) === JSON.stringify(["sora"]), "Sora is quarantined, and only Sora")
+      },
+      function() {
+        var p = overlay.crewPage()
+        p.commit([{ from: "main", to: "sora", allow: ["ask", "delegate"], askFirst: false },
+                  { from: "sora", to: "main", allow: ["ask"], askFirst: false }], p.quarantine, "two links")
+      },
+      function() {
+        overlay.check(overlay.says("main").indexOf("reaches Sora (ask),") >= 0,
+                      "no work to one that takes questions only: " + overlay.says("main"))
+        overlay.check(overlay.says("sora").indexOf("reaches nobody") >= 0, "a quarantined agent reaches nobody")
+        overlay.check(overlay.says("sora").indexOf("hands on: nothing") >= 0 && overlay.says("sora").indexOf("chats: none") >= 0,
+                      "Sora's line says what she can do now: " + overlay.says("sora"))
+        overlay.log("final")
+        console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
+      }
+    ]
 
     // --- drags: the map driven with synthetic pointer and key events (M9) -----
     // Each gesture goes through the real MouseAreas; each write goes through
@@ -130,6 +247,9 @@ ShellRoot {
     function dragOnMap(item, x, y, tx, ty, label) {
       if (!item) { console.warn("PREVIEW miss " + label); overlay.failed++; return }
       var m = overlay.mapItem()
+      // In view first: the agent's card below it can have scrolled it off,
+      // and a press outside the settings card closes the overlay.
+      overlay.scrollTo(m)
       var start = item.mapToItem(m, x, y)
       console.warn("PREVIEW drag " + label)
       input.mousePress(item, x, y, Qt.LeftButton, Qt.NoModifier, -1)
@@ -205,6 +325,9 @@ ShellRoot {
         overlay.check(p.pendingQuarantine === overlay.ids[2] && overlay.saved("crewQuarantine").length === 0,
                       "the drop asks first and saves nothing yet")
         overlay.check(overlay.button("Quarantine") !== null, "the confirm is up: " + p.quarantineQuestion(overlay.ids[2]))
+        var f = overlay.pageScroll, q = overlay.button("Cancel"), y = q ? q.mapToItem(f.contentItem, 0, 0).y : -1
+        overlay.check(q !== null && y >= f.contentY - 1 && y + q.height <= f.contentY + f.height + 1,
+                      "and in view (Cancel " + Math.round(y) + ", page at " + Math.round(f.contentY) + ")")
       },
       function() { overlay.click(overlay.button("Quarantine"), "Quarantine: confirm") },
       function() {
@@ -255,12 +378,17 @@ ShellRoot {
       },
       function() {
         overlay.check(overlay.link(overlay.ids[0], overlay.ids[2]) !== null, "Space on the reverse created " + overlay.ids[0] + " → " + overlay.ids[2])
-        var chip = overlay.named("edge:" + overlay.ids[0] + ">" + overlay.ids[2])
+        // Both ways carry the same now, so one line stands for the two and
+        // Delete takes the way it is named for.
+        var a = overlay.ids[0], b = overlay.ids[2]
+        var chip = overlay.named("edge:" + a + ">" + b)
+        overlay.spot = chip ? [a, b] : [b, a]
+        if (!chip) chip = overlay.named("edge:" + b + ">" + a)
         if (chip) { chip.forceActiveFocus(); console.warn("PREVIEW key Delete on the line's label"); overlay.keyEvents().keyClick(Qt.Key_Delete, Qt.NoModifier, -1) }
         else { console.warn("PREVIEW miss chip"); overlay.failed++ }
       },
       function() {
-        overlay.check(overlay.button("Cancel") !== null && overlay.link(overlay.ids[0], overlay.ids[2]) !== null, "Delete on a label arms the confirm and deletes nothing yet")
+        overlay.check(overlay.button("Cancel") !== null && overlay.link(overlay.spot[0], overlay.spot[1]) !== null, "Delete on a label arms the confirm and deletes nothing yet")
         var b = overlay.button("Delete")
         // Cancel has the focus; Tab to Delete, then Space, as somebody
         // without a mouse would.
@@ -268,7 +396,10 @@ ShellRoot {
         overlay.keyEvents().keyClick(Qt.Key_Space, Qt.NoModifier, -1)
         console.warn("PREVIEW keys Tab, Space")
       },
-      function() { overlay.check(overlay.link(overlay.ids[0], overlay.ids[2]) === null, "Tab and Space confirmed the delete") },
+      function() {
+        overlay.check(overlay.link(overlay.spot[0], overlay.spot[1]) === null && overlay.link(overlay.spot[1], overlay.spot[0]) !== null,
+                      "Tab and Space confirmed the delete, that way only")
+      },
       // A refused save says why and writes nothing: a link to an agent no
       // longer here, asked of the page directly.
       function() {
