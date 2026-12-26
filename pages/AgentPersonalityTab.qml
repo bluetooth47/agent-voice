@@ -467,6 +467,8 @@ Column {
            "endpoints so far, not " + (page.s.programLabel(page.program) || page.program) + "."
   }
   property string tryNote: ""
+  readonly property int index: a.index
+  onIndexChanged: tryNote = ""       // another entry of the same id
   property string tryFor: ""
   property bool trySaid: false
   function tryIt() {

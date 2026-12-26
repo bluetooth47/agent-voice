@@ -426,7 +426,7 @@ Column {
       }
     }
     stderr: StdioCollector {
-      onStreamFinished: { var t = String(text).trim(); if (t !== "") np.actionNote = "Not put back: " + np.err(t) }
+      onStreamFinished: { var t = String(text).trim(); if (t !== "" && goneRestorer.forTarget === np.target) np.actionNote = "Not put back: " + np.err(t) }
     }
     onRunningChanged: if (!running) np.refresh()
   }

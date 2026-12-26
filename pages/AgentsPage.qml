@@ -106,7 +106,7 @@ Column {
       // One gone from the list, and another of the same id may stand in its
       // place: Setup was built for the one that went.
       var n = page.s.voiceAgents.length
-      if (page.built && n < page.agentCount) Qt.callLater(page.renewSetup)
+      if (page.built && n < page.agentCount && page.setupFor.shared) Qt.callLater(page.renewSetup)
       page.agentCount = n
       var at = page.s.detailsAt
       if (page.s.detailsAgent === "" && at >= 0 && at < page.s.voiceAgents.length)
@@ -518,11 +518,12 @@ Column {
 
   // Which agent Setup is built for: a plain object, so nothing bound to it
   // follows a change. renewSetup() fills it and builds the tab again.
-  readonly property var setupFor: ({ id: "main", at: -1 })
+  readonly property var setupFor: ({ id: "main", at: -1, shared: false })
   function renewSetup() {
     setupLoader.active = false
     setupFor.id = page.target
     setupFor.at = now.index
+    setupFor.shared = now.sharesId
     setupLoader.active = true
   }
 

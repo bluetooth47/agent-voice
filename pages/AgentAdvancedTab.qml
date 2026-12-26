@@ -60,7 +60,11 @@ Column {
   // process (~0.2 s of CPU, FINDINGS §50), so nothing polls behind a closed
   // overlay or another tab.
   onTargetChanged: { disarmAll(); resetRun() }
-  onIndexChanged: { disarmAll(); clearDrafts() }     // another entry of the same id
+  // Another entry of the same id: looked at once the id has settled, so an
+  // ordinary change of agent is one reset.
+  onIndexChanged: Qt.callLater(page.entryMoved)
+  property int resetAt: -2
+  function entryMoved() { if (page.resetAt !== page.index) { disarmAll(); resetRun() } }
   // A question armed for one agent is not a question about the next.
   function disarmAll() {
     removeButton.disarm(); resetButton.disarm(); freshButton.disarm()
@@ -71,13 +75,14 @@ Column {
   function wake() { loadRun(); loadTold(); loadEnv(); checkFlags() }
   // Phase M17: what was typed for the agent shown before.
   function clearDrafts() {
-    page.flagDraft = ""; page.flagVerdicts = []; page.draftVerdict = null; page.flagError = ""
+    page.flagDraft = ""; page.draftVerdict = null; page.flagError = ""
     page.draftChecked = ""
     page.envNote = ""; page.freshNote = ""
     flagField.text = ""; envNameField.text = ""; envValueField.text = ""
   }
   function resetRun() {
-    page.run = null; page.told = null; page.revealPrompt = false
+    page.resetAt = page.index
+    page.run = null; page.told = null; page.revealPrompt = false; page.flagVerdicts = []
     page.runError = ""; page.toldError = ""
     page.envNames = []; page.envProblem = ""
     clearDrafts()
@@ -235,9 +240,15 @@ Column {
       else if (field === "extraArgs") s.put("mainExtraArgs", value)
       return true
     }
-    // Its place, unless the list moved since.
-    var there = s.agentId(s.voiceAgents[who.index] || {}) === who.id
-    return s.setAgentField(who.id, field, value, there ? who.index : undefined)
+    // Its place; if the list moved since, wherever the only one of that id is.
+    var at = who.index
+    if (s.agentId(s.voiceAgents[at] || {}) !== who.id) {
+      var places = []
+      for (var i = 0; i < s.voiceAgents.length; i++) if (s.agentId(s.voiceAgents[i] || {}) === who.id) places.push(i)
+      if (places.length !== 1) return false
+      at = places[0]
+    }
+    return s.setAgentField(who.id, field, value, at)
   }
 
   // Each saved flag's verdict, and the one being typed: one call for both.
