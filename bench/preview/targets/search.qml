@@ -178,13 +178,13 @@ ShellRoot {
           if (overlay.step === 8) break
           overlay.check(overlay.page === "agents", "Sora's model opens the Agents page")
           var block = overlay.byName("agent-" + overlay.soraId)
-          overlay.check(block !== null && block.expanded === true, "Sora's card is open")
+          overlay.check(block !== null && overlay.detailsTab === "setup", "on Sora's Setup tab")
           var found = overlay.flashItem
           var inside = false
           for (var a = found; a; a = a.parent) if (a === block) inside = true
           overlay.check(found !== null && found.objectName === "agent-model" && inside,
-                        "the model row inside Sora's card is outlined")
-          // A tab on Agent details: Hazel's extra flags.
+                        "the model row inside Sora's Setup is outlined")
+          // Another tab: Hazel's extra flags.
           s.type("extra flags")
           s.choose(overlay.resultIndex("Extra flags", "Hazel"))
           break
@@ -192,7 +192,7 @@ ShellRoot {
         case 10:
           if (overlay.revealing !== null) { overlay.step--; break }
           if (overlay.step === 10) break
-          overlay.check(overlay.page === "agentdetails" && overlay.detailsAgent === overlay.hazelId
+          overlay.check(overlay.page === "agents" && overlay.detailsAgent === overlay.hazelId
                         && overlay.detailsTab === "advanced", "Hazel's Advanced tab opens (" +
                         overlay.page + " " + overlay.detailsAgent + " " + overlay.detailsTab + ")")
           overlay.check(overlay.flashItem !== null && overlay.flashItem.objectName === "set-extraArgs",
@@ -234,7 +234,7 @@ ShellRoot {
           overlay.open('{"mode":"history"}')
           overlay.check(overlay.page === "chats", "{mode: history} still opens Chats")
           overlay.open('{"page":"agentdetails","agent":"' + overlay.soraId + '","tab":"advanced"}')
-          overlay.check(overlay.page === "agentdetails" && overlay.detailsTab === "advanced" && overlay.detailsAgent === overlay.soraId,
+          overlay.check(overlay.page === "agents" && overlay.detailsTab === "advanced" && overlay.detailsAgent === overlay.soraId,
                         "{page: agentdetails, agent, tab} still opens that tab")
           overlay.open('{"page":"communal","tab":"who"}')
           overlay.check(overlay.communalTab === "who", "{page: communal, tab: who} still opens that tab")

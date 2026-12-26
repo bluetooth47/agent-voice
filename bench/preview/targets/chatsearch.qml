@@ -1,12 +1,11 @@
-// Chat search (master plan, M20) on the Agents page's Collaboration, notes &
-// chats card, driven by synthetic clicks through the real settings store:
+// Chat search (master plan, M20) on the Crew map's panel for an agent, driven by synthetic clicks through the real settings store:
 //
 //   preview.sh --config bench/preview/configs/crew3.json \
 //     --state bench/preview/states/showcase.json --size 1100x760 \
 //     --wait 50 --out /tmp/cs chatsearch
 //   grep PREVIEW /tmp/cs.log; cat /tmp/cs.writes
 //
-//   --arg shot   open the main agent's card and leave the question before
+//   --arg shot   open the main agent there and leave the question before
 //                "Every chat" up, for a screenshot
 //
 // What it checks: the row is there with "Its own and shared" chosen; Off
@@ -26,7 +25,7 @@ ShellRoot {
 
   Settings {
     id: overlay
-    Component.onCompleted: overlay.open('{"page":"agents","agent":"main"}')
+    Component.onCompleted: overlay.open('{"page":"crew","agent":"main"}')
 
     TestEvent { id: input }
 
@@ -57,11 +56,11 @@ ShellRoot {
       }
       input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
-    function card(id) {
-      return find(content(), function(i) { return i.agentId === id && i.pg !== undefined })
-    }
+    // The panel's switches, if the agent clicked on the map is `id`.
     function switches(id) {
-      return find(card(id), function(i) { return i.part === "collab" && i.chatSearchPicked !== undefined })
+      var c = find(content(), function(i) { return i.objectName === "agent-collab" })
+      for (var i = c; i; i = i.parent) if (i.aid !== undefined && i.aid !== id) return null
+      return find(c, function(i) { return i.chatSearchPicked !== undefined })
     }
     function row(sw) {
       return find(sw, function(i) { return i.label === "Chat search" && i.reset !== undefined })
@@ -90,7 +89,7 @@ ShellRoot {
         overlay.step++
         var sw, r, q, e
         if (overlay.mode === "shot") {
-          if (overlay.step === 1) overlay.goTo("agents", "main", "tools")
+          if (overlay.step === 1) overlay.goTo("crew", "main")
           if (overlay.step === 2) overlay.click(overlay.chip(overlay.row(overlay.switches("main")), "Every chat"), "Every chat")
           if (overlay.step === 3) {
             q = overlay.question(overlay.switches("main"))
@@ -101,12 +100,12 @@ ShellRoot {
         }
         switch (overlay.step) {
         case 1:
-          overlay.goTo("agents", "main", "tools")
+          overlay.goTo("crew", "main")
           break
         case 2:
           sw = overlay.switches("main")
           r = overlay.row(sw)
-          overlay.check(r !== null && sw.chatScope === "own", "the main card has a Chat search row, on Its own and shared")
+          overlay.check(r !== null && sw.chatScope === "own", "the main agent has a Chat search row, on Its own and shared")
           overlay.check(r !== null && String(r.hint).indexOf("Its own saved chats and the ones shared with it.") >= 0,
                         "its hint says what own reaches")
           overlay.check(r !== null && String(r.hint).indexOf("at Trust everything it could read the chat files directly") >= 0,
@@ -141,7 +140,7 @@ ShellRoot {
           break
         case 8:
           overlay.check(overlay.setting("mainChatSearch", "?") === "own", "Its own and shared writes own")
-          overlay.goTo("agents", "sora", "tools")
+          overlay.goTo("crew", "sora")
           break
         case 9:
           overlay.click(overlay.chip(overlay.row(overlay.switches("sora")), "Every chat"), "Sora Every chat")
@@ -159,14 +158,14 @@ ShellRoot {
         case 12:
           e = overlay.entryOf("sora")
           overlay.check(e && e.chatSearch === undefined, "Its own and shared removes the key, as the other defaults do")
-          overlay.goTo("agents", "hazel", "tools")
+          overlay.goTo("crew", "hazel")
           break
         case 13:
           r = overlay.row(overlay.switches("hazel"))
           overlay.check(r !== null && String(r.hint).indexOf("Codex can read the chat files directly at any level") >= 0,
                         "Hazel (Codex) is told Codex reads the files at any level")
           overlay.put("crewQuarantine", ["sora"])
-          overlay.goTo("agents", "sora", "tools")
+          overlay.goTo("crew", "sora")
           break
         case 14:
           break

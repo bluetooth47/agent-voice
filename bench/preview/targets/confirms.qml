@@ -128,22 +128,14 @@ ShellRoot {
         overlay.click(overlay.button("Remove"), "Remove Agent Voice: Remove (confirm)")
       },
       function() { overlay.report("Remove Agent Voice confirmed") },
-      // An agent's card (Agents)
-      function() { overlay.open(JSON.stringify({ page: "agents", agent: overlay.firstAgentId() })) },
-      function() { overlay.arm("⚠ Remove ", "Agents card") },
-      function() { overlay.click(overlay.button("Cancel"), "Agents card: Cancel") },
-      function() { overlay.report("Agents card cancelled") },
-      function() { overlay.arm("⚠ Remove ", "Agents card") },
-      function() { overlay.click(overlay.button("Remove"), "Agents card: Remove (confirm)") },
-      function() { overlay.report("Agents card confirmed") },
-      // Agent details, Advanced
-      function() { overlay.open(JSON.stringify({ page: "agentdetails", agent: overlay.firstAgentId(), tab: "advanced" })) },
-      function() { overlay.arm("⚠ Remove", "Agent details") },
-      function() { overlay.click(overlay.button("Cancel"), "Agent details: Cancel") },
-      function() { overlay.report("Agent details cancelled") },
-      function() { overlay.arm("⚠ Remove", "Agent details") },
-      function() { overlay.click(overlay.button("Remove"), "Agent details: Remove (confirm)") },
-      function() { overlay.report("Agent details confirmed") },
+      // An agent, on its Advanced tab (its one Remove)
+      function() { overlay.open(JSON.stringify({ page: "agents", agent: overlay.firstAgentId(), tab: "advanced" })) },
+      function() { overlay.arm("⚠ Remove", "Agents → Advanced") },
+      function() { overlay.click(overlay.button("Cancel"), "Agents → Advanced: Cancel") },
+      function() { overlay.report("Agents → Advanced cancelled") },
+      function() { overlay.arm("⚠ Remove", "Agents → Advanced") },
+      function() { overlay.click(overlay.button("Remove"), "Agents → Advanced: Remove (confirm)") },
+      function() { overlay.report("Agents → Advanced confirmed") },
       // A saved chat (conversation view)
       function() { overlay.put("saveChats", true) },
       function() {

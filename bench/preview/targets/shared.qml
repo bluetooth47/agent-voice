@@ -76,7 +76,7 @@ ShellRoot {
       interval: 600
       onTriggered: {
         if (overlay.want === "communal") overlay.goTo("communal", "", "chats")
-        // Sora's chats: the Chats page filtered to her (Agent details lost its Chats tab).
+        // Sora's chats: the Chats page filtered to her (an agent has no Chats tab).
         else if (overlay.want === "details") overlay.goTo("chats", "sora")
         else if (overlay.want === "crew") { overlay.goTo("crew", ""); toFoot.start() }
         else {

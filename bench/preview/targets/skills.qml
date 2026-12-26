@@ -11,7 +11,7 @@
 // skills (shots-tools: at its tools), and with shots-communal Communal → Skills, stepping down a screenful between shots
 // (`--arg shots --shots 6`), for screenshots.
 //
-// Agent details → Tools & skills shows Sora alone: From communal (the two
+// Agents → Tools & skills shows Sora alone: From communal (the two
 // communal-folder skills and screen-notes, which every agent's program
 // has), then her own. Exclude and Include again write her skillsOff; so
 // does her own switch. Communal → Skills lists the communal ones, then every
@@ -44,7 +44,7 @@ ShellRoot {
       sourceComponent: Component { Scroller { target: overlay } }
     }
     // Shots: the card drawn at the asked width, and the page started at the
-    // skills (they sit under the tools on Agent details), once they are read.
+    // skills (they sit under the tools), once they are read.
     property bool placed: false
     Timer {
       interval: 300

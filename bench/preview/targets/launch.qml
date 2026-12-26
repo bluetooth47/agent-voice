@@ -1,4 +1,4 @@
-// Agent details → Advanced: how an agent is launched (master plan, M17),
+// Agents → Advanced: how an agent is launched (master plan, M17),
 // driven by synthetic mouse events (QtTest's TestEvent: the real pointer
 // never moves) through the real page, the real `agentvoice agents flags |
 // env | duplicate | reset | unreset` over a scratch data and config folder,

@@ -1,4 +1,4 @@
-// The Agent details and Communal pages (merged plan, Phase 12), driven end
+// The Agents page's tabs and Communal (merged plan, Phase 12), driven end
 // to end through the real `agentvoice agents` command:
 //
 //   preview.sh --live-config --wait 100 --out /tmp/d details
@@ -51,7 +51,30 @@ ShellRoot {
       return null
     }
     function content() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
-    function details() { return find(content(), function(i) { return i.previewParts !== undefined && i.pickTab !== undefined }) }
+    // What the page is on, with what the Personality tab holds.
+    function details() {
+      var pg = overlay.pageItem
+      if (!pg || pg.pickTab === undefined) return null
+      var words = find(content(), function(i) { return i.previewParts !== undefined }) || ({ previewParts: [] })
+      return { target: pg.target, tab: pg.all ? "all" : pg.tab, tabs: pg.tabs, pickTab: pg.pickTab,
+               previewParts: words.previewParts, chipStates: words.chipStates, tryNote: words.tryNote }
+    }
+    // The roster: the chosen card, and every card's agent in order.
+    function tabs() {
+      var out = { current: "", agents: [] }
+      for (var i = -1; i < overlay.voiceAgents.length; i++) {
+        var id = i < 0 ? "main" : overlay.agentId(overlay.voiceAgents[i])
+        var c = card(id)
+        if (!c) continue
+        out.agents.push({ id: id })
+        if (c.chosen) out.current = id
+      }
+      return out
+    }
+    function card(id) { return find(content(), function(i) { return i.objectName === "roster-" + id }) }
+    function clickTab(label) {
+      click(find(content(), function(i) { return i.modelData !== undefined && i.chosen !== undefined && i.modelData.label === label }), label + " tab")
+    }
     function editor(file) { return find(content(), function(i) { return i.file === file && i.saved !== undefined }) }
     function button(label) { return find(content(), function(i) { return i.text === label && i.clicked !== undefined }) }
     function click(item, label) {
@@ -104,7 +127,7 @@ ShellRoot {
         var e
         switch (overlay.step) {
         case 1:
-          overlay.check(p !== null && p.target === "main", "Agent details is open on the main agent")
+          overlay.check(p !== null && p.target === "main", "the Agents page is open on the main agent")
           e = overlay.editor("role.md")
           overlay.check(e && e.loaded && e.exists, "its role is read from the migrated folder")
           if (e) e.save("Synthetic role: quick lookups.")
@@ -196,21 +219,21 @@ ShellRoot {
         case 15:
           overlay.check(overlay.editor("rules.md").saved === "Synthetic rule: never shout." &&
                         overlay.editor("defaults.md").saved === "Synthetic default: metric units.", "both communal files saved")
-          overlay.goTo("agentdetails", "")
+          overlay.goTo("agents", "")
           break
         case 16:
-          overlay.check(p && p.target === "main", "Agent details remembered the agent")
+          overlay.check(p && p.target === "main", "the page remembered the agent")
           overlay.check(overlay.told("never shout") === "From Communal · rules", "the rules reach the preview")
           overlay.check(overlay.told("metric units") === "From Communal · defaults", "and the defaults")
-          overlay.click(overlay.button("Tools & skills"), "Tools & skills tab")
+          overlay.clickTab("Tools & skills")
           break
         case 17:
           overlay.check(p.tab === "tools" && overlay.find(overlay.content(), function(i) { return i.text === "Desktop tools" }) !== null,
                         "a click opens Tools & skills")
-          overlay.check(p.tabs.every(function(t) { return t.id !== "chats" }), "Agent details has no Chats tab (its chats are the Chats page's filter)")
+          overlay.check(p.tabs.every(function(t) { return t.id !== "chats" }), "an agent has no Chats tab (its chats are the Chats page's filter)")
           break
         case 18:
-          overlay.click(overlay.button("Advanced"), "Advanced tab")
+          overlay.clickTab("Advanced")
           break
         case 19:
           overlay.check(p.tab === "advanced", "and Advanced")
@@ -231,12 +254,12 @@ ShellRoot {
           overlay.goTo("agentdetails", overlay.made)
           break
         case 23:
-          overlay.check(p && p.target === overlay.made && p.tab === "prompt", "the deep link opens its details")
+          overlay.check(p && p.target === overlay.made && p.tab === "personality", "an old Agent details link opens its Personality tab")
           e = overlay.editor("instructions.md")
           overlay.check(e && e.target === overlay.made && e.loaded, "its editors read its own folder")
-          // Since M6 the agent picker is a row of tabs, keyed by id.
+          // The roster is keyed by id.
           var tb = overlay.tabs()
-          overlay.check(tb && tb.current === overlay.made, "its tab is the chosen one (" + (tb ? tb.current : "none") + ")")
+          overlay.check(tb && tb.current === overlay.made, "its card is the chosen one (" + (tb ? tb.current : "none") + ")")
           p.pickTab("advanced")
           break
         case 24:
@@ -249,7 +272,7 @@ ShellRoot {
           overlay.check(p.target === "main", "and the page fell back to the main agent")
           var tb2 = overlay.tabs()
           overlay.check(tb2 && tb2.current === "main" && tb2.agents.every(function(a) { return a.id !== overlay.made }),
-                        "and so did the agent tabs, without its tab (" + (tb2 ? tb2.current : "none") + ")")
+                        "and so did the roster, without its card (" + (tb2 ? tb2.current : "none") + ")")
           overlay.click(overlay.button("Undo"), "Undo")
           break
         case 26:
@@ -257,12 +280,12 @@ ShellRoot {
           overlay.folders.remove(overlay.indexOf(overlay.made))
           break
         case 27:
+          overlay.goTo("agents", "", "all")       // where the trash and stray folders are
           overlay.trashName = overlay.folders.trashed ? overlay.folders.trashed.name : ""
           overlay.check(overlay.trashName !== "", "removed again")
           break
         case 28:
           overlay.check(overlay.folders.trash.length > 0 && overlay.folders.trash[0].name === overlay.trashName, "the trash list shows it")
-          p.pickTab("advanced")
           overlay.click(overlay.find(overlay.content(), function(i) { return i.text === "Restore" && i.clicked !== undefined }), "Restore")
           break
         case 29:
@@ -324,14 +347,13 @@ ShellRoot {
           // templates, so every box reads empty.
           overlay.made = overlay.agentId(overlay.voiceAgents[overlay.voiceAgents.length - 1] || {})
           tb = overlay.tabs()
-          overlay.check(tb && tb.agents.length >= 2 && tb.agents[0].id === "main", "the tabs list the main agent first (" +
+          overlay.check(tb && tb.agents.length >= 2 && tb.agents[0].id === "main", "the roster has the main agent first (" +
                         (tb ? tb.agents.map(function(a) { return a.id }).join(",") : "none") + ")")
-          overlay.click(overlay.find(tb, function(i) { return i.text === overlay.labelOf(overlay.made) && i.clicked !== undefined }),
-                        "the restored agent's tab")
+          overlay.click(overlay.card(overlay.made), "the restored agent's card")
           break
         case 38:
-          overlay.check(p.target === overlay.made, "a click on a tab opens that agent (" + p.target + ")")
-          // Renamed on the Agents page: same id, new label.
+          overlay.check(p.target === overlay.made, "a click on a card opens that agent (" + p.target + ")")
+          // Renamed: same id, new label.
           var list = JSON.parse(JSON.stringify(overlay.voiceAgents))
           list[overlay.indexOf(overlay.made)].label = "Renamed In Preview"
           overlay.put("voiceAgents", list)
@@ -339,8 +361,8 @@ ShellRoot {
         case 39:
           tb = overlay.tabs()
           overlay.check(p.target === overlay.made && tb.current === overlay.made &&
-                        overlay.find(tb, function(i) { return i.text === "Renamed In Preview" }) !== null,
-                        "a rename keeps the selection and relabels the tab")
+                        overlay.card(overlay.made).name === "Renamed In Preview",
+                        "a rename keeps the selection and relabels the card")
           e = overlay.editor("role.md")
           var st = overlay.find(overlay.content(), function(i) { return i.starters !== undefined && i.picked !== undefined })
           overlay.check(e && e.loaded && e.current === "" && st !== null && st.starters.length >= 3,
@@ -414,7 +436,6 @@ ShellRoot {
       check(b !== null, "found " + what)
       if (b) { b.arm(); b.confirm() }
     }
-    function tabs() { return find(content(), function(i) { return i.agents !== undefined && i.picked !== undefined && i.scrollAt !== undefined }) }
     function labelOf(id) {
       var i = indexOf(id)
       return i >= 0 ? overlay.agentLabel(overlay.voiceAgents[i]) : ""

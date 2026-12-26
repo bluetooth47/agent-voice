@@ -12,7 +12,7 @@
 // the built-in chip; github picked On -- the confirm shows what it runs and
 // never the key in its environment -- cancelled, then turned on (her entry
 // gets "mcp:github": "on:<fingerprint>"); gh on the same way; github off at
-// once; the notice dismissed. Her Agents card then only summarises and
+// once; the notice dismissed. Her tab is then found by an old link, and
 // links back. Hazel (Codex) cannot use a Claude Code server and says why.
 // Communal → Tools turns linear on for every agent through its confirm,
 // and adds a CLI by name.
@@ -61,7 +61,7 @@ ShellRoot {
       console.warn("PREVIEW click " + label)
       input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
-    function details() { return find(content(), function(i) { return i.previewParts !== undefined && i.askTool !== undefined }) }
+    function details() { return find(content(), function(i) { return i.askTool !== undefined && i.catalog !== undefined }) }
     function row(label) {
       return find(content(), function(i) { return i.label !== undefined && i.hint !== undefined && String(i.label) === label })
     }
@@ -185,17 +185,15 @@ ShellRoot {
           var fs2 = overlay.detected("mcp:filesystem")
           overlay.check(r && !r.can && r.why_not.indexOf("Claude Code") >= 0, "Hazel (Codex) cannot use a Claude Code server, and says why")
           overlay.check(fs2 && fs2.can && fs2.asks.indexOf("⚠") === 0, "her own Codex server can be switched, with the Trusted warning")
-          overlay.goTo("agents", "sora", "tools")
+          overlay.goTo("agentdetails", "sora", "tools")
           break
         case 16:
-          var sw = overlay.find(overlay.content(), function(i) { return i.part === "tools" && i.detailsAsked !== undefined && i.foundOn !== undefined && i.program === "claude" && i.choices && i.choices["cli:gh"] !== undefined })
-          overlay.check(sw && sw.foundOn === 1, "Sora's Agents card counts one found tool switched on (gh)")
-          overlay.check(sw && overlay.find(sw, function(i) { return i.chipStates !== undefined }) === null, "and has no chips that write")
-          overlay.click(sw ? overlay.button(sw, "Change on Agent details › Tools & skills") : null, "Change on Agent details")
           break
         case 17:
-          overlay.check(overlay.page === "agentdetails" && overlay.detailsAgent === "sora" && overlay.detailsTab === "tools",
-                        "the link opens her Tools & skills tab")
+          overlay.check(overlay.page === "agents" && overlay.detailsAgent === "sora" && overlay.detailsTab === "tools",
+                        "an old Agent details link opens her Tools & skills tab")
+          r = overlay.detected("cli:gh")
+          overlay.check(r && r.on, "where gh is on, for her alone")
           overlay.goTo("communal", "", "tools")
           break
         case 18:

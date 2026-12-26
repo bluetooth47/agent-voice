@@ -253,7 +253,7 @@ ShellRoot {
         click(byName("tourNext"), "Done naming")
         break
       case 9:
-        check(stopId() === "agent-details", "Done naming goes on to Agent details (" + stopId() + ")")
+        check(stopId() === "agent-details", "Done naming goes on to who the agent is (" + stopId() + ")")
         done()
         break
       }

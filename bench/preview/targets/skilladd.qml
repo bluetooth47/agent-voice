@@ -30,7 +30,7 @@ ShellRoot {
       sourceComponent: Component { Scroller { target: overlay } }
     }
     // Shots: the card drawn at the asked width, and the page started at the
-    // skills (they sit under the tools on Agent details), once they are read.
+    // skills (they sit under the tools), once they are read.
     property bool placed: false
     Timer {
       interval: 300

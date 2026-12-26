@@ -176,18 +176,17 @@ ShellRoot {
           break
         case 109:
           overlay.check(overlay.voicesOnDisk.indexOf(overlay.target) < 0, "Alba was removed")
-          // The main card's instructions: a summary there, edited on Agent
-          // details (Phase 12), through a real save.
+          // The main agent's instructions are edited on Personality,
+          // through a real save.
           overlay.goTo("agents", "main")
           break
         case 111:
           var boxes = overlay.findAll(overlay.content(), function(i) { return i.committed !== undefined && i.maxLength !== undefined })
-          overlay.check(boxes.length === 0, "the Agents page edits no file (boxes: " + boxes.length + ")")
-          overlay.click(overlay.find(overlay.content(), function(i) { return i.text === "Edit in Agent details →" && i.clicked !== undefined }),
-                        "Edit in Agent details")
+          overlay.check(boxes.length === 0, "Setup edits no file (boxes: " + boxes.length + ")")
+          overlay.goTo("agents", "main", "personality")
           break
         case 112:
-          overlay.check(overlay.page === "agentdetails" && overlay.detailsAgent === "main", "the link opens the main agent's details")
+          overlay.check(overlay.page === "agents" && overlay.detailsAgent === "main", "its words are on the Personality tab")
           var box = overlay.find(overlay.content(), function(i) { return i.committed !== undefined && i.maxLength === 2000 })
           overlay.check(box !== null, "with its instructions editor")
           if (box) box.committed("Call me Sam. Keep it short.")
