@@ -191,6 +191,13 @@ Column {
         } catch (e) { ed.models = []; ed.modelsError = "could not read the list" }
       }
     }
+    property bool began: false
+    onStarted: began = true
+    // A command that never started reports no exit, only that it stopped.
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) ed.modelsError = "agentvoice could not be run."
+    }
     // Its answer was for the old address and is dropped: say so.
     onExited: function(exitCode, exitStatus) {
       if (modelsProc.forUrl !== ed.url) ed.modelsError = "The address changed while it was asking. Press List models again."
@@ -201,6 +208,12 @@ Column {
     property string forUrl: ""
     property string forModel: ""
     readonly property bool stale: forUrl !== ed.url || forModel !== ed.model
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) ed.result = { ok: false, error: "agentvoice could not be run." }
+    }
     onExited: function(exitCode, exitStatus) {
       if (testProc.stale) ed.result = { ok: false, error: "the address or model changed while testing. Press Test again." }
     }
@@ -341,6 +354,7 @@ Column {
         visible: ed.customModel && ed.models.length > 0
         text: ed.model
         placeholderText: "type a model name"
+        Accessible.name: "Model name"
         foreground: ed.foreground
         font.family: ed.fontFamily
         onEditingFinished: if (text.trim() !== ed.model) ed.edited("endpointModel", text.trim())

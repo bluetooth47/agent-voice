@@ -237,7 +237,7 @@ Column {
           changed: page.isMain && !page.s.owwLive && page.s.changed("phrase")
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onReset: page.s.resetKey("phrase")
+          onReset: { wakeRow.refused = false; page.s.resetKey("phrase") }
           TextField {
             id: wakeField
             Accessible.name: "Wake phrase"
