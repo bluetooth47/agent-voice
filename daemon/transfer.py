@@ -225,7 +225,7 @@ def _save(rec: dict) -> None:
     leaves room for what a later one adds."""
     data = json.dumps(rec, sort_keys=True).encode()
     if rec.get("kind") == "note" and rec["state"] == "begun":
-        if len(data) > RECORD_CAP - 700:
+        if len(data) > RECORD_CAP - 1000:
             raise AgentFsError("this is too much to change at once; do it in smaller steps")
         if not _valid(rec):
             raise AgentFsError("this change cannot be recorded, so it was not made")
@@ -783,7 +783,7 @@ def _recover_open() -> list[dict]:
                 # Left open, with why, and tried again at every read and
                 # poll: until it is settled no agent reaches the notes it
                 # names (blocked), so it must be able to end. Said once.
-                why = str(e)[:300]
+                why = _short(e)
                 if rec.get("problem") == why:
                     continue
                 if rec["state"] not in ("begun", "published"):
@@ -794,12 +794,20 @@ def _recover_open() -> list[dict]:
                 out.append({"op": op, "name": rec["name"], "action": rec["action"],
                             "done": "stuck"})
                 continue
-            rec["state"], rec["problem"] = "stuck", str(e)[:300]
+            rec["state"], rec["problem"] = "stuck", _short(e)
             with contextlib.suppress(OSError, AgentFsError):
                 _save(rec)
             done = "stuck"
         out.append({"op": op, "name": rec["name"], "action": rec["action"], "done": done})
     return out
+
+
+def _short(e) -> str:
+    """Why, within what _save leaves room for once it is written as JSON."""
+    why = str(e)[:300]
+    while len(json.dumps(why)) > 500:
+        why = why[:-10]
+    return why
 
 
 def pending() -> bool:

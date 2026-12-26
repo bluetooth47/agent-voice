@@ -43,7 +43,9 @@ RESERVED = {"main", "guide", "you", agentfs.COMMUNAL}
 WORDS = {"name", "label", "title", "text", "heard", "reply", "said", "summary",
          "description", "instructions", "phrase", "query", "note", "display",
          # A voice or a program may share an agent's plain-word id.
-         "mainName", "voice", "model", "agent", "program", "endpointModel", "effort"}
+         "mainName", "voice", "model", "agent", "program", "endpointModel", "effort",
+         # What a journal record says was done.
+         "kind", "action", "state"}
 
 #: Lists of a note's readers, in its record and in the journal.
 LISTS = {"readers", "was", "left_out"}
@@ -53,23 +55,22 @@ class RenameError(Exception):
     """Nothing was changed, and why."""
 
 
-def swap(value, ids: dict[str, str], field: str = ""):
+def swap(value, ids: dict[str, str], field: str = "", keys: bool = True):
     """`value` with every whole string, and every key, that is an old id
-    made the new one, except in the fields that hold words."""
+    made the new one, except in the fields that hold words. `keys` is off
+    inside a notes record and a journal record: their keys are notes' names
+    and fields, never ids, and a note or a field called what an agent's id
+    was would lose what is under it (its lock and taint, or all of it)."""
     if isinstance(value, dict):
-        if not field and set(value) == {"version", "notes"} and isinstance(value["notes"], dict):
-            # A notes record: its keys are the notes' names, not ids. A note
-            # called what an agent's id was would lose its entry, and with
-            # it its lock and taint.
-            return {**value, "notes": {k: swap(v, ids, "entry")
-                                       for k, v in value["notes"].items()}}
-        out = {ids.get(k, k): swap(v, ids, k) for k, v in value.items()}
+        if not field and (set(value) == {"version", "notes"} or {"op", "kind", "state"} <= set(value)):
+            keys = False
+        out = {ids.get(k, k) if keys else k: swap(v, ids, k, keys) for k, v in value.items()}
         for k in LISTS & set(out):
             if isinstance(out[k], list) and all(isinstance(i, str) for i in out[k]):
                 out[k] = sorted(out[k])         # as notes.py keeps them
         return out
     if isinstance(value, list):
-        return [swap(v, ids, field) for v in value]
+        return [swap(v, ids, field, keys) for v in value]
     if isinstance(value, str) and field not in WORDS:
         return ids.get(value, value)
     return value

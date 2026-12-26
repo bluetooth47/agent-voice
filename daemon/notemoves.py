@@ -146,7 +146,10 @@ def valid(rec) -> bool:
     if (was is None) == (frm == SHARED and action in ("move", "copy", "readers")) \
             or (was is not None and not notes.valid_readers(was)):
         return False
-    if not isinstance(rec.get("change", False), bool) or not isinstance(rec.get("no_undo", False), bool):
+    if not all(isinstance(rec.get(k, False), bool)
+               for k in ("change", "no_undo", "from_gone", "to_gone")) \
+            or isinstance(rec.get("left_at"), bool) \
+            or not isinstance(rec.get("left_at", 0), (int, type(None))):
         return False
     left = rec.get("left_out", [])
     if not isinstance(left, list) or not all(isinstance(i, str) and notes.NAME.fullmatch(i)
@@ -356,7 +359,7 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
             entry["locked"] = bool(entry["locked"] or left["locked"])
     if to == SHARED:
         entry.update(readers=sorted(readers or []), readers_at=notes._stamp(dmeta))
-    versions = [v.name for v in notes._versions(sd, name)]
+    versions = notes._version_names(sd, name)
     for v in versions:
         try:
             notes._read_note_bytes(notes._history_dir(sd, name) / v)
@@ -454,9 +457,13 @@ def _finish(rec: dict) -> dict:
     action, frm, to, name, op = rec["action"], rec["from"], rec["to"], rec["name"], rec["op"]
     if action == "combine":
         _finish_combine(rec)
-    elif action in ("move", "copy"):
-        _copy_versions(_dir(frm), _dir(to), name, rec["versions"])
-    if action in ("move", "remove"):
+    elif action in ("move", "copy") and not (rec.get("from_gone") or rec.get("to_gone")):
+        # A move is about to remove them all, so all there are now.
+        _copy_versions(_dir(frm), _dir(to), name, rec["versions"] if action == "copy" else
+                       sorted({*rec["versions"], *notes._version_names(_dir(frm), name)}))
+    # An agent removed since took its side with it, and a folder by that id is
+    # another agent's: nothing goes into it, or is taken out of it.
+    if action in ("move", "remove") and not rec.get("from_gone"):
         sd = _dir(frm)
         meta = notes._load_meta(sd)
         if meta is None:
@@ -473,7 +480,8 @@ def _finish(rec: dict) -> dict:
             meta[name] = _tombstone({**e, "locked": held}, keep_lock=True, meta=meta)
             notes._save_meta(sd, meta)
         if action == "move":
-            _drop_history(sd, name)
+            if not rec.get("to_gone"):              # else they stay, as earlier notes
+                _drop_history(sd, name)
         else:
             _drop_history(sd, name, only=orig["versions"] if orig else [])
         with contextlib.suppress(FileNotFoundError):
@@ -484,6 +492,8 @@ def _finish(rec: dict) -> dict:
         if orig is not None and orig.get("state") == "done":
             orig["state"], orig["undone_by"] = "undone", op
             transfer._save(orig)
+    if rec.get("change") and to == COMMUNAL:
+        rec["left_at"] = _list_stamp(name)
     rec["state"] = "done"
     transfer._save(rec)
     transfer._prune()
@@ -696,7 +706,8 @@ def _finish_combine(rec: dict) -> None:
         e = dict(rec["entry"])
         if "readers" in e:
             now = meta.get(into)
-            e.update(readers=now["readers"] if now else [], readers_at=notes._stamp(meta),
+            e.update(readers=[i for i in e["readers"] if now and i in now["readers"]],
+                     readers_at=notes._stamp(meta),
                      tainted=e["tainted"] or now is None)
         meta[into] = e
     for src in rec["sources"]:
@@ -723,6 +734,10 @@ def settle(rec: dict) -> str:
         _finish(rec)
         return "finished"
     action, frm, to, name, op = rec["action"], rec["from"], rec["to"], rec["name"], rec["op"]
+    if rec.get("from_gone"):
+        # What the agent had went with it. A copy half made in the other
+        # folder is taken out below; one that landed stays.
+        action = "copy" if action == "move" else action
     stage, hidden, file = f".t-{op}.md", f".t-{op}-gone.md", name + notes.SUFFIX
     if action == "combine":
         d = _dir(to)
@@ -846,6 +861,9 @@ def forget_in(rec: dict, agent: str) -> bool:
         if agent in ids:
             ids.remove(agent)
     rec["no_undo"] = True
+    for side in ("from", "to"):
+        if rec[side] == agent:
+            rec[side + "_gone"] = True
     return True
 
 
@@ -1130,6 +1148,10 @@ def _relist(name: str, then: list[str], *, undo_of: str = "", expect: str | None
     transfer._save(rec)
     meta[name] = dict(entry)
     try:
+        # Once more, as a move does: an editor may have saved it just now.
+        if notes._read_note_bytes(d / (name + notes.SUFFIX)) != data:
+            raise notes.NotesError(f"{name} changed while this was done; nothing was changed, "
+                                   "look again", code="changed", readers=rec["was"], rev=e["rev"])
         notes._save_meta(d, meta)
     except BaseException:
         transfer._forget(rec)
@@ -1137,20 +1159,12 @@ def _relist(name: str, then: list[str], *, undo_of: str = "", expect: str | None
     return _finish_or_say(rec)
 
 
-def _moved_on(rec: dict) -> bool:
-    """Whether a later record says who reads this note changed again, back
-    included. The journal keeps the newest, so while `rec` is there they are."""
-    here = {notes.home_of(rec["from"]), notes.home_of(rec["to"])}
-    for d, n in transfer._files():
-        if n.split(".")[0] <= rec["op"]:
-            continue
-        later = transfer._read_record(d / n)
-        if later is None or later.get("kind") != "note" or later["action"] == "copy":
-            continue
-        if later["name"] == rec["name"] and \
-                here & {notes.home_of(later["from"]), notes.home_of(later["to"])}:
-            return True
-    return False
+def _list_stamp(name: str) -> int | None:
+    """When the shared folder last had a list for this name, a gone one
+    included. A note that every agent reads and that had a list in between
+    differs in it, whatever the clock did."""
+    e = (notes._load_meta(_dir(SHARED)) or {}).get(name)
+    return e["readers_at"] if e else None
 
 
 def _undo_readers(rec: dict) -> dict:
@@ -1162,7 +1176,8 @@ def _undo_readers(rec: dict) -> dict:
     _, meta, got = notes._current(folder)
     e = (meta or {}).get(name)
     if notes.home_of(folder) == COMMUNAL and _folder_of(COMMUNAL, name) != folder \
-            or got.get(name) is None or e is None or _moved_on(rec) \
+            or got.get(name) is None or e is None \
+            or (folder == COMMUNAL and _list_stamp(name) != rec.get("left_at", -1)) \
             or (folder == SHARED and e["readers_at"] != rec["entry"]["readers_at"]):
         view = notes._Home(notes.home_of(folder))
         at = view.at(name)

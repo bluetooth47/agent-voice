@@ -943,6 +943,12 @@ def _saved_places(tdir: Path, name: str) -> list:
     return got if isinstance(got, list) else []
 
 
+def _an_apps(agent_id: str) -> bool:
+    from runtime import Config
+    spec = Config().agent_by_id(agent_id)
+    return isinstance(spec, dict) and spec.get("kind") == "app"
+
+
 def _give_back(agent: str, places: list) -> None:
     import notes
     notes._give_back_locked(agent, places)
@@ -1023,6 +1029,9 @@ def restore(name: str) -> dict:
         if not isinstance(entry, dict):
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
+        if _an_apps(agent_id):
+            raise AgentFsError(f"{agent_id} is an application agent's id now, and it would get this "
+                               "one's folder and the notes shared with it; revoke that one first")
         _forget_places(agent_id)        # nobody's since, or an agent's that had no folder
         os.rename(src, dest)
         _give_back(agent_id, _saved_places(tdir, name))

@@ -480,7 +480,10 @@ class _Home:
 
     def at(self, name: str) -> list[str]:
         """The folders holding something of that name. A link or a pipe there
-        counts: it makes the name taken, and is never read."""
+        counts: it makes the name taken, and is never read. Nothing has a
+        name that is not one: it would be a path out of the folder."""
+        if not valid_name(name):
+            return []
         return [t for t, (d, _, got) in self.parts.items()
                 if got.get(name) is not None or os.path.lexists(d / (name + SUFFIX))]
 
@@ -677,7 +680,9 @@ def index_for(agent: str, block: bool = False) -> dict | None:
             for n, e in (_load_meta(listed) or {}).items():
                 if agent in e["readers"] and e["hash"] != "":
                     mine.append(n)
-            here = set(_note_names(listed)) if mine else set()
+            here = set(_note_names(listed))
+            if os.path.isdir(listed):
+                os.scandir(listed).close()      # not to be read: no name is told from it
             found = [n for n in mine if n in here
                      and not os.path.lexists(every / (n + SUFFIX))]
             if found and not _has_place(agent):
@@ -894,6 +899,17 @@ def _versions(d: Path, name: str) -> list[Path]:
     return sorted(found, key=lambda p: p.name, reverse=True)
 
 
+def _version_names(d: Path, name: str) -> list[str]:
+    """The same names, for a caller that goes on to remove them: a folder
+    that is there and cannot be listed is an error, not no versions."""
+    try:
+        return sorted(n for n in os.listdir(_history_dir(d, name)) if _VERSION.fullmatch(n))
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        raise NotesError(f"the saved versions of {name} cannot be read ({e.strerror})") from None
+
+
 def _keep_version(d: Path, name: str, data: bytes, who: str, tainted: bool) -> Path:
     """The text being replaced, saved under who wrote it and with its taint
     mark, and its path. Pruning waits for _prune, after the write has
@@ -987,7 +1003,19 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
     def refuse(message, reason, **kw):
         return _refuse(message, reason, author=author, target=target, name=name, **kw)
 
+    if reader is not PERSON and (not valid_reader(reader)
+                                 or target not in (agentfs.COMMUNAL, reader)):
+        raise refuse("you have no notes there", "not-reader")       # and no folder is made
     with agentfs._locked():
+        if allowed is not None:
+            # First: an agent that may not write learns nothing of any note.
+            try:
+                ok = bool(allowed())
+            except Exception:           # noqa: BLE001 -- a check that fails denies
+                ok = False
+            if not ok:
+                raise refuse("You aren't allowed to write notes here. You can still read "
+                             "them.", "denied")
         if isinstance(readers, list) and readers:
             # Here, so no agent goes, and no other takes its id, in between.
             import notemoves
@@ -1007,14 +1035,6 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
                          "the notes record here cannot be read, so every note is locked "
                          "until the person fixes it", "unreadable-record",
                          code="unreadable-record")
-        if allowed is not None:
-            try:
-                ok = bool(allowed())
-            except Exception:           # noqa: BLE001 -- a check that fails denies
-                ok = False
-            if not ok:
-                raise refuse("You aren't allowed to write notes here. You can still read "
-                             "them.", "denied")
         e = meta.get(name)
         if allowed is not None and e is not None and e["locked"]:
             raise refuse(f"The note {name} is locked by the person: it is read-only for "
@@ -1140,6 +1160,7 @@ def write(target: str, name: str, text: str, base: int | None = None, *, reader,
     """Replace (or create) a note. Replacing needs the rev it was read at.
     Its taint is the writer's: the text is all theirs now. A note an agent
     makes in `communal` is every agent's; the person may give `readers`."""
+    _clean(text)                        # its own faults before any note is looked at
     return _write(target, name, lambda _old, _e, _d: (text, tainted), reader=reader,
                   author=author, allowed=allowed, base=base, kind="note_write", check_base=True,
                   readers=readers, was=was)
@@ -1201,16 +1222,16 @@ def set_locked(home: str, name: str, locked: bool, *, reader) -> dict:
 def is_locked(home: str, name: str, *, reader) -> bool:
     """Whether an agent's write to this note would meet a lock: only to spare
     a question about a write that cannot happen. The write itself checks
-    again. Unsure is locked; a note `reader` does not read is not answered
-    for (False: write_refusal has the words for it)."""
+    again. Unsure is locked; a note `reader` does not read is answered for
+    as a name no note has (write_refusal has the words for it)."""
     try:
         with _locked_within(HOOK_WAIT_S):
             view = _Home(home)
             if not _may(view, name, reader):
                 # A name with no note: the lock a tombstone keeps.
-                e = view.entry(home, name) if not view.at(name) else None
-                if reader is not PERSON and _reader_refusal(view, name, reader):
-                    return False
+                e = None
+                if reader is PERSON or not _reader_refusal(view, name, reader):
+                    e = view.entry(home, name) if not view.at(name) else None
                 return view.parts[home][1] is None or bool(e and e["locked"])
             place = (view.at(name) or [home])[0]
             return view.parts[place][1] is None or bool((view.entry(place, name)

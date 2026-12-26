@@ -1343,10 +1343,191 @@ def test_undo_sees_a_change_there_and_back():
         assert e.value.code == "changed" and e.value.extra["readers"] == now
 
 
+def test_undo_does_not_go_by_the_clock(monkeypatch):
+    share()
+    first = change("communal", "plan", "all")["op"]
+    now = transfer.time.time_ns()
+    monkeypatch.setattr(transfer.time, "time_ns", lambda: now - 10**15)
+    change("communal", "plan", "set", "theo")
+    change("communal", "plan", "all")
+    with pytest.raises(notes.NotesError, match="changed since"):
+        notemoves.undo(first)
+
+
+def test_undo_of_every_agent_stands_after_a_combine():
+    share()
+    op = change("communal", "plan", "all")["op"]
+    notes.write("communal", "more", "x", reader=ME)
+    notemoves.combine("communal", "plan", ["plan", "more"])
+    assert notemoves.undo(op)["readers"] == ["theo"]
+
+
+def test_a_combine_recovered_over_an_older_record_brings_back_nobody():
+    share("into", ["sora"])
+    (shared_dir() / "into.md").unlink()
+    share("a", ["theo"], "one")
+    share("b", ["theo"], "two")
+    backup = (shared_dir() / ".meta.json").read_text()
+    crash(die_when(notemoves, "_finish", lambda rec: True),
+          lambda: notemoves.combine("communal", "into", ["a", "b"]))
+    (shared_dir() / ".meta.json").write_text(backup)
+    assert readers_of("into") == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_versions_that_cannot_be_listed_are_not_lost():
+    notes.write("theo", "n", "one", reader=ME)
+    notes.append("theo", "n", "two", reader=ME)
+    h = paths.AGENTS_DIR / "theo/notes/.history/n"
+    h.chmod(0)
+    try:
+        with pytest.raises(notes.NotesError, match="saved versions"):
+            change("theo", "n", "add", "sora")
+    finally:
+        h.chmod(0o700)
+    # One kept between the crash and the recovery goes along, too.
+    crash(STEPS["finishing"], lambda: change("theo", "n", "add", "sora"))
+    (h / "9999999999999999999-you.md").write_text("late")
+    transfer.recover()
+    assert len(notes.history("communal", "n", reader=ME)) == 2
+
+
+def test_text_saved_while_a_list_is_changed_is_not_shown(monkeypatch):
+    share()
+    real = transfer._save
+    monkeypatch.setattr(transfer, "_save", lambda rec: (
+        real(rec), (shared_dir() / "plan.md").write_text("private")))
+    with pytest.raises(notes.NotesError) as e:
+        change("communal", "plan", "add", "sora")
+    assert e.value.code == "changed" and readers_of() == ["theo"] and not transfer.pending()
+
+
+def test_an_agent_is_not_restored_under_an_application_agents_id(monkeypatch):
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    real = runtime.Config.agent_by_id
+    monkeypatch.setattr(runtime.Config, "agent_by_id", lambda self, i:
+                        {"id": "theo", "kind": "app"} if i == "theo" else real(self, i))
+    with pytest.raises(agentfs.AgentFsError, match="application agent"):
+        agentfs.restore(name)
+    assert readers_of() == [] and not (paths.AGENTS_DIR / "theo").exists()
+    monkeypatch.setattr(runtime.Config, "agent_by_id", real)
+    agentfs.restore(name)
+    assert readers_of() == ["theo"]
+
+
+def test_why_a_change_is_stuck_always_fits_its_record():
+    assert len(json.dumps(transfer._short(OSError("é\U0001f600" * 300)))) <= 500
+
+
+@pytest.mark.parametrize("old", ["readers", "rev", "author", "notes", "version", "move", "note", "done"])
+def test_renaming_an_agent_called_like_a_field_keeps_every_record_good(old):
+    e = {"rev": 1, "author": old, "at": 1.0, "hash": "0" * 64, "tainted": False, "locked": True,
+         "readers": sorted([old, "sora"]), "readers_at": 5}
+    got = rename_ids.swap({"version": 1, "notes": {old: e}}, {old: "alba"})
+    assert got == {"version": 1, "notes": {old: {**e, "author": "alba", "readers": ["alba", "sora"]}}}
+    rec = {"op": "1", "kind": "note", "action": "move", "state": "done", "name": old, "from": old,
+           "to": "sora", "entry": e}
+    got = rename_ids.swap(rec, {old: "alba"})
+    assert {**got, "entry": 0} == {**rec, "from": "alba", "entry": 0}
+
+
 def test_a_note_called_notes_keeps_a_good_record_through_a_rename():
     v = {"version": 1, "notes": {"notes": {"author": "theo", "readers": ["sora", "theo"]}}}
     assert rename_ids.swap(v, {"theo": "alba"})["notes"]["notes"] == {
         "author": "alba", "readers": ["alba", "sora"]}
+
+
+@pytest.mark.parametrize("name", ["../shared-notes/plan", "../../agents/theo/notes/diary",
+                                  "../../../communal/shared-notes/plan", "", None, 5])
+def test_a_name_that_is_a_path_is_answered_as_no_note(name):
+    share()
+    notes.write("theo", "diary", "x", reader=ME)
+    for home in ("communal", "sora"):
+        assert not notes.may_read(home, name, "sora")
+        assert notes.write_refusal(home, name, reader="sora") == ""
+        assert notes.is_locked(home, name, reader="sora") is False
+
+
+def test_an_agent_that_may_not_write_learns_nothing_of_any_note(as_agent):
+    share()
+
+    def said(tool="notes_append", text="x"):
+        out = []
+        for name in ("plan", "nope"):
+            with pytest.raises(ToolError) as e:
+                as_agent("sora", tool, name=name, text=text)
+            out.append(str(e.value))
+        return out
+    for text, words in (("", "nothing to append"), ("a\x00b", "NUL")):
+        got = said(text=text)
+        assert got[0] == got[1] and words in got[0]
+    write_settings(crewQuarantine=["sora"])
+    got = said()
+    assert got[0] == got[1] and "quarantined" in got[0]
+    write_settings(voiceAgents=[{"name": "sora", "id": "sora", "agent": "claude", "notesWrite": "deny"}])
+    got = said()
+    assert got[0] == got[1] and "aren't allowed" in got[0]
+    for name in ("plan", "nope"):                   # and in the store
+        with pytest.raises(notes.NotesError, match="aren't allowed"):
+            notes.append("communal", name, "x", reader="sora", author="sora", allowed=lambda: False)
+
+
+def test_a_lock_is_not_told_apart_over_a_broken_record():
+    share()
+    (paths.COMMUNAL_DIR / "notes").mkdir(exist_ok=True)
+    for text in (None, "{"):
+        if text:
+            (paths.COMMUNAL_DIR / "notes/.meta.json").write_text(text)
+        assert notes.is_locked("communal", "plan", reader="sora") \
+            == notes.is_locked("communal", "nope", reader="sora") == bool(text)
+
+
+def test_a_write_to_another_agents_home_makes_nothing():
+    for home in ("theo", "ghost"):
+        with pytest.raises(notes.NotesError, match="you have no notes there"):
+            notes.write(home, "x", "y", reader="sora", author="sora", allowed=lambda: True)
+        assert not (paths.AGENTS_DIR / home / "notes").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_a_shared_folder_that_cannot_be_opened_names_nothing():
+    share()
+    d = paths.COMMUNAL_DIR / "notes"
+    d.mkdir(exist_ok=True)
+    (d / "plan.md").write_text("x")
+    shared_dir().chmod(0)
+    try:
+        assert "plan" not in notes.index_for("sora")["communal"]
+    finally:
+        shared_dir().chmod(0o700)
+
+
+@pytest.mark.parametrize("gone", ["from", "to"])
+def test_a_stuck_move_gives_and_takes_nothing_from_a_new_agent_with_the_id(gone):
+    frm, to = ("theo", "hazel") if gone == "from" else ("hazel", "theo")
+    notes.write(frm, "plan", "old " + SECRET, reader=ME)
+    notes.append(frm, "plan", "more", reader=ME)
+    crash(die_when(notemoves, "_finish", lambda rec: True), lambda: notemoves.move(frm, "plan", to))
+    meta = paths.AGENTS_DIR / frm / "notes/.meta.json"
+    good = meta.read_text()
+    meta.write_text("{")
+    assert transfer.recover()[0]["done"] == "stuck"
+    agentfs.trash("theo", ENTRY)
+    agentfs.create("theo")
+    if gone == "from":
+        notes.write("theo", "plan", "mine", reader=ME)
+        notes.append("theo", "plan", "mine too", reader=ME)
+    else:
+        meta.write_text(good)
+    transfer.recover()
+    assert not transfer.pending()
+    if gone == "from":
+        assert len(notes.history("theo", "plan", reader=ME)) == 1       # its own, still
+        assert "more" in notes.read_note("hazel", "plan", reader=ME)["text"]
+    else:
+        assert not (paths.AGENTS_DIR / "theo/notes").exists()
+        assert [g["name"] for g in notes.list_notes("hazel", reader=ME)["gone"]] == ["plan"]
 
 
 # --- the CLI and its JSON --------------------------------------------------------------------------

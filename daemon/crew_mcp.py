@@ -675,16 +675,13 @@ def call(name: str, args: dict) -> str:
         return search_chats(name, args)
     target, where = _target(args)
     if name in WRITES:
-        # Before the question: an agent that does not read the note, one denied,
-        # or a locked note, is not worth asking about, and the first must learn
-        # nothing from the others. The store checks all again, inside its lock.
+        # Before the question: an agent denied or quarantined, one that does not
+        # read the note, or a locked note, is not worth asking about. In that
+        # order, so each learns nothing from what follows: the store checks
+        # all again, inside its lock.
         import audit
         # The name alone, never `args`, which also holds the text.
         note_name = args["name"] if notes.valid_name(args.get("name")) else ""
-        why = notes.write_refusal(target, note_name, reader=me()) if note_name else ""
-        if why:
-            audit.record("note_refused", frm=me(), to=target, note=note_name, reason="not-reader")
-            raise ToolError(f"Not done: {why}")
         if not may_write():
             audit.record("note_refused", frm=me(), to=target, note=note_name, reason="denied")
             raise ToolError("You aren't allowed to write notes here. You can still read them.")
@@ -695,6 +692,14 @@ def call(name: str, args: dict) -> str:
                          reason="quarantined")
             raise ToolError("You are quarantined, so you can't write the communal notes. You "
                             "can still read them, and write your own.")
+        text = _text(args)
+        if "\x00" in text or (name == "notes_append" and not text.strip()):
+            raise ToolError("Not done: " + ("the text holds a NUL character" if "\x00" in text
+                                            else "there is nothing to append"))
+        why = notes.write_refusal(target, note_name, reader=me()) if note_name else ""
+        if why:
+            audit.record("note_refused", frm=me(), to=target, note=note_name, reason="not-reader")
+            raise ToolError(f"Not done: {why}")
         if note_name and notes.is_locked(target, note_name, reader=me()):
             audit.record("note_refused", frm=me(), to=target, note=note_name, reason="locked")
             raise ToolError(f"Not done: The note {args['name']} is locked by the person: it is "
