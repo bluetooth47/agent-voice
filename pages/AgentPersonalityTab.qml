@@ -114,6 +114,13 @@ Column {
             enabled: chosen && page.active
             spacing: Style.space(6)
             AgentContext { id: roleAgent; s: page.s; agentId: roleOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: roleOf; property: "watched"; value: roleAgent.watch
+              when: roleOf.chosen; restoreMode: Binding.RestoreNone
+            }
             Binding {
               target: page; property: "roleEditor"; value: roleBox
               when: roleOf.chosen; restoreMode: Binding.RestoreNone
@@ -127,7 +134,7 @@ Column {
               file: "role.md"
               limit: 300
               minHeight: Style.space(48)
-              watch: roleAgent.watch
+              watch: roleOf.watched
               placeholder: "e.g. Quick answers and lookups."
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -137,6 +144,7 @@ Column {
               id: roleDraft
               width: parent.width
               editor: roleBox
+              active: roleOf.chosen && page.active
               folders: page.s.folders
               boxName: roleAgent.label + "'s role"
               foreground: page.s.foreground
@@ -149,7 +157,7 @@ Column {
               file: "role.md"
               stamp: roleBox.stamp
               outside: roleBox.changedOutside
-              watch: roleAgent.watch
+              watch: roleOf.watched
               foreground: page.s.foreground
               accent: page.s.accent
               urgent: page.s.urgent
@@ -249,6 +257,13 @@ Column {
             enabled: chosen && page.active
             spacing: Style.space(6)
             AgentContext { id: personalityAgent; s: page.s; agentId: personalityOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: personalityOf; property: "watched"; value: personalityAgent.watch
+              when: personalityOf.chosen; restoreMode: Binding.RestoreNone
+            }
             Binding {
               target: page; property: "personalityEditor"; value: personalityBox
               when: personalityOf.chosen; restoreMode: Binding.RestoreNone
@@ -261,7 +276,7 @@ Column {
               keeper: personalityDraft
               file: "personality.md"
               limit: 1500
-              watch: personalityAgent.watch
+              watch: personalityOf.watched
               placeholder: "e.g. Warm and a little dry. Speaks plainly, never gushes."
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -271,6 +286,7 @@ Column {
               id: personalityDraft
               width: parent.width
               editor: personalityBox
+              active: personalityOf.chosen && page.active
               folders: page.s.folders
               boxName: personalityAgent.label + "'s personality, in your own words"
               foreground: page.s.foreground
@@ -283,7 +299,7 @@ Column {
               file: "personality.md"
               stamp: personalityBox.stamp
               outside: personalityBox.changedOutside
-              watch: personalityAgent.watch
+              watch: personalityOf.watched
               foreground: page.s.foreground
               accent: page.s.accent
               urgent: page.s.urgent
@@ -372,6 +388,13 @@ Column {
             enabled: chosen && page.active
             spacing: Style.space(6)
             AgentContext { id: instructionsAgent; s: page.s; agentId: instructionsOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: instructionsOf; property: "watched"; value: instructionsAgent.watch
+              when: instructionsOf.chosen; restoreMode: Binding.RestoreNone
+            }
             Binding {
               target: page; property: "instructionsEditor"; value: instructionsBox
               when: instructionsOf.chosen; restoreMode: Binding.RestoreNone
@@ -388,7 +411,7 @@ Column {
               limit: 2000
               fallback: instructionsAgent.isMain ? String(page.s.setting("agentInstructions", ""))
                                                  : String(instructionsAgent.entry.instructions || "")
-              watch: instructionsAgent.watch
+              watch: instructionsOf.watched
               placeholder: "e.g. Call me Sam. Keep answers to one sentence unless I ask for more."
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -398,6 +421,7 @@ Column {
               id: instructionsDraft
               width: parent.width
               editor: instructionsBox
+              active: instructionsOf.chosen && page.active
               folders: page.s.folders
               boxName: instructionsAgent.label + "'s standing instructions"
               foreground: page.s.foreground
@@ -410,7 +434,7 @@ Column {
               file: "instructions.md"
               stamp: instructionsBox.stamp
               outside: instructionsBox.changedOutside
-              watch: instructionsAgent.watch
+              watch: instructionsOf.watched
               foreground: page.s.foreground
               accent: page.s.accent
               urgent: page.s.urgent

@@ -16,10 +16,13 @@ import "PersonalityDrafts.js" as Drafts
 Column {
   id: guard
 
-  // The FileEditor. Its folder and file never change.
+  // The FileEditor, and its folder and file, which never change. Kept here
+  // too because they are needed while the editor is being destroyed.
   property var editor: null
-  readonly property string target: editor ? editor.target : ""
-  readonly property string file: editor ? editor.file : ""
+  property string target: ""
+  property string file: ""
+  // On screen: nothing is read for a draft otherwise.
+  property bool active: false
   // The overlay's AgentFolders.
   property var folders: null
   // What a screen reader calls the box.
@@ -34,14 +37,21 @@ Column {
   width: parent ? parent.width : 300
   spacing: Style.space(6)
 
-  // FileEditor, being destroyed with text it has not saved.
-  function keep(forTarget, forFile, text, base) {
-    Drafts.set(forTarget, forFile, text, base)
-    // Text never tried is saved as before. Text a save already refused stays
-    // here, and a file only partly read is never written.
-    if (guard.editor && !guard.editor.holding && !guard.editor.partial && guard.folders)
-      guard.folders.keep(forTarget, forFile, text, base)
+  // The page is going: save what no save has refused.
+  function sendUntried() {
+    var d = Drafts.get(guard.target, guard.file)
+    if (d !== null && d.untried && !guard.pending && Drafts.saver)
+      Drafts.saver.send(guard.target, guard.file, d.text, d.base)
   }
+  // FileEditor, being destroyed with text and no write running.
+  function keep(forTarget, forFile, text, base) {
+    var ed = guard.editor
+    var untried = ed !== null && !ed.holding && !ed.partial && ed.sentChars(text) <= ed.limit
+    Drafts.set(forTarget, forFile, text, base, untried)
+    if (untried && Drafts.saver) Drafts.saver.send(forTarget, forFile, text, base)
+  }
+  // With a write running FileEditor calls nobody, and the write dies too.
+  Component.onDestruction: sendUntried()
 
   function track() {
     var ed = guard.editor
@@ -51,18 +61,27 @@ Column {
       // Gone only once the box is seen to hold what the file does.
       if (ed.loaded && !ed.busy) Drafts.drop(guard.target, guard.file)
     } else if (ed.loaded || t !== "") {
-      Drafts.set(guard.target, guard.file, t, ed.stamp)
+      Drafts.set(guard.target, guard.file, t, ed.stamp,
+                 !ed.partial && ed.conflictStamp === "" && ed.note === "" &&
+                 ed.sentChars(t) <= ed.limit)
     }
   }
 
+  // Tries, then less and less often while the file cannot be read.
+  property int wait: 300
   function restore() {
     var ed = guard.editor
-    if (!ed || ed.busy || (guard.folders && guard.folders.busy)) return
-    if (!ed.loaded) { ed.reload(); return }
+    if (!ed || ed.busy || (guard.folders && guard.folders.busy) ||
+        (Drafts.saver && Drafts.saver.waiting(guard.target, guard.file))) return
     var d = Drafts.get(guard.target, guard.file)
-    if (d === null || (ed.exists && d.text === ed.saved.trim())) {
+    if (d === null || (ed.loaded && ed.exists && d.text === ed.saved.trim())) {
       guard.pending = false
       Drafts.drop(guard.target, guard.file)
+      return
+    }
+    if (!ed.loaded) {
+      guard.wait = Math.min(10000, guard.wait * 2)
+      ed.reload()
       return
     }
     ed.unsaved = d.text
@@ -74,6 +93,12 @@ Column {
       ed.note = "Not saved yet: this is what you typed earlier."
     }
     guard.pending = false
+  }
+  // The draft's text, while the box cannot show it.
+  readonly property string waitingText: {
+    if (!guard.pending) return ""
+    var d = Drafts.get(guard.target, guard.file)
+    return d === null ? "" : d.text
   }
 
   function nameBox(node) {
@@ -93,6 +118,9 @@ Column {
   onBoxNameChanged: nameBox(guard.editor)
 
   Component.onCompleted: {
+    target = editor.target
+    file = editor.file
+    Drafts.keeper(guard.folders)
     pending = Drafts.get(target, file) !== null
     nameBox(guard.editor)
   }
@@ -105,23 +133,57 @@ Column {
     function onSavedChanged() { guard.track() }
     function onStampChanged() { guard.track() }
     function onBusyChanged() { guard.track() }
+    // Set after `holding` when a save is refused: without these a refused
+    // text would still count as never tried.
+    function onNoteChanged() { guard.track() }
+    function onConflictStampChanged() { guard.track() }
   }
   Timer {
-    interval: 300
+    interval: guard.wait
     repeat: true
-    running: guard.pending
+    running: guard.pending && guard.active
     onTriggered: guard.restore()
   }
 
-  Text {
+  Column {
     width: parent.width
     visible: guard.pending
-    wrapMode: Text.WordWrap
-    textFormat: Text.PlainText
-    text: "Your unsaved text is kept. It is put back once the file has been read."
-    color: guard.foreground
-    font.family: guard.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    spacing: Style.space(6)
+    Text {
+      width: parent.width
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: "Not saved yet. Your text is kept here, and goes back into the box once the " +
+            "file has been read:"
+      color: guard.foreground
+      font.family: guard.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+    TextEdit {
+      width: parent.width
+      readOnly: true
+      selectByMouse: true
+      activeFocusOnTab: true
+      wrapMode: TextEdit.Wrap
+      textFormat: TextEdit.PlainText
+      text: guard.waitingText
+      color: guard.foreground
+      font.family: guard.fontFamily
+      font.pixelSize: Style.font.body
+      Accessible.name: "Your unsaved text for " + guard.boxName
+    }
+    DangerButton {
+      text: "Discard what I typed"
+      question: "Discard what you typed? It is saved nowhere else."
+      confirmText: "Discard"
+      maxWidth: guard.width
+      foreground: guard.foreground
+      fontFamily: guard.fontFamily
+      onConfirmed: {
+        Drafts.drop(guard.target, guard.file)
+        guard.pending = false
+      }
+    }
   }
 
   // A save that failed, other than a conflict (FileEditor offers Keep mine

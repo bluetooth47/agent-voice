@@ -46,13 +46,31 @@ def test_drafts_outlive_the_page_and_are_not_written_to_disk():
 
 def test_a_refused_or_partial_file_is_never_written_behind_the_persons_back():
     keep = DRAFT[DRAFT.index("function keep("):DRAFT.index("function track(")]
-    assert keep.index("Drafts.set(") < keep.index("folders.keep(")
-    assert "!guard.editor.holding && !guard.editor.partial" in keep
+    assert "var untried = ed !== null && !ed.holding && !ed.partial" in keep
+    assert "ed.sentChars(text) <= ed.limit" in keep
+    assert "ed.sentChars(t) <= ed.limit" in DRAFT
+    for signal in ("onNoteChanged", "onConflictStampChanged"):
+        assert f"function {signal}() {{ guard.track() }}" in DRAFT
+    assert "if (untried && Drafts.saver)" in keep
+    assert "!ed.partial && ed.conflictStamp === \"\" && ed.note === \"\"" in DRAFT
+    assert "d !== null && d.untried" in DRAFT
+
+
+def test_the_keeper_writes_only_through_the_folders_and_reads_first():
+    keeper = (ROOT / "ui" / "PersonalityKeeper.qml").read_text()
+    assert '"write"' not in keeper
+    assert keeper.index('"show"') < keeper.index("folders.keep(j.target")
+
+
+def test_hidden_editors_do_not_follow_the_folders():
+    assert TAB.count("when: roleOf.chosen") == 2
+    assert not re.search(r"watch: \w+Agent\.watch", TAB)
 
 
 def test_discarding_is_confirmed():
-    at = DRAFT.index("showTheirs()")
-    assert "onConfirmed:" in DRAFT[at - 40:at]
+    for discard in ("guard.editor.showTheirs()", "onConfirmed: {\n        Drafts.drop("):
+        at = DRAFT.index(discard)
+        assert "onConfirmed:" in DRAFT[at - 40:at + 20]
 
 
 def test_all_text_is_plain():
