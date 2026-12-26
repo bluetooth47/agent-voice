@@ -379,7 +379,7 @@ def test_a_called_agents_mine_is_its_own_never_its_callers(world, monkeypatch):
     side.cancel()
     assert words[:3] == ["claude", "web-agent", "main"]
     for owner in ("main", "theo"):
-        notes.write(owner, "secret", "theirs", None, author=owner)
+        notes.write(owner, "secret", "theirs", None, author=owner, reader=notes.PERSON)
     monkeypatch.setattr(sys, "argv", ["crew_mcp.py", *words])
     assert crew_mcp._target({"scope": "mine"}) == ("web-agent", "your notes")
     assert crew_mcp._target({"scope": "communal"})[0] == "communal"
