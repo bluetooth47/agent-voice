@@ -111,8 +111,9 @@ ShellRoot {
     function dropdownIn(root) {
       return find(root, function(i) { return i.popupOpen !== undefined && i.options !== undefined })
     }
+    function endpointOf(root) { return find(root, function(i) { return i.objectName === "agent-endpoint" }) }
     function selectorIn(root, label) {
-      return find(root, function(i) { return i.label === label && i.placeholder !== undefined && i.committed !== undefined })
+      return find(root, function(i) { return (i.label === label || i.accessibleName === label) && i.placeholder !== undefined && i.committed !== undefined })
     }
     // The MenuList a CompactSelector opens: a Popup, so in `data`, not
     // `children`.
@@ -161,9 +162,9 @@ ShellRoot {
         check(roster("sora") && roster("sora").chosen && !roster("main").chosen, "the deep link chose sora")
         check(overlay.detailsTab === "setup", "on Setup")
         check(roster("sora").chips.length >= 3, "her card has its pills (" + roster("sora").chips.map(function(p) { return p.text }).join(" | ") + ")")
-        for (var t of ["Identity", "Permissions", "Voice", "While it works"])
+        for (var t of ["Identity", "Permission", "Voice", "While it works"])
           check(cardIn(tabsOf("sora"), t) !== null, "sora has her " + t + " card")
-        check(cardIn(tabsOf("sora"), "Endpoint") === null, "and no Endpoint card")
+        check(endpointOf(tabsOf("sora")) === null, "and no endpoint block")
         held = setupTab()
         openSelector(cardIn(tabsOf("sora"), "Identity"), "Effort")
       },
@@ -175,7 +176,7 @@ ShellRoot {
       },
       function() {
         check(Number((agent("sora") || {}).speed) >= 50, "its own speed was saved (" + (agent("sora") || {}).speed + ")")
-        check(find(tabsOf("sora"), function(i) { return i.label === "Speed" && i.unit === "%" }) !== null, "its speed slider is shown")
+        check(find(tabsOf("sora"), function(i) { return i.label === "Its own speed" && i.unit === "%" }) !== null, "its speed slider is shown")
         var d = dropdownIn(rowIn(cardIn(tabsOf("sora"), "Voice"), "Voice"))
         check(d !== null, "its voice dropdown is drawn")
         if (d) { d.open(); heldDrop = d }
@@ -187,7 +188,7 @@ ShellRoot {
       function() {
         check(heldDrop && heldDrop.popupOpen, "the dropdown stayed open through an unrelated save")
         if (heldDrop) heldDrop.close()
-        clickIn(cardIn(tabsOf("sora"), "Voice"), "Same as the main agent", "speed back to main")
+        clickIn(cardIn(tabsOf("sora"), "Voice"), "Same as main (110%)", "speed back to main")
       },
       function() {
         check(Number((agent("sora") || {}).speed || 0) === 0, "speed back to following the main agent")
@@ -243,8 +244,9 @@ ShellRoot {
       },
       function() {
         var e = tabsOf("echo-local")
-        check(cardIn(e, "Endpoint") !== null, "the endpoint agent has the Endpoint card")
-        check(cardIn(e, "Permissions") === null, "and no Permissions card")
+        check(endpointOf(e) !== null, "the endpoint agent has its endpoint block")
+        check(rowIn(cardIn(e, "Permission"), "Level") === null && cardIn(e, "Permission") !== null,
+              "its Permission card says why instead of offering a level")
         clickItem(switchIn(roster("nova")), "nova's switch")
       },
       function() {
@@ -281,7 +283,7 @@ ShellRoot {
         clickIn(cardIn(tabsOf("atlas"), "Voice"), "Its own", "atlas speed: its own")
       },
       function() {
-        var sl = find(rowOrSlider("Speed"), function(i) { return i.nudge !== undefined })
+        var sl = find(rowOrSlider("Its own speed"), function(i) { return i.nudge !== undefined })
         check(sl !== null, "atlas's speed slider is there")
         if (sl) { sl.nudge(-4); sl.dropKeys(); sl.nudge(2) }
         clickItem(roster("max"), "max's card")
@@ -364,6 +366,69 @@ ShellRoot {
       function() { clickIn(content(), "Agents ›", "Listening → Agents") },
       function() {
         check(overlay.page === "agents" && roster("main").chosen, "the link opens the main agent")
+        overlay.goTo("agents", "sora", "setup")
+      },
+      // The confirm in front of Trust everything, and boxes half typed when
+      // another agent is picked.
+      function() {
+        held = JSON.stringify(overlay.voiceAgents)
+        clickIn(cardIn(tabsOf("sora"), "Permission"), "Trust everything", "sora: trust everything")
+      },
+      function() {
+        check(setupTab().trustPending === true, "the confirm is up")
+        check(JSON.stringify(overlay.voiceAgents) === held, "and nothing is saved yet")
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check(setupTab().trustPending === false, "max's Setup has no confirm waiting")
+        check(JSON.stringify(overlay.voiceAgents) === held, "and nothing was saved by switching")
+        clickItem(roster("sora"), "sora's card")
+      },
+      function() {
+        check(setupTab().trustPending === false, "nor has sora's, back again")
+        clickIn(cardIn(tabsOf("sora"), "Permission"), "Trust everything", "sora: trust everything again")
+      },
+      function() { clickIn(cardIn(tabsOf("sora"), "Permission"), "Cancel", "cancel") },
+      function() {
+        check(setupTab().trustPending === false && JSON.stringify(overlay.voiceAgents) === held, "Cancel saves nothing")
+        clickIn(cardIn(tabsOf("sora"), "Permission"), "Trust everything", "sora: trust everything, a third time")
+      },
+      function() { clickIn(cardIn(tabsOf("sora"), "Permission"), "Trust it", "trust it") },
+      function() {
+        check((agent("sora") || {}).level === "trusted", "Trust it saves it on sora (" + (agent("sora") || {}).level + ")")
+        check((agent("max") || {}).level === "ask", "and not on max")
+        var f = field(cardIn(tabsOf("sora"), "Permission"), "Project folder")
+        check(f !== null, "her folder box is found")
+        if (f) { f.forceActiveFocus(); f.text = "~/Projects/typed" }
+        held = JSON.stringify(agent("max"))
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check((agent("sora") || {}).projectDir === "~/Projects/typed", "a half-typed folder lands on sora")
+        check(JSON.stringify(agent("max")) === held, "and max is untouched")
+        clickItem(roster("echo-local"), "echo's card")
+      },
+      function() {
+        var f = field(endpointOf(tabsOf("echo-local")), "Address")
+        check(f !== null, "echo's address box is found")
+        if (f) { f.forceActiveFocus(); f.text = "localhost:4321" }
+        held = JSON.stringify(agent("sora"))
+        clickItem(roster("sora"), "sora's card")
+      },
+      function() {
+        check((agent("echo-local") || {}).endpointUrl === "localhost:4321", "a half-typed address lands on echo (" + (agent("echo-local") || {}).endpointUrl + ")")
+        check(JSON.stringify(agent("sora")) === held, "and sora is untouched")
+        overlay.goTo("agents", "main", "setup")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("main"), "Identity"), "Wake phrase")
+        held = overlay.setting("phrase", "")
+        if (f) { f.forceActiveFocus(); f.text = "one two three four"; f.editingFinished() }
+      },
+      function() {
+        var r = rowIn(cardIn(tabsOf("main"), "Identity"), "Wake phrase"), f = field(cardIn(tabsOf("main"), "Identity"), "Wake phrase")
+        check(overlay.setting("phrase", "") === held && f && f.text === held, "a phrase that cannot be one is not saved")
+        check(r && r.hint.indexOf("Not saved") >= 0, "and the row says so")
         console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
       }
     ]

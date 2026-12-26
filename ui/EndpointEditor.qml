@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import ".."
+import "EndpointKey.js" as EndpointKey
 
 // One OpenAI-compatible endpoint: address, model, key, timeout, turns
 // remembered, and a connection test (plan 7b). Used by the main agent's card
@@ -28,6 +29,11 @@ Column {
   property bool isAgent: false
   property int timeoutS: 0
   property int historyTurns: 8
+  // Said under the address: what goes to it.
+  property string addressNote: ""
+  // Something that outlives this editor: a key being saved or cleared is run
+  // from it, so choosing another agent does not stop the save half way.
+  property var keeper: null
 
   property color foreground: Commons.Color.foreground
   property color urgent: Commons.Color.urgent
@@ -62,48 +68,122 @@ Column {
   property var models: []
   property string modelsError: ""
   property string keyShown: ""
-  property string keyPending: ""
+  // Why a key button did nothing, or what did not work.
+  property string keyNote: ""
+  // The host the draft in the key box was pasted for.
+  property string draftHost: ""
+  // The key save or clear under way (made by runKey), or null.
+  property var keyRun: null
   property var result: null
   property bool customModel: false
   property string keyDraft: ""
   // Flipped to empty the key field once its key has been handed over.
   property int keyCleared: 0
 
+  function hostOf(u) {
+    return String(u).trim().replace(/^[a-z]+:\/\//i, "").split("/")[0].toLowerCase()
+  }
   function saveKey() {
-    if (keyDraft.trim() === "" || url.trim() === "") return
-    keyPending = keyDraft.trim()
+    if (url.trim() === "") { keyNote = "Type an address first: a key is saved for its host."; return }
+    if (keyDraft.trim() === "") { keyNote = "Paste a key first."; return }
+    if (!runKey("set", keyDraft.trim())) return
     keyDraft = ""
     keyCleared++
-    run(keySetProc, ["key", "set", url])
   }
+  function clearKey_() { runKey("clear", "") }
+  // The process belongs to `keeper` and is made by EndpointKey.js, which
+  // says why. The key goes to it on stdin.
+  function runKey(verb, key) {
+    if (keyRun !== null && keyRun.running) { keyNote = "Still saving the last one."; return false }
+    keyNote = ""
+    keyRun = EndpointKey.run(keeper !== null ? keeper : ed, verb, url, key)
+    return true
+  }
+  Connections {
+    target: ed.keyRun
+    function onFinished() {
+      var verb = ed.keyRun.command[3]
+      var host = ed.hostOf(ed.keyRun.command[4])
+      // A failure is said even when the address has changed since.
+      if (!ed.keyRun.ok) {
+        ed.keyNote = verb === "set" ? "Not saved for " + host + ": that does not look like a key or an address, or the key file could not be written."
+                                    : "Not cleared for " + host + ": the key file could not be written."
+        return
+      }
+      if (host !== ed.hostOf(ed.url)) return
+      // What is used now: after a clear, a key in the login keyring still is.
+      ed.keyShown = ""
+      ed.afterClear = verb === "clear"
+      ed.showKey()
+    }
+    // A command that never started does not report an exit.
+    function onRunningChanged() {
+      if (ed.keyRun !== null && !ed.keyRun.running && !ed.keyRun.began)
+        ed.keyNote = "Nothing changed: agentvoice could not be run."
+    }
+  }
+  property bool afterClear: false
 
   function run(proc, args) {
     if (proc.running) return
+    proc.forUrl = url
     proc.command = ["agentvoice", "endpoint"].concat(args)
     proc.running = true
   }
+  function showKey() { if (url.trim() !== "") run(keyShowProc, ["key", "show", url]) }
   function refresh() {
     cleanKnown = false
-    if (url.trim() === "") { cleaned = ""; keyShown = ""; return }
+    cleaned = ""
+    keyShown = ""
+    if (url.trim() === "") return
     run(cleanProc, ["clean", url])
-    run(keyShowProc, ["key", "show", url])
+    showKey()
   }
-  onUrlChanged: { models = []; modelsError = ""; result = null; refresh() }
+  onUrlChanged: {
+    models = []; modelsError = ""; result = null; keyNote = ""; afterClear = false
+    // A key pasted for one host is not saved for another.
+    if (keyDraft !== "" && draftHost !== "" && hostOf(url) !== draftHost) {
+      keyDraft = ""
+      keyCleared++
+      keyNote = "The address changed, so the key typed for the old one was dropped."
+    }
+    refresh()
+  }
   Component.onCompleted: refresh()
+  // A test's answer is about one model.
+  onModelChanged: result = null
 
+  // Each remembers the address it was asked about, and an answer for an old
+  // one is dropped.
   Process {
     id: cleanProc
-    stdout: StdioCollector { onStreamFinished: ed.cleaned = String(text).trim() }
-    onExited: function(exitCode, exitStatus) { ed.cleanKnown = exitCode === 0 || exitCode === 1 }
+    property string forUrl: ""
+    stdout: StdioCollector { onStreamFinished: if (cleanProc.forUrl === ed.url) ed.cleaned = String(text).trim() }
+    onExited: function(exitCode, exitStatus) {
+      if (cleanProc.forUrl === ed.url) ed.cleanKnown = exitCode === 0 || exitCode === 1
+      else Qt.callLater(ed.refresh)
+    }
   }
   Process {
     id: keyShowProc
-    stdout: StdioCollector { onStreamFinished: ed.keyShown = String(text).trim() }
+    property string forUrl: ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        if (keyShowProc.forUrl !== ed.url) return
+        ed.keyShown = String(text).trim()
+        if (ed.afterClear && ed.keyShown !== "")
+          ed.keyNote = "A key from the login keyring is still used for this host; remove it there."
+        ed.afterClear = false
+      }
+    }
+    onExited: function(exitCode, exitStatus) { if (keyShowProc.forUrl !== ed.url) Qt.callLater(ed.showKey) }
   }
   Process {
     id: modelsProc
+    property string forUrl: ""
     stdout: StdioCollector {
       onStreamFinished: {
+        if (modelsProc.forUrl !== ed.url) return
         try {
           var d = JSON.parse(String(text))
           ed.models = d.models || []
@@ -111,23 +191,39 @@ Column {
         } catch (e) { ed.models = []; ed.modelsError = "could not read the list" }
       }
     }
+    property bool began: false
+    onStarted: began = true
+    // A command that never started reports no exit, only that it stopped.
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) ed.modelsError = "agentvoice could not be run."
+    }
+    // Its answer was for the old address and is dropped: say so.
+    onExited: function(exitCode, exitStatus) {
+      if (modelsProc.forUrl !== ed.url) ed.modelsError = "The address changed while it was asking. Press List models again."
+    }
   }
   Process {
     id: testProc
+    property string forUrl: ""
+    property string forModel: ""
+    readonly property bool stale: forUrl !== ed.url || forModel !== ed.model
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) ed.result = { ok: false, error: "agentvoice could not be run." }
+    }
+    onExited: function(exitCode, exitStatus) {
+      if (testProc.stale) ed.result = { ok: false, error: "the address or model changed while testing. Press Test again." }
+    }
     stdout: StdioCollector {
       onStreamFinished: {
+        if (testProc.stale) return
         try { ed.result = JSON.parse(String(text)) }
         catch (e) { ed.result = { ok: false, error: "the test did not finish" } }
       }
     }
-  }
-  // The key goes over stdin, never argv: /proc/<pid>/cmdline is readable by
-  // every account on the machine.
-  Process {
-    id: keySetProc
-    stdinEnabled: true
-    onStarted: { write(ed.keyPending + "\n"); ed.keyPending = "" }
-    stdout: StdioCollector { onStreamFinished: ed.keyShown = String(text).trim() }
   }
 
   SettingRow {
@@ -138,12 +234,16 @@ Column {
     foreground: ed.foreground
     fontFamily: ed.fontFamily
     SegmentedChoice {
+      width: parent.width
+      wrap: true
       options: [{ value: "", label: "Custom" }].concat(ed.presets.map(function(p) {
         return { value: p.id, label: p.label } }))
       value: ed.presetFor(ed.cleaned || ed.url)
       foreground: ed.foreground
       fontFamily: ed.fontFamily
       onCommitted: function(v) {
+        // "Custom" is an address typed by hand.
+        if (v === "") { addressField.forceActiveFocus(); addressField.selectAll(); return }
         for (var i = 0; i < ed.presets.length; i++)
           if (ed.presets[i].id === v) ed.edited("endpointUrl", ed.presets[i].url)
       }
@@ -159,7 +259,9 @@ Column {
     Column {
       spacing: Style.space(4)
       TextField {
+        id: addressField
         width: parent.width
+        Accessible.name: "Address"
         text: ed.url
         placeholderText: "localhost:11434, or https://api.example.com/v1"
         foreground: ed.foreground
@@ -174,6 +276,16 @@ Column {
         text: ed.cleaned !== "" ? "Will use " + ed.cleaned
                                 : "That does not look like an address."
         color: ed.cleaned !== "" ? ed.dim : ed.urgent
+        font.family: ed.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        visible: ed.addressNote !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: ed.addressNote
+        color: ed.dim
         font.family: ed.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -218,6 +330,7 @@ Column {
         TextField {
           width: parent.width - listButton.width - parent.spacing
           visible: ed.models.length === 0
+          Accessible.name: "Model"
           text: ed.model
           placeholderText: "model name, e.g. llama3.2"
           foreground: ed.foreground
@@ -230,7 +343,10 @@ Column {
           bordered: true
           foreground: ed.foreground
           fontFamily: ed.fontFamily
-          onClicked: if (ed.url.trim() !== "") ed.run(modelsProc, ["models", ed.url])
+          onClicked: {
+            if (ed.url.trim() === "") ed.modelsError = "an address first"
+            else ed.run(modelsProc, ["models", ed.url])
+          }
         }
       }
       TextField {
@@ -238,6 +354,7 @@ Column {
         visible: ed.customModel && ed.models.length > 0
         text: ed.model
         placeholderText: "type a model name"
+        Accessible.name: "Model name"
         foreground: ed.foreground
         font.family: ed.fontFamily
         onEditingFinished: if (text.trim() !== ed.model) ed.edited("endpointModel", text.trim())
@@ -268,40 +385,60 @@ Column {
           "is used first.\n\nA key is never sent over plain http to a public host."
     foreground: ed.foreground
     fontFamily: ed.fontFamily
-    Row {
-      width: parent.width
-      spacing: Style.space(8)
-      TextField {
-        width: parent.width - saveKey.width - clearKey.width - parent.spacing * 2
-        password: true
-        placeholderText: ed.keyShown !== "" ? ed.keyShown : "paste a key"
-        foreground: ed.foreground
-        font.family: ed.fontFamily
-        // The draft lives on ed, and is emptied from there once saved: read
-        // and cleared only from inside this field, where `text` is its own.
-        onTextChanged: ed.keyDraft = text
-        onAccepted: ed.saveKey()
-        Connections {
-          target: ed
-          function onKeyClearedChanged() { parent.text = "" }
+    Column {
+      spacing: Style.space(4)
+      Row {
+        width: parent.width
+        spacing: Style.space(8)
+        TextField {
+          id: keyField
+          width: parent.width - saveKey.width - (clearKey.visible ? clearKey.width + parent.spacing : 0) - parent.spacing
+          password: true
+          placeholderText: ed.keyShown !== "" ? ed.keyShown : "paste a key"
+          Accessible.name: "API key"
+          foreground: ed.foreground
+          font.family: ed.fontFamily
+          // The draft lives on ed, and is emptied from there once saved: read
+          // and cleared only from inside this field, where `text` is its own.
+          onTextChanged: {
+            ed.keyDraft = text
+            if (text !== "") { ed.draftHost = ed.hostOf(ed.url); ed.keyNote = "" }
+          }
+          onAccepted: ed.saveKey()
+          Connections {
+            target: ed
+            function onKeyClearedChanged() { keyField.text = "" }
+          }
+        }
+        ActionButton {
+          id: saveKey
+          text: "Save"
+          Accessible.name: "Save the API key"
+          bordered: true
+          foreground: ed.foreground
+          fontFamily: ed.fontFamily
+          onClicked: ed.saveKey()
+        }
+        ActionButton {
+          id: clearKey
+          visible: ed.keyShown !== ""
+          text: "Clear"
+          Accessible.name: "Clear the API key"
+          bordered: true
+          foreground: ed.foreground
+          fontFamily: ed.fontFamily
+          onClicked: ed.clearKey_()
         }
       }
-      ActionButton {
-        id: saveKey
-        text: "Save"
-        bordered: true
-        foreground: ed.foreground
-        fontFamily: ed.fontFamily
-        onClicked: ed.saveKey()
-      }
-      ActionButton {
-        id: clearKey
-        visible: ed.keyShown !== ""
-        text: "Clear"
-        bordered: true
-        foreground: ed.foreground
-        fontFamily: ed.fontFamily
-        onClicked: ed.run(keySetProc, ["key", "clear", ed.url])
+      Text {
+        width: parent.width
+        visible: ed.keyNote !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: ed.keyNote
+        color: ed.urgent
+        font.family: ed.fontFamily
+        font.pixelSize: Style.font.caption
       }
     }
   }
@@ -320,28 +457,38 @@ Column {
     onToggled: ed.edited("endpointIsAgent", !checked)
   }
 
-  SliderRow {
-    saveWhenGone: true
+  Grid {
+    id: numbers
     width: parent.width
-    foreground: ed.foreground; fontFamily: ed.fontFamily
-    label: "Gives up after"
-    hint: ed.timeoutS > 0 ? "Seconds with nothing from it before the turn ends."
-                                 : "Default: 120s, or 300s for an agent. A slow local model may need more."
-    value: ed.timeoutS
-    minimum: 0; maximum: 600; stepSize: 10
-    unit: " s"
-    onCommitted: function(v) { ed.edited("endpointTimeoutS", Math.round(v)) }
-  }
+    columns: width >= Style.space(260) ? 2 : 1
+    columnSpacing: Style.space(10)
+    rowSpacing: Style.space(10)
+    readonly property real cell: columns === 2 ? (width - columnSpacing) / 2 : width
 
-  SliderRow {
-    saveWhenGone: true
-    width: parent.width
-    foreground: ed.foreground; fontFamily: ed.fontFamily
-    label: "Turns remembered"
-    hint: "Earlier turns sent again with each request. Each one is re-read, and re-billed on a paid service."
-    value: ed.historyTurns
-    minimum: 0; maximum: 50; stepSize: 1
-    onCommitted: function(v) { ed.edited("endpointHistoryTurns", Math.round(v)) }
+    SliderRow {
+      saveWhenGone: true
+      width: numbers.cell
+      foreground: ed.foreground; fontFamily: ed.fontFamily
+      label: "Gives up after"
+      hint: ed.timeoutS > 0 ? "Seconds with nothing from it before the turn ends."
+                                   : "Default: 120s, or 300s for an agent. A slow local model may need more."
+      value: ed.timeoutS
+      minimum: 0; maximum: 600; stepSize: 10
+      unit: " s"
+      onCommitted: function(v) { ed.edited("endpointTimeoutS", Math.round(v)) }
+    }
+
+    SliderRow {
+      saveWhenGone: true
+      width: numbers.cell
+      foreground: ed.foreground; fontFamily: ed.fontFamily
+      label: "Turns remembered"
+      hint: "Earlier turns sent again with each request. Each one is re-read, and re-billed on a paid service."
+      value: ed.historyTurns
+      minimum: 0; maximum: 50; stepSize: 1
+      unit: ""
+      onCommitted: function(v) { ed.edited("endpointHistoryTurns", Math.round(v)) }
+    }
   }
 
   Row {
@@ -355,8 +502,10 @@ Column {
       fontFamily: ed.fontFamily
       onClicked: {
         ed.result = null
-        if (ed.url.trim() !== "" && ed.model.trim() !== "")
+        if (ed.url.trim() !== "" && ed.model.trim() !== "") {
+          if (!testProc.running) testProc.forModel = ed.model
           ed.run(testProc, ["test", ed.url, ed.model])
+        }
         else ed.result = { ok: false, error: "an address and a model first" }
       }
     }

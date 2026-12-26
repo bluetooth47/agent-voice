@@ -77,6 +77,7 @@ ShellRoot {
     // A card on the new layout; the whole agent on the old one.
     function section(root, title) {
       if (tabs) {
+        if (title === "Permissions") title = "Permission"
         if (title === "Collab") return at("crew", "") ? find(root, function(i) { return i.objectName === "agent-collab" }) : null
         if (title === "Agent") return at("agents", "setup") ? find(root, function(i) { return i.objectName === "roster-" + agentNow }) : null
         if (!at("agents", sectionTab(title))) return null
@@ -129,7 +130,7 @@ ShellRoot {
     }
     property var pendingSel: null
     function selector(root, selLabel, label) {
-      var sel = find(root, function(i) { return i.label === selLabel && i.placeholder !== undefined && i.committed !== undefined })
+      var sel = find(root, function(i) { return (i.label === selLabel || i.accessibleName === selLabel) && i.placeholder !== undefined && i.committed !== undefined })
       pendingSel = sel
       clickItem(sel, label)
     }
