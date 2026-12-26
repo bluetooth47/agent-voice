@@ -13,7 +13,7 @@ import qs.Ui
 // piece stands against the others, and `chars`, its size, both optional.
 // Every text is someone's file, so it is drawn as plain text.
 //
-// `concealed` (M16, Agent details → Advanced): each piece shows its label,
+// `concealed` (M16, Agents → Advanced): each piece shows its label,
 // source and size, and its text only once its own Show is pressed (or
 // `revealAll` is set), so the whole prompt is never on screen by accident.
 Column {

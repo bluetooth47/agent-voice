@@ -15,7 +15,7 @@ import re
 
 from qml_scan import ROOT, overlay_qml, scan
 
-DETAILS = ROOT / "pages" / "AgentDetailsPage.qml"
+DETAILS = ROOT / "pages" / "AgentToolsTab.qml"
 COMMUNAL = ROOT / "pages" / "CommunalPage.qml"
 
 

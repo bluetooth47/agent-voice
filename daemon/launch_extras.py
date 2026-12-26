@@ -1,6 +1,6 @@
 """Extra flags and environment variables for an agent's program (phase M17).
 
-Agent details → Advanced lets the person add flags to the command line an
+Agents → Advanced lets the person add flags to the command line an
 agent's program starts with, and environment variables to its process. Both
 are a way round everything else Agent Voice decides: one flag switches off
 the permission hook (`--bare`, `--dangerously-skip-permissions`), one
@@ -310,7 +310,7 @@ def checked(program: str, args) -> list[str]:
         return []
     why = refusal(program, args)
     if why is not None:
-        raise LaunchRefused(f"Agent Voice did not start it: {why}. Clear it on Agent details, "
+        raise LaunchRefused(f"Agent Voice did not start it: {why}. Clear it on Agents, "
                             f"Advanced.")
     return list(args)
 
@@ -403,7 +403,7 @@ def checked_env(program: str, env) -> dict:
         return {}
     if not isinstance(env, dict) or len(env) > ENV_MAX:
         raise LaunchRefused("Agent Voice did not start it: its environment variables cannot be "
-                            "read. Clear them on Agent details, Advanced.")
+                            "read. Clear them on Agents, Advanced.")
     for name, value in env.items():
         why = env_refusal(name)
         if why is None and (not isinstance(value, str) or "\x00" in value

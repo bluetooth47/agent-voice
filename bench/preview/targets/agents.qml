@@ -11,12 +11,12 @@
 // hazel, echo-local, nova, atlas, max, sage); --live-config with the real
 // shell.json works too if it has a "sora".
 //
-// What it is for: an agent that shut itself after every save (the Repeater
-// was handed a new array on any settings reload and rebuilt every block), a
-// dropdown that closed under you for the same reason, and -- since M5 --
-// that a save of one agent leaves every other agent's entry exactly as it
-// was. Those only show on the round trip, so a stubbed write could never
-// catch them.
+// What it is for: a control that lost its place after every save (a Repeater
+// handed a new array rebuilds everything under it), a dropdown that closed
+// under you for the same reason, a half-typed name saved onto the agent
+// picked next, and that a save of one agent leaves every other agent's
+// entry exactly as it was. Those only show on the round trip, so a stubbed
+// write could never catch them.
 import QtQuick
 import QtTest
 import Quickshell
@@ -62,10 +62,6 @@ ShellRoot {
       return null
     }
     function content() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
-    // An agent's strip, by id ("main" for the main agent).
-    function strip(id) {
-      return find(content(), function(i) { return i.agentId === id && i.pills !== undefined && i.pg !== undefined })
-    }
     function cardIn(root, title) {
       return find(root, function(i) { return i.title === title && i.highlighted !== undefined })
     }
@@ -77,10 +73,27 @@ ShellRoot {
       var y = item.mapToItem(f.contentItem, 0, 0).y
       f.contentY = Math.max(0, Math.min(y - 40, f.contentHeight - f.height))
     }
-    function header(st, label) {
-      reveal(st)
-      console.warn("PREVIEW click " + label)
-      input.mouseClick(st, st.width / 2, 12, Qt.LeftButton, Qt.NoModifier, -1)
+    function roster(id) { return find(content(), function(i) { return i.objectName === "roster-" + id }) }
+    // The item around the chosen agent's tabs, if it is `id`'s.
+    function tabsOf(id) { return find(content(), function(i) { return i.objectName === "agent-" + id }) }
+    // Setup, built again for each agent: the same item means it was not.
+    function setupTab() { return find(content(), function(i) { return i.runOn !== undefined && i.write !== undefined }) }
+    function rowOrSlider(label) { return find(content(), function(i) { return i.label === label && i.unit === "%" }) }
+    function findLast(name) {
+      var hit = null
+      find(content(), function(i) { if (i.objectName === name) hit = i; return false })
+      return hit
+    }
+    function switchIn(root) { return find(root, function(i) { return i.trackWidth !== undefined && i.toggled !== undefined }) }
+    function field(root, label) {
+      return find(rowIn(root, label), function(i) { return i.placeholderText !== undefined && i.editingFinished !== undefined })
+    }
+    // Keys go to the overlay's card, as the real shell's focus would.
+    property var keyInput: null
+    function key(k, mods) {
+      if (!keyInput) keyInput = Qt.createQmlObject("import QtTest; TestEvent {}", overlay.pageScroll.contentItem)
+      for (var i = overlay.pageScroll; i; i = i.parent) if (i.objectName === "settingsCard") i.forceActiveFocus()
+      keyInput.keyClick(k, mods === undefined ? Qt.NoModifier : mods, -1)
     }
     function clickItem(b, label) {
       if (!b) { check(false, "found " + label); return false }
@@ -139,174 +152,229 @@ ShellRoot {
     // Ticks after the settings first loaded: a click sent while the overlay
     // is still coming up lands on nothing.
     property int warm: 0
+    readonly property var steps: [
+      function() {
+        var b = {}
+        for (var i = 0; i < overlay.voiceAgents.length; i++)
+          b[overlay.agentId(overlay.voiceAgents[i])] = JSON.stringify(overlay.voiceAgents[i])
+        overlay.before = b
+        check(roster("sora") && roster("sora").chosen && !roster("main").chosen, "the deep link chose sora")
+        check(overlay.detailsTab === "setup", "on Setup")
+        check(roster("sora").chips.length >= 3, "her card has its pills (" + roster("sora").chips.map(function(p) { return p.text }).join(" | ") + ")")
+        for (var t of ["Identity", "Permissions", "Voice", "While it works"])
+          check(cardIn(tabsOf("sora"), t) !== null, "sora has her " + t + " card")
+        check(cardIn(tabsOf("sora"), "Endpoint") === null, "and no Endpoint card")
+        held = setupTab()
+        openSelector(cardIn(tabsOf("sora"), "Identity"), "Effort")
+      },
+      function() { choose((agent("sora") || {}).effort === "high" ? "low" : "high", "sora effort") },
+      function() {
+        check(["high", "low"].indexOf((agent("sora") || {}).effort) >= 0, "the effort was saved and read back")
+        check(setupTab() === held, "Setup was not rebuilt by the save")
+        clickIn(cardIn(tabsOf("sora"), "Voice"), "Its own", "sora speed: its own")
+      },
+      function() {
+        check(Number((agent("sora") || {}).speed) >= 50, "its own speed was saved (" + (agent("sora") || {}).speed + ")")
+        check(find(tabsOf("sora"), function(i) { return i.label === "Speed" && i.unit === "%" }) !== null, "its speed slider is shown")
+        var d = dropdownIn(rowIn(cardIn(tabsOf("sora"), "Voice"), "Voice"))
+        check(d !== null, "its voice dropdown is drawn")
+        if (d) { d.open(); heldDrop = d }
+      },
+      function() {
+        check(heldDrop && heldDrop.popupOpen, "the voice dropdown opened")
+        overlay.put("chimes", overlay.setting("chimes", true) !== true)
+      },
+      function() {
+        check(heldDrop && heldDrop.popupOpen, "the dropdown stayed open through an unrelated save")
+        if (heldDrop) heldDrop.close()
+        clickIn(cardIn(tabsOf("sora"), "Voice"), "Same as the main agent", "speed back to main")
+      },
+      function() {
+        check(Number((agent("sora") || {}).speed || 0) === 0, "speed back to following the main agent")
+        // Typed, and another agent picked before the box is left.
+        var f = field(cardIn(tabsOf("sora"), "Identity"), "Name")
+        check(f !== null, "her name box is found")
+        if (f) { f.forceActiveFocus(); f.text = "Sora Typed" }
+        clickItem(roster("hazel"), "hazel's card")
+      },
+      function() {
+        check(roster("hazel").chosen, "a click on a card chooses it")
+        check((agent("sora") || {}).label === "Sora Typed", "the half-typed name was saved on sora (" + (agent("sora") || {}).label + ")")
+        check(JSON.stringify(agent("hazel")) === overlay.before["hazel"], "and hazel's entry was not touched")
+        var f = field(cardIn(tabsOf("hazel"), "Identity"), "Name")
+        check(f && f.text === "Hazel", "hazel's box shows her own name (" + (f ? f.text : "none") + ")")
+        clickItem(roster("main"), "the main agent's card")
+      },
+      function() {
+        var m = tabsOf("main")
+        check(rowIn(cardIn(m, "Identity"), "Wake phrase") !== null, "the main agent has its wake phrase")
+        check(rowIn(cardIn(m, "Voice"), "Voice") !== null, "and its voice")
+        check(find(m, function(i) { return i.label === "Speaking speed" && i.unit === "%" }) !== null, "and its speaking speed")
+        check(switchIn(roster("main")) === null, "and no switch on its card")
+        openSelector(cardIn(m, "Identity"), "Effort")
+      },
+      function() { choose("low", "main effort low") },
+      function() {
+        var eff = overlay.setting("agentEfforts", {})
+        check(eff && eff.claude === "low", "the main effort was saved per program (" + JSON.stringify(eff) + ")")
+        key(Qt.Key_BracketRight)
+      },
+      function() {
+        check(roster("sora").chosen, "] goes to the next agent")
+        key(Qt.Key_3)
+      },
+      function() {
+        check(overlay.detailsTab === "tools", "3 opens Tools & skills")
+        key(Qt.Key_BracketLeft); key(Qt.Key_BracketLeft)
+      },
+      function() {
+        check(roster("sage").chosen && overlay.detailsTab === "tools", "[ goes back, round to the last, on the same tab")
+        clickItem(find(content(), function(i) { return i.label === "All" && i.clicked !== undefined }), "All")
+      },
+      function() {
+        check(overlay.detailsTab === "all", "All opens")
+        check(tabsOf(overlay.detailsAgent) === null, "All has no tabs")
+        check(find(content(), function(i) { return i.text === "Trash" || i.title === "Trash" }) !== null, "All has the trash")
+        clickItem(roster("echo-local"), "echo's card")
+      },
+      function() {
+        check(roster("echo-local").chosen && overlay.detailsTab !== "all", "a card leaves All (" + overlay.detailsTab + ")")
+        key(Qt.Key_1)
+      },
+      function() {
+        var e = tabsOf("echo-local")
+        check(cardIn(e, "Endpoint") !== null, "the endpoint agent has the Endpoint card")
+        check(cardIn(e, "Permissions") === null, "and no Permissions card")
+        clickItem(switchIn(roster("nova")), "nova's switch")
+      },
+      function() {
+        check((agent("nova") || {}).enabled === true, "the roster's switch turned nova on")
+        check(roster("echo-local").chosen, "and did not choose it")
+        clickItem(switchIn(roster("nova")), "nova's switch, back")
+      },
+      function() {
+        check((agent("nova") || {}).enabled === false, "and off again")
+        overlay.goTo("agents", "atlas", "advanced")
+      },
+      function() {
+        // A slider moved by key, and another agent picked at once: saved,
+        // and on the agent it was moved for.
+        var sl = find(find(content(), function(i) { return i.objectName === "set-idleTimeoutS" }), function(i) { return i.nudge !== undefined })
+        check(sl !== null, "the hung-turn slider is there")
+        // Max is given the very value the key is heading for: it must not
+        // pass for atlas's own.
+        overlay.setAgentField("max", "idleTimeoutS", 120)
+        if (sl) sl.nudge(3)
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check((agent("atlas") || {}).idleTimeoutS === 120, "the slider's change was saved on atlas (" + (agent("atlas") || {}).idleTimeoutS + ")")
+        check((agent("max") || {}).idleTimeoutS === 120, "and max kept its own")
+        overlay.put("voiceAgents", overlay.voiceAgents.map(function(a) {
+          var c = JSON.parse(JSON.stringify(a))
+          if (c.id === "max") delete c.idleTimeoutS
+          return c
+        }))
+        overlay.goTo("agents", "atlas", "setup")
+      },
+      function() {
+        clickIn(cardIn(tabsOf("atlas"), "Voice"), "Its own", "atlas speed: its own")
+      },
+      function() {
+        var sl = find(rowOrSlider("Speed"), function(i) { return i.nudge !== undefined })
+        check(sl !== null, "atlas's speed slider is there")
+        if (sl) { sl.nudge(-4); sl.dropKeys(); sl.nudge(2) }
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check(Number((agent("atlas") || {}).speed) === 120, "a speed moved by key was saved on atlas (" + (agent("atlas") || {}).speed + ")")
+        check(Number((agent("max") || {}).speed) === 130, "and max kept its own (" + (agent("max") || {}).speed + ")")
+        // Two entries with one id: the one picked is the one written.
+        var l = JSON.parse(JSON.stringify(overlay.voiceAgents))
+        l.push({ id: "max", name: "maxine", label: "Second Max", agent: "claude" })
+        overlay.put("voiceAgents", l)
+      },
+      function() {
+        clickItem(findLast("roster-max"), "the second max's card")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("max"), "Identity"), "Name")
+        check(f && f.text === "Second Max", "Setup is the second one's (" + (f ? f.text : "none") + ")")
+        overlay.goTo("agents", "max", "setup")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("max"), "Identity"), "Name")
+        check(f && f.text === "Max", "a link to the id opens the first, Setup too (" + (f ? f.text : "none") + ")")
+        clickItem(findLast("roster-max"), "the second max again")
+      },
+      function() {
+        overlay.goTo("agents", "", "tools")
+      },
+      function() {
+        var tools = find(content(), function(i) { return i.objectName === "toolsTab" })
+        check(tools && !tools.enabled, "Tools & skills is read only for an entry not in use")
+        overlay.goTo("agents", "", "advanced")
+      },
+      function() {
+        var sl = find(find(content(), function(i) { return i.objectName === "set-idleTimeoutS" }), function(i) { return i.nudge !== undefined })
+        if (sl) sl.nudge(1)
+      },
+      function() {
+        var l = overlay.voiceAgents, last = l[l.length - 1]
+        check(last.idleTimeoutS === 100 && (agent("max") || {}).idleTimeoutS === undefined,
+              "its launch setting is written on it alone (" + last.idleTimeoutS + ")")
+        overlay.put("voiceAgents", JSON.parse(JSON.stringify(l.slice(0, -1))))
+      },
+      function() {
+        // The three settings that moved to the Crew map.
+        overlay.goTo("crew", "sora")
+      },
+      function() {
+        var c = find(content(), function(i) { return i.objectName === "agent-collab" })
+        check(c !== null, "the Crew map's panel has sora's three settings")
+        clickIn(c, "Quietly", "sora collaboration: quietly")
+      },
+      function() {
+        check((agent("sora") || {}).collaboration === "allow", "saved on sora (" + (agent("sora") || {}).collaboration + ")")
+        overlay.goTo("crew", "main")
+      },
+      function() {
+        clickIn(find(content(), function(i) { return i.objectName === "agent-collab" }), "Quietly", "main collaboration: quietly")
+      },
+      function() {
+        check(overlay.setting("mainCollaboration", "") === "allow", "and the main agent's own key (" + overlay.setting("mainCollaboration", "") + ")")
+        overlay.goTo("agents", "hazel", "tools")
+      },
+      function() {
+        clickIn(content(), "Tools for every agent: Communal → Tools ›", "the link to every agent's tools")
+      },
+      function() {
+        check(overlay.page === "communal" && overlay.communalTab === "tools", "it opens Communal → Tools")
+        // Nobody but sora and nova was touched; sora lost nothing.
+        for (var id in overlay.before) {
+          if (id === "sora" || id === "atlas") continue     // changed above
+          check(JSON.stringify(agent(id)) === overlay.before[id], id + "'s entry is byte for byte as it was")
+        }
+        var was = JSON.parse(overlay.before["sora"] || "{}"), now = agent("sora") || {}
+        var lost = Object.keys(was).filter(function(k) { return !(k in now) })
+        check(lost.length === 0, "sora kept every field (" + (lost.join(", ") || "none lost") + ")")
+        check(JSON.stringify(now.futureField) === JSON.stringify(was.futureField), "including a field this build does not know")
+        overlay.goTo("listening", "")
+      },
+      function() { clickIn(content(), "Agents ›", "Listening → Agents") },
+      function() {
+        check(overlay.page === "agents" && roster("main").chosen, "the link opens the main agent")
+        console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
+      }
+    ]
 
     Timer {
       interval: 1500
       repeat: true
       running: true
       onTriggered: {
-        if (!overlay.store.loaded || ++overlay.warm < 3) return
-        overlay.step++
-        var c = overlay.content()
-        switch (overlay.step) {
-        case 1:
-          // Every entry as it was, to compare at the end.
-          var b = {}
-          for (var i = 0; i < overlay.voiceAgents.length; i++)
-            b[overlay.agentId(overlay.voiceAgents[i])] = JSON.stringify(overlay.voiceAgents[i])
-          overlay.before = b
-          var k = overlay.strip("sora")
-          overlay.check(k !== null, "sora's strip is drawn")
-          overlay.check(k && k.expanded, "the deep link opened sora")
-          overlay.check(overlay.strip("main") && !overlay.strip("main").expanded, "the main agent starts shut")
-          overlay.check(k && k.pills.length >= 3, "sora's strip has its pills (" + (k ? k.pills.map(function(p) { return p.text }).join(" | ") : "") + ")")
-          for (var t of ["Identity", "Permissions", "Voice", "Tools", "Collaboration, notes & chats", "Agent"])
-            overlay.check(overlay.cardIn(k, t) !== null, "sora has its " + t + " card")
-          overlay.check(overlay.cardIn(k, "Endpoint") === null, "and no Endpoint card")
-          overlay.held = k
-          overlay.openSelector(overlay.cardIn(k, "Identity"), "Effort")
-          break
-        case 2:
-          var target = (overlay.agent("sora") || {}).effort === "high" ? "low" : "high"
-          overlay.choose(target, "sora effort " + target)
-          break
-        case 4:
-          var k4 = overlay.strip("sora")
-          var saved = overlay.agent("sora") || {}
-          overlay.check(saved.effort === "high" || saved.effort === "low",
-                        "the effort was saved and read back (" + saved.effort + ")")
-          overlay.check(k4 && k4.expanded, "sora is still open after the save")
-          overlay.check(k4 === overlay.held, "sora's strip was not rebuilt")
-          overlay.clickIn(overlay.cardIn(k4, "Voice"), "Its own", "sora speed: its own")
-          break
-        case 7:
-          var k7 = overlay.strip("sora")
-          var s7 = overlay.agent("sora") || {}
-          overlay.check(Number(s7.speed) >= 50, "its own speed was saved (" + s7.speed + ")")
-          overlay.check(k7 && k7.expanded, "sora still open after the speed save")
-          var knob = overlay.find(k7, function(i) { return i.label === "Speed" && i.unit === "%" })
-          overlay.check(knob !== null, "its speed slider is shown")
-          // Open its voice dropdown, then save something unrelated.
-          var d = overlay.dropdownIn(overlay.rowIn(overlay.cardIn(k7, "Voice"), "Voice"))
-          overlay.check(d !== null, "its voice dropdown is drawn")
-          if (d) { d.open(); overlay.heldDrop = d }
-          break
-        case 8:
-          overlay.check(overlay.heldDrop && overlay.heldDrop.popupOpen, "the voice dropdown opened")
-          overlay.put("chimes", overlay.setting("chimes", true) !== true)
-          break
-        case 11:
-          overlay.check(overlay.heldDrop && overlay.heldDrop.popupOpen,
-                        "the dropdown stayed open through an unrelated save")
-          if (overlay.heldDrop) overlay.heldDrop.close()
-          overlay.clickIn(overlay.cardIn(overlay.strip("sora"), "Voice"), "Same as the main agent", "speed back to main")
-          break
-        case 14:
-          overlay.check(Number((overlay.agent("sora") || {}).speed || 0) === 0, "speed back to following the main agent")
-          // A tool chip: sora's desktop tools are "on"; one click is "off".
-          overlay.clickIn(overlay.cardIn(overlay.strip("sora"), "Tools"), "Desktop tools", "sora desktop tools chip")
-          break
-        case 17:
-          var t17 = (overlay.agent("sora") || {}).tools || {}
-          overlay.check(t17.desktop === "off", "the chip saved desktop: off (" + JSON.stringify(t17) + ")")
-          overlay.check(overlay.strip("sora") === overlay.held, "and sora's strip was not rebuilt")
-          var m = overlay.strip("main")
-          overlay.check(m !== null, "the main strip is drawn")
-          if (m && !m.expanded) overlay.header(m, "main header")
-          break
-        case 18:
-          var m18 = overlay.strip("main")
-          overlay.check(m18 && m18.expanded, "the main agent opens from its header")
-          var phrase = overlay.rowIn(overlay.cardIn(m18, "Identity"), "Wake phrase")
-          overlay.check(phrase !== null, "the main agent has its wake phrase")
-          overlay.check(overlay.rowIn(overlay.cardIn(m18, "Voice"), "Voice") !== null, "the main agent has its voice")
-          overlay.check(overlay.find(m18, function(i) { return i.label === "Speaking speed" && i.unit === "%" }) !== null,
-                        "the main agent has its speaking speed")
-          overlay.check(overlay.strip("sora") && overlay.strip("sora").expanded, "opening main left sora open")
-          overlay.held = m18
-          overlay.openSelector(overlay.cardIn(m18, "Identity"), "Effort")
-          break
-        case 19:
-          overlay.choose("low", "main effort low")
-          break
-        case 21:
-          var m21 = overlay.strip("main")
-          var eff = overlay.setting("agentEfforts", {})
-          overlay.check(eff && eff.claude === "low", "the main effort was saved per program (" + JSON.stringify(eff) + ")")
-          overlay.check(m21 && m21.expanded && m21 === overlay.held, "the main agent is still open, not rebuilt")
-          overlay.check(overlay.strip("sora") && overlay.strip("sora").expanded, "sora is still open after a main save")
-          // Shutting one stays shut through a save.
-          overlay.header(overlay.strip("sora"), "sora header (close)")
-          break
-        case 22:
-          overlay.put("voiceSpeed", Number(overlay.setting("voiceSpeed", 100)) === 130 ? 125 : 130)
-          break
-        case 25:
-          overlay.check(overlay.strip("sora") && !overlay.strip("sora").expanded, "sora stays shut through a save")
-          overlay.check(Number(overlay.setting("voiceSpeed", 0)) >= 125, "main speed saved and read back")
-          // The endpoint agent: its own card, no permissions.
-          var e = overlay.strip("echo-local")
-          if (e && !e.expanded) overlay.header(e, "echo header")
-          break
-        case 26:
-          var e26 = overlay.strip("echo-local")
-          overlay.check(e26 && e26.expanded, "the endpoint agent opens")
-          overlay.check(overlay.cardIn(e26, "Endpoint") !== null, "it has the Endpoint card")
-          overlay.check(overlay.cardIn(e26, "Permissions") === null, "and no Permissions card")
-          var chip = overlay.find(overlay.cardIn(e26, "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Desktop tools") === 0 })
-          overlay.check(chip !== null && chip.opacity < 1, "its tool chips are drawn disabled, not hidden")
-          // The deep link for tools marks that agent's Tools card.
-          overlay.goTo("agents", "hazel", "tools")
-          break
-        case 27:
-          var h = overlay.strip("hazel")
-          overlay.check(h && h.expanded, "the tools deep link opened hazel")
-          overlay.check(h && overlay.cardIn(h, "Tools").highlighted, "and marked its Tools card")
-          overlay.clickIn(overlay.content(), "For every agent: Communal → Tools ›", "hazel's Tools card link")
-          break
-        case 28:
-          overlay.check(overlay.page === "communal" && overlay.communalTab === "tools", "the link opens Communal → Tools")
-          var row = overlay.find(overlay.content(), function(i) { return i.label === "Desktop tools" && i.checked !== undefined })
-          overlay.check(row !== null, "Communal → Tools has the desktop tools switch")
-          overlay.held = overlay.setting("desktopTools", false)
-          var sw = row ? overlay.find(row, function(i) { return i.trackWidth !== undefined && i.toggled !== undefined }) : null
-          overlay.clickItem(sw, "desktop tools for every agent")
-          break
-        case 31:
-          overlay.check(overlay.setting("desktopTools", false) === !overlay.held, "desktopTools was written from Communal")
-          overlay.goTo("agents", "")
-          break
-        case 32:
-          overlay.check(overlay.findAny(overlay.content(), function(i) { return i.title === "ON THE DESKTOP" }) === null,
-                        "the Agents page has no \"On the desktop\" group")
-          // Nobody but sora was touched; sora lost nothing it did not change.
-          var after = {}
-          for (var j = 0; j < overlay.voiceAgents.length; j++)
-            after[overlay.agentId(overlay.voiceAgents[j])] = overlay.voiceAgents[j]
-          for (var id in overlay.before) {
-            if (id === "sora") continue
-            overlay.check(JSON.stringify(after[id]) === overlay.before[id], id + "'s entry is byte for byte as it was")
-          }
-          var was = JSON.parse(overlay.before["sora"] || "{}")
-          var now = after["sora"] || {}
-          var lost = Object.keys(was).filter(function(key) { return !(key in now) })
-          overlay.check(lost.length === 0, "sora kept every field (" + (lost.join(", ") || "none lost") + ")")
-          overlay.check(JSON.stringify(now.futureField) === JSON.stringify(was.futureField),
-                        "including a field this build does not know")
-          overlay.goTo("listening", "")
-          break
-        case 33:
-          overlay.check(overlay.find(overlay.content(), function(i) { return i.label === "Wake phrase" && i.stacked !== undefined }) !== null,
-                        "the Listening page points to Agents for the phrase")
-          overlay.clickIn(overlay.content(), "Agents ›", "Listening → Agents")
-          break
-        case 34:
-          overlay.check(overlay.page === "agents", "the link goes to the Agents page")
-          var m34 = overlay.strip("main")
-          overlay.check(m34 && m34.expanded, "and opens the main agent")
-          console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
-          break
-        }
+        if (!overlay.store.loaded || ++overlay.warm < 3 || overlay.store.busy) return
+        if (overlay.step < overlay.steps.length) overlay.steps[overlay.step++]()
       }
     }
   }

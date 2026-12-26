@@ -285,7 +285,7 @@ Item {
     if (d.toDateString() === today.toDateString()) return Qt.formatTime(d, "h:mm AP")
     return Qt.formatDateTime(d, "MMM d, h:mm AP")
   }
-  // On one agent's list (Agent details), how a chat it does not own came
+  // On one agent's list, how a chat it does not own came
   // to be there, as the list said before M18.
   function relationOf(c) {
     if (view.scope !== "agent" || view.ownerOf(c) === view.scopeAgent) return ""

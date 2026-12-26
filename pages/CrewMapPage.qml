@@ -54,7 +54,8 @@ Column {
     var out = ["main"]
     for (var i = 0; i < page.s.voiceAgents.length; i++) {
       var id = page.s.agentId(page.s.voiceAgents[i])
-      if (out.indexOf(id) < 0) out.push(id)
+      // No id yet: it cannot be linked.
+      if (id !== "" && out.indexOf(id) < 0) out.push(id)
     }
     return out
   }
@@ -1388,6 +1389,34 @@ Column {
       if (o !== id && !isQuarantined(o) && !teamIn(page.plan, o)) out.push({ value: o, label: "Team up with " + labelOf(o) })
     }
     return out
+  }
+  // One agent's own three settings here, by the AgentContext of the agent
+  // clicked. The defaults are left out of an entry.
+  function writeAgent(a, field, value) {
+    if (a.isMain) {
+      switch (field) {
+      case "collaboration": s.put("mainCollaboration", value); break
+      case "acceptsWork": s.put("mainAcceptsWork", value); break
+      case "chatSearch": s.put("mainChatSearch", value); break
+      }
+      return
+    }
+    if (a.index < 0) return
+    switch (field) {
+    case "collaboration": s.updateAgent(a.index, "collaboration", value === "announce" ? undefined : value); break
+    case "acceptsWork": s.updateAgent(a.index, "acceptsWork", value ? undefined : false); break
+    // "all" arrives only from ToolSwitches' question (its onConfirmed).
+    case "chatSearch": s.updateAgent(a.index, "chatSearch", value === "own" ? undefined : value); break
+    }
+  }
+  // goTo("crew", id): that agent, clicked.
+  function openLinked() {
+    if (page.s.focusAgent !== "") page.select({ kind: "agent", id: page.s.focusAgent })
+  }
+  Component.onCompleted: openLinked()
+  Connections {
+    target: page.s
+    function onFocusAgentChanged() { page.openLinked() }
   }
   function selectedAgent() {
     var sel = page.selected
@@ -2916,6 +2945,78 @@ Column {
     }
   }
 
+  // --- one agent's own three settings ---------------------------------------------
+  // How it works with the others: not a link's, so here whether the crew is
+  // drawn, listed, or cannot be read. The agent clicked, or one picked here
+  // where there is no map to click.
+  SettingRow {
+    width: parent.width
+    stacked: true
+    visible: !page.readable || page.view === "table"
+    label: "How an agent works with the others"
+    hint: "Whether it starts collaboration, takes work, and searches saved chats."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    SegmentedChoice {
+      width: parent.width
+      wrap: true
+      options: page.ids.map(function(id) { return { value: id, label: page.labelOf(id) } })
+      value: page.selectedAgent()
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      onCommitted: function(v) { page.select({ kind: "agent", id: v }) }
+    }
+  }
+  // Built again for each agent clicked, with an AgentContext that stays
+  // on that agent, so a pick or an open question never moves to another.
+  Loader {
+    id: collabLoader
+    width: parent.width
+    readonly property string aid: page.appIds.indexOf(page.selectedAgent()) >= 0 ? "" : page.selectedAgent()
+    readonly property var builtFor: ({ id: "" })
+    active: false
+    visible: active
+    onAidChanged: renew()
+    Component.onCompleted: renew()
+    function renew() {
+      active = false
+      builtFor.id = aid
+      active = aid !== ""
+    }
+    sourceComponent: Card {
+      objectName: "agent-collab"
+      title: "How " + who.label + " works with the others"
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      AgentContext { id: who; s: page.s; agentId: collabLoader.builtFor.id }
+      ToolSwitches {
+        width: parent.width
+        program: who.program
+        collaboration: who.collaboration
+        acceptsWork: who.acceptsWork
+        chatSearch: who.chatSearch
+        agentLabel: who.label
+        quarantined: page.readable ? page.isQuarantined(who.agentId) : "unreadable"
+        chatsSaved: page.s.setting("saveChats", false) === true
+        foreground: page.s.foreground
+        accent: page.s.accent
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+        onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
+        onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
+        onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
+      }
+      ActionButton {
+        text: who.label + "'s other settings →"
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        fontSize: Style.font.caption
+        onClicked: page.s.goTo("agents", who.agentId)
+      }
+    }
+  }
+
   // --- the links, as a table ------------------------------------------------------
   Card {
     width: parent.width
@@ -3124,7 +3225,7 @@ Column {
   // Tasks between agents (collab.py): what one asked, delegated or passed
   // to another, open first, then the last few finished. Here because a task
   // only travels along a link above and is judged against it at every step;
-  // until the Chats tab went it sat on each agent's Agent details → Chats,
+  // until the Chats tab went it sat on each agent's Agents → Chats,
   // filtered to that agent. Read from the state file's `tasks` (s.vTasks);
   // Cancel is `agentvoice tasks cancel ID`, the one the CLI offers.
   readonly property var collaborationTasks: {

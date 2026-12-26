@@ -7,7 +7,7 @@ import Quickshell.Io
 // Restore from the trash list, gives the agent back whole.
 //
 // Here, beside the settings store, rather than on a page, for two reasons.
-// The Agents page and Agent details both remove and restore agents, and a
+// An agent is removed on its Advanced tab and put back from two places, and a
 // second copy of this would be a second set of the races the Phase 10
 // review found. And a page is dropped the moment another is shown, which
 // took an operation in flight and the Undo with it.
@@ -210,6 +210,14 @@ Item {
     var entry = {}
     for (var k in a) entry[k] = a[k]
     entry.id = s.agentId(a)
+    // Two entries with one id share one folder: a reset of the second would
+    // take the first one's away.
+    for (var i = 0; i < s.voiceAgents.length; i++)
+      if (i !== index && s.agentId(s.voiceAgents[i] || {}) === entry.id) {
+        af.note = "Not reset: another agent has the id " + entry.id + " too, and they share one folder. " +
+                  "Remove one of them first."
+        return
+      }
     if (pending("reset", entry.id) || pending("trash", entry.id)) return
     op(["reset", entry.id, "--line"], JSON.stringify(entry) + "\n",
        { verb: "reset", id: entry.id, index: index, label: s.agentLabel(a) || "this agent" })

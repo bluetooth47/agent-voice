@@ -41,8 +41,9 @@ ShellRoot {
     // the popup's and the readout's up (targets/tourwidget.qml drives those).
     tourDrawn: ["overlay"]
     readonly property var plan: {
-      var all = [["overview"], ["agents"], ["appagents"], ["agentdetails", "main", "prompt"], ["agentdetails", "main", "tools"],
-                 ["agentdetails", "main", "notes"], ["agentdetails", "main", "advanced"],
+      var all = [["overview"], ["agents", "main", "setup"], ["agents", "main", "personality"], ["agents", "main", "tools"],
+                 ["agents", "main", "notes"], ["agents", "main", "advanced"], ["agents", "sora", "setup"], ["agents", "", "all"],
+                 ["appagents"],
                  ["communal", "", "rules"], ["communal", "", "who"], ["communal", "", "preview"], ["communal", "", "tools"],
                  ["communal", "", "skills"], ["communal", "", "notes"], ["communal", "", "chats"],
                  ["crew"], ["chats"], ["listening"], ["conversation"], ["voice"], ["other"], ["about"]]

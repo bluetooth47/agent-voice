@@ -2423,7 +2423,7 @@ LEFTOVER_LINKS = ("the Crew map still has links to or from {id}, left by an agen
                   "`agentvoice app revoke {id}` drops them")
 LEFTOVER_FOLDER = ("a folder named {id} from an agent removed before is still among the "
                    "agents' folders, and approving this one would make it its own; move it "
-                   "to the trash under Folders with no agent on Agent details")
+                   "to the trash under Folders with no agent, in All on the Agents page")
 LEFTOVER_UNREAD = ("whether an agent removed before left links or a folder under its id "
                    "cannot be told ({why})")
 

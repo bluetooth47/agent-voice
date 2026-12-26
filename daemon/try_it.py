@@ -1,6 +1,6 @@
 """Try it: hear an agent's personality before keeping it (phase M6, item 10).
 
-`agentvoice try AGENT` takes the draft from the Agent details page -- its
+`agentvoice try AGENT` takes the draft from the Agents page's Personality tab -- its
 personality and standing instructions as they stand in the boxes, saved or
 not -- and the daemon speaks one sentence in that agent's voice, from a quiet
 side turn that runs on the draft.

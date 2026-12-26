@@ -103,7 +103,7 @@ _SAID = {
     "old_kernel": "Agent Voice did not start {name}: this computer's Linux kernel is too old. "
                   "Application agents need Linux 6.5 or newer.",
     "refused": "{name} was not started: one of its launch settings is never passed. "
-               "Agent details, Advanced, says which.",
+               "Agents, Advanced tab, says which.",
     "hung": "{name} stopped responding, so I stopped it.",
     "hung_work": "{name} was quiet with something it started unfinished, so I stopped it.",
     # A delegated task with nothing seen in flight (rule 3d): no step is

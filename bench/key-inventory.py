@@ -76,14 +76,14 @@ def main() -> int:
     print()
     print("| voiceAgents[i] field | Page | Control (handler) |")
     print("|---|---|---|")
-    agents = scan(ROOT / "pages" / "AgentsPage.qml")
     fields: dict[str, set[str]] = {}
-    for m in re.finditer(r'\bupdateAgent\([^"\n]*?"(\w+)"', agents.nocomment):
-        if agents.clean[m.start()] == agents.src[m.start()]:
-            fields.setdefault(m.group(1), set()).add(("AgentsPage", control_at(agents, m.start())))
+    for agents in scanned:
+        for m in re.finditer(r'\bupdateAgent\([^"\n]*?"(\w+)"', agents.nocomment):
+            if agents.clean[m.start()] == agents.src[m.start()]:
+                fields.setdefault(m.group(1), set()).add((agents.path.stem, control_at(agents, m.start())))
     endpoint = scan(ROOT / "ui" / "EndpointEditor.qml")
     for m in re.finditer(r'\bedited\("(\w+)"', endpoint.nocomment):
-        fields.setdefault(m.group(1), set()).add(("AgentsPage", "EndpointEditor → " + control_at(endpoint, m.start())))
+        fields.setdefault(m.group(1), set()).add(("AgentSetupTab", "EndpointEditor → " + control_at(endpoint, m.start())))
     for key, (fn, page) in homes.items():
         if key.startswith("field:"):
             fields.setdefault(key[len("field:"):], set()).add((page.removesuffix(".qml"), f"overlay function {fn}"))

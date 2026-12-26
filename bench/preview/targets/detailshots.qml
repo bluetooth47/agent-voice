@@ -1,4 +1,4 @@
-// Agent details and Communal in every state they draw (merged plan, Phase
+// The Agents page's tabs and Communal in every state they draw (merged plan, Phase
 // 12, A12-3), for screenshots:
 //
 //   preview.sh --live-config --wait 8 --size 520x720 --shots 4 \
@@ -9,8 +9,8 @@
 // over its 300 characters, its personality is not UTF-8, its instructions
 // file is missing; the communal rules were changed outside Settings, and
 // the communal defaults are a symlink, so saving them fails. There is one
-// agent in the trash and one folder no agent uses. "tab" picks the Agent
-// details tab, "saveChats": false turns saving chats off in the scratch
+// agent in the trash and one folder no agent uses. "tab" picks the
+// agent's tab, "saveChats": false turns saving chats off in the scratch
 // shell.json, "failSave" saves the defaults so the failure shows, and
 // "width" draws the card that many pixels wide. With --config (agents1 or
 // agents8), sora's personality has two trait chips chosen (M6).

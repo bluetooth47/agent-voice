@@ -5,7 +5,7 @@ import qs.Ui
 
 // One agent's voice, read-only: who it is, which voice and speed it speaks
 // at, a ▶ Test, and a link to where it is changed. Voice and speed keep
-// their home on the Agents card (master plan, M25), so this row only reads
+// their home on the agent's Setup tab (master plan, M25), so this row only reads
 // and navigates; it knows nothing about settings, the page wires the signals.
 //
 //   test()     play about a minute of this voice at this speed

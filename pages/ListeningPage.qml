@@ -24,7 +24,7 @@ import "../ui"
 //      bar, and today's wakes and turn-downs.
 //
 // Every key keeps its single home here; the phrase and the openWakeWord
-// model stay on the Agents card, shown with a link. Fine-tuning is folded
+// model stay on the agent's Setup tab, shown with a link. Fine-tuning is folded
 // under each stage's own Advanced, never beside the settings people came
 // for. Testing the wake word is not a stage: it sits underneath.
 Column {
@@ -886,7 +886,7 @@ Column {
               text: "Upstream's own notebook has not been maintained since 2023; this one is " +
                     "patched for current Python and torchaudio.\n\nSave the .onnx it gives you " +
                     "into ~/.local/share/agentvoice/wakewords/ and it appears in the phrase " +
-                    "list on the Agents card, ready for its own verifier. Check it with " +
+                    "list on the main agent's Setup tab, ready for its own verifier. Check it with " +
                     "'agentvoice monitor' before trusting it: this ships openwakeword 0.4.0, " +
                     "and a model built against a newer one should load but has not been proven to."
               color: page.s.dim

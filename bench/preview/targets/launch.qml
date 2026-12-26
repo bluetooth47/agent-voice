@@ -1,4 +1,4 @@
-// Agent details → Advanced: how an agent is launched (master plan, M17),
+// Agents → Advanced: how an agent is launched (master plan, M17),
 // driven by synthetic mouse events (QtTest's TestEvent: the real pointer
 // never moves) through the real page, the real `agentvoice agents flags |
 // env | duplicate | reset | unreset` over a scratch data and config folder,
@@ -139,7 +139,7 @@ ShellRoot {
         var p = overlay.page()
         switch (overlay.step) {
         case 1:
-          overlay.check(p !== null && p.tab === "advanced" && p.target === "main", "Advanced, on the main agent")
+          overlay.check(p !== null && overlay.detailsTab === "advanced" && p.target === "main", "Advanced, on the main agent")
           overlay.check(overlay.row("Extra flags") !== null && overlay.row("Environment variables") !== null,
                         "the flags and environment rows are drawn")
           overlay.check(overlay.knob("Stop a turn after") !== null, "the hung-turn limit is drawn")

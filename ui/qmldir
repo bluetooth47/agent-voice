@@ -1,5 +1,6 @@
 ActionButton 1.0 ActionButton.qml
 AdvancedSection 1.0 AdvancedSection.qml
+AgentRosterCard 1.0 AgentRosterCard.qml
 AgentTabs 1.0 AgentTabs.qml
 BudgetMeter 1.0 BudgetMeter.qml
 Card 1.0 Card.qml

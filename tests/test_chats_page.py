@@ -392,9 +392,9 @@ def test_the_three_privacy_settings_moved_with_their_names():
 
 
 def test_one_browser_in_two_places():
-    """The Chats page and Communal → Chats. Agent details lost its Chats tab:
+    """The Chats page and Communal → Chats. An agent has no Chats tab:
     one agent's chats are the Chats page with its filter set to that agent."""
-    agent = (ROOT / "pages" / "AgentDetailsPage.qml").read_text()
+    agent = "".join(p.read_text() for p in (ROOT / "pages").glob("Agent*.qml"))
     communal = (ROOT / "pages" / "CommunalPage.qml").read_text()
     assert "Chats {" in PAGE and "followSummon: true" in PAGE
     assert "Chats {" not in agent and '{ id: "chats"' not in agent
@@ -433,7 +433,7 @@ def test_no_link_into_agent_details_chats_is_left():
     go = SETTINGS[SETTINGS.index("function goTo(pageId, agent, tab)"):]
     go = go[:go.index("\n  }")]
     assert 'if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }' in go
-    assert "/^(prompt|tools|notes|advanced)$/" in go
+    assert "/^(setup|personality|tools|notes|advanced|all)$/" in go
     for path in ROOT.rglob("*.qml"):
         if "bench" in path.parts:
             continue

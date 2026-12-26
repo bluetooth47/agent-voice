@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// One tab per agent across the top of Agent details (feedback item 9),
+// One tab per agent across the top of the old Agent details page (feedback item 9),
 // replacing the drop-down: every agent is one click away and you can see
 // which one you are on.
 //

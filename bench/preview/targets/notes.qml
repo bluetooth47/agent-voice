@@ -62,13 +62,9 @@ ShellRoot {
       }
       input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
-    // An agent's strip on the Agents page (M5), by id; "main" for the main
-    // agent.
-    function card(id) {
-      return find(content(), function(i) { return i.agentId === id && i.pg !== undefined })
-    }
+    // The chosen agent's Notes tab, if it is `id`'s.
     function switches(id) {
-      return find(card(id), function(i) { return i.part === "collab" && i.notesPicked !== undefined })
+      return find(content(), function(i) { return i.objectName === "agent-" + id })
     }
     function notesRow(sw) {
       return find(sw, function(i) { return i.label === "Notes" && i.reset !== undefined })
@@ -133,24 +129,25 @@ ShellRoot {
         var sw, r, p, e, b, i
         switch (overlay.step) {
         case 1:
-          overlay.goTo("agents", "main", "tools")
+          overlay.goTo("agents", "main", "notes")
           break
         case 2:
           sw = overlay.switches("main")
           r = overlay.notesRow(sw)
-          overlay.check(r !== null && r.stacked, "the main card's group has a Notes row with a switch")
+          overlay.check(r !== null && r.stacked, "the main agent's Notes tab has a Notes row with a switch")
           overlay.click(overlay.chip(r, "Read only"), "main Notes Read only")
           break
         case 3:
           overlay.check(overlay.setting("mainNotesWrite", "allow") === "deny",
                         "Read only writes mainNotesWrite = deny (" + overlay.setting("mainNotesWrite", "?") + ")")
           sw = overlay.switches("main")
-          overlay.check(sw && sw.summary.indexOf("notes read only") >= 0, "the group's summary says so (" + (sw ? sw.summary : "") + ")")
+          r = overlay.notesRow(sw)
+          overlay.check(r && String(r.hint).indexOf("cannot write them") >= 0, "the row says so (" + (r ? r.hint : "") + ")")
           overlay.click(overlay.chip(overlay.notesRow(sw), "May write"), "main Notes May write")
           break
         case 4:
           overlay.check(overlay.setting("mainNotesWrite", "?") === "allow", "May write puts it back to allow")
-          overlay.goTo("agents", "sora", "tools")
+          overlay.goTo("agents", "sora", "notes")
           break
         case 5:
           overlay.click(overlay.chip(overlay.notesRow(overlay.switches("sora")), "Read only"), "Sora Notes Read only")
@@ -165,7 +162,7 @@ ShellRoot {
           i = overlay.indexOf("sora")
           e = i >= 0 ? overlay.voiceAgents[i] : {}
           overlay.check(e.notesWrite === undefined, "May write removes the key, so the entry is as it was")
-          overlay.goTo("agentdetails", "sora", "notes")
+          overlay.goTo("agents", "sora", "notes")
           break
         case 8:
           break                           // the list is read on open

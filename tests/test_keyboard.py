@@ -187,6 +187,7 @@ KEYBOARD_ELSEWHERE = {
     ("ui/MenuList.qml", "menu.choose(entry.index)"): "Up/Down/j/k and Enter",
     ("ui/SettingsSearch.qml", "search.choose(row.index)"): "Up/Down and Enter in the box",
     ("ui/SidebarNav.qml", "nav.picked(entry.modelData.id)"): "Up/Down/j/k on the list",
+    ("ui/TabStrip.qml", "strip.picked(lineTab.modelData.id)"): "the strip takes Tab; Left and Right, or 1 to 5",
     ("ui/SearchField.qml", "search.clear()"): "Escape clears the box",
     ("ui/CompactSelector.qml", "sel.open()"): "Enter, Space or Down on the selector",
     # The readout never takes the keyboard (Hud.qml: WlrKeyboardFocus.None).
@@ -236,7 +237,7 @@ def test_no_click_is_pointer_only():
 def test_every_text_says_its_size():
     """A Text with no font size is drawn in Qt's default, larger than every
     label and heading here: Communal's "No shared skills yet." and five
-    status lines on the Agents and Agent details pages read like headings
+    status lines on the two agent pages read like headings
     nobody wrote (found by the M29 sheet)."""
     bad = []
     for p in OVERLAY:

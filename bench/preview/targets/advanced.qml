@@ -1,4 +1,4 @@
-// Agent details → Advanced: what is running (master plan, M16), driven by
+// Agents → Advanced: what is running (master plan, M16), driven by
 // synthetic mouse events (QtTest's TestEvent: the real pointer never moves)
 // through the real page and the real `agentvoice agents runinfo|prompt`,
 // over a scratch runtime folder holding advanced.run.json as the daemon's
@@ -114,7 +114,7 @@ ShellRoot {
         var p = overlay.page()
         switch (overlay.step) {
         case 1:
-          overlay.check(p !== null && p.tab === "advanced", "Agent details opens on Advanced")
+          overlay.check(p !== null && overlay.detailsTab === "advanced", "the page opens on Advanced")
           break
         case 2:
           overlay.check(p && p.run !== null && p.run.daemon === true, "it reads the published record")
@@ -193,11 +193,11 @@ ShellRoot {
                         overlay.drawn("No process: each turn is an HTTPS request to localhost:11434, model llama3.2.") === 1,
                         "the endpoint: no process, and where it goes")
           overlay.check(overlay.drawn("Keeps the last") === 1, "the endpoint keeps turns itself")
-          // The header's link, and the timeout's (no working directory row).
+          // The timeout's link (no working directory row).
           overlay.check(overlay.all(overlay.content(), function(i) {
-                          return i.clicked !== undefined && String(i.text) === "Change on Agents page →" }).length === 2 &&
+                          return i.clicked !== undefined && String(i.text) === "Change on Setup →" }).length === 1 &&
                         overlay.drawn("/home/you/projects/garden") === 0,
-                        "its timeout links to the Agents page, and it has no working directory")
+                        "its timeout links to Setup, and it has no working directory")
           writesFile.reload()
           break
         case 13:

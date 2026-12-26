@@ -590,7 +590,7 @@ def test_nothing_turns_a_found_tool_on_outside_a_confirm():
     """An approval ("on:" + its fingerprint) is written in a ToolConfirm's
     onConfirmed and nowhere else, on both pages that can write one; and
     following every agent while that is on asks the same way (askTool)."""
-    details = ROOT / "pages" / "AgentDetailsPage.qml"
+    details = ROOT / "pages" / "AgentToolsTab.qml"
     communal = ROOT / "pages" / "CommunalPage.qml"
     approval = r'\b(?:setAgentTool|putShared)\([^;{}]*?"on:" \+'
     assert handlers_writing(details, approval) == ["onConfirmed"]
@@ -618,11 +618,7 @@ def test_nothing_turns_a_found_tool_on_outside_a_confirm():
 
 def test_the_tools_tab_writes_through_set_agent_tool_alone():
     from qml_scan import scan
-    src = scan(ROOT / "pages" / "AgentDetailsPage.qml").nocomment
-    # Since M17 the page puts the main agent's launch settings, in one
-    # function (test_agent_pages holds which keys); nothing else is put.
-    at = src.index("function putLaunch(")
-    src = src[:at] + src[src.index("\n  }", at):]
+    src = scan(ROOT / "pages" / "AgentToolsTab.qml").nocomment
     assert not re.search(r"\b(put|putMap)\(", src)
     assert 'command = ["agentvoice", "tools", "dismiss", page.target]' in src
     assert '["agentvoice", "tools", "scan", "--rescan", "--json"]' in src
@@ -630,7 +626,7 @@ def test_the_tools_tab_writes_through_set_agent_tool_alone():
 
 def test_a_found_tool_and_a_command_line_are_shown_as_plain_text():
     """A server's name and command come out of somebody's config file."""
-    for name in ("ui/ToolConfirm.qml", "pages/AgentDetailsPage.qml", "pages/CommunalPage.qml"):
+    for name in ("ui/ToolConfirm.qml", "pages/AgentToolsTab.qml", "pages/CommunalPage.qml"):
         src = (ROOT / name).read_text()
         block_starts = [m.start() for m in re.finditer(r"\bText \{", src)]
         for start in block_starts:
@@ -735,7 +731,7 @@ def test_a_found_tool_is_one_line_with_only_what_needs_reading_under_it():
     is defined and what it runs before anything is turned on); the status
     in words behind "?", since the buttons already show it."""
     from qml_scan import scan
-    page = ROOT / "pages" / "AgentDetailsPage.qml"
+    page = ROOT / "pages" / "AgentToolsTab.qml"
     src = scan(page).nocomment
     assert "found.modelData.defs.map(function(d) {\n            return (d.source" not in src
     assert src.count("stacked: width < Style.space(560)") == 2

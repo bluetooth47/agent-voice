@@ -17,8 +17,10 @@
 // own choose() -- what a click on the entry calls. A text field gets its text
 // and then editingFinished(), as Enter would.
 //
-// It knows the layout by what it finds: AgentCards (before M5) or header
-// strips with cards (M5).
+// It knows the layout by what it finds: AgentCards (before M5), header
+// strips with cards (M5), or the roster and its tabs (2026-12-26). In the
+// last one a control may be on another tab or page than the one open: the
+// step opens it and is taken again on the next tick.
 import QtQuick
 import QtTest
 import Quickshell
@@ -49,15 +51,37 @@ ShellRoot {
     function content() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
     // Decided once the page is drawn (a binding would be read before it is).
     property bool newLayout: false
+    property bool tabs: false
+    // Opens where a control is; false when that has only now been asked for.
+    property bool again: false
+    property string agentNow: "main"
+    function at(page, tab) {
+      if (overlay.page === page && overlay.detailsAgent === agentNow
+          && (page !== "agents" || overlay.detailsTab === tab)) return true
+      overlay.goTo(page, agentNow, tab)
+      overlay.detailsAgent = agentNow
+      again = true
+      return false
+    }
+    function sectionTab(title) {
+      return title === "Tools" ? "tools" : title === "Notes" ? "notes" : "setup"
+    }
 
     // id: "main" or an agent id; wake: what the old card shows as wakeName.
     function agentRoot(id, wake) {
+      if (tabs) { agentNow = id; return content() }
       if (newLayout) return find(content(), function(i) { return i.agentId === id && i.pg !== undefined })
       if (id === "main") return find(content(), function(i) { return i.isDefault === true && i.expanded !== undefined })
       return find(content(), function(i) { return i.isDefault === false && i.wakeName === wake && i.expanded !== undefined })
     }
     // A card on the new layout; the whole agent on the old one.
     function section(root, title) {
+      if (tabs) {
+        if (title === "Collab") return at("crew", "") ? find(root, function(i) { return i.objectName === "agent-collab" }) : null
+        if (title === "Agent") return at("agents", "setup") ? find(root, function(i) { return i.objectName === "roster-" + agentNow }) : null
+        if (!at("agents", sectionTab(title))) return null
+        if (title === "Tools" || title === "Notes") return find(root, function(i) { return i.objectName === "agent-" + agentNow })
+      } else if (title === "Collab" || title === "Notes") title = "Collaboration, notes & chats"
       if (!newLayout || !root) return root
       return find(root, function(i) { return i.title === title && i.highlighted !== undefined })
     }
@@ -68,12 +92,13 @@ ShellRoot {
       f.contentY = Math.max(0, Math.min(y - 60, f.contentHeight - f.height))
     }
     function clickItem(b, label) {
-      if (!b) { log("MISS " + label); return }
+      if (!b) { if (!again) log("MISS " + label); return }
       reveal(b)
       log("click " + label)
       input.mouseClick(b, b.width / 2, b.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
     function unfold(root, label) {
+      if (tabs) { at("agents", "setup"); again = false; return }
       if (!root) { log("MISS " + label); return }
       if (root.expanded) return
       reveal(root)
@@ -89,7 +114,7 @@ ShellRoot {
     }
     function type(root, rowLabel, text, label) {
       var f = find(row(root, rowLabel), function(i) { return i.placeholderText !== undefined && i.editingFinished !== undefined })
-      if (!f) { log("MISS " + label); return }
+      if (!f) { if (!again) log("MISS " + label); return }
       reveal(f)
       log("type " + label)
       f.forceActiveFocus()
@@ -98,7 +123,7 @@ ShellRoot {
     }
     function pickDropdown(root, rowLabel, value, label) {
       var d = find(row(root, rowLabel), function(i) { return i.popupOpen !== undefined && i.options !== undefined })
-      if (!d) { log("MISS " + label); return }
+      if (!d) { if (!again) log("MISS " + label); return }
       log("pick " + label)
       d.changed(value)
     }
@@ -139,6 +164,10 @@ ShellRoot {
         else chooseOpen(value, label)
       } else if (phase === 0) pickDropdown(root, "Model", value, label)
     }
+    function toolChip(rowLabel, text, label) {
+      var r = row(section(content(), "Tools"), rowLabel)
+      clickItem(find(r, function(i) { return i.clicked !== undefined && String(i.text || "").indexOf(text) === 0 }), label)
+    }
     function main_() { return agentRoot("main", "") }
     function sora() { return agentRoot("sora", "sora") }
 
@@ -156,12 +185,13 @@ ShellRoot {
       function() { pickDropdown(section(main_(), "Voice"), "Voice", "ryan-medium", "main voice ryan") },
       function() { openToolGroup(main_()) },
       function() {
-        if (newLayout) clickItem(find(section(main_(), "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Browser") === 0 && i.clicked !== undefined }), "main browser → every agent")
+        if (tabs) toolChip("Browser (Claude in Chrome)", "As every agent", "main browser → every agent")
+        else if (newLayout) clickItem(find(section(main_(), "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Browser") === 0 && i.clicked !== undefined }), "main browser → every agent")
         else chip(main_(), "Browser", "Same as every agent", "main browser → every agent")
       },
-      function() { chip(section(main_(), "Collaboration, notes & chats"), "Notes", "Read only", "main notes read only") },
-      function() { chip(section(main_(), "Collaboration, notes & chats"), "Collaboration", "Quietly", "main collaboration quietly") },
-      function() { chip(section(main_(), "Collaboration, notes & chats"), "Takes work from agents", "Questions only", "main questions only") },
+      function() { chip(section(main_(), "Notes"), "Notes", "Read only", "main notes read only") },
+      function() { chip(section(main_(), "Collab"), "Collaboration", "Quietly", "main collaboration quietly") },
+      function() { chip(section(main_(), "Collab"), "Takes work from agents", "Questions only", "main questions only") },
       function() { type(section(main_(), "Permissions"), "Project folder", "~/Projects/other", "main project folder") },
       function() { unfold(sora(), "sora") },
       function() { type(section(sora(), "Identity"), "Name", "Sora Two", "sora name") },
@@ -172,16 +202,18 @@ ShellRoot {
       function() { chip(section(sora(), "Voice"), "Speaking speed", "Its own", "sora speed own") },
       function() { openToolGroup(sora()) },
       function() {
-        if (newLayout) clickItem(find(section(sora(), "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Desktop tools") === 0 && i.clicked !== undefined }), "sora desktop off")
+        if (tabs) { agentNow = "sora"; toolChip("Desktop tools", "Off", "sora desktop off") }
+        else if (newLayout) clickItem(find(section(sora(), "Tools"), function(i) { return i.text !== undefined && String(i.text).indexOf("Desktop tools") === 0 && i.clicked !== undefined }), "sora desktop off")
         else chip(sora(), "Desktop tools", "Off", "sora desktop off")
       },
-      function() { chip(section(sora(), "Collaboration, notes & chats"), "Collaboration", "Announce", "sora collaboration announce") },
-      function() { chip(section(sora(), "Collaboration, notes & chats"), "Notes", "May write", "sora notes may write") },
-      function() { chip(section(sora(), "Collaboration, notes & chats"), "Takes work from agents", "Yes", "sora takes work") },
-      function() { chip(section(sora(), "Voice"), "Talk while it works", "Brief", "sora narration brief") },
+      function() { chip(section(sora(), "Collab"), "Collaboration", "Announce", "sora collaboration announce") },
+      function() { chip(section(sora(), "Notes"), "Notes", "May write", "sora notes may write") },
+      function() { chip(section(sora(), "Collab"), "Takes work from agents", "Yes", "sora takes work") },
+      function() { chip(section(sora(), tabs ? "While it works" : "Voice"), "Talk while it works", "Brief", "sora narration brief") },
       function() { unfold(agentRoot("nova", "nova"), "nova") },
       function() {
-        var r = find(section(agentRoot("nova", "nova"), "Agent"), function(i) { return i.label === "On" && i.checked !== undefined })
+        var c = section(agentRoot("nova", "nova"), "Agent")
+        var r = tabs ? c : find(c, function(i) { return i.label === "On" && i.checked !== undefined })
         clickItem(r ? find(r, function(i) { return i.trackWidth !== undefined && i.toggled !== undefined }) : null, "nova on")
       },
       function() { unfold(agentRoot("hazel", "hazel"), "hazel") },
@@ -207,10 +239,13 @@ ShellRoot {
         if (overlay.store.busy) return
         overlay.step++
         if (overlay.step === 0) {
-          overlay.newLayout = overlay.find(overlay.content(), function(i) { return i.pills !== undefined && i.pg !== undefined }) !== null
-          overlay.log("layout: " + (overlay.newLayout ? "new" : "old"))
+          overlay.tabs = overlay.pageItem !== undefined && overlay.pageItem.pickTab !== undefined
+          overlay.newLayout = overlay.tabs || overlay.find(overlay.content(), function(i) { return i.pills !== undefined && i.pg !== undefined }) !== null
+          overlay.log("layout: " + (overlay.tabs ? "tabs" : overlay.newLayout ? "new" : "old"))
         }
+        overlay.again = false
         if (overlay.step < overlay.steps.length) overlay.steps[overlay.step]()
+        if (overlay.again) overlay.step--
       }
     }
   }

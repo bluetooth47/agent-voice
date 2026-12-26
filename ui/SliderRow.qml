@@ -52,6 +52,8 @@ Column {
   // Shows a "reset" link beside the label; clicking it emits reset().
   property bool changed: false
   signal reset()
+  // VoiceSlider's: a key press still waiting is saved when the row goes away.
+  property alias saveWhenGone: slider.saveWhenGone
   property real value: 0
   property real minimum: 0
   property real maximum: 1
@@ -148,7 +150,7 @@ Column {
           dim: knob.dim
           font.family: knob.fontFamily
           accessibleName: "Reset " + knob.label
-          onActivated: knob.reset()
+          onActivated: { slider.dropKeys(); knob.reset() }
         }
       }
     }

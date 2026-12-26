@@ -6,7 +6,7 @@ sentence -- "Agent Voice did not start it: ..." or "Agent Voice stopped it:
 Antigravity's "... cannot run an application agent" -- and the reason after
 the head can carry what the CLI reported: its version, a server's name. So
 failure.classify() used to hear the voice agents' extra-flags sentence
-("... Agent details, Advanced, says which.") in the head, or, for the
+("... Agents, Advanced tab, says which.") in the head, or, for the
 stopped ones, the general patterns in the reason: a version 2.1.429 was a
 usage limit, a server named oauth-... an expired login. These pin the kind
 of its own, ahead of all of those, and a sentence that names the agent and
@@ -53,13 +53,13 @@ APP = [
 #: writes them: still "refused", and only these.
 EXTRAS = [
     "Agent Voice did not start it: its extra flag --bare is never passed: it starts "
-    "Claude Code with no hooks. Clear it on Agent details, Advanced.",
+    "Claude Code with no hooks. Clear it on Agents, Advanced.",
     "Agent Voice did not start it: its environment variables cannot be read. Clear "
-    "them on Agent details, Advanced.",
+    "them on Agents, Advanced.",
     "Agent Voice did not start it: ANTHROPIC_BASE_URL is never set for an agent: it "
-    "sends the key elsewhere. Remove it on Agent details, Advanced.",
+    "sends the key elsewhere. Remove it on Agents, Advanced.",
     "Agent Voice did not start it: FOO has a value that cannot be passed. Remove it "
-    "on Agent details, Advanced.",
+    "on Agents, Advanced.",
 ]
 
 
@@ -89,7 +89,7 @@ def test_the_words_quoted_inside_another_error_are_not_a_refusal():
     said = "HTTP 429: Too Many Requests (prompt: why did agent voice stopped it)"
     assert failure.classify(said) == "limit"
     assert failure.classify("you asked: Agent Voice did not start it: x. Clear it on "
-                            "Agent details, Advanced.") == "unknown"
+                            "Agents, Advanced.") == "unknown"
 
 
 def test_the_sentence_names_the_agent_and_never_the_reason():
@@ -194,7 +194,7 @@ def test_a_voice_agent_refused_extra_flag_is_said_as_before(daemon):
     daemon.answer("hello", {"transcript": "x"})
     assert daemon.speaker.said == [
         "Claude was not started: one of its launch settings is never passed. "
-        "Agent details, Advanced, says which."]
+        "Agents, Advanced tab, says which."]
 
 
 def test_an_application_agents_own_it_has_is_not_the_extras():
@@ -203,7 +203,7 @@ def test_an_application_agents_own_it_has_is_not_the_extras():
     assert failure.classify("Agent Voice did not start it: it has no application agent "
                             "id.") == "app_refused"
     assert failure.classify("Agent Voice did not start it: it has more than 16 extra flags. "
-                            "Clear it on Agent details, Advanced.") == "refused"
+                            "Clear it on Agents, Advanced.") == "refused"
 
 
 def test_a_voice_agent_whose_id_is_claimed_is_not_told_as_you_approved_it(daemon):

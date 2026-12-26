@@ -56,12 +56,21 @@ SETTING_NOTE = 90
 #: to the sidebar: a page added or renamed there fails until it is here.
 PAGE_LABELS = {
     "OverviewPage": "Overview", "AgentsPage": "Agents",
-    "AgentDetailsPage": "Agent details",
     "ApplicationAgentsPage": "Application Agents", "CommunalPage": "Communal",
     "CrewMapPage": "Crew map", "ChatsPage": "Chats", "ListeningPage": "Listening",
     "ConversationPage": "Conversation", "VoicePage": "Voice and sounds",
     "OtherSettingsPage": "Other settings", "AboutPage": "About",
 }
+#: The Agents page's tabs that write a setting, one file each: the page, then
+#: the tab as its tab bar names it.
+TAB_LABELS = {
+    "AgentSetupTab": "Agents, Setup tab", "AgentNotesTab": "Agents, Notes tab",
+    "AgentAdvancedTab": "Agents, Advanced tab",
+}
+
+
+def _page_files(folder: Path) -> list[Path]:
+    return sorted([*folder.glob("*Page.qml"), *folder.glob("*Tab.qml")])
 
 #: `agentvoice` commands that are fine to *suggest to the person*, each a verb
 #: of bin/agentvoice (a test checks that), with what it does. Left out on
@@ -130,8 +139,8 @@ def page_of_keys(pages_dir: Path | None = None) -> dict[str, str]:
         pages_dir = root / "pages"
     folder = pages_dir
     out: dict[str, str] = {}
-    for f in sorted(folder.glob("*Page.qml")):
-        label = PAGE_LABELS.get(f.stem)
+    for f in _page_files(folder):
+        label = PAGE_LABELS.get(f.stem) or TAB_LABELS.get(f.stem)
         if not label:
             continue
         try:
@@ -172,7 +181,8 @@ def settings_lines(settings: list[dict], pages: dict[str, str], limit: int) -> l
     """The settings, grouped by page, one line each: key, label, the first
     sentence of what it does, and its default."""
     by_page: dict[str, list[str]] = {}
-    order = list(PAGE_LABELS.values())
+    order = [name for page in PAGE_LABELS.values()
+             for name in (page, *(t for t in TAB_LABELS.values() if t.startswith(page + ", ")))]
     for s in settings:
         page = pages.get(s["key"])
         if not page:
@@ -260,7 +270,7 @@ def files_lines() -> list[str]:
         "unless the person switched speech logging on)",
         "- What each agent is told (its role, personality, instructions, skills, notes) "
         "and the communal folder are kept by Agent Voice and managed by the person in "
-        "Settings → Agents, Agent details and Communal. You are asked before you touch them.",
+        "Settings → Agents and Communal. You are asked before you touch them.",
     ]
 
 
@@ -505,7 +515,7 @@ def stamp(cfg=None, *, wake=None, mode=None) -> str:
     parts = [_digest(Path(__file__)), _digest(here / "speech_text.py"),
              _digest(src / "manifest.json") if src else "-"]
     if src:
-        parts += [_digest(f) for f in sorted((src / "pages").glob("*Page.qml"))]
+        parts += [_digest(f) for f in _page_files(src / "pages")]
     parts.append(json.dumps([[w.get("id"), w.get("label"), w.get("phrase")] for w in wake],
                             sort_keys=True))
     parts.append(str(mode))

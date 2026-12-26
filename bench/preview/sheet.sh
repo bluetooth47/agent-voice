@@ -28,11 +28,12 @@ mkdir -p "$out/shots"
 # name|payload|shots. Every page in sidebar order, then each tab.
 pages=(
   'overview|{"page":"overview"}|3'
-  'agents|{"page":"agents"}|4'
-  'details-prompt|{"page":"agentdetails","agent":"main","tab":"prompt"}|3'
-  'details-tools|{"page":"agentdetails","agent":"main","tab":"tools"}|3'
-  'details-notes|{"page":"agentdetails","agent":"main","tab":"notes"}|2'
-  'details-advanced|{"page":"agentdetails","agent":"main","tab":"advanced"}|3'
+  'agents-setup|{"page":"agents","agent":"main","tab":"setup"}|4'
+  'agents-personality|{"page":"agents","agent":"main","tab":"personality"}|3'
+  'agents-tools|{"page":"agents","agent":"main","tab":"tools"}|3'
+  'agents-notes|{"page":"agents","agent":"main","tab":"notes"}|2'
+  'agents-advanced|{"page":"agents","agent":"main","tab":"advanced"}|3'
+  'agents-all|{"page":"agents","tab":"all"}|2'
   'communal-rules|{"page":"communal","tab":"rules"}|2'
   'communal-who|{"page":"communal","tab":"who"}|2'
   'communal-preview|{"page":"communal","tab":"preview"}|2'

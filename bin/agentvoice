@@ -51,7 +51,7 @@
 #   agentvoice commands [--json]   every spoken command, and the wake phrases
 #   agentvoice stats [--days N] [--json] | clear   the Overview's numbers (never text)
 #   agentvoice try AGENT < draft   one sentence in AGENT's voice, on a draft
-#                                  personality (Agent details' Try it)
+#                                  personality (the Personality tab's Try it)
 #   agentvoice about [updates|backends] [--json]   this install; ask its remote
 #                                  for a newer commit; who it talks to (About)
 #   agentvoice diagnostics [copy]  a report with no transcript, key or folder text
@@ -345,7 +345,7 @@ case "${1:-status}" in
         mv -f "$RUNDIR/typed/$name.tmp" "$RUNDIR/typed/$name.msg" )
     ;;
   try)
-    # Agent details' Try it (phase M6): one sentence in AGENT's voice from a
+    # the Personality tab's Try it (phase M6): one sentence in AGENT's voice from a
     # quiet side turn with no tools, on the draft personality and
     # instructions, which arrive on stdin as one JSON line -- never argv.
     # Prints the sentence; says why not on stderr and exits 1.

@@ -430,8 +430,8 @@ def test_the_agents_page_draws_it_where_a_wake_phrase_problem_is_drawn():
     after the wake phrase's own problem, for an extra agent and for the
     main one; the Overview's problem list names the agent. What it looks
     like is checked in the preview (bench/preview), not here."""
-    page = (ROOT / "pages" / "AgentsPage.qml").read_text()
-    block = page[page.index("    problem: !on ? \"\""):page.index("    warning: on && !endpoint")]
+    page = (ROOT / "pages" / "AgentContext.qml").read_text()
+    block = page[page.index("string problem: {"):page.index("string ruleOfTwo:")]
     assert block.index("A wake phrase is one to three plain words") < block.index(
         "s.nameProblem(agentId)")
     assert 's.nameProblem("main")' in block

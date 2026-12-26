@@ -66,23 +66,30 @@ def _anchor_lines(path: Path, anchor: str) -> list[str]:
     return [m.group(0) for m in pat.finditer(path.read_text())]
 
 
-def _agent_block(path: Path) -> str:
-    s = path.read_text()
-    start = s.index("component AgentBlock: HeaderStrip {")
-    end = s.index("\n  AgentBlock { pg: page }", start)
-    return s[start:end]
+#: The Agents page's tabs that hold a setting, each a file of its own.
+AGENT_TABS = {"setup": "AgentSetupTab.qml", "personality": "AgentPersonalityTab.qml",
+              "tools": "AgentToolsTab.qml", "notes": "AgentNotesTab.qml",
+              "advanced": "AgentAdvancedTab.qml"}
+
+
+def _file_of(e: dict) -> Path:
+    """The file an entry's control is in: a tab's, on the Agents page, else
+    the page's."""
+    if e["page"] == "agents" and "tab" in e:
+        return ROOT / "pages" / AGENT_TABS[e["tab"]]
+    return FILES[e["page"]]
 
 
 ENTRIES = _entries()
 PAGES = _page_ids()
 FILES = _page_files()
-TABS = {"agentdetails": {"prompt", "tools", "notes", "chats", "advanced"},
+TABS = {"agents": set(AGENT_TABS),
         "communal": {"rules", "who", "preview", "tools", "skills", "notes", "chats"}}
 
 
 def test_the_index_is_read_and_the_pages_are_found():
     assert len(ENTRIES) > 90
-    assert len(PAGES) == 12 and PAGES[0] == "overview" and "about" in PAGES
+    assert len(PAGES) == 11 and PAGES[0] == "overview" and "about" in PAGES
     assert set(FILES) == set(PAGES), set(FILES) ^ set(PAGES)
     assert all(p.exists() for p in FILES.values())
 
@@ -128,14 +135,13 @@ def test_a_key_is_found_on_the_page_that_writes_it():
     """Search lands where the setting is changed: the page the one-page
     tests say writes it. A key moved to another page fails here until the
     index moves with it."""
-    by_file = {path.name: pid for pid, path in FILES.items()}
     wrong = {}
     for e in ENTRIES:
         if "key" not in e:
             continue
-        writers = [by_file[w] for w in _key_writers(e["key"]) if w in by_file]
-        if writers != [e["page"]]:
-            wrong[e["key"]] = (e["page"], writers)
+        writers = _key_writers(e["key"])
+        if writers != [_file_of(e).name]:
+            wrong[e["key"]] = (_file_of(e).name, writers)
     assert wrong == {}, wrong
 
 
@@ -144,21 +150,23 @@ def test_an_agent_field_is_found_on_its_home_page_beside_its_twin():
         if "field" not in e:
             continue
         page, twin = FIELD_HOMES[e["field"]]
-        assert FILES[e["page"]].name == page, e
+        assert _file_of(e).name == page, e
         if "key" in e:
             # key + field: the main agent's key is the field's twin.
             assert e["key"] == twin, (e, twin)
         else:
-            # A field alone: its twin, if any, is written on another page
-            # (narration: the Conversation page), so it has its own entry.
-            assert twin is None or FILES[e["page"]].name not in _key_writers(twin), (e, twin)
+            # A field alone: its twin, if any, is written on another page,
+            # so it has its own entry.
+            assert twin is None or _file_of(e).name not in _key_writers(twin), (e, twin)
 
 
 def test_every_anchor_is_on_its_page_once():
     """findNamed() takes the first control by that name, so a second one on
     the same page (or in the same agent's card) would be found instead."""
     for e in ENTRIES:
-        path = FILES[e["page"]]
+        path = _file_of(e)
+        if e.get("field") == "enabled":        # the switch on the agent's roster card
+            path = ROOT / "ui" / "AgentRosterCard.qml"
         lines = _anchor_lines(path, e["anchor"])
         assert lines, f"{e['anchor']} is not an objectName on {path.name}"
         if len(lines) > 1:
@@ -168,19 +176,27 @@ def test_every_anchor_is_on_its_page_once():
             assert ('"' + e["anchor"] + '" : ""' in lines[0]) != ('"' + e["anchor"] + '" : ""' in lines[1])
 
 
-def test_one_agents_setting_is_inside_the_agent_card():
-    """On the Agents page an agent's setting is looked for inside that
-    agent's card (objectName "agent-<id>"), so its control must be in the
-    card's component, and the card must carry the name."""
-    path = FILES["agents"]
-    block = _agent_block(path)
-    assert re.search(r'objectName: "agent-" \+ agentId', block)
+def test_one_agents_setting_is_inside_the_chosen_agents_tabs():
+    """On the Agents page an agent's setting is looked for inside the item
+    around the tabs (objectName "agent-<id>"), and the two that are on the
+    roster inside that agent's card there ("roster-<id>"), so both must
+    carry the name and hold what the index says they hold."""
+    from qml_scan import scan
+    sc = scan(FILES["agents"])
+    text = sc.src
+    at = text.index('objectName: "agent-" + page.target')
+    around = text[at:sc.closes[sc.enclosing(at)[0]]]
+    for tab, name in AGENT_TABS.items():
+        assert name.replace(".qml", " {") in around, tab
+    assert 'objectName: "roster-" + who.agentId' in text
+    card = (ROOT / "ui" / "AgentRosterCard.qml").read_text()
     for e in ENTRIES:
         if e["page"] != "agents":
             continue
-        scoped = "field" in e or e.get("agent") == "main"
-        inside = re.search(r'objectName:.*"' + re.escape(e["anchor"]) + '"', block) is not None
-        assert inside == scoped, (e["anchor"], "scoped" if scoped else "page-wide")
+        if "tab" in e:
+            assert "field" in e or e.get("agent") == "main" or e.get("action") == "agentEnv", e
+        elif "field" in e:
+            assert f'objectName: "{e["anchor"]}"' in card, e
 
 
 def test_settings_search_finds_the_pause_setting():
@@ -228,7 +244,7 @@ def test_old_deep_links_still_resolve():
     tab_re = re.search(r"\^\(([a-z|]+)\)\$/\.test\(String\(p\.tab", opener).group(1).split("|")
     # Every tab goTo() opens, Communal's included (M15's "who" and
     # "preview" were missing until M28, so a link to them landed on Rules).
-    assert set(tab_re) >= TABS["agentdetails"] | TABS["communal"]
+    assert set(tab_re) >= TABS["agents"] | {"prompt", "chats"} | TABS["communal"]
     assert "focusKey = String(p.focus)" in opener
     # And the new summons does not take a deep link over: setup only takes
     # a summons that asked for nothing in particular.
@@ -237,11 +253,11 @@ def test_old_deep_links_still_resolve():
 
 def test_every_tab_the_index_names_is_one_go_to_opens():
     goto = _body(SETTINGS.read_text(), "goTo")
-    details = set(re.search(r'agentdetails.*?\^\(([a-z|]+)\)\$', goto, re.S).group(1).split("|"))
+    details = set(re.search(r'validTab = /\^\(([a-z|]+)\)\$', goto).group(1).split("|"))
     communal = set(re.search(r'communal" && /\^\(([a-z|]+)\)\$', goto).group(1).split("|"))
     for e in ENTRIES:
         if e.get("tab"):
-            assert e["tab"] in (details if e["page"] == "agentdetails" else communal), e
+            assert e["tab"] in (details if e["page"] == "agents" else communal), e
 
 
 # --- the search piece and the overlay --------------------------------------------

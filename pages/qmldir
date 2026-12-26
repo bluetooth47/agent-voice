@@ -1,5 +1,11 @@
 AboutPage 1.0 AboutPage.qml
-AgentDetailsPage 1.0 AgentDetailsPage.qml
+AgentAdvancedTab 1.0 AgentAdvancedTab.qml
+AgentContext 1.0 AgentContext.qml
+AgentNotesTab 1.0 AgentNotesTab.qml
+AgentPersonalityTab 1.0 AgentPersonalityTab.qml
+AgentSetupTab 1.0 AgentSetupTab.qml
+AgentToolsTab 1.0 AgentToolsTab.qml
+AgentsAllView 1.0 AgentsAllView.qml
 AgentsPage 1.0 AgentsPage.qml
 ApplicationAgentsPage 1.0 ApplicationAgentsPage.qml
 ChatsPage 1.0 ChatsPage.qml

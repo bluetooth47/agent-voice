@@ -56,7 +56,7 @@ Column {
   }
 
   // The main agent's voice and pace, and whom each agent hears: its own, or
-  // the main agent's when it has none. The same reading as the Agents card.
+  // the main agent's when it has none. The same reading as the agent's Setup tab.
   readonly property string mainVoice: String(s.setting("voice", "lessac-medium"))
   readonly property int mainSpeed: Number(s.setting("voiceSpeed", 100)) || 100
   function paceOf(speed) {

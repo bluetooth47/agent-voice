@@ -17,11 +17,11 @@ ShellRoot {
     id: overlay
     // "shots", "shots-communal", either with ":WIDTH" to draw the card that
     // wide (narrow 520 shows the window the user called cramped).
-    readonly property string mode: String(Quickshell.env("PREVIEW_ARG") || "").split(":")[0]
+    readonly property string way: String(Quickshell.env("PREVIEW_ARG") || "").split(":")[0]
     readonly property int cardWidth: Number(String(Quickshell.env("PREVIEW_ARG") || "").split(":")[1] || 0)
     readonly property bool shotsOnly: false
-    readonly property bool pickerOnly: mode === "shots"
-    Component.onCompleted: overlay.open(mode === "shots-communal"
+    readonly property bool pickerOnly: way === "shots"
+    Component.onCompleted: overlay.open(way === "shots-communal"
                                         ? '{"page":"communal","tab":"skills"}'
                                         : '{"page":"agentdetails","agent":"sora","tab":"tools"}')
 
@@ -30,7 +30,7 @@ ShellRoot {
       sourceComponent: Component { Scroller { target: overlay } }
     }
     // Shots: the card drawn at the asked width, and the page started at the
-    // skills (they sit under the tools on Agent details), once they are read.
+    // skills (they sit under the tools), once they are read.
     property bool placed: false
     Timer {
       interval: 300
@@ -40,9 +40,9 @@ ShellRoot {
         var w = overlay.pageScroll ? overlay.pageScroll.Window.window : null
         var cardItem = w ? overlay.find(w.contentItem, function(i) { return i.objectName === "settingsCard" }) : null
         if (cardItem && overlay.cardWidth > 0) cardItem.width = overlay.cardWidth
-        var at = overlay.named(overlay.mode === "shots" ? "skillsHeading"
-                               : overlay.mode === "shots-tools" ? "toolsTab" : "communalSkills")
-        var ready = overlay.mode === "shots-communal" ? overlay.named("communalList") !== null
+        var at = overlay.named(overlay.way === "shots" ? "skillsHeading"
+                               : overlay.way === "shots-tools" ? "toolsTab" : "communalSkills")
+        var ready = overlay.way === "shots-communal" ? overlay.named("communalList") !== null
                                                       : overlay.named("fromCommunal") !== null
         if (!at || !ready || !overlay.content()) return
         var f = overlay.pageScroll

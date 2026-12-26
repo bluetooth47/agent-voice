@@ -109,7 +109,7 @@ def test_main_name_is_in_all_three_places():
     assert any(e["key"] == "mainName" for e in manifest["schema"])
     assert runtime.DEFAULTS["mainName"] == ""
     assert runtime.TOML_ALIASES["mainName"] == ("agent", "main_name")
-    assert 'put("mainName"' in (ROOT / "pages/AgentsPage.qml").read_text()
+    assert 'put("mainName"' in (ROOT / "pages/AgentSetupTab.qml").read_text()
 
 
 # --- the daemon --------------------------------------------------------------
@@ -253,8 +253,8 @@ class TestHook:
 def test_the_page_keeps_every_agent_s_id():
     """The upgrade only holds if the page writes the id the daemon derives
     before it changes anything, the wake phrase above all."""
-    page = (ROOT / "pages/AgentsPage.qml").read_text()
+    page = (ROOT / "pages/AgentSetupTab.qml").read_text()
     s = (ROOT / "Settings.qml").read_text()
     assert "function agentId(" in s
-    assert "copy.id = s.agentId(a)" in page
+    assert "copy.id = agentId(a)" in s[s.index("function updateAgent("):]
     assert 'updateAgent(index, "label"' in page

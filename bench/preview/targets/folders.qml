@@ -40,7 +40,7 @@ ShellRoot {
       return null
     }
     function content() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
-    function page() { return find(content(), function(i) { return i.addAgent !== undefined && i.undoRemove !== undefined }) }
+    function page() { return find(content(), function(i) { return i.addAgent !== undefined && i.pickTab !== undefined }) }
     function box(id) { return find(content(), function(i) { return i.target === id && i.file === "instructions.md" && i.saved !== undefined }) }
     function indexOf(id) {
       for (var i = 0; i < overlay.voiceAgents.length; i++)
@@ -71,7 +71,7 @@ ShellRoot {
           overlay.check(overlay.voiceAgents.length === overlay.before + 1, "an agent was added")
           overlay.made = overlay.agentId(overlay.voiceAgents[overlay.voiceAgents.length - 1] || {})
           overlay.check(overlay.folders.note === "", "its folder was made (" + (overlay.folders.note || "no note") + ")")
-          overlay.goTo("agentdetails", overlay.made)
+          overlay.goTo("agents", overlay.made, "personality")
           break
         case 3:
           var b = overlay.box(overlay.made)
@@ -87,18 +87,18 @@ ShellRoot {
           overlay.goTo("agents", "")
           break
         case 5:
-          p.removeAgent(overlay.indexOf(overlay.made))
+          overlay.folders.remove(overlay.indexOf(overlay.made))      // Advanced's Remove, once confirmed
           break
         case 6:
           overlay.check(overlay.indexOf(overlay.made) < 0, "removing it took it off the list")
           overlay.check(overlay.folders.trashed !== null && overlay.folders.trashed.name.indexOf(overlay.made + "-") === 0,
                         "and says it went to the trash")
-          p.undoRemove()
+          overlay.folders.undo()               // the notice's Undo
           break
         case 7:
           overlay.check(overlay.indexOf(overlay.made) >= 0, "Undo put it back")
           overlay.check(overlay.folders.trashed === null && overlay.folders.note === "", "with nothing left to say")
-          overlay.goTo("agentdetails", overlay.made)
+          overlay.goTo("agents", overlay.made, "personality")
           break
         case 8:
           var b6 = overlay.box(overlay.made)

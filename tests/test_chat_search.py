@@ -239,9 +239,9 @@ class TestSetting:
         assert manifest["defaults"]["mainChatSearch"] == "own"
         assert runtime.DEFAULTS["mainChatSearch"] == "own"
         assert runtime.TOML_ALIASES["mainChatSearch"] == ("agent", "main_chat_search")
-        page = (ROOT / "pages" / "AgentsPage.qml").read_text()
+        page = (ROOT / "pages" / "CrewMapPage.qml").read_text()
         assert 's.put("mainChatSearch", value)' in page
-        assert 'updateAgent(index, "chatSearch"' in page
+        assert 'updateAgent(a.index, "chatSearch"' in page
 
     def test_changing_it_keeps_the_conversation(self):
         src = (ROOT / "daemon/wake_listen.py").read_text()
@@ -981,13 +981,13 @@ class TestPage:
         assert "Quarantined, so it can search no chat" in self.SRC
         assert "Nothing is being saved now" in self.SRC
 
-    def test_the_page_writes_it_through_writefield_only(self):
-        page = (ROOT / "pages" / "AgentsPage.qml").read_text()
-        assert 'onChatSearchPicked: function(value) { blk.write("chatSearch", value) }' in page
-        # writeField's two cases, putAgentChatSearch, and the handler above:
+    def test_the_crew_map_writes_it_through_writeagent_only(self):
+        page = (ROOT / "pages" / "CrewMapPage.qml").read_text()
+        assert 'onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }' in page
+        # writeAgent's two cases, the field it saves, and the handler above:
         # a fifth would be a second way to write it.
         assert page.count('"chatSearch"') == 4
-        assert "Collaboration, notes & chats" in page
+        assert 'objectName: "agent-collab"' in page
 
     def test_the_catalog_says_it(self, cfg_factory):
         import agentfs

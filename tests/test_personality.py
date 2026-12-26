@@ -29,7 +29,7 @@ from qml_scan import scan
 ROOT = Path(__file__).resolve().parent.parent
 DAEMON = ROOT / "daemon"
 TEMPLATE = (DAEMON / "templates" / "agent" / "personality.md").read_text()
-PAGE = (ROOT / "pages" / "AgentDetailsPage.qml").read_text()
+PAGE = (ROOT / "pages" / "AgentPersonalityTab.qml").read_text()
 EDITOR = ROOT / "ui" / "FileEditor.qml"
 
 
@@ -351,22 +351,20 @@ def test_the_editor_draws_the_meter_and_refuses_a_save_by_the_same_count():
 
 # --- the page --------------------------------------------------------------------------------
 
-def test_agent_tabs_replace_the_drop_down_keyed_by_id_main_first():
-    assert "Dropdown {" not in PAGE and "agentPicker" in PAGE
-    tabs = PAGE[PAGE.index("readonly property var agentTabs:"):]
-    tabs = tabs[:tabs.index("\n  }\n")]
-    assert tabs.index('id: "main"') < tabs.index("for (var i = 0")
-    assert "id: id, label:" in tabs and "s.agentId(a)" in tabs
-    block = PAGE[PAGE.index("AgentTabs {"):]
-    block = block[:block.index("\n  }\n")]
-    assert "current: page.target" in block
-    assert "onPicked: function(id) { page.s.detailsAgent = id }" in block
+def test_the_roster_picks_an_agent_by_id_main_first():
+    roster = (ROOT / "pages" / "AgentsPage.qml").read_text()
+    assert "Dropdown {" not in roster
+    cards = roster[roster.index("delegate: AgentRosterCard {"):]
+    assert 'agentId: rosterCard.at < 0 ? "main" : page.s.agentId(' in cards
+    pick = roster[roster.index("function pick(index)"):]
+    assert "s.detailsAgent = id" in pick[:pick.index("\n  }")]
 
 
 def test_the_deep_link_still_reaches_an_agent_and_a_tab():
     settings = (ROOT / "Settings.qml").read_text()
     go = settings[settings.index("function goTo("):]
-    assert 'if (agent) { detailsAgent = agent; detailsTab = validTab ? tab : "prompt" }' in go
+    assert 'detailsTab = validTab ? tab : details ? "personality" : "setup"' in go
+    assert 'if (tab === "prompt") tab = "personality"' in go
 
 
 def test_the_chips_save_through_the_editor_never_beside_it():

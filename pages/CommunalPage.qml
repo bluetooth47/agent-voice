@@ -42,7 +42,7 @@ Column {
   PageHeader {
     width: parent.width
     title: "Communal"
-    subtitle: "What every agent is told. Each agent's own role, personality and instructions are on Agent details."
+    subtitle: "What every agent is told. Each agent's own role, personality and instructions are on the Agents page."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -521,7 +521,7 @@ Column {
   // What every agent gets on the desktop, whichever program runs it. They
   // were the "On the desktop" group at the foot of the Agents page, which
   // read as settings of the last agent above it (bug E). Same keys, same
-  // controls; each agent's own switch (Agent details since M10) can still
+  // controls; each agent's own switch (its Tools & skills tab) can still
   // say otherwise for itself.
   Column {
     width: parent.width
@@ -531,8 +531,8 @@ Column {
     Text {
       width: parent.width
       wrapMode: Text.WordWrap
-      text: "For every agent. An agent's own switch beats this: those are on Agent details → " +
-            "Tools & skills, and each agent's Tools card on the Agents page says what it has."
+      text: "For every agent. An agent's own switch beats this: those are on Agents → its " +
+            "Tools & skills tab, which also says what it has."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -1285,7 +1285,7 @@ Column {
     fontFamily: page.s.fontFamily
     // Phase M13: every agent's notes are lanes here too; one opens on that
     // agent's own Notes tab.
-    onOpenElsewhere: function(id) { page.s.goTo("agentdetails", id, "notes") }
+    onOpenElsewhere: function(id) { page.s.goTo("agents", id, "notes") }
   }
 
   // --- Chats (Phase 15) -----------------------------------------------------------

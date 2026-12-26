@@ -504,7 +504,7 @@ def test_migrate_dry_run_on_the_cli_changes_nothing(tmp_path):
 
 PAGE = (ROOT / "pages" / "AgentsPage.qml").read_text()
 FOLDERS = (ROOT / "AgentFolders.qml").read_text()
-DETAILS = (ROOT / "pages" / "AgentDetailsPage.qml").read_text()
+PERSONALITY = (ROOT / "pages" / "AgentPersonalityTab.qml").read_text()
 
 
 def test_the_retired_setting_left_the_manifest_but_not_the_daemons_defaults():
@@ -520,8 +520,8 @@ def test_no_page_writes_instructions_into_the_settings_any_more():
         text = page.read_text()
         assert 'put("agentInstructions"' not in text, page.name
         assert '"instructions", ' not in text, page.name
-    assert "instructions:" not in PAGE[PAGE.index("function addAgent("):
-                                      PAGE.index("// --- agent folders")]
+    add = PAGE[PAGE.index("function addAgent("):]
+    assert "instructions:" not in add[:add.index("\n  }\n")]
 
 
 def test_the_page_edits_the_folder_files_through_the_cli():
@@ -530,20 +530,18 @@ def test_the_page_edits_the_folder_files_through_the_cli():
     assert '"--base", fe.stamp' in box
     # The text goes over stdin, as JSON, never into the command.
     assert "JSON.stringify(t)" in box and "writer.pending" in box
-    assert "target: page.folderTarget" in DETAILS
-    # The Agents page edits no file any more: its cards link to Agent details.
+    assert "target: page.folderTarget" in PERSONALITY
+    # On the Personality tab alone.
     assert "FileEditor {" not in PAGE and "InstructionsBox {" not in PAGE
-    # One link, in the block every agent is drawn with ("main" for the main
-    # agent's id since M5).
-    assert 'blk.s.goTo("agentdetails", blk.agentId)' in PAGE
-    assert 'agentId: isMain ? "main"' in PAGE
 
 
 def test_adding_and_removing_an_agent_go_through_its_folder():
-    add = PAGE[PAGE.index("function addAgent("):PAGE.index("// --- agent folders")]
+    add = PAGE[PAGE.index("function addAgent("):]
+    add = add[:add.index("\n  }\n")]
     assert "s.folders.create(id)" in add
-    assert "function removeAgent(index) { s.folders.remove(index) }" in PAGE
-    assert "function undoRemove() { s.folders.undo() }" in PAGE
+    advanced = (ROOT / "pages" / "AgentAdvancedTab.qml").read_text()
+    assert "onConfirmed: page.s.folders.remove(page.index)" in advanced
+    assert "onActed: page.s.folders.undo()" in PAGE
     remove = FOLDERS[FOLDERS.index("function remove("):FOLDERS.index("function undo(")]
     assert '["trash", entry.id, "--line"]' in remove
     assert "JSON.stringify(entry)" in remove

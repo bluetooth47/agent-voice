@@ -125,7 +125,7 @@ def scope(cfg, agent: str) -> str:
         raise Refused(why, code)
     level = cfg.chat_search_for(chats.internal(agent))
     if level not in SCOPE_WORDS:
-        raise Refused("Chat search is switched off for you on your Agents card, so no "
+        raise Refused("Chat search is switched off for you on the Crew map, so no "
                       "saved chat was searched.", "off")
     return level
 

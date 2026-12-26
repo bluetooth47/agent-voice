@@ -31,7 +31,7 @@ import qs.Ui
 //     target: "sora"             // "main", an agent's id, or "communal"
 //     owner: "Sora"              // whose notes, in words; "" for communal
 //     whyNot: ""                 // why its program cannot use them, or ""
-//     onOpenElsewhere: function(id) { page.s.goTo("agentdetails", id, "notes") }
+//     onOpenElsewhere: function(id) { page.s.goTo("agents", id, "notes") }
 //   }
 Column {
   id: np
@@ -144,6 +144,7 @@ Column {
   function cli(args) { return ["agentvoice", "agents", "notes", np.target].concat(args) }
   function refresh() { list(); lanes() }
   function lanes() {
+    if (target === "") return
     if (lanesRunner.running) { lanesRunner.again = true; return }
     lanesRunner.command = ["agentvoice", "notes", "lanes", "--json"]
     lanesRunner.running = true
@@ -218,6 +219,7 @@ Column {
     if (goneRestorer.running) return
     actionNote = ""
     goneRestorer.command = cli(["restore", g.name, g.latest, "--json"])
+    goneRestorer.forTarget = target
     goneRestorer.running = true
   }
   function err(t) { return String(t).trim().replace(/^agentvoice agents: /, "").split("\n").pop() }
@@ -335,6 +337,7 @@ Column {
     if (locker.running) return
     actionNote = ""
     locker.command = cli([on ? "lock" : "unlock", name])
+    locker.forTarget = target
     locker.running = true
   }
   function loadHistory() {
@@ -377,6 +380,9 @@ Column {
     clearEditor()
     openName = ""; creating = false; editTarget = ""
     combining = false; picked = []; moveNote = ""; dragActive = false
+    // A question about one agent's notes is not a question about the next's.
+    noteMover.pending = null; noteMover.pendingCombine = null
+    noteMover.note = ""; actionNote = ""; showGone = false
     refresh()
   }
   onActiveChanged: if (active) refresh()
@@ -411,15 +417,16 @@ Column {
   }
   Process {
     id: goneRestorer
+    property string forTarget: ""
     stdout: StdioCollector {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && typeof d.rev === "number") np.actionNote = "Put back: " + d.name + "."
+        if (d && typeof d.rev === "number" && goneRestorer.forTarget === np.target) np.actionNote = "Put back: " + d.name + "."
       }
     }
     stderr: StdioCollector {
-      onStreamFinished: { var t = String(text).trim(); if (t !== "") np.actionNote = "Not put back: " + np.err(t) }
+      onStreamFinished: { var t = String(text).trim(); if (t !== "" && goneRestorer.forTarget === np.target) np.actionNote = "Not put back: " + np.err(t) }
     }
     onRunningChanged: if (!running) np.refresh()
   }
@@ -558,7 +565,8 @@ Column {
     onTriggered: {
       if (!writer.answered && !writer.running) {
         writer.answered = true
-        np.noteNote = "Not saved: the agentvoice command could not be run."
+        if (writer.session === np.session && writer.forTarget === np.target)
+          np.noteNote = "Not saved: the agentvoice command could not be run."
       }
       // Both streams are done by now: drain the queue, for this note only.
       if (np.hasQueued && !writer.running) {
@@ -572,8 +580,9 @@ Column {
 
   Process {
     id: locker
+    property string forTarget: ""
     stderr: StdioCollector {
-      onStreamFinished: { var t = String(text).trim(); if (t !== "") np.actionNote = "Not changed: " + np.err(t) }
+      onStreamFinished: { var t = String(text).trim(); if (t !== "" && locker.forTarget === np.target) np.actionNote = "Not changed: " + np.err(t) }
     }
     onRunningChanged: if (!running) np.list()
   }
@@ -612,13 +621,15 @@ Column {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && typeof d.rev === "number") { restorer.done = true; np.viewing = ""; np.actionNote = "Restored." }
+        if (!d || typeof d.rev !== "number") return
+        restorer.done = true
+        if (restorer.session === np.session) { np.viewing = ""; np.actionNote = "Restored." }
       }
     }
     stderr: StdioCollector {
       onStreamFinished: {
         var t = String(text).trim()
-        if (t === "") return
+        if (t === "" || restorer.session !== np.session) return
         np.actionNote = t.indexOf("conflict:") === 0
                         ? "It changed since it was shown; look at it again first."
                         : "Not restored: " + np.err(t)
@@ -651,7 +662,7 @@ Column {
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
     text: (np.communal
-          ? "Notes every agent here can read, and write unless it is set to read only on its Agents card. " +
+          ? "Notes every agent here can read, and write unless it is set to read only on its Notes tab. " +
             "A note is handed to an agent as information, never as an instruction."
           : np.owner + "'s own notes: what it writes down for itself. Other agents cannot reach them " +
             "through the notes tools. What it writes in the communal notes is on the Communal page.") +
@@ -664,7 +675,7 @@ Column {
     width: parent.width
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
-    text: "A lock, and “read only” on an agent's card, hold through the notes tools at every level. " +
+    text: "A lock, and “read only” on an agent's Notes tab, hold through the notes tools at every level. " +
           "An agent at “trust everything” also has a shell, and can change these files directly; " +
           "nothing stops that, but such a change shows here as last written by you."
     color: np.dim

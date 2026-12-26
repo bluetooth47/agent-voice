@@ -582,17 +582,14 @@ def test_the_cli_catalog_is_json(tmp_path):
     assert [t["key"] for t in got["tools"]] == ["desktop", "browser", "omarchySkill", "agentvoiceSkill"]
 
 
-def test_the_cards_copy_of_the_program_table_matches_agentfs():
-    """ToolSwitches.qml decides on the card whether to offer a switch or say
-    why not; it must agree with agentfs, which decides what is given."""
-    import re
-    qml = (ROOT / "ui/ToolSwitches.qml").read_text()
-
-    def listed(name):
-        m = re.search(name + r':\s*\[([^\]]*)\]', qml)
-        return tuple(re.findall(r'"([a-z-]+)"', m.group(1)))
-    assert listed("desktopPrograms") == agentfs.DESKTOP_PROGRAMS
-    assert listed("browserPrograms") == agentfs.BROWSER_PROGRAMS
+def test_no_page_keeps_its_own_table_of_which_program_takes_a_tool():
+    """The Agents card kept a copy of agentfs' two tables until its read-only
+    summary went (2026-12-26). The Tools & skills tab draws the catalog's
+    rows, with agentfs' own reason where a program cannot take one."""
+    for path in [*(ROOT / "pages").glob("*.qml"), *(ROOT / "ui").glob("*.qml")]:
+        text = path.read_text()
+        assert "desktopPrograms" not in text and "browserPrograms" not in text, path.name
+    assert ".why_not" in (ROOT / "pages" / "AgentToolsTab.qml").read_text()
 
 
 # --- fixes from Codex's review of 6f03e29 ---------------------------------------------
@@ -747,7 +744,7 @@ def test_a_hand_made_skill_reads_as_changed_outside_until_kept():
 
 
 def test_the_pages_can_keep_a_skill():
-    for page in ("pages/AgentDetailsPage.qml", "pages/CommunalPage.qml"):
+    for page in ("pages/AgentToolsTab.qml", "pages/CommunalPage.qml"):
         text = (ROOT / page).read_text()
         assert '"agentvoice", "agents", "ack"' in text and '"--base", stamp' in text
 
@@ -873,8 +870,8 @@ def test_the_bench_skills_variant_keeps_the_agents_own_skills(cfg_factory, monke
 def test_cards_and_groups_ask_rather_than_assign_when_clicked():
     """`expanded` stays bound to the page, so a deep link can reopen them."""
     # AgentCard went in M5; the strips' own test is in test_agents_page.py.
-    for f in ("ui/HeaderStrip.qml", "ui/ToolSwitches.qml"):
+    for f in ("ui/HeaderStrip.qml", "ui/AgentRosterCard.qml"):
         text = (ROOT / f).read_text()
         assert ".expanded = " not in text, f
-    page = (ROOT / "pages/AgentsPage.qml").read_text()
-    assert "notesWrite" not in page.split("function ruleOfTwo")[1].split("\n  }\n")[0]
+    page = (ROOT / "pages/AgentContext.qml").read_text()
+    assert "notesWrite" not in page.split("function riskOf")[1].split("\n  }\n")[0]
