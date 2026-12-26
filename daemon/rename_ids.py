@@ -37,13 +37,16 @@ import paths
 
 PLUGIN = "duaneoca.agentvoice"
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
-RESERVED = {"main", "guide", agentfs.COMMUNAL}
+RESERVED = {"main", "guide", "you", agentfs.COMMUNAL}
 #: Fields that hold words, not ids. An id is matched whole everywhere else,
 #: but an agent may be *called* what its id is, or a message may be one word.
 WORDS = {"name", "label", "title", "text", "heard", "reply", "said", "summary",
          "description", "instructions", "phrase", "query", "note", "display",
          # A voice or a program may share an agent's plain-word id.
          "mainName", "voice", "model", "agent", "program", "endpointModel", "effort"}
+
+#: Lists of a note's readers, in its record and in the journal.
+LISTS = {"readers", "was", "left_out"}
 
 
 class RenameError(Exception):
@@ -54,7 +57,16 @@ def swap(value, ids: dict[str, str], field: str = ""):
     """`value` with every whole string, and every key, that is an old id
     made the new one, except in the fields that hold words."""
     if isinstance(value, dict):
-        return {ids.get(k, k): swap(v, ids, k) for k, v in value.items()}
+        if field == "notes":
+            # A notes record's keys are the notes' names, not ids: a note
+            # called what an agent's id was would lose its entry, and with
+            # it its lock and taint.
+            return {k: swap(v, ids, k) for k, v in value.items()}
+        out = {ids.get(k, k): swap(v, ids, k) for k, v in value.items()}
+        for k in LISTS & set(out):
+            if isinstance(out[k], list) and all(isinstance(i, str) for i in out[k]):
+                out[k] = sorted(out[k])         # as notes.py keeps them
+        return out
     if isinstance(value, list):
         return [swap(v, ids, field) for v in value]
     if isinstance(value, str) and field not in WORDS:
@@ -71,9 +83,11 @@ def stores() -> list[Path]:
     data, out = paths.DATA_DIR, []
     for folder, pattern in ((data / "chats", "*.json"), (data / "stats", "*.json"),
                             (paths.AGENTS_DIR / ".transfers", "*.json"),
+                            (paths.AGENTS_DIR / ".transfers-shared", "*.json"),
                             (paths.AGENTS_DIR, ".state.json"),
                             (paths.AGENTS_DIR, "*/notes/.meta.json"),
                             (paths.COMMUNAL_DIR, "notes/.meta.json"),
+                            (paths.COMMUNAL_DIR, "shared-notes/.meta.json"),
                             (paths.CONFIG_DIR, "agent-env.json"),
                             (_state_home() / "agentvoice", "crew-layout.json"),
                             (_state_home() / "agentvoice", "tools-notice.json")):
@@ -172,6 +186,22 @@ def plan(ids: dict[str, str], settings: dict, taken=()) -> dict:
     return {"settings": changed, "files": files, "folders": folders}
 
 
+def settle(ids: dict[str, str]) -> None:
+    """Before anything is renamed, the lock held: no note may be half moved
+    (its journal names the old ids), and a new id left on a note's list by an
+    agent long gone is taken off it first."""
+    import notes
+    import transfer
+    transfer._recover_locked()
+    if transfer.pending():
+        raise RenameError("a change to a note or a skill did not finish and cannot be settled "
+                          "(`agentvoice notes history` says why)")
+    if notes._load_meta(notes.notes_dir(notes.SHARED)) is None:
+        raise RenameError("the record of who reads the shared notes cannot be read")
+    for new in ids.values():
+        notes._forget_locked(new)
+
+
 def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None = None) -> Path:
     """Do it, or put back everything done so far and raise. Returns the
     folder the old copies are in."""
@@ -236,6 +266,9 @@ def main(argv: list[str]) -> int:
             if not cfg.settings_readable():
                 raise RenameError("the settings cannot be read")
             settings = cfg._from_shell_json()
+            if a.apply:
+                plan(ids, settings, taken=cfg.app_ids()[0])     # refuses before anything changes
+                settle(ids)
             p = plan(ids, settings, taken=cfg.app_ids()[0])
             for old, new in ids.items():
                 print(f"{old} → {new}")

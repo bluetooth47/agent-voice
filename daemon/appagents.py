@@ -2424,6 +2424,9 @@ LEFTOVER_LINKS = ("the Crew map still has links to or from {id}, left by an agen
 LEFTOVER_FOLDER = ("a folder named {id} from an agent removed before is still among the "
                    "agents' folders, and approving this one would make it its own; move it "
                    "to the trash under Folders with no agent on Agent details")
+LEFTOVER_NOTES = ("notes are still shared with {id}, an agent of that id removed before, and "
+                  "approving this one would let it read them; take {id} off them on the "
+                  "Communal page's Notes tab, or run `agentvoice app revoke {id}`")
 LEFTOVER_UNREAD = ("whether an agent removed before left links or a folder under its id "
                    "cannot be told ({why})")
 
@@ -2439,6 +2442,7 @@ def _claims(order: list, agents: dict, approvals, taken: dict) -> None:
     left = left if isinstance(left, dict) else {}
     left_links = {str(x) for x in left.get("links", ()) if isinstance(x, str)}
     left_folders = {str(x) for x in left.get("folders", ()) if isinstance(x, str)}
+    left_notes = {str(x) for x in left.get("notes", ()) if isinstance(x, str)}
     left_why = left.get("why") if isinstance(left.get("why"), str) else ""
     left_approved = {str(x) for x in left.get("approved", ()) if isinstance(x, str)}
     held: dict[str, dict[str, str]] = {"id": {}, "phrase": {}, "job": {}}
@@ -2461,6 +2465,8 @@ def _claims(order: list, agents: dict, approvals, taken: dict) -> None:
             a.problems.append(LEFTOVER_LINKS.format(id=m["id"]))
         if m["id"] in left_folders:
             a.problems.append(LEFTOVER_FOLDER.format(id=m["id"]))
+        if m["id"] in left_notes:
+            a.problems.append(LEFTOVER_NOTES.format(id=m["id"]))
         mine = {"id": m["id"], "phrase": _fold(m["wakePhrase"]), "job": _fold(m["job"])}
         for kind, value in mine.items():
             other = held[kind].get(value)

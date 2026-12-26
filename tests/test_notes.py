@@ -83,44 +83,45 @@ def audit_lines():
 # --- the store: revs, stale bases, names ------------------------------------------
 
 def test_a_note_is_made_read_and_replaced_by_rev():
-    out = notes.write("communal", "shopping", "eggs")
-    assert out == {"name": "shopping", "rev": 1, "chars": 4, "created": True}
-    got = notes.read_note("communal", "shopping")
+    out = notes.write("communal", "shopping", "eggs", reader=notes.PERSON)
+    assert out == {"name": "shopping", "rev": 1, "chars": 4, "created": True,
+                   "readers": "all"}
+    got = notes.read_note("communal", "shopping", reader=notes.PERSON)
     assert (got["text"], got["rev"], got["author"]) == ("eggs", 1, "you")
-    assert notes.write("communal", "shopping", "milk", base=1)["rev"] == 2
-    assert notes.read_note("communal", "shopping")["text"] == "milk"
+    assert notes.write("communal", "shopping", "milk", base=1, reader=notes.PERSON)["rev"] == 2
+    assert notes.read_note("communal", "shopping", reader=notes.PERSON)["text"] == "milk"
 
 
 def test_a_stale_base_is_refused_and_the_current_rev_returned():
-    notes.write("communal", "plan", "a")
-    notes.write("communal", "plan", "b", base=1)
+    notes.write("communal", "plan", "a", reader=notes.PERSON)
+    notes.write("communal", "plan", "b", base=1, reader=notes.PERSON)
     with pytest.raises(notes.Stale) as e:
-        notes.write("communal", "plan", "c", base=1)
+        notes.write("communal", "plan", "c", base=1, reader=notes.PERSON)
     assert e.value.current == 2
-    assert notes.read_note("communal", "plan")["text"] == "b"
+    assert notes.read_note("communal", "plan", reader=notes.PERSON)["text"] == "b"
 
 
 def test_replacing_a_note_needs_a_base_at_all():
-    notes.write("communal", "plan", "a")
+    notes.write("communal", "plan", "a", reader=notes.PERSON)
     with pytest.raises(notes.NotesError, match="read it first"):
-        notes.write("communal", "plan", "b", author="sora", allowed=lambda: True)
+        notes.write("communal", "plan", "b", author="sora", allowed=lambda: True, reader="sora")
     with pytest.raises(notes.Stale):
-        notes.write("communal", "fresh", "x", base=4)
+        notes.write("communal", "fresh", "x", base=4, reader=notes.PERSON)
 
 
 @pytest.mark.parametrize("name", ["../x", "x/../../y", "X", "a" * 49, "", ".meta",
                                   "-x", "a b", "a.md", None, 3])
 def test_a_name_is_never_a_path(name):
     with pytest.raises(notes.NotesError):
-        notes.write("communal", name, "x")
+        notes.write("communal", name, "x", reader=notes.PERSON)
     with pytest.raises(notes.NotesError):
-        notes.read_note("communal", name)
+        notes.read_note("communal", name, reader=notes.PERSON)
 
 
 @pytest.mark.parametrize("target", ["../x", "/etc", "Main", "a" * 49])
 def test_a_target_is_never_a_path(target):
     with pytest.raises(agentfs.AgentFsError):
-        notes.write(target, "x", "x")
+        notes.write(target, "x", "x", reader=notes.PERSON)
 
 
 def test_a_symlinked_notes_folder_is_refused(data, tmp_path):
@@ -128,34 +129,34 @@ def test_a_symlinked_notes_folder_is_refused(data, tmp_path):
     (tmp_path / "elsewhere").mkdir()
     (data / "communal" / "notes").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(agentfs.AgentFsError, match="symlink"):
-        notes.write("communal", "x", "x")
+        notes.write("communal", "x", "x", reader=notes.PERSON)
     assert list((tmp_path / "elsewhere").iterdir()) == []
 
 
 def test_sizes_are_capped():
     with pytest.raises(notes.NotesError, match="at most 20000"):
-        notes.write("communal", "big", "x" * 20_001)
-    notes.write("communal", "edge", "x" * 20_000)
+        notes.write("communal", "big", "x" * 20_001, reader=notes.PERSON)
+    notes.write("communal", "edge", "x" * 20_000, reader=notes.PERSON)
     with pytest.raises(notes.NotesError, match="at most 20000"):
-        notes.append("communal", "edge", "y")
+        notes.append("communal", "edge", "y", reader=notes.PERSON)
     for i in range(notes.FOLDER_MAX):
-        notes.write("main", f"n{i}", "x")
+        notes.write("main", f"n{i}", "x", reader=notes.PERSON)
     with pytest.raises(notes.NotesError, match="already holds 200"):
-        notes.write("main", "one-more", "x")
-    notes.append("main", "n0", "still fine")       # an existing note may grow
+        notes.write("main", "one-more", "x", reader=notes.PERSON)
+    notes.append("main", "n0", "still fine", reader=notes.PERSON)       # an existing note may grow
 
 
 def test_append_adds_a_line_and_makes_the_note():
-    notes.append("communal", "log", "first")
-    notes.append("communal", "log", "second\n")
-    got = notes.read_note("communal", "log")
+    notes.append("communal", "log", "first", reader=notes.PERSON)
+    notes.append("communal", "log", "second\n", reader=notes.PERSON)
+    got = notes.read_note("communal", "log", reader=notes.PERSON)
     assert got["text"] == "first\nsecond" and got["rev"] == 2
     with pytest.raises(notes.NotesError):
-        notes.append("communal", "log", "   ")
+        notes.append("communal", "log", "   ", reader=notes.PERSON)
 
 
 def test_files_and_folders_are_private(data):
-    notes.write("sora", "x", "secret")
+    notes.write("sora", "x", "secret", reader=notes.PERSON)
     d = data / "agents/sora/notes"
     for p in (d, d / "x.md", d / ".meta.json"):
         assert os.stat(p).st_mode & 0o077 == 0, p
@@ -164,39 +165,39 @@ def test_files_and_folders_are_private(data):
 # --- history ---------------------------------------------------------------------
 
 def test_history_keeps_twenty_and_restore_puts_one_back():
-    notes.write("communal", "h", "v1")
+    notes.write("communal", "h", "v1", reader=notes.PERSON)
     for i in range(2, 26):
-        notes.write("communal", "h", f"v{i}", base=i - 1)
-    h = notes.history("communal", "h")
+        notes.write("communal", "h", f"v{i}", base=i - 1, reader=notes.PERSON)
+    h = notes.history("communal", "h", reader=notes.PERSON)
     assert len(h) == notes.HISTORY_KEEP
     oldest = h[-1]
-    assert notes.version_text("communal", "h", oldest["version"]) == "v5"
-    out = notes.restore("communal", "h", oldest["version"], base=25)
+    assert notes.version_text("communal", "h", oldest["version"], reader=notes.PERSON) == "v5"
+    out = notes.restore("communal", "h", oldest["version"], base=25, reader=notes.PERSON)
     assert out["rev"] == 26
-    assert notes.read_note("communal", "h")["text"] == "v5"
+    assert notes.read_note("communal", "h", reader=notes.PERSON)["text"] == "v5"
     # What it replaced is a version in turn, so a restore can be undone.
-    newest = notes.history("communal", "h")[0]
-    assert notes.version_text("communal", "h", newest["version"]) == "v25"
+    newest = notes.history("communal", "h", reader=notes.PERSON)[0]
+    assert notes.version_text("communal", "h", newest["version"], reader=notes.PERSON) == "v25"
 
 
 def test_restore_on_a_stale_base_is_refused():
-    notes.write("communal", "h", "v1")
-    notes.write("communal", "h", "v2", base=1)
-    v = notes.history("communal", "h")[0]["version"]
+    notes.write("communal", "h", "v1", reader=notes.PERSON)
+    notes.write("communal", "h", "v2", base=1, reader=notes.PERSON)
+    v = notes.history("communal", "h", reader=notes.PERSON)[0]["version"]
     with pytest.raises(notes.Stale):
-        notes.restore("communal", "h", v, base=1)
+        notes.restore("communal", "h", v, base=1, reader=notes.PERSON)
 
 
 def test_a_vanished_version_is_an_error_not_an_empty_note(data):
-    notes.write("communal", "h", "v1")
-    notes.write("communal", "h", "v2", base=1)
-    v = notes.history("communal", "h")[0]["version"]
+    notes.write("communal", "h", "v1", reader=notes.PERSON)
+    notes.write("communal", "h", "v2", base=1, reader=notes.PERSON)
+    v = notes.history("communal", "h", reader=notes.PERSON)[0]["version"]
     (data / "communal/notes/.history/h" / v).unlink()
     with pytest.raises(notes.NotesError, match="no version"):
-        notes.restore("communal", "h", v, base=2)
-    assert notes.read_note("communal", "h")["text"] == "v2"
+        notes.restore("communal", "h", v, base=2, reader=notes.PERSON)
+    assert notes.read_note("communal", "h", reader=notes.PERSON)["text"] == "v2"
     with pytest.raises(notes.NotesError):
-        notes.version_text("communal", "h", "../../../x.md")
+        notes.version_text("communal", "h", "../../../x.md", reader=notes.PERSON)
 
 
 # --- A14-1: concurrency -------------------------------------------------------------
@@ -209,13 +210,13 @@ WORKER = textwrap.dedent("""
     for i in range(10):
         line = f"{me}-{i}"
         if mode == "append":
-            notes.append("communal", "shared", line, author=me)
+            notes.append("communal", "shared", line, author=me, reader=me, allowed=lambda: True)
             continue
         while True:                       # read, then write on that rev
             try:
-                got = notes.read_note("communal", "shared")
+                got = notes.read_note("communal", "shared", reader=me)
                 notes.write("communal", "shared", got["text"] + "\\n" + line,
-                            base=got["rev"], author=me)
+                            base=got["rev"], author=me, reader=me, allowed=lambda: True)
                 break
             except notes.Stale:
                 continue
@@ -231,7 +232,7 @@ def test_eight_concurrent_writers_lose_nothing(tmp_path, mode):
     if mode == "write":
         subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
             import sys; sys.path.insert(0, {str(ROOT / 'daemon')!r})
-            import notes; notes.write("communal", "shared", "start")""")],
+            import notes; notes.write("communal", "shared", "start", reader=notes.PERSON)""")],
                        env=env, check=True)
     procs = [subprocess.Popen([sys.executable, str(script), str(ROOT / "daemon"),
                                f"w{n}", mode], env=env, stderr=subprocess.PIPE)
@@ -249,33 +250,33 @@ def test_eight_concurrent_writers_lose_nothing(tmp_path, mode):
 # --- the record: hand edits, corruption, tombstones ---------------------------------
 
 def test_a_hand_edit_is_the_persons_and_moves_the_rev(data):
-    notes.write("communal", "n", "agent text", author="sora")
+    notes.write("communal", "n", "agent text", author="sora", reader=notes.PERSON)
     (data / "communal/notes/n.md").write_text("edited by hand")
-    got = notes.read_note("communal", "n")
+    got = notes.read_note("communal", "n", reader=notes.PERSON)
     assert (got["text"], got["rev"], got["author"]) == ("edited by hand", 2, "you")
     with pytest.raises(notes.Stale):
-        notes.write("communal", "n", "sora again", base=1, author="sora")
+        notes.write("communal", "n", "sora again", base=1, author="sora", reader=notes.PERSON)
 
 
 def test_a_note_made_by_hand_is_listed_as_yours(data):
     d = Path(notes.folder("communal"))
     (d / "dropped.md").write_text("hello")
     (d / "photo.png").write_bytes(b"\x89PNG")
-    got = notes.list_notes("communal")
+    got = notes.list_notes("communal", reader=notes.PERSON)
     assert [(n["name"], n["author"], n["rev"]) for n in got["notes"]] == [("dropped", "you", 1)]
-    assert got["files"] == [{"name": "photo.png", "kind": "file"}]
+    assert got["files"] == [{"name": "photo.png", "kind": "file", "folder": str(d)}]
 
 
 def test_a_note_deleted_by_hand_never_restarts_at_rev_one(data):
-    notes.write("communal", "n", "one")
-    notes.write("communal", "n", "two", base=1)
+    notes.write("communal", "n", "one", reader=notes.PERSON)
+    notes.write("communal", "n", "two", base=1, reader=notes.PERSON)
     (data / "communal/notes/n.md").unlink()
-    notes.list_notes("communal")
-    out = notes.write("communal", "n", "again", author="sora", allowed=lambda: True)
+    notes.list_notes("communal", reader=notes.PERSON)
+    out = notes.write("communal", "n", "again", author="sora", allowed=lambda: True, reader="sora")
     assert out["rev"] > 2
     with pytest.raises(notes.Stale):
         notes.write("communal", "n", "stale base from before", base=1, author="sora",
-                    allowed=lambda: True)
+                    allowed=lambda: True, reader="sora")
 
 
 @pytest.mark.parametrize("record", [
@@ -293,104 +294,104 @@ def test_a_note_deleted_by_hand_never_restarts_at_rev_one(data):
     '"tainted": false, "locked": false}}}',
 ])
 def test_a_corrupt_record_locks_every_note_and_is_left_alone(data, record):
-    notes.write("communal", "n", "text")
+    notes.write("communal", "n", "text", reader=notes.PERSON)
     meta = data / "communal/notes/.meta.json"
     meta.write_text(record)
-    listed = notes.list_notes("communal")
+    listed = notes.list_notes("communal", reader=notes.PERSON)
     assert listed["locked_all"] and all(n["locked"] for n in listed["notes"])
-    assert notes.read_note("communal", "n")["text"] == "text"      # reads still work
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["text"] == "text"      # reads still work
     for attempt in (lambda: notes.write("communal", "n", "x", base=1, author="sora",
-                                        allowed=lambda: True),
+                                        allowed=lambda: True, reader="sora"),
                     lambda: notes.append("communal", "n", "x", author="sora",
-                                         allowed=lambda: True),
+                                         allowed=lambda: True, reader="sora"),
                     lambda: notes.write("communal", "other", "x", author="sora",
-                                        allowed=lambda: True),
-                    lambda: notes.write("communal", "n", "x", base=1),
-                    lambda: notes.set_locked("communal", "n", False)):
+                                        allowed=lambda: True, reader="sora"),
+                    lambda: notes.write("communal", "n", "x", base=1, reader=notes.PERSON),
+                    lambda: notes.set_locked("communal", "n", False, reader=notes.PERSON)):
         with pytest.raises(notes.NotesError, match="cannot be read"):
             attempt()
     assert meta.read_text() == record                  # nothing rewrote it unlocked
-    assert notes.is_locked("communal", "n")
+    assert notes.is_locked("communal", "n", reader=notes.PERSON)
 
 
 def test_a_symlinked_record_is_corrupt(data, tmp_path):
-    notes.write("communal", "n", "text")
+    notes.write("communal", "n", "text", reader=notes.PERSON)
     meta = data / "communal/notes/.meta.json"
     (tmp_path / "fake.json").write_text('{"version": 1, "notes": {}}')
     meta.unlink()
     meta.symlink_to(tmp_path / "fake.json")
-    assert notes.list_notes("communal")["locked_all"]
+    assert notes.list_notes("communal", reader=notes.PERSON)["locked_all"]
 
 
 def test_a_missing_record_is_a_fresh_start(data):
-    notes.write("communal", "n", "text")
+    notes.write("communal", "n", "text", reader=notes.PERSON)
     (data / "communal/notes/.meta.json").unlink()
-    got = notes.read_note("communal", "n")
+    got = notes.read_note("communal", "n", reader=notes.PERSON)
     assert not got["locked"] and got["author"] == "you"
 
 
 # --- A14-2 in the store: deny and lock beat everything but the person ----------------
 
 def test_deny_refuses_and_reads_still_work():
-    notes.write("communal", "n", "text")
+    notes.write("communal", "n", "text", reader=notes.PERSON)
     with pytest.raises(notes.NotesError, match="aren't allowed"):
-        notes.write("communal", "n", "x", base=1, author="sora", allowed=lambda: False)
+        notes.write("communal", "n", "x", base=1, author="sora", allowed=lambda: False, reader="sora")
     with pytest.raises(notes.NotesError, match="aren't allowed"):
-        notes.append("communal", "n", "x", author="sora", allowed=lambda: False)
-    assert notes.read_note("communal", "n")["text"] == "text"
+        notes.append("communal", "n", "x", author="sora", allowed=lambda: False, reader="sora")
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["text"] == "text"
 
 
 def test_a_check_that_raises_denies():
     def broken():
         raise RuntimeError("settings unreadable")
     with pytest.raises(notes.NotesError, match="aren't allowed"):
-        notes.append("communal", "n", "x", author="sora", allowed=broken)
+        notes.append("communal", "n", "x", author="sora", allowed=broken, reader="sora")
 
 
 def test_a_lock_binds_agents_and_not_the_person():
-    notes.write("communal", "n", "text")
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", "text", reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     for attempt in (lambda: notes.write("communal", "n", "x", base=1, author="sora",
-                                        allowed=lambda: True),
+                                        allowed=lambda: True, reader="sora"),
                     lambda: notes.append("communal", "n", "x", author="sora",
-                                         allowed=lambda: True)):
+                                         allowed=lambda: True, reader="sora")):
         with pytest.raises(notes.NotesError, match="locked"):
             attempt()
-    assert notes.write("communal", "n", "mine", base=1)["rev"] == 2     # the person's
-    assert notes.read_note("communal", "n")["locked"]
-    notes.set_locked("communal", "n", False)
-    notes.append("communal", "n", "now fine", author="sora", allowed=lambda: True)
+    assert notes.write("communal", "n", "mine", base=1, reader=notes.PERSON)["rev"] == 2     # the person's
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["locked"]
+    notes.set_locked("communal", "n", False, reader=notes.PERSON)
+    notes.append("communal", "n", "now fine", author="sora", allowed=lambda: True, reader="sora")
 
 
 def test_a_locked_note_deleted_by_hand_cannot_be_made_again_by_an_agent(data):
-    notes.write("communal", "n", "text")
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", "text", reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     (data / "communal/notes/n.md").unlink()
     with pytest.raises(notes.NotesError, match="locked"):
-        notes.write("communal", "n", "x", author="sora", allowed=lambda: True)
+        notes.write("communal", "n", "x", author="sora", allowed=lambda: True, reader="sora")
 
 
 def test_an_agent_called_you_cannot_write_as_the_person():
     with pytest.raises(notes.NotesError):
-        notes.append("communal", "n", "x", author="you", allowed=lambda: True)
+        notes.append("communal", "n", "x", author="you", allowed=lambda: True, reader="you")
 
 
 # --- A14-5: taint --------------------------------------------------------------------
 
 def test_taint_follows_the_text(data):
     notes.write("communal", "n", "from a page", author="sora", tainted=True,
-                allowed=lambda: True)
-    assert notes.read_note("communal", "n")["tainted"]
-    notes.append("communal", "n", "clean addition", author="main", allowed=lambda: True)
-    assert notes.read_note("communal", "n")["tainted"], "an append washed it clean"
+                allowed=lambda: True, reader="sora")
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"]
+    notes.append("communal", "n", "clean addition", author="main", allowed=lambda: True, reader="main")
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"], "an append washed it clean"
     (data / "communal/notes/n.md").write_text("hand edit")
-    assert notes.read_note("communal", "n")["tainted"], "a hand edit washed it clean"
-    rev = notes.read_note("communal", "n")["rev"]
-    notes.write("communal", "n", "all new", base=rev, author="main", allowed=lambda: True)
-    assert not notes.read_note("communal", "n")["tainted"]
-    tainted_version = next(v for v in notes.history("communal", "n") if v["tainted"])
-    notes.restore("communal", "n", tainted_version["version"], base=rev + 1)
-    assert notes.read_note("communal", "n")["tainted"], "a restore washed it clean"
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"], "a hand edit washed it clean"
+    rev = notes.read_note("communal", "n", reader=notes.PERSON)["rev"]
+    notes.write("communal", "n", "all new", base=rev, author="main", allowed=lambda: True, reader="main")
+    assert not notes.read_note("communal", "n", reader=notes.PERSON)["tainted"]
+    tainted_version = next(v for v in notes.history("communal", "n", reader=notes.PERSON) if v["tainted"])
+    notes.restore("communal", "n", tainted_version["version"], base=rev + 1, reader=notes.PERSON)
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"], "a restore washed it clean"
 
 
 def test_a_read_is_information_with_its_source_named():
@@ -469,8 +470,8 @@ def test_deny_refuses_through_the_tool_at_every_level(monkeypatch, data, level):
 @pytest.mark.parametrize("level", ["ask", "edits", "trusted"])
 def test_a_lock_refuses_through_the_tool_at_every_level(monkeypatch, level):
     settings(voiceAgents=[{**SORA, "level": level}])
-    notes.write("communal", "n", "text")
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", "text", reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     as_agent(monkeypatch, "claude", "sora")
     with pytest.raises(ToolError, match="locked"):
         crew_mcp.call("notes_write", {"scope": "communal", "name": "n", "text": "x",
@@ -489,7 +490,7 @@ def test_the_knob_is_read_fresh_on_every_call(monkeypatch):
         crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "two"})
     settings(voiceAgents=[SORA])
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "three"})
-    assert notes.read_note("communal", "n")["text"] == "one\nthree"
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["text"] == "one\nthree"
 
 
 def test_the_main_agents_knob(monkeypatch):
@@ -523,7 +524,7 @@ def test_the_writer_is_recorded_by_its_external_id(monkeypatch):
     settings(voiceAgents=[HAZEL])
     as_agent(monkeypatch, "codex", "otto-ajc")
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
-    got = notes.read_note("communal", "n")
+    got = notes.read_note("communal", "n", reader=notes.PERSON)
     assert got["author"] == "otto-ajc" and not got["tainted"]     # Codex: no browser
     out = crew_mcp.call("notes_read", {"scope": "communal", "name": "n"})
     assert "last written by Hazel" in out
@@ -533,7 +534,7 @@ def test_a_claude_writer_with_the_browser_taints(monkeypatch):
     settings(voiceAgents=[{**SORA, "tools": {"browser": "on"}}])
     as_agent(monkeypatch, "claude", "sora")
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
-    assert notes.read_note("communal", "n")["tainted"]
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"]
     assert "may contain outside text" in crew_mcp.call(
         "notes_read", {"scope": "communal", "name": "n"})
 
@@ -543,7 +544,7 @@ def test_a_process_started_with_the_browser_taints_after_the_switch_goes_off(mon
     as_agent(monkeypatch, "claude", "sora")
     monkeypatch.setattr(crew_mcp, "LAUNCHED_WITH_BROWSER", True)
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
-    assert notes.read_note("communal", "n")["tainted"]
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["tainted"]
 
 
 # --- Codex's guard (the server asks for itself) ---------------------------------------
@@ -573,7 +574,7 @@ def test_the_guard_asks_before_a_write_at_ask_and_never_before_a_read(monkeypatc
     assert len(asked) == 1
     monkeypatch.setattr(hook, "_ask", lambda *a, **k: ("allow", ""))
     crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
-    assert notes.read_note("communal", "n")["text"] == "x"
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["text"] == "x"
 
 
 def test_the_guard_does_not_ask_about_a_denied_or_locked_write(monkeypatch, asked):
@@ -584,8 +585,8 @@ def test_the_guard_does_not_ask_about_a_denied_or_locked_write(monkeypatch, aske
     with pytest.raises(ToolError, match="aren't allowed"):
         crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
     settings(voiceAgents=[HAZEL])
-    notes.write("communal", "n", "text")
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", "text", reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     with pytest.raises(ToolError, match="locked"):
         crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
     assert asked == []
@@ -655,8 +656,8 @@ def test_the_card_shows_only_what_the_tool_declares(monkeypatch, asked):
 def test_the_hook_denies_a_locked_note_without_asking(monkeypatch, asked):
     _at(monkeypatch, "ask")
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
-    notes.write("communal", "n", "text")
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", "text", reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     decision, reason = hook.decide(P + "notes_append", {"scope": "communal", "name": "n",
                                                         "text": "x"})
     assert decision == "deny" and "locked" in reason and asked == []
@@ -778,8 +779,8 @@ def test_the_audit_log_never_holds_the_text(monkeypatch):
     canary = "CANARY-7f3a the password is hunter2"
     crew_mcp.call("notes_write", {"scope": "communal", "name": "n", "text": canary})
     crew_mcp.call("notes_append", {"scope": "mine", "name": "m", "text": canary})
-    notes.write("communal", "n", canary + " again", base=1)
-    notes.set_locked("communal", "n", True)
+    notes.write("communal", "n", canary + " again", base=1, reader=notes.PERSON)
+    notes.set_locked("communal", "n", True, reader=notes.PERSON)
     with pytest.raises(ToolError):
         crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": canary})
     raw = audit.log_path().read_text()
@@ -833,7 +834,9 @@ AUDIT_SAFE = {"author", "target", "name", "kind", "reason", "locked", "valid_nam
               # Master plan M20 (chat_search._audit): how many hits or
               # exchanges came back, the bytes handed back, and for a read
               # the chat's id (random hex) -- never the query.
-              "hit_count", "answer_bytes", "chat_id"}
+              "hit_count", "answer_bytes", "chat_id",
+              # The home a note is in: an agent's id or communal.
+              "home"}
 
 
 def _names_outside_len(node):
@@ -952,7 +955,7 @@ def test_a_new_note_never_replaces_something_the_scan_skipped(data):
     d = Path(notes.folder("communal"))
     os.mkfifo(d / "x.md")
     with pytest.raises(agentfs.AgentFsError):
-        notes.write("communal", "x", "y", author="sora", allowed=lambda: True)
+        notes.write("communal", "x", "y", author="sora", allowed=lambda: True, reader="sora")
     assert (d / "x.md").is_fifo()
 
 
@@ -978,19 +981,19 @@ def test_a_deny_set_while_the_question_waits_still_refuses(monkeypatch):
 
 def test_a_lock_set_while_the_question_waits_still_refuses(monkeypatch):
     settings(voiceAgents=[HAZEL])
-    notes.write("communal", "n", "text")
+    notes.write("communal", "n", "text", reader=notes.PERSON)
     as_agent(monkeypatch, "codex", "otto-ajc")
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     monkeypatch.setattr(hook, "granted", lambda s: False)
     monkeypatch.setattr(crew_mcp, "GUARD", True)
 
     def lock_then_allow(*a, **k):
-        notes.set_locked("communal", "n", True)
+        notes.set_locked("communal", "n", True, reader=notes.PERSON)
         return ("allow", "")
     monkeypatch.setattr(hook, "_ask", lock_then_allow)
     with pytest.raises(ToolError, match="locked"):
         crew_mcp.call("notes_append", {"scope": "communal", "name": "n", "text": "x"})
-    assert notes.read_note("communal", "n")["text"] == "text"
+    assert notes.read_note("communal", "n", reader=notes.PERSON)["text"] == "text"
 
 
 @pytest.mark.parametrize("payload", [
@@ -1042,7 +1045,7 @@ def test_a_broken_fallback_toml_denies(monkeypatch, tmp_path):
 
 def test_an_agents_write_never_brings_back_a_trashed_folder(monkeypatch, data):
     settings(voiceAgents=[SORA])
-    notes.write("sora", "keep", "x")
+    notes.write("sora", "keep", "x", reader=notes.PERSON)
     as_agent(monkeypatch, "claude", "sora")
     agentfs.trash("sora", json.dumps(SORA))
     with pytest.raises(ToolError, match="no folder"):
@@ -1050,14 +1053,14 @@ def test_an_agents_write_never_brings_back_a_trashed_folder(monkeypatch, data):
     assert not (data / "agents/sora").exists()
     name = agentfs.trash_list()[0]["name"]
     agentfs.restore(name)                              # Undo still has somewhere to go
-    assert notes.read_note("sora", "keep")["text"] == "x"
+    assert notes.read_note("sora", "keep", reader=notes.PERSON)["text"] == "x"
 
 
 def test_a_failed_save_never_costs_a_version(monkeypatch):
-    notes.write("communal", "h", "v1")
+    notes.write("communal", "h", "v1", reader=notes.PERSON)
     for i in range(2, 22):
-        notes.write("communal", "h", f"v{i}", base=i - 1)
-    before = [v["version"] for v in notes.history("communal", "h")]
+        notes.write("communal", "h", f"v{i}", base=i - 1, reader=notes.PERSON)
+    before = [v["version"] for v in notes.history("communal", "h", reader=notes.PERSON)]
     assert len(before) == notes.HISTORY_KEEP
 
     def broken(*a, **k):
@@ -1065,28 +1068,28 @@ def test_a_failed_save_never_costs_a_version(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(notes, "_save_meta", broken)
         with pytest.raises(OSError):
-            notes.write("communal", "h", "v22", base=21)
-    assert [v["version"] for v in notes.history("communal", "h")] == before
-    got = notes.read_note("communal", "h")
+            notes.write("communal", "h", "v22", base=21, reader=notes.PERSON)
+    assert [v["version"] for v in notes.history("communal", "h", reader=notes.PERSON)] == before
+    got = notes.read_note("communal", "h", reader=notes.PERSON)
     assert (got["text"], got["rev"]) == ("v21", 21)          # the text was put back
 
 
 def test_an_id_with_a_number_is_not_read_as_a_second_version():
-    notes.write("communal", "h", "v1", author="sora-2", allowed=lambda: True)
-    notes.write("communal", "h", "v2", base=1)
-    assert notes.history("communal", "h")[0]["who"] == "sora-2"
+    notes.write("communal", "h", "v1", author="sora-2", allowed=lambda: True, reader="sora-2")
+    notes.write("communal", "h", "v2", base=1, reader=notes.PERSON)
+    assert notes.history("communal", "h", reader=notes.PERSON)[0]["who"] == "sora-2"
 
 
 def test_tombstones_are_compacted_but_locks_kept(data, monkeypatch):
     monkeypatch.setattr(notes, "TOMBSTONES_KEEP", 3)
     d = Path(notes.folder("communal"))
-    notes.write("communal", "locked", "x")
-    notes.set_locked("communal", "locked", True)
+    notes.write("communal", "locked", "x", reader=notes.PERSON)
+    notes.set_locked("communal", "locked", True, reader=notes.PERSON)
     (d / "locked.md").unlink()
     for i in range(6):
-        notes.write("communal", f"n{i}", "x")
+        notes.write("communal", f"n{i}", "x", reader=notes.PERSON)
         (d / f"n{i}.md").unlink()
-        notes.list_notes("communal")
+        notes.list_notes("communal", reader=notes.PERSON)
     meta = json.loads((d / ".meta.json").read_text())["notes"]
     assert "locked" in meta and meta["locked"]["locked"]
     assert len([n for n in meta if n.startswith("n")]) == 3
@@ -1096,14 +1099,14 @@ def test_a_file_from_before_1970_does_not_lock_the_folder(data):
     d = Path(notes.folder("communal"))
     (d / "old.md").write_text("x")
     os.utime(d / "old.md", (-100, -100))
-    assert not notes.list_notes("communal")["locked_all"]
-    assert not notes.list_notes("communal")["locked_all"]
+    assert not notes.list_notes("communal", reader=notes.PERSON)["locked_all"]
+    assert not notes.list_notes("communal", reader=notes.PERSON)["locked_all"]
 
 
 def test_the_person_making_a_note_whose_name_is_taken_gets_a_conflict():
-    notes.write("communal", "n", "theirs")
+    notes.write("communal", "n", "theirs", reader=notes.PERSON)
     with pytest.raises(notes.Stale) as e:
-        notes.write("communal", "n", "mine")
+        notes.write("communal", "n", "mine", reader=notes.PERSON)
     assert e.value.current == 1
 
 
@@ -1157,11 +1160,11 @@ def test_a_fifo_at_the_audit_path_never_hangs_a_write(data):
     paths.private_dir(data)
     os.mkfifo(audit.log_path())
     assert audit.record("note_write", frm="sora", to="communal", note="n") is False
-    notes.write("communal", "n", "x")                 # and the write itself lands
+    notes.write("communal", "n", "x", reader=notes.PERSON)                 # and the write itself lands
 
 
 def test_an_outside_save_after_the_scan_is_not_overwritten(monkeypatch, data):
-    notes.write("communal", "n", "first")
+    notes.write("communal", "n", "first", reader=notes.PERSON)
     real = notes._current
 
     def then_an_editor_saves(*a, **k):
@@ -1170,7 +1173,7 @@ def test_an_outside_save_after_the_scan_is_not_overwritten(monkeypatch, data):
         return out
     monkeypatch.setattr(notes, "_current", then_an_editor_saves)
     with pytest.raises(notes.Stale):
-        notes.write("communal", "n", "agent text", base=1, author="sora", allowed=lambda: True)
+        notes.write("communal", "n", "agent text", base=1, author="sora", allowed=lambda: True, reader="sora")
     assert (data / "communal/notes/n.md").read_text() == "saved by an editor meanwhile"
 
 
@@ -1205,32 +1208,32 @@ def test_the_hook_refuses_a_malformed_write_without_asking(monkeypatch, asked, b
 
 def test_the_main_agent_can_keep_notes_before_its_folder_exists(data):
     assert not (data / "agents/main").exists()
-    notes.append("main", "n", "x", author="main", allowed=lambda: True)
-    assert notes.read_note("main", "n")["text"] == "x"
+    notes.append("main", "n", "x", author="main", allowed=lambda: True, reader="main")
+    assert notes.read_note("main", "n", reader=notes.PERSON)["text"] == "x"
 
 
-def test_a_failed_rollback_keeps_the_saved_copy(monkeypatch, data):
-    notes.write("communal", "n", "old text")
-    real = agentfs._atomic_write
-    calls = {"n": 0}
-
-    def publish_then_fail(path, data_, exclusive=False):
-        if path.name == "n.md":
-            calls["n"] += 1
-            if calls["n"] > 1:
-                raise OSError("rollback failed")
-        return real(path, data_, exclusive)
+def test_a_write_whose_record_fails_leaves_the_old_text_and_no_copy(monkeypatch, data):
+    """The record is saved before the text, so a failure there has nothing to
+    roll back; and a text that then fails takes its record back out."""
+    notes.write("communal", "n", "old text", reader=notes.PERSON)
+    before = (data / "communal/notes/.meta.json").read_bytes()
 
     def broken(*a, **k):
-        raise OSError("record failed")
+        raise OSError("failed")
     with monkeypatch.context() as m:
-        m.setattr(agentfs, "_atomic_write", publish_then_fail)
         m.setattr(notes, "_save_meta", broken)
         with pytest.raises(OSError):
-            notes.write("communal", "n", "new text", base=1)
-    texts = [notes.version_text("communal", "n", v["version"])
-             for v in notes.history("communal", "n")]
-    assert "old text" in texts
+            notes.write("communal", "n", "new text", base=1, reader=notes.PERSON)
+    real = agentfs._atomic_write
+    with monkeypatch.context() as m:
+        m.setattr(agentfs, "_atomic_write", lambda p, d, exclusive=False:
+                  broken() if p.name == "n.md" else real(p, d, exclusive))
+        with pytest.raises(OSError):
+            notes.write("communal", "n", "new text", base=1, reader=notes.PERSON)
+    got = notes.read_note("communal", "n", reader=notes.PERSON)
+    assert (got["text"], got["rev"]) == ("old text", 1)
+    assert notes.history("communal", "n", reader=notes.PERSON) == []
+    assert (data / "communal/notes/.meta.json").read_bytes() == before
 
 
 def test_a_fifo_at_the_audit_lock_never_stalls_a_save(data):

@@ -1,12 +1,31 @@
 """Notes: what agents write down for themselves and for each other (merged
 plan, Phase 14).
 
-Each agent has a notes folder of its own and every agent shares the
-communal one:
+Each agent has a notes folder of its own, every agent shares the communal
+one, and a note only some agents read has a folder beside it:
 
     ~/.local/share/agentvoice/
       agents/<id>/notes/<name>.md, .meta.json, .history/<name>/<ns>-<who>.md
-      communal/notes/  (the same shape)
+      communal/notes/         (the same shape) every agent's
+      communal/shared-notes/  (the same, plus each note's list of readers)
+
+**Who reads a note** is where it is kept: an agent's folder, that agent;
+`communal/notes`, every agent, new ones too; `communal/shared-notes`, exactly
+the ids on the note's own list (`readers` in its record entry). A folder of
+its own, because losing or breaking that record must close the notes in it:
+no entry, no record, a record that cannot be read, or one name in both
+communal folders all mean nobody but the person. From outside this module the
+two are one *home*, `communal`, with one set of names; SHARED is the inner
+name of the second, which no agent's id can be.
+
+`_may` is the one place that is decided, under the lock, from the record read
+then. Everything here that hands back a note, its name, its rev, its lock or
+its history takes `reader`, an agent's folder id or PERSON, with no default:
+forgetting it is a TypeError, never the person. An agent that is not a reader
+is answered as if the note were not there. Only the person changes readers
+(`set_readers`), and `forget_agent` takes an id that goes, or is about to be
+used again, off every list. This holds through these tools; an agent that
+runs commands can still open the files, and the pages say so.
 
 The agents reach them through `crew_mcp.py`'s four tools; the settings
 pages through `agentvoice agents notes …`, and, to move, copy or combine
@@ -18,9 +37,10 @@ and what the Notes tab's cards show (`topic_label`, `first_line`).
 **Every write**, under the one lock agentfs uses for every folder: check
 the record can be read → check the writer is allowed and the note is not
 locked → check `base` → the previous version into `.history/` (twenty
-kept) → the new text into place by rename → `.meta.json` updated (rev,
-author, time, hash, tainted) → one `audit.log` line, which never holds the
-text. `append` needs no `base`: it is how two agents add to one note
+kept) → `.meta.json` updated (rev, author, time, hash, tainted, and readers
+in the shared folder) → the new text into place by rename → one `audit.log`
+line, which never holds the text. The record first, so a crash between the
+two never leaves new text under an old note's readers or without its taint. `append` needs no `base`: it is how two agents add to one note
 without either having to read it first.
 
 **Who may write.** Deny (`notesWrite`, read fresh by the caller on every
@@ -34,7 +54,8 @@ from Settings are not subject to either: a lock is theirs.
 **A record that cannot be read locks everything.** A `.meta.json` that is
 corrupt, is a link, or is not the shape this writes reads as every note
 locked (fail closed), and nothing rewrites it: replacing it would be the
-one way to unlock every note at once. A *missing* record is a fresh start.
+one way to unlock every note at once. A *missing* record is a fresh start,
+and in the shared folder one that nobody but the person is on.
 
 **A hand edit is the person's.** A note whose bytes no longer match the
 hash in its record was changed outside these tools: the next read moves its
@@ -49,6 +70,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -68,6 +90,25 @@ SUFFIX = ".md"
 META = ".meta.json"
 #: Who wrote a note: an agent's external id, or "you" for the person.
 YOU = "you"
+
+
+class _Person:
+    """The person, as a `reader` or an `actor`. An object and not a string,
+    so no agent's id can be it."""
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "PERSON"
+
+
+PERSON = _Person()
+#: The inner name of the folder of notes with a list of readers. Not an id
+#: (none can hold "@"), so no agent's id becomes reserved.
+SHARED = "@shared"
+SHARED_DIR = "shared-notes"
+#: Who reads a note in `communal/notes`, as results give it (a list otherwise).
+EVERY = "all"
+READERS_MAX = 32
 #: A saved version: `<ns>-<who>[.t].md`, `.t` when the text it holds was
 #: tainted, so restoring it brings the mark back. Two in one nanosecond take
 #: the next one, never a suffix: "sora-2" is an id, not sora's second.
@@ -83,11 +124,24 @@ _META_VERSION = 1
 
 class NotesError(AgentFsError):
     """A refusal in words an agent can say aloud. `reason` is the audit
-    log's word for it, from audit.REASONS."""
+    log's word for it, from audit.REASONS; `code` is the CLI's, and `extra`
+    goes beside it in the CLI's JSON (never for an agent)."""
 
-    def __init__(self, message: str, reason: str = ""):
+    def __init__(self, message: str, reason: str = "", code: str = "failed", **extra):
         super().__init__(message)
         self.reason = reason
+        self.code = code
+        self.extra = extra
+
+
+def error_out(e: Exception) -> dict:
+    """A refusal as the CLI's JSON gives it."""
+    return {"error": {"code": getattr(e, "code", "failed"), "message": str(e),
+                      **getattr(e, "extra", {})}}
+
+
+def exit_code(e: Exception) -> int:
+    return {"changed": 3, "needs-confirm": 4}.get(getattr(e, "code", ""), 1)
 
 
 class Stale(NotesError):
@@ -95,7 +149,7 @@ class Stale(NotesError):
 
     def __init__(self, current: int):
         super().__init__(f"this note has changed since it was read; it is now at rev "
-                         f"{current}. Read it again, then write.", "stale")
+                         f"{current}. Read it again, then write.", "stale", "changed")
         self.current = current
 
 
@@ -108,8 +162,34 @@ def valid_name(name) -> bool:
 def _check_name(name) -> str:
     if not valid_name(name):
         raise NotesError("a note's name is 1 to 48 characters of a-z, 0-9 and -, "
-                         "starting with a letter or digit", "bad-name")
+                         "starting with a letter or digit", "bad-name", "bad-name")
     return name
+
+
+def home_of(target: str) -> str:
+    """The home a folder belongs to: both communal folders are `communal`."""
+    return agentfs.COMMUNAL if target == SHARED else target
+
+
+def _check_home(home) -> str:
+    if home != agentfs.COMMUNAL and not agentfs._valid_agent(home):
+        raise NotesError(f"not an agent id or communal: {home!r}", code="bad-name")
+    return home
+
+
+def _is_shared(d: Path) -> bool:
+    return d.name == SHARED_DIR
+
+
+def valid_reader(who) -> bool:
+    """An id that may be on a note's list: an agent's folder id. Not `you`,
+    which is the person's name, nor `communal`."""
+    return agentfs._valid_agent(who) and who != YOU
+
+
+def valid_readers(ids) -> bool:
+    return (isinstance(ids, list) and len(ids) <= READERS_MAX
+            and all(valid_reader(i) for i in ids) and ids == sorted(set(ids)))
 
 
 def notes_dir(target: str, create: bool = False, make_folder: bool = True) -> Path:
@@ -118,12 +198,23 @@ def notes_dir(target: str, create: bool = False, make_folder: bool = True) -> Pa
 
     `make_folder` False makes `notes/` only inside an agent folder that is
     already there: an agent's write must not bring back a folder that was
-    just moved to the trash, which would leave Undo nowhere to put it."""
+    just moved to the trash, which would leave Undo nowhere to put it. A
+    folder made here for an agent clears its id from every list first."""
+    if target == SHARED:
+        chain = [paths.COMMUNAL_DIR, paths.COMMUNAL_DIR / SHARED_DIR]
+        for d in chain:
+            agentfs._no_link(d)
+            if create:
+                paths.private_dir(d)
+                agentfs._no_link(d)
+        return chain[-1]
     base = agentfs._base(target)
     chain = ([] if target == agentfs.COMMUNAL else [paths.AGENTS_DIR]) + [base, base / "notes"]
     if create and not make_folder and target != agentfs.COMMUNAL and not base.is_dir():
         raise NotesError("this agent has no folder now (it may have just been removed), so "
                          "it has nowhere to keep notes", "not-configured")
+    if create:
+        agentfs._new_folder(target)
     for d in chain:
         agentfs._no_link(d)
         if create:
@@ -144,17 +235,27 @@ def _hash(data: bytes) -> str:
 
 # --- the record ---------------------------------------------------------------
 
-def _valid_entry(e) -> bool:
+_ENTRY = {"rev", "author", "at", "hash", "tainted", "locked"}
+
+
+def _valid_entry(e, shared: bool = False) -> bool:
     def whole(v):
         return isinstance(v, int) and not isinstance(v, bool) and v >= 0
     at = e.get("at") if isinstance(e, dict) else None
-    return (isinstance(e, dict) and set(e) == {"rev", "author", "at", "hash", "tainted", "locked"}
+    return (isinstance(e, dict)
+            and set(e) == (_ENTRY | {"readers", "readers_at"} if shared else _ENTRY)
             and whole(e["rev"])
             and isinstance(e["author"], str) and bool(NAME.fullmatch(e["author"]))
             and isinstance(at, (int, float)) and not isinstance(at, bool)
             and at == at and 0 <= at < 1e11
             and isinstance(e["hash"], str) and (e["hash"] == "" or bool(_HASH.fullmatch(e["hash"])))
-            and isinstance(e["tainted"], bool) and isinstance(e["locked"], bool))
+            and isinstance(e["tainted"], bool) and isinstance(e["locked"], bool)
+            and (not shared or (valid_readers(e["readers"]) and whole(e["readers_at"]))))
+
+
+def _stamp(meta: dict) -> int:
+    """A `readers_at` for this record: now, and never one it already holds."""
+    return max([time.time_ns()] + [e["readers_at"] + 1 for e in meta.values()])
 
 
 def _no_duplicates(pairs):
@@ -170,7 +271,8 @@ def _load_meta(d: Path) -> dict | None:
     """The record, or None when it cannot be trusted (fail closed: every
     note reads as locked). Missing is an empty record, not an unreadable one.
     Trusted only exactly as this module writes it: version 1, no duplicate
-    keys, every entry every field of the right shape."""
+    keys, every entry every field of the right shape. In the shared folder
+    None also means nobody but the person reads any note there."""
     path = d / META
     try:
         data, more = agentfs._read_bytes(path)
@@ -190,18 +292,31 @@ def _load_meta(d: Path) -> dict | None:
         return None
     out = {}
     for name, e in raw["notes"].items():
-        if not valid_name(name) or not _valid_entry(e):
+        if not valid_name(name) or not _valid_entry(e, _is_shared(d)):
             return None
         out[name] = dict(e)
     return out
 
 
 def _save_meta(d: Path, meta: dict) -> None:
+    """Into place, never larger than _load_meta reads back: tombstones go
+    first, the oldest first, and past those it is refused, unwritten."""
     tombs = sorted((e["at"], n) for n, e in meta.items() if e["hash"] == "" and not e["locked"])
-    for _, n in tombs[:max(0, len(tombs) - TOMBSTONES_KEEP)]:
+    names = [n for _, n in tombs]
+    for n in names[:max(0, len(names) - TOMBSTONES_KEEP)]:
         del meta[n]
-    data = json.dumps({"version": _META_VERSION, "notes": meta}, indent=1,
-                      sort_keys=True).encode()
+    names = [n for n in names if n in meta]
+    while True:
+        data = json.dumps({"version": _META_VERSION, "notes": meta}, indent=1,
+                          sort_keys=True).encode()
+        if len(data) <= agentfs.READ_CAP:
+            break
+        if not names:
+            raise NotesError("the notes record would be too large to read back; clear some "
+                             "notes out first", "too-many", "too-many")
+        for n in names[:50]:
+            del meta[n]
+        names = names[50:]
     agentfs._no_link(d / META)
     agentfs._atomic_write(d / META, data)
 
@@ -258,13 +373,19 @@ def _mtime(path: Path) -> float:
     return t if 0 <= t < 1e11 else time.time()
 
 
-def _seen(meta: dict, name: str, data: bytes | None, path: Path) -> bool:
+def _seen(meta: dict, name: str, data: bytes | None, path: Path, floor: int = 0) -> bool:
     """Record what is on disk for one note now: a note made or changed by
     hand is the person's, at a new rev; one deleted by hand leaves a
     tombstone (its rev, and its lock), so a note made again under that name
     goes on from that rev and a write based on the deleted one's rev is
-    refused (Phase 14 review). True when the record changed."""
+    refused (Phase 14 review). True when the record changed.
+
+    In the shared folder a file that appears with no entry, or over a
+    tombstone, is nobody's until the person says, and counts as possibly web
+    text; a live note edited by hand keeps its readers, as it keeps its lock.
+    `floor`: the rev the other communal folder has for the name."""
     e = meta.get(name)
+    shared = _is_shared(path.parent)
     if data is None:
         if e is not None and e["hash"] != "":
             e.update(hash="", rev=e["rev"] + 1, author=YOU, at=time.time())
@@ -272,11 +393,19 @@ def _seen(meta: dict, name: str, data: bytes | None, path: Path) -> bool:
         return False
     h = _hash(data)
     if e is None:
-        meta[name] = {"rev": 1, "author": YOU, "at": _mtime(path), "hash": h,
-                      "tainted": False, "locked": False}
+        meta[name] = {"rev": floor + 1, "author": YOU, "at": _mtime(path), "hash": h,
+                      "tainted": shared, "locked": False}
+        if shared:
+            stamp = _stamp({n: x for n, x in meta.items() if n != name})
+            meta[name].update(readers=[], readers_at=stamp)
         return True
     if e["hash"] != h:
-        e.update(rev=e["rev"] + 1, author=YOU, at=_mtime(path), hash=h)
+        rev = e["rev"]
+        if e["hash"] == "":
+            rev = max(rev, floor)
+            if shared:
+                e.update(readers=[], readers_at=_stamp(meta), tainted=True)
+        e.update(rev=rev + 1, author=YOU, at=_mtime(path), hash=h)
         return True
     return False
 
@@ -286,7 +415,8 @@ def _settle_transfers() -> None:
     did not end (phase M13), before any note is read. Half a move is a note
     file with no record entry, which the scan below would take for a note
     made by hand -- its taint and its lock gone -- so nothing is read until
-    the journal has been settled. Skipped inside a transfer, which is
+    the journal has been settled. One that cannot be settled stays open, and
+    no agent reaches a name it names (transfer.blocked). Skipped inside a transfer, which is
     settling or making the record itself."""
     import transfer
     if transfer.busy() or not transfer.pending():
@@ -304,6 +434,7 @@ def _current(target: str, create: bool = False,
     d = notes_dir(target, create=create, make_folder=make_folder)
     names = _note_names(d)
     meta = _load_meta(d)
+    other = _load_meta(notes_dir(_other(target))) or {} if target in _PAIR else {}
     got: dict = {}
     for name in names:
         try:
@@ -314,13 +445,164 @@ def _current(target: str, create: bool = False,
         changed = False
         for name, data in got.items():
             if isinstance(data, (bytes, type(None))):
-                changed |= _seen(meta, name, data, d / (name + SUFFIX))
+                changed |= _seen(meta, name, data, d / (name + SUFFIX),
+                                 other.get(name, {"rev": 0})["rev"])
         for name in list(meta):
             if name not in got:
                 changed |= _seen(meta, name, None, d / (name + SUFFIX))
         if changed and d.is_dir():
             _save_meta(d, meta)
     return d, meta, got
+
+
+#: The two folders of the home `communal`.
+_PAIR = (agentfs.COMMUNAL, SHARED)
+
+
+def _other(target: str) -> str:
+    return SHARED if target == agentfs.COMMUNAL else agentfs.COMMUNAL
+
+
+# --- who reads ----------------------------------------------------------------
+
+class _Home:
+    """One home as it is now, the lock held while this is made and used:
+    each of its folders, where every name is, and the names an unfinished
+    change holds."""
+
+    def __init__(self, home: str, create: bool = False, make_folder: bool = True):
+        import transfer
+        self.home = _check_home(home)
+        self.parts = {home: _current(home, create=create, make_folder=make_folder)}
+        if home == agentfs.COMMUNAL:
+            self.parts[SHARED] = _current(SHARED)
+        self.blocked = {n for h, n in transfer.blocked() if h == home}
+
+    def at(self, name: str) -> list[str]:
+        """The folders holding something of that name. A link or a pipe there
+        counts: it makes the name taken, and is never read."""
+        return [t for t, (d, _, got) in self.parts.items()
+                if got.get(name) is not None or os.path.lexists(d / (name + SUFFIX))]
+
+    def entry(self, target: str, name: str) -> dict | None:
+        return (self.parts[target][1] or {}).get(name)
+
+    def readers(self, target: str, name: str):
+        """Who reads the note `name` in the folder `target`: EVERY, a list of
+        ids, or None when that cannot be told (so nobody)."""
+        if target in _PAIR and len(self.at(name)) == 2:
+            return None
+        if target == agentfs.COMMUNAL:
+            return EVERY
+        if target != SHARED:
+            return [target]
+        if self.parts[SHARED][1] is None:
+            return None
+        e = self.entry(SHARED, name)
+        return list(e["readers"]) if e is not None else []
+
+
+def _has_place(reader: str) -> bool:
+    """Whether an id on a list is somebody now: the main agent, an agent with
+    a folder, or an application agent approved now. A voice agent with no
+    folder may be a new one whose id has not been cleared yet
+    (forget_agent), so it is nobody."""
+    if reader == agentfs.MAIN:
+        return True
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            if stat.S_ISDIR(os.lstat(paths.AGENTS_DIR / reader).st_mode):
+                return True
+        from runtime import Config
+        spec = Config().agent_by_id(reader)
+        return isinstance(spec, dict) and spec.get("kind") == "app"
+    except Exception:                   # noqa: BLE001 -- a guard closes
+        return False
+
+
+def _may(view: _Home, name: str, reader) -> bool:
+    """Whether `reader` reads the note `name` of this home: the one place it
+    is decided. False for a name no note has."""
+    if reader is PERSON:
+        return True
+    if not valid_reader(reader) or name in view.blocked:
+        return False
+    at = view.at(name)
+    if len(at) != 1:
+        return False
+    if view.home != agentfs.COMMUNAL:
+        return view.home == reader
+    if at == [agentfs.COMMUNAL]:
+        return True
+    e = view.entry(SHARED, name)
+    return (e is not None and e["hash"] != "" and reader in e["readers"]
+            and _has_place(reader))
+
+
+def may_read(home: str, name: str, reader) -> bool:
+    """_may, from the records read now, under the lock."""
+    with agentfs._locked():
+        return _may(_Home(home), name, reader)
+
+
+TAKEN = "that name is taken; use another"
+
+
+def _reader_refusal(view: _Home, name: str, reader) -> str:
+    """Why an agent may not write the note `name` here for want of being a
+    reader, or "". Before its lock, its rev and any question: all a refused
+    agent learns is that a name is taken."""
+    if reader is PERSON:
+        return ""
+    if not valid_reader(reader) or view.home not in (agentfs.COMMUNAL, reader):
+        return "you have no notes there"
+    if name in view.blocked:
+        return TAKEN
+    if view.at(name):
+        return "" if _may(view, name, reader) else TAKEN
+    if view.home == agentfs.COMMUNAL:
+        # The person's lock on a listed note outlives its file.
+        e = view.entry(SHARED, name)
+        return TAKEN if e is not None and e["locked"] else ""
+    # No note of its own by that name. One it had that was shared since is
+    # not started again beside it.
+    both = _Home(agentfs.COMMUNAL)
+    if _may(both, name, reader) and (both.at(name) == [SHARED]
+                                     or view.entry(view.home, name) is not None):
+        return f"{name} is shared now: use scope communal"
+    return ""
+
+
+#: The most the permission hook waits for the lock: its own time is bounded.
+HOOK_WAIT_S = 3.0
+
+
+@contextlib.contextmanager
+def _locked_within(wait_s: float):
+    deadline = time.monotonic() + wait_s
+    while True:
+        lock = agentfs._locked(block=False)
+        try:
+            lock.__enter__()
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise NotesError("the notes are busy; try again") from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def write_refusal(home: str, name: str, *, reader) -> str:
+    """_reader_refusal, before anybody is asked about a write (the hook and
+    the notes server). The write itself checks again. Cannot tell: refused."""
+    try:
+        with _locked_within(HOOK_WAIT_S):
+            return _reader_refusal(_Home(home), name, reader)
+    except (OSError, AgentFsError) as e:
+        return str(e) if isinstance(e, AgentFsError) else "the notes cannot be read"
 
 
 # --- reading ------------------------------------------------------------------
@@ -376,45 +658,114 @@ def _gone(d: Path, live) -> list[dict]:
     return out
 
 
-def names(target: str) -> list[str]:
-    """The names of a folder's notes and nothing of what is in them, for the
-    index in an agent's prompt. A folder that cannot be read has none. No
-    lock: it reads no note and no record, and runs at every idle poll."""
+def index_for(agent: str, block: bool = False) -> dict | None:
+    """What agentfs.parts_from takes as `notes` for the agent whose folder
+    id is `agent`: the names it reads, and nothing of what is in them. Under
+    the lock, without waiting for it: None when it is held, and the caller
+    keeps the index it had (dropping the names would restart idle agents).
+    It runs at every idle poll, so it opens the shared record and no note."""
+    out: dict = {"communal": [], "own": []}
+    if not valid_reader(agent):
+        return out
     try:
-        return _note_names(notes_dir(target))
+        import transfer
+        with agentfs._locked(block):
+            held = transfer.blocked()
+            out["own"] = [n for n in _note_names(notes_dir(agent)) if (agent, n) not in held]
+            every, listed = notes_dir(agentfs.COMMUNAL), notes_dir(SHARED)
+            mine = []
+            for n, e in (_load_meta(listed) or {}).items():
+                if agent in e["readers"] and e["hash"] != "":
+                    mine.append(n)
+            here = set(_note_names(listed)) if mine else set()
+            found = [n for n in mine if n in here
+                     and not os.path.lexists(every / (n + SUFFIX))]
+            if found and not _has_place(agent):
+                found = []
+            found += [n for n in _note_names(every)
+                      if not os.path.lexists(listed / (n + SUFFIX))]
+            out["communal"] = sorted(n for n in found if (agentfs.COMMUNAL, n) not in held)
+        return out
+    except BlockingIOError:
+        return None
+    except (OSError, AgentFsError):
+        return {"communal": [], "own": []}
+
+
+_BROKEN = ("The notes record (.meta.json) cannot be read, so every note is treated as locked. "
+           "Fix the file or remove it; removing it unlocks every note.")
+_BROKEN_SHARED = (f"The record of who reads the shared notes (communal/{SHARED_DIR}/{META}) cannot "
+                  "be read, so no agent can read any of them, and each is locked. Fix the file, or "
+                  "remove it and choose again who reads each note.")
+_TWICE = ("There are two communal notes with this name, one in communal/notes and one in "
+          f"communal/{SHARED_DIR}, so no agent can read either. Rename or remove one of the files.")
+
+
+def list_notes(home: str, *, reader) -> dict:
+    """The notes of a home that `reader` reads, each with its record. For the
+    person also who reads each, the other files in the folder (which the page
+    opens with xdg-open), the notes that are gone and any problem. Under the
+    lock, so a record and the note it describes are read together."""
+    person = reader is PERSON
+    with agentfs._locked():
+        view = _Home(home)
+        if not person and (not valid_reader(reader) or home not in (agentfs.COMMUNAL, reader)):
+            raise NotesError("you have no notes there", "not-reader")
+        rows = [(name, target, data) for target, (_, _, got) in view.parts.items()
+                for name, data in got.items() if _may(view, name, reader)]
+        rows.sort(key=lambda row: row[:2])
+        twice = {name for name, _, _ in rows if len(view.at(name)) == 2}
+        notes = []
+        for name, target, data in rows:
+            d, meta, _ = view.parts[target]
+            out = _entry_out(name, (meta or {}).get(name), meta is None)
+            try:
+                if isinstance(data, NotesError):
+                    raise data
+                text = _decode(data or b"")
+                out["chars"] = len(text)
+                out["first_line"] = first_line(text)
+                out["problem"] = ""
+            except NotesError as e:
+                out["chars"] = 0
+                out["first_line"] = ""
+                out["problem"] = str(e)
+            if person:
+                out["versions"] = len(_versions(d, name))
+                out["readers"] = view.readers(target, name)
+                if name in twice:
+                    out["problem"] = _TWICE
+                    out["path"] = str(d / (name + SUFFIX))
+            notes.append(out)
+        broken = [t for t, (_, meta, _) in view.parts.items() if meta is None]
+        if not person:
+            # Only what bears on what it reads: not that a listed note exists.
+            broken = [t for t in broken if t != SHARED]
+        result = {"target": home, "folder": str(view.parts[home][0]), "notes": notes, "files": [],
+                  "gone": [], "locked_all": bool(broken), "max": FOLDER_MAX, "note_max": NOTE_MAX,
+                  "problem": " ".join(_BROKEN_SHARED if t == SHARED else _BROKEN for t in broken)}
+        if not person:
+            return result
+        if SHARED in view.parts:
+            result["shared_folder"] = str(view.parts[SHARED][0])
+        for target, (d, _, _) in view.parts.items():
+            result["files"] += [f | ({"folder": str(d)} if SHARED in view.parts else {})
+                                for f in _other_files(d)]
+            live = {n for n in _history_names(d) if view.at(n)}
+            result["gone"] += [g | {"readers": view.readers(target, g["name"])}
+                               for g in _gone(d, live)]
+    return result
+
+
+def _history_names(d: Path) -> list[str]:
+    try:
+        agentfs._no_link(d / ".history")
+        return os.listdir(d / ".history")
     except (OSError, AgentFsError):
         return []
 
 
-def index_for(agent: str) -> dict:
-    """What agentfs.parts_from takes as `notes` for the agent whose folder
-    id is `agent`: the communal names and its own."""
-    return {"communal": names(agentfs.COMMUNAL), "own": names(agent)}
-
-
-def list_notes(target: str) -> dict:
-    """Every note with its record, the other files in the folder (which the
-    page opens with xdg-open), and the folder's problem if any. Under the
-    lock, so a record and the note it describes are read together."""
-    with agentfs._locked():
-        d, meta, got = _current(target)
-    locked_all = meta is None
-    notes = []
-    for name, data in sorted(got.items()):
-        out = _entry_out(name, (meta or {}).get(name), locked_all)
-        try:
-            if isinstance(data, NotesError):
-                raise data
-            text = _decode(data or b"")
-            out["chars"] = len(text)
-            out["first_line"] = first_line(text)
-            out["problem"] = ""
-        except NotesError as e:
-            out["chars"] = 0
-            out["first_line"] = ""
-            out["problem"] = str(e)
-        out["versions"] = len(_versions(d, name))
-        notes.append(out)
+def _other_files(d: Path) -> list[dict]:
     files = []
     try:
         for e in sorted(os.scandir(d), key=lambda e: e.name):
@@ -428,29 +779,89 @@ def list_notes(target: str) -> dict:
             files.append({"name": e.name, "kind": kind})
     except OSError:
         pass
-    return {"target": target, "folder": str(d), "notes": notes, "files": files,
-            "gone": _gone(d, got), "locked_all": locked_all, "max": FOLDER_MAX,
-            "note_max": NOTE_MAX,
-            "problem": ("The notes record (.meta.json) cannot be read, so every note is "
-                        "treated as locked. Fix the file or remove it; removing it "
-                        "unlocks every note." if locked_all else "")}
+    return files
 
 
-def read_note(target: str, name: str) -> dict:
+def read_note(home: str, name: str, *, reader) -> dict:
     """One note: its text and its record, read together under the lock.
-    NotesError when there is none."""
+    NotesError when there is none, and the same one when `reader` is not a
+    reader of it."""
     _check_name(name)
     with agentfs._locked():
-        d, meta, got = _current(target)
-    data = got.get(name)
-    if isinstance(data, NotesError):
-        raise data
-    if data is None:
-        raise NotesError(f"there is no note called {name}")
-    out = _entry_out(name, (meta or {}).get(name), meta is None)
+        view = _Home(home)
+        at = view.at(name) if _may(view, name, reader) else []
+        if len(at) == 2:
+            raise NotesError(_TWICE)
+        data = view.parts[at[0]][2].get(name) if at else None
+        if data is None:
+            raise NotesError(f"there is no note called {name}", code="not-found")
+        if isinstance(data, NotesError):
+            raise data
+        meta = view.parts[at[0]][1]
+        out = _entry_out(name, (meta or {}).get(name), meta is None)
+        if reader is PERSON:
+            out["readers"] = view.readers(at[0], name)
     out["text"] = _decode(data)
     out["chars"] = len(out["text"])
     return out
+
+
+SEARCH_MAX = 50
+QUERY_MAX = 200
+
+
+def _snip(line: str, query: str) -> str:
+    """The line, printable and cut to FIRST_LINE_MAX around the match."""
+    line = "".join(c if c.isprintable() else " " for c in " ".join(line.split()))
+    if len(line) <= FIRST_LINE_MAX:
+        return line
+    start = max(0, line.casefold().find(query) - 30)
+    cut = line[start:start + FIRST_LINE_MAX - 2]
+    return ("…" if start else "") + cut + ("…" if start + len(cut) < len(line) else "")
+
+
+def search(query: str, *, reader) -> dict:
+    """The notes `reader` reads whose name or text holds `query`, in any
+    case: at most SEARCH_MAX, one hit a note, and whether there are more.
+    Nothing it may not read is matched or counted."""
+    if not isinstance(query, str) or not query.strip():
+        raise NotesError("there is nothing to search for")
+    want = " ".join(query.split()).casefold()
+    if len(want) > QUERY_MAX:
+        raise NotesError(f"a search is at most {QUERY_MAX} characters")
+    if reader is PERSON:
+        homes = [agentfs.MAIN] + [t for t in agentfs.targets()
+                                  if t not in (agentfs.MAIN, agentfs.COMMUNAL)]
+    elif valid_reader(reader):
+        homes = [reader]
+    else:
+        raise NotesError("you have no notes there", "not-reader")
+    hits: list[dict] = []
+    with agentfs._locked():
+        for home in homes + [agentfs.COMMUNAL]:
+            try:
+                view = _Home(home)
+            except (OSError, AgentFsError):
+                continue                # a folder that cannot be read has none
+            for name, data in sorted((n, x) for t in view.parts
+                                     for n, x in view.parts[t][2].items()
+                                     if isinstance(x, bytes)):
+                if not _may(view, name, reader):
+                    continue
+                text = ""
+                with contextlib.suppress(NotesError):
+                    text = _decode(data)
+                line = next((x for x in text.split("\n")
+                             if want in " ".join(x.split()).casefold()), None)
+                if want in name or want in topic_label(name).casefold():
+                    hits.append({"home": home, "name": name, "in": "name",
+                                 "line": first_line(text)})
+                elif line is not None:
+                    hits.append({"home": home, "name": name, "in": "text",
+                                 "line": _snip(line, want)})
+                if len(hits) > SEARCH_MAX:
+                    return {"hits": hits[:SEARCH_MAX], "more": True}
+    return {"hits": hits, "more": False}
 
 
 # --- writing ------------------------------------------------------------------
@@ -505,23 +916,53 @@ def _prune(d: Path, name: str) -> None:
             old.unlink()
 
 
-def _refuse(message: str, reason: str, *, author: str, target: str, name: str) -> NotesError:
+def _refuse(message: str, reason: str, *, author: str, target: str, name: str,
+            code: str = "failed", **extra) -> NotesError:
     """A refusal, written to the audit log when an agent was refused (worth
     seeing), and returned for the caller to raise."""
     if author != YOU:
         audit.record("note_refused", frm=author, to=target, note=name if valid_name(name) else "",
                      reason=reason)
-    return NotesError(message, reason)
+    return NotesError(message, reason, code, **extra)
 
 
-def _write(target: str, name: str, produce, *, author: str, allowed, base, kind: str,
-           check_base: bool) -> dict:
-    """The one write path, under the lock. `produce(old_text, entry)` gives
-    the new text and whether it is tainted (old_text is None when there is
-    no note; entry is its record, or None).
+def _place_of(view: _Home, name: str, readers, version: str | None) -> str:
+    """The folder of this home a write goes to: where the note is; for a new
+    one, where `readers` puts it; for a restore, where the version is. The
+    person's words: an agent was refused before this."""
+    at = view.at(name)
+    if len(at) == 2:
+        raise NotesError(_TWICE, code="name-taken")
+    if version is not None:
+        kept = [t for t, (d, _, _) in view.parts.items()
+                if any(v.name == version for v in _versions(d, name))]
+        if at and at[0] in kept:
+            return at[0]
+        if at and kept:
+            raise NotesError(f"there is another note called {name} now, with other readers; "
+                             "rename or combine that one first", code="name-taken")
+        if not kept:
+            raise NotesError(f"{name} has no version {version}", code="not-found")
+        return SHARED if SHARED in kept else kept[0]
+    if at:
+        if readers is not None:
+            raise NotesError(f"there is a note called {name} already; who reads it is changed "
+                             "with `agentvoice notes readers`", code="name-taken")
+        return at[0]
+    return SHARED if readers is not None and readers != EVERY else view.home
+
+
+def _write(target: str, name: str, produce, *, reader, author: str, allowed, base, kind: str,
+           check_base: bool, readers=None, was=None, version: str | None = None) -> dict:
+    """The one write path, under the lock. `produce(old_text, entry, folder)`
+    gives the new text and whether it is tainted (old_text is None when there
+    is no note; entry is its record, or None).
+    `reader` is who writes, checked before anything else about the write.
     `allowed` is None for the person's own writes, else a function, read
     here inside the lock, saying whether this agent may write notes at all.
-    `check_base`: a replacing write must name the rev it was based on."""
+    `check_base`: a replacing write must name the rev it was based on.
+    `readers`: who reads a note the person makes (EVERY or a list). `was`:
+    who the person was shown reads it; refused when that is not so now."""
     if not isinstance(author, str) or not NAME.fullmatch(author):
         raise NotesError(f"not a name for who wrote it: {author!r}")
     if allowed is not None and author == YOU:
@@ -529,57 +970,91 @@ def _write(target: str, name: str, produce, *, author: str, allowed, base, kind:
         # down as them, and its refusals left out of the audit log.
         raise NotesError("an agent whose id is 'you' cannot write notes: that name is the "
                          "person's; give it another id", "not-configured")
+    if (reader is PERSON) != (allowed is None) or (reader is not PERSON and reader != author):
+        # An agent's write that says it is the person's, or another agent's.
+        raise NotesError("who writes and who reads are not the same agent", "not-configured")
+    if reader is not PERSON and (readers is not None or was is not None or version is not None):
+        raise NotesError("only the person chooses who reads a note", "not-reader")
     if not valid_name(name):
         raise _refuse("a note's name is 1 to 48 characters of a-z, 0-9 and -, starting "
-                      "with a letter or digit", "bad-name", author=author, target=target, name="")
+                      "with a letter or digit", "bad-name", author=author, target=target, name="",
+                      code="bad-name")
+    if readers is not None and (target != agentfs.COMMUNAL
+                                or not (readers == EVERY or valid_readers(readers))):
+        raise NotesError("not a list of who reads it", code="bad-readers")
+    _check_home(target)
+
+    def refuse(message, reason, **kw):
+        return _refuse(message, reason, author=author, target=target, name=name, **kw)
+
     with agentfs._locked():
-        d, meta, got = _current(target, create=True,
-                                make_folder=allowed is None or target == agentfs.MAIN)
+        view = _Home(target, create=True,
+                     make_folder=allowed is None or target == agentfs.MAIN)
+        why = _reader_refusal(view, name, reader)
+        if why:
+            raise refuse(why, "not-reader")
+        if name in view.blocked:
+            raise NotesError(f"an unfinished change holds {name}; it is finished on the next try "
+                             "(`agentvoice notes history` says what is in the way)")
+        place = _place_of(view, name, readers, version)
+        d, meta, got = view.parts[place]
         if meta is None:
-            raise _refuse("the notes record here cannot be read, so every note is locked "
-                          "until the person fixes it", "unreadable-record",
-                          author=author, target=target, name=name)
+            raise refuse(_BROKEN_SHARED if place == SHARED else
+                         "the notes record here cannot be read, so every note is locked "
+                         "until the person fixes it", "unreadable-record",
+                         code="unreadable-record")
         if allowed is not None:
             try:
                 ok = bool(allowed())
             except Exception:           # noqa: BLE001 -- a check that fails denies
                 ok = False
             if not ok:
-                raise _refuse("You aren't allowed to write notes here. You can still read "
-                              "them.", "denied", author=author, target=target, name=name)
+                raise refuse("You aren't allowed to write notes here. You can still read "
+                             "them.", "denied")
         e = meta.get(name)
         if allowed is not None and e is not None and e["locked"]:
-            raise _refuse(f"The note {name} is locked by the person: it is read-only for "
-                          f"every agent.", "locked", author=author, target=target, name=name)
+            raise refuse(f"The note {name} is locked by the person: it is read-only for "
+                         f"every agent.", "locked")
+        if place == SHARED:
+            notes_dir(SHARED, create=True)
         path = _note_path(d, name)
         old = got.get(name)
         if isinstance(old, NotesError):
             raise old
         exists = old is not None
-        rev = e["rev"] if e else 0
+        # A name made again goes on from the higher rev the home has had.
+        gone = view.entry(_other(place), name) if place in _PAIR and not exists else None
+        rev = max(e["rev"] if e else 0, gone["rev"] if gone else 0)
+        listed = None
+        if place == SHARED:
+            listed = readers if readers is not None else list(e["readers"]) if e else []
+        if was is not None:
+            now = listed if place == SHARED else EVERY if place == agentfs.COMMUNAL else [place]
+            if was != now:
+                raise NotesError(f"who reads {name} has changed since it was opened; look again, "
+                                 "then save", code="changed", readers=now, rev=rev)
         if check_base:
             if exists and base is None and author == YOU:
                 # From Settings: "a note called that already exists", with
                 # its rev, so the page can offer to keep theirs or replace it.
                 raise Stale(rev)
             if exists and (base is None or isinstance(base, bool) or not isinstance(base, int)):
-                raise _refuse(f"the note {name} already exists: read it first and pass its rev "
-                              f"as base (it is at rev {rev}), or append to it", "stale",
-                              author=author, target=target, name=name)
+                raise refuse(f"the note {name} already exists: read it first and pass its rev "
+                             f"as base (it is at rev {rev}), or append to it", "stale")
             if (exists and base != rev) or (not exists and base not in (None, 0, rev)):
                 if author != YOU:
                     audit.record("note_refused", frm=author, to=target, note=name,
                                  reason="stale")
                 raise Stale(rev)
-        text, tainted = produce(None if old is None else _decode(old), e)
+        text, tainted = produce(None if old is None else _decode(old), e, d)
         text = _clean(text)
         if len(text) > NOTE_MAX:
-            raise _refuse(f"a note holds at most {NOTE_MAX} characters, and this would be "
-                          f"{len(text)}", "too-long", author=author, target=target, name=name)
-        if not exists and sum(1 for v in got.values() if v is not None) >= FOLDER_MAX:
-            raise _refuse(f"this notes folder already holds {FOLDER_MAX} notes, the most it "
-                          f"can; append to one or ask the person to clear some out",
-                          "too-many", author=author, target=target, name=name)
+            raise refuse(f"a note holds at most {NOTE_MAX} characters, and this would be "
+                         f"{len(text)}", "too-long")
+        if not exists and count(view) >= FOLDER_MAX:
+            raise refuse(f"this notes folder already holds {FOLDER_MAX} notes, the most it "
+                         f"can; append to one or ask the person to clear some out",
+                         "too-many", code="too-many")
         data = text.encode("utf-8")
         # Read once more just before replacing it: an editor that saved the
         # note since the folder was read is not overwritten unseen. (A save
@@ -593,62 +1068,73 @@ def _write(target: str, name: str, produce, *, author: str, allowed, base, kind:
             with contextlib.suppress(OSError):
                 kept.unlink()
             raise Stale(rev)
+        previous = dict(e) if e else None
+        entry = {"rev": rev + 1, "author": author, "at": time.time(), "hash": _hash(data),
+                 "tainted": bool(tainted),
+                 "locked": bool((e and e["locked"]) or (gone and gone["locked"]))}
+        if place == SHARED:
+            same = previous is not None and previous["readers"] == listed
+            entry.update(readers=listed,
+                         readers_at=previous["readers_at"] if same else _stamp(meta))
+
+        def back():
+            """Nothing was written: the entry as it was, and no version kept
+            of a text that is still there."""
+            if previous is None:
+                meta.pop(name, None)
+            else:
+                meta[name] = previous
+            if kept is not None:
+                with contextlib.suppress(OSError):
+                    kept.unlink()
+        # The entry first: a crash here leaves an entry with no text (a
+        # tombstone at the next read) or the old text under it (the person's,
+        # at a new rev), never new text without its readers and its taint.
+        meta[name] = entry
+        try:
+            _save_meta(d, meta)
+        except BaseException:
+            back()
+            raise
         try:
             # A new note is published only if nothing appeared there since
             # the folder was read: a hand-made file, or a FIFO the scan
             # skipped, is never replaced unseen.
             agentfs._atomic_write(path, data, exclusive=not exists)
-        except agentfs.Conflict:
-            if kept is not None:
-                with contextlib.suppress(OSError):
-                    kept.unlink()
-            raise Stale(rev) from None
-        except BaseException:
-            if kept is not None:
-                with contextlib.suppress(OSError):
-                    kept.unlink()
-            raise
-        previous = dict(e) if e else None
-        meta[name] = {"rev": rev + 1, "author": author, "at": time.time(), "hash": _hash(data),
-                      "tainted": bool(tainted), "locked": bool(e and e["locked"])}
-        try:
-            _save_meta(d, meta)
-        except BaseException:
-            # The text landed and its record did not: put the text back, so a
-            # failed write leaves nothing behind and a retry adds nothing twice.
-            rolled_back = False
+        except BaseException as err:
+            back()
             with contextlib.suppress(OSError, AgentFsError):
-                if exists:
-                    agentfs._atomic_write(path, old)
-                else:
-                    path.unlink()
-                rolled_back = True
-            if previous is None:
-                meta.pop(name, None)
-            else:
-                meta[name] = previous
-            # The saved copy of the old text goes only if the old text is
-            # back in place; otherwise it is the one copy left of it.
-            if kept is not None and rolled_back:
-                with contextlib.suppress(OSError):
-                    kept.unlink()
+                _save_meta(d, meta)
+            if isinstance(err, agentfs.Conflict):
+                raise Stale(rev) from None
             raise
         _prune(d, name)
         # Inside the lock, so the log's order is the order the writes landed.
         old_size = len(old) if old is not None else None
         audit.record(kind, frm=author, to=target, note=name, before=old_size, after=len(data))
-    return {"name": name, "rev": rev + 1, "chars": len(text), "created": not exists}
+        out = {"name": name, "rev": rev + 1, "chars": len(text), "created": not exists}
+        if reader is PERSON:
+            out["readers"] = (listed if place == SHARED else
+                              EVERY if place == agentfs.COMMUNAL else [place])
+    return out
 
 
-def write(target: str, name: str, text: str, base: int | None = None, *,
-          author: str = YOU, tainted: bool = False, allowed=None) -> dict:
+def count(view: _Home) -> int:
+    """How many notes the home holds, both communal folders together."""
+    return sum(1 for _, _, got in view.parts.values() for v in got.values() if v is not None)
+
+
+def write(target: str, name: str, text: str, base: int | None = None, *, reader,
+          author: str = YOU, tainted: bool = False, allowed=None, readers=None, was=None) -> dict:
     """Replace (or create) a note. Replacing needs the rev it was read at.
-    Its taint is the writer's: the text is all theirs now."""
-    return _write(target, name, lambda _old, _e: (text, tainted), author=author, allowed=allowed,
-                  base=base, kind="note_write", check_base=True)
+    Its taint is the writer's: the text is all theirs now. A note an agent
+    makes in `communal` is every agent's; the person may give `readers`."""
+    return _write(target, name, lambda _old, _e, _d: (text, tainted), reader=reader,
+                  author=author, allowed=allowed, base=base, kind="note_write", check_base=True,
+                  readers=readers, was=was)
 
 
-def append(target: str, name: str, text: str, *, author: str = YOU,
+def append(target: str, name: str, text: str, *, reader, author: str = YOU,
            tainted: bool = False, allowed=None) -> dict:
     """Add `text` on a line of its own at the end of a note, making the note
     when there is none. Needs no rev, so two agents can both add to one.
@@ -657,51 +1143,91 @@ def append(target: str, name: str, text: str, *, author: str = YOU,
         raise NotesError("there is nothing to append")
     add = _clean(text).strip("\n")
 
-    def produce(old, e):
+    def produce(old, e, _d):
         joined = add if not old else old.rstrip("\n") + "\n" + add
         return joined, bool(tainted) or bool(e and e["tainted"] and old is not None)
-    return _write(target, name, produce, author=author, allowed=allowed, base=None,
-                  kind="note_append", check_base=False)
+    return _write(target, name, produce, reader=reader, author=author, allowed=allowed,
+                  base=None, kind="note_append", check_base=False)
 
 
-def set_locked(target: str, name: str, locked: bool) -> dict:
+def _person_only(reader) -> None:
+    if reader is not PERSON:
+        raise NotesError("only the person does that", "not-reader")
+
+
+def _place(home: str, name: str) -> str:
+    """The folder of this home the note is in, for the person; NotesError
+    when there is none, or two."""
+    at = [t for t in (_PAIR if home == agentfs.COMMUNAL else (_check_home(home),))
+          if os.path.lexists(notes_dir(t) / (name + SUFFIX))]
+    if len(at) == 2:
+        raise NotesError(_TWICE, code="name-taken")
+    if not at:
+        raise NotesError(f"there is no note called {name}", code="not-found")
+    return at[0]
+
+
+def set_locked(home: str, name: str, locked: bool, *, reader) -> dict:
     """The person's lock: a locked note is read-only for every agent. Only
     the CLI (the Notes tab) calls this; no tool offers it."""
+    _person_only(reader)
     _check_name(name)
     with agentfs._locked():
-        d, meta, got = _current(target)
+        _settle_transfers()
+        d, meta, got = _current(_place(home, name))
         if meta is None:
             raise NotesError("the notes record (.meta.json) cannot be read; fix or remove "
-                             "it first", "unreadable-record")
+                             "it first", "unreadable-record", "unreadable-record")
         e = meta.get(name)
         if e is None or got.get(name) is None:
-            raise NotesError(f"there is no note called {name}")
+            raise NotesError(f"there is no note called {name}", code="not-found")
         e["locked"] = bool(locked)
         _save_meta(d, meta)
-    audit.record("note_lock" if locked else "note_unlock", frm=YOU, to=target, note=name)
+    audit.record("note_lock" if locked else "note_unlock", frm=YOU, to=home, note=name)
     return {"name": name, "locked": bool(locked)}
 
 
-def is_locked(target: str, name: str) -> bool:
-    """Whether an agent's write to this note would meet a lock, without the
-    lock: only to spare a question about a write that cannot happen. The
-    write itself checks again. Unsure is locked."""
+def is_locked(home: str, name: str, *, reader) -> bool:
+    """Whether an agent's write to this note would meet a lock: only to spare
+    a question about a write that cannot happen. The write itself checks
+    again. Unsure is locked; a note `reader` does not read is not answered
+    for (False: write_refusal has the words for it)."""
     try:
-        meta = _load_meta(notes_dir(target))
+        with _locked_within(HOOK_WAIT_S):
+            view = _Home(home)
+            if not _may(view, name, reader):
+                # A name with no note: the lock a tombstone keeps.
+                e = view.entry(home, name) if not view.at(name) else None
+                if reader is not PERSON and _reader_refusal(view, name, reader):
+                    return False
+                return view.parts[home][1] is None or bool(e and e["locked"])
+            place = (view.at(name) or [home])[0]
+            return view.parts[place][1] is None or bool((view.entry(place, name)
+                                                         or {}).get("locked"))
     except (OSError, AgentFsError):
         return True
-    if meta is None:
-        return True
-    return bool(meta.get(name, {}).get("locked"))
 
 
-def history(target: str, name: str) -> list[dict]:
+def _history_dirs(home: str, name: str) -> list[Path]:
+    """Where the note's versions are: its own folder's, or, for a name no
+    note has now, every folder of the home."""
+    try:
+        return [notes_dir(_place(home, name))]
+    except NotesError as e:
+        if e.code != "not-found":
+            raise
+        return [notes_dir(t) for t in (_PAIR if home == agentfs.COMMUNAL else (home,))]
+
+
+def history(home: str, name: str, *, reader) -> list[dict]:
     """Saved versions of a note, newest first: who wrote each, its size and
-    whether it was tainted."""
+    whether it was tainted. The person's only: a version may be from before
+    an agent could read the note."""
+    _person_only(reader)
     _check_name(name)
-    d = notes_dir(target)
     out = []
-    for v in _versions(d, name):
+    for v in sorted((v for d in _history_dirs(home, name) for v in _versions(d, name)),
+                    key=lambda v: v.name, reverse=True):
         m = _VERSION.fullmatch(v.name)
         try:
             chars = len(_decode(_read_note_bytes(v) or b""))
@@ -721,35 +1247,131 @@ def _version_file(d: Path, name: str, version: str) -> Path:
     return chosen
 
 
-def version_text(target: str, name: str, version: str) -> str:
+def version_text(home: str, name: str, version: str, *, reader) -> str:
+    _person_only(reader)
     _check_name(name)
-    chosen = _version_file(notes_dir(target), name, version)
-    data = _read_note_bytes(chosen)
-    if data is None:
-        raise NotesError(f"{name} has no version {version}")
-    return _decode(data)
+    err: NotesError | None = None
+    for d in _history_dirs(home, name):
+        try:
+            data = _read_note_bytes(_version_file(d, name, version))
+        except NotesError as e:
+            err = e
+            continue
+        if data is not None:
+            return _decode(data)
+    raise err or NotesError(f"{name} has no version {version}", code="not-found")
 
 
-def restore(target: str, name: str, version: str, base: int | None = None) -> dict:
+def restore(home: str, name: str, version: str, base: int | None = None, *, reader,
+            was=None) -> dict:
     """Put a saved version back, as the person, with the taint it had. The
     text it replaces is saved in turn, so a restore can itself be undone.
     The version is found and read inside the write's lock, so a prune in
-    between cannot make it read as empty."""
+    between cannot make it read as empty. Over a live note its readers stay;
+    a note that is gone comes back to who read it: the version's folder
+    says, and in the shared one the list its tombstone kept."""
+    _person_only(reader)
     _check_name(name)
+    if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        raise NotesError(f"not a version: {version!r}")
 
-    def produce(_old, _e):
-        chosen = _version_file(notes_dir(target), name, version)
+    def produce(_old, _e, d):
+        chosen = _version_file(d, name, version)
         data = _read_note_bytes(chosen)
         if data is None:
-            raise NotesError(f"{name} has no version {version}")
+            raise NotesError(f"{name} has no version {version}", code="not-found")
         return _decode(data), bool(_VERSION.fullmatch(chosen.name).group(3))
-    return _write(target, name, produce, author=YOU, allowed=None, base=base,
-                  kind="note_restore", check_base=True)
+    return _write(home, name, produce, reader=reader, author=YOU, allowed=None, base=base,
+                  kind="note_restore", check_base=True, was=was, version=version)
 
 
-def folder(target: str) -> str:
+def folder(home: str) -> str:
     """Make the notes folder if it is missing (for Open folder); its path."""
-    return str(notes_dir(target, create=True))
+    with agentfs._locked():
+        return str(notes_dir(home, create=True))
+
+
+# --- who reads: changed by the person, cleared when an agent goes ---------------
+
+def set_readers(home: str, name: str, change: str, ids=(), *, actor, was=None, rev=None,
+                confirmed: bool = False, cfg=None) -> dict:
+    """Change who reads a note (notemoves.set_readers_locked says how). Only
+    the person: this is the one way in, and it takes no other actor."""
+    if actor is not PERSON:
+        raise NotesError("only the person chooses who reads a note", "not-reader")
+    import notemoves
+    return notemoves.change_readers(home, name, change, ids, was=was, rev=rev,
+                                    confirmed=confirmed, cfg=cfg)
+
+
+def forget_agent(agent: str) -> list[dict]:
+    """Take `agent` off every note's list, because it goes or its id is about
+    to be somebody else's, and mark every recorded change that names it as
+    no longer undoable (an Undo would hand the note, or the place, to whoever
+    has the id next). Returns the places it had, for give_back."""
+    with agentfs._locked():
+        return _forget_locked(agent)
+
+
+def _forget_locked(agent: str) -> list[dict]:
+    """forget_agent, the lock held. Settled first, then the journal, the
+    lists last: after a crash between them the id is still on a list, where
+    Config._leftover_ids sees it. An unreadable record is set aside, so that
+    mending it later cannot bring old readers back; then nobody reads those
+    notes until the person chooses. Raises when it cannot be done."""
+    import transfer
+    if transfer.pending():
+        transfer._recover_locked()
+    transfer.forget_agent(agent)
+    d = notes_dir(SHARED)
+    meta = _load_meta(d)
+    if meta is None:
+        try:
+            os.rename(d / META, d / f"{META}.bad-{time.time_ns()}")
+        except OSError as e:
+            raise NotesError(f"the record of who reads the shared notes cannot be read, nor set "
+                             f"aside ({e.strerror})", "unreadable-record",
+                             "unreadable-record") from None
+        return []
+    names = sorted(n for n, e in meta.items() if agent in e["readers"])
+    for n in names:
+        meta[n].update(readers=[i for i in meta[n]["readers"] if i != agent],
+                       readers_at=_stamp(meta))
+    if names:
+        try:
+            _save_meta(d, meta)
+        except OSError as e:
+            raise NotesError(f"the record of who reads the shared notes cannot be saved "
+                             f"({e.strerror})") from None
+    return [{"name": n, "readers_at": meta[n]["readers_at"], "rev": meta[n]["rev"],
+             "hash": meta[n]["hash"]} for n in names if n in meta]
+
+
+def _give_back_locked(agent: str, places) -> list[str]:
+    """Put `agent` back on the lists it was on (`places`, as _forget_locked
+    gave them), the lock held: only where neither the note nor its readers
+    changed since. Anything unsure is not put back."""
+    if not valid_reader(agent) or not isinstance(places, list):
+        return []
+    try:
+        _settle_transfers()
+        d, meta, _ = _current(SHARED)
+        done = []
+        for p in places if meta else ():
+            e = meta.get(p.get("name")) if isinstance(p, dict) and isinstance(p.get("name"), str) \
+                else None
+            if e is None or any(p.get(k) != e[k] or isinstance(p.get(k), bool)
+                                for k in ("readers_at", "rev", "hash")):
+                continue
+            ids = sorted({*e["readers"], agent})
+            if len(ids) <= READERS_MAX:
+                e.update(readers=ids, readers_at=_stamp(meta))
+                done.append(p["name"])
+        if done:
+            _save_meta(d, meta)
+        return done
+    except (OSError, AgentFsError):
+        return []
 
 
 # --- who is who ---------------------------------------------------------------

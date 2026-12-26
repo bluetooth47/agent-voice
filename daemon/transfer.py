@@ -112,19 +112,45 @@ def busy() -> bool:
 
 # --- the journal ----------------------------------------------------------------
 
-def journal_dir(create: bool = False) -> Path:
+JOURNAL = ".transfers"
+#: The records that touch the folder of notes with readers: apart, because a
+#: build from before it renames a record it does not know to `.bad`, and so
+#: would lose an unfinished change after a rollback. It never looks here.
+JOURNAL_SHARED = ".transfers-shared"
+
+
+def journal_dir(create: bool = False, name: str = JOURNAL) -> Path:
     """agents/.transfers: inside the folder the orders guard covers, so an
     agent cannot leave a record for recovery to act on without being asked."""
     agentfs._no_link(paths.AGENTS_DIR)
     if create:
         paths.private_dir(paths.AGENTS_DIR)
         agentfs._no_link(paths.AGENTS_DIR)
-    d = paths.AGENTS_DIR / ".transfers"
+    d = paths.AGENTS_DIR / name
     agentfs._no_link(d)
     if create:
         paths.private_dir(d)
         agentfs._no_link(d)
     return d
+
+
+def _journal_of(rec: dict) -> str:
+    """Which journal a record belongs in."""
+    if rec.get("kind") == "note" and "@shared" in (rec.get("from"), rec.get("to")):
+        return JOURNAL_SHARED
+    return JOURNAL
+
+
+def _files() -> list[tuple[Path, str]]:
+    """(folder, file name) of every record in both journals, oldest first."""
+    out = []
+    for name in (JOURNAL, JOURNAL_SHARED):
+        try:
+            d = journal_dir(name=name)
+            out += [(d, n) for n in os.listdir(d) if n.endswith(DONE)]
+        except (OSError, AgentFsError):
+            continue
+    return sorted(out, key=lambda f: f[1])
 
 
 def _new_op() -> str:
@@ -189,9 +215,13 @@ def _read_record(path: Path) -> dict | None:
 def _save(rec: dict) -> None:
     """Write the record: open (`<op>.open.json`) until it is finished, then
     `<op>.json` and the open one removed. A crash between the two leaves
-    both, and the finished one wins."""
-    d = journal_dir(create=True)
+    both, and the finished one wins. One too large to be read back is
+    refused (a note's: M15's keep their own side files): the first save comes before anything changes, and leaves room
+    for what a later one adds."""
     data = json.dumps(rec, sort_keys=True).encode()
+    if rec.get("kind") == "note" and len(data) > (RECORD_CAP - 700 if rec["state"] == "begun" else RECORD_CAP):
+        raise AgentFsError("this is too much to change at once; do it in smaller steps")
+    d = journal_dir(create=True, name=_journal_of(rec))
     if rec["state"] in ("begun", "published"):
         agentfs._atomic_write(d / (rec["op"] + OPEN), data)
         return
@@ -203,33 +233,57 @@ def _save(rec: dict) -> None:
 def _forget(rec: dict) -> None:
     """A record whose transfer never happened (refused, or rolled back)."""
     with contextlib.suppress(OSError, AgentFsError):
-        os.unlink(journal_dir() / (rec["op"] + OPEN))
+        os.unlink(journal_dir(name=_journal_of(rec)) / (rec["op"] + OPEN))
 
 
-def _open_names() -> list[str]:
-    try:
-        return sorted(n for n in os.listdir(journal_dir()) if n.endswith(OPEN))
-    except (OSError, AgentFsError):
-        return []
+def _open_files() -> list[tuple[Path, str]]:
+    return [f for f in _files() if f[1].endswith(OPEN)]
 
 
 def _finished(op: str) -> dict | None:
-    try:
-        return _read_record(journal_dir() / (op + DONE))
-    except AgentFsError:
-        return None
+    for name in (JOURNAL, JOURNAL_SHARED):
+        with contextlib.suppress(AgentFsError):
+            rec = _read_record(journal_dir(name=name) / (op + DONE))
+            if rec is not None:
+                return rec
+    return None
 
 
 def _prune() -> None:
-    try:
-        d = journal_dir()
-        done = sorted((n for n in os.listdir(d) if n.endswith(DONE) and not n.endswith(OPEN)),
-                      reverse=True)
-    except (OSError, AgentFsError):
-        return
-    for n in done[KEEP:]:
-        with contextlib.suppress(OSError):
-            os.unlink(d / n)
+    done: dict[Path, list[str]] = {}
+    for d, n in _files():
+        if not n.endswith(OPEN):
+            done.setdefault(d, []).append(n)
+    for d, names in done.items():
+        for n in names[:-KEEP]:
+            with contextlib.suppress(OSError):
+                os.unlink(d / n)
+
+
+def blocked() -> set[tuple[str, str]]:
+    """(home, name) of every note an unfinished change names: no agent reads,
+    lists or writes one until the change is settled."""
+    out: set[tuple[str, str]] = set()
+    for d, n in _open_files():
+        rec = _read_record(d / n)
+        if rec is None or rec.get("kind") != "note" or \
+                os.path.lexists(d / (n[: -len(OPEN)] + DONE)):
+            continue
+        import notes
+        names = [rec["name"]] + [s["name"] for s in rec.get("sources", [])]
+        out |= {(notes.home_of(t), x) for t in (rec["from"], rec["to"]) for x in names}
+    return out
+
+
+def forget_agent(agent: str) -> None:
+    """notes._forget_locked's part: every note record that names `agent`, as
+    a folder or on a list of readers, can no longer be undone, and the id
+    comes off the lists in it, so neither Undo nor recovery brings it back."""
+    import notemoves
+    for d, n in _files():
+        rec = _read_record(d / n)
+        if rec is not None and rec.get("kind") == "note" and notemoves.forget_in(rec, agent):
+            agentfs._atomic_write(d / n, json.dumps(rec, sort_keys=True).encode())
 
 
 # --- reading and writing a skill folder by descriptor ------------------------------
@@ -695,11 +749,7 @@ def _recover_locked() -> list[dict]:
 
 def _recover_open() -> list[dict]:
     out = []
-    try:
-        d = journal_dir()
-    except AgentFsError:
-        return out
-    for n in _open_names():
+    for d, n in _open_files():
         op = n[: -len(OPEN)]
         if os.path.lexists(d / (op + DONE)):
             # Finished; the open copy outlived it by a crash.
@@ -717,6 +767,21 @@ def _recover_open() -> list[dict]:
         try:
             done = _settle(rec)
         except (OSError, AgentFsError) as e:
+            if rec.get("kind") == "note":
+                # Left open, with why, and tried again at every read and
+                # poll: until it is settled no agent reaches the notes it
+                # names (blocked), so it must be able to end. Said once.
+                why = str(e)[:300]
+                if rec.get("problem") == why:
+                    continue
+                if rec["state"] not in ("begun", "published"):
+                    rec["state"] = "published"
+                rec["problem"] = why
+                with contextlib.suppress(OSError, AgentFsError):
+                    _save(rec)
+                out.append({"op": op, "name": rec["name"], "action": rec["action"],
+                            "done": "stuck"})
+                continue
             rec["state"], rec["problem"] = "stuck", str(e)[:300]
             with contextlib.suppress(OSError, AgentFsError):
                 _save(rec)
@@ -726,9 +791,9 @@ def _recover_open() -> list[dict]:
 
 
 def pending() -> bool:
-    """Whether a record is open: cheap (one directory listing), for the
+    """Whether a record is open: cheap (two directory listings), for the
     daemon's poll."""
-    return bool(_open_names())
+    return bool(_open_files())
 
 
 def recover(block: bool = True) -> list[dict] | None:
@@ -752,7 +817,9 @@ def _audit(rec: dict, kind: str, parts_bytes: int | None = None) -> None:
     the notes it was made of too. Never text."""
     try:
         import audit
-        frm, to, name, size = rec["from"], rec["to"], rec["name"], rec["bytes"]
+        import notes
+        frm, to = notes.home_of(rec["from"]), notes.home_of(rec["to"])
+        name, size = rec["name"], rec["bytes"]
         audit.record(kind, frm="you" if frm == OUTSIDE else frm, to=to, note=name,
                      before=parts_bytes, after=size)
     except Exception:           # noqa: BLE001 -- the move is made; a log never undoes it
@@ -853,6 +920,9 @@ def _undo(op: str, kind: str) -> dict:
             raise AgentFsError("that was an Undo, which cannot itself be undone; move it again")
         if rec.get("state") == "undone":
             raise AgentFsError("that was undone already")
+        if rec.get("no_undo"):
+            raise AgentFsError("an agent it names has been removed since, and its id may be "
+                               "another agent's now, so it cannot be undone")
         if rec.get("state") != "done":
             raise AgentFsError(f"that did not finish ({rec.get('state')}); nothing to undo")
         if kind == "note":
@@ -891,14 +961,8 @@ def history(limit: int = 20, kind: str = "skill") -> list[dict]:
     """The transfers of `kind` recorded, newest first, each with whether
     Undo would be offered for it (not whether it would succeed: that is
     checked then)."""
-    try:
-        d = journal_dir()
-        names = sorted((n for n in os.listdir(d) if n.endswith(DONE) or n.endswith(OPEN)),
-                       reverse=True)
-    except (OSError, AgentFsError):
-        return []
     out, seen = [], set()
-    for n in names:
+    for d, n in reversed(_files()):
         op = n[: -len(OPEN)] if n.endswith(OPEN) else n[: -len(DONE)]
         if op in seen:
             continue
@@ -906,11 +970,16 @@ def history(limit: int = 20, kind: str = "skill") -> list[dict]:
         rec = _read_record(d / n)
         if rec is None or rec.get("kind") != kind:
             continue
-        out.append({k: rec.get(k, "") for k in ("op", "kind", "action", "from", "to", "name", "files",
-                                                 "bytes", "state", "undo_of", "undone_by",
-                                                 "at", "problem")}
-                   | {"undoable": bool(rec.get("state") == "done" and not rec.get("undo_of")
-                                       and rec["action"] in ("move", "copy", "import"))})
+        row = {k: rec.get(k, "") for k in ("op", "kind", "action", "from", "to", "name", "files",
+                                           "bytes", "state", "undo_of", "undone_by",
+                                           "at", "problem")}
+        row["undoable"] = bool(rec.get("state") == "done" and not rec.get("undo_of")
+                               and not rec.get("no_undo")
+                               and rec["action"] in ("move", "copy", "import", "readers"))
+        if kind == "note":
+            import notemoves
+            row.update(notemoves.history_row(rec))
+        out.append(row)
         if len(out) >= limit:
             break
     return out
