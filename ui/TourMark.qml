@@ -179,8 +179,25 @@ Item {
   // above; the practice card's goes below it, as its notes take the right.
   // The caret points at the middle of the lit controls.
   property string side: "none"
+  // Stop 8 in a short window with large text: the drawing and the card do not
+  // fit one above the other, so they stand side by side, both narrower. Once
+  // so for this stop and size, so that the two widths cannot take turns.
+  property bool beside: false
   function placeCard() {
     var w = coach.width, h = coach.height
+    if (practice && width > 0 && height > 0) {
+      if (!beside && practiceCard.height + gap + h + margin * 2 > height
+          && width - margin * 2 - gap - Style.space(254) >= Style.space(260))
+        beside = true
+      if (beside) {
+        side = "right"
+        coach.x = practiceCard.x + practiceCard.width + gap
+        coach.y = Math.max(margin, Math.min(practiceCard.y, height - h - margin))
+        caret.at = Math.max(Style.space(14), Math.min(practiceCard.y + practiceCard.height / 2 - coach.y,
+                                                      h - Style.space(14)))
+        return
+      }
+    }
     var u = union()
     if (!u || centred) {
       side = "none"
@@ -224,11 +241,11 @@ Item {
   }
   onPracticeChanged: scrim.requestPaint()
   onViewChanged: Qt.callLater(place)
-  onStopKeyChanged: { holes = []; scrim.requestPaint(); Qt.callLater(place); Qt.callLater(takeFocus) }
+  onStopKeyChanged: { beside = false; holes = []; scrim.requestPaint(); Qt.callLater(place); Qt.callLater(takeFocus) }
   onTargetsChanged: Qt.callLater(place)
   onVisibleChanged: if (visible) { Qt.callLater(place); Qt.callLater(takeFocus) }
-  onWidthChanged: Qt.callLater(place)
-  onHeightChanged: Qt.callLater(place)
+  onWidthChanged: { beside = false; Qt.callLater(place) }
+  onHeightChanged: { beside = false; Qt.callLater(place) }
   // Pages lay out, fold and scroll under the mark: follow them.
   Timer {
     interval: 150
@@ -399,11 +416,13 @@ Item {
   PracticeCard {
     id: practiceCard
     visible: mark.practice
-    width: Math.min(Style.space(470), mark.width - Style.space(40))
-    x: Math.round((mark.width - width) / 2)
+    width: mark.beside ? Math.min(Style.space(470), mark.width - mark.margin * 2 - mark.gap - coach.width)
+                       : Math.min(Style.space(470), mark.width - Style.space(40))
+    x: mark.beside ? Math.round((mark.width - width - mark.gap - coach.width) / 2)
+                   : Math.round((mark.width - width) / 2)
     // The drawing and the card under it, centred as a pair.
-    y: Math.max(mark.margin, Math.round((mark.height - height - mark.gap - coach.height) / 2))
-    notesWidth: Math.max(0, Math.min(Style.space(260), mark.width - x - width - Style.space(24)))
+    y: Math.max(mark.margin, Math.round((mark.height - height - (mark.beside ? 0 : mark.gap + coach.height)) / 2))
+    notesWidth: mark.beside ? 0 : Math.max(0, Math.min(Style.space(260), mark.width - x - width - Style.space(24)))
     text: mark.practice ? mark.view.practice : ({})
     foreground: mark.foreground
     background: mark.background
@@ -421,7 +440,8 @@ Item {
     id: coach
     objectName: "tourCard"
     z: 2
-    width: Math.min(mark.centred ? Style.space(500) : mark.practice ? practiceCard.width
+    width: Math.min(mark.centred ? Style.space(500)
+                    : mark.practice ? (mark.beside ? Style.space(254) : practiceCard.width)
                     : mark.view && (Array.isArray(mark.view.rows) || Array.isArray(mark.view.compare)
                                     || Array.isArray(mark.view.legend) || Array.isArray(mark.view.quote)
                                     || mark.guide)

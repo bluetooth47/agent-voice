@@ -142,7 +142,7 @@ var STEPS = [
  "body": "Each agent speaks in its own voice, at its own speed; Test plays a sample. The sounds mark listening, heard and done.",
  "more": "How loud it is follows your system volume.",
  "advance": "next", "recap": "Listening, Conversation, Voice, Chats"},
-{"id": "chats", "surface": "overlay", "page": "chats", "targets": [["chatsList"]],
+{"id": "chats", "surface": "overlay", "page": "chats", "targets": [["chatsList", "chatsBack"]],
  "kicker": "Tour · Chats", "title": "Every conversation",
  "body": "Your past conversations, newest first. Open one to read it back, or carry on where it left off.",
  "more": "Whether chats are kept, and for how long, is under Saving and privacy on this page.",
