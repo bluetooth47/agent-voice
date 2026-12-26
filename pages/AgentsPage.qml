@@ -72,8 +72,9 @@ Column {
     // Cleared, so putting this very agent back from the trash later is a
     // change and opens it (onFocusAgentChanged).
     s.focusAgent = ""
-    s.detailsAt = index
+    // The id first: the place alone would be read against the old id.
     s.detailsAgent = id
+    s.detailsAt = index
     if (all) s.detailsTab = s.detailsLastTab
   }
   // The page's keys, from the overlay's own handler (Settings.pageKey):
@@ -102,6 +103,11 @@ Column {
     // An entry with no wake phrase and no id gets an id with its first
     // phrase: the same agent, still chosen.
     function onVoiceAgentsChanged() {
+      // One gone from the list, and another of the same id may stand in its
+      // place: Setup was built for the one that went.
+      var n = page.s.voiceAgents.length
+      if (page.built && n < page.agentCount) Qt.callLater(page.renewSetup)
+      page.agentCount = n
       var at = page.s.detailsAt
       if (page.s.detailsAgent === "" && at >= 0 && at < page.s.voiceAgents.length)
         page.s.detailsAgent = page.s.agentId(page.s.voiceAgents[at] || {})
@@ -124,7 +130,8 @@ Column {
   }
   // A half-chosen endpoint is this visit's only.
   property bool built: false
-  Component.onCompleted: { s.mainEndpointChosen = false; openLinked(); built = true; renewSetup() }
+  property int agentCount: 0
+  Component.onCompleted: { s.mainEndpointChosen = false; openLinked(); agentCount = s.voiceAgents.length; built = true; renewSetup() }
   onTargetChanged: if (built) renewSetup()
   // Two entries sharing an id are two agents, and Setup is built for one of
   // them: a pick, a link or a change to the list can swap which is chosen
@@ -463,8 +470,9 @@ Column {
   }
   Notice {
     words: page.all || !now.sharesId ? ""
-           : "Another agent has the id " + now.agentId + " too, so they share one folder, its notes and its chats. " +
-             "Remove one and add it again to part them."
+           : now.shadowed ? "This entry is not used: an agent above it has the id " + now.agentId + " already, and the " +
+                            "folder is that one's. Remove this entry, or give it another id in shell.json."
+           : "A second entry has the id " + now.agentId + ", and only this one is used. Remove the other."
     tone: "alert"
   }
   // What an endpoint is sent. Setup says it beside the address.

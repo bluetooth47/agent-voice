@@ -73,6 +73,7 @@ Column {
     if (busy || last === null || last.op === "") return
     note = ""
     undoing.command = ["agentvoice", "skills", "undo", last.op]
+    undoing.forAgent = agentId
     undoing.running = true
   }
 
@@ -109,9 +110,11 @@ Column {
   }
   Process {
     id: undoing
+    property string forAgent: ""
     stderr: StdioCollector { id: undoErr }
     onExited: function(code) {
-      if (code === 0) adder.last = null
+      if (undoing.forAgent !== adder.agentId) { }
+      else if (code === 0) adder.last = null
       else adder.note = "Not undone: " + (adder.lastLine(undoErr.text) || "agentvoice said nothing.")
       adder.changed()
       if (adder.open) adder.load()

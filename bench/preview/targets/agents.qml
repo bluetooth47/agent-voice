@@ -261,12 +261,20 @@ ShellRoot {
         // and on the agent it was moved for.
         var sl = find(find(content(), function(i) { return i.objectName === "set-idleTimeoutS" }), function(i) { return i.nudge !== undefined })
         check(sl !== null, "the hung-turn slider is there")
+        // Max is given the very value the key is heading for: it must not
+        // pass for atlas's own.
+        overlay.setAgentField("max", "idleTimeoutS", 120)
         if (sl) sl.nudge(3)
         clickItem(roster("max"), "max's card")
       },
       function() {
         check((agent("atlas") || {}).idleTimeoutS === 120, "the slider's change was saved on atlas (" + (agent("atlas") || {}).idleTimeoutS + ")")
-        check((agent("max") || {}).idleTimeoutS === undefined, "and not on max")
+        check((agent("max") || {}).idleTimeoutS === 120, "and max kept its own")
+        overlay.put("voiceAgents", overlay.voiceAgents.map(function(a) {
+          var c = JSON.parse(JSON.stringify(a))
+          if (c.id === "max") delete c.idleTimeoutS
+          return c
+        }))
         overlay.goTo("agents", "atlas", "setup")
       },
       function() {
@@ -275,7 +283,7 @@ ShellRoot {
       function() {
         var sl = find(rowOrSlider("Speed"), function(i) { return i.nudge !== undefined })
         check(sl !== null, "atlas's speed slider is there")
-        if (sl) sl.nudge(2)
+        if (sl) { sl.nudge(-4); sl.dropKeys(); sl.nudge(2) }
         clickItem(roster("max"), "max's card")
       },
       function() {
@@ -300,6 +308,11 @@ ShellRoot {
         clickItem(findLast("roster-max"), "the second max again")
       },
       function() {
+        overlay.goTo("agents", "", "tools")
+      },
+      function() {
+        var tools = find(content(), function(i) { return i.objectName === "toolsTab" })
+        check(tools && !tools.enabled, "Tools & skills is read only for an entry not in use")
         overlay.goTo("agents", "", "advanced")
       },
       function() {

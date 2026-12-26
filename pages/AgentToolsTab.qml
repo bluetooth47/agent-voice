@@ -49,7 +49,7 @@ Column {
   }
   // Nor for another entry of the same id.
   readonly property int index: a.index
-  onIndexChanged: { confirming = ""; confirmValue = "" }
+  onIndexChanged: { confirming = ""; confirmValue = ""; skillNote = "" }
   // Everything the reading is built from: its folder and the communal one,
   // the agent list, who the daemon can reach, and the switches.
   readonly property string catalogWatch: a.watch + JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
@@ -250,6 +250,10 @@ Column {
   }
   Column {
     objectName: "toolsTab"
+    // What is read here is the entry in use, so nothing is written for one
+    // that is not; the page says why above the tabs.
+    enabled: !page.a.shadowed
+    opacity: enabled ? 1 : 0.5
     id: toolsTab
     width: parent.width
     spacing: Style.space(10)

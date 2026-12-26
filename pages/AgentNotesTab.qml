@@ -34,6 +34,8 @@ Column {
     seen = true
     if (catalogWaits) loadCatalog()
   }
+  readonly property int index: a.index
+  onIndexChanged: notesChoice.holding = false      // another entry of the same id
   onTargetChanged: { catalog = null; notesChoice.holding = false; loadCatalog() }
 
   // --- whether it may write them --------------------------------------------------

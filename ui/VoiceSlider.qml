@@ -112,12 +112,24 @@ Item {
   function same(a, b) { return Math.abs(a - b) < stepSize / 2 }
 
   function choose(v) {
+    keyCommit.stop()
     v = snap(v)
     hold(v)
-    if (!same(v, value)) committed(v)
+    if (!same(v, value)) { sent = v; committed(v) }
+  }
+  // The last value this slider asked to have saved.
+  property real sent: NaN
+  // A key press not saved yet is dropped: something else was chosen.
+  function dropKeys() {
+    if (!keyCommit.running) return
+    keyCommit.stop()
+    holdTimer.stop()
+    _holding = false
   }
 
   onValueChanged: {
+    // A reset or a preset, not this slider's own save arriving late.
+    if (keyCommit.running && !same(value, sent)) dropKeys()
     // The write arrived. Anything else arriving while held is either a stale
     // read from before it or somebody else's change; both resolve when the
     // hold does, so the handle does not jump about in between.
@@ -217,6 +229,7 @@ Item {
 
     onPressed: function(m) {
       slider.forceActiveFocus()
+      slider.dropKeys()
       slider._dragging = true
       slider.dragValue = slider.valueAt(m.x)
       slider.moved(slider.dragValue)
@@ -258,10 +271,17 @@ Item {
     interval: 450
     onTriggered: slider.choose(slider.keyValue)
   }
-  // Gone before the pause was over (another agent was picked): saved now.
-  Component.onDestruction: if (keyCommit.running) slider.choose(slider.keyValue)
+  // For a slider that goes away when another agent is picked: a key press
+  // still waiting is saved then. Off elsewhere. Its onCommitted must write to
+  // the agent it was built for, never to the one now chosen.
+  property bool saveWhenGone: false
+  property real keyOrigin: value
+  Component.onDestruction: {
+    if (saveWhenGone && enabled && keyCommit.running && !same(keyValue, keyOrigin)) committed(keyValue)
+  }
   function nudge(steps) {
     var from = keyCommit.running ? keyValue : shown
+    if (!keyCommit.running) keyOrigin = value
     keyValue = snap(from + steps * stepSize)
     hold(keyValue)
     _holding = true

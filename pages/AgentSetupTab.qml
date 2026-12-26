@@ -633,6 +633,7 @@ Column {
       }
 
       SliderRow {
+        saveWhenGone: true
         objectName: page.isMain ? "agent-speed" : ""
         width: parent.width
         visible: page.isMain
@@ -684,6 +685,7 @@ Column {
             }
           }
           SliderRow {
+            saveWhenGone: true
             width: parent.width
             visible: page.speed > 0
             foreground: page.s.foreground; fontFamily: page.s.fontFamily
@@ -693,7 +695,7 @@ Column {
             minimum: 50; maximum: 200; stepSize: 5
             unit: "%"
             onCommitted: function(v) {
-              if (Math.round(v) !== page.speed) page.write("speed", Math.round(v))
+              if (page.speed > 0 && Math.round(v) !== page.speed) page.write("speed", Math.round(v))
             }
           }
         }

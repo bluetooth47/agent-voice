@@ -54,7 +54,8 @@ Column {
     var out = ["main"]
     for (var i = 0; i < page.s.voiceAgents.length; i++) {
       var id = page.s.agentId(page.s.voiceAgents[i])
-      if (out.indexOf(id) < 0) out.push(id)
+      // No id yet: it cannot be linked.
+      if (id !== "" && out.indexOf(id) < 0) out.push(id)
     }
     return out
   }
@@ -2996,7 +2997,7 @@ Column {
         acceptsWork: who.acceptsWork
         chatSearch: who.chatSearch
         agentLabel: who.label
-        quarantined: page.readQuarantine.ids !== null ? page.isQuarantined(who.agentId) : "unreadable"
+        quarantined: page.readable ? page.isQuarantined(who.agentId) : "unreadable"
         chatsSaved: page.s.setting("saveChats", false) === true
         foreground: page.s.foreground
         accent: page.s.accent

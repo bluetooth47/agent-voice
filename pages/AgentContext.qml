@@ -29,6 +29,14 @@ QtObject {
       if (s.agentId(s.voiceAgents[i] || {}) === agentId) return i
     return -1
   }
+  // An entry above it has the same id: the daemon keeps the first and drops
+  // this one (runtime.Config), so it never runs.
+  readonly property bool shadowed: {
+    if (isMain) return false
+    for (var i = 0; i < index; i++)
+      if (s.agentId(s.voiceAgents[i] || {}) === agentId) return true
+    return false
+  }
   // Another entry claims this id too.
   readonly property bool sharesId: {
     if (isMain) return false
@@ -121,8 +129,15 @@ QtObject {
         return word + ": the old setting, " + legacy.length + " characters"
       return word + ": " + ((x.chars || 0) > 0 ? x.chars + " characters" : "none")
     }
-    return [size("role.md", "Role"), size("personality.md", "personality"),
-            size("instructions.md", "instructions")].join(" · ")
+    var out = [size("role.md", "Role"), size("personality.md", "personality"), size("instructions.md", "instructions")]
+    var outside = f.changed_outside || []
+    var skills = outside.filter(function(n) { return n.indexOf("skills/") === 0 })
+    if (outside.length > skills.length) out.push("changed outside Settings")
+    if (skills.length > 0)
+      out.push((skills.length === 1 ? "a skill" : skills.length + " skills") +
+               " added or changed outside Settings (Tools & skills)")
+    if ((f.problems || []).length > 0) out.push(String(f.problems[0]))
+    return out.join(" · ")
   }
   // How many tools found on this machine are switched on for it, by the
   // settings alone: its own "on:…" entries, and the ones for every agent it

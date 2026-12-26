@@ -321,6 +321,7 @@ Column {
   }
 
   SliderRow {
+    saveWhenGone: true
     width: parent.width
     foreground: ed.foreground; fontFamily: ed.fontFamily
     label: "Gives up after"
@@ -333,6 +334,7 @@ Column {
   }
 
   SliderRow {
+    saveWhenGone: true
     width: parent.width
     foreground: ed.foreground; fontFamily: ed.fontFamily
     label: "Turns remembered"

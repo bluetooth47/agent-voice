@@ -219,6 +219,7 @@ Column {
     if (goneRestorer.running) return
     actionNote = ""
     goneRestorer.command = cli(["restore", g.name, g.latest, "--json"])
+    goneRestorer.forTarget = target
     goneRestorer.running = true
   }
   function err(t) { return String(t).trim().replace(/^agentvoice agents: /, "").split("\n").pop() }
@@ -336,6 +337,7 @@ Column {
     if (locker.running) return
     actionNote = ""
     locker.command = cli([on ? "lock" : "unlock", name])
+    locker.forTarget = target
     locker.running = true
   }
   function loadHistory() {
@@ -380,6 +382,7 @@ Column {
     combining = false; picked = []; moveNote = ""; dragActive = false
     // A question about one agent's notes is not a question about the next's.
     noteMover.pending = null; noteMover.pendingCombine = null
+    noteMover.note = ""; actionNote = ""; showGone = false
     refresh()
   }
   onActiveChanged: if (active) refresh()
@@ -414,11 +417,12 @@ Column {
   }
   Process {
     id: goneRestorer
+    property string forTarget: ""
     stdout: StdioCollector {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && typeof d.rev === "number") np.actionNote = "Put back: " + d.name + "."
+        if (d && typeof d.rev === "number" && goneRestorer.forTarget === np.target) np.actionNote = "Put back: " + d.name + "."
       }
     }
     stderr: StdioCollector {
@@ -561,7 +565,8 @@ Column {
     onTriggered: {
       if (!writer.answered && !writer.running) {
         writer.answered = true
-        np.noteNote = "Not saved: the agentvoice command could not be run."
+        if (writer.session === np.session && writer.forTarget === np.target)
+          np.noteNote = "Not saved: the agentvoice command could not be run."
       }
       // Both streams are done by now: drain the queue, for this note only.
       if (np.hasQueued && !writer.running) {
@@ -575,8 +580,9 @@ Column {
 
   Process {
     id: locker
+    property string forTarget: ""
     stderr: StdioCollector {
-      onStreamFinished: { var t = String(text).trim(); if (t !== "") np.actionNote = "Not changed: " + np.err(t) }
+      onStreamFinished: { var t = String(text).trim(); if (t !== "" && locker.forTarget === np.target) np.actionNote = "Not changed: " + np.err(t) }
     }
     onRunningChanged: if (!running) np.list()
   }
@@ -615,13 +621,15 @@ Column {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && typeof d.rev === "number") { restorer.done = true; np.viewing = ""; np.actionNote = "Restored." }
+        if (!d || typeof d.rev !== "number") return
+        restorer.done = true
+        if (restorer.session === np.session) { np.viewing = ""; np.actionNote = "Restored." }
       }
     }
     stderr: StdioCollector {
       onStreamFinished: {
         var t = String(text).trim()
-        if (t === "") return
+        if (t === "" || restorer.session !== np.session) return
         np.actionNote = t.indexOf("conflict:") === 0
                         ? "It changed since it was shown; look at it again first."
                         : "Not restored: " + np.err(t)

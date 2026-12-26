@@ -60,7 +60,7 @@ Column {
   // process (~0.2 s of CPU, FINDINGS §50), so nothing polls behind a closed
   // overlay or another tab.
   onTargetChanged: { disarmAll(); resetRun() }
-  onIndexChanged: disarmAll()         // another entry of the same id
+  onIndexChanged: { disarmAll(); clearDrafts() }     // another entry of the same id
   // A question armed for one agent is not a question about the next.
   function disarmAll() {
     removeButton.disarm(); resetButton.disarm(); freshButton.disarm()
@@ -69,14 +69,18 @@ Column {
   Component.onCompleted: if (active) wake()
   onActiveChanged: if (active) wake()
   function wake() { loadRun(); loadTold(); loadEnv(); checkFlags() }
+  // Phase M17: what was typed for the agent shown before.
+  function clearDrafts() {
+    page.flagDraft = ""; page.flagVerdicts = []; page.draftVerdict = null; page.flagError = ""
+    page.draftChecked = ""
+    page.envNote = ""; page.freshNote = ""
+    flagField.text = ""; envNameField.text = ""; envValueField.text = ""
+  }
   function resetRun() {
     page.run = null; page.told = null; page.revealPrompt = false
     page.runError = ""; page.toldError = ""
-    // Phase M17: what was typed or read for the agent shown before.
-    page.flagDraft = ""; page.flagVerdicts = []; page.draftVerdict = null; page.flagError = ""
-    page.draftChecked = ""
-    page.envNames = []; page.envProblem = ""; page.envNote = ""; page.freshNote = ""
-    flagField.text = ""; envNameField.text = ""; envValueField.text = ""
+    page.envNames = []; page.envProblem = ""
+    clearDrafts()
     if (page.active) page.wake()
   }
   // The folders and settings an agent is told from: a change re-reads the prompt.
@@ -202,17 +206,10 @@ Column {
     if (v === false) return false
     return !(typeof v === "string" && ["false", "0", "no", "off"].indexOf(v.trim().toLowerCase()) >= 0)
   }
-  readonly property int launchIdle: {
-    var v = page.launchValue("mainIdleTimeoutS", "idleTimeoutS", 90)
-    if (typeof v !== "number" || !isFinite(v)) return 90
-    return Math.max(30, Math.min(600, Math.round(v)))
-  }
-  // Multi-agent M10: the limit while a step it started is unfinished, held
-  // to its bounds as runtime.work_timeout_choice does.
-  readonly property int launchWork: {
-    var v = page.launchValue("mainWorkTimeoutS", "workTimeoutS", 900)
-    if (typeof v !== "number" || !isFinite(v)) return 900
-    return Math.max(120, Math.min(3600, Math.round(v)))
+  // Held to the bounds the daemon holds it to.
+  function limitOf(saved, fallback, least, most) {
+    if (typeof saved !== "number" || !isFinite(saved)) return fallback
+    return Math.max(least, Math.min(most, Math.round(saved)))
   }
   // Only Claude Code and Codex say when a step starts and ends
   // (adapters' watches_work); every other program keeps the one limit.
@@ -238,7 +235,9 @@ Column {
       else if (field === "extraArgs") s.put("mainExtraArgs", value)
       return true
     }
-    return s.setAgentField(who.id, field, value, who.index)
+    // Its place, unless the list moved since.
+    var there = s.agentId(s.voiceAgents[who.index] || {}) === who.id
+    return s.setAgentField(who.id, field, value, there ? who.index : undefined)
   }
 
   // Each saved flag's verdict, and the one being typed: one call for both.
@@ -290,7 +289,7 @@ Column {
     stderr: StdioCollector {
       onStreamFinished: {
         var t = String(text).trim()
-        if (t !== "") page.flagError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
+        if (t !== "" && flagChecker.forKey === page.flagWatch) page.flagError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
       }
     }
   }
@@ -857,7 +856,7 @@ Column {
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
           fontSize: Style.font.caption
-          onClicked: page.s.goTo("agents", page.target)
+          onClicked: page.s.goTo("agents", "", "setup")
         }
       }
     }
@@ -966,10 +965,21 @@ Column {
         width: parent.width
         spacing: Style.space(12)
 
+        // Read from the agent they were built for as well, so the next one's
+        // value never passes for this one's.
+        AgentContext { id: whose; s: page.s; agentId: limits.modelData.id; at: limits.modelData.index }
+        readonly property int idle: page.limitOf(
+            whose.isMain ? s.setting("mainIdleTimeoutS", 90) : whose.entry.idleTimeoutS, 90, 30, 600)
+        // Multi-agent M10: the limit while a step it started is unfinished,
+        // as runtime.work_timeout_choice holds it.
+        readonly property int work: page.limitOf(
+            whose.isMain ? s.setting("mainWorkTimeoutS", 900) : whose.entry.workTimeoutS, 900, 120, 3600)
+
         // Phase M17: the hung-turn limit, per agent (an endpoint's is on
         // Setup, with the rest of its endpoint).
         SliderRow {
           objectName: "set-idleTimeoutS"
+          saveWhenGone: true
           width: parent.width
           visible: !page.reserved && !page.endpointAgent
           foreground: page.s.foreground
@@ -978,19 +988,20 @@ Column {
           hint: "Seconds with nothing at all from its program. A turn that is still producing " +
                        "output is never stopped." +
                        (page.program === "agy" ? " Antigravity counts it from the start of the turn." : "")
-          value: page.launchIdle
+          value: limits.idle
           defaultValue: 90
-          changed: page.launchIdle !== 90
+          changed: limits.idle !== 90
           minimum: 30; maximum: 600; stepSize: 10
           unit: " s"
           onCommitted: function(v) { page.putLaunch("idleTimeoutS", Math.round(v), limits.modelData) }
-          onReset: page.putLaunch("idleTimeoutS", 90)
+          onReset: page.putLaunch("idleTimeoutS", 90, limits.modelData)
         }
 
         // Multi-agent M10: the limit while a step it started is unfinished --
         // a long command, or a delegated task whose program says nothing.
         SliderRow {
           objectName: "set-workTimeoutS"
+          saveWhenGone: true
           width: parent.width
           visible: !page.reserved && !page.endpointAgent && page.workLimitOffered
           foreground: page.s.foreground
@@ -998,15 +1009,15 @@ Column {
           label: "While a step is unfinished"
           hint: "Seconds with nothing from its program while something it started has not " +
                 "finished, and for a task another agent gave it. Never shorter than the limit above" +
-                (page.launchWork < page.launchIdle
-                 ? ": this is shorter, so " + page.launchIdle + " s applies." : ".")
-          value: page.launchWork
+                (limits.work < limits.idle
+                 ? ": this is shorter, so " + limits.idle + " s applies." : ".")
+          value: limits.work
           defaultValue: 900
-          changed: page.launchWork !== 900
+          changed: limits.work !== 900
           minimum: 120; maximum: 3600; stepSize: 60
           unit: " s"
           onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v), limits.modelData) }
-          onReset: page.putLaunch("workTimeoutS", 900)
+          onReset: page.putLaunch("workTimeoutS", 900, limits.modelData)
         }
       }
     }
@@ -1050,7 +1061,7 @@ Column {
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
           fontSize: Style.font.caption
-          onClicked: page.s.goTo("agents", page.target)
+          onClicked: page.s.goTo("agents", "", "setup")
         }
       }
     }
@@ -1086,7 +1097,7 @@ Column {
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
           fontSize: Style.font.caption
-          onClicked: page.s.goTo("agents", page.target, "tools")
+          onClicked: page.s.goTo("agents", "", "tools")
         }
       }
     }
@@ -1305,7 +1316,7 @@ Column {
                            "instructions and skills, and none of its permissions"
             bordered: true
             focusable: true
-            enabled: !page.folderMissing && !page.s.folders.busy &&
+            enabled: !page.folderMissing && !page.s.folders.busy && !page.a.shadowed &&
                      page.s.voiceAgents.length < page.s.maxAgents
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
