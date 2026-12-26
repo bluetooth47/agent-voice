@@ -57,11 +57,12 @@ def swap(value, ids: dict[str, str], field: str = ""):
     """`value` with every whole string, and every key, that is an old id
     made the new one, except in the fields that hold words."""
     if isinstance(value, dict):
-        if field == "notes":
-            # A notes record's keys are the notes' names, not ids: a note
+        if not field and set(value) == {"version", "notes"} and isinstance(value["notes"], dict):
+            # A notes record: its keys are the notes' names, not ids. A note
             # called what an agent's id was would lose its entry, and with
             # it its lock and taint.
-            return {k: swap(v, ids, k) for k, v in value.items()}
+            return {**value, "notes": {k: swap(v, ids, "entry")
+                                       for k, v in value["notes"].items()}}
         out = {ids.get(k, k): swap(v, ids, k) for k, v in value.items()}
         for k in LISTS & set(out):
             if isinstance(out[k], list) and all(isinstance(i, str) for i in out[k]):

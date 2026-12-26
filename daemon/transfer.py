@@ -141,15 +141,19 @@ def _journal_of(rec: dict) -> str:
     return JOURNAL
 
 
-def _files() -> list[tuple[Path, str]]:
-    """(folder, file name) of every record in both journals, oldest first."""
+def _files(strict: bool = False) -> list[tuple[Path, str]]:
+    """(folder, file name) of every record in both journals, oldest first.
+    `strict`: a journal that is there and cannot be listed is an error."""
     out = []
     for name in (JOURNAL, JOURNAL_SHARED):
         try:
             d = journal_dir(name=name)
             out += [(d, n) for n in os.listdir(d) if n.endswith(DONE)]
-        except (OSError, AgentFsError):
+        except FileNotFoundError:
             continue
+        except (OSError, AgentFsError):
+            if strict:
+                raise
     return sorted(out, key=lambda f: f[1])
 
 
@@ -216,11 +220,15 @@ def _save(rec: dict) -> None:
     """Write the record: open (`<op>.open.json`) until it is finished, then
     `<op>.json` and the open one removed. A crash between the two leaves
     both, and the finished one wins. One too large to be read back is
-    refused (a note's: M15's keep their own side files): the first save comes before anything changes, and leaves room
-    for what a later one adds."""
+    refused, as is one recovery would not take (a note's: M15's keep their
+    own side files): the first save comes before anything changes, and
+    leaves room for what a later one adds."""
     data = json.dumps(rec, sort_keys=True).encode()
-    if rec.get("kind") == "note" and len(data) > (RECORD_CAP - 700 if rec["state"] == "begun" else RECORD_CAP):
-        raise AgentFsError("this is too much to change at once; do it in smaller steps")
+    if rec.get("kind") == "note" and rec["state"] == "begun":
+        if len(data) > RECORD_CAP - 700:
+            raise AgentFsError("this is too much to change at once; do it in smaller steps")
+        if not _valid(rec):
+            raise AgentFsError("this change cannot be recorded, so it was not made")
     d = journal_dir(create=True, name=_journal_of(rec))
     if rec["state"] in ("begun", "published"):
         agentfs._atomic_write(d / (rec["op"] + OPEN), data)
@@ -278,10 +286,14 @@ def blocked() -> set[tuple[str, str]]:
 def forget_agent(agent: str) -> None:
     """notes._forget_locked's part: every note record that names `agent`, as
     a folder or on a list of readers, can no longer be undone, and the id
-    comes off the lists in it, so neither Undo nor recovery brings it back."""
+    comes off the lists in it, so neither Undo nor recovery brings it back.
+    A record that cannot be read now could be later, naming it: it is set
+    aside for good. Raises when that, or listing them, cannot be done."""
     import notemoves
-    for d, n in _files():
+    for d, n in _files(strict=True):
         rec = _read_record(d / n)
+        if rec is None:
+            os.rename(d / n, d / (n + ".bad"))
         if rec is not None and rec.get("kind") == "note" and notemoves.forget_in(rec, agent):
             agentfs._atomic_write(d / n, json.dumps(rec, sort_keys=True).encode())
 

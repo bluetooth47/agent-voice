@@ -988,6 +988,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         return _refuse(message, reason, author=author, target=target, name=name, **kw)
 
     with agentfs._locked():
+        if isinstance(readers, list) and readers:
+            # Here, so no agent goes, and no other takes its id, in between.
+            import notemoves
+            notemoves.check_new(readers, notemoves._cfg(None))
         view = _Home(target, create=True,
                      make_folder=allowed is None or target == agentfs.MAIN)
         why = _reader_refusal(view, name, reader)
@@ -1090,6 +1094,9 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         # The entry first: a crash here leaves an entry with no text (a
         # tombstone at the next read) or the old text under it (the person's,
         # at a new rev), never new text without its readers and its taint.
+        # Clean text over tainted: that mark goes only once the text has.
+        final = entry
+        entry = {**entry, "tainted": bool(entry["tainted"] or (exists and e["tainted"]))}
         meta[name] = entry
         try:
             _save_meta(d, meta)
@@ -1108,6 +1115,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
             if isinstance(err, agentfs.Conflict):
                 raise Stale(rev) from None
             raise
+        if final != entry:
+            meta[name] = final
+            with contextlib.suppress(OSError, AgentFsError):    # else it stays marked
+                _save_meta(d, meta)
         _prune(d, name)
         # Inside the lock, so the log's order is the order the writes landed.
         old_size = len(old) if old is not None else None

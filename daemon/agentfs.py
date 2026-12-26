@@ -3043,8 +3043,6 @@ def _notes_cli(a) -> int:
                 if not isinstance(text, str):
                     raise AgentFsError("the JSON line must hold a string")
             readers = None if a.readers is None else notemoves.parse_list(a.readers)
-            if isinstance(readers, list):
-                notemoves.check_new(readers, Config())
             v = notes.write(a.target, name, text, a.base, reader=me, readers=readers, was=was)
             _print(v, a.json, str(v["rev"]))
         elif a.action in ("lock", "unlock"):
@@ -3070,10 +3068,9 @@ def _notes_cli(a) -> int:
         print(f"conflict: {a.name} changed since it was read; current rev {e.current}",
               file=sys.stderr)
         return 3
-    except notes.AgentFsError as e:
+    except (OSError, AgentFsError, notes.AgentFsError) as e:
         # Run as a script, this file is `__main__`, and notes imports it again
-        # as `agentfs`: the same error under a second class, which main()'s
-        # handler would not catch (Phase 14 review).
+        # as `agentfs`: the same error under a second class (Phase 14 review).
         print(f"agentvoice agents: {e}", file=sys.stderr)
         if a.json:
             print(json.dumps(notes.error_out(e), ensure_ascii=False))

@@ -158,7 +158,7 @@ def valid(rec) -> bool:
         return False
     if action == "combine":
         sources = rec.get("sources")
-        if not isinstance(sources, list) or not 1 <= len(sources) < COMBINE_MAX:
+        if not isinstance(sources, list) or not 1 <= len(sources) <= COMBINE_MAX:
             return False
         seen = {name}
         for src in sources:
@@ -227,7 +227,8 @@ def _same(a: dict | None, b: dict | None) -> bool:
 def _copy_versions(frm_dir: Path, to_dir: Path, name: str, versions: list[str]) -> None:
     """Each saved version named, from `frm_dir`'s history into `to_dir`'s, by
     its own name, so doing it twice changes nothing. Nothing is pruned here:
-    the next write keeps the newest twenty, as for any note."""
+    the next write keeps the newest twenty, as for any note. One that cannot
+    be read is an error: the caller is about to remove the ones it copied."""
     if not versions:
         return
     src = notes._history_dir(frm_dir, name)
@@ -235,7 +236,7 @@ def _copy_versions(frm_dir: Path, to_dir: Path, name: str, versions: list[str]) 
     for v in versions:
         if os.path.lexists(dest / v):
             continue
-        data = _bytes(src, v)
+        data = notes._read_note_bytes(src / v)
         if data is not None:
             agentfs._atomic_write(dest / v, data)
 
@@ -322,8 +323,9 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
     digest = _sha(data)
     if expect is not None and (digest != expect or e["rev"] != expect_rev):
         raise notes.NotesError(f"{name} in {_label(frm)} changed since it was moved there; "
-                               "Undo is refused so the change is not lost", code="changed",
-                               readers=_readers_in(frm, e), rev=e["rev"])
+                               "Undo is refused so the change is not lost" if undo_of else
+                               f"{name} has changed since it was shown; look again",
+                               code="changed", readers=_readers_in(frm, e), rev=e["rev"])
     if not confirmed:
         _must_confirm(_why_confirm(cfg, frm, to, e))
     dd = _dir(to, create=True)
@@ -355,6 +357,12 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
     if to == SHARED:
         entry.update(readers=sorted(readers or []), readers_at=notes._stamp(dmeta))
     versions = [v.name for v in notes._versions(sd, name)]
+    for v in versions:
+        try:
+            notes._read_note_bytes(notes._history_dir(sd, name) / v)
+        except notes.NotesError as err:
+            raise notes.NotesError(f"a saved version of {name} cannot be read ({err}), and it "
+                                   "would be lost; nothing was changed") from None
     rec = {"v": 1, "op": transfer._new_op(), "kind": "note", "action": action, "from": frm,
            "to": to, "name": name, "digest": digest, "files": 1, "bytes": len(data),
            "entry": entry, "before": before, "versions": versions, "undo_of": undo_of,
@@ -682,7 +690,15 @@ def _finish_combine(rec: dict) -> None:
     data = _bytes(d, into + notes.SUFFIX)
     if data is not None and _sha(data) == rec["digest"] and \
             not _same(meta.get(into), rec["entry"]):
-        meta[into] = dict(rec["entry"])
+        # The entry was saved before the text, so this one was lost since.
+        # Who reads it is what the record says now: never what the journal
+        # remembers, which would bring back readers the record no longer has.
+        e = dict(rec["entry"])
+        if "readers" in e:
+            now = meta.get(into)
+            e.update(readers=now["readers"] if now else [], readers_at=notes._stamp(meta),
+                     tainted=e["tainted"] or now is None)
+        meta[into] = e
     for src in rec["sources"]:
         n = src["name"]
         path = d / (n + notes.SUFFIX)
@@ -868,20 +884,23 @@ def _do(frm: str, name: str, to: str, action: str, confirmed: bool, cfg, rev=Non
         for home in (frm, to):
             _settled(home, name)
         folder = _folder_of(frm, name)
-        if rev is not None:
-            _at_rev(folder, name, rev)
-        rec = _move_locked(folder, name, to, action, cfg=cfg, confirmed=confirmed)
+        shown = _at_rev(folder, name, rev) if rev is not None else {}
+        rec = _move_locked(folder, name, to, action, cfg=cfg, confirmed=confirmed, **shown)
         transfer._audit(rec, f"note_{action}")
     return result(rec)
 
 
-def _at_rev(folder: str, name: str, rev: int) -> None:
-    """Refuse a note that is not at the rev the person was shown."""
+def _at_rev(folder: str, name: str, rev: int) -> dict:
+    """Refuse a note that is not at the rev the person was shown. What
+    _move_locked, which reads it again, must then find."""
     _, meta, got = notes._current(folder)
-    e = (meta or {}).get(name)
-    if got.get(name) is not None and e is not None and e["rev"] != rev:
+    e, data = (meta or {}).get(name), got.get(name)
+    if not isinstance(data, bytes) or e is None:
+        return {}                                   # _move_locked says what is wrong
+    if e["rev"] != rev:
         raise notes.NotesError(f"{name} has changed since it was shown; look again", code="changed",
                                readers=_readers_in(folder, e), rev=e["rev"])
+    return {"expect": _sha(data), "expect_rev": rev}
 
 
 def move(frm: str, name: str, to: str, *, confirmed: bool = False, cfg=None, rev=None) -> dict:
@@ -1073,7 +1092,9 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
             check_new([i for i in then if now == EVERY or i not in now], cfg)
         if _gains(now, then) and not confirmed:
             _must_confirm(_why_confirm(cfg, folder, COMMUNAL if then == EVERY else SHARED, e))
-        rec = _to_readers(folder, name, then, left_out=left_out)
+        # The text the person was asked about, should an editor save it now.
+        rec = _to_readers(folder, name, then, left_out=left_out, expect=_sha(got[name]),
+                          expect_rev=e["rev"])
         transfer._audit(rec, "note_readers")
     return result(rec)
 
@@ -1096,7 +1117,8 @@ def _relist(name: str, then: list[str], *, undo_of: str = "", expect: str | None
         raise data
     if expect is not None and (_sha(data) != expect or e["rev"] != expect_rev):
         raise notes.NotesError(f"{name} changed since; Undo is refused, since it would show an "
-                               "agent what was written after", code="changed",
+                               "agent what was written after" if undo_of else
+                               f"{name} has changed since it was shown; look again", code="changed",
                                readers=list(e["readers"]), rev=e["rev"])
     entry = {**e, "readers": sorted(then), "readers_at": notes._stamp(meta)}
     rec = {"v": 1, "op": transfer._new_op(), "kind": "note", "action": "readers", "from": SHARED,
@@ -1115,6 +1137,22 @@ def _relist(name: str, then: list[str], *, undo_of: str = "", expect: str | None
     return _finish_or_say(rec)
 
 
+def _moved_on(rec: dict) -> bool:
+    """Whether a later record says who reads this note changed again, back
+    included. The journal keeps the newest, so while `rec` is there they are."""
+    here = {notes.home_of(rec["from"]), notes.home_of(rec["to"])}
+    for d, n in transfer._files():
+        if n.split(".")[0] <= rec["op"]:
+            continue
+        later = transfer._read_record(d / n)
+        if later is None or later.get("kind") != "note" or later["action"] == "copy":
+            continue
+        if later["name"] == rec["name"] and \
+                here & {notes.home_of(later["from"]), notes.home_of(later["to"])}:
+            return True
+    return False
+
+
 def _undo_readers(rec: dict) -> dict:
     """Undo a change of readers, unless they changed since. One that gives an
     agent the note back is also refused when the text changed: what was
@@ -1124,10 +1162,13 @@ def _undo_readers(rec: dict) -> dict:
     _, meta, got = notes._current(folder)
     e = (meta or {}).get(name)
     if notes.home_of(folder) == COMMUNAL and _folder_of(COMMUNAL, name) != folder \
-            or got.get(name) is None or e is None \
+            or got.get(name) is None or e is None or _moved_on(rec) \
             or (folder == SHARED and e["readers_at"] != rec["entry"]["readers_at"]):
+        view = notes._Home(notes.home_of(folder))
+        at = view.at(name)
         raise notes.NotesError(f"who reads {name} has changed since; Undo is refused",
-                               code="changed", readers=_readers_in(folder, e) if e else None)
+                               code="changed",
+                               readers=view.readers(at[0], name) if len(at) == 1 else None)
     tied = {}
     if notes.home_of(rec["from"]) != COMMUNAL or _gains(_readers_in(folder, e), then):
         tied = {"expect": rec["digest"], "expect_rev": rec["entry"]["rev"]}
@@ -1314,7 +1355,7 @@ def main(argv: list[str] | None = None) -> int:
         fn = move if a.cmd == "move" else copy
         print(json.dumps(fn(a.frm, a.name, a.to, confirmed=a.confirm, rev=a.rev)))
         return 0
-    except AgentFsError as e:
+    except (OSError, AgentFsError) as e:
         print(f"agentvoice notes: {safe(str(e))}", file=sys.stderr)
         if getattr(a, "json", False):
             print(json.dumps(notes.error_out(e), ensure_ascii=False))

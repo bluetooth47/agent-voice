@@ -829,8 +829,8 @@ def test_a_removed_agent_leaves_every_list_and_a_new_one_with_its_id_gets_nothin
 ], ids=["create", "duplicate", "migrate", "write", "notes folder", "note", "skills folder"])
 def test_every_way_a_folder_is_made_clears_the_id_first(make, as_agent):
     """An id left on a list by a crash, or a hand edit, with no folder."""
-    write_settings(voiceAgents=[{"name": "ghost", "id": "ghost", "agent": "claude"}])
     share()
+    write_settings(voiceAgents=[{"name": "ghost", "id": "ghost", "agent": "claude"}])
     v = json.loads((shared_dir() / ".meta.json").read_text())
     v["notes"]["plan"]["readers"] = ["ghost", "theo"]
     (shared_dir() / ".meta.json").write_text(json.dumps(v))
@@ -1049,15 +1049,22 @@ def test_a_rename_waits_for_a_change_that_cannot_be_settled(monkeypatch, capsys)
 
 # --- crashes ------------------------------------------------------------------------------------
 
-def crash(at, fn):
+REACHED = 77
+
+
+def crash(at, fn, reached=True):
+    """Run `fn` in a child that dies where `at` says; it must get there."""
     pid = os.fork()
     if pid == 0:                                    # pragma: no cover - the child
+        code = 1
         try:
             at()
             fn()
+            code = 0
         finally:
-            os._exit(0)
-    assert os.WIFEXITED(os.waitpid(pid, 0)[1])
+            os._exit(code)
+    got = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    assert got == (REACHED if reached else 0)
 
 
 def die_when(obj, attr, test, timing="before"):
@@ -1065,10 +1072,10 @@ def die_when(obj, attr, test, timing="before"):
 
     def wrapper(*a, **k):
         if timing == "before" and test(*a, **k):
-            os._exit(0)
+            os._exit(REACHED)
         out = real(*a, **k)
         if timing == "after" and test(*a, **k):
-            os._exit(0)
+            os._exit(REACHED)
         return out
     return lambda: setattr(obj, attr, wrapper)
 
@@ -1096,7 +1103,10 @@ def test_a_change_cut_short_is_settled_and_never_shows_more_than_either(step, st
     else:
         home, before = "communal", {"main", *AGENTS} if start == "all" else set(start)
         notes.write("communal", "plan", SECRET, reader=ME, readers=start, tainted=True)
-    crash(STEPS[step], lambda: change(home, "plan", how, *ids))
+    # From one list to another only the entry changes: no file is moved.
+    relist = isinstance(start, list) and how != "all"
+    crash(STEPS[step], lambda: change(home, "plan", how, *ids),
+          reached=not (relist and step in ("staged", "hidden", "published")))
     after = {"main", *AGENTS} if how == "all" else (before | set(ids) if how == "add"
                                                     else before - set(ids))
 
@@ -1217,6 +1227,126 @@ def test_nothing_is_written_that_could_not_be_read_back(monkeypatch):
     with pytest.raises(notes.NotesError) as e:
         share("another", ["theo"])
     assert e.value.code == "too-many" and not (shared_dir() / "another.md").exists()
+
+
+def test_recovery_never_takes_readers_from_the_journal():
+    share("a", ["theo"], "one")
+    share("b", ["theo"], "two")
+    crash(die_when(notemoves, "_finish", lambda rec: True),
+          lambda: notemoves.combine("communal", "a", ["a", "b"]))
+    (shared_dir() / ".meta.json").unlink()
+    assert "two" in notes.read_note("communal", "a", reader=ME)["text"]
+    assert record()["a"]["readers"] == [] and record()["a"]["tainted"] is True
+    assert not notes.may_read("communal", "a", "theo")
+
+
+def test_a_journal_that_cannot_be_read_now_is_not_undone_later():
+    share(readers=["theo"])
+    op = change("communal", "plan", "remove", "theo")["op"]
+    d = paths.AGENTS_DIR / ".transfers-shared"
+    good = (d / f"{op}.json").read_text()
+    (d / f"{op}.json").write_text("{")
+    agentfs.trash("theo", ENTRY)
+    agentfs.create("theo")
+    assert (d / f"{op}.json.bad").exists() and not (d / f"{op}.json").exists()
+    with pytest.raises(agentfs.AgentFsError):
+        notemoves.undo(op)
+    if os.geteuid() != 0:
+        (d / f"{op}.json").write_text(good)
+        d.chmod(0)
+        try:
+            with pytest.raises(agentfs.AgentFsError, match="nothing was changed"):
+                agentfs.trash("theo", ENTRY)
+        finally:
+            d.chmod(0o700)
+        assert (paths.AGENTS_DIR / "theo").is_dir()
+
+
+def test_who_a_new_note_is_for_is_checked_inside_the_lock(monkeypatch):
+    real, held = notemoves.check_new, []
+
+    def look(*a, **k):
+        with pytest.raises(notes.NotesError, match="busy"), notes._locked_within(0):
+            pass
+        held.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(notemoves, "check_new", look)
+    share()
+    assert held == [1]
+    with pytest.raises(notes.NotesError) as e:
+        share("other", ["nobody"])
+    assert e.value.code == "unknown-agent"
+
+
+@pytest.mark.parametrize("home", ["theo", "communal"])
+def test_clean_text_that_did_not_land_leaves_the_web_mark(home):
+    notes.write(home, "n", "from a page", reader=ME, tainted=True)
+    crash(die_when(agentfs, "_atomic_write", lambda p, d, **k: p.name == "n.md"),
+          lambda: notes.write(home, "n", "mine", 1, reader=ME))
+    n = notes.read_note(home, "n", reader=ME)
+    assert n["text"] == "from a page" and n["tainted"] is True
+    assert notes.read_note(home, "n", reader=ME)["rev"] == n["rev"]
+    notes.write(home, "n", "mine", n["rev"], reader=ME)
+    assert notes.read_note(home, "n", reader=ME)["tainted"] is False
+
+
+def test_a_saved_version_that_cannot_be_copied_stops_the_move():
+    notes.write("theo", "n", "old", reader=ME)
+    notes.append("theo", "n", "new", reader=ME)
+    v = next((paths.AGENTS_DIR / "theo/notes/.history/n").iterdir())
+    v.rename(v.with_name("kept"))
+    v.symlink_to("kept")
+    v2 = v.with_name(v.name.replace(v.name[:3], "999", 1))
+    v2.write_bytes(b"x" * (agentfs.READ_CAP + 1))           # far larger than a note
+    with pytest.raises(notes.NotesError, match="saved version"):
+        change("theo", "n", "add", "sora")
+    assert v2.exists() and notes.read_note("theo", "n", reader=ME)["readers"] == ["theo"]
+    assert not transfer.pending()
+
+
+@pytest.mark.parametrize("start", ["theo", "communal"])
+def test_text_saved_after_the_question_is_not_shared_with_it(start, monkeypatch):
+    if start == "theo":
+        notes.write("theo", "plan", "shown", reader=ME)
+        f = paths.AGENTS_DIR / "theo/notes/plan.md"
+    else:
+        share(text="shown")
+        f = shared_dir() / "plan.md"
+    real = notemoves._to_readers
+    monkeypatch.setattr(notemoves, "_to_readers",
+                        lambda *a, **k: (f.write_text("private"), real(*a, **k))[1])
+    with pytest.raises(notes.NotesError) as e:
+        change(start, "plan", "add", "sora", rev=1)
+    assert e.value.code == "changed"
+    assert notes.read_note(start, "plan", reader=ME)["readers"] == ["theo"]
+
+
+def test_a_combine_of_twenty_into_a_new_note_is_finished_after_a_crash():
+    names = [f"n{i}" for i in range(20)]
+    for n in names:
+        share(n, ["theo"], n)
+    crash(die_when(notemoves, "_finish", lambda rec: True),
+          lambda: notemoves.combine("communal", "all-of-it", names))
+    got = [n["name"] for n in notes.list_notes("communal", reader=ME)["notes"]]
+    assert got == ["all-of-it"] and not transfer.pending()
+    assert not list((paths.AGENTS_DIR / ".transfers-shared").glob("*.bad"))
+
+
+def test_undo_sees_a_change_there_and_back():
+    share()
+    first = change("communal", "plan", "all")["op"]
+    second = change("communal", "plan", "set", "theo")["op"]
+    change("communal", "plan", "all")
+    for op, now in ((first, "all"), (second, "all")):
+        with pytest.raises(notes.NotesError, match="changed since") as e:
+            notemoves.undo(op)
+        assert e.value.code == "changed" and e.value.extra["readers"] == now
+
+
+def test_a_note_called_notes_keeps_a_good_record_through_a_rename():
+    v = {"version": 1, "notes": {"notes": {"author": "theo", "readers": ["sora", "theo"]}}}
+    assert rename_ids.swap(v, {"theo": "alba"})["notes"]["notes"] == {
+        "author": "alba", "readers": ["alba", "sora"]}
 
 
 # --- the CLI and its JSON --------------------------------------------------------------------------
@@ -1359,6 +1489,15 @@ def test_the_scripts_run_as_programs(tmp_path):
     assert run("agentfs.py", "create", "theo").returncode == 0
     assert run("agentfs.py", "notes", "communal", "write", "n", "--readers", "@none", "--line",
                text='"x"\n').returncode == 0
+    for script, args, text in (
+            ("agentfs.py", ("notes", "communal", "write", "z", "--line", "--json"), "nope\n"),
+            ("agentfs.py", ("notes", "communal", "version", "n", "--json"), ""),
+            ("notemoves.py", ("readers", "communal", "nope", "none", "--json"), ""),
+            ("notemoves.py", ("search", "--line", "--json"), "nope\n")):
+        got = run(script, *args, text=text)
+        err = json.loads(got.stdout)["error"]
+        assert got.returncode == 1 and err["message"] and err["code"], (args, got.stderr)
+        assert got.stderr.count("\n") == 1 and got.stderr.startswith("agentvoice ")
     d = tmp_path / "x/agentvoice/communal/shared-notes"
     d.chmod(0o500)
     if os.geteuid() != 0:
