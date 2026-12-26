@@ -114,8 +114,9 @@ Column {
   function step(row, col, dx, dy) {
     var r = Math.max(0, Math.min(rows.length - 1, row + dy))
     var c = Math.max(0, Math.min(agents.length, col + dx))
-    var item = rowItems.itemAt(r)
-    if (item) item.cellAt(c).forceActiveFocus(Qt.TabFocusReason)
+    var item = [rowItems.itemAt(r)][0]     // untyped: qmllint sees only an Item
+    var box = item ? item.cellAt(c) : null
+    if (box) box.forceActiveFocus(Qt.TabFocusReason)
   }
   // The column the keyboard is on is brought into the sideways view.
   function reveal(col) {

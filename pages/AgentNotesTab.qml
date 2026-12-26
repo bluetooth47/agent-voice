@@ -107,8 +107,6 @@ Column {
     target: page.seen ? page.a.folderTarget : ""
     owner: page.name
     whyNot: page.notes ? page.notes.why_not : ""
-    link: page.active ? page.s.noteLink : null
-    onLinkUsed: page.s.noteLink = null
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
     onWhoReads: function(home, name) {

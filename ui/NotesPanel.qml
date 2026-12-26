@@ -26,8 +26,6 @@ Column {
   property string owner: ""
   property string whyNot: ""
   property bool active: false
-  // A note to open, {home, name}, or null. linkUsed() once it has been.
-  property var link: null
   property color foreground: Commons.Color.foreground
   property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
   property string fontFamily: Style.font.family
@@ -44,7 +42,6 @@ Column {
 
   signal whoReads(string home, string name)
   signal everyNote()
-  signal linkUsed()
 
   width: parent ? parent.width : 0
   spacing: Style.space(10)
@@ -180,14 +177,6 @@ Column {
     opener.command = ["xdg-open", reading.own.folder + "/" + name]
     opener.running = true
   }
-  function useLink() {
-    if (!active || link === null || reading.got === null) return
-    var n = reading.find(link.home, link.name)
-    if (n !== null) openNote(n.home, n.name)
-    linkUsed()
-  }
-  onLinkChanged: useLink()
-
   onTargetChanged: {
     // What was typed for the last agent's note is saved or kept, never moved.
     editor.leave()
@@ -200,7 +189,7 @@ Column {
     home: np.target
     active: np.active && np.target !== ""
     // Later, not here: what is read out of `got` is not yet the new reading.
-    onGotChanged: Qt.callLater(function() { np.useLink(); editor.sync() })
+    onGotChanged: Qt.callLater(editor.sync)
     onAppliedChanged: Qt.callLater(editor.sync)
   }
 

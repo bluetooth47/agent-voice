@@ -148,13 +148,12 @@ ShellRoot {
           if (!ok) {
             var mv = overlay.mover()
             console.warn("PREVIEW   mover: " + (mv ? mv.note + " | " + mv.said + " | pending " + JSON.stringify(mv.pending) : "none"))
+            var pn = overlay.panel()
+            if (pn) console.warn("PREVIEW   panel " + pn.target + " mine " + pn.mine.map(function(n) { return n.name }) + " shared " +
+                                 pn.shared.map(function(n) { return n.name }) + " others " + pn.others.length)
             var ed = overlay.editor()
             if (ed) console.warn("PREVIEW   editor: " + [ed.noteHome, ed.noteName, ed.noteRev, ed.conflictRev, ed.holding,
                                  ed.noteNote, overlay.box().text].join(" | "))
-            var hz = overlay.named("Hazel reads house-rules")
-            if (hz) console.warn("PREVIEW   cell: " + hz.checked + " " + hz.reason + " y " + hz.mapToItem(overlay.content(), 0, 0).y + " scroll " + overlay.pageScroll.contentY)
-            var g = overlay.grid()
-            if (g) console.warn("PREVIEW   grid: " + g.rows.length + " " + g.query + " " + JSON.stringify(g.hits))
           }
           overlay.at++
           overlay.acted = false
