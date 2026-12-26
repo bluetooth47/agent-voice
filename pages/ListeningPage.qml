@@ -680,15 +680,15 @@ Column {
       SettingRow {
         width: parent.width
         label: "Wake phrase"
-        hint: "“" + page.s.activePhrase + "” wakes the main agent. It is set on its card, beside each other agent's name."
+        hint: "“" + page.s.activePhrase + "” wakes the main agent. It is set on Agents → Setup, like each other agent's name."
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
         ActionButton {
-          text: "Agents ›"
+          text: "Agents → Setup ›"
           bordered: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onClicked: page.s.goTo("agents", "main")
+          onClicked: page.s.goTo("agents", "main", "setup")
         }
       }
 

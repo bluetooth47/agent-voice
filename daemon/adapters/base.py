@@ -607,7 +607,7 @@ class Adapter(ABC):
             out.append(("where", where))
         return out
 
-    # --- what is running (phase M16, Agent details → Advanced) ------------------
+    # --- what is running (phase M16, Agents → Advanced) ------------------
 
     #: The last process this adapter started: {"argv", "pid", "at"}, argv
     #: exactly as handed to Popen. No prompt is ever in it (feed() and the
@@ -619,7 +619,7 @@ class Adapter(ABC):
 
     def launch_argv(self, session_id: str | None = None) -> list[str] | None:
         """The command line the next turn would start, from the very builder
-        send() uses (`_argv`), so what Agent details shows is what runs.
+        send() uses (`_argv`), so what Agents → Advanced shows is what runs.
         None for a backend that starts no process (an endpoint, the echo
         stand-in). Raises whatever `_argv` raises: Codex refusing to start
         is a fact about the next turn, and the caller shows it."""
@@ -642,7 +642,7 @@ class Adapter(ABC):
         except Exception:               # noqa: BLE001 -- a fake, or gone
             return False
 
-    # --- how it is launched (phase M17, Agent details → Advanced) -------------
+    # --- how it is launched (phase M17, Agents → Advanced) -------------
 
     #: Flags the person added to its command line. Passed only by an adapter
     #: that calls `_extras_argv()` while it builds its argv (Claude Code and

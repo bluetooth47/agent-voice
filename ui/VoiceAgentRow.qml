@@ -9,9 +9,9 @@ import qs.Ui
 // and navigates; it knows nothing about settings, the page wires the signals.
 //
 //   test()     play about a minute of this voice at this speed
-//   change()   open this agent's card on the Agents page
+//   change()   open this agent's Agents → Setup
 //
-// The Test and "Change on Agents" cells are fixed-width and anchored to the
+// The Test and "Change on Setup" cells are fixed-width and anchored to the
 // right edge, so they line up from row to row whatever the name is.
 Item {
   id: row
@@ -111,8 +111,8 @@ Item {
     ActionButton {
       id: changeButton
       width: parent.width
-      text: "Change on Agents →"
-      tooltipText: "Voice and speed are set on this agent's card"
+      text: "Change on Setup →"
+      tooltipText: "Voice and speed are set on Agents → Setup"
       bordered: true
       foreground: row.foreground
       fontFamily: row.fontFamily

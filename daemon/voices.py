@@ -63,7 +63,7 @@ SAMPLE = (
     "the ear. A high quality voice is fuller, and about twice the size to "
     "download. "
     "If I am talking too quickly or too slowly, you can change my speed on the "
-    "agent's card, and it applies from the very next reply, with nothing to "
+    "agent's Setup tab, and it applies from the very next reply, with nothing to "
     "reload. "
     "One more sentence, to hear how I handle a longer thought: when you wake "
     "me with your phrase, I listen until you pause, write down what you said, "

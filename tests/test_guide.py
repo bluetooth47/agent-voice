@@ -572,7 +572,7 @@ def test_the_route_reads_aloud_what_the_card_draws_in_boxes():
     says = {st["id"]: st["says"] for st in guide.route("Claude", "hey claude")}
     assert "Mute mic: Lets go of the microphone" in says["mute"]
     assert "Service: Turns everything off" in says["mute"]
-    assert "Crew map: which agents may ask each other for help." in says["later"]
+    assert "Crew map: which agents may help each other, and search saved chats." in says["later"]
 
 
 def test_the_route_has_no_card_only_words():

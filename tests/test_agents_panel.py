@@ -96,7 +96,7 @@ class TestRecord:
 
     def test_an_agent_with_no_program_says_why(self):
         n = note(_agent(program="", problem="“omarchy” is not a word it knows."), 0)
-        assert "is not a word it knows" in n and "Agents page" in n
+        assert "is not a word it knows" in n and "Agents → Setup" in n
 
     def test_a_name_makes_a_file_name(self):
         assert slug("otto") == "otto"

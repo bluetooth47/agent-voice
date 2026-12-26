@@ -78,12 +78,12 @@ WHY = {
     "mcp": "it changes the agent's MCP servers, which are switched on Tools & skills",
     "tools": "it changes which tools the agent has, which is Tools & skills",
     "skills": "it changes the skills, plugins or helper agents it loads, which are on Tools & skills",
-    "dirs": "it widens or moves the folders the agent works in; its project folder is set on the Agents page",
+    "dirs": "it widens or moves the folders the agent works in; its project folder is set on Agents → Setup",
     "prompt": "it changes what the agent is told, which is Personality & instructions",
     "session": "it changes which conversation is resumed or kept, which Agent Voice decides",
     "stream": "it changes the output Agent Voice reads, so the reply could not be understood or spoken",
     "own": "Agent Voice passes this itself",
-    "model": "the model and effort are chosen on the Agents page",
+    "model": "the model and effort are chosen on Agents → Setup",
     "writes": "it writes files, outside what the permission level allows",
     "elsewhere": "it runs the agent somewhere other than here, or in the background",
     "exits": "it prints something and exits, so no turn could run",
@@ -333,7 +333,7 @@ ENV_WHY = {
                 "cannot show (some switch the permission hook off)"),
     "shell": "it changes what a shell command runs",
     "desktop": "it points the agent at another display, keyring or login",
-    "model": "the model is chosen on the Agents page",
+    "model": "the model is chosen on Agents → Setup",
     "shape": "not a name a shell accepts (letters, digits and _, not starting with a digit)",
 }
 _ENV_EXACT = {
