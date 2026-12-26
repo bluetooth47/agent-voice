@@ -460,6 +460,17 @@ NOTE_WORDS = ("agentvoice notes move", "agentvoice notes copy", "agentvoice note
               "agentvoice notes undo", "notemoves.py move", "notemoves.py copy",
               "notemoves.py combine", "notemoves.py undo")
 
+#: Options where argparse takes them: before a verb (`agents -- notes`), and
+#: words between a verb and its action (`notes --base 3 hazel unlock x`),
+#: never past the end of the command.
+_OPTS = r"(?:-\S* )*"
+_ARGS = r"(?:[^\s;|&]+ )*?"
+
+#: NOTE_WORDS' and SKILL_WORDS' verbs with an option before them.
+PERSON_VERBS = re.compile(
+    r"(?:(?:agentvoice notes|notemoves\.py) " + _OPTS + r"(?:move|copy|combine|undo)"
+    r"|(?:agentvoice skills|skillscan\.py) " + _OPTS + r"(?:import|move|copy|undo))(?![\w-])")
+
 #: The person's own command-line ways to change an agent's folder (phase
 #: M13, found reading the notes CLI). Through them a write is the person's:
 #: a note written or restored there is "you", held by no `notesWrite=deny`
@@ -471,10 +482,10 @@ NOTE_WORDS = ("agentvoice notes move", "agentvoice notes copy", "agentvoice note
 #: Since M17 also `agents duplicate`, `reset` and `unreset`, and `agents env
 #: ID set|unset|clear` (`env ID list` and `flags check` only read).
 FOLDER_WORDS = re.compile(
-    r"rename_ids\.py(?![\w-])|(?:agentvoice agents|agentfs\.py) (?:rename-ids(?![\w-])|"
+    r"rename_ids\.py(?![\w-])|(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:rename-ids(?![\w-])|"
     r"(?:write|revert|ack|trash|restore|create|migrate)(?![\w-])(?! --dry-run)"
-    r"|traits set(?![\w-])"
-    r"|notes \S+ (?:write|lock|unlock|restore)(?![\w-])"
+    r"|traits " + _ARGS + r"set(?![\w-])"
+    r"|notes " + _ARGS + r"(?:write|lock|unlock|restore)(?![\w-])"
     # Phase M15: an import into Communal changes what every agent that takes
     # it is told, and its undo puts that back; the dry run is asked too,
     # since only the token it prints separates it from the commit.
@@ -485,7 +496,7 @@ FOLDER_WORDS = re.compile(
     # sending its traffic elsewhere, had the list missed it). Only the
     # person does these.
     r"|(?:duplicate|reset|unreset)(?![\w-])"
-    r"|env \S+ (?:set|unset|clear)(?![\w-]))"
+    r"|env " + _ARGS + r"(?:set|unset|clear)(?![\w-]))"
     r"|communal_import\.py")
 
 
@@ -640,6 +651,12 @@ _BRACED_VAR = re.compile(r"\$\{(\w+)(?:[:#%/^,@]?[-=?+]?[^}]*)?\}")
 _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*\)"
                     r"|`\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*`")
 
+#: `python3 -m agentfs`, `-mnotemoves`, `-Bm daemon.agentfs`: Agent Voice's own
+#: programs run as modules, read as the script they are (`agentfs.py`), so the
+#: text checks need name each only once.
+_MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
+                     r"communal_import|rename_ids|cards|try_it)(?![\w.-])")
+
 
 def _command_forms(cmd: str) -> list[str]:
     """The ways the text checks read one command (E2a review): as written;
@@ -647,13 +664,15 @@ def _command_forms(cmd: str) -> list[str]:
     the shell; and that with its quotes and backslashes taken out, each
     `${VAR...}` read as `$VAR`, and a `$(command -v X)` read as X -- so
     `agentvoice app 'revoke'`, `"$XDG_CONFIG_HOME"/agentvoice` and
-    `${XDG_CONFIG_HOME:-}/agentvoice` read as their plain spellings. Still a
+    `${XDG_CONFIG_HOME:-}/agentvoice` read as their plain spellings, and one of
+    Agent Voice's programs run as a module reads as its script. Still a
     match on text: a command built to hide what it runs gets past it."""
     flat = " ".join(cmd.split())
     bare = re.sub(r"[\"'\\]", "", flat)
     bare = _FOUND.sub(lambda m: m.group(1) or m.group(2), bare)
     bare = _BRACED_VAR.sub(lambda m: "$" + m.group(1), bare)
     bare = " ".join(bare.split())
+    bare = _MODULE.sub(lambda m: m.group(1) + ".py", bare)
     return [cmd, flat, bare]
 
 
@@ -726,6 +745,9 @@ def _command_orders(cmd: str) -> str:
     if frag:
         return f"this command gives, moves or takes back a skill, which only you do ({frag})"
     for flat in forms[1:]:
+        m = PERSON_VERBS.search(flat)
+        if m:
+            return f"this command moves or changes notes or skills, which only you do ({m.group(0)})"
         m = FOLDER_WORDS.search(flat)
         if m:
             return ("this command changes an agent's folder or notes as you, past any lock "
