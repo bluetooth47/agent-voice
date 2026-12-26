@@ -1637,7 +1637,7 @@ Item {
       var want = String(TourSteps.STEPS[tourIndex].page || "")
       if (want !== "" && page !== want) tourEnd()
     }
-    if (guideShown && guideLight && page !== String(guideLight.page || "")) guideHide()
+    if (guideShown && guideLight && guideLight.page !== "window" && page !== String(guideLight.page || "")) guideHide()
   }
 
   // --- the Guide's pointing (walkthrough plan W4) --------------------------------
@@ -1777,7 +1777,9 @@ Item {
     }
     guideItems = []
     guideNote = ""
-    goTo(String(light.page || "overview"), String(light.agent || ""), String(light.tab || ""))
+    // The window's own controls are on every page, so none is opened.
+    if (light.page !== "window")
+      goTo(String(light.page || "overview"), String(light.agent || ""), String(light.tab || ""))
     guideShown = true
     guideTries = 0
     guideTimer.restart()
@@ -1840,6 +1842,16 @@ Item {
     if (!r || typeof r !== "object") return
     searchNote = ""
     if (r.kind === "page" || String(r.anchor || "") === "") { goTo(String(r.page), ""); return }
+    // The window's own size and text size are on every page: the keyboard
+    // goes to the control, whose focus ring shows where it is.
+    if (String(r.page) === "window") {
+      flashItem = null
+      revealing = null
+      var own = firstFocusable(findNamed(card, String(r.anchor)))
+      if (own) own.forceActiveFocus()
+      else searchNote = "“" + String(r.label) + "” is not on screen right now."
+      return
+    }
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
     revealing = r
     revealTries = 0

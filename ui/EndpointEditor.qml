@@ -251,6 +251,7 @@ Column {
   }
 
   SettingRow {
+    objectName: "endpoint-url"
     width: parent.width
     stacked: true
     label: "Address"
@@ -293,6 +294,7 @@ Column {
   }
 
   SettingRow {
+    objectName: "endpoint-model"
     width: parent.width
     stacked: true
     label: "Model"
@@ -444,6 +446,7 @@ Column {
   }
 
   ToggleRow {
+    objectName: "endpoint-isAgent"
     width: parent.width
     label: "This endpoint is an agent"
     hint: "It can run commands or change files on its own machine, as Hermes can."
@@ -466,6 +469,7 @@ Column {
     readonly property real cell: columns === 2 ? (width - columnSpacing) / 2 : width
 
     SliderRow {
+      objectName: "endpoint-timeout"
       saveWhenGone: true
       width: numbers.cell
       foreground: ed.foreground; fontFamily: ed.fontFamily
@@ -479,6 +483,7 @@ Column {
     }
 
     SliderRow {
+      objectName: "endpoint-history"
       saveWhenGone: true
       width: numbers.cell
       foreground: ed.foreground; fontFamily: ed.fontFamily

@@ -72,9 +72,17 @@ AGENT_TABS = {"setup": "AgentSetupTab.qml", "personality": "AgentPersonalityTab.
               "advanced": "AgentAdvancedTab.qml"}
 
 
+#: Controls written in a piece a page is built from, by the start of their name.
+PIECES = {"crew-": "ToolSwitches.qml", "endpoint-": "EndpointEditor.qml"}
+
+
 def _file_of(e: dict) -> Path:
     """The file an entry's control is in: a tab's, on the Agents page, else
-    the page's."""
+    the page's. "window" is no page: its controls are the overlay's own."""
+    if e["page"] == "window":
+        return SETTINGS
+    if e["page"] == "agents" and e.get("tab") == "all":
+        return ROOT / "pages" / "AgentsAllView.qml"
     if e["page"] == "agents" and "tab" in e:
         return ROOT / "pages" / AGENT_TABS[e["tab"]]
     return FILES[e["page"]]
@@ -83,7 +91,7 @@ def _file_of(e: dict) -> Path:
 ENTRIES = _entries()
 PAGES = _page_ids()
 FILES = _page_files()
-TABS = {"agents": set(AGENT_TABS),
+TABS = {"agents": set(AGENT_TABS) | {"all"},
         "communal": {"rules", "who", "preview", "tools", "skills", "notes", "chats"}}
 
 
@@ -124,7 +132,7 @@ def test_every_agent_field_with_a_page_has_an_entry():
 
 def test_every_entry_opens_a_page_the_sidebar_has():
     for e in ENTRIES:
-        assert e["page"] in PAGES, e
+        assert e["page"] in PAGES + ["window"], e
         if "tab" in e:
             assert e["tab"] in TABS.get(e["page"], set()), e
         if "agent" in e:
@@ -167,6 +175,10 @@ def test_every_anchor_is_on_its_page_once():
         path = _file_of(e)
         if e.get("field") == "enabled":        # the switch on the agent's roster card
             path = ROOT / "ui" / "AgentRosterCard.qml"
+        for start, piece in PIECES.items():
+            if e["anchor"].startswith(start):
+                assert piece.replace(".qml", " {") in path.read_text(), (e["anchor"], path.name)
+                path = ROOT / "ui" / piece
         lines = _anchor_lines(path, e["anchor"])
         assert lines, f"{e['anchor']} is not an objectName on {path.name}"
         if len(lines) > 1:
@@ -194,7 +206,7 @@ def test_one_agents_setting_is_inside_the_chosen_agents_tabs():
         if e["page"] != "agents":
             continue
         if "tab" in e:
-            assert "field" in e or e.get("agent") == "main" or e.get("action") == "agentEnv", e
+            assert "field" in e or e.get("agent") == "main" or "action" in e, e
         elif "field" in e:
             assert f'objectName: "{e["anchor"]}"' in card, e
 

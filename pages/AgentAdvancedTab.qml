@@ -492,6 +492,7 @@ Column {
 
           SettingRow {
             id: commandRow
+            objectName: "launchCommand"
             width: parent.width
             stacked: true
             visible: page.run !== null && page.run.daemon === true
@@ -1026,6 +1027,7 @@ Column {
             }
             DangerButton {
               id: freshButton
+              objectName: "startFresh"
               text: "Start fresh"
               question: "End " + page.name + "'s conversation? This one stays in Chats."
               confirmText: "Start fresh"
@@ -1166,6 +1168,7 @@ Column {
     // Full width: what it is sent has lines too long for half of one.
     Card {
       width: parent.width
+      objectName: "mcpServers"
       title: "MCP servers"
       foreground: page.s.foreground
       accent: page.s.accent
@@ -1237,6 +1240,7 @@ Column {
         SettingRow {
           width: parent.width
           stacked: true
+          objectName: "promptSent"
           label: "What it is sent"
           hint: "Everything ahead of each request, in the order it is sent, built the way its " +
                 "program builds it. Each piece shows its text only when you ask."
@@ -1297,6 +1301,7 @@ Column {
           width: parent.width
           stacked: true
           visible: page.run !== null
+          objectName: "recentLog"
           label: "Recent log"
           hint: "Structural lines only: how long each turn took, tools by name, failures by kind. " +
                 "Never anything said, even with speech logging on."
@@ -1344,6 +1349,7 @@ Column {
           width: parent.width
           stacked: true
           visible: page.run !== null
+          objectName: "recentDecisions"
           label: "Recent permission decisions"
           hint: "Recorded by the permission hook, which Claude Code agents run: the tool's name and " +
                 "what was decided, never what it was asked to do."
@@ -1429,6 +1435,7 @@ Column {
               width: parent.width
               spacing: Style.space(8)
               ActionButton {
+                objectName: "openFolder"
                 text: "Open folder"
                 iconText: "\u{f0770}"
                 bordered: true
@@ -1439,6 +1446,7 @@ Column {
                 onClicked: page.openFolder(page.folderPath)
               }
               ActionButton {
+                objectName: "exportAgent"
                 text: "Export"
                 iconText: "\u{f0207}"
                 tooltipText: "Copy its role, personality, instructions and skills to a new folder in Downloads"
@@ -1452,6 +1460,7 @@ Column {
               // Phase M17: a new agent from this one. What the copy holds is the
               // daemon's decision (agent_manage.py); it is made switched off.
               ActionButton {
+                objectName: "duplicateAgent"
                 text: "Duplicate"
                 iconText: "\u{f018f}"
                 tooltipText: page.s.voiceAgents.length >= page.s.maxAgents
@@ -1470,6 +1479,7 @@ Column {
               // first (agent_manage.reset), so Undo or Restore gives it back.
               DangerButton {
                 id: resetButton
+                objectName: "resetAgent"
                 visible: !page.isMain && page.index >= 0
                 text: "Reset to defaults"
                 question: "Reset " + page.name + " to a new agent's settings and folder? Restore undoes it."
@@ -1485,6 +1495,7 @@ Column {
               // the top of the page, and the All view's trash give it back.
               DangerButton {
                 id: removeButton
+                objectName: "removeAgent"
                 visible: !page.isMain && page.index >= 0
                 text: "Remove"
                 question: "Really remove " + page.name + "?"

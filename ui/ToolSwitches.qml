@@ -125,6 +125,7 @@ Column {
   spacing: Style.space(8)
 
   SettingRow {
+    objectName: "crew-collaboration"
     width: parent.width
     stacked: sw.collabWhyNot === ""
     label: "Hands work to other agents"
@@ -150,6 +151,7 @@ Column {
     }
   }
   SettingRow {
+    objectName: "crew-acceptsWork"
     width: parent.width
     visible: sw.program !== ""
     stacked: true
@@ -177,6 +179,7 @@ Column {
     }
   }
   SettingRow {
+    objectName: "crew-chatSearch"
     width: parent.width
     stacked: sw.chatsWhyNot === ""
     label: "May search saved chats"
