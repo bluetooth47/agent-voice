@@ -29,7 +29,7 @@ ShellRoot {
 
     TestEvent { id: input }
 
-    readonly property string mode: Quickshell.env("PREVIEW_ARG") || "drive"
+    readonly property string way: Quickshell.env("PREVIEW_ARG") || "drive"
     property int passed: 0
     property int failed: 0
     function check(ok, what) {
@@ -59,7 +59,7 @@ ShellRoot {
     // The panel's switches, if the agent clicked on the map is `id`.
     function switches(id) {
       var c = find(content(), function(i) { return i.objectName === "agent-collab" })
-      for (var i = c; i; i = i.parent) if (i.aid !== undefined && i.aid !== id) return null
+      for (var i = c; i; i = i.parent) if (i.builtFor !== undefined && i.builtFor.id !== id) return null
       return find(c, function(i) { return i.chatSearchPicked !== undefined })
     }
     function row(sw) {
@@ -88,7 +88,7 @@ ShellRoot {
         if (!overlay.store.loaded || ++overlay.warm < 3) return
         overlay.step++
         var sw, r, q, e
-        if (overlay.mode === "shot") {
+        if (overlay.way === "shot") {
           if (overlay.step === 1) overlay.goTo("crew", "main")
           if (overlay.step === 2) overlay.click(overlay.chip(overlay.row(overlay.switches("main")), "Every chat"), "Every chat")
           if (overlay.step === 3) {

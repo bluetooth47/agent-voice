@@ -29,6 +29,13 @@ QtObject {
       if (s.agentId(s.voiceAgents[i] || {}) === agentId) return i
     return -1
   }
+  // Another entry claims this id too.
+  readonly property bool sharesId: {
+    if (isMain) return false
+    for (var i = 0; i < s.voiceAgents.length; i++)
+      if (i !== index && s.agentId(s.voiceAgents[i] || {}) === agentId) return true
+    return false
+  }
   readonly property var entry: index >= 0 ? (s.voiceAgents[index] || {}) : ({})
 
   // --- who it is ------------------------------------------------------------------
@@ -101,6 +108,41 @@ QtObject {
   // The folder as `agents list` saw it; undefined until read, or if absent.
   readonly property var folder: reserved ? undefined : s.folders.folders[agentId]
   readonly property bool folderMissing: reserved || (s.folders.foldersRead && folder === undefined)
+  // Its text in one line, by size; the daemon's own count while it runs.
+  readonly property string folderSummary: {
+    var f = (s.serviceActive ? s.vAgentFiles[agentId] : undefined) || folder
+    if (reserved) return ""
+    if (!f) return s.folders.foldersRead ? "No folder yet." : ""
+    var files = f.files || {}
+    var legacy = String((isMain ? s.setting("agentInstructions", "") : entry.instructions) || "").trim()
+    function size(name, word) {
+      var x = files[name] || {}
+      if (name === "instructions.md" && x.exists !== true && legacy !== "")
+        return word + ": the old setting, " + legacy.length + " characters"
+      return word + ": " + ((x.chars || 0) > 0 ? x.chars + " characters" : "none")
+    }
+    return [size("role.md", "Role"), size("personality.md", "personality"),
+            size("instructions.md", "instructions")].join(" · ")
+  }
+  // How many tools found on this machine are switched on for it, by the
+  // settings alone: its own "on:…" entries, and the ones for every agent it
+  // does not switch off. Whether each still matches what was approved, and
+  // whether its program can use it, is on Tools & skills.
+  readonly property int foundOn: {
+    var own = (tools && typeof tools === "object") ? tools : {}
+    var shared = s.setting("sharedTools", {})
+    var all = (shared && typeof shared === "object") ? shared : {}
+    var n = 0, seen = {}
+    var keys = Object.keys(own).concat(Object.keys(all))
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i]
+      if (seen[k] || !/^(mcp|cli):/.test(k)) continue
+      seen[k] = true
+      var v = own[k] !== undefined ? own[k] : all[k]
+      if (/^on:[0-9a-f]{32}$/.test(String(v))) n++
+    }
+    return n
+  }
   // Changes when the folder changes on disk: the daemon's sizes while it
   // runs, the overlay's own read otherwise, and every folder operation.
   readonly property string watch: JSON.stringify(s.vAgentFiles[agentId] || {}) +

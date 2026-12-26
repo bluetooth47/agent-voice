@@ -47,6 +47,9 @@ Column {
     confirming = ""; confirmValue = ""
     loadCatalog()
   }
+  // Nor for another entry of the same id.
+  readonly property int index: a.index
+  onIndexChanged: { confirming = ""; confirmValue = "" }
   // Everything the reading is built from: its folder and the communal one,
   // the agent list, who the daemon can reach, and the switches.
   readonly property string catalogWatch: a.watch + JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
@@ -91,7 +94,7 @@ Column {
     }
     page.confirming = ""
     if (v === "on") return            // cannot be used, or nothing to approve
-    if (v !== row.choice || row.changed) page.s.setAgentTool(page.target, id, v)
+    if (v !== row.choice || row.changed) page.s.setAgentTool(page.target, id, v, page.a.index)
   }
   // The one line under a found tool, when there is something to read: why
   // it cannot be used, a change since it was turned on, or a ⚠ warning.
@@ -204,7 +207,7 @@ Column {
   // function that writes skillsOff (FIELD_HOMES). Read again once saved.
   function switchSkill(name, on) {
     skillNote = ""
-    if (!page.s.setAgentSkill(page.target, name, on))
+    if (!page.s.setAgentSkill(page.target, name, on, page.a.index))
       skillNote = "Not changed: " + page.name + "'s skill switches cannot be read or written."
   }
   // One line under a card: why it is not given, or nothing.
@@ -404,7 +407,7 @@ Column {
           value: modelData.choice
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onCommitted: function(v) { if (v !== modelData.choice) page.s.setAgentTool(page.target, modelData.key, v) }
+          onCommitted: function(v) { if (v !== modelData.choice) page.s.setAgentTool(page.target, modelData.key, v, page.a.index) }
         }
       }
     }
@@ -567,7 +570,7 @@ Column {
           fontFamily: page.s.fontFamily
           onConfirmed: {
             page.s.setAgentTool(page.target, found.modelData.id,
-                                page.confirmValue === "inherit" ? "inherit" : "on:" + found.modelData.fp)
+                                page.confirmValue === "inherit" ? "inherit" : "on:" + found.modelData.fp, page.a.index)
             page.confirming = ""
           }
           onCancelled: page.confirming = ""

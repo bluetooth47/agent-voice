@@ -258,6 +258,8 @@ Item {
     interval: 450
     onTriggered: slider.choose(slider.keyValue)
   }
+  // Gone before the pause was over (another agent was picked): saved now.
+  Component.onDestruction: if (keyCommit.running) slider.choose(slider.keyValue)
   function nudge(steps) {
     var from = keyCommit.running ? keyValue : shown
     keyValue = snap(from + steps * stepSize)

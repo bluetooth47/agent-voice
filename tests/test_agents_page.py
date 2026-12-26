@@ -393,6 +393,9 @@ AGENT_LINKS = [
     (["agentdetails", "sora", "advanced"], ["agents", "sora", "advanced"]),
     (["agentdetails"], ["agents", "hazel", "advanced"]),
     (["agentdetails", "", "tools"], ["agents", "hazel", "tools"]),
+    # From Setup or All, which Agent details never had: its own default.
+    (["agentdetails"], ["agents", "hazel", "personality"], "setup"),
+    (["agentdetails"], ["agents", "hazel", "personality"], "all"),
 ]
 
 
@@ -401,16 +404,16 @@ def test_every_link_to_an_agent_opens_it_on_the_right_tab_old_ones_included():
     go = function_source(OVERLAY, "goTo")
     script = f"""{GO_TO}{go}
 var out = [];
-{json.dumps([c for c, _ in AGENT_LINKS])}.forEach(function(c) {{
-  detailsAgent = "hazel"; detailsTab = "advanced"; filtered = "";
-  goTo.apply(null, c); out.push([page, detailsAgent, detailsTab]);
+{json.dumps([[x[0], x[2] if len(x) > 2 else "advanced"] for x in AGENT_LINKS])}.forEach(function(c) {{
+  detailsAgent = "hazel"; detailsTab = c[1]; filtered = "";
+  goTo.apply(null, c[0]); out.push([page, detailsAgent, detailsTab]);
 }});
 goTo("agentdetails", "sora", "chats"); out.push([page, filtered]);
 console.log(JSON.stringify(out))
 """
     got = run_js(script)
     assert got[-1] == ["chats", "sora"]
-    for (call, want), g in zip(AGENT_LINKS, got):
+    for (call, want, *_), g in zip(AGENT_LINKS, got):
         assert g == want, call
 
 

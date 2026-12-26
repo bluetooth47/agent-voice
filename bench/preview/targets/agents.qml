@@ -78,6 +78,12 @@ ShellRoot {
     function tabsOf(id) { return find(content(), function(i) { return i.objectName === "agent-" + id }) }
     // Setup, built again for each agent: the same item means it was not.
     function setupTab() { return find(content(), function(i) { return i.runOn !== undefined && i.write !== undefined }) }
+    function rowOrSlider(label) { return find(content(), function(i) { return i.label === label && i.unit === "%" }) }
+    function findLast(name) {
+      var hit = null
+      find(content(), function(i) { if (i.objectName === name) hit = i; return false })
+      return hit
+    }
     function switchIn(root) { return find(root, function(i) { return i.trackWidth !== undefined && i.toggled !== undefined }) }
     function field(root, label) {
       return find(rowIn(root, label), function(i) { return i.placeholderText !== undefined && i.editingFinished !== undefined })
@@ -248,6 +254,65 @@ ShellRoot {
       },
       function() {
         check((agent("nova") || {}).enabled === false, "and off again")
+        overlay.goTo("agents", "atlas", "advanced")
+      },
+      function() {
+        // A slider moved by key, and another agent picked at once: saved,
+        // and on the agent it was moved for.
+        var sl = find(find(content(), function(i) { return i.objectName === "set-idleTimeoutS" }), function(i) { return i.nudge !== undefined })
+        check(sl !== null, "the hung-turn slider is there")
+        if (sl) sl.nudge(3)
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check((agent("atlas") || {}).idleTimeoutS === 120, "the slider's change was saved on atlas (" + (agent("atlas") || {}).idleTimeoutS + ")")
+        check((agent("max") || {}).idleTimeoutS === undefined, "and not on max")
+        overlay.goTo("agents", "atlas", "setup")
+      },
+      function() {
+        clickIn(cardIn(tabsOf("atlas"), "Voice"), "Its own", "atlas speed: its own")
+      },
+      function() {
+        var sl = find(rowOrSlider("Speed"), function(i) { return i.nudge !== undefined })
+        check(sl !== null, "atlas's speed slider is there")
+        if (sl) sl.nudge(2)
+        clickItem(roster("max"), "max's card")
+      },
+      function() {
+        check(Number((agent("atlas") || {}).speed) === 120, "a speed moved by key was saved on atlas (" + (agent("atlas") || {}).speed + ")")
+        check(Number((agent("max") || {}).speed) === 130, "and max kept its own (" + (agent("max") || {}).speed + ")")
+        // Two entries with one id: the one picked is the one written.
+        var l = JSON.parse(JSON.stringify(overlay.voiceAgents))
+        l.push({ id: "max", name: "maxine", label: "Second Max", agent: "claude" })
+        overlay.put("voiceAgents", l)
+      },
+      function() {
+        clickItem(findLast("roster-max"), "the second max's card")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("max"), "Identity"), "Name")
+        check(f && f.text === "Second Max", "Setup is the second one's (" + (f ? f.text : "none") + ")")
+        overlay.goTo("agents", "max", "setup")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("max"), "Identity"), "Name")
+        check(f && f.text === "Max", "a link to the id opens the first, Setup too (" + (f ? f.text : "none") + ")")
+        clickItem(findLast("roster-max"), "the second max again")
+      },
+      function() {
+        overlay.goTo("agents", "", "advanced")
+      },
+      function() {
+        var sl = find(find(content(), function(i) { return i.objectName === "set-idleTimeoutS" }), function(i) { return i.nudge !== undefined })
+        if (sl) sl.nudge(1)
+      },
+      function() {
+        var l = overlay.voiceAgents, last = l[l.length - 1]
+        check(last.idleTimeoutS === 100 && (agent("max") || {}).idleTimeoutS === undefined,
+              "its launch setting is written on it alone (" + last.idleTimeoutS + ")")
+        overlay.put("voiceAgents", JSON.parse(JSON.stringify(l.slice(0, -1))))
+      },
+      function() {
         // The three settings that moved to the Crew map.
         overlay.goTo("crew", "sora")
       },
@@ -274,7 +339,7 @@ ShellRoot {
         check(overlay.page === "communal" && overlay.communalTab === "tools", "it opens Communal → Tools")
         // Nobody but sora and nova was touched; sora lost nothing.
         for (var id in overlay.before) {
-          if (id === "sora") continue
+          if (id === "sora" || id === "atlas") continue     // changed above
           check(JSON.stringify(agent(id)) === overlay.before[id], id + "'s entry is byte for byte as it was")
         }
         var was = JSON.parse(overlay.before["sora"] || "{}"), now = agent("sora") || {}

@@ -34,18 +34,6 @@ Column {
   property bool seen: false
   readonly property string folderTarget: seen ? a.folderTarget : ""
 
-  Text {
-    width: parent.width
-    visible: page.program === "endpoint" && page.a.endpointHost !== ""
-    wrapMode: Text.WordWrap
-    textFormat: Text.PlainText
-    text: "Runs on an endpoint: everything under “What " + page.name + " is told” is sent to " +
-          page.a.endpointHost + " with each request, the other agents' names and roles included."
-    color: page.s.dim
-    font.family: page.s.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-
   // Each box: a name, one line on what it is for (the rest on hover),
   // starters while it is empty, the editor and its meter (phase M6).
   Column {

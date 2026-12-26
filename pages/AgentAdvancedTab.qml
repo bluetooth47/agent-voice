@@ -59,11 +59,12 @@ Column {
   // Only while somebody can see it (`active`): each read starts a Python
   // process (~0.2 s of CPU, FINDINGS §50), so nothing polls behind a closed
   // overlay or another tab.
-  onTargetChanged: {
-    // A question armed for one agent is not a question about the next.
+  onTargetChanged: { disarmAll(); resetRun() }
+  onIndexChanged: disarmAll()         // another entry of the same id
+  // A question armed for one agent is not a question about the next.
+  function disarmAll() {
     removeButton.disarm(); resetButton.disarm(); freshButton.disarm()
     addFlagButton.disarm(); clearEnvButton.disarm()
-    resetRun()
   }
   Component.onCompleted: if (active) wake()
   onActiveChanged: if (active) wake()
@@ -227,15 +228,17 @@ Column {
   }
   readonly property var launchArgs: page.launchArgsReadable && Array.isArray(page.launchArgsRaw)
                                     ? page.launchArgsRaw : []
-  function putLaunch(field, value) {
-    if (page.isMain) {
+  // `who`: { id, index }, for a write that can come after the agent changed.
+  function putLaunch(field, value, who) {
+    if (who === undefined) who = { id: page.target, index: page.index }
+    if (who.id === "main") {
       if (field === "resume") s.put("mainResume", value)
       else if (field === "idleTimeoutS") s.put("mainIdleTimeoutS", value)
       else if (field === "workTimeoutS") s.put("mainWorkTimeoutS", value)
       else if (field === "extraArgs") s.put("mainExtraArgs", value)
       return true
     }
-    return s.setAgentField(page.target, field, value)
+    return s.setAgentField(who.id, field, value, who.index)
   }
 
   // Each saved flag's verdict, and the one being typed: one call for both.
@@ -248,6 +251,8 @@ Column {
   property string flagError: ""
   readonly property string flagWatch: page.program + "|" + JSON.stringify(page.launchArgs) + "|" + page.flagDraft
   onFlagWatchChanged: if (page.active) flagDelay.restart()
+  // A verdict is one program's: the next one's list is its own.
+  onProgramChanged: { page.flagVerdicts = []; page.draftVerdict = null; page.draftChecked = ""; addFlagButton.disarm() }
   Timer { id: flagDelay; interval: 250; onTriggered: page.checkFlags() }
   function checkFlags() {
     if (flagChecker.running) { flagDelay.restart(); return }
@@ -951,11 +956,13 @@ Column {
     }
 
     // Made again for each agent: a slider moved with the arrow keys saves half
-    // a second later, which must not be on the agent chosen in between.
+    // a second later, or as it goes (VoiceSlider), and on the agent it was
+    // moved for.
     Repeater {
-      model: [page.target]
+      model: [{ id: page.target, index: page.index }]
       Column {
-        required property string modelData
+        id: limits
+        required property var modelData
         width: parent.width
         spacing: Style.space(12)
 
@@ -976,7 +983,7 @@ Column {
           changed: page.launchIdle !== 90
           minimum: 30; maximum: 600; stepSize: 10
           unit: " s"
-          onCommitted: function(v) { page.putLaunch("idleTimeoutS", Math.round(v)) }
+          onCommitted: function(v) { page.putLaunch("idleTimeoutS", Math.round(v), limits.modelData) }
           onReset: page.putLaunch("idleTimeoutS", 90)
         }
 
@@ -998,7 +1005,7 @@ Column {
           changed: page.launchWork !== 900
           minimum: 120; maximum: 3600; stepSize: 60
           unit: " s"
-          onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v)) }
+          onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v), limits.modelData) }
           onReset: page.putLaunch("workTimeoutS", 900)
         }
       }

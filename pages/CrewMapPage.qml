@@ -2738,55 +2738,6 @@ Column {
         foreground: page.s.foreground
         onClicked: page.releaseAgent(agentInspector.aid)
       }
-      // How this agent works with the others: its own settings, not a link's.
-      // Built again for each agent clicked, with an AgentContext that stays
-      // on that agent, so a pick or an open question never moves to another.
-      Loader {
-        id: collabLoader
-        width: parent.width
-        readonly property string aid: agentInspector.app ? "" : agentInspector.aid
-        readonly property var builtFor: ({ id: "" })
-        active: false
-        visible: active
-        onAidChanged: renew()
-        Component.onCompleted: renew()
-        function renew() {
-          active = false
-          builtFor.id = aid
-          active = aid !== ""
-        }
-        sourceComponent: Card {
-          objectName: "agent-collab"
-          title: "How " + who.label + " works with the others"
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          AgentContext { id: who; s: page.s; agentId: collabLoader.builtFor.id }
-          ToolSwitches {
-            width: parent.width
-            program: who.program
-            collaboration: who.collaboration
-            acceptsWork: who.acceptsWork
-            chatSearch: who.chatSearch
-            agentLabel: who.label
-            quarantined: page.readQuarantine.ids !== null ? page.isQuarantined(who.agentId) : "unreadable"
-            chatsSaved: page.s.setting("saveChats", false) === true
-            foreground: page.s.foreground
-            accent: page.s.accent
-            urgent: page.s.urgent
-            fontFamily: page.s.fontFamily
-            onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
-            onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
-            onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
-          }
-          ActionButton {
-            text: who.label + "'s other settings →"
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            fontSize: Style.font.caption
-            onClicked: page.s.goTo("agents", who.agentId)
-          }
-        }
-      }
     }
     // A team's inspector: what it is, its name, linking all of it at once.
     Column {
@@ -2989,6 +2940,78 @@ Column {
         if (!page.deleteAsked) return
         page.deleteAsked = false
         Qt.callLater(function() { if (linkInspector.visible) deleteLine.arm() })
+      }
+    }
+  }
+
+  // --- one agent's own three settings ---------------------------------------------
+  // How it works with the others: not a link's, so here whether the crew is
+  // drawn, listed, or cannot be read. The agent clicked, or one picked here
+  // where there is no map to click.
+  SettingRow {
+    width: parent.width
+    stacked: true
+    visible: !page.readable || page.view === "table"
+    label: "How an agent works with the others"
+    hint: "Whether it starts collaboration, takes work, and searches saved chats."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    SegmentedChoice {
+      width: parent.width
+      wrap: true
+      options: page.ids.map(function(id) { return { value: id, label: page.labelOf(id) } })
+      value: page.selectedAgent()
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      onCommitted: function(v) { page.select({ kind: "agent", id: v }) }
+    }
+  }
+  // Built again for each agent clicked, with an AgentContext that stays
+  // on that agent, so a pick or an open question never moves to another.
+  Loader {
+    id: collabLoader
+    width: parent.width
+    readonly property string aid: page.appIds.indexOf(page.selectedAgent()) >= 0 ? "" : page.selectedAgent()
+    readonly property var builtFor: ({ id: "" })
+    active: false
+    visible: active
+    onAidChanged: renew()
+    Component.onCompleted: renew()
+    function renew() {
+      active = false
+      builtFor.id = aid
+      active = aid !== ""
+    }
+    sourceComponent: Card {
+      objectName: "agent-collab"
+      title: "How " + who.label + " works with the others"
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+      AgentContext { id: who; s: page.s; agentId: collabLoader.builtFor.id }
+      ToolSwitches {
+        width: parent.width
+        program: who.program
+        collaboration: who.collaboration
+        acceptsWork: who.acceptsWork
+        chatSearch: who.chatSearch
+        agentLabel: who.label
+        quarantined: page.readQuarantine.ids !== null ? page.isQuarantined(who.agentId) : "unreadable"
+        chatsSaved: page.s.setting("saveChats", false) === true
+        foreground: page.s.foreground
+        accent: page.s.accent
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+        onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
+        onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
+        onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
+      }
+      ActionButton {
+        text: who.label + "'s other settings →"
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        fontSize: Style.font.caption
+        onClicked: page.s.goTo("agents", who.agentId)
       }
     }
   }

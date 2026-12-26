@@ -378,6 +378,8 @@ Column {
     clearEditor()
     openName = ""; creating = false; editTarget = ""
     combining = false; picked = []; moveNote = ""; dragActive = false
+    // A question about one agent's notes is not a question about the next's.
+    noteMover.pending = null; noteMover.pendingCombine = null
     refresh()
   }
   onActiveChanged: if (active) refresh()

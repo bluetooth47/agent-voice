@@ -86,9 +86,11 @@ Item {
   property var noteLink: null
   // "Endpoint" chosen for the main agent with no address typed yet: not in
   // use until there is one, so nothing is saved. Only for this visit to the
-  // Agents page.
+  // Agents page. An address without a model is saved and not in use either,
+  // and its boxes stay up.
   property bool mainEndpointChosen: false
   readonly property bool mainOnEndpoint: usingEndpoint || mainEndpointChosen
+                                         || String(setting("endpointUrl", "")) !== ""
   // Communal's tab (Phases 13, 14): "rules", "skills" or "notes".
   property string communalTab: "rules"
   property var request: ({})
@@ -1236,6 +1238,7 @@ Item {
         detailsAgent = agent
         detailsTab = validTab ? tab : details ? "personality" : "setup"
       } else if (validTab) detailsTab = tab
+      else if (details && (detailsTab === "setup" || detailsTab === "all")) detailsTab = "personality"
       focusAgent = ""
     } else {
       if (page === "communal" && /^(rules|who|preview|tools|skills|notes|chats)$/.test(String(tab || ""))) communalTab = tab
@@ -2373,7 +2376,10 @@ Item {
   // that agent, and every other agent, is copied as it was, fields this
   // build does not know included. Called from an agent's Tools & skills tab
   // only (test_tool_controls.py counts the callers).
-  function setAgentTool(agentId, key, value) {
+  // `at`, here and in the next two: which entry, for a page that knows it.
+  // Two entries can claim one id (a hand edit), and only the one shown is
+  // changed; without it every entry of that id is.
+  function setAgentTool(agentId, key, value, at) {
     var builtin = ["desktop", "browser", "omarchySkill", "agentvoiceSkill"].indexOf(key) >= 0
     var detected = /^(mcp:[A-Za-z0-9][A-Za-z0-9._:@+-]{0,95}|cli:[a-z0-9][a-z0-9._+-]{0,31})$/.test(key)
     if (!builtin && !detected) return false
@@ -2406,7 +2412,7 @@ Item {
         Object.defineProperty(copy, names[n], { value: a[names[n]], enumerable: true,
                                                 writable: true, configurable: true })
       copy.id = root.agentId(a)
-      if (copy.id === agentId) {
+      if (copy.id === agentId && (at === undefined || i === at)) {
         copy.tools = edited(a.tools)
         found = true
       }
@@ -2424,7 +2430,7 @@ Item {
   // every other field and agent as it is. A list that cannot be read (not
   // a list, or holding something that is no skill name) is left alone:
   // rewriting it would turn back on whatever it was trying to switch off.
-  function setAgentSkill(agentId, name, on) {
+  function setAgentSkill(agentId, name, on, at) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(String(name)))
       return false
     if (on !== true && on !== false) return false
@@ -2457,7 +2463,7 @@ Item {
         Object.defineProperty(copy, names[j], { value: a[names[j]], enumerable: true,
                                                 writable: true, configurable: true })
       copy.id = root.agentId(a)
-      if (copy.id === agentId) {
+      if (copy.id === agentId && (at === undefined || i === at)) {
         var theirs = edited(a.skillsOff)
         if (theirs === null) return false
         copy.skillsOff = theirs
@@ -2478,7 +2484,7 @@ Item {
   // multi-agent M10, with workTimeoutS here). Keeps every other field
   // and agent as it is. The flags are checked again by the daemon at
   // launch, whatever is saved here.
-  function setAgentField(agentId, field, value) {
+  function setAgentField(agentId, field, value, at) {
     if (field === "resume") {
       if (value !== true && value !== false) return false
     } else if (field === "idleTimeoutS") {
@@ -2504,7 +2510,7 @@ Item {
         Object.defineProperty(copy, names[j], { value: a[names[j]], enumerable: true,
                                                 writable: true, configurable: true })
       copy.id = root.agentId(a)
-      if (copy.id === agentId) {
+      if (copy.id === agentId && (at === undefined || i === at)) {
         if (field === "resume") copy.resume = value
         else if (field === "idleTimeoutS") copy.idleTimeoutS = value
         else if (field === "workTimeoutS") copy.workTimeoutS = value

@@ -72,13 +72,9 @@ Column {
     // Cleared, so putting this very agent back from the trash later is a
     // change and opens it (onFocusAgentChanged).
     s.focusAgent = ""
-    // An entry sharing its id with the one before it is another agent, and
-    // Setup is built for one of them.
-    var twin = id === page.target && index !== now.index
     s.detailsAt = index
     s.detailsAgent = id
     if (all) s.detailsTab = s.detailsLastTab
-    if (twin) page.renewSetup()
   }
   // The page's keys, from the overlay's own handler (Settings.pageKey):
   // 1-5 for the tabs, [ and ] for the agent before and after.
@@ -130,6 +126,11 @@ Column {
   property bool built: false
   Component.onCompleted: { s.mainEndpointChosen = false; openLinked(); built = true; renewSetup() }
   onTargetChanged: if (built) renewSetup()
+  // Two entries sharing an id are two agents, and Setup is built for one of
+  // them: a pick, a link or a change to the list can swap which is chosen
+  // with the id still the same.
+  readonly property int chosenAt: now.index
+  onChosenAtChanged: if (built && setupFor.id === target && setupFor.at !== chosenAt) renewSetup()
 
   // --- coming and going ----------------------------------------------------------
   function addAgent() {
@@ -460,6 +461,18 @@ Column {
     ready: !page.s.folders.busy
     onActed: page.s.folders.create(now.agentId)
   }
+  Notice {
+    words: page.all || !now.sharesId ? ""
+           : "Another agent has the id " + now.agentId + " too, so they share one folder, its notes and its chats. " +
+             "Remove one and add it again to part them."
+    tone: "alert"
+  }
+  // What an endpoint is sent. Setup says it beside the address.
+  Notice {
+    words: page.all || page.tab === "setup" || now.program !== "endpoint" || now.endpointHost === "" ? ""
+           : "Runs on an endpoint: everything under “What " + now.label + " is told” on Personality is sent to " +
+             now.endpointHost + " with each request, the other agents' names and roles included."
+  }
   // Which tab has what somebody changed by hand; each file and skill says it
   // again there, with the way to keep it.
   Notice {
@@ -501,7 +514,7 @@ Column {
   function renewSetup() {
     setupLoader.active = false
     setupFor.id = page.target
-    setupFor.at = s.detailsAt
+    setupFor.at = now.index
     setupLoader.active = true
   }
 

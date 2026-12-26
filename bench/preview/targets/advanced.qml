@@ -193,9 +193,9 @@ ShellRoot {
                         overlay.drawn("No process: each turn is an HTTPS request to localhost:11434, model llama3.2.") === 1,
                         "the endpoint: no process, and where it goes")
           overlay.check(overlay.drawn("Keeps the last") === 1, "the endpoint keeps turns itself")
-          // The header's link, and the timeout's (no working directory row).
+          // The timeout's link (no working directory row).
           overlay.check(overlay.all(overlay.content(), function(i) {
-                          return i.clicked !== undefined && String(i.text) === "Change on Setup →" }).length === 2 &&
+                          return i.clicked !== undefined && String(i.text) === "Change on Setup →" }).length === 1 &&
                         overlay.drawn("/home/you/projects/garden") === 0,
                         "its timeout links to Setup, and it has no working directory")
           writesFile.reload()

@@ -210,6 +210,14 @@ Item {
     var entry = {}
     for (var k in a) entry[k] = a[k]
     entry.id = s.agentId(a)
+    // Two entries with one id share one folder: a reset of the second would
+    // take the first one's away.
+    for (var i = 0; i < s.voiceAgents.length; i++)
+      if (i !== index && s.agentId(s.voiceAgents[i] || {}) === entry.id) {
+        af.note = "Not reset: another agent has the id " + entry.id + " too, and they share one folder. " +
+                  "Remove one of them first."
+        return
+      }
     if (pending("reset", entry.id) || pending("trash", entry.id)) return
     op(["reset", entry.id, "--line"], JSON.stringify(entry) + "\n",
        { verb: "reset", id: entry.id, index: index, label: s.agentLabel(a) || "this agent" })

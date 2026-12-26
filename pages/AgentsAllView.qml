@@ -41,32 +41,48 @@ Column {
     Repeater {
       // By count, as the roster's.
       model: page.s.voiceAgents.length + 1
-      HeaderStrip {
-        id: strip
+      Column {
+        id: row
         required property int index
         readonly property int at: index - 1
+        width: parent.width
+        spacing: Style.space(4)
         AgentContext {
           id: who
           s: page.s
-          agentId: strip.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[strip.at] || {})
-          at: strip.at
+          agentId: row.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[row.at] || {})
+          at: row.at
         }
-        width: parent.width
-        // It opens the agent rather than unfolding.
-        controlled: true
-        dimmed: !who.on
-        name: who.label
-        status: (who.wake !== "" ? "“" + who.wake + "” · " : "") + (who.on ? who.status : "switched off")
-        tone: who.on ? page.s.statusTone(who.status) : "idle"
-        // HeaderStrip keeps the first ones when there is little room.
-        pills: who.chips.slice().reverse()
-        problem: who.problem
-        warning: who.ruleOfTwo
-        foreground: page.s.foreground
-        accent: page.s.accent
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-        onToggled: page.opened(strip.at)
+        HeaderStrip {
+          width: parent.width
+          // It opens the agent rather than unfolding.
+          controlled: true
+          dimmed: !who.on
+          name: who.label
+          status: (who.wake !== "" ? "“" + who.wake + "” · " : "") + (who.on ? who.status : "switched off")
+          tone: who.on ? page.s.statusTone(who.status) : "idle"
+          // HeaderStrip keeps the first ones when there is little room.
+          pills: who.chips.slice().reverse()
+          problem: who.problem
+          warning: who.ruleOfTwo
+          foreground: page.s.foreground
+          accent: page.s.accent
+          urgent: page.s.urgent
+          fontFamily: page.s.fontFamily
+          onToggled: page.opened(row.at)
+        }
+        Text {
+          x: Style.space(12)
+          width: parent.width - x
+          visible: text !== ""
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: [who.folderSummary, who.foundOn > 0 ? "found tools switched on: " + who.foundOn : ""]
+                .filter(Boolean).join(" · ")
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
       }
     }
   }
