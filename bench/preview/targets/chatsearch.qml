@@ -63,7 +63,7 @@ ShellRoot {
       return find(c, function(i) { return i.chatSearchPicked !== undefined })
     }
     function row(sw) {
-      return find(sw, function(i) { return i.label === "Chat search" && i.reset !== undefined })
+      return find(sw, function(i) { return i.label === "May search saved chats" && i.reset !== undefined })
     }
     function chip(item, text) {
       return find(item, function(i) { return i.clicked !== undefined && i.text === text })
@@ -105,7 +105,7 @@ ShellRoot {
         case 2:
           sw = overlay.switches("main")
           r = overlay.row(sw)
-          overlay.check(r !== null && sw.chatScope === "own", "the main agent has a Chat search row, on Its own and shared")
+          overlay.check(r !== null && sw.chatScope === "own", "the main agent has a chat search row, on Its own and shared")
           overlay.check(r !== null && String(r.hint).indexOf("Its own saved chats and the ones shared with it.") >= 0,
                         "its hint says what own reaches")
           overlay.check(r !== null && String(r.hint).indexOf("at Trust everything it could read the chat files directly") >= 0,

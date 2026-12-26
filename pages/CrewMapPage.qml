@@ -1409,6 +1409,32 @@ Column {
     case "chatSearch": s.updateAgent(a.index, "chatSearch", value === "own" ? undefined : value); break
     }
   }
+  // What an agent can do now, in a word or two: what is saved, unless its
+  // program, a quarantine or unreadable lists take it away.
+  function handsOn(a) {
+    if (!page.readable || page.isQuarantined(a.agentId)) return "nothing"
+    if (programs.collabPrograms.indexOf(a.program) < 0) return "cannot"
+    var words = { off: "off", ask: "ask me first", announce: "announce", allow: "quietly" }
+    return words.hasOwnProperty(a.collaboration) ? words[a.collaboration] : words.ask
+  }
+  function takesWork(a) { return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only" }
+  function searches(a) {
+    if (!page.readable || page.isQuarantined(a.agentId) || programs.chatsPrograms.indexOf(a.program) < 0) return "none"
+    var words = { off: "off", own: "its own and shared", all: "every chat" }
+    return words.hasOwnProperty(a.chatSearch) ? words[a.chatSearch] : words.off
+  }
+  // Picked from the list: the agent, and its card brought into view.
+  function showAgent(id) {
+    page.select({ kind: "agent", id: id })
+    Qt.callLater(page.revealAgent)
+  }
+  function revealAgent() {
+    var f = page.s.pageScroll
+    if (!f || !agentCard.visible) return
+    var y = agentCard.mapToItem(f.contentItem, 0, 0).y
+    if (y < f.contentY || y > f.contentY + f.height / 2)
+      f.contentY = Math.max(0, Math.min(y - Style.space(8), f.contentHeight - f.height))
+  }
   // goTo("crew", id): that agent, clicked.
   function openLinked() {
     if (page.s.focusAgent !== "") page.select({ kind: "agent", id: page.s.focusAgent })
@@ -1534,7 +1560,7 @@ Column {
   PageHeader {
     width: parent.width
     title: "Crew map"
-    subtitle: "Who may ask, give work to, pass to or message whom. Agents reach each other only along a link here; a pass you start yourself needs none."
+    subtitle: "Who may reach whom, and how each agent works with the others. Agents reach each other only along a link here; a pass you start yourself needs none."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -1651,7 +1677,7 @@ Column {
     width: parent.width
     visible: page.readable && page.view === "map"
     title: "Map"
-    subtitle: "Drag from a dot onto another agent to link; click to change."
+    subtitle: "Drag a dot onto an agent to link; click an agent to change it."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
@@ -1662,21 +1688,28 @@ Column {
       id: stage
       objectName: "crewStage"
       width: parent.width
-      height: map.height
+      height: stacked ? map.height + gap + sideH : map.height
+      // Too narrow for both side by side (a small window at a large text
+      // size): the sidebar goes under the map, which keeps the whole width.
+      readonly property bool stacked: width < Style.space(250)
+      readonly property real sideH: headH + Math.max(1, Math.min(3, page.appIds.length)) * rowH + pad + (page.appIds.length ? 0 : Style.space(60))
+      readonly property real sideX: stacked ? 0 : width - sideW
+      readonly property real sideY: stacked ? map.height + gap : 0
       readonly property real pad: Style.space(10)
       readonly property real gap: Style.space(12)
       readonly property real boxW: Math.max(Style.space(64), Math.min(Style.space(116), width / 5.4))
-      readonly property real boxH: Style.space(34)
+      readonly property real boxH: Style.space(42)
       readonly property real sideW: boxW + pad * 2
       readonly property real headH: Style.space(48)
       readonly property real rowH: boxH + Style.space(24)
       function appCentre(id) {
-        return Qt.point(width - sideW / 2, headH + page.appIds.indexOf(id) * rowH + boxH / 2 - sideFlick.contentY)
+        return Qt.point(sideX + pad + boxW / 2,
+                        sideY + headH + page.appIds.indexOf(id) * rowH + boxH / 2 - sideFlick.contentY)
       }
       // Inside the sidebar's window: a box scrolled out has no line.
       function appVisible(id) {
         var y = appCentre(id).y
-        return y - boxH / 2 >= headH - 1 && y + boxH / 2 <= height - pad + 1
+        return y - boxH / 2 >= sideY + headH - 1 && y + boxH / 2 <= height - pad + 1
       }
       function appAt(x, y) {
         for (var i = 0; i < page.appIds.length; i++) {
@@ -1695,7 +1728,7 @@ Column {
       Item {
         id: map
         objectName: "crewMap"
-        width: stage.width - stage.sideW - stage.gap
+        width: stage.stacked ? stage.width : stage.width - stage.sideW - stage.gap
         readonly property real zoneH: Style.space(78)
         readonly property real boxW: stage.boxW
         readonly property real boxH: stage.boxH
@@ -2040,6 +2073,8 @@ Column {
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: page.labelOf(aid) + (held ? ", quarantined" : "") + (member ? ", in team " + team.name : "")
+            Accessible.description: "Hands work on: " + page.handsOn(nodeWho)
+            AgentContext { id: nodeWho; s: page.s; agentId: node.aid }
 
             function rebind() {
               node.x = Qt.binding(function() { return node.home.x - node.width / 2 })
@@ -2069,18 +2104,34 @@ Column {
               else if (e.key === Qt.Key_Down) { node.nudge(0, step); e.accepted = true }
             }
 
-            Text {
+            Column {
               anchors.left: parent.left
               anchors.right: dot.left
               anchors.leftMargin: Style.space(8)
               anchors.rightMargin: Style.space(4)
               anchors.verticalCenter: parent.verticalCenter
-              elide: Text.ElideRight
-              textFormat: Text.PlainText
-              text: page.labelOf(node.aid)
-              color: node.held || node.asking ? page.s.urgent : page.s.foreground
-              font.family: page.s.fontFamily
-              font.pixelSize: Style.font.body
+              Text {
+                width: parent.width
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: page.labelOf(node.aid)
+                color: node.held || node.asking ? page.s.urgent : page.s.foreground
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.body
+              }
+              Text {
+                width: parent.width
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: {
+                  if (node.held) return "quarantined"
+                  var h = page.handsOn(nodeWho)
+                  return h === "cannot" ? "cannot start" : h
+                }
+                color: page.s.dim
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+              }
             }
             MouseArea {
               id: body
@@ -2249,9 +2300,10 @@ Column {
       Rectangle {
         id: side
         objectName: "applicationAgents"
-        x: stage.width - stage.sideW
-        width: stage.sideW
-        height: stage.height
+        x: stage.sideX
+        y: stage.sideY
+        width: stage.stacked ? stage.width : stage.sideW
+        height: stage.stacked ? stage.sideH : stage.height
         radius: Style.space(8)
         color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.06)
         border.color: Qt.rgba(page.s.accent.r, page.s.accent.g, page.s.accent.b, 0.35)
@@ -2508,7 +2560,7 @@ Column {
       visible: page.selectedLink() === null && page.selectedAgent() === "" && page.selectedTeam() === null && page.selectedLine() === null
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "Nothing selected. Tab reaches each agent, each team's outline and its dot, and each line's label; Enter opens it, the arrow keys move an agent or a team, Delete on a line's label asks to delete it. To group agents, drag one onto another, or open an agent and use Team with. To link into an application agent, open an agent and use Link to."
+      text: "Nothing selected. Tab reaches each agent, each team's outline and its dot, and each line's label; Enter opens it, the arrow keys move an agent or a team, Delete on a line's label asks to delete it. To group agents, drag one onto another, or open an agent and use Team with. To link into an application agent, open an agent and use Link to. An agent opens below the map; Every agent at a glance lists them all."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -2522,6 +2574,8 @@ Column {
       visible: page.selectedLink() !== null
       readonly property string from: page.selectedLink() ? page.selectedLink().from : ""
       readonly property string to: page.selectedLink() ? page.selectedLink().to : ""
+      onFromChanged: deleteLine.disarm()
+      onToChanged: deleteLine.disarm()
       Rectangle { width: parent.width; height: 1; color: page.s.faint }
       Text {
         width: parent.width
@@ -2585,161 +2639,6 @@ Column {
       }
     }
 
-    Column {
-      id: agentInspector
-      objectName: "agentInspector"
-      width: parent.width
-      spacing: Style.space(6)
-      visible: page.selectedAgent() !== ""
-      readonly property string aid: page.selectedAgent()
-      readonly property bool held: aid !== "" && page.isQuarantined(aid)
-      readonly property bool app: aid !== "" && page.appIds.indexOf(aid) >= 0
-      readonly property var team: aid === "" ? null : page.teamIn(page.plan, aid)
-      property string linkTo: ""
-      property string teamWith: ""
-      Rectangle { width: parent.width; height: 1; color: page.s.faint }
-      Text {
-        width: parent.width
-        elide: Text.ElideRight
-        textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : page.labelOf(agentInspector.aid) + (agentInspector.app ? "  · application agent" : "") + (agentInspector.held ? "  · quarantined" : "") + (page.isOff(agentInspector.aid) ? "  · switched off" : "")
-        color: agentInspector.held ? page.s.urgent : page.s.foreground
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.body
-      }
-      Text {
-        width: parent.width
-        visible: !agentInspector.app
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : "Can reach: " + page.reachWords(page.reachOf(agentInspector.aid))
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Text {
-        width: parent.width
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : "Reached by: " + page.reachWords(page.reachedBy(agentInspector.aid))
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Text {
-        width: parent.width
-        visible: agentInspector.app
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: page.isFocusedApp(agentInspector.aid)
-              ? "Focused, not enforced: it is told to keep to its job, but nothing makes it. Only you can use it, so a link into it carries nothing. Manage it on the Application Agents tab."
-              : "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      // Linking from the keyboard: the same as drawing a line.
-      Flow {
-        width: parent.width
-        spacing: Style.space(8)
-        visible: !agentInspector.held && !agentInspector.app
-        Dropdown {
-          id: linkToChoice
-          width: Style.space(170)
-          showLabel: false
-          readonly property var others: page.ids.concat(page.appIds).filter(function(id) { return id !== agentInspector.aid })
-          options: others.map(function(id) { return { value: id, label: "Link to " + page.labelOf(id) + (page.appIds.indexOf(id) >= 0 ? " (application agent)" : "") } })
-          value: others.indexOf(agentInspector.linkTo) >= 0 ? agentInspector.linkTo : (others.length ? others[0] : "")
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onChanged: function(v) { agentInspector.linkTo = v }
-        }
-        ActionButton {
-          text: "Add link"
-          bordered: true
-          focusable: true
-          enabled: linkToChoice.value !== "" && page.linkOf(agentInspector.aid, linkToChoice.value) === null
-          tooltipText: page.linkOf(agentInspector.aid, linkToChoice.value) !== null ? "That link is already there." : "A new line allows ask; add more in its inspector."
-          fontFamily: page.s.fontFamily
-          foreground: page.s.foreground
-          onClicked: page.drawLink(agentInspector.aid, linkToChoice.value)
-        }
-      }
-      // Teams: a way to group agents, nothing more.
-      Text {
-        width: parent.width
-        visible: agentInspector.team !== null
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: agentInspector.team ? "In " + agentInspector.team.name + ". A team grants nothing: its outline and lines are drawn from the saved links." : ""
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Flow {
-        width: parent.width
-        spacing: Style.space(8)
-        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
-        ActionButton {
-          objectName: "leaveTeam"
-          visible: agentInspector.team !== null
-          text: "Leave " + (agentInspector.team ? agentInspector.team.name : "team")
-          bordered: true
-          focusable: true
-          tooltipText: "Takes it out of the team. No link changes."
-          fontFamily: page.s.fontFamily
-          foreground: page.s.foreground
-          onClicked: page.leaveTeam(agentInspector.aid)
-        }
-        Dropdown {
-          id: teamWithChoice
-          objectName: "teamWith"
-          visible: agentInspector.team === null
-          width: Style.space(190)
-          showLabel: false
-          readonly property var choices: agentInspector.aid === "" || agentInspector.team !== null ? [] : page.teamChoices(agentInspector.aid)
-          options: choices
-          value: choices.some(function(c) { return c.value === agentInspector.teamWith }) ? agentInspector.teamWith : (choices.length ? choices[0].value : "")
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onChanged: function(v) { agentInspector.teamWith = v }
-        }
-        ActionButton {
-          objectName: "teamUp"
-          visible: agentInspector.team === null
-          text: "Team up"
-          bordered: true
-          focusable: true
-          enabled: teamWithChoice.value !== ""
-          tooltipText: teamWithChoice.value === "" ? "There is nobody to team up with." : "Puts it in a team with the one chosen. A team grants nothing."
-          fontFamily: page.s.fontFamily
-          foreground: page.s.foreground
-          onClicked: page.teamUp(agentInspector.aid, teamWithChoice.value)
-        }
-      }
-      DangerButton {
-        id: quarantineButton
-        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
-        text: "Quarantine"
-        question: agentInspector.aid !== "" ? page.quarantineQuestion(agentInspector.aid) : ""
-        confirmText: "Quarantine"
-        maxWidth: agentInspector.width
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onConfirmed: page.quarantineAgent(agentInspector.aid)
-        onCancelled: page.quarantineCancelled(agentInspector.aid)
-      }
-      ActionButton {
-        visible: agentInspector.held
-        text: "Release"
-        bordered: true
-        focusable: true
-        tooltipText: "Ends the quarantine. It gets back no link, session or chat it lost."
-        fontFamily: page.s.fontFamily
-        foreground: page.s.foreground
-        onClicked: page.releaseAgent(agentInspector.aid)
-      }
-    }
     // A team's inspector: what it is, its name, linking all of it at once.
     Column {
       id: teamInspector
@@ -2774,7 +2673,7 @@ Column {
         TextField {
           id: teamNameField
           objectName: "teamName"
-          width: Style.space(190)
+          width: Math.min(Style.space(190), parent.width)
           text: teamInspector.tname
           foreground: page.s.foreground
           font.family: page.s.fontFamily
@@ -2807,7 +2706,7 @@ Column {
         Dropdown {
           id: teamLinkToChoice
           objectName: "teamLinkTo"
-          width: Style.space(190)
+          width: Math.min(Style.space(190), parent.width)
           showLabel: false
           readonly property var others: teamInspector.team ? page.ids.concat(page.appIds).filter(function(id) { return teamInspector.team.members.indexOf(id) < 0 }) : []
           options: others.map(function(id) { return { value: id, label: "Link all to " + page.labelOf(id) + (page.appIds.indexOf(id) >= 0 ? " (application agent)" : "") } })
@@ -2945,78 +2844,6 @@ Column {
     }
   }
 
-  // --- one agent's own three settings ---------------------------------------------
-  // How it works with the others: not a link's, so here whether the crew is
-  // drawn, listed, or cannot be read. The agent clicked, or one picked here
-  // where there is no map to click.
-  SettingRow {
-    width: parent.width
-    stacked: true
-    visible: !page.readable || page.view === "table"
-    label: "How an agent works with the others"
-    hint: "Whether it starts collaboration, takes work, and searches saved chats."
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-    SegmentedChoice {
-      width: parent.width
-      wrap: true
-      options: page.ids.map(function(id) { return { value: id, label: page.labelOf(id) } })
-      value: page.selectedAgent()
-      foreground: page.s.foreground
-      accent: page.s.accent
-      fontFamily: page.s.fontFamily
-      onCommitted: function(v) { page.select({ kind: "agent", id: v }) }
-    }
-  }
-  // Built again for each agent clicked, with an AgentContext that stays
-  // on that agent, so a pick or an open question never moves to another.
-  Loader {
-    id: collabLoader
-    width: parent.width
-    readonly property string aid: page.appIds.indexOf(page.selectedAgent()) >= 0 ? "" : page.selectedAgent()
-    readonly property var builtFor: ({ id: "" })
-    active: false
-    visible: active
-    onAidChanged: renew()
-    Component.onCompleted: renew()
-    function renew() {
-      active = false
-      builtFor.id = aid
-      active = aid !== ""
-    }
-    sourceComponent: Card {
-      objectName: "agent-collab"
-      title: "How " + who.label + " works with the others"
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      AgentContext { id: who; s: page.s; agentId: collabLoader.builtFor.id }
-      ToolSwitches {
-        width: parent.width
-        program: who.program
-        collaboration: who.collaboration
-        acceptsWork: who.acceptsWork
-        chatSearch: who.chatSearch
-        agentLabel: who.label
-        quarantined: page.readable ? page.isQuarantined(who.agentId) : "unreadable"
-        chatsSaved: page.s.setting("saveChats", false) === true
-        foreground: page.s.foreground
-        accent: page.s.accent
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-        onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
-        onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
-        onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
-      }
-      ActionButton {
-        text: who.label + "'s other settings →"
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        fontSize: Style.font.caption
-        onClicked: page.s.goTo("agents", who.agentId)
-      }
-    }
-  }
-
   // --- the links, as a table ------------------------------------------------------
   Card {
     width: parent.width
@@ -3095,7 +2922,7 @@ Column {
       property string addTo: page.ids.length > 1 ? page.ids[1] : ""
       id: adder
       Dropdown {
-        width: Style.space(150)
+        width: Math.min(Style.space(150), parent.width)
         showLabel: false
         options: page.ids.map(function(id) { return { value: id, label: "From " + page.labelOf(id) } })
         value: adder.addFrom
@@ -3104,7 +2931,7 @@ Column {
         onChanged: function(v) { adder.addFrom = v }
       }
       Dropdown {
-        width: Style.space(150)
+        width: Math.min(Style.space(150), parent.width)
         showLabel: false
         options: page.ids.concat(page.appIds).map(function(id) { return { value: id, label: "To " + page.labelOf(id) } })
         value: adder.addTo
@@ -3270,147 +3097,449 @@ Column {
     }
   }
 
+  // --- the agent clicked ----------------------------------------------------------
+  // Its links and, for a voice agent, how it works with the others: not a
+  // link's, so here whether the crew is drawn, listed or cannot be read.
   Card {
-    objectName: "crewTasks"
+    id: agentCard
+    objectName: "agentCard"
     width: parent.width
-    title: "Collaboration"
-    subtitle: "Tasks between agents: asked, delegated or passed along a link above."
+    readonly property string aid: page.selectedAgent()
+    readonly property bool app: aid !== "" && page.appIds.indexOf(aid) >= 0
+    // An application agent has only what the map says of it.
+    visible: aid !== "" && (!app || (page.readable && page.view === "map"))
+    title: aid === "" ? "" : page.labelOf(aid)
+    subtitle: aid === "" ? ""
+              : (page.readable && page.view === "map" ? "selected on the map" : "selected") +
+                (app ? " · application agent" : "") +
+                (page.isQuarantined(aid) ? " · quarantined" : "") +
+                (page.isOff(aid) ? " · switched off" : "")
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
-    Text {
+    Column {
+      id: agentInspector
+      objectName: "agentInspector"
       width: parent.width
-      visible: page.collaborationTasks.length === 0
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "No tasks between agents right now. Passing a chat to another agent shows here."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-    }
-    Repeater {
-      model: page.collaborationTasks
-      Item {
-        id: taskRow
-        required property var modelData
-        readonly property bool isOpen: modelData.state === "pending" || modelData.state === "active"
-        width: parent ? parent.width : 0
-        height: Math.max(taskText.implicitHeight, isOpen ? cancelTask.implicitHeight : 0)
-
-        Text {
-          id: taskText
-          anchors.left: parent.left
-          anchors.right: taskRow.isOpen ? cancelTask.left : parent.right
-          anchors.rightMargin: taskRow.isOpen ? Style.space(8) : 0
-          anchors.verticalCenter: parent.verticalCenter
-          wrapMode: Text.Wrap
-          textFormat: Text.PlainText
-          text: page.taskCaption(taskRow.modelData)
-          color: taskRow.isOpen ? page.s.foreground : page.s.dim
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        ActionButton {
-          id: cancelTask
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: taskRow.isOpen
-          enabled: !taskCanceller.running
-          text: "Cancel"
-          bordered: true
-          focusable: true
+      spacing: Style.space(6)
+      visible: aid !== "" && page.readable && page.view === "map"
+      readonly property string aid: page.selectedAgent()
+      readonly property bool held: aid !== "" && page.isQuarantined(aid)
+      readonly property bool app: aid !== "" && page.appIds.indexOf(aid) >= 0
+      readonly property var team: aid === "" ? null : page.teamIn(page.plan, aid)
+      property string linkTo: ""
+      property string teamWith: ""
+      // Another agent: nothing asked or picked about the last one stays.
+      onAidChanged: {
+        linkTo = ""
+        teamWith = ""
+        if (page.pendingQuarantine !== "" && page.pendingQuarantine !== aid)
+          page.quarantineCancelled(page.pendingQuarantine)
+        if (quarantineButton.armedFor !== aid) quarantineButton.disarm()
+      }
+      Text {
+        width: parent.width
+        visible: !agentInspector.app
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: agentInspector.aid === "" ? "" : "Can reach: " + page.reachWords(page.reachOf(agentInspector.aid))
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: agentInspector.aid === "" ? "" : "Reached by: " + page.reachWords(page.reachedBy(agentInspector.aid))
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        width: parent.width
+        visible: agentInspector.app
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: page.isFocusedApp(agentInspector.aid)
+              ? "Focused, not enforced: it is told to keep to its job, but nothing makes it. Only you can use it, so a link into it carries nothing. Manage it on the Application Agents tab."
+              : "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      // Linking from the keyboard: the same as drawing a line.
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: !agentInspector.held && !agentInspector.app
+        Dropdown {
+          id: linkToChoice
+          width: Math.min(Style.space(170), parent.width)
+          showLabel: false
+          readonly property var others: page.ids.concat(page.appIds).filter(function(id) { return id !== agentInspector.aid })
+          options: others.map(function(id) { return { value: id, label: "Link to " + page.labelOf(id) + (page.appIds.indexOf(id) >= 0 ? " (application agent)" : "") } })
+          value: others.indexOf(agentInspector.linkTo) >= 0 ? agentInspector.linkTo : (others.length ? others[0] : "")
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          fontSize: Style.font.caption
-          tooltipText: "Cancel this task: " + page.taskCaption(taskRow.modelData)
-          onClicked: {
-            taskCanceller.note = ""
-            taskCanceller.launched = false
-            taskCanceller.command = ["agentvoice", "tasks", "cancel", String(taskRow.modelData.id)]
-            taskCanceller.running = true
+          onChanged: function(v) { agentInspector.linkTo = v }
+        }
+        ActionButton {
+          text: "Add link"
+          bordered: true
+          focusable: true
+          enabled: linkToChoice.value !== "" && page.linkOf(agentInspector.aid, linkToChoice.value) === null
+          tooltipText: page.linkOf(agentInspector.aid, linkToChoice.value) !== null ? "That link is already there." : "A new line allows ask; add more in its inspector."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.drawLink(agentInspector.aid, linkToChoice.value)
+        }
+      }
+      // Teams: a way to group agents, nothing more.
+      Text {
+        width: parent.width
+        visible: agentInspector.team !== null
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: agentInspector.team ? "In " + agentInspector.team.name + ". A team grants nothing: its outline and lines are drawn from the saved links." : ""
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
+        ActionButton {
+          objectName: "leaveTeam"
+          visible: agentInspector.team !== null
+          text: "Leave " + (agentInspector.team ? agentInspector.team.name : "team")
+          bordered: true
+          focusable: true
+          tooltipText: "Takes it out of the team. No link changes."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.leaveTeam(agentInspector.aid)
+        }
+        Dropdown {
+          id: teamWithChoice
+          objectName: "teamWith"
+          visible: agentInspector.team === null
+          width: Math.min(Style.space(190), parent.width)
+          showLabel: false
+          readonly property var choices: agentInspector.aid === "" || agentInspector.team !== null ? [] : page.teamChoices(agentInspector.aid)
+          options: choices
+          value: choices.some(function(c) { return c.value === agentInspector.teamWith }) ? agentInspector.teamWith : (choices.length ? choices[0].value : "")
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onChanged: function(v) { agentInspector.teamWith = v }
+        }
+        ActionButton {
+          objectName: "teamUp"
+          visible: agentInspector.team === null
+          text: "Team up"
+          bordered: true
+          focusable: true
+          enabled: teamWithChoice.value !== ""
+          tooltipText: teamWithChoice.value === "" ? "There is nobody to team up with." : "Puts it in a team with the one chosen. A team grants nothing."
+          fontFamily: page.s.fontFamily
+          foreground: page.s.foreground
+          onClicked: page.teamUp(agentInspector.aid, teamWithChoice.value)
+        }
+      }
+      DangerButton {
+        id: quarantineButton
+        // Whose question this is, whoever is clicked while it is up.
+        property string armedFor: ""
+        onArmedChanged: if (armed) armedFor = agentInspector.aid
+        visible: !agentInspector.held && !agentInspector.app && agentInspector.aid !== ""
+        text: "Quarantine"
+        question: agentInspector.aid !== "" ? page.quarantineQuestion(agentInspector.aid) : ""
+        confirmText: "Quarantine"
+        maxWidth: agentInspector.width
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onConfirmed: page.quarantineAgent(quarantineButton.armedFor)
+        onCancelled: page.quarantineCancelled(quarantineButton.armedFor)
+      }
+      ActionButton {
+        visible: agentInspector.held
+        text: "Release"
+        bordered: true
+        focusable: true
+        tooltipText: "Ends the quarantine. It gets back no link, session or chat it lost."
+        fontFamily: page.s.fontFamily
+        foreground: page.s.foreground
+        onClicked: page.releaseAgent(agentInspector.aid)
+      }
+    }
+
+    // Built again for each agent clicked, with an AgentContext that stays
+    // on that agent, so a pick or an open question never moves to another.
+    Loader {
+      id: collabLoader
+      width: parent.width
+      readonly property string aid: agentCard.app ? "" : agentCard.aid
+      readonly property var builtFor: ({ id: "" })
+      active: false
+      visible: active
+      onAidChanged: renew()
+      Component.onCompleted: renew()
+      function renew() {
+        active = false
+        builtFor.id = aid
+        active = aid !== ""
+      }
+      sourceComponent: Column {
+        objectName: "agent-collab"
+        spacing: Style.space(8)
+        AgentContext { id: who; s: page.s; agentId: collabLoader.builtFor.id }
+        ToolSwitches {
+          width: parent.width
+          program: who.program
+          collaboration: who.collaboration
+          acceptsWork: who.acceptsWork
+          chatSearch: who.chatSearch
+          agentLabel: who.label
+          quarantined: page.readable ? page.isQuarantined(who.agentId) : "unreadable"
+          chatsSaved: page.s.setting("saveChats", false) === true
+          foreground: page.s.foreground
+          accent: page.s.accent
+          urgent: page.s.urgent
+          fontFamily: page.s.fontFamily
+          onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
+          onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
+          onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
+        }
+        TextLink {
+          text: who.label + "'s other settings ›"
+          foreground: page.s.foreground
+          accent: page.s.accent
+          font.family: page.s.fontFamily
+          onActivated: page.s.goTo("agents", who.agentId)
+        }
+      }
+    }
+  }
+
+  // --- every agent at a glance ------------------------------------------------------
+  // What each can do now, not only what is saved for it. The lists of which
+  // program can do what are ToolSwitches' own.
+  ToolSwitches { id: programs; visible: false }
+  Card {
+    objectName: "crewGlance"
+    width: parent.width
+    title: "Every agent at a glance"
+    subtitle: "Click one to change it."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    Repeater {
+      model: page.ids
+      delegate: Column {
+        id: glance
+        required property var modelData
+        readonly property string aid: modelData
+        readonly property bool held: page.isQuarantined(aid)
+        readonly property string reaches: "reaches " + page.reachWords(page.reachOf(aid))
+        readonly property var says: {
+          var out = ["hands on: " + page.handsOn(who)]
+          if (page.takesWork(who) !== "") out.push("takes: " + page.takesWork(who))
+          out.push("chats: " + page.searches(who))
+          return out
+        }
+        width: parent ? parent.width : 0
+        spacing: Style.space(4)
+        AgentContext { id: who; s: page.s; agentId: glance.aid }
+        Rectangle { width: parent.width; height: 1; color: page.s.faint }
+        Flow {
+          width: parent.width
+          spacing: Style.space(8)
+          ActionButton {
+            id: pick
+            objectName: "glance:" + glance.aid
+            text: page.labelOf(glance.aid)
+            width: Math.min(implicitWidth, parent.width)
+            bordered: true
+            focusable: true
+            accessibleName: "Change " + page.labelOf(glance.aid) + ": " + glance.reaches + ", " + glance.says.join(", ")
+                            + (glance.held ? ", quarantined" : "") + (page.isOff(glance.aid) ? ", switched off" : "")
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            onClicked: page.showAgent(glance.aid)
+          }
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            height: Math.max(implicitHeight, pick.implicitHeight)
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: glance.reaches + (glance.held ? " · quarantined" : "") + (page.isOff(glance.aid) ? " · switched off" : "")
+            color: glance.held ? page.s.urgent : page.s.dim
+            font.family: page.s.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+        Flow {
+          width: parent.width
+          spacing: Style.space(6)
+          Repeater {
+            model: glance.says
+            delegate: Pill {
+              required property var modelData
+              width: Math.min(implicitWidth, parent ? parent.width : implicitWidth)
+              text: modelData
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+            }
           }
         }
       }
     }
-    Text {
-      width: parent.width
-      visible: text !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: taskCanceller.note
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
   }
 
-  // --- teams, listed -----------------------------------------------------------------
-  // The map draws them (an outline round the boxes); this lists what is saved,
-  // including a team the map cannot draw now (a member quarantined), and ungroups.
-  Card {
-    objectName: "crewTeams"
+  CardGrid {
     width: parent.width
-    title: "Teams"
-    subtitle: "Group agents on the Crew map: drag one agent onto another, or open an agent and use Team with. Teams grant nothing by themselves; saved links still decide."
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
-
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: page.teams.length === 0 ? "No teams saved yet."
-            : page.teams.length === 1 ? "1 team saved."
-            : page.teams.length + " teams saved."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Repeater {
-      model: page.teams
-      delegate: Item {
-        id: trow
-        required property var modelData
-        width: parent ? parent.width : 0
-        height: Math.max(tlabel.implicitHeight, tdisband.implicitHeight)
-        Text {
-          id: tlabel
-          anchors.left: parent.left
-          anchors.right: tdisband.left
-          anchors.rightMargin: Style.space(8)
-          anchors.verticalCenter: parent.verticalCenter
-          wrapMode: Text.WordWrap
-          textFormat: Text.PlainText
-          text: trow.modelData.name + ": " + trow.modelData.members.map(function(id) { return page.labelOf(id) }).join(", ")
-                + (page.teamNamed(page.plan, trow.modelData.name) ? "" : "  (not drawn now: it needs two agents that are not quarantined)")
-          color: page.s.foreground
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-        ActionButton {
-          id: tdisband
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          text: "Disband"
-          bordered: true
-          focusable: true
-          accessibleName: "Disband " + trow.modelData.name
-          tooltipText: "Ungroups the agents. No link changes."
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          fontSize: Style.font.caption
-          onClicked: page.disbandTeam(trow.modelData.name)
-        }
-      }
-    }
-    ActionButton {
-      visible: page.teams.length > 1
-      text: "Clear teams"
-      bordered: true
-      focusable: true
+    // --- teams, listed -----------------------------------------------------------------
+    // The map draws them (an outline round the boxes); this lists what is saved,
+    // including a team the map cannot draw now (a member quarantined), and ungroups.
+    Card {
+      objectName: "crewTeams"
+      title: "Teams"
+      subtitle: "They grant nothing by themselves."
       foreground: page.s.foreground
       fontFamily: page.s.fontFamily
-      onClicked: page.writeTeams([])
+
+      Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: (page.teams.length === 0 ? "No teams saved yet."
+               : page.teams.length === 1 ? "1 team saved."
+               : page.teams.length + " teams saved.") +
+              " Group agents by dragging one onto another on the map, or open an agent and use Team with. Saved links still decide who reaches whom."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Repeater {
+        model: page.teams
+        delegate: Item {
+          id: trow
+          required property var modelData
+          width: parent ? parent.width : 0
+          height: Math.max(tlabel.implicitHeight, tdisband.implicitHeight)
+          Text {
+            id: tlabel
+            anchors.left: parent.left
+            anchors.right: tdisband.left
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: trow.modelData.name + ": " + trow.modelData.members.map(function(id) { return page.labelOf(id) }).join(", ")
+                  + (page.teamNamed(page.plan, trow.modelData.name) ? "" : "  (not drawn now: it needs two agents that are not quarantined)")
+            color: page.s.foreground
+            font.family: page.s.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+          ActionButton {
+            id: tdisband
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Disband"
+            bordered: true
+            focusable: true
+            accessibleName: "Disband " + trow.modelData.name
+            tooltipText: "Ungroups the agents. No link changes."
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            fontSize: Style.font.caption
+            onClicked: page.disbandTeam(trow.modelData.name)
+          }
+        }
+      }
+      ActionButton {
+        visible: page.teams.length > 1
+        text: "Clear teams"
+        bordered: true
+        focusable: true
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        onClicked: page.writeTeams([])
+      }
+    }
+
+    Card {
+      objectName: "crewTasks"
+      title: "Tasks between agents"
+      subtitle: "Asked, delegated or passed along a link above."
+      foreground: page.s.foreground
+      fontFamily: page.s.fontFamily
+
+      Text {
+        width: parent.width
+        visible: page.collaborationTasks.length === 0
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "No tasks between agents right now. Passing a chat to another agent shows here."
+        color: page.s.dim
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Repeater {
+        model: page.collaborationTasks
+        Item {
+          id: taskRow
+          required property var modelData
+          readonly property bool isOpen: modelData.state === "pending" || modelData.state === "active"
+          width: parent ? parent.width : 0
+          height: Math.max(taskText.implicitHeight, isOpen ? cancelTask.implicitHeight : 0)
+
+          Text {
+            id: taskText
+            anchors.left: parent.left
+            anchors.right: taskRow.isOpen ? cancelTask.left : parent.right
+            anchors.rightMargin: taskRow.isOpen ? Style.space(8) : 0
+            anchors.verticalCenter: parent.verticalCenter
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: page.taskCaption(taskRow.modelData)
+            color: taskRow.isOpen ? page.s.foreground : page.s.dim
+            font.family: page.s.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+          ActionButton {
+            id: cancelTask
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: taskRow.isOpen
+            enabled: !taskCanceller.running
+            text: "Cancel"
+            bordered: true
+            focusable: true
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            fontSize: Style.font.caption
+            tooltipText: "Cancel this task: " + page.taskCaption(taskRow.modelData)
+            onClicked: {
+              taskCanceller.note = ""
+              taskCanceller.launched = false
+              taskCanceller.command = ["agentvoice", "tasks", "cancel", String(taskRow.modelData.id)]
+              taskCanceller.running = true
+            }
+          }
+        }
+      }
+      Text {
+        width: parent.width
+        visible: text !== ""
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: taskCanceller.note
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
     }
   }
 
