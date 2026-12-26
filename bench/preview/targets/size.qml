@@ -94,12 +94,59 @@ ShellRoot {
         if (overlay.at >= 33) stop()
       }
     }
+    function caretShows(when) {
+      var it = win().Window.activeFocusItem
+      seen = it
+      var r = it && it.cursorRectangle !== undefined ? it.mapToItem(win(), it.cursorRectangle) : null
+      check(r && inside(r, box(part("settingsCard")), -10), "the caret shows " + when + ": " + r)
+    }
     function lookStep(n) {
       if (n === 2 && want.drawer) overlay["navCompact"] = false
       if (n === 2 && want.tour) startTour(String(want.tour))
       if (n === 3 && want.search) { part("settingsCard").forceActiveFocus(); key(Qt.Key_F, Qt.ControlModifier) }
       if (n === 4 && want.search) for (var k of String(want.search).toUpperCase()) key(k.charCodeAt(0), Qt.NoModifier)
       if (n === 2 && want.send) openSendSheet("main", "")
+      if (n === 3 && want.send) {
+        // Tab to Cancel, the last thing on it: the sheet scrolls to it.
+        for (var tabs = 0; tabs < 60; tabs++) {
+          key(Qt.Key_Tab, Qt.NoModifier)
+          if (win().Window.activeFocusItem && win().Window.activeFocusItem.text === "Cancel") break
+        }
+      }
+      if (n === 5 && want.send) {
+        var last = win().Window.activeFocusItem
+        check(last && last.text === "Cancel" && inside(box(last), box(part("settingsCard")), 0), "Tab reaches Cancel, in the window: " + (last ? box(last) : ""))
+      }
+      if (n === 6 && want.send) {
+        // Back to the brief, longer than its box: the caret has to show,
+        // on returning to it, after typing, and at the other end of it.
+        key(Qt.Key_Tab, Qt.ShiftModifier)
+        for (var back = 0; back < 12 && !("cursorRectangle" in win().Window.activeFocusItem); back++) key(Qt.Key_Tab, Qt.ShiftModifier)
+        for (var ln = 0; ln < 30; ln++) { key(Qt.Key_A, Qt.NoModifier); key(Qt.Key_Return, Qt.NoModifier) }
+      }
+      if (n === 7 && want.send) { caretShows("after thirty lines"); key(Qt.Key_Home, Qt.ControlModifier) }
+      if (n === 8 && want.send) {
+        caretShows("at the start again")
+        key(Qt.Key_End, Qt.ControlModifier)
+        part("settingsCard").forceActiveFocus()
+      }
+      if (n === 9 && want.send) { seen.forceActiveFocus() }
+      if (n === 10 && want.send) {
+        caretShows("on coming back to its end")
+        sendSheetView.note = "Not sent: a note from the preview."
+      }
+      if (n === 11 && want.send) {
+        var said = seek(sendSheetView, function(i) { return i.text === sendSheetView.note })
+        check(said && inside(box(said), box(part("settingsCard")), 0), "what became of Send is in view, with the caret in the brief")
+      }
+      if (n === 5 && want.search) {
+        for (var d = 0; d < 7; d++) key(Qt.Key_Down, Qt.NoModifier)
+      }
+      if (n === 6 && want.search) {
+        var drop = box(part("settingsSearchResults")), row7 = part("searchResult-7")
+        check(inside(drop, box(part("settingsCard")), 0), "the results are in the window: " + drop)
+        check(!row7 || inside(box(row7), drop, 0), "the marked result is in view" + (row7 ? "" : " (fewer than eight)"))
+      }
       if (n === 2 && want.scroll) pageScroll.contentY = want.scroll
       if (n === 4) {
         var page = pageScroll, wide = ""
