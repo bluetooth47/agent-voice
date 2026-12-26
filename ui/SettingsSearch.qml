@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -32,6 +33,8 @@ Item {
   property string note: ""
   // How wide the results may draw, over the page beside the sidebar.
   property real resultsWidth: Style.space(420)
+  // How far down from the top of this they may reach; past it they scroll.
+  property real resultsBottom: Infinity
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -62,6 +65,24 @@ Item {
     query = ""
     results = []
     chosen(r)
+  }
+  // The marked result, in view when the list is longer than its room.
+  function showCurrent() {
+    var row = rows.itemAt(current)
+    if (!row || !drop.visible) return
+    scroll.contentY = Math.max(0, Math.min(Math.max(scroll.contentY, row.y + row.height - scroll.height),
+                                           row.y, Math.max(0, scroll.contentHeight - scroll.height)))
+  }
+  onCurrentChanged: showCurrent()
+  onResultsChanged: scroll.contentY = 0
+  // The pointer marks a row when it moves, not when the arrow keys scroll
+  // another row under it.
+  property point pointer: Qt.point(-1, -1)
+  function pointed(area, index) {
+    var p = area.mapToItem(search, area.mouseX, area.mouseY)
+    if (Math.abs(p.x - pointer.x) < 0.5 && Math.abs(p.y - pointer.y) < 0.5) return
+    pointer = p
+    current = index
   }
   onAgentsChanged: if (query !== "") refresh()
 
@@ -117,7 +138,8 @@ Item {
     x: 0
     y: column.y + box.height + Style.space(4)
     width: search.resultsWidth
-    height: list.implicitHeight + Style.space(12)
+    height: Math.min(list.implicitHeight + Style.space(12),
+                     Math.max(Style.space(40), search.resultsBottom - y))
     radius: Style.cornerRadius
     color: search.background
     border.width: 1
@@ -126,77 +148,92 @@ Item {
     // Clicks on the list's gaps stop here, not on the page underneath.
     MouseArea { anchors.fill: parent }
 
-    Column {
-      id: list
+    Flickable {
+      id: scroll
       x: Style.space(6)
       y: Style.space(6)
       width: parent.width - Style.space(12)
-      spacing: Style.space(2)
+      height: parent.height - Style.space(12)
+      contentWidth: width
+      contentHeight: list.implicitHeight
+      clip: interactive
+      interactive: contentHeight > height + 0.5
+      boundsBehavior: Flickable.StopAtBounds
+      flickableDirection: Flickable.VerticalFlick
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
 
-      Text {
-        width: parent.width
-        visible: search.results.length === 0
-        topPadding: Style.space(4)
-        bottomPadding: Style.space(4)
-        leftPadding: Style.space(6)
-        wrapMode: Text.WordWrap
-        text: "Nothing matches “" + search.query + "”."
-        textFormat: Text.PlainText
-        color: search.dim
-        font.family: search.fontFamily
-        font.pixelSize: Style.font.caption
-      }
+      Column {
+        id: list
+        width: scroll.width
+        spacing: Style.space(2)
 
-      Repeater {
-        model: search.results
-        Rectangle {
-          id: row
-          required property var modelData
-          required property int index
-          readonly property bool marked: index === search.current
-          objectName: "searchResult-" + index
-          width: list.width
-          height: rowText.implicitHeight + Style.space(8)
-          radius: Style.cornerRadius
-          color: marked ? Style.selectedFillFor(search.foreground, search.accent)
-                 : rowArea.containsMouse ? Qt.rgba(search.foreground.r, search.foreground.g, search.foreground.b, 0.06)
-                 : "transparent"
-          Accessible.role: Accessible.ListItem
-          Accessible.name: modelData.label + ", " + modelData.path
+        Text {
+          width: parent.width
+          visible: search.results.length === 0
+          topPadding: Style.space(4)
+          bottomPadding: Style.space(4)
+          leftPadding: Style.space(6)
+          wrapMode: Text.WordWrap
+          text: "Nothing matches “" + search.query + "”."
+          textFormat: Text.PlainText
+          color: search.dim
+          font.family: search.fontFamily
+          font.pixelSize: Style.font.caption
+        }
 
-          Column {
-            id: rowText
-            x: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - Style.space(16)
-            spacing: Style.space(1)
-            Text {
-              width: parent.width
-              elide: Text.ElideRight
-              text: row.modelData.label
-              textFormat: Text.PlainText
-              color: search.foreground
-              font.family: search.fontFamily
-              font.pixelSize: Style.font.body
-              font.bold: row.marked
+        Repeater {
+          id: rows
+          model: search.results
+          Rectangle {
+            id: row
+            required property var modelData
+            required property int index
+            readonly property bool marked: index === search.current
+            objectName: "searchResult-" + index
+            width: list.width
+            height: rowText.implicitHeight + Style.space(8)
+            radius: Style.cornerRadius
+            color: marked ? Style.selectedFillFor(search.foreground, search.accent)
+                   : rowArea.containsMouse ? Qt.rgba(search.foreground.r, search.foreground.g, search.foreground.b, 0.06)
+                   : "transparent"
+            Accessible.role: Accessible.ListItem
+            Accessible.name: modelData.label + ", " + modelData.path
+
+            Column {
+              id: rowText
+              x: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - Style.space(16)
+              spacing: Style.space(1)
+              Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: row.modelData.label
+                textFormat: Text.PlainText
+                color: search.foreground
+                font.family: search.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: row.marked
+              }
+              Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: row.modelData.path + (row.modelData.when !== "" ? " · shown when " + row.modelData.when : "")
+                textFormat: Text.PlainText
+                color: search.dim
+                font.family: search.fontFamily
+                font.pixelSize: Style.font.caption
+              }
             }
-            Text {
-              width: parent.width
-              elide: Text.ElideRight
-              text: row.modelData.path + (row.modelData.when !== "" ? " · shown when " + row.modelData.when : "")
-              textFormat: Text.PlainText
-              color: search.dim
-              font.family: search.fontFamily
-              font.pixelSize: Style.font.caption
+            MouseArea {
+              id: rowArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onEntered: search.pointed(rowArea, row.index)
+              onPositionChanged: search.pointed(rowArea, row.index)
+              onClicked: search.choose(row.index)
             }
-          }
-          MouseArea {
-            id: rowArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onEntered: search.current = row.index
-            onClicked: search.choose(row.index)
           }
         }
       }

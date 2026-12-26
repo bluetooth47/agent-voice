@@ -119,9 +119,22 @@ Item {
   readonly property real gap: Style.space(16)
   readonly property real margin: Style.space(12)
 
+  // Only the part its page shows: a control taller than the page (a small
+  // window, large text) is cut off by the scroller it is in, and its outline
+  // must not run on out of the window. One scrolled away is a line at the
+  // edge it went past.
   function rectOf(it) {
     var p = it.mapToItem(mark, 0, 0)
-    return { x: p.x - pad, y: p.y - pad, width: it.width + pad * 2, height: it.height + pad * 2 }
+    var l = p.x, t = p.y, r = l + it.width, b = t + it.height
+    for (var a = it.parent; a && a !== mark.parent; a = a.parent) {
+      if (a.clip !== true) continue
+      var c = a.mapToItem(mark, 0, 0)
+      l = Math.max(c.x, Math.min(l, c.x + a.width))
+      r = Math.max(c.x, Math.min(r, c.x + a.width))
+      t = Math.max(c.y, Math.min(t, c.y + a.height))
+      b = Math.max(c.y, Math.min(b, c.y + a.height))
+    }
+    return { x: l - pad, y: t - pad, width: r - l + pad * 2, height: b - t + pad * 2 }
   }
   function visibleItem(it) {
     for (var a = it; a; a = a.parent) if (a.visible === false) return false
