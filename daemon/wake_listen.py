@@ -3274,9 +3274,15 @@ class Daemon:
             else:
                 reach = crew.reach(fid) if crew is not None else {}
                 mine = [a for a in live if a["id"] == fid or a["id"] in reach]
+                # None: a note is being written now. The names it had stay
+                # for this poll, rather than going and coming back, which
+                # would let its idle process go twice.
+                index = notes_store.index_for(fid)
+                if index is None:
+                    index = (getattr(agent, "parts", None) or {}).get("notes") or {}
                 want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
                                           self.skills_off_for(p), self.takes_communal(p),
-                                          notes_store.index_for(fid))
+                                          index)
             if getattr(agent, "parts", None) == want:
                 continue
             try:

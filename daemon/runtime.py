@@ -1628,8 +1628,9 @@ class Config:
 
     def _leftover_ids(self, voice_ids: set) -> dict:
         """What an agent removed before left under its id (FXB 6), for
-        appagents' `taken`: {"links": ids, "folders": ids, "why": "",
-        "approved": the ids with an approval entry}.
+        appagents' `taken`: {"links": ids, "folders": ids, "notes": ids on a
+        note's list of readers, "why": "", "approved": the ids with an
+        approval entry}.
 
         Removing a voice agent drops its entry and moves its folder to the
         trash, and nothing more: its Crew map links stay, matching nothing,
@@ -1648,7 +1649,7 @@ class Config:
         unsure is a refusal, never an inheritance."""
         approved = self._approval_ids()
         held = set(voice_ids) | approved
-        out = {"links": [], "folders": [], "why": "", "approved": sorted(approved)}
+        out = {"links": [], "folders": [], "notes": [], "why": "", "approved": sorted(approved)}
         raw = self._values.get("crewLinks", [])
         if not isinstance(raw, list):
             out["why"] = "the Crew map's links cannot be read"
@@ -1676,6 +1677,16 @@ class Config:
         # holds is always someone else's or one that could not be moved,
         # and both are refused until the person moves them away.
         out["folders"] = sorted(found)
+        try:
+            import notes
+            record = notes._load_meta(notes.notes_dir(notes.SHARED))
+        except Exception:           # noqa: BLE001 -- unsure is a refusal
+            record = None
+        if record is None:
+            out["why"] = out["why"] or "who reads the shared notes cannot be read"
+        else:
+            # Gone notes' lists too: a note put back comes back to them.
+            out["notes"] = sorted({i for e in record.values() for i in e["readers"]} - held)
         return out
 
     def app_view(self, keep_buffers_for: str | None = None) -> "AppView":
@@ -4859,7 +4870,16 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
             (expect[0], written, expect[2])
     dropped = len(links_raw) - len(new_links)
     approved = len(approvals) - len(new_approvals)
+    # Off every note shared with it, whether or not it had an approval, a
+    # link or a folder. Not possible: what was revoked stays so, it is said,
+    # and _leftover_ids refuses the id until it is.
+    unshared = _unshare(agent_id)
+    if unshared:
+        print(f"agentvoice: {agent_id} is still on the lists of notes shared with it: {unshared}; "
+              f"run `agentvoice app revoke {agent_id}` again", file=err)
     if not writes:
+        if unshared:
+            return 1
         print(f"{agent_id} had no approval and no links; nothing to revoke", file=out)
         return 0
     # The Crew map and the tab write without this lock, so one may have
@@ -4887,7 +4907,17 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
           f"{dropped} link{'' if dropped == 1 else 's'} removed"
           + (f", its notes folder moved to the trash as {APP_TRASH}/{trashed}" if trashed else ""),
           file=out)
-    return 0
+    return 1 if unshared else 0
+
+
+def _unshare(agent_id: str) -> str:
+    """Take a revoked agent off every note's list of readers; why not, or ""."""
+    try:
+        import notes
+        notes.forget_agent(agent_id)
+        return ""
+    except Exception as e:          # noqa: BLE001 -- the revoke stands either way
+        return str(e) or type(e).__name__
 
 
 def _still_there(agent_id: str) -> str:
