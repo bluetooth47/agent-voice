@@ -176,6 +176,7 @@ def test_everything_that_takes_tab_focus_has_an_accessible_name():
 # A MouseArea whose action the keyboard reaches some other way, and how.
 KEYBOARD_ELSEWHERE = {
     ("Settings.qml", "root.dismiss()"): "Escape closes the overlay",
+    ("Settings.qml", "root.foldDrawer()"): "Escape folds the sidebar drawer, as does Enter on a page",
     ("pages/CrewMapPage.qml", "page.select(null)"): "Escape clears the selection",
     ("pages/CrewMapPage.qml", 'page.select({ kind: "link"'): "the link's chip takes Tab and Enter",
     ("pages/CrewMapPage.qml", "body.before"): "a node moves with the arrow keys",
