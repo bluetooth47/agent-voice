@@ -46,13 +46,12 @@ Column {
     }
     return n - 1
   }
+  // The handle at that place takes the focus.
+  signal focusPlace(int at)
   function move(from, to) {
     if (!page.s.folders.move(from, to)) return false
     // The rows are by place, not by agent: the focus follows the agent.
-    Qt.callLater(function() {
-      var row = agentRows.itemAt(to + 1)
-      if (row) row["grip"].forceActiveFocus()
-    })
+    Qt.callLater(function() { page.focusPlace(to) })
     return true
   }
 
@@ -87,12 +86,16 @@ Column {
           readonly property int at: index - 1
           width: parent.width
           spacing: Style.space(4)
-          readonly property alias grip: handle
-          // Where a dragged one would land.
+          Connections {
+            target: page
+            function onFocusPlace(at) { if (at === row.at) handle.forceActiveFocus() }
+          }
+          // Where a dragged one would land: above this row going up, under
+          // it going down (the one dragged is taken out first).
           Rectangle {
             width: parent.width
             height: Math.max(2, Style.space(2))
-            visible: page.dragFrom >= 0 && row.at === page.dragTo && page.dragTo !== page.dragFrom
+            visible: page.dragFrom >= 0 && row.at === page.dragTo && page.dragTo < page.dragFrom
             color: page.s.accent
           }
           AgentContext {
@@ -180,6 +183,12 @@ Column {
             color: page.s.dim
             font.family: page.s.fontFamily
             font.pixelSize: Style.font.caption
+          }
+          Rectangle {
+            width: parent.width
+            height: Math.max(2, Style.space(2))
+            visible: page.dragFrom >= 0 && row.at === page.dragTo && page.dragTo > page.dragFrom
+            color: page.s.accent
           }
         }
       }

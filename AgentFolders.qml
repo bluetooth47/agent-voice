@@ -102,7 +102,10 @@ Item {
   function move(from, to) {
     var n = s.voiceAgents.length
     if (from < 0 || from >= n || to < 0 || to >= n || from === to) return false
-    if (af.busy || af.queue.length > 0) return false
+    if (af.busy || af.queue.length > 0) {
+      af.note = "Not moved: a change to the agents is still being saved. Try again in a moment."
+      return false
+    }
     var why = n > s.maxAgents ? "there are more than " + s.maxAgents + " entries, and only the first are used" : ""
     var ids = {}, names = {}
     for (var i = 0; why === "" && i < n; i++) {

@@ -1138,393 +1138,398 @@ Column {
           }
         }
       }
+    }
 
-      Card {
-        title: "MCP servers"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        fontFamily: page.s.fontFamily
+    // Full width: what it is sent has lines too long for half of one.
+    Card {
+      width: parent.width
+      title: "MCP servers"
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      Column {
+        width: parent.width
+        spacing: Style.space(12)
+
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: "What it is given comes from Agent Voice. What it said it started comes from the " +
+              "program itself, when its last process began; only Claude Code says."
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
         Column {
           width: parent.width
-          spacing: Style.space(12)
-
+          spacing: Style.space(3)
           Text {
             width: parent.width
+            visible: page.run === null || (page.run.servers || []).length === 0
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
-            text: "What it is given comes from Agent Voice. What it said it started comes from the " +
-                "program itself, when its last process began; only Claude Code says."
+            text: page.run !== null && page.run.daemon === true
+                  ? "It is given no MCP server."
+                  : "Nothing to show until Agent Voice has said what it launches."
             color: page.s.dim
             font.family: page.s.fontFamily
             font.pixelSize: Style.font.caption
           }
+          Repeater {
+            model: page.run ? (page.run.servers || []) : []
+            Text {
+              required property var modelData
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: page.serverLine(modelData)
+              color: String(modelData.seen || "") === "failed" ? page.s.urgent : page.s.foreground
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+          ActionButton {
+            text: "Tools & skills →"
+            focusable: true
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            fontSize: Style.font.caption
+            onClicked: page.s.goTo("agents", "", "tools")
+          }
+        }
+      }
+    }
+
+    Card {
+      width: parent.width
+      title: "Activity"
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      Column {
+        width: parent.width
+        spacing: Style.space(12)
+
+        SettingRow {
+          width: parent.width
+          stacked: true
+          label: "What it is sent"
+          hint: "Everything ahead of each request, in the order it is sent, built the way its " +
+                "program builds it. Each piece shows its text only when you ask."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          Column {
+            width: parent.width
+            spacing: Style.space(8)
+            Flow {
+              width: parent.width
+              spacing: Style.space(10)
+              Text {
+                width: Math.min(implicitWidth, parent.width)
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: page.toldError !== "" ? "Could not show it: " + page.toldError :
+                      page.told === null ? (teller.running ? "Reading…" : "") :
+                      page.told.total + " characters in " + page.told.pieces.length +
+                      (page.told.pieces.length === 1 ? " piece" : " pieces") + " (about " +
+                      Math.round(page.told.total / 4) + " tokens)" +
+                      (page.told.runs ? "" : " · Agent Voice cannot run this program, so it is sent nothing")
+                color: page.toldError !== "" ? page.s.urgent : page.s.foreground
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
+                height: Math.max(implicitHeight, revealButton.height)
+                verticalAlignment: Text.AlignVCenter
+              }
+              ActionButton {
+                id: revealButton
+                visible: page.told !== null && page.told.pieces.length > 0
+                text: page.revealPrompt ? "Hide all" : "Show all"
+                bordered: true
+                focusable: true
+                foreground: page.s.foreground
+                fontFamily: page.s.fontFamily
+                fontSize: Style.font.caption
+                onClicked: page.revealPrompt = !page.revealPrompt
+              }
+            }
+            PromptPreview {
+              id: advancedPrompt
+              width: parent.width
+              concealed: true
+              revealAll: page.revealPrompt
+              parts: page.told === null ? [] :
+                     page.told.pieces.map(function(x) {
+                       return { label: x.label, from: x.source, text: x.text, how: x.precedence, chars: x.chars }
+                     }).concat((page.told.beside || []).map(function(x) {
+                       return { label: x.label, from: x.source, text: "", note: x.note }
+                     }))
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+            }
+          }
+        }
+
+        SettingRow {
+          width: parent.width
+          stacked: true
+          visible: page.run !== null
+          label: "Recent log"
+          hint: "Structural lines only: how long each turn took, tools by name, failures by kind. " +
+                "Never anything said, even with speech logging on."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
           Column {
             width: parent.width
             spacing: Style.space(3)
             Text {
-              width: parent.width
-              visible: page.run === null || (page.run.servers || []).length === 0
-              wrapMode: Text.WordWrap
+              visible: page.run !== null && (page.run.log || []).length === 0
+              text: page.run && page.run.daemon ? "Nothing yet since Agent Voice started." : "Nothing to show."
               textFormat: Text.PlainText
-              text: page.run !== null && page.run.daemon === true
-                    ? "It is given no MCP server."
-                    : "Nothing to show until Agent Voice has said what it launches."
               color: page.s.dim
               font.family: page.s.fontFamily
               font.pixelSize: Style.font.caption
             }
             Repeater {
-              model: page.run ? (page.run.servers || []) : []
+              // Newest first, at most twelve: the full ring is in the journal too.
+              model: page.run ? (page.run.log || []).slice(-12).reverse() : []
               Text {
                 required property var modelData
                 width: parent.width
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
-                text: page.serverLine(modelData)
-                color: String(modelData.seen || "") === "failed" ? page.s.urgent : page.s.foreground
-                font.family: page.s.fontFamily
+                text: page.clock(Number(modelData.at || 0)) + "   " + String(modelData.text || "")
+                color: String(modelData.error || "") !== "" ? page.s.urgent : page.s.foreground
+                font.family: "monospace"
                 font.pixelSize: Style.font.caption
               }
             }
             ActionButton {
-              text: "Tools & skills →"
+              text: "Open full log"
+              iconText: "\u{f0219}"
+              bordered: true
               focusable: true
+              tooltipText: "Agent Voice's whole journal in a terminal, for every agent"
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
-              fontSize: Style.font.caption
-              onClicked: page.s.goTo("agents", "", "tools")
+              onClicked: page.openLog()
             }
           }
         }
-      }
 
-      Card {
-        title: "Activity"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        fontFamily: page.s.fontFamily
-        Column {
+        SettingRow {
           width: parent.width
-          spacing: Style.space(12)
-
-          SettingRow {
+          stacked: true
+          visible: page.run !== null
+          label: "Recent permission decisions"
+          hint: "Recorded by the permission hook, which Claude Code agents run: the tool's name and " +
+                "what was decided, never what it was asked to do."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          Column {
             width: parent.width
-            stacked: true
-            label: "What it is sent"
-            hint: "Everything ahead of each request, in the order it is sent, built the way its " +
-                  "program builds it. Each piece shows its text only when you ask."
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            Column {
-              width: parent.width
-              spacing: Style.space(8)
-              Flow {
-                width: parent.width
-                spacing: Style.space(10)
-                Text {
-                  width: Math.min(implicitWidth, parent.width)
-                  wrapMode: Text.WordWrap
-                  textFormat: Text.PlainText
-                  text: page.toldError !== "" ? "Could not show it: " + page.toldError :
-                        page.told === null ? (teller.running ? "Reading…" : "") :
-                        page.told.total + " characters in " + page.told.pieces.length +
-                        (page.told.pieces.length === 1 ? " piece" : " pieces") + " (about " +
-                        Math.round(page.told.total / 4) + " tokens)" +
-                        (page.told.runs ? "" : " · Agent Voice cannot run this program, so it is sent nothing")
-                  color: page.toldError !== "" ? page.s.urgent : page.s.foreground
-                  font.family: page.s.fontFamily
-                  font.pixelSize: Style.font.caption
-                  height: Math.max(implicitHeight, revealButton.height)
-                  verticalAlignment: Text.AlignVCenter
-                }
-                ActionButton {
-                  id: revealButton
-                  visible: page.told !== null && page.told.pieces.length > 0
-                  text: page.revealPrompt ? "Hide all" : "Show all"
-                  bordered: true
-                  focusable: true
-                  foreground: page.s.foreground
-                  fontFamily: page.s.fontFamily
-                  fontSize: Style.font.caption
-                  onClicked: page.revealPrompt = !page.revealPrompt
-                }
-              }
-              PromptPreview {
-                id: advancedPrompt
-                width: parent.width
-                concealed: true
-                revealAll: page.revealPrompt
-                parts: page.told === null ? [] :
-                       page.told.pieces.map(function(x) {
-                         return { label: x.label, from: x.source, text: x.text, how: x.precedence, chars: x.chars }
-                       }).concat((page.told.beside || []).map(function(x) {
-                         return { label: x.label, from: x.source, text: "", note: x.note }
-                       }))
-                foreground: page.s.foreground
-                fontFamily: page.s.fontFamily
-              }
-            }
-          }
-
-          SettingRow {
-            width: parent.width
-            stacked: true
-            visible: page.run !== null
-            label: "Recent log"
-            hint: "Structural lines only: how long each turn took, tools by name, failures by kind. " +
-                  "Never anything said, even with speech logging on."
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            Column {
-              width: parent.width
-              spacing: Style.space(3)
-              Text {
-                visible: page.run !== null && (page.run.log || []).length === 0
-                text: page.run && page.run.daemon ? "Nothing yet since Agent Voice started." : "Nothing to show."
-                textFormat: Text.PlainText
-                color: page.s.dim
-                font.family: page.s.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-              Repeater {
-                // Newest first, at most twelve: the full ring is in the journal too.
-                model: page.run ? (page.run.log || []).slice(-12).reverse() : []
-                Text {
-                  required property var modelData
-                  width: parent.width
-                  wrapMode: Text.WordWrap
-                  textFormat: Text.PlainText
-                  text: page.clock(Number(modelData.at || 0)) + "   " + String(modelData.text || "")
-                  color: String(modelData.error || "") !== "" ? page.s.urgent : page.s.foreground
-                  font.family: "monospace"
-                  font.pixelSize: Style.font.caption
-                }
-              }
-              ActionButton {
-                text: "Open full log"
-                iconText: "\u{f0219}"
-                bordered: true
-                focusable: true
-                tooltipText: "Agent Voice's whole journal in a terminal, for every agent"
-                foreground: page.s.foreground
-                fontFamily: page.s.fontFamily
-                onClicked: page.openLog()
-              }
-            }
-          }
-
-          SettingRow {
-            width: parent.width
-            stacked: true
-            visible: page.run !== null
-            label: "Recent permission decisions"
-            hint: "Recorded by the permission hook, which Claude Code agents run: the tool's name and " +
-                  "what was decided, never what it was asked to do."
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            Column {
-              width: parent.width
-              spacing: Style.space(3)
-              Text {
-                visible: page.run !== null && (page.run.decisions || []).length === 0
-                text: "None recorded."
-                textFormat: Text.PlainText
-                color: page.s.dim
-                font.family: page.s.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-              Repeater {
-                model: page.run ? (page.run.decisions || []) : []
-                Text {
-                  required property var modelData
-                  width: parent.width
-                  wrapMode: Text.WordWrap
-                  textFormat: Text.PlainText
-                  text: page.when(Number(modelData.at || 0)) + "   " + String(modelData.tool || "?") + "   " +
-                        (modelData.decision === "allow" ? "allowed" : "refused") +
-                        (String(modelData.how_words || "") !== "" ? " · " + modelData.how_words : "") +
-                        (String(modelData.level || "") !== "" ? " · at " + page.s.levelLabel(String(modelData.level)) : "")
-                  color: modelData.decision === "allow" ? page.s.foreground : page.s.urgent
-                  font.family: page.s.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-              }
-            }
-          }
-        }
-      }
-
-      Card {
-        title: "This agent"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        fontFamily: page.s.fontFamily
-        Column {
-          width: parent.width
-          spacing: Style.space(12)
-
-          SettingRow {
-            width: parent.width
-            label: "Id"
-            hint: "What its folder, saved chats and permissions know it by. It never changes, not even on a rename."
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
+            spacing: Style.space(3)
             Text {
-              text: page.target
+              visible: page.run !== null && (page.run.decisions || []).length === 0
+              text: "None recorded."
               textFormat: Text.PlainText
-              color: page.s.foreground
-              font.family: "monospace"
+              color: page.s.dim
+              font.family: page.s.fontFamily
               font.pixelSize: Style.font.caption
             }
-          }
-
-          SettingRow {
-            width: parent.width
-            stacked: true
-            label: "Folder"
-            hint: "Its files can be edited here or by hand; a hand edit applies on its next turn."
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            Column {
-              width: parent.width
-              spacing: Style.space(6)
+            Repeater {
+              model: page.run ? (page.run.decisions || []) : []
               Text {
-                width: parent.width
-                wrapMode: Text.WrapAnywhere
-                textFormat: Text.PlainText
-                text: page.folderPath
-                color: page.s.dim
-                font.family: "monospace"
-                font.pixelSize: Style.font.caption
-              }
-              Flow {
-                width: parent.width
-                spacing: Style.space(8)
-                ActionButton {
-                  text: "Open folder"
-                  iconText: "\u{f0770}"
-                  bordered: true
-                  focusable: true
-                  enabled: !page.folderMissing
-                  foreground: page.s.foreground
-                  fontFamily: page.s.fontFamily
-                  onClicked: page.openFolder(page.folderPath)
-                }
-                ActionButton {
-                  text: "Export"
-                  iconText: "\u{f0207}"
-                  tooltipText: "Copy its role, personality, instructions and skills to a new folder in Downloads"
-                  bordered: true
-                  focusable: true
-                  enabled: !page.folderMissing && !page.s.folders.busy
-                  foreground: page.s.foreground
-                  fontFamily: page.s.fontFamily
-                  onClicked: page.s.folders.exportFolder(page.target)
-                }
-                // Phase M17: a new agent from this one. What the copy holds is the
-                // daemon's decision (agent_manage.py); it is made switched off.
-                ActionButton {
-                  text: "Duplicate"
-                  iconText: "\u{f018f}"
-                  tooltipText: page.s.voiceAgents.length >= page.s.maxAgents
-                               ? "There are already " + page.s.maxAgents + " agents; remove one first"
-                               : "A new agent, switched off, with a copy of its role, personality, " +
-                                 "instructions and skills, and none of its permissions"
-                  bordered: true
-                  focusable: true
-                  enabled: !page.folderMissing && !page.s.folders.busy && !page.a.shadowed &&
-                           page.s.voiceAgents.length < page.s.maxAgents
-                  foreground: page.s.foreground
-                  fontFamily: page.s.fontFamily
-                  onClicked: page.s.folders.duplicate(page.target)
-                }
-                // Phase M17: the folder and the settings entry go to the trash
-                // first (agent_manage.reset), so Undo or Restore gives it back.
-                DangerButton {
-                  id: resetButton
-                  visible: !page.isMain && page.index >= 0
-                  text: "Reset to defaults"
-                  question: "Reset " + page.name + " to a new agent's settings and folder? Restore undoes it."
-                  confirmText: "Reset"
-                  maxWidth: parent.width
-                  enabled: !page.s.folders.busy
-                  foreground: page.s.foreground
-                  urgent: page.s.urgent
-                  fontFamily: page.s.fontFamily
-                  onConfirmed: page.s.folders.resetAgent(page.index)
-                }
-                // Moves the folder and the settings entry to the trash; Undo, at
-                // the top of the page, and the All view's trash give it back.
-                DangerButton {
-                  id: removeButton
-                  visible: !page.isMain && page.index >= 0
-                  text: "Remove"
-                  question: "Really remove " + page.name + "?"
-                  confirmText: "Remove"
-                  maxWidth: parent.width
-                  enabled: !page.s.folders.busy
-                  foreground: page.s.foreground
-                  urgent: page.s.urgent
-                  fontFamily: page.s.fontFamily
-                  onConfirmed: page.s.folders.remove(page.index)
-                }
-              }
-              Text {
+                required property var modelData
                 width: parent.width
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
-                text: "Duplicate makes a new agent, switched off until you give it a wake phrase of its own: " +
-                      "a copy of " + page.name + "'s role, personality, instructions and skills, its program, " +
-                      "model, voice and folder. Nothing it was allowed comes with it: it starts at Ask, with " +
-                      "no tool switched on, no crew link, no chat, note, session, extra flag or environment " +
-                      "variable; anything switched off for " + page.name + " stays off."
-                color: page.s.dim
-                font.family: page.s.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-              Text {
-                width: parent.width
-                wrapMode: Text.WordWrap
-                textFormat: Text.PlainText
-                text: page.isMain
-                      ? "The main agent cannot be reset or removed: it cannot go to the trash, so nothing could undo it."
-                      : "Reset to defaults puts back its role, personality, instructions, skills and notes as a " +
-                        "new agent's (the starting templates), and its program (Claude Code), model, effort, " +
-                        "voice, permission level (Ask), tools, skills switched off, notes and collaboration " +
-                        "switches, project folder, resume, hung-turn limit and extra flags. Kept: its name, " +
-                        "wake phrase, switch, chats, crew links and environment variables. Its conversation " +
-                        "ends. Its folder and settings go to the trash first, so Restore puts it back as it was."
-                color: page.s.dim
+                text: page.when(Number(modelData.at || 0)) + "   " + String(modelData.tool || "?") + "   " +
+                      (modelData.decision === "allow" ? "allowed" : "refused") +
+                      (String(modelData.how_words || "") !== "" ? " · " + modelData.how_words : "") +
+                      (String(modelData.level || "") !== "" ? " · at " + page.s.levelLabel(String(modelData.level)) : "")
+                color: modelData.decision === "allow" ? page.s.foreground : page.s.urgent
                 font.family: page.s.fontFamily
                 font.pixelSize: Style.font.caption
               }
             }
-          }
-
-          // What the last folder operation did, or why it failed. The Undo for a
-          // removal or a reset is at the top of the page.
-          Text {
-            width: parent.width
-            visible: page.s.folders.done !== ""
-            wrapMode: Text.WrapAnywhere
-            textFormat: Text.PlainText
-            text: page.s.folders.done
-            color: page.s.foreground
-            font.family: page.s.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-          Text {
-            width: parent.width
-            visible: page.s.folders.note !== ""
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-            text: page.s.folders.note
-            color: page.s.urgent
-            font.family: page.s.fontFamily
-            font.pixelSize: Style.font.caption
           }
         }
       }
     }
+
+    Card {
+      width: parent.width
+      title: "This agent"
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      Column {
+        width: parent.width
+        spacing: Style.space(12)
+
+        SettingRow {
+          width: parent.width
+          label: "Id"
+          hint: "What its folder, saved chats and permissions know it by. It never changes, not even on a rename."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          Text {
+            text: page.target
+            textFormat: Text.PlainText
+            color: page.s.foreground
+            font.family: "monospace"
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        SettingRow {
+          width: parent.width
+          stacked: true
+          label: "Folder"
+          hint: "Its files can be edited here or by hand; a hand edit applies on its next turn."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+            Text {
+              width: parent.width
+              wrapMode: Text.WrapAnywhere
+              textFormat: Text.PlainText
+              text: page.folderPath
+              color: page.s.dim
+              font.family: "monospace"
+              font.pixelSize: Style.font.caption
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(8)
+              ActionButton {
+                text: "Open folder"
+                iconText: "\u{f0770}"
+                bordered: true
+                focusable: true
+                enabled: !page.folderMissing
+                foreground: page.s.foreground
+                fontFamily: page.s.fontFamily
+                onClicked: page.openFolder(page.folderPath)
+              }
+              ActionButton {
+                text: "Export"
+                iconText: "\u{f0207}"
+                tooltipText: "Copy its role, personality, instructions and skills to a new folder in Downloads"
+                bordered: true
+                focusable: true
+                enabled: !page.folderMissing && !page.s.folders.busy
+                foreground: page.s.foreground
+                fontFamily: page.s.fontFamily
+                onClicked: page.s.folders.exportFolder(page.target)
+              }
+              // Phase M17: a new agent from this one. What the copy holds is the
+              // daemon's decision (agent_manage.py); it is made switched off.
+              ActionButton {
+                text: "Duplicate"
+                iconText: "\u{f018f}"
+                tooltipText: page.s.voiceAgents.length >= page.s.maxAgents
+                             ? "There are already " + page.s.maxAgents + " agents; remove one first"
+                             : "A new agent, switched off, with a copy of its role, personality, " +
+                               "instructions and skills, and none of its permissions"
+                bordered: true
+                focusable: true
+                enabled: !page.folderMissing && !page.s.folders.busy && !page.a.shadowed &&
+                         page.s.voiceAgents.length < page.s.maxAgents
+                foreground: page.s.foreground
+                fontFamily: page.s.fontFamily
+                onClicked: page.s.folders.duplicate(page.target)
+              }
+              // Phase M17: the folder and the settings entry go to the trash
+              // first (agent_manage.reset), so Undo or Restore gives it back.
+              DangerButton {
+                id: resetButton
+                visible: !page.isMain && page.index >= 0
+                text: "Reset to defaults"
+                question: "Reset " + page.name + " to a new agent's settings and folder? Restore undoes it."
+                confirmText: "Reset"
+                maxWidth: parent.width
+                enabled: !page.s.folders.busy
+                foreground: page.s.foreground
+                urgent: page.s.urgent
+                fontFamily: page.s.fontFamily
+                onConfirmed: page.s.folders.resetAgent(page.index)
+              }
+              // Moves the folder and the settings entry to the trash; Undo, at
+              // the top of the page, and the All view's trash give it back.
+              DangerButton {
+                id: removeButton
+                visible: !page.isMain && page.index >= 0
+                text: "Remove"
+                question: "Really remove " + page.name + "?"
+                confirmText: "Remove"
+                maxWidth: parent.width
+                enabled: !page.s.folders.busy
+                foreground: page.s.foreground
+                urgent: page.s.urgent
+                fontFamily: page.s.fontFamily
+                onConfirmed: page.s.folders.remove(page.index)
+              }
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: "Duplicate makes a new agent, switched off until you give it a wake phrase of its own: " +
+                    "a copy of " + page.name + "'s role, personality, instructions and skills, its program, " +
+                    "model, voice and folder. Nothing it was allowed comes with it: it starts at Ask, with " +
+                    "no tool switched on, no crew link, no chat, note, session, extra flag or environment " +
+                    "variable; anything switched off for " + page.name + " stays off."
+              color: page.s.dim
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: page.isMain
+                    ? "The main agent cannot be reset or removed: it cannot go to the trash, so nothing could undo it."
+                    : "Reset to defaults puts back its role, personality, instructions, skills and notes as a " +
+                      "new agent's (the starting templates), and its program (Claude Code), model, effort, " +
+                      "voice, permission level (Ask), tools, skills switched off, notes and collaboration " +
+                      "switches, project folder, resume, hung-turn limit and extra flags. Kept: its name, " +
+                      "wake phrase, switch, chats, crew links and environment variables. Its conversation " +
+                      "ends. Its folder and settings go to the trash first, so Restore puts it back as it was."
+              color: page.s.dim
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+
+        // What the last folder operation did, or why it failed. The Undo for a
+        // removal or a reset is at the top of the page.
+        Text {
+          width: parent.width
+          visible: page.s.folders.done !== ""
+          wrapMode: Text.WrapAnywhere
+          textFormat: Text.PlainText
+          text: page.s.folders.done
+          color: page.s.foreground
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          width: parent.width
+          visible: page.s.folders.note !== ""
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: page.s.folders.note
+          color: page.s.urgent
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+
   }
 }

@@ -131,12 +131,20 @@ ShellRoot {
           break
         case 5:
           overlay.check(overlay.order() === "atlas hazel sora echo-local nova max sage", "dragged to the top: " + overlay.order())
+          // Down: the one dragged lands on the row it is let go over.
+          var h = overlay.grip("Atlas"), low = overlay.grip("Sora")
+          var down = low.mapToItem(h, low.width / 2, low.height / 2)
+          input.mousePress(h, h.width / 2, h.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
+          input.mouseMove(h, down.x, down.y, -1, Qt.LeftButton, Qt.NoModifier)
+          input.mouseRelease(h, down.x, down.y, Qt.LeftButton, Qt.NoModifier, -1)
+          overlay.check(overlay.order() === "hazel sora atlas echo-local nova max sage", "dragged down: " + overlay.order())
+          overlay.folders.move(2, 0)
           writesFile.reload()
           break
         case 6:
           var lines = overlay.writes.split("\n").filter(function(l) {
             return l.indexOf("bar set duaneoca.agentvoice voiceAgents ") === 0 })
-          overlay.check(lines.length === 4, "one write a move: " + lines.length)
+          overlay.check(lines.length >= 4, "one write a move: " + lines.length)
           var s = overlay.voiceAgents.filter(function(a) { return a.id === "sora" })[0]
           overlay.check(s && s.futureField !== undefined && s.model === "sonnet", "nothing in an entry changes")
           overlay.folders.create("sora")

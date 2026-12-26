@@ -57,8 +57,9 @@ def test_a_move_to_nowhere_saves_nothing(frm, to):
 
 @needs_node
 def test_a_move_waits_for_a_folder_operation():
-    ok, saved, _ = moved([agent("a"), agent("b")], 0, 1, busy=True)
+    ok, saved, note = moved([agent("a"), agent("b")], 0, 1, busy=True)
     assert ok is False and saved == []
+    assert note.startswith("Not moved: ") and "still being saved" in note
 
 
 @needs_node
@@ -99,6 +100,15 @@ def test_every_text_is_plain(path):
     """Agent names, flags, variable names and daemon words are drawn here."""
     src = scan(path).nocomment
     assert src.count("Text {") == src.count("textFormat: Text.PlainText")
+
+
+def test_what_it_is_sent_has_the_whole_width():
+    """PromptPreview's header lines neither wrap nor elide: half a card cut
+    them off, Show button and all."""
+    s = scan(ADVANCED)
+    at = s.clean.index("CardGrid {")
+    end = s.closes[s.clean.index("{", at)]
+    assert "PromptPreview {" not in s.clean[at:end]
 
 
 def test_every_danger_button_fits_the_card_it_is_in():
