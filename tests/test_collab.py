@@ -3807,7 +3807,7 @@ class TestQuarantine:
         with pytest.raises(crew_mcp.ToolError, match="quarantined"):
             crew_mcp.call("notes_append", {"scope": "communal", "name": "plan", "text": "x"})
         assert "Made" in crew_mcp.call("notes_write", {"scope": "mine", "name": "plan", "text": "x"})
-        assert notes.list_notes("communal")["notes"] == []
+        assert notes.list_notes("communal", reader=notes.PERSON)["notes"] == []
         d.cfg._values["crewQuarantine"] = {"not": "a list"}
         with pytest.raises(crew_mcp.ToolError, match="quarantined"):
             crew_mcp.call("notes_append", {"scope": "communal", "name": "plan", "text": "x"})

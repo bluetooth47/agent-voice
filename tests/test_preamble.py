@@ -569,14 +569,14 @@ def test_an_agent_is_told_which_notes_exist_and_none_of_their_text(daemon, monke
     daemon.reconcile_parts()
     main = daemon._main.agent
     assert "Notes you can read" not in main.preamble()
-    notes.write("communal", "desktop-windows", "SECRET-TEXT")
-    notes.write("main", "my-plans", "MORE-TEXT")
+    notes.write("communal", "desktop-windows", "SECRET-TEXT", reader=notes.PERSON)
+    notes.write("main", "my-plans", "MORE-TEXT", reader=notes.PERSON)
     daemon.reconcile_parts()
     text = main.preamble()
     assert "- Communal: desktop-windows\n- Your own: my-plans" in text
     assert "SECRET-TEXT" not in text and "MORE-TEXT" not in text
     told = main.cancelled
-    notes.append("communal", "desktop-windows", "more")
+    notes.append("communal", "desktop-windows", "more", reader=notes.PERSON)
     daemon.reconcile_parts()
     assert main.cancelled == told, "a note's text changing restarts nobody"
 

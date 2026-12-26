@@ -547,12 +547,16 @@ case "${1:-status}" in
     # Moving, copying and combining notes (phase M13): a note goes with its
     # past versions and its record entry (rev, author, taint, lock). Into
     # Communal, out of a quarantined agent, or a note that may hold text from
-    # web pages needs --confirm. Only the person does this: an agent running
-    # it is asked at every level (the orders guard). One folder's notes are
+    # web pages needs --confirm. Who reads a note is changed here too, and
+    # reads as the person: an agent running any of it, reading included, is
+    # asked at every level (the orders guard). One folder's notes are
     # `agentvoice agents notes TARGET ...`.
     #   agentvoice notes lanes [--json]          every folder's notes
     #   agentvoice notes move|copy FROM NAME TO [--confirm]
     #   agentvoice notes combine TARGET INTO NAME NAME...
+    #   agentvoice notes readers HOME NAME add|remove|set ID... | all|each|none
+    #                              [--was LIST] [--rev N] [--confirm] [--json]
+    #   agentvoice notes search [--json]         the words on stdin
     #   agentvoice notes undo OP | history [--json]
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
     PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
@@ -623,6 +627,7 @@ case "${1:-status}" in
     #   agentvoice agents revert TARGET FILE [VERSION] | ack TARGET FILE
     #   agentvoice agents notes TARGET list|show|write|lock|unlock|history|
     #                              version|restore|folder [NAME [VERSION]]
+    #                              [--readers LIST] [--was LIST]
     #   agentvoice agents traits get ID | set ID [--base STAMP] | apply
     #                              the trait chips' line (JSON on stdin)
     #   agentvoice agents templates [--json]   starters for an empty box
