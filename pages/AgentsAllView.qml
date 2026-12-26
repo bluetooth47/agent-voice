@@ -51,7 +51,7 @@ Column {
     // The rows are by place, not by agent: the focus follows the agent.
     Qt.callLater(function() {
       var row = agentRows.itemAt(to + 1)
-      if (row) row.grip.forceActiveFocus()
+      if (row) row["grip"].forceActiveFocus()
     })
     return true
   }
