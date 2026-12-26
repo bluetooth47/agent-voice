@@ -147,6 +147,10 @@ ShellRoot {
       },
       function() {
         overlay.check(overlay.cardTitle() === "Sora" && overlay.collab() !== null, "picked from the list, Sora's card is up")
+        var f = overlay.pageScroll, c = overlay.named("agentCard")
+        var y = c.mapToItem(f.contentItem, 0, 0).y
+        overlay.check(y >= f.contentY - 1 && y < f.contentY + f.height / 2 + 1,
+                      "and in view (card " + Math.round(y) + ", page at " + Math.round(f.contentY) + ")")
         overlay.click(overlay.chipIn("Hands work to other agents", "Quietly"), "Sora Quietly")
       },
       function() {
@@ -205,6 +209,14 @@ ShellRoot {
         overlay.check(JSON.stringify(overlay.saved("crewQuarantine")) === JSON.stringify(["sora"]), "Sora is quarantined, and only Sora")
       },
       function() {
+        var p = overlay.crewPage()
+        p.commit([{ from: "main", to: "sora", allow: ["ask", "delegate"], askFirst: false },
+                  { from: "sora", to: "main", allow: ["ask"], askFirst: false }], p.quarantine, "two links")
+      },
+      function() {
+        overlay.check(overlay.says("main").indexOf("reaches Sora (ask),") >= 0,
+                      "no work to one that takes questions only: " + overlay.says("main"))
+        overlay.check(overlay.says("sora").indexOf("reaches nobody") >= 0, "a quarantined agent reaches nobody")
         overlay.check(overlay.says("sora").indexOf("hands on: nothing") >= 0 && overlay.says("sora").indexOf("chats: none") >= 0,
                       "Sora's line says what she can do now: " + overlay.says("sora"))
         overlay.log("final")
@@ -313,6 +325,9 @@ ShellRoot {
         overlay.check(p.pendingQuarantine === overlay.ids[2] && overlay.saved("crewQuarantine").length === 0,
                       "the drop asks first and saves nothing yet")
         overlay.check(overlay.button("Quarantine") !== null, "the confirm is up: " + p.quarantineQuestion(overlay.ids[2]))
+        var f = overlay.pageScroll, q = overlay.button("Cancel"), y = q ? q.mapToItem(f.contentItem, 0, 0).y : -1
+        overlay.check(q !== null && y >= f.contentY - 1 && y + q.height <= f.contentY + f.height + 1,
+                      "and in view (Cancel " + Math.round(y) + ", page at " + Math.round(f.contentY) + ")")
       },
       function() { overlay.click(overlay.button("Quarantine"), "Quarantine: confirm") },
       function() {

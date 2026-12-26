@@ -1417,7 +1417,45 @@ Column {
     var words = { off: "off", ask: "ask me first", announce: "announce", allow: "quietly" }
     return words.hasOwnProperty(a.collaboration) ? words[a.collaboration] : words.ask
   }
-  function takesWork(a) { return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only" }
+  function takesWork(a) {
+    if (!page.readable) return "nothing"
+    return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only"
+  }
+  // Every voice agent as it is now, for who can reach whom.
+  Instantiator {
+    id: contexts
+    model: page.ids
+    delegate: AgentContext { required property var modelData; s: page.s; agentId: modelData }
+  }
+  function contextOf(id) {
+    for (var i = 0; i < contexts.count; i++) {
+      var c = contexts.objectAt(i)
+      if (c && c.agentId === id) return c
+    }
+    return null
+  }
+  // Who an agent can reach now, not only along which links: nobody when it
+  // starts nothing, no application agent the daemon keeps for the person,
+  // and no work to one that takes questions only.
+  function startsNothing(id) {
+    var a = contextOf(id)
+    return a !== null && ["off", "cannot", "nothing"].indexOf(handsOn(a)) >= 0
+  }
+  function carriedNow(to, allow) {
+    if (isFocusedApp(to)) return []
+    var a = contextOf(to)
+    return a === null || a.acceptsWork ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
+  }
+  function reachNow(id) {
+    if (startsNothing(id)) return []
+    return reachOf(id).map(function(r) { return { id: r.id, allow: carriedNow(r.id, r.allow) } })
+                      .filter(function(r) { return r.allow.length > 0 })
+  }
+  function reachedNow(id) {
+    return reachedBy(id).filter(function(r) { return !startsNothing(r.id) })
+                        .map(function(r) { return { id: r.id, allow: carriedNow(id, r.allow) } })
+                        .filter(function(r) { return r.allow.length > 0 })
+  }
   function searches(a) {
     if (!page.readable || page.isQuarantined(a.agentId) || programs.chatsPrograms.indexOf(a.program) < 0) return "none"
     var words = { off: "off", own: "its own and shared", all: "every chat" }
@@ -1428,9 +1466,12 @@ Column {
     page.select({ kind: "agent", id: id })
     Qt.callLater(page.revealAgent)
   }
+  // The card may have been hidden until now: a Column places it only at the
+  // next frame, so it is placed before anything measures it.
   function revealAgent() {
     var f = page.s.pageScroll
     if (!f || !agentCard.visible) return
+    page.forceLayout()
     var y = agentCard.mapToItem(f.contentItem, 0, 0).y
     if (y < f.contentY || y > f.contentY + f.height / 2)
       f.contentY = Math.max(0, Math.min(y - Style.space(8), f.contentHeight - f.height))
@@ -2460,7 +2501,7 @@ Column {
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand. A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (right) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it." +
+      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand. A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (beside the map, or under a narrow one) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it." +
             (page.plan.lines.length ? " " + page.plan.linkCount + (page.plan.linkCount === 1 ? " saved link is" : " saved links are") + " drawn as " + page.plan.lines.length + (page.plan.lines.length === 1 ? " line." : " lines.") : "")
       color: page.s.dim
       font.family: page.s.fontFamily
@@ -2833,6 +2874,7 @@ Column {
       target: page
       function onPendingQuarantineChanged() {
         Qt.callLater(function() {
+          page.forceLayout()
           if (page.pendingQuarantine !== "" && page.pendingQuarantine === agentInspector.aid) quarantineButton.arm()
         })
       }
@@ -3030,7 +3072,7 @@ Column {
           width: parent.width
           wrapMode: Text.WordWrap
           textFormat: Text.PlainText
-          text: "Can reach: " + page.reachWords(page.reachOf(arow.aid))
+          text: "Can reach: " + page.reachWords(page.reachNow(arow.aid))
           color: page.s.dim
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.caption
@@ -3039,7 +3081,7 @@ Column {
           width: parent.width
           wrapMode: Text.WordWrap
           textFormat: Text.PlainText
-          text: "Reached by: " + page.reachWords(page.reachedBy(arow.aid))
+          text: "Reached by: " + page.reachWords(page.reachedNow(arow.aid))
           color: page.s.dim
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.caption
@@ -3142,7 +3184,7 @@ Column {
         visible: !agentInspector.app
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : "Can reach: " + page.reachWords(page.reachOf(agentInspector.aid))
+        text: agentInspector.aid === "" ? "" : "Can reach: " + page.reachWords(page.reachNow(agentInspector.aid))
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
@@ -3151,7 +3193,7 @@ Column {
         width: parent.width
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        text: agentInspector.aid === "" ? "" : "Reached by: " + page.reachWords(page.reachedBy(agentInspector.aid))
+        text: agentInspector.aid === "" ? "" : "Reached by: " + page.reachWords(page.reachedNow(agentInspector.aid))
         color: page.s.dim
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
@@ -3340,7 +3382,7 @@ Column {
         required property var modelData
         readonly property string aid: modelData
         readonly property bool held: page.isQuarantined(aid)
-        readonly property string reaches: "reaches " + page.reachWords(page.reachOf(aid))
+        readonly property string reaches: "reaches " + page.reachWords(page.reachNow(aid))
         readonly property var says: {
           var out = ["hands on: " + page.handsOn(who)]
           if (page.takesWork(who) !== "") out.push("takes: " + page.takesWork(who))
