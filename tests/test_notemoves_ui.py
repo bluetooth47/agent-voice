@@ -116,7 +116,7 @@ def test_the_screens_name_no_setting_and_read_the_lanes():
 def test_the_grid_opens_an_agents_own_notes_tab():
     src = (ROOT / "pages" / "CommunalPage.qml").read_text()
     assert 'onOpenElsewhere: function(id)' in src and 'goTo("agents", id, "notes")' in src
-    assert "ng.openElsewhere(agent.id)" in GRID.read_text()
+    assert "ng.openElsewhere(id)" in GRID.read_text()
 
 
 READERS = ["isList", "ids", "who", "readersArg", "reads", "onlyReader", "name", "join"]
@@ -148,7 +148,7 @@ console.log(JSON.stringify([who(r), readersArg(r), reads({{readers: r}}, "main")
      {"id": "sora", "label": "Sora"}, "Two of this name"),
     ({"name": "x", "readers": "all"}, {"id": "sora", "label": "Sora"}, "Clear Every agent"),
     ({"name": "x", "readers": "all"}, None, ""),
-    ({"name": "x", "readers": []}, {"id": "n", "label": "New", "folder": False}, "no folder"),
+    ({"name": "x", "readers": []}, {"id": "n", "label": "New", "kind": "voice", "folder": False}, "no folder"),
     ({"name": "x", "readers": []}, {"id": "sora", "label": "Sora", "folder": True}, "")])
 def test_why_a_box_of_the_grid_cannot_be_changed(note, agent, why):
     got = run_js(GRID, ["reasonFor"], f"""
@@ -159,14 +159,15 @@ console.log(JSON.stringify(reasonFor({json.dumps(note)}, {json.dumps(agent)})));
 
 def test_typed_text_is_kept_before_a_save_can_be_refused():
     fn = function_source(EDITOR, "save")
-    assert 0 <= fn.index("stash()") < fn.index('noteNote = "Give the note a name')
+    assert 0 <= fn.index("stash()") < fn.index('refuse("Give the note a name')
     assert "if (isOpen && box.dirty) box.commit()" in function_source(EDITOR, "leave")
     panel = scan(PANEL).nocomment
     assert "editor.leave()" in panel
     # A draft goes only when it has landed, was typed back out, or is discarded.
     drops = {h for h, _ in calls_of(EDITOR, "drop")}
     assert drops == {"function stash", "function discardDraft", "function shown", "function saved",
-                     "function reloadTheirs", "function close"}, drops
+                     "function reloadTheirs", "function close",
+                     "function follow", "function asNew"}, drops
 
 
 def test_the_grid_is_not_rebuilt_under_the_keyboard():
@@ -174,3 +175,22 @@ def test_the_grid_is_not_rebuilt_under_the_keyboard():
     tick that came back."""
     src = scan(GRID).nocomment
     assert "model: ng.rows.length" in src and "model: ng.agents.length" in src
+
+
+def test_a_change_is_busy_until_its_answer_is_judged():
+    """The answer is judged a moment after the command stops; another one
+    started in that gap would take its place and lose it."""
+    mover = scan(MOVER).nocomment
+    assert "!runner.done || !combiner.done || !undoer.done" in mover
+    assert "readonly property bool saving: writer.running || !writer.done" in scan(EDITOR).nocomment
+    assert "paused: mover.busy" in scan(GRID).nocomment and "paused: mover.busy" in scan(PANEL).nocomment
+
+
+def test_a_new_communal_note_is_never_made_for_every_agent_by_default():
+    assert 'newReaders || "@none"' in function_source(EDITOR, "save")
+
+
+def test_only_an_agent_that_needs_a_folder_is_refused_for_having_none():
+    for path in (PANEL, GRID):
+        src = scan(path).nocomment
+        assert src.count('.kind === "voice" &&') >= 1, path.name

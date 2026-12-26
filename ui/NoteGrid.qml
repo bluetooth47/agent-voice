@@ -96,7 +96,7 @@ Column {
     if (n.readers === null) return n.name + " is closed: who reads it cannot be read, so no agent does."
     if (a === null) return ""
     if (n.readers === "all") return "Every agent has it. Clear Every agent to choose."
-    if (a.folder === false && !reading.reads(n, a.id))
+    if (a.kind === "voice" && a.folder === false && !reading.reads(n, a.id))
       return a.label + " has no folder yet, so nothing can be shared with it until it does."
     return ""
   }
@@ -139,6 +139,10 @@ Column {
     query = text.trim()
     hits = null
     moreHits = false
+    runSearch()
+  }
+  // Again on every new reading: a tick can move a note to another folder.
+  function runSearch() {
     if (query === "") return
     if (searcher.running) { searcher.again = true; return }
     searcher.forQuery = query
@@ -172,7 +176,8 @@ Column {
   }
   function copyFor(id) {
     var n = editor.entry
-    if (n === null || editor.holding || editor.saving) return
+    if (n === null) return
+    if (editor.unsaved || editor.saving) { mover.note = "Save " + n.name + ", or discard what you typed in it, first."; return }
     mover.makeCopy(n, id)
     copying = false
   }
@@ -210,7 +215,7 @@ Column {
     home: "communal"
     active: ng.active
     // Later, not here: what is read out of `got` is not yet the new reading.
-    onGotChanged: Qt.callLater(function() { ng.useLink(); editor.sync() })
+    onGotChanged: Qt.callLater(function() { ng.useLink(); ng.runSearch(); editor.sync() })
     onAppliedChanged: { if (!mover.busy && mover.pending === null) ng.waiting = ""; Qt.callLater(editor.sync) }
   }
 
@@ -221,7 +226,7 @@ Column {
     property bool again: false
     stdinEnabled: true
     onStarted: { write(searcher.pending); searcher.pending = "" }
-    onRunningChanged: if (!running && again) { again = false; Qt.callLater(function() { ng.search(ng.query) }) }
+    onRunningChanged: if (!running && again) { again = false; Qt.callLater(ng.runSearch) }
     stdout: StdioCollector {
       onStreamFinished: {
         if (searcher.forQuery !== ng.query) return
@@ -254,6 +259,13 @@ Column {
         if (!d) return
         if (typeof d.rev === "number") ng.actionNote = "Put back: " + d.name + "."
         else if (d.error) ng.actionNote = "Not put back: " + String(d.error.message)
+      }
+    }
+    stderr: StdioCollector {
+      onStreamFinished: {
+        var t = String(text).trim()
+        if (t.indexOf("conflict:") === 0) ng.actionNote = "Not put back: the notes changed since they were read. Try again."
+        else if (t.indexOf("agentvoice ") === 0) ng.actionNote = "Not put back: " + reading.err(t)
       }
     }
     onRunningChanged: if (!running) reading.refresh()
@@ -326,6 +338,11 @@ Column {
       onChanged: reading.refresh()
       onPendingChanged: if (pending === null && !busy && reading.current) ng.waiting = ""
       onDone: function(d) {
+        if (ng.hits !== null && ng.hits[d.from + "/" + d.name] === true) {
+          var h = Object.assign({}, ng.hits)
+          h[d.home + "/" + d.name] = true
+          ng.hits = h
+        }
         if (d.action !== "copy" && editor.noteName === d.name &&
             (editor.noteHome === d.from || editor.noteHome === d.home)) editor.follow(d.home, d.rev)
       }
@@ -436,7 +453,11 @@ Column {
                   foreground: ng.foreground
                   dim: ng.foreground
                   font.family: ng.fontFamily
-                  onActivated: if (agent && editor.mayLeave()) ng.openElsewhere(agent.id)
+                  onActiveFocusChanged: if (activeFocus) ng.reveal(index)
+                  onActivated: {
+                    var id = agent ? agent.id : ""
+                    if (id !== "" && editor.mayLeave(function() { ng.openElsewhere(id) })) ng.openElsewhere(id)
+                  }
                 }
                 Text {
                   width: parent.width
@@ -640,6 +661,7 @@ Column {
     }
 
     NoteEditor {
+      paused: mover.busy
       id: editor
       width: parent.width
       reading: reading

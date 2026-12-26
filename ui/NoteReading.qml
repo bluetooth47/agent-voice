@@ -92,11 +92,13 @@ Item {
   }
 
   function refresh() {
+    if (!active) return
     wanted++
     read()
     list()
   }
   function read() {
+    if (!active) return
     if (lanesRunner.running) { lanesRunner.again = true; return }
     lanesRunner.gen = wanted
     lanesRunner.answered = false
@@ -104,7 +106,7 @@ Item {
     lanesRunner.running = true
   }
   function list() {
-    if (home === "") return
+    if (home === "" || !active) return
     listOne(ownLister, home)
     if (home !== "communal") listOne(sharedLister, "communal")
   }
@@ -118,7 +120,7 @@ Item {
 
   onHomeChanged: { own = null; shared = null; if (active) refresh() }
   // Off screen nothing is kept: coming back shows a new reading, not old ticks.
-  onActiveChanged: { if (active) refresh(); else { got = null; wanted++ } }
+  onActiveChanged: { if (active) refresh(); else { got = null; own = null; shared = null; wanted++ } }
   Component.onCompleted: if (active) refresh()
 
   Timer {

@@ -42,7 +42,9 @@ Column {
   property var last: null                 // { op, text }
   property string said: ""
   property string note: ""
-  readonly property bool busy: runner.running || combiner.running || undoer.running
+  // Until the answer has been judged, a moment after its command stops.
+  readonly property bool busy: runner.running || combiner.running || undoer.running ||
+                               !runner.done || !combiner.done || !undoer.done
 
   signal changed()
   // A change landed, as the daemon answered it.
@@ -86,8 +88,9 @@ Column {
   }
   // The confirmed one: only ever from the ToolConfirm below.
   function transferNote(p) {
+    if (p === null) return
+    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pending = null
-    if (busy || p === null) return
     launch(p.job, ["agentvoice", "notes"].concat(p.job.argv, ["--json", "--confirm"]))
   }
   function question(job, error) {
@@ -135,7 +138,8 @@ Column {
   }
   // Combine: always asked. `parts`: notes of one home, the first kept.
   function askCombine(parts) {
-    if (busy || !parts || parts.length < 2) return
+    if (busy) { note = "Still doing the last change; try again in a moment."; return }
+    if (!parts || parts.length < 2) { note = "Pick two notes that are still here."; return }
     note = ""
     pending = null
     pendingCombine = { home: parts[0].home, into: parts[0].name,
@@ -147,8 +151,9 @@ Column {
   }
   // The confirmed one: only ever from the Combine ToolConfirm below.
   function combineNotes(c) {
+    if (c === null) return
+    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pendingCombine = null
-    if (busy || c === null) return
     combiner.home = c.home
     combiner.into = c.into
     combiner.scope = scope

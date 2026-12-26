@@ -71,7 +71,19 @@ Column {
   readonly property var nameInput: nameLoader.item
   readonly property string newName: nameInput ? String(nameInput.text).trim() : ""
   readonly property bool validName: /^[a-z0-9][a-z0-9-]{0,47}$/.test(newName)
-  readonly property bool saving: writer.running
+  // Until the ending save has been judged, a moment after it stops.
+  readonly property bool saving: writer.running || !writer.done
+  // Something in the box that is not on disk.
+  readonly property bool unsaved: holding || (creating ? box.text.trim() !== "" || newName !== ""
+                                              : noteLoaded && box.text.trim() !== noteText.trim())
+  // The screen is changing notes itself: what a reading says meanwhile waits.
+  property bool paused: false
+  // Where to go once the save under way has landed.
+  property var afterSave: null
+  // A save was just refused (by this very click): Close does not discard yet.
+  property bool justRefused: false
+  // The note typed into is not there any more.
+  property bool noteGone: false
 
   // The note on disk changed (saved, restored or locked): read again.
   signal changed()
@@ -96,7 +108,7 @@ Column {
       Drafts.put(key(), { home: noteHome, name: creating ? newName : noteName, creating: creating,
                           text: t, rev: noteRev, was: noteReaders })
       draftTick++
-    } else if (Drafts.get(key()) !== null && !writer.running) {
+    } else if (Drafts.get(key()) !== null && !saving) {
       Drafts.drop(key())
       holding = false; held = ""
       draftTick++
@@ -114,16 +126,17 @@ Column {
     ed.forceActiveFocus()                // out of the box, so a read can land
     noteText = ""; noteRev = -1; noteReaders = null; noteLoaded = false
     holding = false; held = ""; conflictRev = -1; conflictReaders = null; noteNote = ""; justSaved = false
-    hasQueued = false; queued = ""
+    hasQueued = false; queued = ""; afterSave = null; noteGone = false
     showHistory = false; versions = []; viewing = ""; viewingText = ""
     box.reset("")
     resetting = false
   }
   // Unsaved text goes first: false when the box cannot be left yet, and says why.
-  function mayLeave() {
+  // With a save in the air, `then` is done once it has landed.
+  function mayLeave(then) {
     if (!isOpen) return true
     if (box.dirty) box.commit()
-    if (writer.running) { noteNote = "Still saving; try again in a moment."; return false }
+    if (saving) { afterSave = then || null; noteNote = "Saving first…"; return false }
     if (holding) { noteNote = "Save this note, or discard what you typed, first."; return false }
     return true
   }
@@ -136,7 +149,7 @@ Column {
   }
   function openNote(home, name) {
     if (noteHome === home && noteName === name && !creating) return true
-    if (!mayLeave()) return false
+    if (!mayLeave(function() { ed.openNote(home, name) })) return false
     clearEditor()
     creating = false
     noteHome = home
@@ -153,7 +166,7 @@ Column {
     return true
   }
   function startNew(home) {
-    if (!mayLeave()) return false
+    if (!mayLeave(function() { ed.startNew(home) })) return false
     clearEditor()
     noteName = ""
     creating = false                     // the Loader makes a fresh name field
@@ -178,7 +191,8 @@ Column {
   function focusFirst() { closeButton.forceActiveFocus() }
   function close() {
     // Said on the button: closing over unsaved text discards it.
-    if (writer.running) { noteNote = "Still saving; close again in a moment."; return }
+    if (saving) { afterSave = function() { ed.close() }; noteNote = "Saving first…"; return }
+    if (justRefused) return
     if (isOpen) { Drafts.drop(key()); draftTick++ }
     clearEditor()
     noteName = ""; creating = false; noteHome = ""
@@ -187,13 +201,16 @@ Column {
   // changed here): the box goes with it and keeps its text.
   function follow(home, rev) {
     if (!isOpen || creating) return
+    var d = Drafts.get(key())
+    if (d !== null) Drafts.drop(key())
     noteHome = home
+    if (d !== null) { d.home = home; Drafts.put(key(), d); draftTick++ }
     if (rev !== undefined) noteRev = rev
     read()
   }
   // After each new reading of the notes.
   function sync() {
-    if (!isOpen || creating || !noteLoaded || writer.running || !reading || !reading.current) return
+    if (!isOpen || creating || !noteLoaded || saving || paused || !reading || !reading.current) return
     var e = reading.find(noteHome, noteName)
     var busy = box.editing || holding
     if (e === null) {
@@ -215,7 +232,11 @@ Column {
     loader.running = true
   }
   function shown(d) {
-    if (d.error) { noteNote = String(d.error.message); return }
+    if (d.error) {
+      noteGone = holding
+      noteNote = String(d.error.message) + (holding ? ". What you typed is kept." : "")
+      return
+    }
     if (typeof d.text !== "string") return
     var readers = d.readers === undefined ? null : d.readers
     if (holding) {
@@ -242,6 +263,23 @@ Column {
     resetting = false
     if (showHistory) loadHistory()
   }
+  function refuse(why) {
+    noteNote = why
+    justRefused = true
+    Qt.callLater(function() { ed.justRefused = false })
+  }
+  // What was typed for a note that is gone, as a new one.
+  function asNew() {
+    var home = noteHome, t = box.text
+    Drafts.drop(key()); draftTick++
+    clearEditor()
+    noteName = ""; noteHome = home; creating = true; noteLoaded = true
+    resetting = true
+    held = t; holding = true
+    box.reset(t)
+    resetting = false
+    noteNote = "Give it a name, then Save."
+  }
   function save(t) {
     if (!isOpen) return
     var name = creating ? newName : noteName
@@ -249,21 +287,23 @@ Column {
     // Ctrl+S or Save once fixed.
     held = t; holding = true
     stash()
-    if (name === "") { noteNote = "Give the note a name first, then Save."; return }
+    if (name === "") { refuse("Give the note a name first, then Save."); return }
     if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
-      noteNote = "A note's name is 1 to 48 characters of a–z, 0–9 and -, starting with a letter or digit."
+      refuse("A note's name is 1 to 48 characters of a–z, 0–9 and -, starting with a letter or digit.")
       return
     }
-    if (creating && taken(name) !== "") { noteNote = taken(name); return }
-    if (!creating && !noteLoaded) { noteNote = "Still reading the note; save again in a moment."; return }
+    if (creating && taken(name) !== "") { refuse(taken(name)); return }
+    if (!creating && !noteLoaded) { refuse("Still reading the note; save again in a moment."); return }
     if (Array.from(t).length > 20000) {
-      noteNote = "Not saved: " + Array.from(t).length + " characters, and a note holds at most 20000."
+      refuse("Not saved: " + Array.from(t).length + " characters, and a note holds at most 20000.")
       return
     }
-    if (writer.running) { queued = t; hasQueued = true; queuedSession = session; return }
+    if (saving) { queued = t; hasQueued = true; queuedSession = session; return }
     noteNote = ""; justSaved = false
     var args = ["write", name, "--line", "--json"]
-    if (creating && newReaders !== "") args = args.concat(["--readers", newReaders])
+    // A new Communal note is read by no agent unless the screen says.
+    if (creating && noteHome === "communal") args = args.concat(["--readers", newReaders || "@none"])
+    else if (creating && newReaders !== "") args = args.concat(["--readers", newReaders])
     // A new note has no rev: the daemon then refuses if one of that name exists.
     if (!creating && noteRev >= 0) args = args.concat(["--base", String(noteRev)])
     var was = creating ? "" : reading.readersArg(noteReaders)
@@ -326,7 +366,10 @@ Column {
       }
     }
     changed()
-    if (hasQueued && !writer.running) {
+    var then = afterSave
+    afterSave = null
+    if (then && mine && !hasQueued && !holding) then()
+    if (hasQueued && !saving) {
       var next = queued
       var go = queuedSession === session && conflictRev < 0
       hasQueued = false; queued = ""
@@ -357,15 +400,16 @@ Column {
     locker.running = true
   }
   function loadHistory() {
-    if (noteName === "" || historian.running) return
+    if (noteName === "") return
+    if (historian.running) { historian.again = true; return }
     historian.session = session
     historian.command = cli(noteHome, ["history", noteName, "--json"])
     historian.running = true
   }
   function view(version) {
-    if (versioner.running) return
     viewing = version
     viewingText = ""
+    if (versioner.running) { versioner.again = true; return }
     versioner.session = session
     versioner.version = version
     versioner.command = cli(noteHome, ["version", noteName, version, "--json"])
@@ -431,6 +475,8 @@ Column {
   Process {
     id: historian
     property int session: 0
+    property bool again: false
+    onRunningChanged: if (!running && again) { again = false; Qt.callLater(ed.loadHistory) }
     stdout: StdioCollector {
       onStreamFinished: {
         if (historian.session !== ed.session) return
@@ -444,6 +490,8 @@ Column {
     id: versioner
     property int session: 0
     property string version: ""
+    property bool again: false
+    onRunningChanged: if (!running && again) { again = false; Qt.callLater(function() { ed.view(ed.viewing) }) }
     stdout: StdioCollector {
       onStreamFinished: {
         if (versioner.session !== ed.session || versioner.version !== ed.viewing) return
@@ -463,6 +511,15 @@ Column {
         if (restorer.session !== ed.session || !d) return
         if (typeof d.rev === "number") { ed.viewing = ""; ed.noteNote = "Restored."; ed.read() }
         else if (d.error) ed.noteNote = "Not restored: " + String(d.error.message)
+      }
+    }
+    // A change meanwhile is said on stderr alone.
+    stderr: StdioCollector {
+      onStreamFinished: {
+        var t = String(text).trim()
+        if (restorer.session !== ed.session) return
+        if (t.indexOf("conflict:") === 0) ed.noteNote = "Not restored: it changed since it was read. Try again."
+        else if (t.indexOf("agentvoice ") === 0) ed.noteNote = "Not restored: " + ed.reading.err(t)
       }
     }
     onRunningChanged: if (!running) ed.changed()
@@ -502,7 +559,10 @@ Column {
       foreground: ed.foreground
       font.family: ed.fontFamily
       // Not with a save in the air: opening another page drops it.
-      onActivated: if (ed.mayLeave()) ed.whoReads(ed.noteHome, ed.noteName)
+      onActivated: {
+        var home = ed.noteHome, name = ed.noteName
+        if (ed.mayLeave(function() { ed.whoReads(home, name) })) ed.whoReads(home, name)
+      }
     }
     ActionButton {
       visible: ed.lockable
@@ -574,7 +634,7 @@ Column {
   Text {
     width: parent.width
     visible: text !== ""
-    text: writer.running ? "Saving…"
+    text: ed.saving ? "Saving…"
           : loader.running && !ed.noteLoaded ? "Reading…"
           : ed.holding && ed.noteNote === "" ? "Unsaved"
           : ed.justSaved ? "Saved · agents read it from their next look"
@@ -601,12 +661,12 @@ Column {
     ActionButton {
       text: "Save"
       bordered: true
-      enabled: !writer.running
+      enabled: !ed.saving
       foreground: ed.foreground
       fontFamily: ed.fontFamily
       // The click's blur has already started this save when there was
       // anything to save; a second one would be the same text again.
-      onClicked: if (!writer.running) ed.save(box.text.trim())
+      onClicked: if (!ed.saving) ed.save(box.text.trim())
     }
     ActionButton {
       visible: ed.conflictRev >= 0
@@ -623,6 +683,14 @@ Column {
       foreground: ed.foreground
       fontFamily: ed.fontFamily
       onClicked: ed.reloadTheirs()
+    }
+    ActionButton {
+      visible: ed.noteGone && !ed.creating
+      text: "Save as a new note"
+      bordered: true
+      foreground: ed.foreground
+      fontFamily: ed.fontFamily
+      onClicked: ed.asNew()
     }
     ActionButton {
       visible: !ed.creating

@@ -6,7 +6,7 @@
 //
 //   headless.sh --state bench/preview/states/agents.json \
 //     --config bench/preview/configs/transfer3.json --scratch-data \
-//     --wait 200 --out /tmp/me/nm notemoves
+//     --wait 215 --out /tmp/me/nm notemoves
 //   grep PREVIEW /tmp/me/nm.log
 //
 // Every check reads what the daemon says now, not what was clicked. DONE
@@ -318,6 +318,24 @@ ShellRoot {
       step("(the link)", function() { click(named("Change who reads seeds"), "who") },
            function() { return grid() !== null && editor() !== null && editor().noteName === "seeds" &&
                                overlay.noteLink === null && grid().rows.length === 1 })
+
+      step("a tick while searching leaves the note in the list", function() {
+             var f = find(content(), function(i) { return i.placeholder === "Search every note" })
+             f.text = "compost"; f.searched("compost") },
+           function() { return grid().hits !== null && named("Theo reads compost") !== null })
+      step("(ticked, though it moves to the shared folder)",
+           function() { click(cell("Sora reads compost"), "Sora/compost"); },
+           function() { return !mover().busy })
+      step("still listed after Hazel is ticked", function() { click(cell("Hazel reads compost"), "Hazel/compost") },
+           function() { var m = mover(); if (m.pending !== null) { m.pending = null; return false }
+                        return !m.busy && named("Theo reads compost") !== null })
+      step("Close over a new note with no name keeps what was typed",
+           function() { click(button("New note"), "New note") },
+           function() { return editor() !== null && editor().creating && box() !== null })
+      step("(typed, then Close)", function() { box().reset("Not to be lost."); editor().stash(); editor().save("Not to be lost."); editor().close() },
+           function() { return editor() !== null && box().text === "Not to be lost." && editor().noteNote !== "" })
+      step("and Discard and close then discards it", function() { click(button("Discard and close"), "Discard") },
+           function() { return editor() === null })
 
       // --- a damaged record ------------------------------------------------------
       step("a damaged shared record is drawn closed",

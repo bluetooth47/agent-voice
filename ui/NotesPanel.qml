@@ -52,7 +52,7 @@ Column {
     return null
   }
   // "" or why nothing can be shared with it here.
-  readonly property string noFolder: me !== null && me.folder === false
+  readonly property string noFolder: me !== null && me.kind === "voice" && me.folder === false
                                      ? owner + " has no folder yet, so nothing can be shared with it until it does."
                                      : ""
   readonly property var visibleNotes: reading.notes.filter(function(n) {
@@ -205,6 +205,14 @@ Column {
         else if (d.error) np.actionNote = "Not put back: " + String(d.error.message)
       }
     }
+    stderr: StdioCollector {
+      onStreamFinished: {
+        var t = String(text).trim()
+        if (goneRestorer.forTarget !== np.target) return
+        if (t.indexOf("conflict:") === 0) np.actionNote = "Not put back: the notes changed since they were read. Try again."
+        else if (t.indexOf("agentvoice ") === 0) np.actionNote = "Not put back: " + reading.err(t)
+      }
+    }
     onRunningChanged: if (!running) reading.refresh()
   }
   Process {
@@ -288,9 +296,12 @@ Column {
       onDone: function(d) {
         if (d.action !== "copy" && editor.noteName === d.name &&
             (editor.noteHome === d.from || editor.noteHome === d.home)) {
-          if (d.readers !== "all" && d.readers !== undefined && d.readers.indexOf(np.target) < 0 &&
-              !editor.holding) editor.close()
-          else editor.follow(d.home, d.rev)
+          var lost = d.readers !== "all" && d.readers !== undefined && d.readers.indexOf(np.target) < 0
+          if (lost && !editor.unsaved && !editor.saving) editor.close()
+          else {
+            editor.follow(d.home, d.rev)
+            if (lost) editor.noteNote = np.owner + " no longer reads this note; what you typed is still here."
+          }
         }
       }
       onCombined: function(home, into) {
@@ -497,6 +508,7 @@ Column {
           font.pixelSize: Style.font.caption
         }
         NoteEditor {
+          paused: mover.busy
           id: editor
           width: parent.width
           reading: reading
