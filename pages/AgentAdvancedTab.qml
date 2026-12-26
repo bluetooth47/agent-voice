@@ -84,7 +84,7 @@ Column {
     page.resetAt = page.index
     page.run = null; page.told = null; page.revealPrompt = false; page.flagVerdicts = []
     page.runError = ""; page.toldError = ""
-    page.envNames = []; page.envProblem = ""
+    page.envNames = []; page.envRefused = ({}); page.envProblem = ""
     clearDrafts()
     if (page.active) page.wake()
   }
@@ -345,6 +345,13 @@ Column {
   property var envNames: []
   property string envProblem: ""
   property string envNote: ""
+  // Names a launch would refuse, with why: only a hand edit of the file
+  // makes one, and it stops the program from starting.
+  property var envRefused: ({})
+  function envWhy(name) {
+    return Object.prototype.hasOwnProperty.call(page.envRefused, name) ? String(page.envRefused[name]) : ""
+  }
+  readonly property bool anyEnvRefused: page.envNames.some(function(n) { return page.envWhy(String(n)) !== "" })
   function loadEnv() {
     if (envLister.running || page.reserved) return
     envLister.forAgent = page.target
@@ -361,6 +368,7 @@ Column {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         if (!d || !Array.isArray(d.names) || envLister.forAgent !== page.target) return
+        page.envRefused = d.refused || ({})
         page.envNames = d.names
         page.envProblem = String(d.problem || "")
       }
@@ -786,18 +794,22 @@ Column {
                 Item {
                   id: envItem
                   required property var modelData
+                  readonly property string why: page.flagsOffered ? page.envWhy(String(modelData)) : ""
                   width: parent.width
-                  height: Math.max(envText.implicitHeight, envRemove.height)
+                  height: envRemove.armed ? envRemove.height : Math.max(envText.implicitHeight, envRemove.height)
                   Text {
                     id: envText
+                    // The question under Remove takes the row, and names the variable.
+                    visible: !envRemove.armed
                     anchors.left: parent.left
                     anchors.right: envRemove.left
                     anchors.rightMargin: Style.space(8)
                     anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
                     textFormat: Text.PlainText
-                    text: String(envItem.modelData) + "   · set" + (page.flagsOffered ? "" : ", not passed")
-                    color: page.s.foreground
+                    text: String(envItem.modelData) + (envItem.why !== "" ? "   · refused: " + envItem.why
+                          : "   · set" + (page.flagsOffered ? "" : ", not passed"))
+                    color: envItem.why !== "" ? page.s.urgent : page.s.foreground
                     font.family: "monospace"
                     font.pixelSize: Style.font.caption
                   }
@@ -816,6 +828,17 @@ Column {
                     onConfirmed: page.removeEnv(String(envItem.modelData))
                   }
                 }
+              }
+              Text {
+                width: parent.width
+                visible: page.flagsOffered && page.anyEnvRefused
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: "While a refused variable is here its program is not started at all: every turn says why. " +
+                      "Remove it."
+                color: page.s.urgent
+                font.family: page.s.fontFamily
+                font.pixelSize: Style.font.caption
               }
               Flow {
                 width: parent.width

@@ -56,6 +56,7 @@ StatTile 1.0 StatTile.qml
 StatusCard 1.0 StatusCard.qml
 TabStrip 1.0 TabStrip.qml
 TextLink 1.0 TextLink.qml
+TextSizeControl 1.0 TextSizeControl.qml
 Tip 1.0 Tip.qml
 ToggleChips 1.0 ToggleChips.qml
 ToggleRow 1.0 ToggleRow.qml
@@ -68,3 +69,4 @@ UndoToast 1.0 UndoToast.qml
 VoiceAgentRow 1.0 VoiceAgentRow.qml
 VoiceLibraryRow 1.0 VoiceLibraryRow.qml
 VoiceSlider 1.0 VoiceSlider.qml
+WindowGrip 1.0 WindowGrip.qml

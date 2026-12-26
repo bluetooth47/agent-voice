@@ -14,6 +14,7 @@ import "ui/TourSteps.js" as TourSteps
 import "ui/DefaultName.js" as DefaultName
 import "ui/GuideView.js" as GuideView
 import "ui/AgentTint.js" as AgentTint
+import "ui/WindowSize.js" as WindowSize
 import "pages"
 
 // Agent Voice settings, as a themed overlay.
@@ -1611,6 +1612,7 @@ Item {
     var note = shown.length === lists.length ? ""
                : shown.length === 0 ? "This part is not on screen right now, so there is nothing to light."
                : "Part of this is not on screen right now."
+    for (var n = 0; n < shown.length; n++) sidebar.bringIntoView(shown[n])
     // Into view, if it is not: the first lit control a little below the
     // top, or as much of it as fits.
     if (shown.length > 0 && formScroll.interactive) {
@@ -1834,6 +1836,7 @@ Item {
     return out
   }
   function reveal(r) {
+    foldDrawer()
     if (!r || typeof r !== "object") return
     searchNote = ""
     if (r.kind === "page" || String(r.anchor || "") === "") { goTo(String(r.page), ""); return }
@@ -1963,7 +1966,120 @@ Item {
   }
   // UI plan: the page list folded to a rail of icons, for a page that wants
   // the width (the Chats thread). Kept for the session, like the above.
+  //
+  // A window laid out narrow (small, or with large text) folds it by itself
+  // and puts back what was there when there is room again. Unfolded while
+  // narrow, it is a drawer over the page rather than a column beside it, and
+  // folds again once something is picked.
   property bool navCompact: false
+  readonly property bool navNarrow: opened && mode === "settings" && window.width > 0
+                                    && card.width < Style.space(620)
+  property bool navBefore: false
+  onNavNarrowChanged: {
+    if (navNarrow) { navBefore = navCompact; navCompact = true }
+    else navCompact = navBefore
+  }
+  readonly property bool navDrawer: navNarrow && !navCompact
+  function foldDrawer() { if (navDrawer) navCompact = true }
+  // The search box goes with the full sidebar, so a box that had the
+  // keyboard hands it on rather than leaving it nowhere.
+  onNavCompactChanged: {
+    if (!navCompact || !opened) return
+    for (var i = card.Window.activeFocusItem; i; i = i.parent)
+      if (i === settingsSearch) { card.forceActiveFocus(); return }
+  }
+
+  // --- the window's own size and text size --------------------------------------
+  // Kept in $XDG_STATE_HOME/agentvoice/window.json rather than shell.json: a
+  // drag must not rewrite the bar's settings. In window pixels, as dragged;
+  // 0 by 0 is the page's own size. What is kept is what was asked for: on a
+  // smaller screen it is drawn smaller and the file is left alone, so going
+  // back to the larger one brings it back. Only the settings use these: a
+  // permission card, first-run setup and the bar's popup stay as they are.
+  property int windowWidth: 0
+  property int windowHeight: 0
+  property int windowText: WindowSize.TEXT_NORMAL
+  readonly property bool windowChanged: windowWidth > 0 || windowText !== WindowSize.TEXT_NORMAL
+  readonly property string windowPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/agentvoice/window.json"
+  property string windowError: ""
+  // What a drag started from; a key press is a drag of one step.
+  property var resizeFrom: null
+  function beginResize() {
+    resizeFrom = { width: card.width * scene.scale, height: card.height * scene.scale,
+                   keptWidth: windowWidth, keptHeight: windowHeight }
+  }
+  function resizeBy(dx, dy) {
+    var f = resizeFrom
+    if (!f || (dx === 0 && dy === 0 && windowWidth === f.keptWidth && windowHeight === f.keptHeight)) return
+    windowWidth = WindowSize.side(f.keptWidth, f.width, dx, WindowSize.MIN_WIDTH, card.roomWidth)
+    windowHeight = WindowSize.side(f.keptHeight, f.height, dy, WindowSize.MIN_HEIGHT, card.roomHeight)
+    windowSave.restart()
+  }
+  function setWindowText(percent) {
+    var next = WindowSize.text(percent)
+    if (next === windowText) return
+    // The page keeps its place as near as a new layout allows.
+    var at = formScroll.contentHeight > 0 ? formScroll.contentY / formScroll.contentHeight : 0
+    windowText = next
+    Qt.callLater(function() {
+      formScroll.contentY = Math.max(0, Math.min(at * formScroll.contentHeight,
+                                                 formScroll.contentHeight - formScroll.height))
+    })
+    windowSave.restart()
+  }
+  function resetWindow() {
+    windowWidth = 0
+    windowHeight = 0
+    setWindowText(WindowSize.TEXT_NORMAL)
+    windowSave.restart()
+    card.forceActiveFocus()
+  }
+  // Ctrl and + or -, wherever the focus is in the window. Not Ctrl+0 for the
+  // way back: that is the tenth page.
+  function windowKey(e) {
+    if (mode !== "settings" || !(e.modifiers & Qt.ControlModifier)
+        || (e.modifiers & (Qt.AltModifier | Qt.MetaModifier))) return
+    var by = e.key === Qt.Key_Plus || e.key === Qt.Key_Equal ? 1
+             : e.key === Qt.Key_Minus || e.key === Qt.Key_Underscore ? -1 : 0
+    if (by === 0) return
+    setWindowText(windowText + by * WindowSize.TEXT_STEP)
+    e.accepted = true
+  }
+  function saveWindow() {
+    windowSave.stop()
+    windowFile.setText(WindowSize.stringify(windowWidth, windowHeight, windowText))
+  }
+  Timer { id: windowSave; interval: 400; onTriggered: root.saveWindow() }
+  Connections {
+    target: root
+    function onOpenedChanged() { if (!root.opened && windowSave.running) root.saveWindow() }
+  }
+  FileView {
+    id: windowFile
+    path: root.windowPath
+    printErrors: false
+    property bool retried: false
+    onLoaded: {
+      var w = WindowSize.parse(text())
+      root.windowWidth = w.width
+      root.windowHeight = w.height
+      root.windowText = w.text
+    }
+    onSaved: { retried = false; root.windowError = "" }
+    // The folder may not be there on a first save: made, then once more.
+    onSaveFailed: {
+      if (!retried) { retried = true; windowDir.running = true }
+      else {
+        retried = false
+        root.windowError = "The window's size and text size could not be saved, so they last until the shell restarts."
+      }
+    }
+  }
+  Process {
+    id: windowDir
+    command: ["mkdir", "-p", root.windowPath.replace(/\/[^\/]*$/, "")]
+    onExited: root.saveWindow()
+  }
   readonly property bool chatsShown: opened && mode === "settings" && page === "chats"
   // Open saved chat `id` on the Chats page; "" opens the page as it was.
   function showChat(id) {
@@ -2803,30 +2919,96 @@ Item {
     }
 
     Rectangle {
+      id: backdrop
       anchors.fill: parent
       color: root.scrim
+    }
+
+    // Everything drawn over the backdrop, scaled by the text size and laid
+    // out in the window divided by it: larger text is a page with less room,
+    // which reflows, not a picture of one enlarged. Omarchy's Style is not
+    // touched, so nothing else on the desktop changes.
+    //
+    // A page never reads the scale. Pointer sums inside go through
+    // mapToItem, and a lifted drag looks for this Item by its name.
+    Item {
+      id: scene
+      objectName: "settingsScene"
+      transformOrigin: Item.TopLeft
+      scale: root.mode === "settings" ? root.windowText / 100 : 1
+      width: parent.width / scale
+      height: parent.height / scale
+      Keys.onPressed: e => root.windowKey(e)
+
+      // Drop-downs, menus and tooltips are drawn in the window's overlay,
+      // not in here, so it is given the same scale and size. Qt maps the
+      // opener into it, so a popup's own x and y are never touched for that.
+      readonly property Item popups: QQC.Overlay.overlay
+      function fitPopups() {
+        if (!popups) return
+        popups.transformOrigin = Item.TopLeft
+        popups.scale = scale
+        popups.width = width
+        popups.height = height
+      }
+      onPopupsChanged: Qt.callLater(fitPopups)
+      onWidthChanged: Qt.callLater(fitPopups)
+      onHeightChanged: Qt.callLater(fitPopups)
+      onScaleChanged: Qt.callLater(fitPopups)
+      // Qt sizes it to the window again whenever the window is shown or
+      // changes size.
+      Connections {
+        target: scene.popups
+        function onWidthChanged() { Qt.callLater(scene.fitPopups) }
+        function onHeightChanged() { Qt.callLater(scene.fitPopups) }
+      }
+      // Omarchy's drop-downs open downwards whatever is below them. In a
+      // window dragged to the screen's edge that is off the screen, so one
+      // that would leave it is shown moved back in. By a transform: setting
+      // the item's own x or y makes Qt put it back, and the two then fight
+      // for as long as it is open, on a full core.
+      Instantiator {
+        model: scene.popups ? scene.popups.children : []
+        delegate: Translate {
+          required property Item modelData
+          x: scene.popups ? Math.max(0, Math.min(modelData.x, scene.width - modelData.width)) - modelData.x : 0
+          y: scene.popups ? Math.max(0, Math.min(modelData.y, scene.height - modelData.height)) - modelData.y : 0
+          Component.onCompleted: modelData.transform = [this]
+        }
+      }
     }
 
     // BorderSurface *is* the card -- it draws the themed border itself, the
     // way every shipped overlay uses it.
     BorderSurface {
       id: card
+      parent: scene
       // Found by name by bench/preview targets that draw it narrow.
       objectName: "settingsCard"
-      anchors.centerIn: parent
+      // The most it may take of the screen, in window pixels.
+      readonly property real roomWidth: Math.max(0, window.width - Style.gapsOut * 2)
+      readonly property real roomHeight: Math.max(0, window.height - Style.gapsOut * 2)
+      // Centred on a whole pixel, so its edges and text stay sharp.
+      x: Math.round((window.width - width * scene.scale) / 2) / scene.scale
+      y: Math.round((window.height - height * scene.scale) / 2) / scene.scale
       // The settings get a sidebar and room beside it, the Chats page a
       // little more, for a list and a chat side by side (M18); the prompt is
-      // one question.
-      width: Math.min(Style.space(root.mode === "permission" ? 560 : root.mode === "setup" ? 880
-                                  : root.page === "chats" ? 980 : 880),
-                      parent.width - Style.gapsOut * 2)
+      // one question. Once dragged, the settings are the size they were
+      // dragged to, on every page.
+      width: root.mode === "settings" && root.windowWidth > 0
+             ? WindowSize.fit(root.windowWidth, WindowSize.MIN_WIDTH, roomWidth) / scene.scale
+             : Math.min(Style.space(root.mode === "permission" ? 560 : root.mode === "setup" ? 880
+                                    : root.page === "chats" ? 980 : 880),
+                        roomWidth) / scene.scale
       // The prompt is as tall as what it says, up to the screen: it was a
       // fixed 300, and a long command with a note pushed the buttons off
       // the bottom of the card. The command box gives way first (below).
       height: root.mode === "permission"
               ? Math.min(body.implicitHeight + Style.spacing.panelPadding * 2,
-                         parent.height - Style.gapsOut * 2)
-              : Math.min(Style.space(700), parent.height - Style.gapsOut * 2)
+                         roomHeight)
+              : root.mode === "settings" && root.windowHeight > 0
+                ? WindowSize.fit(root.windowHeight, WindowSize.MIN_HEIGHT, roomHeight) / scene.scale
+                : Math.min(Style.space(700), roomHeight) / scene.scale
       radius: Style.cornerRadius
       color: root.background
       borderSpec: root.borderSpec
@@ -2834,7 +3016,7 @@ Item {
       // Swallow clicks so they don't reach the dismiss handler behind.
       MouseArea { anchors.fill: parent }
 
-      Keys.onEscapePressed: root.dismiss()
+      Keys.onEscapePressed: { if (root.navDrawer) root.foldDrawer(); else root.dismiss() }
       // Ctrl+1..9 jump to the first nine pages in sidebar order, Ctrl+0 to
       // the tenth, and Ctrl+PgUp/PgDn step to the page above or below, so
       // the eleventh, About, is still reachable from the keyboard.
@@ -2886,6 +3068,8 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - headerButtons.width - Style.space(12)
+            // The settings' title gives way to the controls beside it.
+            visible: root.mode !== "settings" || titleSize.advanceWidth < width
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
             text: root.mode === "permission" ? root.permissionTitle() : root.mode === "setup" ? "Set up Agent Voice" : "Agent Voice"
@@ -2895,11 +3079,39 @@ Item {
             font.bold: true
           }
 
+          TextMetrics { id: titleSize; font: titleText.font; text: titleText.text }
+
           Row {
             id: headerButtons
+            // Symbols in place of words when the words would not fit.
+            readonly property bool tight: body.width < Style.space(690)
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(12)
+            spacing: Style.space(tight ? 6 : 12)
+
+            // Only when there is something to go back from.
+            ActionButton {
+              objectName: "windowReset"
+              visible: root.mode === "settings" && root.windowChanged
+              anchors.verticalCenter: parent.verticalCenter
+              text: headerButtons.tight ? "\u{f099b}" : "Normal size"
+              accessibleName: "Normal window size and text size"
+              tooltipText: "Back to the normal window size and text"
+              bordered: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.resetWindow()
+            }
+            TextSizeControl {
+              objectName: "textSize"
+              visible: root.mode === "settings"
+              anchors.verticalCenter: parent.verticalCenter
+              percent: root.windowText
+              compact: headerButtons.tight
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onStepped: function(by) { root.setWindowText(root.windowText + by * WindowSize.TEXT_STEP) }
+            }
 
             // No "Conversation" button here since phase M18: the chats
             // are a page in the sidebar, and the button's name collided
@@ -2909,7 +3121,8 @@ Item {
               objectName: "sidebarToggle"
               visible: root.mode === "settings"
               anchors.verticalCenter: parent.verticalCenter
-              text: root.navCompact ? "» Expand sidebar" : "« Collapse sidebar"
+              text: headerButtons.tight ? (root.navCompact ? "»" : "«")
+                    : root.navCompact ? "» Expand sidebar" : "« Collapse sidebar"
               accessibleName: root.navCompact ? "Expand the settings sidebar" : "Collapse the settings sidebar to icons"
               bordered: true
               focusable: true
@@ -2919,6 +3132,7 @@ Item {
             }
             Text {
               id: hint
+              visible: root.mode !== "settings" || !headerButtons.tight
               anchors.verticalCenter: parent.verticalCenter
               // Once answered the countdown is over: say what became of it
               // rather than leave a frozen number (M7).
@@ -3152,6 +3366,32 @@ Item {
           width: parent.width
           height: body.height - y
 
+          // What is beside the page: the full sidebar when there is room.
+          readonly property real sideWidth: Style.space(root.navCompact || root.navNarrow ? 40 : 170)
+
+          // The drawer's own ground, and the page behind it, which folds it.
+          MouseArea {
+            z: 1
+            visible: root.navDrawer
+            anchors.fill: parent
+            onClicked: root.foldDrawer()
+          }
+          Rectangle {
+            objectName: "navDrawer"
+            z: 1
+            visible: root.navDrawer
+            x: -Style.space(6)
+            y: -Style.space(4)
+            width: sidebar.width + Style.space(12)
+            height: parent.height + Style.space(8)
+            // Opaque: the theme's menu colour may be translucent.
+            color: Qt.rgba(root.background.r, root.background.g, root.background.b, 1)
+            border.width: 1
+            border.color: root.faint
+            radius: Style.cornerRadius
+            MouseArea { anchors.fill: parent }
+          }
+
           // Master plan M28: search every page, above the page list.
           SettingsSearch {
             id: settingsSearch
@@ -3166,7 +3406,8 @@ Item {
             foreground: root.foreground
             accent: root.accent
             urgent: root.urgent
-            background: root.background
+            // Opaque, as the drawer is: the list lies over the page.
+            background: Qt.rgba(root.background.r, root.background.g, root.background.b, 1)
             fontFamily: root.fontFamily
             onChosen: function(r) { root.reveal(r) }
           }
@@ -3177,6 +3418,10 @@ Item {
             anchors.left: parent.left
             anchors.top: root.navCompact ? parent.top : settingsSearch.bottom
             anchors.topMargin: root.navCompact ? 0 : Style.space(8)
+            // It scrolls when the window is too short for every page.
+            height: Math.min(implicitHeight, Math.max(Style.space(28),
+                      parent.height - y - (root.navCompact ? (railProblem.visible ? railProblem.height + Style.space(6) : 0)
+                                           : sideFoot.height > 0 ? sideFoot.height + Style.space(6) : 0)))
             width: root.navCompact ? Style.space(40) : Style.space(170)
             // Above the page, so a compact entry's name can show beside it.
             z: 2
@@ -3186,20 +3431,24 @@ Item {
             foreground: root.foreground
             fontFamily: root.fontFamily
             onPicked: function(id) { root.goTo(id, "") }
+            onChosen: root.foldDrawer()
           }
 
           // Folded, what went wrong still shows: a mark at the foot of the
           // rail that unfolds the sidebar, where it is said in full.
           ActionButton {
+            id: railProblem
             objectName: "railProblem"
-            visible: root.navCompact && (store.error !== "" || root.note !== "")
+            visible: root.navCompact && (store.error !== "" || root.note !== "" || root.windowError !== ""
+                                         || root.searchNote !== "")
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             text: "!"
             bordered: true
             focusable: true
             accessibleName: "Show what went wrong"
-            tooltipText: store.error !== "" ? store.error : root.note
+            tooltipText: store.error !== "" ? store.error : root.note !== "" ? root.note
+                         : root.windowError !== "" ? root.windowError : root.searchNote
             foreground: root.urgent
             fontFamily: root.fontFamily
             onClicked: root.navCompact = false
@@ -3209,6 +3458,8 @@ Item {
           // switch did nothing. Under the sidebar so they never push the
           // page about.
           Column {
+            id: sideFoot
+            z: 2
             visible: !root.navCompact
             anchors.left: parent.left
             anchors.bottom: parent.bottom
@@ -3237,8 +3488,22 @@ Item {
             }
             Text {
               width: parent.width
+              visible: root.windowError !== ""
               wrapMode: Text.WordWrap
-              text: "ctrl+f to search · ctrl+1–9, 0 or pgup/pgdn to switch pages" +
+              text: root.windowError
+              textFormat: Text.PlainText
+              color: root.urgent
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            Text {
+              id: keyHint
+              width: parent.width
+              // The list needs the room more.
+              visible: settingsArea.height - sidebar.y - sidebar.implicitHeight - Style.space(12)
+                       >= implicitHeight
+              wrapMode: Text.WordWrap
+              text: "ctrl+f to search · ctrl+1–9, 0 or pgup/pgdn to switch pages · ctrl with + or − for text size" +
                     (root.page === "agents" ? "\n1–5 for tabs · [ ] for agents" : "")
               color: root.dim
               font.family: root.fontFamily
@@ -3248,8 +3513,8 @@ Item {
 
           Rectangle {
             id: rule
-            anchors.left: sidebar.right
-            anchors.leftMargin: Style.space(14)
+            anchors.left: parent.left
+            anchors.leftMargin: settingsArea.sideWidth + Style.space(root.navNarrow ? 8 : 14)
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: 1
@@ -3259,7 +3524,7 @@ Item {
           Flickable {
             id: formScroll
             anchors.left: rule.right
-            anchors.leftMargin: Style.space(18)
+            anchors.leftMargin: Style.space(root.navNarrow ? 10 : 18)
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
@@ -3289,10 +3554,13 @@ Item {
             onFocusNowChanged: Qt.callLater(followFocus)
             function followFocus() {
               var it = focusNow
-              if (!it || !interactive) return
+              if (!it) return
               var a = it
               while (a && a !== contentItem) a = a.parent
               if (!a) return
+              // The keyboard went to the page behind the drawer: show it.
+              root.foldDrawer()
+              if (!interactive) return
               var y = it.mapToItem(contentItem, 0, 0).y
               var mid = y + it.height / 2
               if (mid >= contentY && mid <= contentY + height) return
@@ -3398,6 +3666,26 @@ Item {
         function onPageChanged() { sendSheet.close() }
         function onOpenedChanged() { if (!root.opened) sendSheet.close() }
       }
+
+      // The window is centred, so the corner stays under the pointer when it
+      // grows by twice what the pointer moved.
+      WindowGrip {
+        objectName: "windowGrip"
+        z: 5
+        visible: root.mode === "settings"
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Math.max(1, Style.space(2))
+        frame: backdrop
+        sizeText: Math.round(card.width * scene.scale) + " × " + Math.round(card.height * scene.scale)
+        foreground: root.foreground
+        accent: root.accent
+        fontFamily: root.fontFamily
+        onStarted: root.beginResize()
+        onMoved: function(dx, dy) { root.resizeBy(dx * 2, dy * 2) }
+        onEnded: if (windowSave.running) root.saveWindow()
+        onNudged: function(dx, dy) { root.beginResize(); root.resizeBy(dx, dy) }
+      }
     }
 
     // The tour's stops on this overlay, over the whole of it. Not over a
@@ -3405,6 +3693,7 @@ Item {
     // waits behind it (it ends there if the overlay then closes).
     TourMark {
       id: tourMark
+      parent: scene
       objectName: "tourMark"
       anchors.fill: parent
       z: 50
@@ -3437,6 +3726,7 @@ Item {
     // card is the Guide's: its name and program, its words in quotes.
     TourMark {
       id: guideMark
+      parent: scene
       objectName: "guideMark"
       anchors.fill: parent
       z: 51
@@ -3462,6 +3752,7 @@ Item {
     // W5: before it starts (mockup A1) and after it ends (A5).
     GuideConsent {
       id: guideConsent
+      parent: scene
       objectName: "guideConsent"
       anchors.fill: parent
       z: 52
@@ -3476,6 +3767,7 @@ Item {
     }
     GuideSummary {
       id: guideSummary
+      parent: scene
       objectName: "guideSummary"
       anchors.fill: parent
       z: 52

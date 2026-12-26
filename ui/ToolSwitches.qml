@@ -127,7 +127,7 @@ Column {
   SettingRow {
     width: parent.width
     stacked: sw.collabWhyNot === ""
-    label: "Collaboration"
+    label: "Hands work to other agents"
     hint: sw.collabWhyNot !== "" ? sw.collabWhyNot : sw.collabHints[sw.collabLevel]
     changed: sw.collabWhyNot === "" && sw.collabLevel !== "announce"
     foreground: sw.foreground
@@ -179,7 +179,7 @@ Column {
   SettingRow {
     width: parent.width
     stacked: sw.chatsWhyNot === ""
-    label: "Chat search"
+    label: "May search saved chats"
     hint: sw.chatsWhyNot !== "" ? sw.chatsWhyNot : sw.chatsHint
     changed: sw.chatsWhyNot === "" && sw.chatScope !== "own"
     foreground: sw.foreground

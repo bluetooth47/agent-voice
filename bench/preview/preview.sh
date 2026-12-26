@@ -595,6 +595,9 @@ fi
 # drags boxes into a scratch one, never the real one. Commons' theme path
 # is built from $HOME (patched above), so this moves nothing else.
 mkdir -p "$tmp/xdgstate/agentvoice"
+# The settings window's size and text size: PREVIEW_WINDOW, the text of a
+# window.json, draws any target in that window.
+if [ -n "${PREVIEW_WINDOW:-}" ]; then printf '%s\n' "$PREVIEW_WINDOW" > "$tmp/xdgstate/agentvoice/window.json"; fi
 state_env=(XDG_STATE_HOME="$tmp/xdgstate")
 
 env "${runtime_env[@]}" "${config_env[@]}" "${data_env[@]+"${data_env[@]}"}" "${state_env[@]}" \
