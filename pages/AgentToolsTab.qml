@@ -42,7 +42,7 @@ Column {
   onActiveChanged: if (active && catalogWaits) loadCatalog()
   Component.onCompleted: loadCatalog()
   onTargetChanged: {
-    catalog = null; catalogError = ""; skillNote = ""
+    catalog = null; catalogError = ""; skillNote = ""; howOpen = false
     // A question open for one agent is not a question about the next.
     confirming = ""; confirmValue = ""
     loadCatalog()
@@ -248,6 +248,18 @@ Column {
     if (!x.delivered) return "Not given: " + (x.why || "not given to " + page.name)
     return ""
   }
+  // "How to write a skill", folded until asked for.
+  property bool howOpen: false
+
+  // SettingRow moves a control under its label when the row is narrow and
+  // leaves it the row's width when it moves back beside the label (as it
+  // does on the first layout, and when the window grows). Its own width again.
+  function refit(row, control) {
+    Qt.callLater(function() {
+      control.width = Qt.binding(function() { return row.stacked ? row.width : control.implicitWidth })
+    })
+  }
+
   Column {
     objectName: "toolsTab"
     // What is read here is the entry in use, so nothing is written for one
@@ -338,6 +350,10 @@ Column {
             width: noticeBody.width
             spacing: Style.space(8)
             Text {
+              width: Math.min(implicitWidth, parent.width)
+              height: Math.max(implicitHeight, turnOn.implicitHeight)
+              verticalAlignment: Text.AlignVCenter
+              wrapMode: Text.Wrap
               text: modelData.name + (modelData.kind === "cli" ? " (command-line tool)" : " (MCP server)")
               textFormat: Text.PlainText
               color: page.s.foreground
@@ -345,7 +361,10 @@ Column {
               font.pixelSize: Style.font.caption
             }
             ActionButton {
+              id: turnOn
               text: "Turn on for " + page.name
+              accessibleName: "Turn " + modelData.name + " on for " + page.name
+              bordered: true
               focusable: true
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -357,6 +376,7 @@ Column {
         }
         ActionButton {
           text: "Dismiss"
+          bordered: true
           focusable: true
           enabled: !dismisser.running
           foreground: page.s.foreground
@@ -371,221 +391,230 @@ Column {
       }
     }
 
-    // --- built in -----------------------------------------------------------------
-    Text {
+    // Two cards side by side where there is room, as the two skill cards
+    // below; one above the other where there is not.
+    CardGrid {
       width: parent.width
+      wideAt: Style.space(660)
       visible: toolsTab.c !== null
-      text: "Built in"
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
-    }
-    Repeater {
-      model: toolsTab.c ? toolsTab.c.tools : []
-      // One line each (M31, the user's ask): the name, and the buttons on
-      // its right, which already say what it is set to. Under it only why
-      // it cannot be used; what it asks and how it is given fold behind "?".
-      // Too narrow for one line, the buttons go underneath.
-      SettingRow {
-        id: builtRow
-        required property var modelData
-        width: parent.width
-        stacked: width < Style.space(560)
-        label: modelData.label
-        hint: !modelData.can ? modelData.why_not : ""
-        help: !modelData.can ? "" : [modelData.choice === "inherit" ? "Follows the switch for every agent (Communal → Tools)."
-                                                                    : page.name + "'s own switch.",
-                                     modelData.asks, modelData.how].filter(Boolean).join(" ")
+
+      // --- built in -------------------------------------------------------------
+      Card {
+        objectName: "builtIn"
+        title: "Built in"
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
-        SegmentedChoice {
-          width: builtRow.stacked ? builtRow.width : implicitWidth
-          wrap: builtRow.stacked
-          enabled: modelData.can
-          options: [
-            { value: "inherit", label: "As every agent (" + (modelData.global ? "on" : "off") + ")" },
-            { value: "on", label: "On" },
-            { value: "off", label: "Off" }
-          ]
-          value: modelData.choice
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onCommitted: function(v) { if (v !== modelData.choice) page.s.setAgentTool(page.target, modelData.key, v, page.a.index) }
-        }
-      }
-    }
-    SettingRow {
-      readonly property var collab: toolsTab.c ? toolsTab.c.collab : undefined
-      readonly property var notes: toolsTab.c ? toolsTab.c.notes : undefined
 
-      width: parent.width
-      visible: !!collab
-      label: "Notes and other agents"
-      hint: {
-        if (!collab) return ""
-        var levelWords = { off: "Off", ask: "Ask me first", announce: "Announce", allow: "Quietly" }
-        var status = collab.can_start
-                     ? page.name + " can start collaboration: " + (levelWords[collab.level] || levelWords.ask)
-                     : page.name + " can be asked; " + page.name + " can't ask others."
-        return [notes && notes.can ? (notes.write === "allow" ? "Notes: may write." : "Notes: read only.") : "",
-                status, collab.can_start ? collab.says : collab.why_not, collab.receives]
-               .filter(Boolean).join("\n")
-      }
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    ActionButton {
-      text: "Collaboration: " + page.name + " on the Crew map →"
-      focusable: true
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      fontSize: Style.font.caption
-      onClicked: page.s.goTo("crew", page.target)
-    }
-    // Where the switches for every agent went (bug E).
-    ActionButton {
-      text: "Tools for every agent: Communal → Tools ›"
-      focusable: true
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      fontSize: Style.font.caption
-      onClicked: page.s.goTo("communal", "", "tools")
-    }
-
-    // --- found on this machine (M10) ----------------------------------------------
-    Flow {
-      width: parent.width
-      visible: toolsTab.c !== null
-      spacing: Style.space(8)
-      topPadding: Style.space(8)
-      Text {
-        text: "Found on this machine"
-        color: page.s.foreground
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: true
-      }
-      ActionButton {
-        text: rescanner.running ? "Scanning…" : "Rescan"
-        focusable: true
-        enabled: !rescanner.running
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        fontSize: Style.font.caption
-        tooltipText: "Read the MCP servers in Claude Code's and Codex's settings, and look for the " +
-                     "command-line tools, again. Reads files only; starts nothing."
-        onClicked: rescanner.running = true
-      }
-    }
-    Text {
-      width: parent.width
-      visible: toolsTab.c !== null
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Each is off until you switch it on. An MCP server is enforced: Claude Code starts with " +
-            "only the ones switched on, and Codex with the rest switched off. A command-line tool is " +
-            "told, not enforced: " + page.name + " is told whether it may use it, but a shell can " +
-            "still run anything installed." +
-            (toolsTab.c && String(toolsTab.c.detected_note || "") !== "" ? " " + toolsTab.c.detected_note : "")
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      width: parent.width
-      readonly property var scan: toolsTab.c ? toolsTab.c.scan || {} : {}
-      visible: toolsTab.c !== null && (String(scan.error || "") !== "" || (scan.problems || []).length > 0 ||
-                                       scan.keyed === false || (toolsTab.c.detected || []).length === 0)
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: String(scan.error || "") !== "" ? "Could not look: " + scan.error + ". Nothing found is on."
-            : scan.keyed === false ? "The key that approvals are checked with cannot be read, so nothing found can be on."
-            : (toolsTab.c && (toolsTab.c.detected || []).length === 0 ? "Nothing found: no MCP server in Claude Code's or Codex's settings, and none of the command-line tools Agent Voice looks for." : "") +
-              ((scan.problems || []).length > 0 ? " Not read: " + scan.problems.join("; ") + "." : "")
-      color: String(scan.error || "") !== "" || scan.keyed === false ? page.s.urgent : page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Repeater {
-      model: toolsTab.c ? toolsTab.c.detected || [] : []
-      Column {
-        id: found
-        required property var modelData
-        width: toolsTab.width
-        spacing: Style.space(4)
-        readonly property bool trusted: toolsTab.c && toolsTab.c.level === "trusted"
-
-        // One line (M31, the user's ask): name and kind, the buttons on
-        // the right. Under it only what needs reading: why it cannot be
-        // used, a change since it was turned on, or a ⚠ warning. The rest
-        // (what it asks, "told, not enforced", its last session) folds
-        // behind "?"; where it is defined is in the confirm before it is
-        // turned on, not on every row.
-        SettingRow {
-          id: foundRow
-          width: parent.width
-          stacked: width < Style.space(560)
-          label: found.modelData.name + (found.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
-          hint: page.toolAlert(found.modelData)
-          help: page.toolHelp(found.modelData)
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          SegmentedChoice {
-            width: foundRow.stacked ? foundRow.width : implicitWidth
-            wrap: foundRow.stacked
-            holdMs: 400
-            enabled: found.modelData.can || found.modelData.choice !== "inherit"
-            options: [
-              { value: "inherit", label: "As every agent (" + found.modelData.shared + ")" },
-              { value: "on", label: "On" },
-              { value: "off", label: "Off" }
-            ]
-            value: found.modelData.changed ? "" : found.modelData.choice
+        Repeater {
+          model: toolsTab.c ? toolsTab.c.tools : []
+          // One line each (M31, the user's ask): the name, and the buttons on
+          // its right, which already say what it is set to. Under it only why
+          // it cannot be used; what it asks and how it is given fold behind "?".
+          // Too narrow for one line, the buttons go underneath.
+          SettingRow {
+            id: builtRow
+            required property var modelData
+            width: parent.width
+            stacked: width > 0 && width < Style.space(440)
+            onStackedChanged: page.refit(builtRow, builtChoice)
+            label: modelData.label
+            hint: !modelData.can ? modelData.why_not : ""
+            help: !modelData.can ? "" : [modelData.choice === "inherit" ? "Follows the switch for every agent (Communal → Tools)."
+                                                                        : page.name + "'s own switch.",
+                                         modelData.asks, modelData.how].filter(Boolean).join(" ")
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
-            onCommitted: function(v) { page.askTool(found.modelData.id, v) }
+            SegmentedChoice {
+              id: builtChoice
+              width: builtRow.stacked ? builtRow.width : implicitWidth
+              wrap: builtRow.stacked
+              enabled: modelData.can
+              accessibleName: modelData.label + " for " + page.name
+              options: [
+                { value: "inherit", label: "As every agent (" + (modelData.global ? "on" : "off") + ")" },
+                { value: "on", label: "On" },
+                { value: "off", label: "Off" }
+              ]
+              value: modelData.choice
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              onCommitted: function(v) { if (v !== modelData.choice) page.s.setAgentTool(page.target, modelData.key, v, page.a.index) }
+            }
           }
         }
-        ToolConfirm {
+        SettingRow {
+          readonly property var collab: toolsTab.c ? toolsTab.c.collab : undefined
+          readonly property var notes: toolsTab.c ? toolsTab.c.notes : undefined
+
           width: parent.width
-          visible: page.confirming === found.modelData.id
-          title: (page.confirmValue === "inherit" ? "Follow every agent, which turns " : "Turn ") +
-                 found.modelData.name + " on for " + page.name + "?"
-          lines: [
-            { label: found.modelData.kind === "cli" ? "Command" : "Runs",
-              value: found.modelData.defs.map(function(d) { return d.command }).join("\n") },
-            { label: "Defined in", value: found.modelData.defs.map(function(d) {
-                return d.source !== "" ? d.source + " (" + d.where + ")" : d.where }).join("\n") },
-            { label: "Who gets it",
-              value: page.confirmValue === "inherit"
-                     ? page.name + ", from the switch for every agent (Communal → Tools)"
-                     : page.name + " only. Other agents keep their own switches." }
-          ]
-          warning: (found.trusted ? page.name + " is at Trusted, so it " +
-                                    (found.modelData.kind === "cli" ? "runs it" : "calls its tools") +
-                                    " without asking. " : "") +
-                   (found.modelData.kind === "mcp" ? "What a tool server returns is outside text: " +
-                    page.name + "'s notes and answers are marked so." : "")
-          confirmText: "Turn on"
-          foreground: page.s.foreground
-          accent: page.s.accent
-          urgent: page.s.urgent
-          fontFamily: page.s.fontFamily
-          onConfirmed: {
-            page.s.setAgentTool(page.target, found.modelData.id,
-                                page.confirmValue === "inherit" ? "inherit" : "on:" + found.modelData.fp, page.a.index)
-            page.confirming = ""
+          visible: !!collab
+          label: "Notes and other agents"
+          hint: {
+            if (!collab) return ""
+            var levelWords = { off: "Off", ask: "Ask me first", announce: "Announce", allow: "Quietly" }
+            var status = collab.can_start
+                         ? page.name + " can start collaboration: " + (levelWords[collab.level] || levelWords.ask)
+                         : page.name + " can be asked; " + page.name + " can't ask others."
+            return [notes && notes.can ? (notes.write === "allow" ? "Notes: may write." : "Notes: read only.") : "",
+                    status, collab.can_start ? collab.says : collab.why_not, collab.receives]
+                   .filter(Boolean).join("\n")
           }
-          onCancelled: page.confirming = ""
-          // Turn on from the notice opens this further down: bring it up.
-          onShown: Qt.callLater(function() {
-            var f = page.s.pageScroll
-            if (!f || !f.contentItem) return
-            var y = mapToItem(f.contentItem, 0, 0).y
-            if (y < f.contentY || y + height > f.contentY + f.height)
-              f.contentY = Math.max(0, Math.min(y - Style.space(80), f.contentHeight - f.height))
-          })
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+        }
+        ActionButton {
+          text: "Collaboration: " + page.name + " on the Crew map →"
+          focusable: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          onClicked: page.s.goTo("crew", page.target)
+        }
+        // Where the switches for every agent went (bug E).
+        ActionButton {
+          text: "Tools for every agent: Communal → Tools ›"
+          focusable: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          onClicked: page.s.goTo("communal", "", "tools")
+        }
+      }
+
+      // --- found on this machine (M10) ------------------------------------------
+      Card {
+        objectName: "foundTools"
+        title: "Found on this machine"
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+
+        Text {
+          width: parent.width
+          visible: toolsTab.c !== null
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: "Each is off until you switch it on. An MCP server is enforced: Claude Code starts with " +
+                "only the ones switched on, and Codex with the rest switched off. A command-line tool is " +
+                "told, not enforced: " + page.name + " is told whether it may use it, but a shell can " +
+                "still run anything installed." +
+                (toolsTab.c && String(toolsTab.c.detected_note || "") !== "" ? " " + toolsTab.c.detected_note : "")
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          width: parent.width
+          readonly property var scan: toolsTab.c ? toolsTab.c.scan || {} : {}
+          visible: toolsTab.c !== null && (String(scan.error || "") !== "" || (scan.problems || []).length > 0 ||
+                                           scan.keyed === false || (toolsTab.c.detected || []).length === 0)
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: String(scan.error || "") !== "" ? "Could not look: " + scan.error + ". Nothing found is on."
+                : scan.keyed === false ? "The key that approvals are checked with cannot be read, so nothing found can be on."
+                : (toolsTab.c && (toolsTab.c.detected || []).length === 0 ? "Nothing found: no MCP server in Claude Code's or Codex's settings, and none of the command-line tools Agent Voice looks for." : "") +
+                  ((scan.problems || []).length > 0 ? " Not read: " + scan.problems.join("; ") + "." : "")
+          color: String(scan.error || "") !== "" || scan.keyed === false ? page.s.urgent : page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Repeater {
+          model: toolsTab.c ? toolsTab.c.detected || [] : []
+          Column {
+            id: found
+            required property var modelData
+            width: parent.width
+            spacing: Style.space(4)
+            readonly property bool trusted: toolsTab.c && toolsTab.c.level === "trusted"
+
+            // One line (M31, the user's ask): name and kind, the buttons on
+            // the right. Under it only what needs reading: why it cannot be
+            // used, a change since it was turned on, or a ⚠ warning. The rest
+            // (what it asks, "told, not enforced", its last session) folds
+            // behind "?"; where it is defined is in the confirm before it is
+            // turned on, not on every row.
+            SettingRow {
+              id: foundRow
+              width: parent.width
+              stacked: width > 0 && width < Style.space(440)
+              onStackedChanged: page.refit(foundRow, foundChoice)
+              label: found.modelData.name + (found.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
+              hint: page.toolAlert(found.modelData)
+              help: page.toolHelp(found.modelData)
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              SegmentedChoice {
+                id: foundChoice
+                accessibleName: found.modelData.name + " for " + page.name
+                width: foundRow.stacked ? foundRow.width : implicitWidth
+                wrap: foundRow.stacked
+                holdMs: 400
+                enabled: found.modelData.can || found.modelData.choice !== "inherit"
+                options: [
+                  { value: "inherit", label: "As every agent (" +
+                      (found.modelData.shared_changed ? "off" : found.modelData.shared) + ")" },
+                  { value: "on", label: "On" },
+                  { value: "off", label: "Off" }
+                ]
+                value: found.modelData.changed ? "" : found.modelData.choice
+                foreground: page.s.foreground
+                fontFamily: page.s.fontFamily
+                onCommitted: function(v) { page.askTool(found.modelData.id, v) }
+              }
+            }
+            ToolConfirm {
+              width: parent.width
+              visible: page.confirming === found.modelData.id
+              title: (page.confirmValue === "inherit" ? "Follow every agent, which turns " : "Turn ") +
+                     found.modelData.name + " on for " + page.name + "?"
+              lines: [
+                { label: found.modelData.kind === "cli" ? "Command" : "Runs",
+                  value: found.modelData.defs.map(function(d) { return d.command }).join("\n") },
+                { label: "Defined in", value: found.modelData.defs.map(function(d) {
+                    return d.source !== "" ? d.source + " (" + d.where + ")" : d.where }).join("\n") },
+                { label: "Who gets it",
+                  value: page.confirmValue === "inherit"
+                         ? page.name + ", from the switch for every agent (Communal → Tools)"
+                         : page.name + " only. Other agents keep their own switches." }
+              ]
+              warning: (found.trusted ? page.name + " is at Trusted, so it " +
+                                        (found.modelData.kind === "cli" ? "runs it" : "calls its tools") +
+                                        " without asking. " : "") +
+                       (found.modelData.kind === "mcp" ? "What a tool server returns is outside text: " +
+                        page.name + "'s notes and answers are marked so." : "")
+              confirmText: "Turn on"
+              foreground: page.s.foreground
+              accent: page.s.accent
+              urgent: page.s.urgent
+              fontFamily: page.s.fontFamily
+              onConfirmed: {
+                page.s.setAgentTool(page.target, found.modelData.id,
+                                    page.confirmValue === "inherit" ? "inherit" : "on:" + found.modelData.fp, page.a.index)
+                page.confirming = ""
+              }
+              onCancelled: page.confirming = ""
+              // Turn on from the notice opens this further down: bring it up.
+              onShown: Qt.callLater(function() {
+                var f = page.s.pageScroll
+                if (!f || !f.contentItem) return
+                var y = mapToItem(f.contentItem, 0, 0).y
+                if (y < f.contentY || y + height > f.contentY + f.height)
+                  f.contentY = Math.max(0, Math.min(y - Style.space(80), f.contentHeight - f.height))
+              })
+            }
+          }
+        }
+        ActionButton {
+          text: rescanner.running ? "Scanning…" : "Rescan"
+          accessibleName: "Rescan for tools"
+          bordered: true
+          focusable: true
+          enabled: !rescanner.running
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          tooltipText: "Read the MCP servers in Claude Code's and Codex's settings, and look for the " +
+                       "command-line tools, again. Reads files only; starts nothing."
+          onClicked: rescanner.running = true
         }
       }
     }
@@ -669,133 +698,190 @@ Column {
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
     }
-    Card {
-      objectName: "fromCommunal"
+    CardGrid {
       width: parent.width
+      wideAt: Style.space(660)
       visible: toolsTab.c !== null
-      title: "From communal" + (toolsTab.fromCommunal.length > 0 ? " · " + toolsTab.fromCommunal.length : "")
-      subtitle: toolsTab.c && toolsTab.c.takes_communal === false
-                ? page.name + " takes nothing from Communal (Communal → Who gets it), so every skill it has is listed as its own."
-                : "Exclude takes one out for " + page.name + " alone."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      Text {
-        width: parent.width
-        visible: toolsTab.fromCommunal.length === 0 && toolsTab.c !== null && toolsTab.c.takes_communal !== false
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: "None that " + page.name + " has. Communal → Skills chooses which skills are communal."
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Repeater {
-        model: toolsTab.fromCommunal
-        SkillCard {
-          required property var modelData
+      Card {
+        objectName: "fromCommunal"
+        title: "From communal" + (toolsTab.fromCommunal.length > 0 ? " · " + toolsTab.fromCommunal.length : "")
+        subtitle: toolsTab.c && toolsTab.c.takes_communal === false
+                  ? page.name + " takes nothing from Communal (Communal → Who gets it), so every skill it has is listed as its own."
+                  : "Exclude takes one out for " + page.name + " alone."
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        Text {
           width: parent.width
-          title: modelData.name
-          subtitle: modelData.description
-          badge: page.skillWhere(modelData)
-          status: page.communalStatus(modelData)
-          statusUrgent: modelData.problem !== ""
-          fix: page.s.skillFix(modelData.problem)
-          dimmed: !modelData.delivered
-          details: page.skillDetails(modelData)
+          visible: toolsTab.fromCommunal.length === 0 && toolsTab.c !== null && toolsTab.c.takes_communal !== false
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: "None that " + page.name + " has. Communal → Skills chooses which skills are communal."
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        Repeater {
+          model: toolsTab.fromCommunal
+          SkillCard {
+            required property var modelData
+            width: parent.width
+            title: modelData.name
+            subtitle: modelData.description
+            badge: page.skillWhere(modelData)
+            status: page.communalStatus(modelData)
+            statusUrgent: modelData.problem !== ""
+            fix: page.s.skillFix(modelData.problem)
+            dimmed: !modelData.delivered
+            details: page.skillDetails(modelData)
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            ActionButton {
+              visible: toolsTab.canSwitch(modelData)
+              text: modelData.on === true ? "Exclude" : "Include again"
+              bordered: true
+              focusable: true
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              fontSize: Style.font.caption
+              tooltipText: modelData.on === true
+                           ? "Stop giving it to " + page.name + ". The other agents that have it keep it."
+                           : "Give it to " + page.name + " again."
+              onClicked: page.switchSkill(modelData.name, modelData.on !== true)
+            }
+            ActionButton {
+              visible: modelData.changed_outside === true
+              text: "Accept file change"
+              focusable: true
+              enabled: !skillKeeper.running
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              fontSize: Style.font.caption
+              tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
+                           "this version as the one Settings knows, so the notice goes."
+              onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
+            }
+          }
+        }
+        ActionButton {
+          text: "Communal skills →"
+          focusable: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
+          fontSize: Style.font.caption
+          onClicked: page.s.goTo("communal", "", "skills")
+        }
+      }
+      Card {
+        objectName: "ownSkills"
+        title: page.name + "'s own skills" + (toolsTab.ownCards.length > 0 ? " · " + toolsTab.ownCards.length : "")
+        subtitle: toolsTab.c && toolsTab.nativeCount > 0
+                  ? "In its folder, and those " + toolsTab.c.program_label + " finds by itself."
+                  : "In its own skills folder."
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        Text {
+          width: parent.width
+          visible: toolsTab.ownCards.length === 0
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: "None in " + page.name + "'s folder" +
+                (toolsTab.c && toolsTab.c.skills_note !== "" && toolsTab.nativeCount === 0
+                 ? ", and none found for its program." : ".")
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+        // Above the list, so a new agent's empty page starts with the way to
+        // fill it. A program that takes no skills says so above instead.
+        SkillAdder {
+          width: parent.width
+          visible: toolsTab.c !== null && toolsTab.c.delivery !== "none"
+          agentId: page.target
+          agentName: page.name
+          foreground: page.s.foreground
+          urgent: page.s.urgent
+          fontFamily: page.s.fontFamily
+          onChanged: { page.s.folders.refresh(); page.loadCatalog() }
+        }
+        Repeater {
+          model: toolsTab.ownCards
+          SkillCard {
+            required property var modelData
+            width: parent.width
+            title: modelData.name
+            subtitle: modelData.description
+            badge: page.skillWhere(modelData)
+            status: page.skillStatus(modelData)
+            statusUrgent: modelData.problem !== ""
+            fix: page.s.skillFix(modelData.problem)
+            dimmed: !modelData.delivered
+            details: page.skillDetails(modelData)
+            switchable: toolsTab.canSwitch(modelData)
+            checked: modelData.on === true
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            onToggled: function(on) { page.switchSkill(modelData.name, on) }
+            ActionButton {
+              visible: modelData.changed_outside === true
+              text: "Accept file change"
+              focusable: true
+              enabled: !skillKeeper.running
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              fontSize: Style.font.caption
+              tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
+                           "this version as the one Settings knows, so the notice goes."
+              onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
+            }
+          }
+        }
+        Flow {
+          width: parent.width
+          spacing: Style.space(8)
           ActionButton {
-            visible: toolsTab.canSwitch(modelData)
-            text: modelData.on === true ? "Exclude" : "Include again"
+            text: "Open " + page.name + "'s skills folder"
             bordered: true
             focusable: true
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
             fontSize: Style.font.caption
-            tooltipText: modelData.on === true
-                         ? "Stop giving it to " + page.name + ". The other agents that have it keep it."
-                         : "Give it to " + page.name + " again."
-            onClicked: page.switchSkill(modelData.name, modelData.on !== true)
+            onClicked: page.openSkills()
           }
           ActionButton {
-            visible: modelData.changed_outside === true
-            text: "Accept file change"
+            text: "Rescan"
+            accessibleName: "Rescan for skills"
+            bordered: true
             focusable: true
-            enabled: !skillKeeper.running
             foreground: page.s.foreground
             fontFamily: page.s.fontFamily
             fontSize: Style.font.caption
-            tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
-                         "this version as the one Settings knows, so the notice goes."
-            onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
+            tooltipText: "Look again for skills outside Agent Voice"
+            onClicked: page.loadCatalog()
           }
         }
-      }
-    }
-    Card {
-      objectName: "ownSkills"
-      width: parent.width
-      visible: toolsTab.c !== null
-      title: page.name + "'s own skills" + (toolsTab.ownCards.length > 0 ? " · " + toolsTab.ownCards.length : "")
-      subtitle: toolsTab.c && toolsTab.nativeCount > 0
-                ? "In its folder, and those " + toolsTab.c.program_label + " finds by itself."
-                : "In its own skills folder."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      Text {
-        width: parent.width
-        visible: toolsTab.ownCards.length === 0
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: "None in " + page.name + "'s folder" +
-              (toolsTab.c && toolsTab.c.skills_note !== "" && toolsTab.nativeCount === 0
-               ? ", and none found for its program." : ".")
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      // Above the list, so a new agent's empty page starts with the way to
-      // fill it. A program that takes no skills says so above instead.
-      SkillAdder {
-        width: parent.width
-        visible: toolsTab.c !== null && toolsTab.c.delivery !== "none"
-        agentId: page.target
-        agentName: page.name
-        foreground: page.s.foreground
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-        onChanged: { page.s.folders.refresh(); page.loadCatalog() }
-      }
-      Repeater {
-        model: toolsTab.ownCards
-        SkillCard {
-          required property var modelData
-          width: parent.width
-          title: modelData.name
-          subtitle: modelData.description
-          badge: page.skillWhere(modelData)
-          status: page.skillStatus(modelData)
-          statusUrgent: modelData.problem !== ""
-          fix: page.s.skillFix(modelData.problem)
-          dimmed: !modelData.delivered
-          details: page.skillDetails(modelData)
-          switchable: toolsTab.canSwitch(modelData)
-          checked: modelData.on === true
+        ActionButton {
+          objectName: "howToSkill"
+          text: (page.howOpen ? "▾" : "▸") + " How to write a skill"
+          accessibleName: page.howOpen ? "Hide how to write a skill" : "Show how to write a skill"
+          focusable: true
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily
-          onToggled: function(on) { page.switchSkill(modelData.name, on) }
-          ActionButton {
-            visible: modelData.changed_outside === true
-            text: "Accept file change"
-            focusable: true
-            enabled: !skillKeeper.running
-            foreground: page.s.foreground
-            fontFamily: page.s.fontFamily
-            fontSize: Style.font.caption
-            tooltipText: "Added or changed outside Settings. It applies already; accepting saves " +
-                         "this version as the one Settings knows, so the notice goes."
-            onClicked: page.keepSkill(modelData.source, modelData.name, modelData.stamp)
-          }
+          fontSize: Style.font.caption
+          onClicked: page.howOpen = !page.howOpen
+        }
+        Text {
+          width: parent.width
+          visible: page.howOpen
+          wrapMode: Text.WordWrap
+          text: "A skill is a folder holding SKILL.md, which starts with a line of ---, then " +
+                "“name:” (the folder's name) and “description:” (one line on when to use it, at most " +
+                "300 characters), then ---, then the instructions. Scripts beside it are run by the " +
+                "agent, never by Agent Voice. One in " + page.name + "'s folder beats a communal one " +
+                "of the same name, and an Agent Voice skill beats one its program finds by itself."
+          textFormat: Text.PlainText
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
         }
       }
     }
@@ -808,48 +894,6 @@ Column {
       color: page.s.urgent
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
-    }
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      text: "A skill is a folder holding SKILL.md, which starts with a line of ---, then " +
-            "“name:” (the folder's name) and “description:” (one line on when to use it, at most " +
-            "300 characters), then ---, then the instructions. Scripts beside it are run by the " +
-            "agent, never by Agent Voice. One in " + page.name + "'s folder beats a communal one " +
-            "of the same name, and an Agent Voice skill beats one its program finds by itself."
-      textFormat: Text.PlainText
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Flow {
-      width: parent.width
-      spacing: Style.space(8)
-      ActionButton {
-        text: "Open " + page.name + "'s skills folder"
-        bordered: true
-        focusable: true
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onClicked: page.openSkills()
-      }
-      ActionButton {
-        text: "Rescan"
-        focusable: true
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        fontSize: Style.font.caption
-        tooltipText: "Look again for skills outside Agent Voice"
-        onClicked: page.loadCatalog()
-      }
-      ActionButton {
-        text: "Communal skills →"
-        focusable: true
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        fontSize: Style.font.caption
-        onClicked: page.s.goTo("communal", "", "skills")
-      }
     }
   }
 }
