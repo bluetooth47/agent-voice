@@ -160,11 +160,35 @@ def _no_link(path: Path) -> None:
         raise AgentFsError(f"{path.name} cannot be checked ({e.strerror})") from None
 
 
+def _forget_places(agent: str) -> list[dict]:
+    """Take `agent` off every note's list of readers (notes.forget_agent),
+    the lock held: it goes, or its id is about to be another agent's. The
+    places it had. Raises when it cannot be done: then nothing goes and no
+    folder is made."""
+    import notes
+    try:
+        return notes._forget_locked(agent)
+    except Exception as e:      # noqa: BLE001 -- also this class, imported twice when run as a script
+        raise AgentFsError(f"{agent} could not be taken off the notes shared with it ({e}), "
+                           "so nothing was changed") from None
+
+
+def _new_folder(target: str) -> None:
+    """Before a folder is made for an agent other than main: an id with no
+    folder may have been an earlier agent's, and whoever has it now gets none
+    of the notes shared with that one. Every place that makes one passes
+    here, the lock held."""
+    if target not in (MAIN, COMMUNAL) and not os.path.lexists(_base(target)):
+        _forget_places(target)
+
+
 def _resolve(target: str, file: str, create: bool = False) -> tuple[Path, int]:
     """The path of `file` in `target`, with every directory on the way
     checked for symlinks, and made (0700) when `create`."""
     limit = _limit(target, file)
     base = _base(target)
+    if create:
+        _new_folder(target)
     # From agents/ (or communal/) down. The data folder above them is the
     # user's to arrange, and may itself be a link to another disk.
     chain = [base] if target == COMMUNAL else [paths.AGENTS_DIR, base]
@@ -549,6 +573,8 @@ def _history_dir(target: str, file: str, create: bool = False) -> Path:
     base = _base(target)
     d = base / ".history" / file
     chain = ([] if target == COMMUNAL else [paths.AGENTS_DIR]) + [base, base / ".history"]
+    if create:
+        _new_folder(target)
     for part in Path(file).parts:
         chain.append(chain[-1] / part)
     for c in chain:
@@ -901,10 +927,66 @@ def _sidecar(tdir: Path, name: str) -> Path:
     return tdir / f"{name}.settings.json"
 
 
+def _places_file(tdir: Path, name: str) -> Path:
+    """Where the notes shared with a trashed agent are listed (names, revs
+    and hashes, never text), so restoring it gives them back."""
+    return tdir / f"{name}.readers.json"
+
+
+def _saved_places(tdir: Path, name: str) -> list:
+    """What _places_file holds; nothing when there is none or it cannot be
+    read, and then nothing is given back."""
+    try:
+        got = json.loads(_decode(*_read_bytes(_places_file(tdir, name))))
+    except (OSError, ValueError, AgentFsError):
+        return []
+    return got if isinstance(got, list) else []
+
+
+#: What trash() keeps of an application agent's approval, in the settings
+#: file beside its folder.
+APPROVAL = "approval"
+
+
+def _approval(agent_id: str) -> str | None:
+    """What is approved under this id for an application agent, as a digest:
+    holding now or not, since one that lapsed can hold again. "" when
+    nothing is; None when it cannot be told."""
+    from runtime import Config
+    cfg = Config()
+    if not cfg.settings_readable():
+        return None
+    if agent_id not in cfg._approval_ids():
+        return ""
+    # Which approval it is, not how the agent is set up since: its model or
+    # level changes in the same entry.
+    mine = [[e.get("at"), e.get("fingerprint")] for e in cfg._values["appAgentApprovals"]
+            if isinstance(e, dict) and e.get("id") == agent_id]
+    return hashlib.sha256(json.dumps(mine, sort_keys=True).encode()).hexdigest()
+
+
+def _not_another_apps(agent_id: str, entry: dict) -> None:
+    """Refuse to put a folder back under an id an application agent has been
+    approved with since: it would get the folder, and the notes shared with
+    whoever had it. Its own folder, trashed under the same approval, is its."""
+    kept, now = entry.pop(APPROVAL, ""), _approval(agent_id)
+    if now is None or (now and now != kept):
+        raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
+                           "say so cannot be read: it would get this one's folder and the "
+                           f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
+
+
+def _give_back(agent: str, places: list) -> None:
+    import notes
+    notes._give_back_locked(agent, places)
+
+
 def trash(agent_id: str, settings_json: str) -> str:
     """Move an agent's folder to the trash with its settings entry beside
     it, so `restore` can put the agent back whole. Returns the trash name.
     Works with no folder too: the settings entry alone is worth keeping.
+    The agent is taken off every note shared with it, and which they were is
+    kept beside the entry; when that cannot be done nothing moves.
 
     The entry is written first and the folder moved second; if the move
     fails the entry is taken back out, so the trash never holds half."""
@@ -927,15 +1009,24 @@ def trash(agent_id: str, settings_json: str) -> str:
             raise AgentFsError("a trash entry with that name exists; try again")
         src = _base(agent_id)
         _no_link(src)
-        _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+        places = _forget_places(agent_id)
+        entry.pop(APPROVAL, None)           # said here, never by the caller
+        approval = _approval(agent_id)
+        if approval:
+            entry[APPROVAL] = approval
         try:
+            _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+            if places:
+                _atomic_write(_places_file(tdir, name), json.dumps(places).encode("utf-8"))
             if os.path.lexists(src):
                 os.rename(src, dest)
             else:
                 paths.private_dir(dest)
         except BaseException:
-            with contextlib.suppress(OSError):
-                side.unlink()
+            for f in (side, _places_file(tdir, name)):
+                with contextlib.suppress(OSError):
+                    f.unlink()
+            _give_back(agent_id, places)
             raise
     return name
 
@@ -969,9 +1060,13 @@ def restore(name: str) -> dict:
         if not isinstance(entry, dict):
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
+        _not_another_apps(agent_id, entry)
+        _forget_places(agent_id)        # nobody's since, or an agent's that had no folder
         os.rename(src, dest)
-        with contextlib.suppress(OSError):
-            side.unlink()
+        _give_back(agent_id, _saved_places(tdir, name))
+        for f in (side, _places_file(tdir, name)):
+            with contextlib.suppress(OSError):
+                f.unlink()
     return entry
 
 
@@ -1057,17 +1152,26 @@ def undo_reset(name: str) -> dict:
         if not isinstance(entry, dict):
             raise AgentFsError(f"the settings saved with {name} are not an object; "
                                f"it is left in the trash")
+        _not_another_apps(agent_id, entry)
         dest = _base(agent_id)
         _no_link(paths.AGENTS_DIR)
         _no_link(dest)
+        # The agent made in its place is another one: what was shared with it
+        # does not go to the one coming back.
+        replaced = _forget_places(agent_id)
         aside = None
         if os.path.lexists(dest):
             aside = f"{agent_id}-{time.time_ns():019d}"
             if aside == name or os.path.lexists(tdir / aside):
+                _give_back(agent_id, replaced)
                 raise AgentFsError("a trash entry with that name exists; try again")
-            _atomic_write(_sidecar(tdir, aside),
-                          json.dumps({"id": agent_id, "orphan": True}).encode("utf-8"))
-            os.rename(dest, tdir / aside)
+            try:
+                _atomic_write(_sidecar(tdir, aside),
+                              json.dumps({"id": agent_id, "orphan": True}).encode("utf-8"))
+                os.rename(dest, tdir / aside)
+            except BaseException:
+                _give_back(agent_id, replaced)
+                raise
         try:
             os.rename(src, dest)
         except BaseException:
@@ -1075,9 +1179,12 @@ def undo_reset(name: str) -> dict:
                 with contextlib.suppress(OSError):
                     os.rename(tdir / aside, dest)
                     _sidecar(tdir, aside).unlink()
+            _give_back(agent_id, replaced)
             raise
-        with contextlib.suppress(OSError):
-            side.unlink()
+        _give_back(agent_id, _saved_places(tdir, name))
+        for f in (side, _places_file(tdir, name)):
+            with contextlib.suppress(OSError):
+                f.unlink()
     return entry
 
 
@@ -2522,7 +2629,7 @@ def parts(agent_id: str, cfg, live_ids=None) -> dict:
 
 def _notes_index(me: str) -> dict:
     import notes                # it imports this module
-    return notes.index_for(me)
+    return notes.index_for(me, block=True)
 
 
 def preview(agent_id: str, cfg, live_ids=None) -> list[dict]:
@@ -2920,17 +3027,28 @@ def _notes_cli(a) -> int:
     """`agentvoice agents notes TARGET ACTION …`: the Notes tabs' way in
     (merged plan, Phase 14). Every write here is the person's own: author
     "you", not subject to a deny or a lock, and logged to audit.log."""
+    import notemoves
     import notes
     from runtime import Config
     from speech_text import safe_for_terminal
+    me = notes.PERSON
+
+    def who_reads(readers) -> str:
+        return ("every agent" if readers == notes.EVERY else "nobody can tell who" if readers is None
+                else ", ".join(readers) or "no agent")
 
     def need_name():
         if not a.name:
             raise AgentFsError(f"notes {a.action} needs a note's name")
         return a.name
     try:
+        was = None if a.was is None else notemoves.parse_list(a.was)
+        if (was is not None and a.action not in ("write", "restore")) \
+                or (a.readers is not None and a.action != "write"):
+            raise notes.NotesError("--was goes with write and restore, --readers with write",
+                                   code="bad-readers")
         if a.action == "list":
-            v = notes.list_notes(a.target)
+            v = notes.list_notes(a.target, reader=me)
             labels = notes.labels(Config())
             for n in v["notes"]:
                 n["author_label"] = labels.get(n["author"], n["author"])
@@ -2938,11 +3056,12 @@ def _notes_cli(a) -> int:
                 [v["problem"]] * bool(v["problem"])
                 + [f"{n['name']}  rev {n['rev']}  {n['author_label']}  {n['chars']} chars"
                    + ("  locked" if n["locked"] else "") + ("  web" if n["tainted"] else "")
+                   + (f"  read by {who_reads(n['readers'])}" if a.target == COMMUNAL else "")
                    for n in v["notes"]]
                 + [f"{safe_for_terminal(f['name'])}  ({f['kind']})" for f in v["files"]])
                 or "no notes")
         elif a.action == "show":
-            v = notes.read_note(a.target, need_name())
+            v = notes.read_note(a.target, need_name(), reader=me)
             v["author_label"] = notes.labels(Config()).get(v["author"], v["author"])
             # An agent wrote it: shown on a terminal, its escape sequences
             # could retitle the window or set the clipboard. --json is exact.
@@ -2962,24 +3081,25 @@ def _notes_cli(a) -> int:
                     raise AgentFsError("the text is not one line of JSON") from None
                 if not isinstance(text, str):
                     raise AgentFsError("the JSON line must hold a string")
-            v = notes.write(a.target, name, text, a.base)
+            readers = None if a.readers is None else notemoves.parse_list(a.readers)
+            v = notes.write(a.target, name, text, a.base, reader=me, readers=readers, was=was)
             _print(v, a.json, str(v["rev"]))
         elif a.action in ("lock", "unlock"):
-            v = notes.set_locked(a.target, need_name(), a.action == "lock")
+            v = notes.set_locked(a.target, need_name(), a.action == "lock", reader=me)
             _print(v, a.json, "locked" if v["locked"] else "unlocked")
         elif a.action == "history":
-            v = notes.history(a.target, need_name())
+            v = notes.history(a.target, need_name(), reader=me)
             _print(v, a.json, "\n".join(f"{x['version']}  {x['who']}  {x['chars']} chars"
                                          for x in v) or "no saved versions")
         elif a.action == "version":
             if not a.version:
                 raise AgentFsError("notes version needs a note's name and a version")
-            text = notes.version_text(a.target, need_name(), a.version)
+            text = notes.version_text(a.target, need_name(), a.version, reader=me)
             _print({"text": text}, a.json, safe_for_terminal(text))
         elif a.action == "restore":
             if not a.version:
                 raise AgentFsError("notes restore needs a note's name and a version")
-            v = notes.restore(a.target, need_name(), a.version, a.base)
+            v = notes.restore(a.target, need_name(), a.version, a.base, reader=me, was=was)
             _print(v, a.json, str(v["rev"]))
         elif a.action == "folder":
             print(notes.folder(a.target))
@@ -2987,12 +3107,13 @@ def _notes_cli(a) -> int:
         print(f"conflict: {a.name} changed since it was read; current rev {e.current}",
               file=sys.stderr)
         return 3
-    except notes.AgentFsError as e:
+    except (OSError, AgentFsError, notes.AgentFsError) as e:
         # Run as a script, this file is `__main__`, and notes imports it again
-        # as `agentfs`: the same error under a second class, which main()'s
-        # handler would not catch (Phase 14 review).
+        # as `agentfs`: the same error under a second class (Phase 14 review).
         print(f"agentvoice agents: {e}", file=sys.stderr)
-        return 1
+        if a.json:
+            print(json.dumps(notes.error_out(e), ensure_ascii=False))
+        return notes.exit_code(e)
     return 0
 
 
@@ -3104,6 +3225,11 @@ def main(argv=None) -> int:
     p.add_argument("name", nargs="?")
     p.add_argument("version", nargs="?")
     p.add_argument("--base", type=int, help="only if the note is still at this rev")
+    p.add_argument("--readers", metavar="LIST",
+                   help="write, a new communal note: who reads it, @all (as without this), @none "
+                        "or ID,ID")
+    p.add_argument("--was", metavar="LIST",
+                   help="write, restore: only if these read it now")
     p.add_argument("--line", action="store_true",
                    help="the text is one line holding a JSON string")
     p.add_argument("--json", action="store_true")
@@ -3199,10 +3325,12 @@ def main(argv=None) -> int:
                 for x in v) or "no skills")
         elif a.cmd == "skills-folder":
             base = _base(a.target)
-            for d in ([paths.AGENTS_DIR] if a.target != COMMUNAL else []) + [base, base / "skills"]:
-                _no_link(d)
-                paths.private_dir(d)
-                _no_link(d)
+            with _locked():
+                _new_folder(a.target)
+                for d in ([paths.AGENTS_DIR] if a.target != COMMUNAL else []) + [base, base / "skills"]:
+                    _no_link(d)
+                    paths.private_dir(d)
+                    _no_link(d)
             print(base / "skills")
         elif a.cmd == "catalog":
             from runtime import Config

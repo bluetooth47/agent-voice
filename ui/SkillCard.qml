@@ -142,6 +142,10 @@ Rectangle {
           ghost.Drag.hotSpot.x = p0.x
           ghost.Drag.hotSpot.y = p0.y
           var top = card.Window.contentItem
+          // Keep the ghost and its grab point in the same units as the card.
+          for (var a = card.parent; a; a = a.parent) {
+            if (a.objectName === "settingsScene") { top = a; break }
+          }
           if (top) {
             var p = card.mapToItem(top, 0, 0)
             ghost.parent = top

@@ -734,7 +734,7 @@ def test_a_found_tool_is_one_line_with_only_what_needs_reading_under_it():
     page = ROOT / "pages" / "AgentToolsTab.qml"
     src = scan(page).nocomment
     assert "found.modelData.defs.map(function(d) {\n            return (d.source" not in src
-    assert src.count("stacked: width < Style.space(560)") == 2
+    assert src.count("stacked: width > 0 && width < Style.space(440)") == 2
     assert "hint: page.toolAlert(found.modelData)" in src and "help: page.toolHelp(found.modelData)" in src
     assert '{ label: "Defined in", value: found.modelData.defs.map' in src     # the confirm keeps it
     if shutil.which("node") is None:
