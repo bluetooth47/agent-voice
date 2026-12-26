@@ -418,6 +418,17 @@ ShellRoot {
       function() {
         check((agent("echo-local") || {}).endpointUrl === "localhost:4321", "a half-typed address lands on echo (" + (agent("echo-local") || {}).endpointUrl + ")")
         check(JSON.stringify(agent("sora")) === held, "and sora is untouched")
+        overlay.goTo("agents", "main", "setup")
+      },
+      function() {
+        var f = field(cardIn(tabsOf("main"), "Identity"), "Wake phrase")
+        held = overlay.setting("phrase", "")
+        if (f) { f.forceActiveFocus(); f.text = "one two three four"; f.editingFinished() }
+      },
+      function() {
+        var r = rowIn(cardIn(tabsOf("main"), "Identity"), "Wake phrase"), f = field(cardIn(tabsOf("main"), "Identity"), "Wake phrase")
+        check(overlay.setting("phrase", "") === held && f && f.text === held, "a phrase that cannot be one is not saved")
+        check(r && r.hint.indexOf("Not saved") >= 0, "and the row says so")
         console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
       }
     ]

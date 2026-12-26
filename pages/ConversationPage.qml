@@ -563,6 +563,8 @@ Column {
 
       // Whether each agent does it is its own setting, on its Setup tab.
       TextLink {
+        width: Math.min(implicitWidth, parent.width)
+        wrapMode: Text.WordWrap
         text: "Turn it on for each agent: Agents → Setup ›"
         accessibleName: "Open the main agent's setup, to turn talk while it works on or off"
         foreground: page.s.foreground

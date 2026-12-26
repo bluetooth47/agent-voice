@@ -209,6 +209,7 @@ Column {
           fontFamily: page.s.fontFamily
           onReset: page.isMain ? page.s.resetKey("mainName") : page.write("label", "")
           TextField {
+            Accessible.name: "Name"
             text: page.isMain ? String(page.s.setting("mainName", "")) : page.s.cleanLabel(page.entry.label)
             placeholderText: page.s.capitalised(page.wake) || "a name to show"
             foreground: page.s.foreground
@@ -222,11 +223,14 @@ Column {
         }
 
         SettingRow {
+          id: wakeRow
           objectName: "agent-name"
           width: names.cell
           stacked: true
           label: "Wake phrase"
-          hint: page.isMain && page.s.owwLive ? "A wake model, below." : "What wakes it."
+          property bool refused: false
+          hint: refused ? "⚠  Not saved: one to three plain words, letters only."
+                : page.isMain && page.s.owwLive ? "A wake model, below." : "What wakes it."
           help: (page.isMain ? "What you say to start a turn with this agent, such as a name. "
                             : "What you say to wake it. Changing it keeps the conversation. ") +
                 "One to three plain words; Enter saves."
@@ -235,6 +239,8 @@ Column {
           fontFamily: page.s.fontFamily
           onReset: page.s.resetKey("phrase")
           TextField {
+            id: wakeField
+            Accessible.name: "Wake phrase"
             visible: !(page.isMain && page.s.owwLive)
             text: page.isMain ? page.s.setting("phrase", "hey computer") : page.wake
             placeholderText: page.isMain ? "a name or phrase — the words that wake it" : "the word that wakes it"
@@ -242,10 +248,16 @@ Column {
             font.family: page.s.fontFamily
             onEditingFinished: {
               var v = text.trim().toLowerCase().replace(/\s+/g, " ")
+              wakeRow.refused = false
               if (page.isMain) {
                 // The main phrase is checked here; an extra agent's is
                 // saved as typed and its header says what is wrong.
-                if (!/^[a-z']+( [a-z']+){0,2}$/.test(v)) { text = page.s.setting("phrase", "hey computer"); return }
+                if (!/^[a-z']+( [a-z']+){0,2}$/.test(v)) {
+                  // Back to the saved one, still following it.
+                  text = Qt.binding(function() { return page.s.setting("phrase", "hey computer") })
+                  wakeRow.refused = true
+                  return
+                }
                 if (v !== page.s.setting("phrase", "hey computer")) page.write("name", v)
               } else if (v !== page.wake) page.write("name", v)
             }
@@ -421,7 +433,8 @@ Column {
           // M5; the old Effort row had a reset of its own).
           readonly property bool staleEffort: page.effort !== "" && page.effortsKnown && page.efforts.indexOf(page.effort) < 0
           readonly property string reason: page.efforts.length > 0 ? ""
-              : page.s.serviceActive ? "This model takes no effort level."
+              : page.effortsKnown ? "This model takes no effort level."
+              : page.s.serviceActive ? "Not known yet which levels this model takes."
               : "Shown once the service is running, for a model that takes one."
           hint: staleEffort
                 ? (page.efforts.length > 0 ? "⚠  The effort saved is not one this model takes, so the default is in use."
@@ -635,6 +648,7 @@ Column {
         fontFamily: page.s.fontFamily
         onReset: page.isMain ? page.s.resetKey("projectDir") : page.write("projectDir", "")
         TextField {
+          Accessible.name: "Project folder"
           text: page.projectDir
           placeholderText: page.isMain ? "~  (your home directory)" : "its folder  (empty: your home directory)"
           foreground: page.s.foreground

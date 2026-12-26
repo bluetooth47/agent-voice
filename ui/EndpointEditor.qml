@@ -103,12 +103,14 @@ Column {
     target: ed.keyRun
     function onFinished() {
       var verb = ed.keyRun.command[3]
-      if (ed.hostOf(ed.keyRun.command[4]) !== ed.hostOf(ed.url)) return
+      var host = ed.hostOf(ed.keyRun.command[4])
+      // A failure is said even when the address has changed since.
       if (!ed.keyRun.ok) {
-        ed.keyNote = verb === "set" ? "Not saved: that does not look like a key or an address, or the key file could not be written."
-                                    : "Not cleared: the key file could not be written."
+        ed.keyNote = verb === "set" ? "Not saved for " + host + ": that does not look like a key or an address, or the key file could not be written."
+                                    : "Not cleared for " + host + ": the key file could not be written."
         return
       }
+      if (host !== ed.hostOf(ed.url)) return
       // What is used now: after a clear, a key in the login keyring still is.
       ed.keyShown = ""
       ed.afterClear = verb === "clear"
@@ -148,6 +150,8 @@ Column {
     refresh()
   }
   Component.onCompleted: refresh()
+  // A test's answer is about one model.
+  onModelChanged: result = null
 
   // Each remembers the address it was asked about, and an answer for an old
   // one is dropped.
@@ -187,13 +191,22 @@ Column {
         } catch (e) { ed.models = []; ed.modelsError = "could not read the list" }
       }
     }
+    // Its answer was for the old address and is dropped: say so.
+    onExited: function(exitCode, exitStatus) {
+      if (modelsProc.forUrl !== ed.url) ed.modelsError = "The address changed while it was asking. Press List models again."
+    }
   }
   Process {
     id: testProc
     property string forUrl: ""
+    property string forModel: ""
+    readonly property bool stale: forUrl !== ed.url || forModel !== ed.model
+    onExited: function(exitCode, exitStatus) {
+      if (testProc.stale) ed.result = { ok: false, error: "the address or model changed while testing. Press Test again." }
+    }
     stdout: StdioCollector {
       onStreamFinished: {
-        if (testProc.forUrl !== ed.url) return
+        if (testProc.stale) return
         try { ed.result = JSON.parse(String(text)) }
         catch (e) { ed.result = { ok: false, error: "the test did not finish" } }
       }
@@ -216,6 +229,8 @@ Column {
       foreground: ed.foreground
       fontFamily: ed.fontFamily
       onCommitted: function(v) {
+        // "Custom" is an address typed by hand.
+        if (v === "") { addressField.forceActiveFocus(); addressField.selectAll(); return }
         for (var i = 0; i < ed.presets.length; i++)
           if (ed.presets[i].id === v) ed.edited("endpointUrl", ed.presets[i].url)
       }
@@ -231,7 +246,9 @@ Column {
     Column {
       spacing: Style.space(4)
       TextField {
+        id: addressField
         width: parent.width
+        Accessible.name: "Address"
         text: ed.url
         placeholderText: "localhost:11434, or https://api.example.com/v1"
         foreground: ed.foreground
@@ -300,6 +317,7 @@ Column {
         TextField {
           width: parent.width - listButton.width - parent.spacing
           visible: ed.models.length === 0
+          Accessible.name: "Model"
           text: ed.model
           placeholderText: "model name, e.g. llama3.2"
           foreground: ed.foreground
@@ -470,8 +488,10 @@ Column {
       fontFamily: ed.fontFamily
       onClicked: {
         ed.result = null
-        if (ed.url.trim() !== "" && ed.model.trim() !== "")
+        if (ed.url.trim() !== "" && ed.model.trim() !== "") {
+          if (!testProc.running) testProc.forModel = ed.model
           ed.run(testProc, ["test", ed.url, ed.model])
+        }
         else ed.result = { ok: false, error: "an address and a model first" }
       }
     }
