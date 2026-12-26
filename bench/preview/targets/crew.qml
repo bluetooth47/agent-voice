@@ -363,12 +363,17 @@ ShellRoot {
       },
       function() {
         overlay.check(overlay.link(overlay.ids[0], overlay.ids[2]) !== null, "Space on the reverse created " + overlay.ids[0] + " → " + overlay.ids[2])
-        var chip = overlay.named("edge:" + overlay.ids[0] + ">" + overlay.ids[2])
+        // Both ways carry the same now, so one line stands for the two and
+        // Delete takes the way it is named for.
+        var a = overlay.ids[0], b = overlay.ids[2]
+        var chip = overlay.named("edge:" + a + ">" + b)
+        overlay.spot = chip ? [a, b] : [b, a]
+        if (!chip) chip = overlay.named("edge:" + b + ">" + a)
         if (chip) { chip.forceActiveFocus(); console.warn("PREVIEW key Delete on the line's label"); overlay.keyEvents().keyClick(Qt.Key_Delete, Qt.NoModifier, -1) }
         else { console.warn("PREVIEW miss chip"); overlay.failed++ }
       },
       function() {
-        overlay.check(overlay.button("Cancel") !== null && overlay.link(overlay.ids[0], overlay.ids[2]) !== null, "Delete on a label arms the confirm and deletes nothing yet")
+        overlay.check(overlay.button("Cancel") !== null && overlay.link(overlay.spot[0], overlay.spot[1]) !== null, "Delete on a label arms the confirm and deletes nothing yet")
         var b = overlay.button("Delete")
         // Cancel has the focus; Tab to Delete, then Space, as somebody
         // without a mouse would.
@@ -376,7 +381,10 @@ ShellRoot {
         overlay.keyEvents().keyClick(Qt.Key_Space, Qt.NoModifier, -1)
         console.warn("PREVIEW keys Tab, Space")
       },
-      function() { overlay.check(overlay.link(overlay.ids[0], overlay.ids[2]) === null, "Tab and Space confirmed the delete") },
+      function() {
+        overlay.check(overlay.link(overlay.spot[0], overlay.spot[1]) === null && overlay.link(overlay.spot[1], overlay.spot[0]) !== null,
+                      "Tab and Space confirmed the delete, that way only")
+      },
       // A refused save says why and writes nothing: a link to an agent no
       // longer here, asked of the page directly.
       function() {
