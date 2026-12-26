@@ -561,3 +561,30 @@ def test_a_stale_effort_can_be_cleared_and_a_long_model_cannot_hide_effort():
     # Its own preferred width from natural widths, never from given ones.
     assert "implicitWidth: modelSel.implicitWidth + (effortSel.visible ? effortSel.implicitWidth + 1 : 0) + 2" in picker
     assert "picker.width - 3 - Math.min(modelSel.implicitWidth" in picker
+
+
+@needs_node
+def test_two_entries_with_one_id_are_written_one_at_a_time():
+    """Only a hand edit makes them, and the roster shows both: a tool, a
+    skill or a launch setting goes to the one on screen, never to both. An
+    index that no longer holds that id writes nothing."""
+    fns = "\n".join(function_source(OVERLAY, n) for n in ("agentId", "setAgentTool", "setAgentSkill", "setAgentField"))
+    script = f"""
+{fns}
+var puts = [];
+var root = {{ voiceAgents: [{{id: "max", name: "max"}}, {{id: "sora", name: "sora"}}, {{id: "max", name: "maxine"}}],
+             setting: function(k, d) {{ return d }}, agentId: agentId,
+             put: function(k, v) {{ puts.push(v) }} }};
+var ok = [setAgentTool("max", "desktop", "off", 2), setAgentSkill("max", "docx", false, 2),
+          setAgentField("max", "resume", false, 2), setAgentField("max", "resume", false, 1)];
+console.log(JSON.stringify([ok, puts]));
+"""
+    ok, puts = run_js(script)
+    assert ok == [True, True, True, False] and len(puts) == 3
+    for field, saved in zip(("tools", "skillsOff", "resume"), puts):
+        assert [field in a for a in saved] == [False, False, True], field
+
+
+def test_a_reset_refuses_a_folder_two_entries_share():
+    reset = function_source(ROOT / "AgentFolders.qml", "resetAgent")
+    assert reset.index("they share one folder") < reset.index('op(["reset"')

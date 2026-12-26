@@ -301,7 +301,7 @@ Column {
           main: who.isMain
           name: who.label
           wake: who.wake
-          status: who.on ? who.status : "switched off"
+          status: who.on ? who.status : roster.narrow ? "off" : "switched off"
           tone: who.on ? page.s.statusTone(who.status) : "idle"
           chips: who.chips
           problem: who.problem
