@@ -93,6 +93,39 @@ Item {
   }
   function hasFolder(id) { return af.folders[id] !== undefined }
 
+  // The agent at `from` moved to `to` in the list (All, by dragging or the
+  // arrow keys). Only the order changes: every entry goes back as it was,
+  // and no folder moves. Refused, with why, where the order decides which
+  // entry is used (a shared id or wake phrase, or more entries than the
+  // daemon reads: only a hand edit makes these), and while a folder
+  // operation is under way, which puts entries back by place.
+  function move(from, to) {
+    var n = s.voiceAgents.length
+    if (from < 0 || from >= n || to < 0 || to >= n || from === to) return false
+    if (af.busy || af.queue.length > 0) return false
+    var why = n > s.maxAgents ? "there are more than " + s.maxAgents + " entries, and only the first are used" : ""
+    var ids = {}, names = {}
+    for (var i = 0; why === "" && i < n; i++) {
+      var a = s.voiceAgents[i] || {}
+      var id = s.agentId(a)
+      var name = String(a.name || "").toLowerCase().split(/\s+/).join(" ").trim()
+      if (id !== "" && ids[id] === true) why = "two agents have the id " + id + ", and the one listed first is used"
+      else if (name !== "" && names[name] === true)
+        why = "two agents have the wake phrase “" + name + "”, and the one listed first is used"
+      ids[id] = true
+      names[name] = true
+    }
+    if (why !== "") {
+      af.note = "Not moved: " + why + ". Remove or change one first."
+      return false
+    }
+    var list = entries(-1)
+    list.splice(to, 0, list.splice(from, 1)[0])
+    af.note = ""
+    saveAgents(list)
+    return true
+  }
+
   // --- operations ---------------------------------------------------------------
   function op(args, input, what) {
     queue = queue.concat([{ args: args, input: input, what: what }])
