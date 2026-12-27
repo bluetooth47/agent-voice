@@ -1,11 +1,154 @@
 .pragma library
-// Note text typed and not yet saved, kept for as long as the shell runs. A
-// page is destroyed when another is opened and a tab follows whichever agent
-// is chosen, so the editor's own box is not a place unsaved text can stay
-// (ui/NoteEditor.qml). Keyed "home/name", or "new:home" before it has one.
-var drafts = {}
+// What is known about each note being written: one object per note, a draft,
+// which outlives the box it is typed in. A page is destroyed when another is
+// opened and a tab follows whichever agent is chosen, so the box is not a
+// place unsaved text can stay (ui/NoteEditor.qml).
+//
+// Every rule about typed text is here, and is a comparison of these fields
+// rather than a flag somebody has to remember to set:
+//
+//   home, name, creating   the one note it is for. Only an answer about this
+//                          very note changes them, never a name that matches.
+//   text                   what is in the box now
+//   disk                   {text, rev, readers}: the note as this person last
+//                          saw it, or null. Every write is based on it.
+//   sent                   {name, text} of a write whose answer is awaited
+//   lost                   the same, of a write whose answer never came
+//   again                  save once more when that answer is in
+//   tried                  the text the last save was asked for
+//   theirs                 {name, text, rev, readers} on disk, not what was
+//                          seen: only Keep mine writes over it
+//   gone                   the note is not where it was
+//   via                    the agent whose tab it was typed on
+//   turn                   how many writes began or ended: a read that began
+//                          under another turn says nothing about this one
+//
+// A draft is listed while it is unsaved or being written, and no longer.
+// Memory only: a restart of the shell empties it.
+var list = []
+var LIMIT = 20000
 
-function get(key) { return drafts[key] || null }
-function put(key, draft) { drafts[key] = draft }
-function drop(key) { delete drafts[key] }
-function keys() { return Object.keys(drafts) }
+function make(home, name, creating, via) {
+  return { home: home, name: name, creating: creating, text: "", disk: null, sent: null, lost: null,
+           again: false, tried: null, theirs: null, gone: false, via: via, turn: 0 }
+}
+// Two texts the box cannot tell apart: it reads a no-break space back as a
+// space and every kind of line end as one.
+function same(a, b) {
+  var plain = function(t) {
+    return String(t).replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/\u00a0/g, " ")
+  }
+  return plain(a) === plain(b)
+}
+function sameNote(a, b) {
+  return a.rev === b.rev && same(a.text, b.text) && JSON.stringify(a.readers) === JSON.stringify(b.readers)
+}
+// Typed, and not known to be on disk or on its way there. After a write with no
+// answer nobody knows what the disk holds, so everything counts.
+function unsaved(d) {
+  if (d.sent !== null) return !same(d.text, d.sent.text)
+  if (d.lost !== null) return true
+  if (d.creating) return d.text.trim() !== "" || d.name !== ""
+  return d.disk === null ? d.text !== "" : !same(d.text, d.disk.text)
+}
+// List it or let it go. True when that changed the list.
+function keep(d) {
+  var at = list.indexOf(d), wanted = unsaved(d) || d.sent !== null
+  if (wanted === (at >= 0)) return false
+  if (wanted) list.push(d); else list.splice(at, 1)
+  return true
+}
+function discard(d) {
+  var at = list.indexOf(d)
+  if (at >= 0) list.splice(at, 1)
+}
+function find(home, name) {
+  return list.filter(function(d) { return !d.creating && d.home === home && d.name === name })[0] || null
+}
+function findNew(home) { return list.filter(function(d) { return d.creating && d.home === home })[0] || null }
+
+// "" or why it cannot be sent as it is.
+function refusal(d) {
+  if (d.name === "") return "Give the note a name first, then Save."
+  if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(d.name))
+    return "A note's name is 1 to 48 characters of a–z, 0–9 and -, starting with a letter or digit."
+  var n = Array.from(d.text).length
+  if (n > LIMIT) return "Not saved: " + n + " characters, and a note holds at most " + LIMIT + "."
+  return ""
+}
+function send(d) {
+  d.again = false
+  d.tried = d.text
+  d.sent = { name: d.name, text: d.text }
+  d.turn++
+  keep(d)
+}
+// The disk holds what was sent, whatever has been typed since.
+function landed(d, rev, readers) {
+  var was = d.disk
+  if (d.creating) { d.creating = false; d.name = d.sent.name }
+  d.disk = { text: d.sent.text, rev: rev, readers: readers !== undefined ? readers : was ? was.readers : null }
+  d.sent = null; d.lost = null; d.theirs = null; d.gone = false
+  d.turn++
+  keep(d)
+}
+// `answered`: the daemon said no. Otherwise it may have landed all the same.
+function failed(d, answered) {
+  if (!answered) d.lost = d.sent
+  d.sent = null; d.again = false
+  d.turn++
+  keep(d)
+}
+// A read of its note (or, for a new one, of a note of the name it was given).
+// Says what to do: "" nothing, "show" the box takes it, "theirs" it is not
+// what was seen and there is typed text, so the person has to choose.
+function learn(d, got) {
+  if (d.sent !== null) return ""         // the answer to the write says more
+  var lost = d.lost
+  d.gone = false
+  if (d.creating) {
+    if (lost !== null && lost.name === got.name && same(lost.text, got.text)) {
+      d.creating = false; d.name = got.name
+      d.disk = got; d.lost = null; d.theirs = null
+      keep(d)
+      return ""
+    }
+    d.theirs = got
+    return "theirs"
+  }
+  if (d.disk !== null && sameNote(d.disk, got)) {
+    d.theirs = null; d.lost = null
+    keep(d)
+    return ""
+  }
+  var ours = lost !== null && d.disk !== null && got.rev === d.disk.rev + 1 && same(lost.text, got.text) &&
+             JSON.stringify(d.disk.readers) === JSON.stringify(got.readers)
+  if (ours || (d.disk !== null && same(d.text, got.text))) {
+    d.disk = got; d.lost = null; d.theirs = null
+    keep(d)
+    return ""
+  }
+  if (!unsaved(d)) {
+    d.disk = got; d.text = got.text; d.theirs = null
+    return "show"
+  }
+  d.theirs = got
+  return "theirs"
+}
+// Keep mine: theirs has been told of, so it is what the next write is based on.
+function takeOver(d) {
+  d.creating = false; d.name = d.theirs.name
+  d.disk = d.theirs; d.theirs = null; d.lost = null; d.gone = false
+  d.turn++
+}
+// Its note is gone: the text becomes a new note's.
+function asNew(d, home) {
+  d.home = home; d.name = ""; d.creating = true
+  d.disk = null; d.theirs = null; d.lost = null; d.gone = false
+  d.turn++
+  keep(d)
+}
+// Changed here, by the person, to be kept in another folder: this very note.
+function moved(d, home) { d.home = home; d.turn++ }
+// The editor is going, and a write under way with it.
+function abandon() { list.slice().forEach(function(d) { if (d.sent !== null) failed(d, false); d.again = false }) }

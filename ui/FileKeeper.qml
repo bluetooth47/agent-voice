@@ -30,9 +30,9 @@ Item {
     keeper.folders.keep(keeper.job.target, keeper.job.file, keeper.job.text, keeper.job.base)
     written.restart()
   }
-  // `now` is the file's text as read after the write.
-  function landed(job, now) {
-    if (String(now).trim() !== job.text.trim()) return
+  // `stamp` is the file's, as read after the write.
+  function landed(job, stamp) {
+    if (stamp !== Drafts.stampOf(job.text)) return
     var d = Drafts.get(job.target, job.file)
     if (d !== null && d.text === job.text) Drafts.drop(job.target, job.file)
   }
@@ -51,7 +51,7 @@ Item {
     onEnded: function(out, err) {
       var f = null
       try { f = (JSON.parse(out).files || {})[keeper.job.file] } catch (e) { f = null }
-      if (f && f.exists === true) keeper.landed(keeper.job, f.full !== undefined ? f.full : f.text)
+      if (f && f.exists === true) keeper.landed(keeper.job, f.stamp)
       keeper.job = null
       keeper.next()
     }

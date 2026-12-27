@@ -20,6 +20,7 @@ import subprocess
 import pytest
 
 from qml_scan import ROOT, overlay_qml, scan
+from test_note_drafts import drive
 from test_tool_controls import function_source
 from test_transfer_ui import calls_of
 
@@ -77,7 +78,7 @@ def test_a_change_of_readers_says_what_was_shown():
     assert '"--was"' in fn and '"--rev"' in fn
     assert '"--rev"' in function_source(MOVER, "makeCopy")
     # And so do a save and a restore from a box left open.
-    assert '"--was"' in function_source(EDITOR, "save") and '"--base"' in function_source(EDITOR, "save")
+    assert '"--was"' in function_source(EDITOR, "pump") and '"--base"' in function_source(EDITOR, "pump")
     assert '"--was"' in function_source(EDITOR, "restore")
 
 
@@ -157,18 +158,14 @@ console.log(JSON.stringify(reasonFor({json.dumps(note)}, {json.dumps(agent)})));
     assert (why in got) if why else got == ""
 
 
-def test_typed_text_is_kept_before_a_save_can_be_refused():
-    fn = function_source(EDITOR, "save")
-    assert 0 <= fn.index("stash()") < fn.index('refuse("Give the note a name')
-    assert "if (isOpen && box.dirty) box.commit()" in function_source(EDITOR, "leave")
-    panel = scan(PANEL).nocomment
-    assert "editor.leave()" in panel
-    # A draft goes only when it has landed, was typed back out, or is discarded.
-    drops = {h for h, _ in calls_of(EDITOR, "drop")}
-    assert drops == {"function stash", "function discardDraft", "function shown", "function saved",
-                     "function reloadTheirs", "function close",
-                     "function follow", "function asNew",
-                     "function keepMine", "function withdraw"}, drops
+def test_a_draft_is_let_go_in_two_places_only():
+    """It leaves the list when the disk holds it (NoteDrafts.keep); or the
+    person discards it, or asks for theirs instead. test_note_drafts.py drives
+    the rest."""
+    assert {h for h, _ in calls_of(EDITOR, "discard")} == {"function reloadTheirs", "function close"}
+    assert "splice" not in EDITOR.read_text()
+    assert "commit()" in function_source(EDITOR, "leave")
+    assert "editor.leave()" in scan(PANEL).nocomment
 
 
 def test_the_grid_is_not_rebuilt_under_the_keyboard():
@@ -183,12 +180,12 @@ def test_a_change_is_busy_until_its_answer_is_judged():
     started in that gap would take its place and lose it."""
     mover = scan(MOVER).nocomment
     assert "!runner.done || !combiner.done || !undoer.done" in mover
-    assert "readonly property bool saving: writer.running || !writer.done" in scan(EDITOR).nocomment
+    assert "(doc.sent !== null || doc.again)" in scan(EDITOR).nocomment
     assert "paused: mover.busy" in scan(GRID).nocomment and "paused: mover.busy" in scan(PANEL).nocomment
 
 
 def test_a_new_communal_note_is_never_made_for_every_agent_by_default():
-    assert 'newReaders || "@none"' in function_source(EDITOR, "save")
+    assert 'newReaders || "@none"' in function_source(EDITOR, "pump")
 
 
 def test_only_an_agent_that_needs_a_folder_is_refused_for_having_none():
@@ -197,74 +194,76 @@ def test_only_an_agent_that_needs_a_folder_is_refused_for_having_none():
         assert src.count('.kind === "voice" &&') >= 1, path.name
 
 
-# The editor's state as plain variables, so its functions run in node.
-EDITOR_STATE = """
-var drafts = {}, said = [];
-var Drafts = {get: function(k) { return drafts[k] || null }, put: function(k, v) { drafts[k] = v },
-              drop: function(k) { delete drafts[k] }};
-var resetting = false, isOpen = true, creating = false, saving = false, paused = false, holding = false;
-var noteLoaded = true, noteGone = false, noteHome = "communal", noteName = "plans", noteText = "old words";
-var noteRev = 3, noteReaders = ["main", "sora"], noteNote = "", newName = "", held = "", draftTick = 0, reader = "";
-var box = {text: "old words", editing: false};
-function key() { return noteHome + "/" + noteName }
-function clearEditor() { holding = false; held = ""; box.text = ""; noteText = "" }
-function gone(m) { said.push(m) }
-function read() {}
-function close() { noteName = "" }
-function follow(home) { noteHome = home }
-function ids(r) { return Array.isArray(r) ? r : [] }
-var reading = {current: true, got: {}, readersArg: String,
-               reads: function(n, i) { return n.readers === "all" || ids(n.readers).indexOf(i) >= 0 },
-               find: function(h, n) { return reading.notes.filter(function(x) {
-                 return x.home === h && x.name === n })[0] || null },
-               lane: function() { return null }, notes: []};
-Drafts.keys = function() { return Object.keys(drafts) };
-var loader = {running: false};
-"""
-
-
-@node
 def test_text_typed_into_a_note_that_is_gone_is_still_kept():
-    """Opened from a kept draft, so never read: what is typed after that must
-    still be stashed."""
-    got = run_js(EDITOR, ["stash"], EDITOR_STATE + """
-noteLoaded = false; noteGone = true; holding = true; noteText = ""; box.text = "kept, then more";
-drafts["communal/plans"] = {text: "kept"};
-stash();
-console.log(JSON.stringify(drafts["communal/plans"].text));""")
-    assert got == "kept, then more"
+    got = drive("""
+put("communal", "plans", "old words", ["main"]); open("communal", "plans"); type("kept"); delete disk["communal/plans"]; poll();
+ed.leave(); open("communal", "plans"); type("kept, then more"); ed.leave();
+console.log(JSON.stringify(kept()));""")
+    assert got == [["communal", "plans", "kept, then more"]]
 
 
 @node
 @pytest.mark.parametrize("typed", [False, True], ids=["untouched", "typed"])
 def test_an_agents_tab_stops_showing_a_note_the_agent_no_longer_reads(typed):
-    got = run_js(EDITOR, ["namesakes", "sync", "withdraw"], EDITOR_STATE + f"""
-reader = "sora"; reading.notes = [{{home: "communal", name: "plans", rev: 3, readers: ["main"]}}];
-if ({json.dumps(typed)}) {{ box.text = "my own words"; holding = true }}
-sync();
-console.log(JSON.stringify([noteName, box.text, drafts["communal/plans"] ? drafts["communal/plans"].text : null,
-                            said]));""")
-    name, shown, draft, said = got
+    got = drive(f"""
+put("communal", "plans", "old words", ["main", "sora"]); ed.reader = "sora"; open("communal", "plans");
+if ({json.dumps(typed)}) type("my own words");
+disk["communal/plans"].readers = ["main"]; poll();
+console.log(JSON.stringify([ed.noteName, box.text, kept(), said]));""")
+    name, shown, draft, told = got
     assert name == "" and shown == ""
-    assert draft == ("my own words" if typed else None)
-    assert len(said) == 1 and ("Communal" in said[0]) == typed
+    assert draft == ([["communal", "plans", "my own words"]] if typed else [])
+    assert len(told) == 1 and ("Communal" in told[0]) == typed
     assert "reader: np.target" in scan(PANEL).nocomment
     assert "reader:" not in scan(GRID).nocomment
 
 
 @node
 def test_a_note_moved_into_another_agents_folder_leaves_the_tab():
-    got = run_js(EDITOR, ["namesakes", "sync", "withdraw"], EDITOR_STATE + """
-reader = "sora"; box.text = "my own words"; holding = true;
-reading.notes = [{home: "main", name: "plans", rev: 3, readers: ["main"]}];
-sync();
-console.log(JSON.stringify([noteName, Object.keys(drafts), drafts["communal/plans"].rev, said.length]));""")
-    assert got == ["", ["communal/plans"], 3, 1]
+    got = drive("""
+put("communal", "plans", "old words", ["main", "sora"]); ed.reader = "sora"; open("communal", "plans"); type("my own words");
+put("main", "plans", "old words"); delete disk["communal/plans"]; poll();
+console.log(JSON.stringify([ed.noteName, kept(), said.length]));""")
+    assert got == ["", [["communal", "plans", "my own words"]], 1]
 
 
-def test_a_draft_is_never_moved_to_another_note_by_its_name():
+def test_a_note_is_followed_only_after_a_change_made_to_it_here():
     """Another agent's note of the same name is not the one that was typed in."""
-    assert "function rehome" not in EDITOR.read_text()
+    assert calls_of(EDITOR, "follow") == [] and calls_of(EDITOR, "namesakes") == []
+    assert {h for h, _ in calls_of(EDITOR, "moved")} == {"function follow", "function withdraw"}
+    assert "editor.noteHome === d.from) editor.follow(d.home)" in scan(GRID).nocomment
+
+
+@node
+def test_a_question_names_who_is_about_to_get_the_note():
+    """Serious 12: it said "Share x?" and never to whom."""
+    got = run_js(MOVER, ["label", "question"], """
+var names = {main: "Theo", sora: "Sora"};
+var reading = {name: function(i) { return names[i] || i }, who: function(r) { return r.map(reading.name).join() },
+               reads: function(n, i) { return n.readers.indexOf(i) >= 0 }, join: function(l) { return l.join(" and ") }};
+var mover = {label: label}, n = {name: "x", readers: ["main"], versions: 0};
+function to(kind, change, ids) {
+  var q = question({kind: kind, change: change, ids: ids, note: n}, {message: "m"});
+  return q.lines.filter(function(l) { return /read by$/.test(l.label) })[0].value;
+}
+console.log(JSON.stringify([to("readers", "add", ["sora", "main"]), to("readers", "all", []), to("copy", "sora"),
+                            to("copy", "communal")]));""")
+    assert got == ["Sora", "every agent, new ones too", "Sora", "every agent, new ones too"]
+    assert "ids: ids || []" in function_source(MOVER, "change")
+
+
+@node
+def test_combine_is_not_done_on_notes_that_changed_under_the_question():
+    got = run_js(MOVER, ["snapshot", "recheck"], """
+var at = {a: {rev: 1, readers: "main"}, b: {rev: 2, readers: "main"}}, note = "";
+var reading = {got: {}, readersArg: String, find: function(h, n) { return at[n] || null }};
+var pendingCombine = {home: "main", names: ["a", "b"], seen: snapshot([at.a, at.b])}, out = [];
+recheck(); out.push(pendingCombine !== null);
+at.b = {rev: 3, readers: "main"}; recheck(); out.push(pendingCombine !== null, note.indexOf("changed since you were asked") > 0);
+console.log(JSON.stringify(out));""")
+    assert got == [True, False, True]
+    fn = function_source(MOVER, "combineNotes")
+    assert fn.index("recheck()") < fn.index("combiner.command")
 
 
 def test_a_read_error_is_not_a_gone_note():

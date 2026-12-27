@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -15,10 +14,11 @@ import "NoteDrafts.js" as Drafts
 // open neither overwrites a newer text nor puts private words into a note
 // that has since been shared.
 //
-// Typed text is never dropped. Until a save has landed it is also held in
-// NoteDrafts.js, under the note's own name rather than whatever is on screen:
-// choosing another agent, opening another page or a refused save leaves it
-// there, and opening the note again brings it back.
+// Typed text is never dropped, and never becomes another note's. What the box
+// shows is one draft of NoteDrafts.js (`doc`), which knows its note, what is
+// typed, what is on disk and what was sent; everything below is read from it.
+// Choosing another agent, opening another page or a refused save leaves the
+// draft there, and opening the note again brings it back.
 Column {
   id: ed
 
@@ -40,57 +40,55 @@ Column {
   property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
   property string fontFamily: Style.font.family
 
-  // The note: which folder's ("communal" covers both), and its name.
-  property string noteHome: ""
-  property string noteName: ""
-  property bool creating: false
-  property string noteText: ""
-  property int noteRev: -1
-  property var noteReaders: null
+  // The draft in the box (NoteDrafts.js), or null. Its fields say nothing when
+  // they change: touch() after changing one.
+  property var doc: null
+  property int tick: 0
+  // Bumped when the list of drafts changes, for the lists that show them.
+  property int draftTick: 0
+
+  readonly property bool isOpen: doc !== null
+  readonly property bool creating: tick >= 0 && doc !== null && doc.creating
+  // Which folder's ("communal" covers both), and its name once it has one.
+  readonly property string noteHome: tick >= 0 && doc !== null ? doc.home : ""
+  readonly property string noteName: tick >= 0 && doc !== null && !doc.creating ? doc.name : ""
+  readonly property int noteRev: tick >= 0 && doc !== null && doc.disk !== null ? doc.disk.rev : -1
+  readonly property var noteReaders: tick >= 0 && doc !== null && doc.disk !== null ? doc.disk.readers : null
+  // The note typed into is not there any more.
+  readonly property bool noteGone: tick >= 0 && doc !== null && doc.gone
+  // What is on disk is not what was seen: its rev, or -1.
+  readonly property int conflictRev: tick >= 0 && doc !== null && doc.theirs !== null ? doc.theirs.rev : -1
+  // Something in the box that is not on disk.
+  readonly property bool unsaved: tick >= 0 && doc !== null && Drafts.unsaved(doc)
+  // The same, and a save of it was asked for: refused, or an earlier page's.
+  readonly property bool holding: tick >= 0 && unsaved && doc.tried === doc.text
+  readonly property bool saving: tick >= 0 && doc !== null && (doc.sent !== null || doc.again)
+
+  // Read since it was opened here.
   property bool noteLoaded: false
   property string noteNote: ""
   property bool justSaved: false
-  // A save refused because the note or who reads it moved on: what it is now,
-  // so "Keep mine" replaces exactly that. -1 when there is none.
-  property int conflictRev: -1
-  property var conflictReaders: null
-  property string conflictName: ""
-  // Typed and not saved; nothing reloads over it.
-  property string held: ""
-  property bool holding: false
   property bool showHistory: false
   property var versions: []
   property string viewing: ""
   property string viewingText: ""
-  // Bumped whenever the box is given another note (or none).
-  property int session: 0
-  property string queued: ""
-  property bool hasQueued: false
-  property int queuedSession: -1
-  // Bumped when the drafts change, for the lists that show them.
-  property int draftTick: 0
+  property bool historyFailed: false
+  property string viewFailed: ""
+  // The box and the name are being filled from the draft, not typed in.
   property bool resetting: false
+  // What the box was last given to compare with: the text sent or on disk.
+  property string compared: ""
 
-  readonly property bool isOpen: noteName !== "" || creating
   readonly property var entry: reading && !creating && noteName !== "" ? reading.find(noteHome, noteName) : null
   readonly property var nameInput: nameLoader.item
   readonly property string newName: nameInput ? String(nameInput.text).trim() : ""
   readonly property bool validName: /^[a-z0-9][a-z0-9-]{0,47}$/.test(newName)
-  // Until the ending save has been judged, a moment after it stops.
-  readonly property bool saving: writer.running || !writer.done
-  // Something in the box that is not on disk.
-  readonly property bool unsaved: holding || (creating ? box.text.trim() !== "" || newName !== ""
-                                              : noteLoaded && box.text.trim() !== noteText.trim())
-  // The screen is changing notes itself: what a reading says meanwhile waits.
+  // The screen is changing notes itself: readings and saves wait for it.
   property bool paused: false
   // Where to go once the save under way has landed.
   property var afterSave: null
   // A save was just refused (by this very click): Close does not discard yet.
   property bool justRefused: false
-  // The note typed into is not there any more.
-  property bool noteGone: false
-  property bool historyFailed: false
-  property string viewFailed: ""
 
   // The note on disk changed (saved, restored or locked): read again.
   signal changed()
@@ -108,44 +106,59 @@ Column {
   function key() { return creating ? "new:" + noteHome : noteHome + "/" + noteName }
   function when(at) { return at > 0 ? Qt.formatDateTime(new Date(at * 1000), "MMM d, h:mm AP") : "" }
 
-  function stash() {
-    // `holding` without a read: a kept draft of a note that is gone.
-    if (resetting || !isOpen || (!noteLoaded && !holding)) return
-    var t = box.text
-    if (creating ? t.trim() !== "" || newName !== "" : t.trim() !== noteText.trim()) {
-      var old = Drafts.get(key())
-      Drafts.put(key(), { home: noteHome, name: creating ? newName : noteName, creating: creating,
-                          text: t, rev: noteRev, was: noteReaders,
-                          via: reader || (old !== null && old.via) || "" })
-      draftTick++
-    } else if (Drafts.get(key()) !== null && !saving) {
-      Drafts.drop(key())
-      holding = false; held = ""
-      draftTick++
-    }
+  function touch() { tick++ }
+  function relist() { draftTick++; tick++ }
+  function drafts() { return draftTick >= 0 ? Drafts.list.slice() : [] }
+  // Typed in the box, or in the name field of a new note.
+  function typed() {
+    if (resetting || doc === null) return
+    doc.text = box.text
+    if (Drafts.keep(doc)) draftTick++
+    touch()
   }
-  function drafts() { return draftTick >= 0 ? Drafts.keys().map(function(k) { return Drafts.get(k) }) : [] }
-  function discardDraft(home, name, isNew) {
-    Drafts.drop(isNew ? "new:" + home : home + "/" + name)
+  function named(t) {
+    if (resetting || doc === null || !doc.creating) return
+    doc.name = String(t).trim()
+    // Keep mine and Reload were about a note of the name it had.
+    if (doc.theirs !== null) { doc.theirs = null; noteNote = "" }
+    if (Drafts.keep(doc)) draftTick++
+    touch()
+  }
+  // The box shows the draft. Its text is left alone where it already does, so
+  // the cursor stays.
+  function paint() {
+    resetting = true
+    compared = doc === null ? "" : doc.sent !== null ? doc.sent.text : doc.disk !== null ? doc.disk.text : ""
+    var t = doc === null ? "" : doc.text
+    if (!Drafts.same(box.text, t)) box.reset(t)
+    resetting = false
+    touch()
+  }
+  function fillName(field) { field.text = doc.name }
+  // Another draft in the box, or none. The one that was there keeps itself.
+  function display(d) {
+    resetting = true
+    ed.forceActiveFocus()                // out of the box, so a read can land
+    doc = null                           // the Loader makes a fresh name field
+    noteLoaded = false; noteNote = ""; justSaved = false; afterSave = null
+    showHistory = false; versions = []; viewing = ""; viewingText = ""
+    if (d !== null) d.tried = Drafts.unsaved(d) ? d.text : null
+    doc = d
+    paint()
     draftTick++
   }
 
-  function clearEditor() {
-    session++
-    resetting = true
-    ed.forceActiveFocus()                // out of the box, so a read can land
-    noteText = ""; noteRev = -1; noteReaders = null; noteLoaded = false
-    holding = false; held = ""; conflictRev = -1; conflictReaders = null; conflictName = ""; noteNote = ""; justSaved = false
-    hasQueued = false; queued = ""; afterSave = null; noteGone = false
-    showHistory = false; versions = []; viewing = ""; viewingText = ""
-    box.reset("")
-    resetting = false
+  // Typed and not yet asked to be saved: focus left the box, or Ctrl+S.
+  function commit() {
+    if (resetting || doc === null || !unsaved || doc.tried === doc.text) return
+    if (doc.creating && doc.text.trim() === "") return
+    save()
   }
   // Unsaved text goes first: false when the box cannot be left yet, and says why.
   // With a save in the air, `then` is done once it has landed.
   function mayLeave(then) {
     if (!isOpen) return true
-    if (box.dirty) box.commit()
+    commit()
     if (saving) { afterSave = then || null; noteNote = "Saving first…"; return false }
     // A note that is gone cannot be saved; its text stays in the drafts.
     // One never read cannot be saved yet either.
@@ -155,52 +168,31 @@ Column {
   // The screen is now about something else (another agent): save what can be
   // saved and empty the box. What cannot be stays in the drafts.
   function leave() {
-    if (isOpen && box.dirty) box.commit()
-    clearEditor()
-    noteName = ""; creating = false; noteHome = ""
+    commit()
+    display(null)
   }
   function openNote(home, name) {
-    if (noteHome === home && noteName === name && !creating) {
+    var kept = Drafts.find(home, name)
+    if (isOpen && !creating && noteHome === home && noteName === name && (kept === null || kept === doc)) {
       if (!noteLoaded) read()
       return true
     }
     if (!mayLeave(function() { ed.openNote(home, name) })) return false
-    clearEditor()
-    creating = false
-    noteHome = home
-    noteName = name
-    var d = Drafts.get(key())
-    if (d !== null) {
-      resetting = true
-      held = d.text; holding = true; noteRev = d.rev; noteReaders = d.was
-      box.reset(d.text)
-      resetting = false
-      noteNote = "What you typed was not saved; it is kept here."
-    }
+    var d = Drafts.find(home, name) || Drafts.make(home, name, false, reader)
+    if (reader !== "") d.via = reader
+    display(d)
+    if (unsaved) noteNote = "What you typed was not saved; it is kept here."
     read()
     return true
   }
   function startNew(home) {
     if (!mayLeave(function() { ed.startNew(home) })) return false
-    clearEditor()
-    noteName = ""
-    creating = false                     // the Loader makes a fresh name field
-    noteHome = home
-    creating = true
+    var d = Drafts.findNew(home) || Drafts.make(home, "", true, reader)
+    display(d)
     noteLoaded = true
-    var d = Drafts.get(key())
-    Qt.callLater(function() {
-      if (!ed.nameInput) return
-      if (d !== null) {
-        ed.nameInput.text = d.name
-        ed.resetting = true
-        ed.held = d.text; ed.holding = true
-        box.reset(d.text)
-        ed.resetting = false
-        ed.noteNote = "What you typed was not saved; it is kept here."
-      }
-      ed.nameInput.forceActiveFocus()
-    })
+    if (d.text.trim() !== "") noteNote = "What you typed was not saved; it is kept here."
+    sync()
+    Qt.callLater(function() { if (ed.nameInput) ed.nameInput.forceActiveFocus() })
     return true
   }
   function focusFirst() { closeButton.forceActiveFocus() }
@@ -209,26 +201,14 @@ Column {
     // Not over anything typed after Close was pressed.
     if (saving) { afterSave = function() { if (!ed.unsaved) ed.close() }; noteNote = "Saving first…"; return }
     if (justRefused) return
-    if (isOpen) { Drafts.drop(key()); draftTick++ }
-    clearEditor()
-    noteName = ""; creating = false; noteHome = ""
+    if (isOpen) Drafts.discard(doc)
+    display(null)
   }
-  // The note went to the other communal folder or into one (who reads it
-  // changed here): the box goes with it and keeps its text.
-  function follow(home, rev) {
+  // Who reads the open note was changed here, and it is kept in `home` now. The
+  // box goes with it; what is there is read before anything is written to it.
+  function follow(home) {
     if (!isOpen || creating || typeof home !== "string" || home === "") return
-    // Text already kept for that note there is not written over: both stay.
-    if (home !== noteHome && Drafts.get(home + "/" + noteName) !== null && Drafts.get(key()) !== null) {
-      var left = noteName
-      leave()
-      gone(left + " moved, and other unsaved text is already kept for it there. Both are listed.")
-      return
-    }
-    var d = Drafts.get(key())
-    if (d !== null) Drafts.drop(key())
-    noteHome = home
-    if (d !== null) { d.home = home; Drafts.put(key(), d); draftTick++ }
-    if (rev !== undefined) noteRev = rev
+    if (home !== noteHome) { Drafts.moved(doc, home); relist() }
     read()
   }
   // Every note of this name the last reading lists, wherever it is kept.
@@ -236,266 +216,234 @@ Column {
   // The agent this screen is about no longer reads the note: it goes off the
   // screen at once. What was typed and not saved stays in the drafts, which
   // Communal's Notes tab lists.
-  // `to`: where the note is kept now, when that is known to be elsewhere.
+  // `to`: where the note is kept now, when it was this screen that changed it.
   function withdraw(to) {
     if (!isOpen || creating) return
-    var left = noteName, typed = box.text
-    var kept = holding || (noteLoaded && typed.trim() !== noteText.trim())
-    if (kept) {
-      var there = typeof to === "string" && to !== "" && to !== noteHome &&
-                  Drafts.get(to + "/" + noteName) === null
-      if (there) Drafts.drop(key())
-      Drafts.put((there ? to : noteHome) + "/" + noteName,
-                 { home: there ? to : noteHome, name: noteName, creating: false, text: typed,
-                   rev: there ? 0 : noteRev, was: noteReaders, via: reader })
-      draftTick++
-    }
-    clearEditor()
-    noteName = ""; creating = false; noteHome = ""
+    var left = noteName, kept = unsaved
+    if (typeof to === "string" && to !== "" && to !== noteHome) Drafts.moved(doc, to)
+    display(null)
     gone(left + " is no longer here for this agent, so it is not shown." +
          (kept ? " What you typed was not saved: it is kept on the Communal page's Notes tab." : ""))
   }
-  // After each new reading of the notes.
+  // After each new reading of the notes, and when the box is left. Where the
+  // note is not where it was, nothing else of its name is taken for it.
   function sync() {
-    if (!isOpen || creating || paused || !reading || !reading.current) return
+    if (!isOpen || paused || !reading || !reading.current || reading.got === null) return
+    if (creating) {
+      if (doc.lost !== null && !saving) peek(doc.lost.name)
+      return
+    }
     var e = reading.find(noteHome, noteName)
     // A folder that cannot be read lists nothing: that is not a note gone.
     var lane = e === null ? reading.lane(noteHome) : null
     if (lane !== null && lane.problem) return
-    if (reader !== "" && reading.got !== null) {
-      if (e === null) {
-        // A change made elsewhere: followed where this agent still reads a
-        // note of that name, else taken off the screen. Its own note that is
-        // simply gone stays, to be saved anew.
-        var same = namesakes(noteName)
-        var mine = same.filter(function(n) { return n.home === reader || reading.reads(n, reader) })
-        if (mine.length > 0) { follow(mine[0].home); return }
-        if (same.length > 0 || noteHome !== reader) { withdraw(); return }
-      } else if (e.home !== reader && !reading.reads(e, reader)) {
-        withdraw()
-        return
-      }
-    }
-    // Found, but never read (it was not there, or the read failed): read again.
-    if (e !== null && !noteLoaded && !loader.running) { read(); return }
-    if (!noteLoaded || saving) return
-    var busy = box.editing || holding
-    if (e !== null) noteGone = false
+    if (reader !== "" && noteHome !== reader && (e === null || !reading.reads(e, reader))) { withdraw(); return }
+    if (saving) return
     if (e === null) {
-      if (reading.got === null) return
-      if (busy) { noteGone = true; noteNote = noteName + " is no longer where it was; what you typed is kept."; return }
-      var left = noteName
-      close()
-      gone(left + " is no longer here: it was moved, combined or deleted.")
+      if (unsaved) {
+        doc.gone = true
+        noteNote = noteName + " is no longer where it was; what you typed is kept."
+        touch()
+      } else if (!box.editing) {
+        var left = noteName
+        close()
+        gone(left + " is no longer here: it was moved, combined or deleted.")
+      }
       return
     }
-    if (!busy && (e.rev !== noteRev || reading.readersArg(e.readers) !== reading.readersArg(noteReaders)))
-      read()
+    // Back again, never read (it was not there, or the read failed), or a
+    // save nobody knows the end of.
+    if (noteGone || !noteLoaded || doc.lost !== null) { if (!loader.running) read(); return }
+    if (unsaved || box.editing) return
+    if (e.rev !== noteRev || reading.readersArg(e.readers) !== reading.readersArg(noteReaders)) read()
   }
   function read() {
     if (noteName === "" || noteHome === "") return
     if (loader.running) { loader.again = true; return }
-    loader.tag = session
+    loader.tag = { doc: doc, turn: doc.turn }
     loader.command = cli(noteHome, ["show", noteName, "--json"])
     loader.start()
   }
   function shown(d) {
-    if (reader !== "" && noteHome !== reader && typeof d.text === "string" &&
-        !reading.reads({ readers: d.readers === undefined ? null : d.readers }, reader)) {
-      withdraw()
-      return
-    }
     if (d.error) {
       // Gone only when the daemon says so: busy or damaged may pass.
-      noteGone = holding && d.error.code === "not-found"
-      noteNote = String(d.error.message) + (holding ? ". What you typed is kept." : "")
+      doc.gone = unsaved && d.error.code === "not-found"
+      noteNote = String(d.error.message) + (unsaved ? ". What you typed is kept." : "")
+      touch()
       return
     }
     if (typeof d.text !== "string") return
-    noteGone = false
-    var readers = d.readers === undefined ? null : d.readers
-    if (holding) {
-      var moved = d.rev !== noteRev || reading.readersArg(readers) !== reading.readersArg(noteReaders)
-      noteText = d.text; noteLoaded = true
-      if (d.text.trim() === held.trim()) {             // it did land
-        Drafts.drop(key()); draftTick++
-        holding = false; held = ""; noteNote = ""; conflictRev = -1
-        noteRev = d.rev; noteReaders = readers
-      } else if (moved) {
-        conflictRev = d.rev; conflictReaders = readers; conflictName = noteName
-        noteNote = "Not saved: the note, or who reads it, changed since you opened it. It is now read by " +
-                   reading.who(readers) + ". Keep mine replaces it with yours; Reload shows theirs."
-      }
-      return
-    }
-    if (box.editing) return
-    resetting = true
-    noteText = d.text
-    noteRev = d.rev
-    noteReaders = readers
+    var got = { name: noteName, text: d.text, rev: d.rev, readers: d.readers === undefined ? null : d.readers }
+    if (reader !== "" && noteHome !== reader && !reading.reads(got, reader)) { withdraw(); return }
+    // Not under the cursor: sync() reads it again once the box is left.
+    if (box.editing && !unsaved && !Drafts.sameNote(doc.disk, got)) return
     noteLoaded = true
-    box.reset(d.text)
-    resetting = false
-    if (showHistory) loadHistory()
+    var before = unsaved
+    var what = Drafts.learn(doc, got)
+    if (what === "theirs") noteNote = clash()
+    paint()
+    draftTick++
+    if (before && !unsaved) noteNote = ""
+    if (what === "show" && showHistory) loadHistory()
+  }
+  // Who would get it is said before Keep mine can be pressed.
+  function clash() {
+    var by = reading.who(doc.theirs.readers)
+    return doc.creating
+           ? "A note called " + doc.theirs.name + " already exists, so yours was not saved. It is read by " + by +
+             ". Keep mine replaces it with yours; Reload shows it."
+           : "Not saved: the note, or who reads it, changed since you opened it. It is now read by " + by +
+             ". Keep mine replaces it with yours; Reload shows theirs."
   }
   function refuse(why) {
     noteNote = why
     justRefused = true
+    touch()
     Qt.callLater(function() { ed.justRefused = false })
   }
   // What was typed for a note that is gone, as a new one.
   function asNew() {
-    var home = newHome, t = box.text, old = key()
-    if (Drafts.get("new:" + home) !== null) {
+    if (Drafts.findNew(newHome) !== null) {
       noteNote = "There is already a new note here that is not saved: save or discard it first."
       return
     }
-    clearEditor()
-    noteName = ""; noteHome = home; creating = true; noteLoaded = true
-    resetting = true
-    held = t; holding = true
-    box.reset(t)
-    resetting = false
-    stash()                              // kept under its new key before the old one goes
-    Drafts.drop(old); draftTick++
+    Drafts.asNew(doc, newHome)
+    display(doc)
+    noteLoaded = true
     noteNote = "Give it a name, then Save."
   }
-  function save(t) {
+  // Refused before anything is sent, or sent when its turn comes. Either way
+  // the text stays in the draft until the disk is known to hold it.
+  function save() {
     if (!isOpen) return
-    var name = creating ? newName : noteName
-    // Refusals before anything is sent: the same text is saved by the next
-    // Ctrl+S or Save once fixed.
-    held = t; holding = true
-    stash()
-    if (name === "") { refuse("Give the note a name first, then Save."); return }
-    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
-      refuse("A note's name is 1 to 48 characters of a–z, 0–9 and -, starting with a letter or digit.")
-      return
-    }
-    if (creating && taken(name) !== "") { refuse(taken(name)); return }
-    if (!creating && !noteLoaded) {
+    doc.tried = doc.text
+    var why = Drafts.refusal(doc)
+    if (why === "" && doc.creating && doc.sent === null) why = taken(doc.name)
+    if (why === "" && doc.theirs !== null) why = clash()
+    if (why === "" && !doc.creating && !noteLoaded) {
       if (!noteGone) read()
-      refuse(noteGone ? noteName + " is not there any more. What you typed is kept: Save as a new note."
-                      : "Still reading the note; save again in a moment.")
-      return
+      why = "Still reading the note; save again in a moment."
     }
-    if (Array.from(t).length > 20000) {
-      refuse("Not saved: " + Array.from(t).length + " characters, and a note holds at most 20000.")
-      return
-    }
-    if (saving) { queued = t; hasQueued = true; queuedSession = session; return }
+    if (noteGone) why = noteName + " is not there any more. What you typed is kept: Save as a new note."
+    if (why !== "") { refuse(why); return }
     noteNote = ""; justSaved = false
-    var args = ["write", name, "--line", "--json"]
-    // A new Communal note is read by no agent unless the screen says.
-    if (creating && noteHome === "communal") args = args.concat(["--readers", newReaders || "@none"])
-    else if (creating && newReaders !== "") args = args.concat(["--readers", newReaders])
-    // A new note has no rev: the daemon then refuses if one of that name exists.
-    if (!creating && noteRev >= 0) args = args.concat(["--base", String(noteRev)])
-    var was = creating ? "" : reading.readersArg(noteReaders)
-    if (was !== "") args = args.concat(["--was", was])
-    writer.forHome = noteHome
-    writer.forName = name
-    writer.forKey = key()
-    writer.session = session
-    writer.creating = creating
-    writer.text = t
-    writer.out = ""; writer.errText = ""; writer.done = false
-    writer.pending = JSON.stringify(t) + "\n"
-    writer.command = cli(noteHome, args)
-    writer.running = true
+    doc.again = true
+    if (Drafts.list.indexOf(doc) < 0) Drafts.list.push(doc)
+    relist()
+    pump()
   }
-  // A save has ended: judged once, on both streams.
-  function saved() {
-    if (writer.done || writer.running) return
-    writer.done = true
+  // One write at a time, for whichever draft waits: the open one, or one left
+  // behind when the screen went to another agent.
+  function pump() {
+    if (writer.running || paused) return
+    var d = Drafts.list.filter(function(x) { return x.again })[0]
+    if (d === undefined) return
+    var why = Drafts.refusal(d)
+    if (why !== "" || d.theirs !== null) {
+      d.again = false
+      if (d === doc) refuse(why !== "" ? why : clash())
+      pump()
+      return
+    }
+    var args = ["write", d.name, "--line", "--json"]
+    // A new Communal note is read by no agent unless the screen says; one in
+    // an agent's own folder has no list of readers. A new note has no rev: the
+    // daemon then refuses if one of that name exists.
+    if (d.creating) {
+      if (d.home === "communal") args = args.concat(["--readers", newReaders || "@none"])
+    } else {
+      args = args.concat(["--base", String(d.disk.rev)])
+      var was = reading.readersArg(d.disk.readers)
+      if (was !== "") args = args.concat(["--was", was])
+    }
+    Drafts.send(d)
+    writer.tag = d
+    writer.input = JSON.stringify(d.sent.text) + "\n"
+    writer.command = cli(d.home, args)
+    writer.start()
+    if (d === doc) paint(); else touch()
+  }
+  // A save has ended: judged once, on both streams, for the draft it was of.
+  function saved(w, out, err) {
     var d = null
-    try { d = JSON.parse(writer.out) } catch (e) { d = null }
-    var mine = writer.session === session
-    var draft = Drafts.get(writer.forKey)
+    try { d = JSON.parse(out) } catch (e) { d = null }
+    var open = w === doc
     if (d !== null && typeof d.rev === "number") {
-      if (draft !== null && draft.text.trim() === writer.text.trim()) Drafts.drop(writer.forKey)
-      else if (draft !== null && !mine) { draft.rev = d.rev; draft.name = writer.forName }
-      draftTick++
-      if (mine) {
-        noteRev = d.rev
-        noteText = writer.text
+      Drafts.landed(w, d.rev, d.readers)
+      if (!Drafts.unsaved(w)) w.again = false      // typed back to what was sent
+      if (open) {
         noteLoaded = true
-        if (d.readers !== undefined) noteReaders = d.readers
-        if (writer.creating) {
-          Drafts.drop(writer.forKey)
-          noteName = writer.forName; creating = false
-        }
-        conflictRev = -1; noteNote = ""
-        if (!hasQueued) {
-          holding = false; held = ""; justSaved = true
-          stash()                      // typed on while it was saving
-        }
+        justSaved = !Drafts.unsaved(w)
+        // A refusal of what was typed meanwhile stays said.
+        if (justSaved || w.again || w.tried !== w.text) noteNote = ""
+        paint()
+        if (showHistory) loadHistory()
       }
-    } else if (mine) {
-      if (hasQueued) { held = queued; hasQueued = false; queued = "" }
-      var why = d !== null && d.error ? String(d.error.message)
-                : writer.errText !== "" ? reading.err(writer.errText) : "the agentvoice command could not be run."
-      var changedSince = (d !== null && d.error && d.error.code === "changed") ||
-                         writer.errText.indexOf("conflict:") === 0
-      if (changedSince && writer.creating) {
-        conflictName = writer.forName
-        conflictRev = -1
-        noteNote = "A note called " + writer.forName + " already exists, so yours was not saved."
-        peek()
-      } else if (changedSince) {
-        noteNote = "Not saved: it changed since you opened it."
-        read()                         // who reads it now, and its rev
-      } else {
-        noteNote = "Not saved: " + why
+    } else {
+      var name = w.name
+      var changedSince = (d !== null && d.error && d.error.code === "changed") || err.indexOf("conflict:") === 0
+      Drafts.failed(w, (d !== null && !!d.error) || /^(agentvoice|conflict:)/.test(err))
+      if (open) {
+        paint()
+        if (changedSince && w.creating) {
+          noteNote = "A note called " + name + " already exists, so yours was not saved."
+          peek(name)
+        } else if (changedSince) {
+          noteNote = "Not saved: it changed since you opened it."
+          read()                         // who reads it now, and its rev
+        } else {
+          noteNote = "Not saved: " + (d !== null && d.error ? String(d.error.message) : why(err))
+        }
       }
     }
+    relist()
     changed()
-    // Cleared with the editor, so it is always the open note's. A queued save
-    // runs first.
+    pump()
+    // Cleared with the editor, so it is always the open note's. A save that
+    // waits runs first.
+    if (saving) return
     var then = afterSave
-    if (!hasQueued) {
-      afterSave = null
-      if (then && !holding) {
-        if (noteNote === "Saving first…") noteNote = ""
-        then()
-      }
-    }
-    if (hasQueued && !saving) {
-      var next = queued
-      var go = queuedSession === session && conflictRev < 0
-      hasQueued = false; queued = ""
-      if (go) save(next)
-    }
+    afterSave = null
+    if (then === null) return
+    if (noteNote === "Saving first…") noteNote = ""
+    if (!unsaved) then()
   }
-  function peek() {
-    if (peeker.running || !creating || conflictName === "") return
-    peeker.tag = { session: session, name: conflictName }
-    peeker.command = cli(noteHome, ["show", conflictName, "--json"])
+  // The note a new one's name belongs to already.
+  function peek(name) {
+    if (peeker.running || !creating) return
+    peeker.tag = { doc: doc, name: name, turn: doc.turn }
+    peeker.command = cli(noteHome, ["show", name, "--json"])
     peeker.start()
+  }
+  function peeked(name, d) {
+    if (d === null) return
+    if (d.error) {
+      if (d.error.code === "not-found") { doc.lost = null; relist() }
+      return
+    }
+    if (typeof d.rev !== "number" || typeof d.text !== "string") return
+    var what = Drafts.learn(doc, { name: name, text: d.text, rev: d.rev,
+                                   readers: d.readers === undefined ? null : d.readers })
+    noteNote = what === "theirs" ? clash() : ""
+    paint()
+    draftTick++
   }
   function keepMine() {
     if (conflictRev < 0) return
-    // It becomes that note's text: the new note's draft goes, save() keeps it
-    // under the note's name.
-    if (creating) { Drafts.drop(key()); draftTick++ }
-    noteName = conflictName
-    creating = false
-    noteRev = conflictRev
-    noteReaders = conflictReaders
+    Drafts.takeOver(doc)
     noteLoaded = true
-    conflictRev = -1
-    save(box.text)
+    paint()
+    save()
   }
   function reloadTheirs() {
-    var home = noteHome, name = conflictRev >= 0 ? conflictName : (creating ? newName : noteName)
-    Drafts.drop(key()); draftTick++
-    clearEditor()
-    noteName = ""; creating = false
+    var home = noteHome, name = doc.theirs !== null ? doc.theirs.name : doc.name
+    Drafts.discard(doc)
+    display(null)
     openNote(home, name)
   }
   function setLock(on) {
     if (locker.running || noteName === "") return
-    locker.tag = session
+    locker.tag = doc
     locker.command = cli(noteHome, [on ? "lock" : "unlock", noteName])
     locker.start()
   }
@@ -503,7 +451,7 @@ Column {
     if (noteName === "") return
     if (historian.running) { historian.again = true; return }
     historyFailed = false
-    historian.tag = session
+    historian.tag = doc
     historian.command = cli(noteHome, ["history", noteName, "--json"])
     historian.start()
   }
@@ -512,15 +460,15 @@ Column {
     viewingText = ""
     viewFailed = ""
     if (versioner.running) { versioner.again = true; return }
-    versioner.tag = session
+    versioner.tag = doc
     versioner.version = version
     versioner.command = cli(noteHome, ["version", noteName, version, "--json"])
     versioner.start()
   }
   function restore(version) {
     if (restorer.running || noteRev < 0) return
-    if (holding || box.dirty) { noteNote = "Save this note, or discard what you typed, before restoring."; return }
-    restorer.tag = session
+    if (unsaved || saving) { noteNote = "Save this note, or discard what you typed, before restoring."; return }
+    restorer.tag = doc
     var args = ["restore", noteName, version, "--base", String(noteRev), "--json"]
     var was = reading.readersArg(noteReaders)
     if (was !== "") args = args.concat(["--was", was])
@@ -533,40 +481,25 @@ Column {
     property bool again: false
     onEnded: function(out, err) {
       if (again) { again = false; Qt.callLater(ed.read); return }
-      if (tag !== ed.session) return
+      if (tag.doc !== ed.doc) return
+      // A save began or ended meanwhile: this may be from before it.
+      if (tag.turn !== ed.doc.turn) { if (!ed.saving) ed.read(); return }
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
       if (d !== null) ed.shown(d)
-      else ed.noteNote = "The note could not be read: " + ed.why(err)
+      else if (!ed.noteLoaded) ed.noteNote = "The note could not be read: " + ed.why(err)
     }
   }
-  Process {
+  NoteRun {
     id: writer
-    property string pending: ""
-    property string forHome: ""
-    property string forName: ""
-    property string forKey: ""
-    property string text: ""
-    property string out: ""
-    property string errText: ""
-    property bool done: true
-    property int session: 0
-    property bool creating: false
-    stdinEnabled: true
-    onStarted: { write(writer.pending); writer.pending = "" }
-    // `running` going false, not onExited: a spawn that never started emits
-    // no exit, and a save that did nothing must say so.
-    onRunningChanged: if (!running) writeCheck.restart()
-    stdout: StdioCollector { onStreamFinished: writer.out = String(text).trim() }
-    stderr: StdioCollector { onStreamFinished: writer.errText = String(text).trim() }
+    onEnded: function(out, err) { ed.saved(tag, out, err) }
   }
-  Timer { id: writeCheck; interval: 250; onTriggered: ed.saved() }
   // What a command that gave no answer is said to have done.
   function why(err) { return err !== "" ? reading.err(err) : "the agentvoice command could not be run." }
   NoteRun {
     id: locker
     onEnded: function(out, err) {
-      if (tag === ed.session && (out === "" || err !== "")) ed.noteNote = "Not changed: " + ed.why(err)
+      if (tag === ed.doc && (out === "" || err !== "")) ed.noteNote = "Not changed: " + ed.why(err)
       ed.changed()
     }
   }
@@ -575,7 +508,7 @@ Column {
     property bool again: false
     onEnded: function(out, err) {
       if (again) { again = false; Qt.callLater(ed.loadHistory); return }
-      if (tag !== ed.session) return
+      if (tag !== ed.doc) return
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
       if (Array.isArray(d)) ed.versions = d
@@ -588,7 +521,7 @@ Column {
     property bool again: false
     onEnded: function(out, err) {
       if (again) { again = false; Qt.callLater(function() { ed.view(ed.viewing) }); return }
-      if (tag !== ed.session || version !== ed.viewing) return
+      if (tag !== ed.doc || version !== ed.viewing) return
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
       if (d !== null && typeof d.text === "string") ed.viewingText = d.text
@@ -599,7 +532,7 @@ Column {
     id: restorer
     onEnded: function(out, err) {
       ed.changed()
-      if (tag !== ed.session) return
+      if (tag !== ed.doc) return
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
       if (d !== null && typeof d.rev === "number") { ed.viewing = ""; ed.noteNote = "Restored."; ed.read() }
@@ -610,17 +543,15 @@ Column {
   NoteRun {
     id: peeker
     onEnded: function(out, err) {
-      if (tag.session !== ed.session || tag.name !== ed.conflictName) { ed.peek(); return }
-      if (!ed.creating) return
+      if (tag.doc !== ed.doc || tag.turn !== ed.doc.turn || !ed.creating) return
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
-      if (d === null || typeof d.rev !== "number") return
-      ed.conflictReaders = d.readers === undefined ? null : d.readers
-      ed.conflictRev = d.rev
-      ed.noteNote = "A note called " + ed.conflictName + " already exists, so yours was not saved. It is read by " +
-                    ed.reading.who(ed.conflictReaders) + ". Keep mine replaces it with yours; Reload shows it."
+      ed.peeked(tag.name, d)
     }
   }
+  onPausedChanged: if (!paused) Qt.callLater(ed.pump)
+  // A write dies with its page: nobody then knows whether it landed.
+  Component.onDestruction: Drafts.abandon()
 
   // --- what it draws --------------------------------------------------------------
   Text {
@@ -680,12 +611,14 @@ Column {
     active: ed.creating
     visible: active
     width: Math.min(parent.width, Style.space(320))
+    onLoaded: ed.fillName(item)
     sourceComponent: TextField {
       placeholderText: "name, like shopping-list"
       foreground: ed.foreground
       font.family: ed.fontFamily
       Accessible.name: "Name of the new note"
-      onTextEdited: ed.stash()
+      enabled: !ed.saving               // a first save under way is of this name
+      onTextChanged: ed.named(text)
     }
   }
   Text {
@@ -714,8 +647,8 @@ Column {
     width: parent.width
     // Not typed in before the note has been read: an edit begun on the empty
     // box would hold off the read, and the save would have no rev.
-    enabled: ed.creating || ed.noteLoaded || ed.holding
-    value: ed.holding ? ed.held : ed.noteText
+    enabled: ed.creating || ed.noteLoaded || ed.unsaved
+    value: ed.compared
     maxLength: 20000
     cutOff: false
     minHeight: Style.space(140)
@@ -724,9 +657,13 @@ Column {
     foreground: ed.foreground
     fontFamily: ed.fontFamily
     Accessible.name: "Text of " + (ed.creating ? "the new note" : ed.noteName)
-    onCommitted: function(t) { if (!ed.resetting) ed.save(t) }
-    onTextChanged: ed.stash()
-    onEditingChanged: if (editing) ed.justSaved = false
+    onCommitted: ed.commit()
+    onTextChanged: ed.typed()
+    onEditingChanged: {
+      if (editing) { ed.justSaved = false; return }
+      ed.commit()
+      Qt.callLater(ed.sync)              // a change that waited for the box
+    }
   }
   Text {
     width: parent.width
@@ -763,7 +700,7 @@ Column {
       fontFamily: ed.fontFamily
       // The click's blur has already started this save when there was
       // anything to save; a second one would be the same text again.
-      onClicked: if (!ed.saving) ed.save(box.text.trim())
+      onClicked: if (!ed.saving) ed.save()
     }
     ActionButton {
       visible: ed.conflictRev >= 0
@@ -800,7 +737,7 @@ Column {
     ActionButton {
       id: closeButton
       // What it does to unsaved text, said on the button.
-      text: ed.holding && !box.dirty ? "Discard and close" : "Close"
+      text: ed.unsaved && (ed.holding || !box.editing) ? "Discard and close" : "Close"
       bordered: true
       foreground: ed.foreground
       fontFamily: ed.fontFamily

@@ -65,7 +65,7 @@ Column {
     var was = reading.readersArg(n.readers)
     if (was !== "") args = args.concat(["--was", was])
     args = args.concat(["--rev", String(n.rev)])
-    run({ argv: args, kind: "readers", note: n, change: change, sentence: sentence || "" })
+    run({ argv: args, kind: "readers", note: n, change: change, ids: ids || [], sentence: sentence || "" })
   }
   // A second note of its own, with the history, for `to` (an agent's id, or
   // communal for every agent).
@@ -96,8 +96,13 @@ Column {
   function question(job, error) {
     var n = job.note
     var every = job.change === "all" || job.change === "communal"
+    // Who is about to get it, by name.
+    var to = every ? "every agent, new ones too"
+             : job.kind === "copy" ? label(job.change)
+             : reading.join(job.ids.filter(function(i) { return !reading.reads(n, i) }).map(function(i) { return mover.label(i) }))
     var lines = [{ label: "Note", value: n.name },
                  { label: "Read now by", value: reading.who(n.readers) },
+                 { label: job.kind === "copy" ? "The copy is read by" : "Will also be read by", value: to || "no one new" },
                  { label: "Past versions", value: (n.versions > 0 ? n.versions + " saved" : "Any saved ones") +
                    (job.kind === "copy" ? " are copied too" : " go with it") }]
     return { job: job,
@@ -144,14 +149,32 @@ Column {
     pending = null
     pendingCombine = { home: parts[0].home, into: parts[0].name,
                        names: parts.map(function(x) { return x.name }),
+                       seen: snapshot(parts),
                        others: parts.slice(1).map(function(x) { return x.name }),
                        readers: reading.who(parts[0].readers),
                        tainted: parts.some(function(x) { return x.tainted === true }),
                        locked: parts.some(function(x) { return x.locked === true }) }
   }
+  function snapshot(parts) {
+    return JSON.stringify(parts.map(function(x) { return x === null ? null : [x.rev, reading.readersArg(x.readers), x.locked === true, x.tainted === true] }))
+  }
+  // A question about notes that have changed since is taken back, not answered.
+  function recheck() {
+    var c = pendingCombine
+    if (c === null || !reading || reading.got === null) return
+    if (snapshot(c.names.map(function(n) { return reading.find(c.home, n) })) === c.seen) return
+    pendingCombine = null
+    note = "Not combined: one of those notes, or who reads it, has changed since you were asked. Look again, then combine."
+  }
+  Connections {
+    target: mover.reading
+    function onGotChanged() { Qt.callLater(mover.recheck) }
+  }
   // The confirmed one: only ever from the Combine ToolConfirm below.
   function combineNotes(c) {
     if (c === null) return
+    recheck()
+    if (pendingCombine === null) return
     if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pendingCombine = null
     combiner.home = c.home

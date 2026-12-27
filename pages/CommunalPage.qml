@@ -416,7 +416,8 @@ Column {
   property var promptView: null
   property string promptError: ""
   readonly property string promptWatch: page.watch + JSON.stringify(s.vAgentFiles) +
-                                        JSON.stringify(page.communalOffRaw) + s.folders.epoch
+                                        JSON.stringify(page.communalOffRaw) +
+                                        JSON.stringify(s.setting("mainSkillsOff", [])) + s.folders.epoch
   onPromptWatchChanged: if (page.tab === "preview") promptDelay.restart()
   Timer { id: promptDelay; interval: 300; onTriggered: page.loadPrompt() }
   function loadPrompt() {
@@ -651,8 +652,8 @@ Column {
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "On here is on for every agent whose program can use it, unless its own switch on Agent " +
-            "details says off. An MCP server is enforced; a command-line tool is told, not enforced " +
+      text: "On here is on for every agent whose program can use it, unless its own switch on the " +
+            "Agents page says off. An MCP server is enforced; a command-line tool is told, not enforced " +
             "(the agent is told whether it may use it; a shell can still run anything installed). " +
             "An agent at Trusted uses what it has without asking."
       color: page.s.dim
@@ -1287,6 +1288,8 @@ Column {
     active: page.tab === "notes"
     link: page.tab === "notes" ? page.s.noteLink : null
     onLinkUsed: page.s.noteLink = null
+    // Left before it could be used: it was for this visit, not a later one.
+    Component.onDestruction: if (page && page.s && page.s.noteLink !== null) page.s.noteLink = null
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
     // A column's name opens that agent's own Notes tab.
