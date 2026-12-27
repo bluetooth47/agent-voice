@@ -35,8 +35,7 @@ Column {
     if (catalogWaits) loadCatalog()
   }
   readonly property int index: a.index
-  onIndexChanged: notesChoice.holding = false      // another entry of the same id
-  onTargetChanged: { catalog = null; notesChoice.holding = false; loadCatalog() }
+  onTargetChanged: { catalog = null; loadCatalog() }
 
   // --- whether it may write them --------------------------------------------------
   function write(field, value) {
@@ -91,6 +90,16 @@ Column {
     }
   }
 
+  Text {
+    width: parent.width
+    visible: page.reserved
+    text: "Agent Voice keeps the id " + page.target + " for itself, so this agent has no notes. Give it another id."
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    color: page.s.urgent
+    font.family: page.s.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
   NotesPanel {
     width: parent.width
     visible: !page.reserved
@@ -100,40 +109,29 @@ Column {
     whyNot: page.notes ? page.notes.why_not : ""
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
-    // Phase M13: a card in another lane opens on its owner's own Notes.
-    onOpenElsewhere: function(id) {
-      if (id === "communal") page.s.goTo("communal", "", "notes")
-      else page.s.goTo("agents", id, "notes")
+    onWhoReads: function(home, name) {
+      page.s.noteLink = { home: home, name: name }
+      page.s.goTo("communal", "", "notes")
     }
+    onEveryNote: page.s.goTo("communal", "", "notes")
   }
 
-  SettingRow {
+  // A switch, on or off, with the reason where there is nothing to switch.
+  ToggleRow {
     objectName: "agent-notesWrite"
     width: parent.width
-    stacked: page.notesWhyNot === ""
-    label: "Notes"
-    hint: page.notesWhyNot !== "" ? page.notesWhyNot
-          : page.notesDenied
-            ? "Reads its own and the communal notes, and cannot write them. Held by the notes tools at every level."
-            : "Reads and writes its own and the communal notes. At “ask first” it asks before each write."
-    changed: page.notesWhyNot === "" && page.notesDenied
+    label: page.name + " may write notes"
+    disabledReason: page.notesWhyNot
+    hint: page.notesDenied
+          ? "Off: " + page.name + " can still read all of these, but cannot change them or add new ones. " +
+            "Held by the notes tools at every level."
+          : "On: it reads and writes the notes above. At “ask first” it asks before each write."
+    changed: page.notesDenied
+    checked: page.notesWhyNot === "" && !page.notesDenied
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
+    onToggled: page.write("notesWrite", page.notesDenied ? "allow" : "deny")
     onReset: page.write("notesWrite", "allow")
-    SegmentedChoice {
-      id: notesChoice
-      width: parent.width
-      wrap: true
-      visible: page.notesWhyNot === ""
-      options: [
-        { value: "allow", label: "May write" },
-        { value: "deny", label: "Read only" }
-      ]
-      value: page.notesDenied ? "deny" : "allow"
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      onCommitted: function(v) { if (v !== (page.notesDenied ? "deny" : "allow")) page.write("notesWrite", v) }
-    }
   }
   Text {
     width: parent.width

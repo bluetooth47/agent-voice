@@ -296,7 +296,9 @@ def test_the_picker_and_the_tab_stay_bound():
 def test_an_agent_with_the_reserved_id_reaches_no_folder():
     assert 'readonly property string folderTarget: reserved ? "" : agentId' in text("pages/AgentContext.qml")
     assert 'folderTarget: seen ? a.folderTarget : ""' in PERSONALITY
-    assert PERSONALITY.count("target: page.folderTarget") == 3
+    # The tab makes an editor only for a folderTarget, and each keeps its own.
+    assert "kept.append({ agent: folderTarget })" in PERSONALITY
+    assert 'if (folderTarget === "") return' in PERSONALITY
 
 
 def test_hints_and_labels_are_plain_text():
