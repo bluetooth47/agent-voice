@@ -1941,6 +1941,13 @@ Item {
     var f = shown === target ? firstFocusable(target) : null
     if (f) f.forceActiveFocus()
     else card.forceActiveFocus()
+    // A card's first control may be far down it: the card's top stays in view.
+    var top = shown
+    Qt.callLater(function() {
+      if (top !== flashItem) return
+      var at = top.mapToItem(formScroll.contentItem, 0, 0).y
+      if (at < formScroll.contentY) formScroll.contentY = Math.max(0, at - Style.space(12))
+    })
   }
   // The outline drawn round the control found, for a moment.
   property Item flashItem: null
