@@ -305,9 +305,13 @@ def named_ids() -> set[str]:
     out: set[str] = set()
     for d, n in _files(strict=True):
         rec = _read_record(d / n)
+        if rec is None and n.endswith(OPEN) and not os.path.lexists(d / n):
+            rec = _read_record(d / (n.removesuffix(OPEN) + DONE))   # it finished just now
         if rec is None:
-            raise AgentFsError("a record of an earlier change to notes cannot be read")
-        if rec.get("kind") == "note" and not rec.get("no_undo"):
+            raise AgentFsError(f"the record {n} of an earlier change, in {d}, cannot be read")
+        over = rec.get("state") == "undone" or rec.get("state") == "done" and (
+            rec.get("undo_of") or rec.get("action") not in ("move", "copy", "readers"))
+        if rec.get("kind") == "note" and not rec.get("no_undo") and not over:
             out |= notemoves.ids_in(rec)
     return out
 

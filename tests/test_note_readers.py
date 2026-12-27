@@ -878,8 +878,71 @@ def test_a_restore_with_no_good_list_gives_nothing_back(sidecar):
     name = agentfs.trash("theo", ENTRY)
     f = paths.AGENTS_DIR / ".trash" / f"{name}.readers.json"
     f.unlink() if sidecar is None else f.write_text(sidecar)
-    agentfs.restore(name)
+    said: list = []
+    agentfs.restore(name, said)
     assert readers_of() == []
+    if sidecar in ("{", "{}"):          # damaged: said, and kept
+        assert "cannot be read" in said[0] and f.exists()
+
+
+def test_a_damaged_record_is_put_back_when_the_agent_stays(monkeypatch):
+    share()
+    f = shared_dir() / ".meta.json"
+    f.write_text("{damaged")
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: ".trash" in b)
+        with pytest.raises(OSError):
+            agentfs.trash("theo", ENTRY)
+    assert f.read_text() == "{damaged"
+    runtime.SHELL_JSON.write_text("{broken")
+    with pytest.raises(agentfs.AgentFsError, match="whether it is the same agent"):
+        agentfs.create("cad")
+    assert f.read_text() == "{damaged"
+
+
+def test_a_damaged_list_of_voice_agents_makes_nobody_an_application_agent():
+    share()
+    hand("plan", "ghost", "theo")
+    write_settings(appAgentApprovals=[{"id": "ghost", "at": 1}], voiceAgents={"ghost": 1})
+    agentfs.create("ghost")
+    assert "ghost" not in record()["plan"]["readers"]
+
+
+def test_only_what_can_be_undone_holds_an_id():
+    share("a", ["theo"])
+    op = change("communal", "a", "add", "sora")["op"]
+    assert "sora" in transfer.named_ids()
+    notemoves.undo(op)
+    assert "sora" not in transfer.named_ids()
+
+
+def test_an_undo_that_is_lost_is_said(monkeypatch):
+    share()
+    change("communal", "plan", "add", "sora")
+    change("communal", "plan", "remove", "sora")
+    real = agentfs._atomic_write
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: a.endswith("agents/sora"))
+        m.setattr(transfer, "put_back", lambda journal: [p for p, _ in journal])
+        with pytest.raises(agentfs.AgentFsError, match="no longer be undone"):
+            agentfs.trash("sora", entry_of("sora"))
+
+
+def test_a_note_saved_while_it_was_hidden_leaves_neither_text_unnamed(monkeypatch):
+    notes.write("theo", "n", "first", reader=ME)
+    d = notes.notes_dir("theo")
+    real = transfer._rename
+
+    def rename(a, src, b, dst):
+        real(a, src, b, dst)
+        if src == "n.md":
+            (d / "n.md").write_text("saved by an editor")
+            (d / dst).write_text("and changed")
+    monkeypatch.setattr(transfer, "_rename", rename)
+    with pytest.raises(notes.NotesError, match="its text is kept in") as e:
+        notemoves.move("theo", "n", "sora", confirmed=True)
+    assert (d / "n.md").read_text() == "saved by an editor"
+    assert Path(str(e.value).split("kept in ")[1]).read_text() == "and changed"
 
 
 def test_reset_leaves_an_agent_on_no_list_and_its_undo_puts_it_back():

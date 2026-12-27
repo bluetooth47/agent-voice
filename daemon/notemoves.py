@@ -421,14 +421,21 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
             if staged:
                 with contextlib.suppress(OSError):
                     os.unlink(stage, dir_fd=dfd)
+            stranded = False
             if hid:
-                with contextlib.suppress(OSError, AgentFsError):
+                try:
                     transfer._rename(sfd, hidden, sfd, name + notes.SUFFIX)
+                except (OSError, AgentFsError):
+                    stranded = True         # another of its name is there now
             if entered:
                 with contextlib.suppress(OSError, AgentFsError):
                     _restore_entry(dd, name, entry, before)
             with contextlib.suppress(OSError, AgentFsError):
                 transfer._forget(rec)
+            if stranded and isinstance(err, Exception):
+                raise notes.NotesError(f"{name} was not {'moved' if action == 'move' else 'copied'}, and "
+                                       "another note of that name appeared meanwhile: its text is kept "
+                                       f"in {sd / hidden}") from None
         if isinstance(err, OSError):
             done = "moved" if action == "move" else "copied"
             if published:

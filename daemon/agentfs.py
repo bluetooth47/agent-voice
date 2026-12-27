@@ -191,7 +191,7 @@ def _new_folder(target: str) -> None:
 def _is_reader(agent: str) -> bool:
     import notes
     meta = notes._load_meta(notes.notes_dir(notes.SHARED))
-    return meta is not None and any(agent in e["readers"] for e in meta.values())
+    return meta is None or any(agent in e["readers"] for e in meta.values())
 
 
 def _resolve(target: str, file: str, create: bool = False) -> tuple[Path, int]:
@@ -914,8 +914,8 @@ def _fresh_folder(agent_id: str) -> Path:
     under a name no agent can have, the lock held: a rename puts it there,
     and a disk that fills on the way leaves no half of one. Each file has its
     first version, as write() saves it."""
-    paths.private_dir(paths.AGENTS_DIR)
     _no_link(paths.AGENTS_DIR)
+    paths.private_dir(paths.AGENTS_DIR)
     stage = paths.AGENTS_DIR / f".new-{agent_id}-{time.time_ns():019d}"
     try:
         stage.mkdir(mode=0o700)
@@ -971,14 +971,16 @@ def _places_file(tdir: Path, name: str) -> Path:
     return tdir / f"{name}.readers.json"
 
 
-def _saved_places(tdir: Path, name: str) -> list:
-    """What _places_file holds; nothing when there is none or it cannot be
-    read, and then nothing is given back."""
+def _saved_places(tdir: Path, name: str) -> list | None:
+    """What _places_file holds; [] when there is none, None when it cannot
+    be read: then nothing is given back, the person is told and it is kept."""
     try:
         got = json.loads(_decode(*_read_bytes(_places_file(tdir, name))))
-    except (OSError, ValueError, AgentFsError):
+    except FileNotFoundError:
         return []
-    return got if isinstance(got, list) else []
+    except (OSError, ValueError, AgentFsError):
+        return None
+    return got if isinstance(got, list) else None
 
 
 #: What trash() keeps of an application agent's approval, in the settings
@@ -994,7 +996,7 @@ def _approval(agent_id: str) -> str | None:
     cfg = Config()
     if not cfg.settings_readable():
         return None
-    if not isinstance(cfg._values.get("appAgentApprovals") or [], list):
+    if not isinstance(cfg._values.get("appAgentApprovals", []), list):
         return None
     if agent_id not in cfg._approval_ids():
         return ""
@@ -1024,7 +1026,9 @@ def _same_app(agent_id: str, kept: str | None = None) -> bool:
     if not now or (kept is not None and kept != now):
         return False
     from runtime import Config
-    return agent_id not in {a["id"] for a in Config().all_agents()}
+    cfg = Config()
+    return isinstance(cfg._values.get("voiceAgents", []), list) and \
+        agent_id not in {a["id"] for a in cfg.all_agents()}
 
 
 def _give_back(agent: str, places: list, said: list | None) -> None:
@@ -1047,9 +1051,14 @@ def _take_back(agent: str, places: list, journal: list, why) -> None:
     import notes
     import transfer
     failed = transfer.put_back(journal)
-    if places and any(p.name == notes.META for p in failed):
+    if any(p.name == notes.META for p in failed):
         raise AgentFsError(f"{why}; and {agent} no longer reads these notes, which could not be "
-                           "shared with it again: " + ", ".join(p["name"] for p in places)) from None
+                           "shared with it again: " + ", ".join(p["name"] for p in places)
+                           if places else f"{why}; and the record of who reads the shared notes could "
+                           "not be put back: it is beside where it was, with .bad in its name") from None
+    if failed:
+        raise AgentFsError(f"{why}; and some earlier changes to its notes can no longer be "
+                           "undone") from None
 
 
 def trash(agent_id: str, settings_json: str) -> str:
@@ -1200,9 +1209,13 @@ def _restore_locked(name: str, agent_id: str, since: list = (), said: list | Non
             # A note both had is one the person chose for it before and since:
             # it goes by the later choice.
             saved = _saved_places(tdir, name)
+            damaged = saved is None
+            if damaged and said is not None:
+                said.append(f"which notes were shared with {agent_id} cannot be read, so it reads "
+                            f"none of them again; the list is kept as {_places_file(tdir, name)}")
             now = {p["name"]: p for p in since}
             _give_back(agent_id, [now.get(p.get("name"), p) if isinstance(p, dict) else p
-                                  for p in saved], said)
+                                  for p in saved or ()], said)
         except BaseException as e:
             try:
                 os.rename(dest, src)
@@ -1218,7 +1231,7 @@ def _restore_locked(name: str, agent_id: str, since: list = (), said: list | Non
     except BaseException as e:
         _take_back(agent_id, places, journal, e)
         raise
-    for f in (_sidecar(tdir, name), _places_file(tdir, name)):
+    for f in (_sidecar(tdir, name), *(() if damaged else (_places_file(tdir, name),))):
         with contextlib.suppress(OSError):
             f.unlink()
     return entry
@@ -1322,11 +1335,14 @@ def undo_reset(name: str, current: str = "", said: list | None = None) -> dict:
         if now is not None or os.path.lexists(_base(agent_id)):
             aside = _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
                                   else {"id": agent_id, "orphan": True}, undo)
-            since = _saved_places(tdir, aside)
+            since = _saved_places(tdir, aside) or []
         try:
             return _restore_locked(name, agent_id, since, said)
-        except _HalfRestored:
-            raise                           # its folder is where the other one's would go
+        except _HalfRestored as e:          # its folder is where the other one's would go
+            if undo:
+                raise _HalfRestored(f"{e}. The one made in its place is whole in the trash, as "
+                                    f"{aside}") from None
+            raise
         except BaseException as e:
             if undo:
                 undo[0](f"{agent_id} could not be put back as it was ({e})")

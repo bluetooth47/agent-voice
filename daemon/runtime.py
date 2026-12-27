@@ -1681,11 +1681,13 @@ class Config:
             import notes
             import transfer
             record = notes._load_meta(notes.notes_dir(notes.SHARED))
-            undoable = transfer.named_ids()     # an Undo would give it those notes
-        except Exception:           # noqa: BLE001 -- unsure is a refusal
-            record = None
+            undoable, why = set(), ""
+            if record is not None:
+                undoable = transfer.named_ids()     # an Undo would give it those notes
+        except Exception as e:      # noqa: BLE001 -- unsure is a refusal
+            record, why = None, str(e)
         if record is None:
-            out["why"] = out["why"] or "who reads the shared notes cannot be read"
+            out["why"] = out["why"] or why or "who reads the shared notes cannot be read"
         else:
             # Gone notes' lists too: a note put back comes back to them.
             out["notes"] = sorted((undoable | {i for e in record.values() for i in e["readers"]})
