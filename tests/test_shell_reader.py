@@ -261,7 +261,7 @@ def test_the_attack_reviews_second_round_asks(cmd, monkeypatch):
     "agentvoice status | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"state\"])'",
     "git log --oneline -5", "git log --grep agentvoice", "git -C ~/Projects/agent-voice status",
     "git commit -m 'agentvoice: a note on agents'", "git diff -- daemon/notes.py daemon/agentfs.py",
-    "grep -rn agentvoice .", "grep -rn 'agentvoice [a-z]*' docs | head", "rg 'import agentfs' tests",
+    "grep -rn agentvoice .", "grep -rn 'agentvoice [a-z]*' docs | head", "rg 'agentfs' tests",
     "rg -n agentvoice -g '*.py' | sort | uniq -c", "cat daemon/notes.py | head -20",
     "sed -n 1,40p daemon/agentfs.py", "for f in daemon/notes.py daemon/agentfs.py; do wc -l $f; done",
     "wc -l daemon/{notes,transfer,agentfs}.py", "ls -la ~/.local/share/agentvoice",
@@ -274,7 +274,7 @@ def test_the_attack_reviews_second_round_asks(cmd, monkeypatch):
     "agentvoice agents env sora list --json", "agentvoice agents migrate --dry-run",
     "agentvoice app list --json", "agentvoice chats list", "agentvoice skills lanes --json",
     "x=$(agentvoice status); echo \"$x\"", "journalctl --user -u agentvoice -f",
-    "systemctl --user status agentvoice", "pgrep -af agentvoice", "echo agentvoice notes",
+    "systemctl --user status agentvoice", "pgrep -af agentvoice", "echo agentvoice agents",
     "python3 -c 'import json, sys; print(json.load(sys.stdin))'",
     "python3 -c 'import re; print(open(\"daemon/agentfs.py\").read()[:80])'",
     "python3 - <<'E'\np='daemon/notes.py'; s=open(p).read(); print(len(s))\nE",
@@ -307,8 +307,9 @@ def test_somebodys_whole_home_folder_may_be_this_one(monkeypatch):
 
 
 def test_a_common_module_name_counts_only_where_it_is_ours(tmp_path, monkeypatch):
-    """`import notes` in another project is that project's notes."""
-    cmd = {"command": "python3 -c 'import notes, transfer'"}
+    """`import cards` in another project is that project's. (`import notes`
+    asks anywhere: permission_hook.NOTES_CLI.)"""
+    cmd = {"command": "python3 -c 'import cards, audit'"}
     monkeypatch.chdir(tmp_path)
     assert hook.orders_write("Bash", cmd) == ""
     monkeypatch.chdir(ROOT / "daemon")

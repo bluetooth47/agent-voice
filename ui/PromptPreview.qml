@@ -49,11 +49,14 @@ Column {
       width: pv.width
       spacing: Style.space(3)
 
-      Row {
+      // A Flow: the source goes under a label it has no room beside.
+      Flow {
         width: parent.width
         spacing: Style.space(8)
         Text {
           id: partLabel
+          width: Math.min(implicitWidth, parent.width)
+          wrapMode: Text.Wrap
           text: (index + 1) + ". " + String(modelData.label || "")
           textFormat: Text.PlainText
           color: pv.foreground
@@ -62,7 +65,10 @@ Column {
           font.bold: true
         }
         Text {
-          anchors.baseline: partLabel.baseline
+          width: Math.min(implicitWidth, parent.width)
+          height: Math.max(implicitHeight, partLabel.height)
+          verticalAlignment: Text.AlignVCenter
+          wrapMode: Text.WrapAtWordBoundaryOrAnywhere
           text: String(modelData.from || "") +
                 (modelData.chars !== undefined ? " · " + modelData.chars + " characters" : "")
           textFormat: Text.PlainText
@@ -71,7 +77,6 @@ Column {
           font.pixelSize: Style.font.caption
         }
         ActionButton {
-          anchors.verticalCenter: partLabel.verticalCenter
           visible: pv.concealed && !pv.revealAll && String(modelData.text || "") !== ""
           text: pv.revealed[index] === true ? "Hide" : "Show"
           focusable: true

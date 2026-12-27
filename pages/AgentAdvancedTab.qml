@@ -64,7 +64,21 @@ Column {
   // ordinary change of agent is one reset.
   onIndexChanged: Qt.callLater(page.entryMoved)
   property int resetAt: -2
-  function entryMoved() { if (page.resetAt !== page.index) { disarmAll(); resetRun() } }
+  // An id of its own that only moved in the list is the same agent: what is
+  // half typed here stays.
+  property bool resetShared: a.sharesId
+  // The other entry of its id gone, or this one, with that one in its place.
+  readonly property bool shares: a.sharesId
+  onSharesChanged: {
+    if (page.shares) page.resetShared = true
+    else if (page.resetShared) Qt.callLater(function() { page.disarmAll(); page.resetRun() })
+  }
+  function entryMoved() {
+    if (page.resetAt === page.index) return
+    disarmAll()
+    if (!page.resetShared && !page.a.sharesId) { page.resetAt = page.index; return }
+    resetRun()
+  }
   // A question armed for one agent is not a question about the next.
   function disarmAll() {
     removeButton.disarm(); resetButton.disarm(); freshButton.disarm()
@@ -82,14 +96,18 @@ Column {
   }
   function resetRun() {
     page.resetAt = page.index
+    page.resetShared = page.a.sharesId
+    page.runRead = false
     page.run = null; page.told = null; page.revealPrompt = false; page.flagVerdicts = []
     page.runError = ""; page.toldError = ""
     page.envNames = []; page.envRefused = ({}); page.envProblem = ""
     clearDrafts()
     if (page.active) page.wake()
   }
-  // The folders and settings an agent is told from: a change re-reads the prompt.
-  readonly property string toldWatch: page.watch + JSON.stringify(s.vAgentFiles) + s.folders.epoch
+  // The folders and settings an agent is told from, every one of them: a
+  // change re-reads the prompt.
+  readonly property string toldWatch: page.watch + JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
+                                      JSON.stringify(s.cfg) + s.mainKey
   onToldWatchChanged: if (page.active) toldDelay.restart()
   Connections {
     target: page.s.store
@@ -102,6 +120,7 @@ Column {
   function loadRun() {
     if (runner.running || page.reserved) return
     runner.forAgent = page.target
+    runner.answered = false; runner.err = ""
     runner.command = ["agentvoice", "agents", "runinfo", page.target, "--json"]
     runner.running = true
   }
@@ -109,29 +128,47 @@ Column {
     if (teller.running) { toldDelay.restart(); return }
     if (page.reserved) return
     teller.forAgent = page.target
+    teller.answered = false; teller.err = ""
     teller.command = ["agentvoice", "agents", "prompt", page.target, "--json"]
     teller.running = true
   }
   Process {
     id: runner
     property string forAgent: ""
+    property bool answered: false
+    property string err: ""
     // The agent changed while this ran: its answer was dropped.
-    onRunningChanged: if (!running && forAgent !== page.target && page.active) page.loadRun()
+    onRunningChanged: if (!running) {
+      if (forAgent !== page.target) { if (page.active) page.loadRun() }
+      else runEnd.restart()
+    }
     stdout: StdioCollector {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         if (!d || runner.forAgent !== page.target) return
+        runner.answered = true
         page.runError = ""
         page.run = d
+        page.runRead = true
       }
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t !== "" && runner.forAgent === page.target)
-          page.runError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
-      }
+    stderr: StdioCollector { onStreamFinished: runner.err = String(text).trim() }
+  }
+  // Why a command that ended with no answer had none.
+  function noAnswer(err) {
+    return err !== "" ? err.replace(/^agentvoice agents: /, "").split("\n").pop() : "the agentvoice command could not be run"
+  }
+  // Read, or known not to be readable: settings search waits for the first
+  // (Settings.revealStep).
+  property bool runRead: false
+  readonly property bool reading: !reserved && !runRead
+  Timer {
+    id: runEnd
+    interval: 100
+    onTriggered: if (!runner.running && !runner.answered && runner.forAgent === page.target) {
+      page.runError = page.noAnswer(runner.err)
+      page.runRead = true
     }
   }
   Process {
@@ -142,17 +179,21 @@ Column {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         if (!d || !Array.isArray(d.pieces) || teller.forAgent !== page.target) return
+        teller.answered = true
         page.toldError = ""
         page.told = d
       }
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t !== "" && teller.forAgent === page.target)
-          page.toldError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
-      }
-    }
+    property bool answered: false
+    property string err: ""
+    stderr: StdioCollector { onStreamFinished: teller.err = String(text).trim() }
+    onRunningChanged: if (!running) toldEnd.restart()
+  }
+  Timer {
+    id: toldEnd
+    interval: 100
+    onTriggered: if (!teller.running && !teller.answered && teller.forAgent === page.target)
+                   page.toldError = page.noAnswer(teller.err)
   }
   // The whole journal, in a terminal: a constant command, nothing read from
   // settings in it. What was said is in there only with speech logging on.
@@ -230,7 +271,9 @@ Column {
   }
   readonly property var launchArgs: page.launchArgsReadable && Array.isArray(page.launchArgsRaw)
                                     ? page.launchArgsRaw : []
-  // `who`: { id, index }, for a write that can come after the agent changed.
+  // `who`: { id, index, shared }, for a write that can come after the agent
+  // changed. `shared`: two entries had that id, so the place alone told them
+  // apart, and the one left may be the other.
   function putLaunch(field, value, who) {
     if (who === undefined) who = { id: page.target, index: page.index }
     if (who.id === "main") {
@@ -245,7 +288,10 @@ Column {
     if (s.agentId(s.voiceAgents[at] || {}) !== who.id) {
       var places = []
       for (var i = 0; i < s.voiceAgents.length; i++) if (s.agentId(s.voiceAgents[i] || {}) === who.id) places.push(i)
-      if (places.length !== 1) return false
+      if (places.length !== 1 || who.shared === true) {
+        s.folders.note = "Not saved: the agent it was for has gone from the list."
+        return false
+      }
       at = places[0]
     }
     return s.setAgentField(who.id, field, value, at)
@@ -272,6 +318,7 @@ Column {
     var list = page.launchArgs.slice(0, 16)
     if (draft !== "") list = list.concat([draft])
     if (list.length === 0) { page.flagVerdicts = []; page.draftVerdict = null; return }
+    flagChecker.answered = false; flagChecker.err = ""
     flagChecker.saved = page.launchArgs.slice(0, 16).length
     flagChecker.draft = draft
     flagChecker.forKey = page.flagWatch
@@ -291,18 +338,24 @@ Column {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || !Array.isArray(d.flags) || flagChecker.forKey !== page.flagWatch) return
+        if (!d || !Array.isArray(d.flags)) return
+        flagChecker.answered = true
+        if (flagChecker.forKey !== page.flagWatch) return
         page.flagVerdicts = d.flags.slice(0, flagChecker.saved)
         page.draftVerdict = flagChecker.draft !== "" ? (d.flags[flagChecker.saved] || null) : null
         page.draftChecked = flagChecker.draft
       }
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t !== "" && flagChecker.forKey === page.flagWatch) page.flagError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
-      }
-    }
+    property bool answered: false
+    property string err: ""
+    stderr: StdioCollector { onStreamFinished: flagChecker.err = String(text).trim() }
+    onRunningChanged: if (!running) flagEnd.restart()
+  }
+  Timer {
+    id: flagEnd
+    interval: 100
+    onTriggered: if (!flagChecker.running && !flagChecker.answered && flagChecker.forKey === page.flagWatch)
+                   page.flagError = page.noAnswer(flagChecker.err)
   }
   function verdictOf(i) {
     var v = page.flagVerdicts[i]
@@ -332,7 +385,7 @@ Column {
   function removeFlag(i) {
     var list = page.launchArgs.slice()
     list.splice(i, 1)
-    page.putLaunch("extraArgs", list)
+    page.flagError = page.putLaunch("extraArgs", list) ? "" : "Not removed: the agents changed meanwhile. Try again."
   }
   // The newest turn in its log, for "the last turn failed" beside the flags.
   readonly property var lastTurn: {
@@ -355,6 +408,7 @@ Column {
   function loadEnv() {
     if (envLister.running || page.reserved) return
     envLister.forAgent = page.target
+    envLister.answered = false; envLister.err = ""
     envLister.command = ["agentvoice", "agents", "env", page.target, "list", "--json"]
     envLister.running = true
   }
@@ -362,21 +416,40 @@ Column {
     id: envLister
     property string forAgent: ""
     // The agent changed while this ran: its answer was dropped.
-    onRunningChanged: if (!running && forAgent !== page.target) page.loadEnv()
+    onRunningChanged: if (!running) {
+      if (forAgent !== page.target) page.loadEnv()
+      else envEnd.restart()
+    }
+    property bool answered: false
+    property string err: ""
+    stderr: StdioCollector { onStreamFinished: envLister.err = String(text).trim() }
     stdout: StdioCollector {
       onStreamFinished: {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         if (!d || !Array.isArray(d.names) || envLister.forAgent !== page.target) return
+        envLister.answered = true
+        if (page.envNote.indexOf("Not read") === 0) page.envNote = ""
         page.envRefused = d.refused || ({})
-        page.envNames = d.names
+        // Its question counts these names, so it is not left standing over others.
+        if (JSON.stringify(d.names) !== JSON.stringify(page.envNames)) {
+          clearEnvButton.disarm()
+          page.envNames = d.names
+        }
         page.envProblem = String(d.problem || "")
       }
     }
   }
+  Timer {
+    id: envEnd
+    interval: 100
+    onTriggered: if (!envLister.running && !envLister.answered && envLister.forAgent === page.target) {
+      page.envNote = "Not read: " + page.noAnswer(envLister.err) + "."
+    }
+  }
   // One change at a time: set (the value on stdin, as one JSON line, then
-  // forgotten here), unset or clear. The command is built only in the three
-  // functions below; the two that lose a value run only from a confirmation.
+  // forgotten here) or unset. The command is built only in the functions
+  // below; the two that lose a value run only from a confirmation.
   Process {
     id: envChanger
     property string forAgent: ""
@@ -384,26 +457,41 @@ Column {
     property string err: ""
     property string done: ""
     property bool started: false
+    property int code: -1
     stdinEnabled: true
+    onExited: function(exitCode, exitStatus) { envChanger.code = exitCode }
     onStarted: {
       envChanger.started = true
       if (envChanger.pending !== "") { write(envChanger.pending); envChanger.pending = "" }
     }
     stderr: StdioCollector { onStreamFinished: envChanger.err = String(text).trim() }
-    onRunningChanged: if (!running) {
-      envChanger.pending = ""
+    onRunningChanged: if (!running) { envChanger.pending = ""; envChanged.restart() }
+  }
+  Timer {
+    id: envChanged
+    interval: 100
+    onTriggered: {
+      var ok = envChanger.code === 0
+      // "Remove all" goes on with the names its question counted.
+      if (ok && page.envLeft.length > 0) { page.removeNextEnv(); return }
+      page.envLeft = []
       if (envChanger.forAgent === page.target)
         page.envNote = !envChanger.started ? "Not changed: the agentvoice command could not be run."
-                     : envChanger.err !== "" ? "Not changed: " +
-                       envChanger.err.replace(/^agentvoice agents: /, "").split("\n").pop()
-                     : envChanger.done
+                     : ok ? envChanger.done
+                     : "Not changed: " + (envChanger.err !== "" ? page.noAnswer(envChanger.err)
+                                                                : "agentvoice did not say why") + "."
       page.loadEnv()
     }
   }
+  readonly property bool envBusy: envChanger.running || envChanged.running
   function changeEnv(args, input, done) {
-    if (envChanger.running || page.reserved) return false
-    envChanger.forAgent = page.target
+    if (page.envBusy || page.reserved || page.a.shadowed) return false
+    return page.runEnv(page.target, args, input, done)
+  }
+  function runEnv(agent, args, input, done) {
+    envChanger.forAgent = agent
     envChanger.err = ""
+    envChanger.code = -1
     envChanger.started = false
     envChanger.done = done
     envChanger.pending = input
@@ -416,13 +504,26 @@ Column {
                           JSON.stringify(value) + "\n",
                           name + " is set; " + page.name + "'s next process starts with it.")
   }
-  function removeEnv(name) {
-    page.changeEnv(["agentvoice", "agents", "env", page.target, "unset", name], "",
-                   name + " is removed.")
+  function removeEnv(name) { page.unsetEnv([name], name + " is removed.") }
+  // Those names and no others: `env clear` would take one added since by the
+  // command line, which the question never counted.
+  function clearEnv(names) {
+    page.unsetEnv(names, "The environment variables of " + page.name + " listed here are removed.")
   }
-  function clearEnv() {
-    page.changeEnv(["agentvoice", "agents", "env", page.target, "clear"], "",
-                   "Every environment variable of " + page.name + " is removed.")
+  property var envLeft: []
+  function unsetEnv(names, done) {
+    if (page.envBusy || page.reserved || page.a.shadowed || names.length === 0) return
+    page.envLeft = names.slice()
+    envChanger.forAgent = page.target
+    envChanger.done = done
+    page.removeNextEnv()
+  }
+  function removeNextEnv() {
+    var left = page.envLeft.slice()
+    var name = String(left.shift())
+    page.envLeft = left
+    page.runEnv(envChanger.forAgent, ["agentvoice", "agents", "env", envChanger.forAgent, "unset", name], "",
+                envChanger.done)
   }
 
   // Start fresh: this agent's conversation only (`chats new ID`).
@@ -432,17 +533,25 @@ Column {
     property string forAgent: ""
     property string err: ""
     property bool started: false
+    property int code: -1
     onStarted: started = true
+    onExited: function(exitCode, exitStatus) { freshStarter.code = exitCode }
     stderr: StdioCollector { onStreamFinished: freshStarter.err = String(text).trim() }
-    onRunningChanged: if (!running && freshStarter.forAgent === page.target) {
+    onRunningChanged: if (!running) freshEnd.restart()
+  }
+  Timer {
+    id: freshEnd
+    interval: 100
+    onTriggered: if (freshStarter.forAgent === page.target) {
       page.freshNote = !freshStarter.started ? "Not started: the agentvoice command could not be run."
-                     : freshStarter.err !== "" ? "Not started: " + freshStarter.err.split("\n").pop()
+                     : freshStarter.code !== 0 ? "Not started: " + (freshStarter.err.split("\n").pop() || "agentvoice did not say why") + "."
                      : page.name + "'s next turn starts a new conversation. The last one stays in Chats."
       page.loadRun()
     }
   }
   function startFresh() {
-    if (freshStarter.running || page.reserved) return
+    if (freshStarter.running || freshEnd.running || page.reserved || page.a.shadowed) return
+    freshStarter.code = -1
     page.freshNote = ""
     freshStarter.forAgent = page.target
     freshStarter.err = ""
@@ -749,7 +858,7 @@ Column {
                 visible: page.flagError !== ""
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
-                text: "Could not check them: " + page.flagError
+                text: page.flagError.indexOf("Not ") === 0 ? page.flagError : "Could not check them: " + page.flagError
                 color: page.s.urgent
                 font.family: page.s.fontFamily
                 font.pixelSize: Style.font.caption
@@ -822,7 +931,7 @@ Column {
                     question: "Remove " + String(envItem.modelData) + "? Its value is kept nowhere else."
                     confirmText: "Remove"
                     maxWidth: envRow.width
-                    enabled: !envChanger.running
+                    enabled: !page.envBusy && !page.a.shadowed
                     foreground: page.s.foreground
                     urgent: page.s.urgent
                     fontFamily: page.s.fontFamily
@@ -864,7 +973,7 @@ Column {
                   text: "Set"
                   bordered: true
                   focusable: true
-                  enabled: !envChanger.running && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(envNameField.text.trim())
+                  enabled: !page.envBusy && !page.a.shadowed && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(envNameField.text.trim())
                   // No tooltip: the row's hint says it, and a tooltip here was
                   // drawn over the Remove button of the variable just above.
                   foreground: page.s.foreground
@@ -879,11 +988,11 @@ Column {
                             "variables? Their values are kept nowhere else."
                   confirmText: "Remove all"
                   maxWidth: envRow.width
-                  enabled: !envChanger.running
+                  enabled: !page.envBusy && !page.a.shadowed
                   foreground: page.s.foreground
                   urgent: page.s.urgent
                   fontFamily: page.s.fontFamily
-                  onConfirmed: page.clearEnv()
+                  onConfirmed: page.clearEnv(page.envNames)
                 }
               }
               Text {
@@ -1032,7 +1141,7 @@ Column {
               question: "End " + page.name + "'s conversation? This one stays in Chats."
               confirmText: "Start fresh"
               maxWidth: parent.width
-              enabled: !freshStarter.running
+              enabled: !freshStarter.running && !page.a.shadowed
               foreground: page.s.foreground
               urgent: page.s.urgent
               fontFamily: page.s.fontFamily
@@ -1054,7 +1163,7 @@ Column {
           // a second later, or as it goes (VoiceSlider), and on the agent it was
           // moved for.
           Repeater {
-            model: [{ id: page.target, index: page.index }]
+            model: [{ id: page.target, index: page.index, shared: page.a.sharesId }]
             Column {
               id: limits
               required property var modelData

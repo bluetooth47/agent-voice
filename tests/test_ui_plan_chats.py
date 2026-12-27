@@ -150,8 +150,8 @@ def test_settings_search_can_open_the_pane_on_its_way_to_a_setting():
     assert "Flickable" not in pane
     assert "height: Math.max(Style.space(420), settingsNeeded," in PAGE
     step = (ROOT / "Settings.qml").read_text()
-    step = step[step.index("function revealStep()"):]
-    assert 'a.expanded === false && typeof a.flip === "function"' in step[:1500]
+    step = step[step.index("function revealStep()"):step.index("flashItem = shown")]
+    assert 'a.expanded === false && typeof a.flip === "function"' in step
     index = (ROOT / "ui" / "SettingsIndex.js").read_text()
     for anchor in ("set-saveChats", "set-chatRetention", "set-chatSummaries", "set-keepHistory", "deleteAllChats"):
         assert f'"page": "chats", "anchor": "{anchor}"' in index, anchor

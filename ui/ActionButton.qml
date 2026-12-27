@@ -25,6 +25,9 @@ Button {
   property string accessibleName: ""
 
   focusable: true
+  // Hidden, it keeps the keyboard if it had it (Qt says so), and Space would
+  // still press it: a cancelled question answered yes.
+  Keys.enabled: visible
 
   Accessible.role: Accessible.Button
   Accessible.name: accessibleName !== "" ? accessibleName : (text !== "" ? text : tooltipText)

@@ -1195,7 +1195,8 @@ def unclear(text: str, folders: tuple[str, ...] = (), ours: bool = False, depth:
              and any(_program(w, ours) is not None for w in c.words[1:])}
     for c in cmds if names else ():
         if c.words and any(_base(w) in names for w in c.words) and not _text_only(c.words) \
-                and (GUARDED | {"trash", "undo"}) & set(c.words):
+                and (GUARDED | {"trash", "undo", "skills-folder", "ensure-communal", "preview",
+                             "prompt"}) & set(c.words):
             return "under another name"
     return ""
 

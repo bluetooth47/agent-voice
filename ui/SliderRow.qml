@@ -65,6 +65,8 @@ Column {
   // a few named choices rather than a number. Shown in place of the number,
   // and the number cannot be typed.
   property var labels: []
+  // Said in place of the number at 0, where 0 stands for a default.
+  property string zeroText: ""
   // For a setting stored in whole steps of a smaller unit (master plan M23:
   // the gate's rates are tenths of a dB/s, because the bar schema has no
   // float type): the number is shown, and typed, divided by this, to
@@ -81,6 +83,7 @@ Column {
   readonly property real shown: slider.shown
 
   function display(v) {
+    if (zeroText !== "" && Math.round(v) === 0) return zeroText
     if (labels.length > 0)
       return String(labels[Math.max(0, Math.min(labels.length - 1, Math.round(v - minimum)))])
     if (displayDivisor !== 1)

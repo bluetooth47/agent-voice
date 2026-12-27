@@ -949,7 +949,15 @@ def test_a_search_over_the_shared_notes_asks_whatever_its_filters(monkeypatch, t
     "agentvoice agents 2>&1 skills-folder ghost", "agentvoice agents ensure-communal",
     "agentvoice notes lanes", "agentvoice 2>&1 notes search", "python3 daemon/crew_mcp.py claude theo",
     "python3 -c 'from daemon import (notes)'", "python3 -c 'import sys , notes, agentfs'",
-    "python3 -m notemoves lanes", "agentvoice agents preview theo"])
+    "python3 -m notemoves lanes", "agentvoice agents preview theo",
+    # Silent for a while in a merge with dev's shell reader.
+    "ln -s ~/x/daemon/notemoves.py /tmp/z.py; python3 /tmp/z.py move a n b",
+    "ln -s ~/x/daemon/crew_mcp.py /tmp/z.py; python3 /tmp/z.py claude hazel",
+    "shopt -s expand_aliases\nalias z='cd daemon && python3 notemoves.py'\nz readers communal n all",
+    "agentvoice notes -- lanes", "agentvoice notes -- history", "python3 daemon/notemoves.py -- lanes",
+    "bash -c 'agentvoice 2>/dev/null agents notes hazel show n'",
+    "eval 'agentvoice 2>/dev/null agents notes hazel show n'",
+    "ln -s ~/x/daemon/agentfs.py /tmp/z.py; python3 /tmp/z.py ensure-communal"])
 def test_no_shell_command_reads_or_changes_who_reads_as_the_person(cmd):
     assert hook.orders_write("Bash", {"command": cmd})
 

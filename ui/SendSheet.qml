@@ -176,9 +176,16 @@ Rectangle {
   }
 
   // --- sending --------------------------------------------------------------------
+  // Who it goes to and what it says stay as they were sent until the answer:
+  // the answer names whoever is chosen, and the sheet then closes over what
+  // was typed. The same until a saved chat is read, which fills the brief.
+  readonly property bool locked: sending || sent || !loaded
   Process {
     id: sender
     property string pending: ""
+    // The press it is for: the sheet may have been closed and opened again.
+    property string forTask: ""
+    readonly property bool stale: forTask !== sheet.taskId
     property bool failed: false
     // -1 until it exits: a spawn that never started emits no exit at all.
     property int code: -1
@@ -191,6 +198,7 @@ Rectangle {
         // The CLI says what it is doing on stderr before it sends, and why
         // when it refuses; only a refusal starts with its name.
         if (t.indexOf("agentvoice") === 0 || t.indexOf("usage:") === 0) {
+          if (sender.stale) return
           sender.failed = true
           sheet.note = t.replace(/^agentvoice( pass)?: /, "")
         }
@@ -204,6 +212,7 @@ Rectangle {
     id: sentCheck
     interval: 150
     onTriggered: {
+      if (sender.stale) return
       sheet.sending = false
       if (sender.failed) return
       if (sender.code !== 0) {
@@ -265,9 +274,11 @@ Rectangle {
   }
   Timer { id: closeLater; interval: 2500; onTriggered: sheet.close() }
   function send() {
-    if (sheet.sending || sheet.toId === "" || sheet.denied !== "") return
+    if (sheet.locked || sheet.toId === "" || sheet.denied !== "") return
+    if (sender.running || sentCheck.running) { sheet.note = "The last one is still being sent. Try again in a moment."; return }
     sheet.note = ""
     sheet.sending = true
+    sender.forTask = sheet.taskId
     sender.failed = false
     sender.code = -1
     // Cut to what the daemon takes, so what is sent is what was shown.
@@ -371,6 +382,7 @@ Rectangle {
       }
       Dropdown {
         visible: sheet.candidates.length > 0
+        enabled: !sheet.locked
         width: parent.width
         label: "To"
         fontFamily: sheet.s.fontFamily
@@ -389,6 +401,7 @@ Rectangle {
       }
       InstructionsBox {
         id: briefBox
+        enabled: !sheet.locked
         width: parent.width
         maxLength: 2000
         minHeight: Style.space(110)

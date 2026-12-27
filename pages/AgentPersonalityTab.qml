@@ -330,7 +330,7 @@ Column {
           }
           Hint {
             width: Math.min(implicitWidth, parent.width)
-            height: tryButton.height
+            height: Math.max(implicitHeight, tryButton.height)
             verticalAlignment: Text.AlignVCenter
             text: page.tryWhyNot !== "" ? page.tryWhyNot
                   : tryCooldown.running && !tryer.running ? "One try every 10 seconds."
@@ -717,23 +717,12 @@ Column {
   property var previewParts: []
   property string previewError: ""
   // Everything the preview is built from: every folder (the other agents'
-  // roles are in the roster), the agent list (names, wake phrases, who is
-  // switched on) and who the daemon can reach.
+  // roles are in the roster), who the daemon can reach, and every setting.
   readonly property string previewWatch: page.watch + stampOf(roleEditor) +
                                          stampOf(personalityEditor) + stampOf(instructionsEditor) +
                                          JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
-                                         JSON.stringify(s.voiceAgents) + JSON.stringify(s.vCrew) +
-                                         s.mainLabel + s.activePhrase +
-                                         // What it is given (Phase 13): the switches, its
-                                         // program and level.
-                                         JSON.stringify([s.setting("mainTools", {}),
-                                                         s.setting("desktopTools", false),
-                                                         s.setting("browserTools", false),
-                                                         s.setting("omarchySkill", true),
-                                                         s.setting("agentvoiceSkill", true),
-                                                         s.setting("permissions", {}),
-                                                         s.setting("mainProgram", ""),
-                                                         s.mainAgent, s.usingEndpoint])
+                                         JSON.stringify(s.vCrew) + s.mainLabel + s.activePhrase +
+                                         JSON.stringify(s.cfg) + s.mainKey
   onPreviewWatchChanged: previewDelay.restart()
   onTargetChanged: {
     previewParts = []; previewError = ""; loadPreview()

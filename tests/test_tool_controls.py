@@ -606,11 +606,11 @@ def test_nothing_turns_a_found_tool_on_outside_a_confirm():
                 __import__("re").search(r"(setAgentTool|putShared)\([^;{}]*$", before), line
     from qml_scan import scan
     src = scan(details).nocomment
-    ask = function_source(details, "askTool")
+    ask = function_source(details, "judgeTool")
     assert "turnsOn" in ask and 'v === "on") return' in ask
-    # The only other writes: built-in chips, and askTool's off/inherit.
+    # The only other writes: built-in chips, and judgeTool's off/inherit.
     assert sorted(handlers_writing(details, r"setAgentTool\(")) == [
-        "function askTool", "onCommitted", "onConfirmed"]
+        "function judgeTool", "onCommitted", "onConfirmed"]
     # One again since M31, which took the skill import (M11's second
     # ToolConfirm) off the page.
     assert src.count("ToolConfirm {") == 1
@@ -620,7 +620,7 @@ def test_the_tools_tab_writes_through_set_agent_tool_alone():
     from qml_scan import scan
     src = scan(ROOT / "pages" / "AgentToolsTab.qml").nocomment
     assert not re.search(r"\b(put|putMap)\(", src)
-    assert 'command = ["agentvoice", "tools", "dismiss", page.target]' in src
+    assert 'begin(["agentvoice", "tools", "dismiss", page.target])' in src
     assert '["agentvoice", "tools", "scan", "--rescan", "--json"]' in src
 
 
@@ -735,7 +735,7 @@ def test_a_found_tool_is_one_line_with_only_what_needs_reading_under_it():
     src = scan(page).nocomment
     assert "found.modelData.defs.map(function(d) {\n            return (d.source" not in src
     assert src.count("stacked: width > 0 && width < Style.space(440)") == 2
-    assert "hint: page.toolAlert(found.modelData)" in src and "help: page.toolHelp(found.modelData)" in src
+    assert re.search(r"hint: page\.asked !== null[^\n]*\n\s+: page\.toolAlert\(found\.modelData\)", src) and "help: page.toolHelp(found.modelData)" in src
     assert '{ label: "Defined in", value: found.modelData.defs.map' in src     # the confirm keeps it
     if shutil.which("node") is None:
         pytest.skip("node is not installed")

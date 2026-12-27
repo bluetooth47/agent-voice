@@ -300,7 +300,7 @@ ShellRoot {
         key(Qt.Key_Return, Qt.NoModifier)
       } else if (n === 24) {
         c = onDisk()
-        check(b.width === Math.min(Style.space(980), w.width - Style.gapsOut * 2) || b.width === Math.min(Style.space(880), w.width - Style.gapsOut * 2),
+        check(b.width === Math.min(Style.space(1320), w.width - Style.gapsOut * 2),
               "reset: card " + b)
         check(windowText === 100 && c.text === 100 && c.width === undefined && !part("windowReset"), "and kept: " + JSON.stringify(c))
         check(card.activeFocus, "the keyboard is on the window")

@@ -459,8 +459,8 @@ SKILL_WORDS = ("agentvoice skills import", "skillscan.py import",
 #: reading there would step round who reads a note, as writing does its lock.
 #: An agent's own way is its notes tools. The same text match; NOTES_CLI is
 #: the rest of it.
-NOTE_WORDS = tuple(f"{p} {v}" for p in ("agentvoice notes", "notemoves.py")
-                   for v in ("move", "copy", "combine", "undo", "readers", "lanes", "history", "search"))
+NOTE_WORDS = ("agentvoice notes", "notemoves.py move", "notemoves.py copy",
+              "notemoves.py combine", "notemoves.py undo", "notemoves.py readers")
 
 #: Options where argparse takes them: before a verb (`agents -- notes`), and
 #: words between a verb and its action (`notes --base 3 hazel unlock x`),
@@ -470,10 +470,13 @@ _ARGS = r"(?:[^\s;|&]+ )*?"
 
 #: The same for notes, where a word alone will not do: `agents notes` in any
 #: form; `agents preview` and `prompt`, which print the names of the notes an
-#: agent reads. The notes server started by hand, any of these programs
-#: imported and every other spelling are shell_reader's.
+#: agent reads; the notes server started by hand, which takes the agent it
+#: speaks for from its own command line; and any of these programs imported.
 NOTES_CLI = re.compile(
-    r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])")
+    r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])"
+    r"|(?<![\w-])(?:notemoves|crew_mcp)(?:\.py)?(?![\w-])"
+    r"|(?<![\w-])(?:import|from) (?:[\w.]+(?: as \w+)?, ?)*(?:\w+\.)*(?:notes|agentfs|notemoves|crew_mcp|"
+    r"rename_ids|transfer)(?![\w-])")
 
 #: SKILL_WORDS' verbs with an option before them.
 PERSON_VERBS = re.compile(

@@ -94,32 +94,33 @@ Column {
   // The process belongs to `keeper` and is made by EndpointKey.js, which
   // says why. The key goes to it on stdin.
   function runKey(verb, key) {
-    if (keyRun !== null && keyRun.running) { keyNote = "Still saving the last one."; return false }
+    if (EndpointKey.pendingFor(hostOf(url)) !== null) { keyNote = "Still saving the last one."; return false }
     keyNote = ""
-    keyRun = EndpointKey.run(keeper !== null ? keeper : ed, verb, url, key)
+    keyRun = EndpointKey.run(keeper !== null ? keeper : ed, verb, url, key, hostOf(url))
     return true
+  }
+  // One started for this host before this editor was made, or while it showed
+  // another address: followed to its end, or what went wrong said now.
+  function rejoinKey() {
+    var host = hostOf(url)
+    if (host === "") return
+    var on = EndpointKey.pendingFor(host)
+    if (on !== null) { keyRun = on; return }
+    var why = EndpointKey.takeFailure(host)
+    if (why !== "") keyNote = why
   }
   Connections {
     target: ed.keyRun
     function onFinished() {
-      var verb = ed.keyRun.command[3]
-      var host = ed.hostOf(ed.keyRun.command[4])
+      var run = ed.keyRun
       // A failure is said even when the address has changed since.
-      if (!ed.keyRun.ok) {
-        ed.keyNote = verb === "set" ? "Not saved for " + host + ": that does not look like a key or an address, or the key file could not be written."
-                                    : "Not cleared for " + host + ": the key file could not be written."
-        return
-      }
-      if (host !== ed.hostOf(ed.url)) return
+      var here = run.host === ed.hostOf(ed.url)
+      if (!run.ok) { if (here) EndpointKey.takeFailure(run.host); ed.keyNote = run.failure; return }
+      if (!here) return
       // What is used now: after a clear, a key in the login keyring still is.
       ed.keyShown = ""
-      ed.afterClear = verb === "clear"
+      ed.afterClear = run.verb === "clear"
       ed.showKey()
-    }
-    // A command that never started does not report an exit.
-    function onRunningChanged() {
-      if (ed.keyRun !== null && !ed.keyRun.running && !ed.keyRun.began)
-        ed.keyNote = "Nothing changed: agentvoice could not be run."
     }
   }
   property bool afterClear: false
@@ -148,8 +149,9 @@ Column {
       keyNote = "The address changed, so the key typed for the old one was dropped."
     }
     refresh()
+    rejoinKey()
   }
-  Component.onCompleted: refresh()
+  Component.onCompleted: { refresh(); rejoinKey() }
   // A test's answer is about one model.
   onModelChanged: result = null
 
@@ -479,6 +481,7 @@ Column {
       value: ed.timeoutS
       minimum: 0; maximum: 600; stepSize: 10
       unit: " s"
+      zeroText: "default"
       onCommitted: function(v) { ed.edited("endpointTimeoutS", Math.round(v)) }
     }
 

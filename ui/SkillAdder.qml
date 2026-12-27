@@ -44,7 +44,14 @@ Column {
   signal changed()
 
   spacing: Style.space(8)
-  onAgentIdChanged: { open = false; offered = null; query = ""; showAll = false; note = ""; last = null }
+  onAgentIdChanged: { open = false; offered = null; query = ""; showAll = false; note = unsaid[agentId] || ""; last = null; delete unsaid[agentId] }
+  // What went wrong for an agent that was left before it did: said on coming
+  // back to it.
+  readonly property var unsaid: ({})
+  function failed(agent, why) {
+    if (agent === agentId) note = why
+    else unsaid[agent] = why
+  }
 
   function lastLine(text) { return String(text).trim().split("\n").pop().replace(/^agentvoice skills: /, "") }
   function load() {
@@ -82,6 +89,13 @@ Column {
     property string forAgent: ""
     stdout: StdioCollector { id: listOut }
     stderr: StdioCollector { id: listErr }
+    // A command that never started emits no exit.
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began && forAgent === adder.agentId) adder.note = "The list could not be read: the agentvoice command could not be run."
+    }
     onExited: function(code) {
       if (lister.forAgent !== adder.agentId) { if (adder.open) adder.load(); return }
       var d = null
@@ -96,14 +110,19 @@ Column {
     property string forAgent: ""
     stdout: StdioCollector { id: addOut }
     stderr: StdioCollector { id: addErr }
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) adder.failed(forAgent, skill + " was not added: the agentvoice command could not be run.")
+    }
     onExited: function(code) {
       if (code === 0) {
         var d = {}
         try { d = JSON.parse(String(addOut.text)) || {} } catch (e) { }
         if (adding.forAgent === adder.agentId) adder.last = { name: adding.skill, op: String(d.op || "") }
-      } else if (adding.forAgent === adder.agentId) {
-        adder.note = adding.skill + " was not added: " + (adder.lastLine(addErr.text) || "agentvoice said nothing.")
-      }
+      } else adder.failed(adding.forAgent, adding.skill + " was not added: " +
+                                           (adder.lastLine(addErr.text) || "agentvoice said nothing."))
       adder.changed()
       if (adder.open) adder.load()
     }
@@ -112,10 +131,15 @@ Column {
     id: undoing
     property string forAgent: ""
     stderr: StdioCollector { id: undoErr }
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) began = false
+      else if (!began) adder.failed(forAgent, "Not undone: the agentvoice command could not be run.")
+    }
     onExited: function(code) {
-      if (undoing.forAgent !== adder.agentId) { }
-      else if (code === 0) adder.last = null
-      else adder.note = "Not undone: " + (adder.lastLine(undoErr.text) || "agentvoice said nothing.")
+      if (code !== 0) adder.failed(undoing.forAgent, "Not undone: " + (adder.lastLine(undoErr.text) || "agentvoice said nothing."))
+      else if (undoing.forAgent === adder.agentId) adder.last = null
       adder.changed()
       if (adder.open) adder.load()
     }

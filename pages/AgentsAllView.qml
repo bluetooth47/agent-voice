@@ -37,6 +37,14 @@ Column {
   // The one being dragged, and the place it would land, or -1.
   property int dragFrom: -1
   property int dragTo: -1
+  // Places mean nothing once the list has changed under the hand (another
+  // program, or the shell): the drag is over, and nothing moves.
+  readonly property string order: page.s.voiceAgents.map(function(a) { return page.s.agentId(a || {}) }).join(" ")
+  onOrderChanged: if (page.dragFrom >= 0) {
+    page.dragFrom = -1
+    page.dragTo = -1
+    page.s.folders.note = "Not moved: the agents changed while you were dragging."
+  }
   // The place under the pointer, `y` down the list of rows.
   function placeAt(y) {
     var n = page.s.voiceAgents.length

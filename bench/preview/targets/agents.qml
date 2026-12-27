@@ -363,7 +363,7 @@ ShellRoot {
         check(JSON.stringify(now.futureField) === JSON.stringify(was.futureField), "including a field this build does not know")
         overlay.goTo("listening", "")
       },
-      function() { clickIn(content(), "Agents ›", "Listening → Agents") },
+      function() { clickIn(content(), "Agents → Setup ›", "Listening → Agents") },
       function() {
         check(overlay.page === "agents" && roster("main").chosen, "the link opens the main agent")
         overlay.goTo("agents", "sora", "setup")

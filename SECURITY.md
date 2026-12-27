@@ -553,9 +553,12 @@ shared short root.
   names one of its private places (`agentvoice/agents`, `tool-key`),
   wherever the path leads. Known limits: a command that never holds the
   name, such as one decoded or downloaded as it runs, a script or a link an
-  earlier call made, or a program that builds the name from pieces; and a
-  folder reached by a pattern or a link that does not spell it. So at Trusted this is advisory, and below Trusted every
-  command is a card anyway.
+  earlier call made, or a program that builds the name from pieces; a
+  folder reached by a pattern or a link that does not spell it; and a copy of
+  a whole folder above them with its options cut short (`cp -r --t DEST`,
+  `cp --rec`) or started by another command (`env`, `sudo`, `nice` or
+  `timeout`, then `cp -r ~/.local/share DEST`). So at Trusted this is
+  advisory, and below Trusted every command is a card anyway.
   This is exactly as strong as the guard on the permission level itself.
   Click to talk is also taken only from the popup the live shell runs, the
   way a card's allow is. A typed line to an application agent is refused
