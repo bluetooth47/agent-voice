@@ -175,8 +175,8 @@ even if nothing malicious is ever hosted.
   them on every list, read, search, write, append, history, restore, lock,
   move, copy, combine and undo, and before a prompt names a note; a note the
   agent is not on the list for is answered as if it did not exist. Only the
-  person changes a list (`agentvoice notes readers`, and the
-  pages once they show it); no agent tool does. A damaged or missing list
+  person changes a list: `agentvoice notes readers`, and the Communal
+  Notes tab and an agent's Notes tab, which run it; no agent tool does. A damaged or missing list
   leaves nobody but the person reading the shared notes. Below Trusted, a
   Claude agent's direct read of `shared-notes` is asked about, as another
   agent's folder is. **What it does not stop:** an agent at Trust everything

@@ -15,6 +15,8 @@ told apart by commit (About shows both the settings' and the service's).
 - **Agents can be reordered** on All, by dragging the handle or by focusing
   it and pressing Up or Down. Main stays first. Trash and folders with no
   agent are on All as well.
+- **Personality** is in cards, and what you type there is kept when you
+  switch agents or leave the page. Its "What X is told" box is read only.
 - **Talk while it works** is set on each agent's Setup tab. Conversation keeps
   how long it waits in silence first.
 - **The crew settings are on the Crew map.** Collaboration, takes work and
@@ -24,11 +26,14 @@ told apart by commit (About shows both the settings' and the service's).
   Tab to it and use the arrow keys (Shift for small steps). The title row
   sets the text size, from 80 to 220 percent, and Normal size puts both back.
   The size and text size are remembered. At a small size the sidebar folds
-  to its icons.
+  to its icons. The window opens taller, and when it is short the agent cards
+  shrink to one slim row each. (ui/fit: not on agents-page yet.)
 - **A note can be read by chosen agents**, not only by its own agent or by
-  every agent. Only you change who reads a note, and every list, read,
-  search and write checks it. (`agentvoice notes readers` has this now; the
-  pages do not show it yet.)
+  every agent. On Communal's Notes tab, a grid ticks which agents read each
+  note, "Every agent" included. On an agent's Notes tab, you can share an
+  existing note with it, give one of its notes to another agent, or take a
+  note away. Only you change who reads a note, and every list, read, search
+  and write checks it.
 - **An agent can no longer lift a note's lock without asking.** The guard
   missed `unlock` when an option sat before the verb (`agents notes hazel
   --json unlock x`), and missed the `python3 -m agentfs` form. Both now ask

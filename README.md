@@ -213,7 +213,8 @@ agent you click on the Crew map.
 media, clipboard), the browser, the MCP servers and command-line tools found
 on your machine, and skills.
 Everything found on the machine starts switched off. **Communal** sets rules,
-skills and notes that every agent shares.
+skills and notes that every agent shares. Its Notes tab has a grid of
+which agents read each note: tick the ones that may read it.
 
 ![Agent details, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](docs/images/skills.png)
 
