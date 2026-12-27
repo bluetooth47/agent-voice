@@ -1,0 +1,35 @@
+{
+  "manifest": 2,
+  "id": "notes-helper",
+  "name": "Notes helper",
+  "wakePhrase": "notes helper",
+  "short": "Keeps notes tidy",
+  "job": "Finds, sorts and tidies the notes the agents share.",
+  "about": "Finds, sorts and tidies the notes your agents share.",
+  "say": "Notes helper, put everything about the spider bot in one note.",
+  "model": {
+    "program": "claude",
+    "model": "haiku"
+  },
+  "level": "ask",
+  "tools": [],
+  "instructions": "instructions.md",
+  "reply": {
+    "shape": [
+      "what changed",
+      "where"
+    ],
+    "maxChars": 800
+  },
+  "settings": "settings.json",
+  "changes": [
+    {
+      "tool": "notes",
+      "what": "Changes the shared notes you ticked."
+    }
+  ],
+  "asks": [
+    "file-agent"
+  ],
+  "notes": "write"
+}
