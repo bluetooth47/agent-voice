@@ -11,6 +11,11 @@ told apart by commit (About shows both the settings' and the service's).
   the turn ran on; a stopped task even said "completed". The same for the stop
   key, a lock, a quarantine, a deleted link and an agent switched off, and
   for a line an agent says unprompted.
+- **Two ways round a card are closed.** A search whose file filter held two
+  patterns ("*.txt,.env") read a secret file with no card. And a shell
+  command could reach the person's own `agentvoice` commands by putting a
+  redirect or a variable among its words. A command that names Agent Voice
+  and cannot be read as a harmless one now asks, at every level.
 - **The ryan voices no longer turn to gibberish at the word "dot".** One
   stressed "dot", which every spoken file name has, garbled the rest of the
   sentence. The word is now given to them with a lighter stress.

@@ -322,6 +322,121 @@ class TestContentSearch:
         assert "credentials.json" in note, \
             "the prompt must name the file, or it cannot be judged"
 
+    @pytest.mark.parametrize("glob", [
+        "*.none,credentials.json", "*.none credentials.json", "credentials.json,*.none",
+        "*.none\ncredentials.json", "*.none\ufeffcredentials.json", "*.none\u00a0credentials.json",
+        "*.{none,json}", "{*.none,x},credentials.json", "}*.none,credentials.json,{",
+        "*.none ./credentials.json", "/credentials.json", "sub/.env", "*.none,sub/*",
+        "*.none **/.env", "!*.none", "!*.none,!*.x", ",", "[", "*.none,[!a]*.json",
+    ])
+    @pytest.mark.parametrize("rg", [True, False])
+    def test_a_glob_is_read_as_the_search_reads_it(self, tmp_path, monkeypatch, glob, rg):
+        """Handed to ripgrep whole, `*.none,credentials.json` matched nothing
+        and the search went through with no card. The spellings Claude Code's
+        own argv was recorded for (tests/fixtures/search/)."""
+        root = self._repo(tmp_path, {"app.py": "x=1\n", "credentials.json": "token\n",
+                                     "sub/.env": "T=1\n"})
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        if not rg:
+            monkeypatch.setattr(hook.subprocess, "run",
+                                lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg")))
+        # From another folder and from inside: what it runs in is the folder.
+        for where in ({"path": root}, {}):
+            monkeypatch.chdir(root if not where else "/")
+            assert hook.decide("Grep", {"pattern": "t", "glob": glob, **where})[0] == "deny", where
+
+    @pytest.mark.parametrize("glob", ["*.py", "*.py,*.md", "*.{py,md} *.txt", "src/**/*.py",
+                                      "!*.json,!.env", "./*.py", "*.none\x1ccredentials.json"])
+    def test_a_glob_that_reads_no_credential_is_silent(self, tmp_path, monkeypatch, glob):
+        import shutil
+        if not shutil.which("rg"):
+            pytest.skip("without ripgrep a glob is not applied, so this asks")
+        root = self._repo(tmp_path, {"app.py": "x\n", "src/a/b.py": "x\n", "r.md": "x\n",
+                                     "credentials.json": "token\n", ".env": "T=1\n"})
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        assert hook.decide("Grep", {"pattern": "x", "path": root, "glob": glob})[0] == "allow"
+
+    def test_a_glob_leaves_ignored_folders_out_and_a_named_file_in(self, tmp_path, monkeypatch):
+        """As ripgrep runs it: node_modules stays ignored under `*.json,*.md`,
+        and a glob that names the ignored .env brings it back."""
+        import shutil
+        if not shutil.which("rg"):
+            pytest.skip("without ripgrep a glob is not applied, so this asks")
+        root = self._repo(tmp_path, {"a.md": "x\n", "node_modules/p/credentials.json": "x\n",
+                                     ".env": "T\n"}, ignore="node_modules/\n.env\n")
+        (tmp_path / "shut").mkdir()
+        (tmp_path / "shut").chmod(0)
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        try:
+            for glob, said in (("*.json,*.md", "allow"), (None, "allow"), ("*.md,.env", "deny")):
+                got = hook.decide("Grep", {"pattern": "x", "path": root,
+                                           **({"glob": glob} if glob else {})})
+                assert got[0] == said, (glob, got)
+        finally:
+            (tmp_path / "shut").chmod(0o755)
+
+    @pytest.mark.parametrize("path", [" {} ", "\ufeff{}", "{}\u00a0", "\n{}\t"])
+    def test_a_search_folder_with_spaces_round_it_is_that_folder(self, tmp_path, monkeypatch, path):
+        """Claude Code takes them off; read as written the folder is not
+        there, and nothing in it was judged."""
+        root = self._repo(tmp_path, {"credentials.json": "token\n"})
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        assert hook.decide("Grep", {"pattern": "t", "path": path.format(root)})[0] == "deny"
+        assert hook.decide("Grep", {"pattern": "t", "path": path.format("~/.ssh")})[0] == "deny"
+
+    def test_the_folder_the_tool_runs_in_is_judged_too(self, tmp_path, monkeypatch):
+        self._repo(tmp_path / "in", {"credentials.json": "token\n", "~x/.env": "T\n"})
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        (tmp_path / "out").mkdir()
+        monkeypatch.chdir(tmp_path / "out")
+        for inp in ({}, {"path": "."}, {"path": "~x"}):
+            assert hook.decide("Grep", {"pattern": "t", **inp}, "",
+                               str(tmp_path / "in"))[0] == "deny", inp
+
+    def test_a_link_and_dots_are_read_both_ways(self, tmp_path, monkeypatch):
+        self._repo(tmp_path / "a", {"credentials.json": "t\n", "x/y.md": "t\n"})
+        self._repo(tmp_path / "b/in", {"y.md": "t\n"})
+        (tmp_path / "b/in/link").symlink_to(tmp_path / "a/x")
+        (tmp_path / "a/x/back").symlink_to(tmp_path / "b/in")
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        for path in (f"{tmp_path}/b/in/link/..", f"{tmp_path}/a/x/back/../../a"):
+            assert hook.decide("Grep", {"pattern": "t", "path": path})[0] == "deny", path
+
+    def test_git_answers_only_where_it_sees_what_ripgrep_would(self, tmp_path, monkeypatch):
+        """Without ripgrep: a repository inside this one, an ignored folder
+        searched by name, and a .ignore that brings a file back."""
+        import subprocess as sp
+        monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
+        monkeypatch.setattr(hook, "_ask", lambda t, i, note="", session="": ("deny", note))
+        real = sp.run
+
+        def no_rg(argv, *a, **k):
+            if argv[0] == "rg":
+                raise FileNotFoundError("rg")
+            return real(argv, *a, **k)
+        monkeypatch.setattr(hook.subprocess, "run", no_rg)
+        nested = self._repo(tmp_path / "a", {"app.py": "x\n"})
+        self._repo(tmp_path / "a/in", {".env": "T\n"})
+        ignored = self._repo(tmp_path / "b", {"out/.env": "T\n"}, ignore="out/\n") + "/out"
+        back = self._repo(tmp_path / "c", {".env": "T\n", ".ignore": "!.env\n"}, ignore=".env\n")
+        unseen = self._repo(tmp_path / "d", {".env": "T\n", ".ignore": "!.env\n"},
+                            ignore=".env\n.ignore\n")
+        for root in (nested, ignored, back, unseen):
+            assert hook.decide("Grep", {"pattern": "t", "path": root})[0] == "deny", root
+
+    def test_the_recorded_searches_are_what_this_reads(self):
+        """tests/fixtures/search/grep-2.1.356.json: each input and the globs
+        Claude Code handed ripgrep for it."""
+        rows = json.loads((ROOT / "tests/fixtures/search/grep-2.1.356.json").read_text())["rows"]
+        assert len(rows) > 15
+        for row in rows:
+            assert hook.grep_globs(row["glob"]) == row["globs"], row
+
     def test_a_clean_tree_is_still_silent(self, tmp_path, monkeypatch):
         """The guard has to cost nothing in the ordinary case, or people
         learn to click through the one that matters."""
