@@ -1025,11 +1025,15 @@ def _same_app(agent_id: str, kept: str | None = None) -> bool:
     return agent_id not in {a["id"] for a in Config().all_agents()}
 
 
-def _give_back(agent: str, places: list) -> None:
-    """Raises when the lists cannot be saved."""
+def _give_back(agent: str, places: list, said: list | None) -> None:
+    """Raises when the lists cannot be saved. `said` is given a line naming
+    the notes it does not read again."""
     import notes
     try:
-        notes._give_back_locked(agent, places)
+        left = notes._give_back_locked(agent, places)
+        if left and said is not None:
+            said.append(f"{agent} does not read these notes again, because they or their readers "
+                        f"changed since: {', '.join(left)}. Share them with it again if it should")
     except Exception as e:      # noqa: BLE001 -- as in _forget_places
         raise AgentFsError(f"the notes shared with {agent} could not be given back ({e})") from None
 
@@ -1127,8 +1131,9 @@ def _trash_locked(agent_id: str, entry: dict, undo: list | None = None) -> str:
     return name
 
 
-def restore(name: str) -> dict:
+def restore(name: str, said: list | None = None) -> dict:
     """Put a trashed agent's folder back and return its settings entry.
+    `said` is given what the person should be told of it.
 
     An entry whose settings cannot be read is left in the trash, untouched,
     rather than restored as an agent with no settings: try again after
@@ -1137,7 +1142,7 @@ def restore(name: str) -> dict:
     if not m or not _valid_agent(m.group(1)):
         raise AgentFsError(f"not a trash entry: {name!r}")
     with _locked():
-        return _restore_locked(name, m.group(1))
+        return _restore_locked(name, m.group(1), said=said)
 
 
 class _HalfRestored(AgentFsError):
@@ -1161,9 +1166,10 @@ def _saved_entry(tdir: Path, name: str) -> dict:
     return entry
 
 
-def _restore_locked(name: str, agent_id: str) -> dict:
+def _restore_locked(name: str, agent_id: str, since: list = (), said: list | None = None) -> dict:
     """restore(), the lock held. All of it or none: notes that cannot be
-    given back leave the folder, and the list of them, in the trash."""
+    given back leave the folder, and the list of them, in the trash. `since`:
+    the places the agent made in its stead by a reset had until now."""
     tdir = _trash_dir()
     src, dest = tdir / name, _base(agent_id)
     _no_link(paths.AGENTS_DIR)
@@ -1179,7 +1185,12 @@ def _restore_locked(name: str, agent_id: str) -> dict:
     try:
         os.rename(src, dest)
         try:
-            _give_back(agent_id, _saved_places(tdir, name))
+            # A note both had is one the person chose for it before and since:
+            # it goes by the later choice.
+            saved = _saved_places(tdir, name)
+            now = {p["name"]: p for p in since}
+            _give_back(agent_id, [now.get(p.get("name"), p) if isinstance(p, dict) else p
+                                  for p in saved], said)
         except BaseException as e:
             try:
                 os.rename(dest, src)
@@ -1276,7 +1287,7 @@ def _current_entry(agent_id: str) -> dict | None:
         if isinstance(raw, list) else None
 
 
-def undo_reset(name: str, current: str = "") -> dict:
+def undo_reset(name: str, current: str = "", said: list | None = None) -> dict:
     """Put back an agent that was reset (phase M17): the trash entry `name`
     returns to its folder, and the one made in its place goes to the trash
     whole, as trash() puts it there: with its settings as they are now and
@@ -1295,17 +1306,26 @@ def undo_reset(name: str, current: str = "") -> dict:
         _not_another_apps(agent_id, _saved_entry(tdir, name))
         now = shown or _current_entry(agent_id)
         undo: list = []
+        since: list = []
         if now is not None or os.path.lexists(_base(agent_id)):
-            _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
-                          else {"id": agent_id, "orphan": True}, undo)
+            aside = _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
+                                  else {"id": agent_id, "orphan": True}, undo)
+            since = _saved_places(tdir, aside)
         try:
-            return _restore_locked(name, agent_id)
+            return _restore_locked(name, agent_id, since, said)
         except _HalfRestored:
             raise                           # its folder is where the other one's would go
         except BaseException as e:
             if undo:
                 undo[0](f"{agent_id} could not be put back as it was ({e})")
             raise
+
+
+def _say(said: list) -> None:
+    """What a command that worked still has to tell, on stderr: its output is
+    the settings entry."""
+    for line in said:
+        print(f"agentvoice agents: {line}", file=sys.stderr)
 
 
 def is_folder_only(entry: dict) -> bool:
@@ -3392,7 +3412,9 @@ def main(argv=None) -> int:
                    else sys.stdin.read(SETTINGS_CAP + 1))
             print(trash(a.id, raw))
         elif a.cmd == "restore":
-            print(json.dumps(restore(a.name), ensure_ascii=False))
+            said: list = []
+            print(json.dumps(restore(a.name, said), ensure_ascii=False))
+            _say(said)
         elif a.cmd in ("duplicate", "reset", "unreset"):
             import agent_manage
             return agent_manage.cli(a)

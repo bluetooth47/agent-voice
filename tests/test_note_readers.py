@@ -1804,6 +1804,65 @@ def test_undo_of_a_reset_takes_the_settings_the_window_holds(monkeypatch, capsys
     assert [t["label"] for t in agentfs.trash_list()] == ["Not saved yet"]
 
 
+def entry_of(agent):
+    return ENTRY.replace("theo", agent)
+
+
+@pytest.mark.parametrize("back", [("theo", "sora"), ("sora", "theo")])
+def test_two_agents_removed_and_restored_both_read_it_again(back):
+    share(readers=["sora", "theo"])
+    kept = {i: agentfs.trash(i, entry_of(i)) for i in ("theo", "sora")}
+    assert record()["plan"]["readers"] == []
+    said: list = []
+    for i in back:
+        agentfs.restore(kept[i], said)
+    assert readers_of() == ["sora", "theo"] and said == []
+
+
+def test_a_note_not_given_back_is_named(cli):
+    """Changed by the person since: the agent does not read it, and they are told."""
+    share()
+    share("other")
+    share("gone")
+    name = agentfs.trash("theo", ENTRY)
+    change("communal", "plan", "add", "sora")
+    notes.write("communal", "other", "written since", 1, reader=ME)
+    (shared_dir() / "gone.md").unlink()
+    code, out, err = cli("agents", "restore", name)
+    assert code == 0 and out["id"] == "theo"
+    assert "does not read these notes again" in err and "plan" in err and "other" in err
+    assert "gone" not in err
+    assert readers_of() == ["sora"] and readers_of("other") == []
+
+
+def test_undo_of_a_reset_goes_by_what_the_person_chose_since():
+    """Shared before and again since the reset: it reads it. Shared only with
+    the fresh one: that stays with it, in the trash. Taken away since: gone."""
+    share("both")
+    share("away")
+    share("new", ["sora"])
+    first = agentfs.reset_folder("theo", ENTRY)["trash"]
+    change("communal", "both", "add", "theo")
+    change("communal", "new", "add", "theo")
+    change("communal", "away", "add", "theo")
+    change("communal", "away", "remove", "theo")
+    said: list = []
+    agentfs.undo_reset(first, said=said)
+    assert readers_of("both") == ["theo"] and readers_of("new") == ["sora"]
+    assert readers_of("away") == [] and len(said) == 1 and "away" in said[0]
+    assert "both" not in said[0].split(": ", 1)[1]
+
+
+def test_an_agent_that_goes_opens_no_undo(monkeypatch):
+    """Its change of the lists is not stamped, so no earlier Undo may match it."""
+    share(readers=["sora", "theo"])
+    op = change("communal", "plan", "remove", "theo")["op"]
+    agentfs.trash("sora", entry_of("sora"))
+    with pytest.raises((notes.NotesError, agentfs.AgentFsError)):
+        notemoves.undo(op)
+    assert record()["plan"]["readers"] == []
+
+
 def test_a_restore_stuck_half_way_says_what_is_where(monkeypatch):
     share()
     name = agentfs.trash("theo", ENTRY)

@@ -1388,12 +1388,15 @@ def _off_every_list(agent: str, journal: list | None = None) -> list[dict]:
                              f"aside ({e.strerror})", "unreadable-record",
                              "unreadable-record") from None
         return []
+    # readers_at is left as it is: it tells what the person chose, and an
+    # agent that goes chooses nothing. So another removed before it still
+    # gets its own notes back, and one of the person's changes since stops
+    # both. No Undo is opened by it: forget_agent closed all that name it.
     names = sorted(n for n, e in meta.items() if agent in e["readers"])
     if names and journal is not None:
         journal.append((d / META, (d / META).read_bytes()))
     for n in names:
-        meta[n].update(readers=[i for i in meta[n]["readers"] if i != agent],
-                       readers_at=_stamp(meta))
+        meta[n]["readers"] = [i for i in meta[n]["readers"] if i != agent]
     if names:
         try:
             _save_meta(d, meta)
@@ -1406,8 +1409,9 @@ def _off_every_list(agent: str, journal: list | None = None) -> list[dict]:
 
 def _give_back_locked(agent: str, places) -> list[str]:
     """Put `agent` back on the lists it was on (`places`, as _forget_locked
-    gave them), the lock held: only where neither the note nor its readers
-    changed since. Anything unsure is not put back. Raises when the lists,
+    gave them), the lock held: only where the person changed neither the note
+    nor its readers since. Returns the notes still there that it was not put
+    back on, for the person to share again. Raises when the lists,
     or a note that would be given back, cannot be read or saved, with none of
     them changed."""
     if not valid_reader(agent) or not isinstance(places, list) or not places:
@@ -1416,12 +1420,14 @@ def _give_back_locked(agent: str, places) -> list[str]:
     if meta is None:
         raise NotesError("the record of who reads the shared notes cannot be read",
                          "unreadable-record", "unreadable-record")
-    done = []
+    done, left = [], []
     for p in places:
         e = meta.get(p.get("name")) if isinstance(p, dict) and isinstance(p.get("name"), str) \
             else None
         if e is None or any(p.get(k) != e[k] or isinstance(p.get(k), bool)
                             for k in ("readers_at", "rev", "hash")):
+            if e is not None and got.get(p["name"]) is not None and agent not in e["readers"]:
+                left.append(p["name"])
             continue
         # The record is only as good as the text it was checked against now.
         if isinstance(got.get(p["name"]), NotesError):
@@ -1429,11 +1435,13 @@ def _give_back_locked(agent: str, places) -> list[str]:
                              "shared cannot be told", "unreadable")
         ids = sorted({*e["readers"], agent})
         if len(ids) <= READERS_MAX:
-            e.update(readers=ids, readers_at=_stamp(meta))
+            e["readers"] = ids
             done.append(p["name"])
+        else:
+            left.append(p["name"])
     if done:
         _save_meta(d, meta)
-    return done
+    return left
 
 
 # --- who is who ---------------------------------------------------------------

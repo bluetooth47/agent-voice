@@ -230,14 +230,14 @@ def reset(agent_id: str, settings_json: str) -> dict:
     return {"trash": done["trash"], "entry": reset_entry({**entry, "id": agent_id})}
 
 
-def unreset(name: str, settings_json: str = "") -> dict:
+def unreset(name: str, settings_json: str = "", said: list | None = None) -> dict:
     """Undo of a reset. `settings_json`: the entry the agent has now, "" to
     read it from the settings file."""
     if settings_json.strip():
         entry = agentfs._entry_of(name.rpartition("-")[0], settings_json)
         if _entry_id(entry) != name.rpartition("-")[0]:
             raise Refused("the settings entry is another agent's, so nothing was put back")
-    return agentfs.undo_reset(name, settings_json)
+    return agentfs.undo_reset(name, settings_json, said)
 
 
 def cli(a) -> int:
@@ -252,7 +252,9 @@ def cli(a) -> int:
             print(json.dumps(reset(a.id, raw), ensure_ascii=False))
         elif a.cmd == "unreset":
             raw = sys.stdin.readline(agentfs.SETTINGS_CAP + 1) if a.line else ""
-            print(json.dumps(unreset(a.name, raw), ensure_ascii=False))
+            said: list = []
+            print(json.dumps(unreset(a.name, raw, said), ensure_ascii=False))
+            agentfs._say(said)
     except Refused as e:
         print(f"agentvoice agents: {e}", file=sys.stderr)
         return 1
