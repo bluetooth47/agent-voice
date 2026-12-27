@@ -146,8 +146,9 @@ def catalogue() -> dict[str, dict]:
             continue                    # a field with no main twin: W5's
         if tid in out:
             continue
-        # A main-agent field (key + field) is shown on the main agent.
-        agent = "main" if "field" in e else ""
+        # An entry that names its agent, else a main-agent field's (key +
+        # field), is shown on that agent.
+        agent = e.get("agent") or ("main" if "field" in e else "")
         out[tid] = {
             "surface": "overlay", "page": e["page"], "agent": agent, "tab": e.get("tab", ""),
             "scope": "agent-{agent}" if agent and e["page"] == "agents" else "",

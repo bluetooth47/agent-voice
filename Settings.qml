@@ -1827,6 +1827,8 @@ Item {
   // giving up says so, under the search box.
   property var revealing: null
   property int revealTries: 0
+  // The tab and agent the result's page opened on.
+  property string revealWhere: ""
   property string searchNote: ""
   // The agents as search lists them: the main one first, as "main".
   readonly property var searchAgents: {
@@ -1855,14 +1857,16 @@ Item {
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
     revealing = r
     revealTries = 0
+    revealWhere = whereNow()
     revealTimer.restart()
   }
+  function whereNow() { return [detailsTab, detailsAgent, communalTab].join("/") }
   // Whether an endpoint answers for this agent ("main", "" or an id).
   function onEndpoint(id) {
-    if (id === "" || id === "main") return usingEndpoint
+    if (id === "" || id === "main") return mainOnEndpoint
     for (var i = 0; i < voiceAgents.length; i++) {
       var a = voiceAgents[i] || {}
-      if (agentId(a) === id) return String(a.endpointUrl || "") !== "" && String(a.endpointModel || "") !== ""
+      if (agentId(a) === id) return String(a.agent || "") === "endpoint"
     }
     return false
   }
@@ -1901,6 +1905,9 @@ Item {
   function revealStep() {
     var r = revealing
     if (!r || !opened || mode !== "settings" || page !== String(r.page)) { revealing = null; return }
+    // Another tab or agent picked while it was being looked for: the person
+    // has gone elsewhere, and the result is dropped.
+    if (whereNow() !== revealWhere) { revealing = null; return }
     var top = pageLoader.item
     var scope = top
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
@@ -1920,6 +1927,8 @@ Item {
     for (var a = target.parent; a && a !== pageLoader; a = a.parent)
       if (a.expanded === false && typeof a.flip === "function") { a.flip(); unfolded = true }
     if (unfolded && ++revealTries < 16) { revealTimer.restart(); return }
+    // There, but not drawn yet: some rows wait for what the page reads.
+    if (!shownOnScreen(target) && ++revealTries < 10) { revealTimer.restart(); return }
     revealing = null
     var shown = target
     if (!shownOnScreen(target)) {
@@ -1931,6 +1940,9 @@ Item {
                    (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "."
                     : endpoint ? ": this agent runs on an endpoint, which has none." : ".")
       if (!shown || shown === pageLoader) shown = top
+      // The words stand under the search box: a narrow window's drawer
+      // is opened again to show them.
+      if (navNarrow) navCompact = false
     }
     flashItem = shown
     flashBox.place()
@@ -3443,6 +3455,7 @@ Item {
             background: Qt.rgba(root.background.r, root.background.g, root.background.b, 1)
             fontFamily: root.fontFamily
             onChosen: function(r) { root.reveal(r) }
+            onTyped: root.searchNote = ""
           }
 
           SidebarNav {
