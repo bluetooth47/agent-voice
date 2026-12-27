@@ -27,6 +27,19 @@ Item {
   property string note: ""
   // What the last operation did, when that is worth saying ("Exported to …").
   property string done: ""
+  // What operations that worked still had to tell, in the engine's words (a
+  // restored agent that does not read some notes again). Said only once, so
+  // it outlives the next operation, and the page, until the person has seen it.
+  property string warning: ""
+  // The same for a Revoke or Remove on the Application Agents page, which is
+  // gone when another page is shown.
+  property string appWarning: ""
+  function warn(err) {
+    var said = err.split("\n").filter(function(l) { return l.indexOf("agentvoice agents: ") === 0 })
+                  .map(function(l) { return l.slice("agentvoice agents: ".length).trim() })
+                  .filter(function(l) { return ("\n" + af.warning + "\n").indexOf("\n" + l + "\n") < 0 })
+    if (said.length > 0) af.warning = (af.warning !== "" ? [af.warning] : []).concat(said).join("\n")
+  }
   // Bumped when an operation finishes, so editors drawn before their folder
   // existed (a card appears the moment it is added, before `agents create`
   // has run) read it again rather than saving against a missing folder.
@@ -398,7 +411,7 @@ Item {
                   r.label + " was not put back; it is reset again, and the trash keeps it."
       } else if (r.verb === "trash") {
         af.trashed = null
-        af.op(["restore", r.name], "", { verb: "rolledback" })
+        af.op(["restore", r.name], "", { verb: "rolledback", unreset: r.name })
         af.note = "The agent list could not be saved (" + message + "), so " +
                   r.label + " was not removed; its folder was put back."
       } else {
@@ -414,13 +427,16 @@ Item {
   function handle(what, out, err) {
     var why = err.replace(/^agentvoice agents: /, "") || "the agentvoice command could not be run"
     af.done = ""
+    // Every one that worked prints something, and one that failed nothing: what
+    // is on stderr beside an answer is a warning.
+    if (out !== "" && what.verb !== "export") warn(err)
     if (what.verb === "create") {
       // On success it prints the files it made, so empty output is failure.
       af.note = out !== "" ? ""
               : "Its folder was not made: " + why + ". It is made when the service next starts."
     } else if (what.verb === "trash") {
       if (!/^[a-z0-9][a-z0-9-]{0,47}-[0-9]{19}$/.test(out)) {
-        af.note = "Nothing was removed: " + what.label + "'s folder could not be moved to the trash (" + why + ")."
+        af.note = what.label + " was not removed: " + why + "."
         return
       }
       // The one entry that was removed: where it was, if it is still
@@ -432,7 +448,9 @@ Item {
       for (var j = 0; at < 0 && j < s.voiceAgents.length; j++)
         if (s.agentId(s.voiceAgents[j] || {}) === what.id) at = j
       if (at >= 0 && !same(entries(-1)[at], what.entry)) {
-        af.op(["restore", out], "", { verb: "rolledback" })
+        // Not `restore`, which refuses while the settings have an agent with
+        // that id and other settings than the trashed ones, as here.
+        af.op(["unreset", out], "", { verb: "rolledback" })
         af.note = what.label + " was changed while it was being removed, so nothing was removed. Remove it again if you still want to."
         return
       }
@@ -443,7 +461,11 @@ Item {
       af.awaitingSave = true
       saveAgents(list)
     } else if (what.verb === "rolledback") {
-      if (err !== "")
+      // `restore` refuses an agent changed since it was trashed, in the list
+      // still; `unreset` puts its folder back under it.
+      if (out === "" && what.unreset !== undefined)
+        af.op(["unreset", what.unreset], "", { verb: "rolledback" })
+      else if (out === "")
         af.note += " Moving the folder back failed too (" + why + "); " +
                    "`agentvoice agents trash-list` shows what the trash holds."
     } else if (what.verb === "restore") {
@@ -501,7 +523,7 @@ Item {
       try { rs = JSON.parse(out) } catch (e) { rs = null }
       if (!rs || !rs.entry || typeof rs.entry !== "object" ||
           !/^[a-z0-9][a-z0-9-]{0,47}-[0-9]{19}$/.test(String(rs.trash || ""))) {
-        af.note = "Nothing was reset: " + why + "."
+        af.note = what.label + " was not reset: " + why + "."
         return
       }
       var where = -1

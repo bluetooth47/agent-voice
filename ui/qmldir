@@ -25,6 +25,7 @@ Hint 1.0 Hint.qml
 HudCard 1.0 HudCard.qml
 InfoRow 1.0 InfoRow.qml
 InstructionsBox 1.0 InstructionsBox.qml
+KeptNotice 1.0 KeptNotice.qml
 LevelMeter 1.0 LevelMeter.qml
 MenuList 1.0 MenuList.qml
 MiniBars 1.0 MiniBars.qml

@@ -170,6 +170,7 @@ Column {
     target: page.s.folders
     function onTrashedChanged() { if (page.s.folders.trashed !== null) page.toTop() }
     function onResetDoneChanged() { if (page.s.folders.resetDone !== null) page.toTop() }
+    function onWarningChanged() { if (page.s.folders.warning !== "") page.toTop() }
   }
   // A tab left by a key, or by a button on it, keeps the keyboard on
   // whatever had it, out of sight and still working: it goes to the strip,
@@ -712,6 +713,15 @@ Column {
     actionIcon: "\u{f054c}"
     ready: !page.s.folders.busy
     onActed: page.s.folders.undoReset()
+  }
+  // An agent put back that is not quite as it was, on every tab.
+  KeptNotice {
+    objectName: "folderWarning"
+    words: page.s.folders.warning
+    foreground: page.s.foreground
+    tint: page.s.urgent
+    fontFamily: page.s.fontFamily
+    onSeen: page.s.folders.warning = ""
   }
   // Why the last folder operation failed. Advanced and All say it beside
   // the button that was pressed.

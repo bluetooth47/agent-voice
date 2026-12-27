@@ -351,7 +351,15 @@ Column {
     // Whatever the exit: a revoke may have worked and the move after it not.
     // Nothing is written from what this page holds until it has seen the result.
     if (revoker.launched) page.attempts = page.attempts.filter(function(at) { return at.id !== j.id }).concat([{ id: j.id, serial: page.listingSerial, reload: page.reloads }])
-    if (code !== 0 || !revoker.launched) {
+    // Revoked, and something after it was not done: both are said, and kept
+    // at the top, because the card may go with the agent.
+    if (revoker.launched && revoker.said !== "" && revoker.errText !== "") {
+      page.say(j.id, "")
+      var before = page.s.folders.appWarning
+      page.s.folders.appWarning = (before !== "" ? before + "\n" : "") + (j.remove && code !== 0 ? "Not removed: " : "") +
+                                  revoker.said + ". " + revoker.errText
+      if (page.s.pageScroll) page.s.pageScroll.contentY = 0
+    } else if (code !== 0 || !revoker.launched) {
       page.say(j.id, "Not " + (j.remove ? "removed" : "revoked") + ": " + (revoker.errText || "the agentvoice command could not be run") + ".")
     } else {
       page.say(j.id, revoker.said || (j.remove ? "Removed." : "Revoked."))
@@ -368,7 +376,7 @@ Column {
     // One that never started emits no exit.
     onRunningChanged: if (!running && !launched) page.revokeDone(-1)
     stdout: StdioCollector { onStreamFinished: revoker.said = String(text).trim().split("\n").pop() }
-    stderr: StdioCollector { onStreamFinished: revoker.errText = String(text).trim().split("\n").pop().replace(/^agentvoice: /, "").slice(0, 300) }
+    stderr: StdioCollector { onStreamFinished: revoker.errText = String(text).trim().split("\n").map(function(l) { return l.replace(/^agentvoice: /, "") }).join(". ").slice(0, 1500) }
   }
 
   // --- who is linked, in words -------------------------------------------------------------
@@ -510,6 +518,15 @@ Column {
     color: page.s.dim
     font.family: page.s.fontFamily
     font.pixelSize: Style.font.caption
+  }
+
+  KeptNotice {
+    objectName: "revokeWarning"
+    words: page.s.folders.appWarning
+    foreground: page.s.foreground
+    tint: page.s.urgent
+    fontFamily: page.s.fontFamily
+    onSeen: page.s.folders.appWarning = ""
   }
 
   // --- the tab as a whole: what is approved, and the wake phrases -------------------------------

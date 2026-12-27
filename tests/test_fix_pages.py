@@ -236,25 +236,26 @@ console.log(JSON.stringify([one, {prop(CONTEXT, "sharesId")}]))""")
     assert got == [False, True]
 
 
-FOLDER_FNS = ["entries", "same", "place", "show"]
+FOLDER_FNS = ["warn", "entries", "same", "place", "show"]
 
 
-def finish(verb, before, after, out, there="agents|a|-1|1"):
+def finish(verb, before, after, out, there="agents|a|-1|1", err="", note="", more=None):
     """handle() for an operation begun over `before`, ending over `after`."""
     fns = "\n".join(function_source(FOLDERS, n) for n in FOLDER_FNS)
     return run_js(f"""
 var saved = null, ops = [], s = {{ voiceAgents: {json.dumps(before)}, page: "agents", detailsAgent: "a", detailsAt: -1,
   visits: 1, focusAgent: "", agentId: function(e) {{ return e.id }}, agentLabel: function(e) {{ return e.id }} }};
-var af = {{ note: "", done: "", trashed: null, resetDone: null, rollback: null, awaitingSave: false,
-           op: function(a) {{ ops.push(a[0]) }} }};
+var af = {{ note: {json.dumps(note)}, done: "", trashed: null, resetDone: null, rollback: null, awaitingSave: false,
+           warning: "", op: function(a) {{ ops.push(a[0]) }} }};
 function saveAgents(l) {{ saved = l }}
 {fns}
 var what = {{ verb: {json.dumps(verb)}, id: "a", index: 0, label: "A", name: "a-1234567890123456789",
              entry: entries(-1)[0], from: {json.dumps(there)} }};
+Object.assign(what, {json.dumps(more or {})});
 s.voiceAgents = {json.dumps(after)};
 {function_source(FOLDERS, "handle")}
-handle(what, {json.dumps(out)}, "");
-console.log(JSON.stringify({{ saved: saved, ops: ops, note: af.note, focus: s.focusAgent }}))""")
+handle(what, {json.dumps(out)}, {json.dumps(err)});
+console.log(JSON.stringify({{ saved: saved, ops: ops, note: af.note, warning: af.warning, focus: s.focusAgent }}))""")
 
 
 TRASH = "a-1234567890123456789"
@@ -262,7 +263,8 @@ TRASH = "a-1234567890123456789"
 
 @needs_node
 @pytest.mark.parametrize("verb,out,undo", [
-    ("trash", TRASH, "restore"),
+    # `restore` is refused while the settings have the agent, changed since.
+    ("trash", TRASH, "unreset"),
     ("reset", json.dumps({"trash": TRASH, "entry": {"name": "new"}}), "unreset")])
 def test_an_edit_made_during_a_removal_or_a_reset_is_never_lost(verb, out, undo):
     a, b = {"id": "a", "name": "a", "tools": {"x": 1, "y": 2}}, {"id": "b"}
@@ -280,6 +282,49 @@ def test_an_agent_put_back_late_takes_nobody_away_from_where_they_went():
     assert finish("restore", [{"id": "b"}], [{"id": "b"}], back)["focus"] == "a"
     late = finish("restore", [{"id": "b"}], [{"id": "b"}], back, there="agents|b|0|1")
     assert late["focus"] == "" and late["saved"] is not None
+
+
+SAID = "a does not read these notes again, because they or their readers changed since: plan. Share them with it again if it should"
+
+
+@needs_node
+def test_what_a_restore_that_worked_still_has_to_tell_is_kept():
+    back, err = json.dumps({"name": "a"}), f"agentvoice agents: {SAID}\nsome library: deprecated\n"
+    for verb, before in (("restore", [{"id": "b"}]), ("unreset", [{"id": "a"}])):
+        got = finish(verb, before, before, back, err=err)
+        assert got["warning"] == SAID and got["saved"] is not None and got["note"] == "", verb
+    failed = finish("restore", [{"id": "b"}], [{"id": "b"}], "", err="agentvoice agents: no such thing")
+    assert failed["warning"] == "" and "no such thing" in failed["note"]
+
+
+@needs_node
+def test_a_move_back_that_worked_with_a_warning_did_not_fail():
+    one = [{"id": "b"}]
+    warned = finish("rolledback", one, one, json.dumps({"name": "a"}), err="agentvoice agents: " + SAID, note="Nothing was removed.")
+    assert warned["note"] == "Nothing was removed." and warned["warning"] == SAID
+    failed = finish("rolledback", one, one, "", err="agentvoice agents: disk full", note="Nothing was removed.")
+    assert "failed too (disk full)" in failed["note"] and failed["warning"] == ""
+
+
+@needs_node
+def test_a_removal_that_was_not_saved_puts_a_changed_agent_back_too():
+    one = [{"id": "a"}]
+    again = finish("rolledback", one, one, "", err="agentvoice agents: there is an agent with the id a now", more={"unreset": TRASH})
+    assert again["ops"] == ["unreset"] and "failed too" not in again["note"]
+    assert finish("rolledback", one, one, "{}", more={"unreset": TRASH})["ops"] == []
+    assert '["restore", r.name], "", { verb: "rolledback", unreset: r.name }' in scan(FOLDERS).nocomment
+
+
+def test_the_warning_stands_on_the_page_until_it_is_seen():
+    src = scan(PAGE).nocomment
+    at = src.index('objectName: "folderWarning"')
+    assert "words: page.s.folders.warning" in src[at:at + 250]
+    assert 'onSeen: page.s.folders.warning = ""' in src[at:at + 250]
+    # Nothing but the person clears it: the next operation leaves it.
+    assert len(re.findall(r'\bwarning = ""', scan(FOLDERS).nocomment)) == 0
+    notice = scan(ROOT / "ui" / "KeptNotice.qml").nocomment
+    assert "textFormat: Text.PlainText" in notice and "Accessible.AlertMessage" in notice
+    assert 'accessibleName: "Got it: " + kept.words' in notice
 
 
 def test_a_drag_ends_when_the_list_changes_under_it():
