@@ -138,6 +138,7 @@ var ENTRIES = [
 {"action": "communalSkillsHere", "label": "Skills from communal", "page": "agents", "tab": "tools", "anchor": "fromCommunal", "words": "shared communal skills exclude include"},
 {"action": "ownSkills", "label": "Its own skills", "page": "agents", "tab": "tools", "anchor": "ownSkills", "words": "own skills add a skill folder rescan"},
 {"action": "howToSkill", "label": "How to write a skill", "page": "agents", "tab": "tools", "anchor": "howToSkill", "words": "write make a new skill SKILL.md"},
+{"action": "agentNotes", "label": "An agent's notes", "page": "agents", "tab": "notes", "anchor": "agentNotes", "words": "notes memory what it can look up new note share take away history restore"},
 {"action": "commandLine", "label": "Command line", "page": "agents", "tab": "advanced", "anchor": "launchCommand", "words": "command line launch how it starts process what is running", "when": "the service is running"},
 {"action": "startFresh", "label": "Start fresh", "page": "agents", "tab": "advanced", "anchor": "startFresh", "words": "start fresh new conversation end session forget"},
 {"action": "mcpServers", "label": "MCP servers", "page": "agents", "tab": "advanced", "anchor": "mcpServers", "words": "mcp servers connected running tools"},
@@ -161,6 +162,7 @@ var ENTRIES = [
 {"key": "communalOff", "label": "Who gets Communal", "page": "communal", "tab": "who", "anchor": "communalWho", "words": "communal opt out who gets rules shared"},
 {"key": "communalSkills", "label": "Communal skills", "page": "communal", "tab": "skills", "anchor": "communalList", "words": "communal skills shared group every agent remove add search", "when": "the skills have been read"},
 
+{"action": "noteReaders", "label": "Who gets each note", "page": "communal", "tab": "notes", "anchor": "noteGrid", "words": "notes readers share private every agent grid lock who reads"},
 {"key": "crewLinks", "label": "Crew links", "page": "crew", "anchor": "crewMap", "words": "crew map links who may reach collaboration delegate"},
 {"key": "crewQuarantine", "label": "Quarantine", "page": "crew", "anchor": "quarantineZone", "words": "quarantine isolate untrusted crew"},
 {"key": "crewTeams", "label": "Teams", "page": "crew", "anchor": "crewTeams", "words": "crew teams group map outline"},

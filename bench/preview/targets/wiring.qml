@@ -4,7 +4,7 @@
 //
 //   bench/preview/headless.sh --config bench/preview/configs/agents8.json \
 //     --state bench/preview/states/agents.json --scratch-data \
-//     --size 1100x760 --wait 240 --out "$MYTMP/wiring" wiring
+//     --size 1100x760 --wait 300 --out "$MYTMP/wiring" wiring
 //   grep PREVIEW "$MYTMP/wiring.log"
 //
 // --arg: a number of agents besides the main one to go through (default 2),
@@ -27,6 +27,7 @@ ShellRoot {
     property var queue: []
     property int at: -1
     property int waited: 0
+    property int settled: 0
     property int passed: 0
     property int failed: 0
     property int hidden: 0
@@ -71,7 +72,8 @@ ShellRoot {
         // that says when it is shown.
         hidden++
         console.warn("PREVIEW HIDDEN " + what + " -- " + overlay.searchNote)
-        check(r.when !== "" && overlay.searchNote.indexOf("Could not find") < 0, what + ": " + overlay.searchNote)
+        check((r.when !== "" || overlay.searchNote.indexOf("runs on an endpoint") >= 0)
+              && overlay.searchNote.indexOf("Could not find") < 0, what + ": " + overlay.searchNote)
         return
       }
       var it = overlay.flashItem
@@ -97,11 +99,14 @@ ShellRoot {
         if (overlay.queue.length === 0) overlay.build()
         if (overlay.at >= 0) {
           // A control built a moment late is still being looked for.
+          // And two more, for what the page reads to arrive above it.
           if (overlay.revealing !== null && ++overlay.waited < 12) return
+          if (overlay.settled++ < 2) return
           overlay.verify(overlay.queue[overlay.at])
         }
         overlay.at++
         overlay.waited = 0
+        overlay.settled = 0
         if (overlay.at >= overlay.queue.length) {
           console.warn("PREVIEW DONE " + overlay.queue.length + " results, " + overlay.passed + " passed, " +
                        overlay.failed + " failed, " + overlay.hidden + " said when they are shown")

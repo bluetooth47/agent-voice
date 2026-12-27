@@ -1857,6 +1857,15 @@ Item {
     revealTries = 0
     revealTimer.restart()
   }
+  // Whether an endpoint answers for this agent ("main", "" or an id).
+  function onEndpoint(id) {
+    if (id === "" || id === "main") return usingEndpoint
+    for (var i = 0; i < voiceAgents.length; i++) {
+      var a = voiceAgents[i] || {}
+      if (agentId(a) === id) return String(a.endpointUrl || "") !== "" && String(a.endpointModel || "") !== ""
+    }
+    return false
+  }
   // Depth first through the visual tree, `item` included.
   function findNamed(item, name) {
     if (!item) return null
@@ -1915,8 +1924,12 @@ Item {
     var shown = target
     if (!shownOnScreen(target)) {
       while (shown && shown !== pageLoader && !shownOnScreen(shown)) shown = shown.parent
+      // An agent on an endpoint has no program, so no model, level, folder
+      // or launch settings: said, rather than left a puzzle.
+      var endpoint = String(r.page) === "agents" && onEndpoint(String(r.agent || detailsAgent))
       searchNote = "“" + String(r.label) + "” is not on screen right now" +
-                   (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "." : ".")
+                   (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "."
+                    : endpoint ? ": this agent runs on an endpoint, which has none." : ".")
       if (!shown || shown === pageLoader) shown = top
     }
     flashItem = shown
@@ -3595,10 +3608,19 @@ Item {
               radius: Style.cornerRadius
               border.width: Math.max(2, Style.space(2))
               border.color: root.accent
+              property Item placed: null
+              property real placedY: 0
               function place() {
                 var it = root.flashItem
-                if (!it) return
+                if (!it) { placed = null; return }
                 var p = it.mapToItem(formScroll.contentItem, 0, 0)
+                // Something above it arrived late and pushed it out of
+                // sight (a tab's skills or notes, still being read).
+                if (placed === it && Math.abs(p.y - placedY) > 0.5
+                    && (p.y < formScroll.contentY || p.y + Math.min(it.height, Style.space(40)) > formScroll.contentY + formScroll.height))
+                  formScroll.contentY = Math.max(0, Math.min(p.y - Style.space(90), formScroll.contentHeight - formScroll.height))
+                placed = it
+                placedY = p.y
                 x = p.x - Style.space(4)
                 y = p.y - Style.space(4)
                 width = it.width + Style.space(8)
