@@ -100,6 +100,7 @@ Column {
         id: rulesEditor
         target: "communal"
         keeper: page.s.folders
+        keepDrafts: true
         file: "rules.md"
         limit: 1500
         watch: page.watch
@@ -140,6 +141,7 @@ Column {
         id: defaultsEditor
         target: "communal"
         keeper: page.s.folders
+        keepDrafts: true
         file: "defaults.md"
         limit: 1500
         watch: page.watch
