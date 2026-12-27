@@ -87,8 +87,11 @@ def test_the_search_box_never_assigns_the_note_it_is_given():
 def test_a_result_left_behind_is_dropped():
     src = (ROOT / "Settings.qml").read_text()
     step = src[src.index("function revealStep()"):src.index("var target = scope ?")]
-    assert "[detailsTab, detailsAgent, communalTab]" in step
-    assert "else if (where !== revealWhere) { revealing = null; return }" in step
+    assert "if (whereNow() !== revealWhere) { revealing = null; return }" in step
+    # Taken when the page is opened, not at the first look: a tab picked in
+    # between is a tab picked.
+    assert src.index("goTo(String(r.page), String(r.agent") < src.index("revealWhere = whereNow()")
+    assert "[detailsTab, detailsAgent, communalTab]" in src
 
 
 def test_the_guide_opens_the_agent_a_control_is_on():

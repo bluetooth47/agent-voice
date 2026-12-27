@@ -1857,9 +1857,10 @@ Item {
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
     revealing = r
     revealTries = 0
-    revealWhere = ""
+    revealWhere = whereNow()
     revealTimer.restart()
   }
+  function whereNow() { return [detailsTab, detailsAgent, communalTab].join("/") }
   // Whether an endpoint answers for this agent ("main", "" or an id).
   function onEndpoint(id) {
     if (id === "" || id === "main") return mainOnEndpoint
@@ -1906,9 +1907,7 @@ Item {
     if (!r || !opened || mode !== "settings" || page !== String(r.page)) { revealing = null; return }
     // Another tab or agent picked while it was being looked for: the person
     // has gone elsewhere, and the result is dropped.
-    var where = [detailsTab, detailsAgent, communalTab].join("/")
-    if (revealWhere === "") revealWhere = where
-    else if (where !== revealWhere) { revealing = null; return }
+    if (whereNow() !== revealWhere) { revealing = null; return }
     var top = pageLoader.item
     var scope = top
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
