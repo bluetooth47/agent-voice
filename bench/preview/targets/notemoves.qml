@@ -6,7 +6,7 @@
 //
 //   headless.sh --state bench/preview/states/agents.json \
 //     --config bench/preview/configs/transfer3.json --scratch-data \
-//     --wait 250 --out /tmp/me/nm notemoves
+//     --wait 380 --out /tmp/me/nm notemoves
 //   grep PREVIEW /tmp/me/nm.log
 //
 // Every check reads what the daemon says now, not what was clicked. DONE
@@ -358,6 +358,63 @@ ShellRoot {
       step("and saves it, read by no agent",
            function() { editor().nameInput.text = "rescued"; editor().save(box().text) },
            function() { return readers("communal", "rescued") === "[]" })
+
+      // --- changed elsewhere, on an agent's tab ----------------------------------
+      step("a note Sora reads, open on her tab",
+           function() { sh("printf '%s\\n' '\"Shared words.\"' | agentvoice agents notes communal write watched --line --readers main,sora >/dev/null",
+                           function() { overlay.goTo("agents", "sora", "notes") }) },
+           function() { return panel() !== null && row("watched") !== null })
+      step("(opened)", function() { click(rowFace("watched"), "watched") },
+           function() { return editor() !== null && editor().noteName === "watched" && editor().noteLoaded })
+      step("its readers change elsewhere: it goes, what was typed is kept and said",
+           function() {
+             box().reset("Half typed."); editor().held = "Half typed."; editor().holding = true; editor().stash()
+             sh("agentvoice notes readers communal watched remove sora >/dev/null") },
+           function() { return editor() === null && row("watched") === null && panel().keptDrafts.length === 1 &&
+                               says("does not read that note") && !says("Shared words.") && !says("Half typed.") })
+      step("and the way there is offered, not the text", function() { click(button("Go to it there"), "go") },
+           function() { return grid() !== null })
+      step("where it is open with what was typed", function() {},
+           function() { return editor() !== null && box().text === "Half typed." })
+      step("discarded", function() { editor().close() },
+           function() { return editor() === null })
+      step("a note gone under a kept draft keeps what is typed after",
+           function() {
+             grid().openNote("communal", "watched") },
+           function() { return editor() !== null && editor().noteLoaded })
+      step("(typed, then removed)", function() {
+             box().reset("One."); editor().held = "One."; editor().holding = true; editor().stash()
+             sh('rm "$(agentvoice agents notes communal folder)/watched.md" || rm "$XDG_DATA_HOME/agentvoice/communal/shared-notes/watched.md"') },
+           function() { return editor().noteGone })
+      step("left and reopened, then typed more", function() {
+             editor().leave(); grid().openNote("communal", "watched") },
+           function() { return editor() !== null && box().text === "One." && editor().noteGone })
+      step("the new words are kept too", function() { box().reset("One and two."); editor().leave()
+             grid().openNote("communal", "watched") },
+           function() { return editor() !== null && box().text === "One and two." })
+      step("thrown away", function() { editor().close() }, function() { return editor() === null })
+      step("search that works says nothing", function() {
+             var f = find(content(), function(i) { return i.placeholder === "Search every note" })
+             f.text = "heap"; f.searched("heap") },
+           function() { return grid().hits !== null && grid().searchNote === "" })
+
+      step("a note moved into another agent's folder, open on Sora's tab",
+           function() { sh("printf '%s\\n' '\"Theirs soon.\"' | agentvoice agents notes communal write wandering --line --readers main,sora >/dev/null",
+                           function() { overlay.goTo("agents", "sora", "notes") }) },
+           function() { return panel() !== null && row("wandering") !== null })
+      step("(opened and typed)", function() { click(rowFace("wandering"), "wandering") },
+           function() { if (editor() === null || !editor().noteLoaded) return false
+                        box().reset("Mine, unsaved."); editor().held = "Mine, unsaved."; editor().holding = true; editor().stash()
+                        return true })
+      step("it goes off her tab and the draft goes with the note",
+           function() { sh("agentvoice notes move communal wandering main --confirm >/dev/null") },
+           function() { return editor() === null && row("wandering") === null && panel().keptDrafts.length === 1 &&
+                               !says("Theirs soon.") && !says("Mine, unsaved.") })
+      step("there Communal lists the typed text", function() { click(button("Go to it there"), "go") },
+           function() { return grid() !== null && button("Open it") !== null })
+      step("and opens it, to save anew", function() { click(button("Open it"), "Open it") },
+           function() { return editor() !== null && box().text === "Mine, unsaved." && editor().noteGone })
+      step("closed", function() { editor().close() }, function() { return editor() === null })
 
       // --- a damaged record ------------------------------------------------------
       step("a damaged shared record is drawn closed",

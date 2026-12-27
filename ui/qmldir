@@ -15,6 +15,7 @@ DropLane 1.0 DropLane.qml
 EndpointEditor 1.0 EndpointEditor.qml
 ExchangeItem 1.0 ExchangeItem.qml
 FileEditor 1.0 FileEditor.qml
+FileKeeper 1.0 FileKeeper.qml
 FileHistory 1.0 FileHistory.qml
 FocusSwitch 1.0 FocusSwitch.qml
 GuideConsent 1.0 GuideConsent.qml
@@ -34,6 +35,7 @@ NoteGrid 1.0 NoteGrid.qml
 NoteMover 1.0 NoteMover.qml
 NoteReading 1.0 NoteReading.qml
 NoteRow 1.0 NoteRow.qml
+NoteRun 1.0 NoteRun.qml
 NotesPanel 1.0 NotesPanel.qml
 PageHeader 1.0 PageHeader.qml
 Pill 1.0 Pill.qml

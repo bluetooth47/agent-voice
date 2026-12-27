@@ -43,6 +43,7 @@ Column {
   property bool showGone: false
   property bool showFiles: false
   property string actionNote: ""
+  property string searchNote: ""
 
   readonly property var all: reading.notes.slice().sort(function(a, b) {
     return a.name < b.name ? -1 : a.name > b.name ? 1 : a.home < b.home ? -1 : a.home > b.home ? 1 : 0
@@ -132,23 +133,24 @@ Column {
   function lock(n) {
     if (locker.running) return
     locker.command = ["agentvoice", "agents", "notes", n.home, n.locked ? "unlock" : "lock", n.name]
-    locker.running = true
+    locker.start()
   }
   function startNew() { actionNote = ""; editor.startNew("communal") }
   function search(text) {
     query = text.trim()
     hits = null
     moreHits = false
+    searchNote = ""
     runSearch()
   }
   // Again on every new reading: a tick can move a note to another folder.
   function runSearch() {
     if (query === "") return
     if (searcher.running) { searcher.again = true; return }
-    searcher.forQuery = query
-    searcher.pending = JSON.stringify(query) + "\n"
+    searcher.tag = query
+    searcher.input = JSON.stringify(query) + "\n"
     searcher.command = ["agentvoice", "notes", "search", "--line", "--json"]
-    searcher.running = true
+    searcher.start()
   }
   function pickable(n) {
     if (n.problem || n.path !== undefined) return false
@@ -188,11 +190,12 @@ Column {
     var was = reading.readersArg(g.readers)
     if (was !== "") args = args.concat(["--was", was])
     goneRestorer.command = args
-    goneRestorer.running = true
+    goneRestorer.start()
   }
   function openFolder() {
+    if (folderer.running) return
     folderer.command = ["agentvoice", "agents", "notes", "communal", "folder"]
-    folderer.running = true
+    folderer.start()
   }
   function openPath(path) {
     opener.command = ["xdg-open", path]
@@ -202,7 +205,10 @@ Column {
     if (!active || link === null || reading.got === null) return
     var home = link.home, name = link.name
     linkUsed()
-    if (reading.find(home, name) === null) return
+    if (reading.find(home, name) === null) {
+      actionNote = "There is no note called " + name + " there any more. Text you typed for it, if any, is listed above."
+      return
+    }
     searchField.text = name
     search(name)
     openNote(home, name)
@@ -219,64 +225,50 @@ Column {
     onAppliedChanged: { if (!mover.busy && mover.pending === null) ng.waiting = ""; Qt.callLater(editor.sync) }
   }
 
-  Process {
+  function why(err) { return err !== "" ? reading.err(err) : "the agentvoice command could not be run." }
+  NoteRun {
     id: searcher
-    property string forQuery: ""
-    property string pending: ""
     property bool again: false
-    stdinEnabled: true
-    onStarted: { write(searcher.pending); searcher.pending = "" }
-    onRunningChanged: if (!running && again) { again = false; Qt.callLater(ng.runSearch) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (searcher.forQuery !== ng.query) return
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || !Array.isArray(d.hits)) return
-        var out = {}
-        d.hits.forEach(function(h) { out[h.home + "/" + h.name] = true })
-        ng.hits = out
-        ng.moreHits = d.more === true
+    onEnded: function(out, err) {
+      if (again) { again = false; Qt.callLater(ng.runSearch); return }
+      if (tag !== ng.query) return
+      var d = null
+      try { d = JSON.parse(out) } catch (e) { d = null }
+      if (d === null || !Array.isArray(d.hits)) {
+        ng.hits = null
+        ng.searchNote = "Search did not run (" + ng.why(err) + "). Shown: notes whose name or first line match."
+        return
       }
+      var found = {}
+      d.hits.forEach(function(h) { found[h.home + "/" + h.name] = true })
+      ng.hits = found
+      ng.moreHits = d.more === true
+      ng.searchNote = ""
     }
   }
-  Process {
+  NoteRun {
     id: locker
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t !== "") ng.actionNote = "Not changed: " + reading.err(t)
-      }
+    onEnded: function(out, err) {
+      if (out === "" || err !== "") ng.actionNote = "Not changed: " + ng.why(err)
+      reading.refresh()
     }
-    onRunningChanged: if (!running) reading.refresh()
   }
-  Process {
+  NoteRun {
     id: goneRestorer
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d) return
-        if (typeof d.rev === "number") ng.actionNote = "Put back: " + d.name + "."
-        else if (d.error) ng.actionNote = "Not put back: " + String(d.error.message)
-      }
+    onEnded: function(out, err) {
+      reading.refresh()
+      var d = null
+      try { d = JSON.parse(out) } catch (e) { d = null }
+      if (d !== null && typeof d.rev === "number") ng.actionNote = "Put back: " + d.name + "."
+      else if (err.indexOf("conflict:") === 0) ng.actionNote = "Not put back: the notes changed since they were read. Try again."
+      else ng.actionNote = "Not put back: " + (d !== null && d.error ? String(d.error.message) : ng.why(err))
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t.indexOf("conflict:") === 0) ng.actionNote = "Not put back: the notes changed since they were read. Try again."
-        else if (t.indexOf("agentvoice ") === 0) ng.actionNote = "Not put back: " + reading.err(t)
-      }
-    }
-    onRunningChanged: if (!running) reading.refresh()
   }
-  Process {
+  NoteRun {
     id: folderer
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var path = String(text).trim()
-        if (path !== "") ng.openPath(path)
-      }
+    onEnded: function(out, err) {
+      if (out === "") ng.actionNote = "Folder not opened: " + ng.why(err)
+      else ng.openPath(out)
     }
   }
   Process { id: opener }
@@ -383,6 +375,16 @@ Column {
       foreground: ng.foreground
       fontFamily: ng.fontFamily
       onSearched: function(t) { ng.search(t) }
+    }
+    Text {
+      width: parent.width
+      visible: ng.searchNote !== "" && ng.query !== ""
+      text: ng.searchNote
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.urgent
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
     }
     Text {
       width: parent.width
@@ -812,6 +814,16 @@ Column {
             fontFamily: ng.fontFamily
             onClicked: ng.copyFor(modelData.id)
           }
+        }
+        ActionButton {
+          text: "Every agent"
+          accessibleName: "Copy " + editor.noteName + " for every agent"
+          bordered: true
+          enabled: !mover.busy && editor.noteHome !== "communal"
+          tooltipText: editor.noteHome === "communal" ? "It is already a Communal note" : "Asks first"
+          foreground: ng.foreground
+          fontFamily: ng.fontFamily
+          onClicked: ng.copyFor("communal")
         }
       }
       Repeater {

@@ -88,12 +88,24 @@ Column {
     var open = editor.isOpen ? editor.key() : ""
     return editor.drafts().filter(function(d) {
       if ((d.creating ? "new:" + d.home : d.home + "/" + d.name) === open) return false
-      if (d.home === np.target) return true
+      if (d.home === np.target || d.via === np.target) return true
       var n = d.creating ? null : reading.find(d.home, d.name)
       return n !== null && reading.reads(n, np.target)
     })
   }
 
+  // Text kept for a note this agent no longer reads is not opened here.
+  function withheld(d) {
+    if (d.creating || reading.got === null) return false
+    var mine = function(n) { return n.home === np.target || reading.reads(n, np.target) }
+    var n = reading.find(d.home, d.name)
+    if (n !== null) return !mine(n)
+    // Not there any more: a note of that name this agent does not read may be
+    // where it went.
+    var same = editor.namesakes(d.name)
+    if (same.some(mine)) return false
+    return same.length > 0 || d.home !== np.target
+  }
   function sharingWords(n) {
     if (n.readers === "all") return "Every agent has this"
     if (!reading.isList(n.readers) || reading.onlyReader(n, np.target)) return ""
@@ -104,6 +116,7 @@ Column {
     var out = []
     if (n.problem) out.push(String(n.problem))
     if (n.readers === null) out.push("Closed: no agent reads it.")
+    if (n.tainted) out.push("May contain text from web pages")
     if (n.locked) out.push("Locked")
     return out.join(" · ")
   }
@@ -164,13 +177,15 @@ Column {
     var args = ["agentvoice", "agents", "notes", row.home, "restore", row.g.name, row.g.latest, "--json"]
     var was = reading.readersArg(row.g.readers)
     if (was !== "") args = args.concat(["--was", was])
-    goneRestorer.forTarget = target
+    goneRestorer.tag = target
     goneRestorer.command = args
-    goneRestorer.running = true
+    goneRestorer.start()
   }
   function openFolder() {
+    if (folderer.running) return
+    folderer.tag = np.target
     folderer.command = ["agentvoice", "agents", "notes", np.target, "folder"]
-    folderer.running = true
+    folderer.start()
   }
   function openFile(name) {
     if (!reading.own) return
@@ -193,37 +208,26 @@ Column {
     onAppliedChanged: Qt.callLater(editor.sync)
   }
 
-  Process {
+  function why(err) { return err !== "" ? reading.err(err) : "the agentvoice command could not be run." }
+  NoteRun {
     id: goneRestorer
-    property string forTarget: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || goneRestorer.forTarget !== np.target) return
-        if (typeof d.rev === "number") np.actionNote = "Put back: " + d.name + "."
-        else if (d.error) np.actionNote = "Not put back: " + String(d.error.message)
-      }
+    onEnded: function(out, err) {
+      reading.refresh()
+      if (tag !== np.target) return
+      var d = null
+      try { d = JSON.parse(out) } catch (e) { d = null }
+      if (d !== null && typeof d.rev === "number") np.actionNote = "Put back: " + d.name + "."
+      else if (err.indexOf("conflict:") === 0) np.actionNote = "Not put back: the notes changed since they were read. Try again."
+      else np.actionNote = "Not put back: " + (d !== null && d.error ? String(d.error.message) : np.why(err))
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (goneRestorer.forTarget !== np.target) return
-        if (t.indexOf("conflict:") === 0) np.actionNote = "Not put back: the notes changed since they were read. Try again."
-        else if (t.indexOf("agentvoice ") === 0) np.actionNote = "Not put back: " + reading.err(t)
-      }
-    }
-    onRunningChanged: if (!running) reading.refresh()
   }
-  Process {
+  NoteRun {
     id: folderer
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var path = String(text).trim()
-        if (path === "") return
-        opener.command = ["xdg-open", path]
-        opener.running = true
-      }
+    onEnded: function(out, err) {
+      if (tag !== np.target) return
+      if (out === "") { np.actionNote = "Folder not opened: " + np.why(err); return }
+      opener.command = ["xdg-open", out]
+      opener.running = true
     }
   }
   Process { id: opener }
@@ -297,11 +301,8 @@ Column {
         if (d.action !== "copy" && editor.noteName === d.name &&
             (editor.noteHome === d.from || editor.noteHome === d.home)) {
           var lost = d.readers !== "all" && d.readers !== undefined && d.readers.indexOf(np.target) < 0
-          if (lost && !editor.unsaved && !editor.saving) editor.close()
-          else {
-            editor.follow(d.home, d.rev)
-            if (lost) editor.noteNote = np.owner + " no longer reads this note; what you typed is still here."
-          }
+          if (lost) editor.withdraw(d.home)
+          else editor.follow(d.home, d.rev)
         }
       }
       onCombined: function(home, into) {
@@ -317,7 +318,9 @@ Column {
         spacing: Style.space(8)
         Text {
           width: Math.min(implicitWidth, parent.width)
-          text: "Text you typed for " + (modelData.creating ? "a new note" : modelData.name) + " is not saved."
+          text: "Text you typed for " + (modelData.creating ? "a new note" : modelData.name) + " is not saved." +
+                (np.withheld(modelData) ? " " + np.owner + " does not read that note, so it is kept on the " +
+                                          "Communal page's Notes tab." : "")
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
           color: Commons.Color.urgent
@@ -325,12 +328,18 @@ Column {
           font.pixelSize: Style.font.bodySmall
         }
         ActionButton {
-          text: "Open it"
+          text: np.withheld(modelData) ? "Go to it there" : "Open it"
           bordered: true
           foreground: np.foreground
           fontFamily: np.fontFamily
-          onClicked: modelData.creating ? editor.startNew(modelData.home)
-                                        : editor.openNote(modelData.home, modelData.name)
+          onClicked: {
+            if (np.withheld(modelData)) {
+              var home = modelData.home, name = modelData.name
+              if (editor.mayLeave(function() { np.whoReads(home, name) })) np.whoReads(home, name)
+            }
+            else if (modelData.creating) editor.startNew(modelData.home)
+            else editor.openNote(modelData.home, modelData.name)
+          }
         }
       }
     }
@@ -515,6 +524,7 @@ Column {
           lockable: entry !== null && reading.onlyReader(entry, np.target)
           showWhoLink: true
           newHome: np.target
+          reader: np.target
           newHint: "Only " + np.owner + " will read it."
           taken: function(name) {
             return np.visibleNotes.some(function(n) { return n.name === name })

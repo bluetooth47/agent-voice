@@ -3,6 +3,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "FileDrafts.js" as Drafts
 
 // One file in an agent's folder or the communal folder (role.md,
 // personality.md, instructions.md, rules.md, defaults.md), edited in place
@@ -25,6 +26,9 @@ import qs.Ui
 // - Until an agent's instructions.md exists, the agent is still told the old
 //   setting, so that is what the box shows: `fallback`. The first save
 //   creates the file.
+// - With `keepDrafts`, what is typed stays in FileDrafts.js until the file is
+//   seen to hold it: a failed save, or one still running when the page goes,
+//   loses nothing, and the next editor of the file shows it again.
 Column {
   id: fe
 
@@ -46,6 +50,13 @@ Column {
   // page left, the overlay closed) or moved to another agent mid-edit. The
   // overlay's AgentFolders. Without one, such text is lost.
   property var keeper: null
+  // Keep typed text here (above). Off for a caller whose keeper does it.
+  property bool keepDrafts: false
+  // A draft put back in the box, not yet compared with the file, and the
+  // stamp it was typed against.
+  property bool checkDraft: false
+  property string draftBase: ""
+  property bool resetting: false
 
   // The file's own text, as last read or saved: uncut, so saving it never
   // drops the end of a file over its budget (Phase 12 review).
@@ -151,7 +162,7 @@ Column {
 
   function reload() {
     if (box.editing) { reloadWanted = true; return }
-    if (target === "" || file === "" || holding) return
+    if (target === "" || file === "" || (holding && !checkDraft)) return
     read()
   }
   function read() {
@@ -222,7 +233,9 @@ Column {
     fe.conflictStamp = ""
     fe.note = ""
     fe.hasQueued = false
+    fe.checkDraft = false
     box.reset(fe.shown)
+    if (fe.keepDrafts) Drafts.drop(fe.boundTarget, fe.file)
     reload()
   }
   // Text typed here and not saved: what the keeper is handed when this
@@ -236,10 +249,98 @@ Column {
   }
   function handOff(forTarget) {
     var t = typed()
-    if (t === null || !fe.keeper || !fe.loaded || forTarget === "" || writer.running) return
+    if (t === null) return
+    if (fe.keepDrafts) {
+      track()
+      // Refused once, over its budget, or only partly read: writing it
+      // unseen would fail again or cut the file. It is kept and shown.
+      if (fe.holding || fe.partial || fe.sentChars(t) > fe.limit) return
+    }
+    if (!fe.keeper || !fe.loaded || forTarget === "" || writer.running) return
+    if (fe.keepDrafts) {
+      var saver = Drafts.keeper(fe.keeper)
+      if (saver) saver.send(forTarget, fe.file, t, fe.stamp)
+      return
+    }
     fe.keeper.keep(forTarget, fe.file, t, fe.stamp)
   }
   Component.onDestruction: handOff(fe.boundTarget)
+
+  function track() {
+    if (!fe.keepDrafts || fe.resetting || fe.boundTarget === "") return
+    var t = typed()
+    if (t !== null) {
+      if (fe.loaded || fe.holding || t !== "")
+        Drafts.set(fe.boundTarget, fe.file, t, fe.checkDraft ? fe.draftBase : fe.stamp)
+    } else if (fe.loaded && !fe.busy) {
+      Drafts.drop(fe.boundTarget, fe.file)
+    }
+  }
+  onCurrentChanged: track()
+  onHoldingChanged: track()
+  onUnsavedChanged: track()
+  onSavedChanged: track()
+  onLoadedChanged: track()
+  onBusyChanged: track()
+
+  // What the daemon makes of a text, near enough to tell two apart.
+  function same(a, b) {
+    var tidy = function(t) {
+      var x = String(t).replace(/\r\n?/g, "\n").replace(/\t/g, " ")
+      while (/^\s*<!--[\s\S]*?-->/.test(x)) x = x.replace(/^\s*<!--[\s\S]*?-->/, "")
+      return x.trim()
+    }
+    return tidy(a) === tidy(b)
+  }
+  // An earlier editor's text, back in the box.
+  function restoreDraft() {
+    if (!fe.keepDrafts) return
+    var d = Drafts.get(fe.boundTarget, fe.file)
+    if (d === null) return
+    fe.draftBase = d.base
+    fe.unsaved = d.text
+    fe.holding = true
+    // Still being written: judged once that has ended (keeping, below).
+    fe.keeping = Drafts.pending(fe.boundTarget, fe.file)
+    fe.checkDraft = !fe.keeping
+    fe.note = fe.keeping ? "Saving what you typed earlier…" : "Not saved yet: this is what you typed earlier."
+  }
+  property bool keeping: false
+  Timer {
+    interval: 300
+    repeat: true
+    running: fe.keeping
+    onTriggered: {
+      if (Drafts.pending(fe.boundTarget, fe.file)) return
+      fe.keeping = false
+      if (Drafts.get(fe.boundTarget, fe.file) === null) { fe.showTheirs(); return }
+      fe.checkDraft = true
+      fe.note = "Not saved yet: this is what you typed earlier."
+      fe.reload()
+    }
+  }
+  // The first read of the file under it: saved meanwhile, or changed.
+  function checkRestored() {
+    if (!fe.checkDraft) return
+    fe.checkDraft = false
+    if (fe.same(fe.unsaved, fe.saved)) {
+      // Nothing left to save, typed back or landed.
+      fe.retryAfterRead = false
+      fe.holding = false
+      fe.unsaved = ""
+      fe.note = ""
+      Drafts.drop(fe.boundTarget, fe.file)
+      return
+    }
+    var base = fe.draftBase !== "" ? fe.draftBase : "missing"
+    if (base !== fe.stamp) {
+      // As after a refused save: only Keep mine may write over what is there.
+      fe.conflictStamp = fe.stamp
+      fe.stamp = base
+      fe.note = "Changed outside Settings since you typed this, so it was not saved."
+      fe.retryAfterRead = false
+    }
+  }
 
   // The outside-change notice: keep what is there now, or put back the
   // newest saved version. Both only if the file is still what was read.
@@ -259,6 +360,9 @@ Column {
   // carried over to this one.
   onTargetChanged: {
     handOff(boundTarget)
+    resetting = true
+    checkDraft = false
+    keeping = false
     boundTarget = target
     saveGen++; session++
     holding = false; loaded = false; exists = false; reloadWanted = false
@@ -266,10 +370,12 @@ Column {
     readProblem = ""; changedOutside = false; justSaved = false; partial = false
     hasQueued = false; queued = ""; retryAfterRead = false
     box.reset("")
+    resetting = false
+    restoreDraft()
     reload()
   }
   onWatchChanged: reload()
-  Component.onCompleted: { boundTarget = target; reload() }
+  Component.onCompleted: { boundTarget = target; restoreDraft(); reload() }
 
   Process {
     id: reader
@@ -283,7 +389,7 @@ Column {
     stdout: StdioCollector {
       onStreamFinished: {
         if (reader.gen !== fe.saveGen || reader.forTarget !== fe.target) return
-        if (fe.holding && !fe.retryAfterRead) return
+        if (fe.holding && !fe.retryAfterRead && !fe.checkDraft) return
         // An edit began while this read ran: read again once it ends.
         if (box.editing && !fe.retryAfterRead) { fe.reloadWanted = true; return }
         var d
@@ -297,6 +403,13 @@ Column {
         fe.readProblem = f.problem ? String(f.problem) : ""
         fe.changedOutside = f.changed_outside === true
         fe.partial = f.partial === true
+        fe.checkRestored()
+        if (fe.keepDrafts && fe.retryAfterRead && fe.exists && !fe.same(fe.unsaved, fe.saved)) {
+          fe.retryAfterRead = false
+          fe.conflictStamp = fe.stamp
+          fe.stamp = "missing"
+          fe.note = "The file already held text you had not seen, so yours was not saved."
+        }
         // A save that waited for this read: now it has a base.
         if (fe.retryAfterRead) {
           fe.retryAfterRead = false
@@ -356,6 +469,7 @@ Column {
         fe.readProblem = ""
         fe.changedOutside = false
         fe.justSaved = true
+        if (fe.keepDrafts && fe.typed() === null) Drafts.drop(fe.boundTarget, fe.file)
       }
     }
     stderr: StdioCollector {
@@ -537,6 +651,32 @@ Column {
     color: Commons.Color.urgent
     font.family: fe.fontFamily
     font.pixelSize: Style.font.bodySmall
+  }
+
+  // Kept text a save did not take, other than a conflict: the box alone would
+  // not try again, and it can be let go.
+  Flow {
+    width: parent.width
+    visible: fe.keepDrafts && fe.holding && !fe.busy && fe.conflictStamp === "" && fe.note !== ""
+    spacing: Style.space(8)
+    ActionButton {
+      text: "Save again"
+      bordered: true
+      focusable: true
+      enabled: fe.loaded
+      foreground: fe.foreground
+      fontFamily: fe.fontFamily
+      onClicked: fe.save(fe.current.trim())
+    }
+    DangerButton {
+      text: "Discard what I typed"
+      question: "Discard what you typed? It is saved nowhere else."
+      confirmText: "Discard"
+      maxWidth: fe.width
+      foreground: fe.foreground
+      fontFamily: fe.fontFamily
+      onConfirmed: fe.showTheirs()
+    }
   }
 
   Row {
