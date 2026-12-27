@@ -123,7 +123,8 @@
         "undo": {
           "op": "restore",
           "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "item": "w5e6f7a8b"
+          "item": "w5e6f7a8b",
+          "rev": 2
         },
         "said": "Stopped watching spider-bot.zip."
       },
@@ -163,11 +164,12 @@
       "in": {
         "op": "restore",
         "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "item": "w5e6f7a8b"
+        "item": "w5e6f7a8b",
+        "rev": 2
       },
       "out": {
         "ok": true,
-        "rev": 1,
+        "rev": 3,
         "undo": null,
         "said": "Watching spider-bot.zip again."
       },
