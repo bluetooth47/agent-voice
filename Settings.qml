@@ -3008,7 +3008,7 @@ Item {
                          roomHeight)
               : root.mode === "settings" && root.windowHeight > 0
                 ? WindowSize.fit(root.windowHeight, WindowSize.MIN_HEIGHT, roomHeight) / scene.scale
-                : Math.min(Style.space(700), roomHeight) / scene.scale
+                : Math.min(Style.space(root.mode === "settings" ? 1300 : 700), roomHeight) / scene.scale
       radius: Style.cornerRadius
       color: root.background
       borderSpec: root.borderSpec
