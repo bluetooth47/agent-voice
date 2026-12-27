@@ -18,10 +18,14 @@ function set(target, file, text, base, untried) {
 }
 function drop(target, file) { delete drafts[key(target, file)] }
 
+// It is destroyed with the overlay while this library may stay.
+function alive() { return !!saver && typeof saver.send === "function" }
+function forget(dead) { if (saver === dead) saver = null }
+
 // Made here, in a library, and not by the page: an object the page made would
 // stop working with the page.
 function keeper(folders) {
-  if (!saver && folders) {
+  if (!alive() && folders) {
     var made = Qt.createComponent("PersonalityKeeper.qml")
     saver = made.createObject(folders, { folders: folders })
   }

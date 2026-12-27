@@ -15,6 +15,8 @@ Item {
   property var queue: []
   property var job: null
 
+  Component.onDestruction: Drafts.forget(keeper)
+
   function same(a, target, file, text) {
     return a !== null && a.target === target && a.file === file && a.text === text
   }
@@ -52,7 +54,7 @@ Item {
     if (f && f.exists === true && String(f.full !== undefined ? f.full : f.text).trim() === j.text) {
       var d = Drafts.get(j.target, j.file)
       if (d !== null && d.text === j.text) Drafts.drop(j.target, j.file)
-    } else if (!j.sent && keeper.folders && j.base !== "") {
+    } else if (!j.sent && keeper.folders && j.base !== "" && wanted(j)) {
       j.sent = true
       keeper.folders.keep(j.target, j.file, j.text, j.base)
       written.restart()
@@ -60,6 +62,12 @@ Item {
     }
     keeper.job = null
     next()
+  }
+
+  // Not discarded, or typed over, since it was handed here.
+  function wanted(j) {
+    var d = Drafts.get(j.target, j.file)
+    return d !== null && d.text === j.text
   }
 
   Process {

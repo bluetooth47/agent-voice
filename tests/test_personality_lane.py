@@ -51,7 +51,7 @@ def test_a_refused_or_partial_file_is_never_written_behind_the_persons_back():
     assert "ed.sentChars(t) <= ed.limit" in DRAFT
     for signal in ("onNoteChanged", "onConflictStampChanged"):
         assert f"function {signal}() {{ guard.track() }}" in DRAFT
-    assert "if (untried && Drafts.saver)" in keep
+    assert "if (untried && Drafts.alive())" in keep
     assert "!ed.partial && ed.conflictStamp === \"\" && ed.note === \"\"" in DRAFT
     assert "d !== null && d.untried" in DRAFT
 
@@ -75,3 +75,10 @@ def test_discarding_is_confirmed():
 
 def test_all_text_is_plain():
     assert DRAFT.count("Text {") == DRAFT.count("textFormat: Text.PlainText")
+
+
+def test_a_discarded_draft_is_not_written_and_a_dead_keeper_is_replaced():
+    keeper = (ROOT / "ui" / "PersonalityKeeper.qml").read_text()
+    assert "j.base !== \"\" && wanted(j)" in keeper
+    assert "Component.onDestruction: Drafts.forget(keeper)" in keeper
+    assert "if (!alive() && folders)" in STORE

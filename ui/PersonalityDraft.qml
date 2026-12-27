@@ -40,7 +40,7 @@ Column {
   // The page is going: save what no save has refused.
   function sendUntried() {
     var d = Drafts.get(guard.target, guard.file)
-    if (d !== null && d.untried && !guard.pending && Drafts.saver)
+    if (d !== null && d.untried && !guard.pending && Drafts.alive())
       Drafts.saver.send(guard.target, guard.file, d.text, d.base)
   }
   // FileEditor, being destroyed with text and no write running.
@@ -48,7 +48,7 @@ Column {
     var ed = guard.editor
     var untried = ed !== null && !ed.holding && !ed.partial && ed.sentChars(text) <= ed.limit
     Drafts.set(forTarget, forFile, text, base, untried)
-    if (untried && Drafts.saver) Drafts.saver.send(forTarget, forFile, text, base)
+    if (untried && Drafts.alive()) Drafts.saver.send(forTarget, forFile, text, base)
   }
   // With a write running FileEditor calls nobody, and the write dies too.
   Component.onDestruction: sendUntried()
@@ -67,12 +67,15 @@ Column {
     }
   }
 
+  // The keeper is still writing for this file.
+  readonly property bool saving: guard.pending && Drafts.alive() &&
+                                 Drafts.saver.waiting(guard.target, guard.file)
   // Tries, then less and less often while the file cannot be read.
   property int wait: 300
   function restore() {
     var ed = guard.editor
     if (!ed || ed.busy || (guard.folders && guard.folders.busy) ||
-        (Drafts.saver && Drafts.saver.waiting(guard.target, guard.file))) return
+        (Drafts.alive() && Drafts.saver.waiting(guard.target, guard.file))) return
     var d = Drafts.get(guard.target, guard.file)
     if (d === null || (ed.loaded && ed.exists && d.text === ed.saved.trim())) {
       guard.pending = false
@@ -93,6 +96,8 @@ Column {
       ed.note = "Not saved yet: this is what you typed earlier."
     }
     guard.pending = false
+    // Held now, so it no longer counts as never tried.
+    guard.track()
   }
   // The draft's text, while the box cannot show it.
   readonly property string waitingText: {
@@ -172,11 +177,23 @@ Column {
       font.pixelSize: Style.font.body
       Accessible.name: "Your unsaved text for " + guard.boxName
     }
+    Text {
+      width: parent.width
+      visible: guard.saving
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: "It is being saved now, so it cannot be discarded."
+      color: guard.foreground
+      font.family: guard.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
     DangerButton {
       text: "Discard what I typed"
       question: "Discard what you typed? It is saved nowhere else."
       confirmText: "Discard"
       maxWidth: guard.width
+      // A write already on its way cannot be called back.
+      enabled: !guard.saving
       foreground: guard.foreground
       fontFamily: guard.fontFamily
       onConfirmed: {
