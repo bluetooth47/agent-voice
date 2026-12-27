@@ -186,7 +186,7 @@ Item {
   function placeCard() {
     var w = coach.width, h = coach.height
     if (practice && width > 0 && height > 0) {
-      if (!beside && practiceCard.height + gap + h + margin * 2 > height
+      if (!beside && practiceCard.height + pad * 2 + gap + h + margin * 2 > height
           && width - margin * 2 - gap - Style.space(254) >= Style.space(260))
         beside = true
       if (beside) {

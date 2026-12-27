@@ -4,7 +4,7 @@
 //
 //   bench/preview/headless.sh --config bench/preview/configs/agents8.json \
 //     --state bench/preview/states/agents.json --scratch-data \
-//     --size 1100x760 --wait 300 --out "$MYTMP/wiring" wiring
+//     --size 1100x760 --wait 420 --out "$MYTMP/wiring" wiring
 //   grep PREVIEW "$MYTMP/wiring.log"
 //
 // --arg: a number of agents besides the main one to go through (default 2),

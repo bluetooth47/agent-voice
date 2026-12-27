@@ -40,7 +40,8 @@ function resolve(id) {
     var e = list[j]
     var hit = m[1] === "setting" ? e.key === m[2] : (e.key === undefined && e.action === m[2])
     if (!hit) continue
-    var agent = e.field !== undefined ? "main" : ""
+    // An entry that names its agent, else a main-agent field's.
+    var agent = String(e.agent || (e.field !== undefined ? "main" : ""))
     return { surface: "overlay", page: e.page, agent: agent, tab: e.tab || "",
              scope: agent !== "" && e.page === "agents" ? "agent-{agent}" : "",
              targets: [[e.anchor]], label: e.label }
