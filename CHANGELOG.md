@@ -5,6 +5,40 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## The Agents page (from 2026-12-26)
+
+- **Agents and Agent details are one page.** Every agent is a card across
+  the top; the one you pick is below it, in five tabs: Setup, Personality,
+  Tools & skills, Notes and Advanced. Old links to Agent details still open
+  the right agent and tab. Keys 1 to 5 pick a tab; [ and ] pick the agent
+  before or after.
+- **Agents can be reordered** on All, by dragging the handle or by focusing
+  it and pressing Up or Down. Main stays first. Trash and folders with no
+  agent are on All as well.
+- **Personality** is in cards, and what you type there is kept when you
+  switch agents or leave the page. Its "What X is told" box is read only.
+- **Talk while it works** is set on each agent's Setup tab. Conversation keeps
+  how long it waits in silence first.
+- **The crew settings are on the Crew map.** Collaboration, takes work and
+  chat search are in the panel of the agent you click, for main and for each
+  other agent. The map's panel also has a line for every agent.
+- **The settings window can be resized.** Drag its bottom-right corner, or
+  Tab to it and use the arrow keys (Shift for small steps). The title row
+  sets the text size, from 80 to 220 percent, and Normal size puts both back.
+  The size and text size are remembered. At a small size the sidebar folds
+  to its icons. The window opens taller, and when it is short the agent cards
+  shrink to one slim row each.
+- **A note can be read by chosen agents**, not only by its own agent or by
+  every agent. On Communal's Notes tab, a grid ticks which agents read each
+  note, "Every agent" included. On an agent's Notes tab, you can share an
+  existing note with it, give one of its notes to another agent, or take a
+  note away. Only you change who reads a note, and every list, read, search
+  and write checks it.
+- **An agent can no longer lift a note's lock without asking.** The guard
+  missed `unlock` when an option sat before the verb (`agents notes hazel
+  --json unlock x`), and missed the `python3 -m agentfs` form. Both now ask
+  first. (On dev as 8a79a3c.)
+
 ## The bug backlog (from 2026-12-22)
 
 - **The ryan voices no longer turn to gibberish at the word "dot".** One
