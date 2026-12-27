@@ -300,6 +300,11 @@ ShellRoot {
            function() { return panel().picked.length === 2 })
       step("asked", function() { click(button("Combine 2 notes…"), "Combine 2") },
            function() { return mover().pendingCombine !== null })
+      step("refused where a note is not as it was shown, and asked again with what changed", function() {
+             mover().pendingCombine.parts[1].rev--        // as if compost had been written since
+             click(button("Combine"), "Combine") },
+           function() { return mover().pendingCombine !== null && mover().pendingCombine.changes === "compost has new text" &&
+                               says("compost has new text") && note("sora", "compost") !== null })
       step("combined, the other under Earlier notes", function() { click(button("Combine"), "Combine") },
            function() { return note("sora", "compost") === null && panel().goneList.length === 1 })
       step("put back", function() { click(button("Earlier notes (1)"), "Earlier") },
