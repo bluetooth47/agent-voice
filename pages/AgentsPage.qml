@@ -299,13 +299,7 @@ Column {
       cursorShape: Qt.PointingHandCursor
       onClicked: { tile.forceActiveFocus(); tile.clicked() }
     }
-    Tip {
-      // Capped here: a long sentence wraps rather than making one long line.
-      contentWidth: Math.min(contentItem.implicitWidth, Style.space(360))
-      tipText: tile.tip
-      shown: area.containsMouse
-      fontFamily: tile.fontFamily
-    }
+    Tip { tipText: tile.tip; shown: area.containsMouse; fontFamily: tile.fontFamily }
   }
 
   // All | the cards, as many across as fit | Add. Narrow, the two ends go

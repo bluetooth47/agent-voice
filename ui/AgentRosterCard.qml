@@ -98,8 +98,6 @@ Rectangle {
   property bool clicked: false
   onActiveFocusChanged: if (!activeFocus) clicked = false
   Tip {
-    // Capped here: a long problem wraps rather than making one long line.
-    contentWidth: Math.min(contentItem.implicitWidth, Style.space(360))
     tipText: card.details
     shown: card.slim && !switchHover.hovered && (hover.hovered || (card.activeFocus && !card.clicked))
     fontFamily: card.fontFamily
