@@ -4,11 +4,37 @@
   "rev": 7,
   "at": "2026-12-27T16:00:00Z",
   "page": "33333333333333333333333333333333",
-  "rules": {
-    "neverTouch": "paths.never",
-    "lookIn": "paths.only",
-    "depth": "files.contents",
-    "limit": "files.limit"
+  "keys": {
+    "neverTouch": {
+      "part": "path-list",
+      "rule": "paths.never",
+      "does": ""
+    },
+    "lookIn": {
+      "part": "path-list",
+      "rule": "paths.only",
+      "does": ""
+    },
+    "depth": {
+      "part": "choice",
+      "rule": "files.contents",
+      "does": ""
+    },
+    "answers": {
+      "part": "slider",
+      "rule": "",
+      "does": ""
+    },
+    "limit": {
+      "part": "slider",
+      "rule": "files.limit",
+      "does": ""
+    },
+    "folderMap": {
+      "part": "switch",
+      "rule": "",
+      "does": "changes.allow"
+    }
   },
   "values": {
     "neverTouch": [

@@ -127,7 +127,9 @@ def test_the_saved_choices_are_the_reports():
     saved = json.loads((V2 / "choices.json").read_text())
     row = next(a for a in REPORT["agents"] if a["id"] == saved["agent"])
     assert saved["values"] == row["choices"]["values"] and saved["rev"] == row["choices"]["rev"]
-    assert saved["rules"] == {r["key"]: r["rule"] for r in row["settings"]["rules"]}
+    parts = {p["key"]: p for p in _parts(row["settings"]["page"], False) if "default" in p}
+    assert saved["keys"] == {k: {"part": p["part"], "rule": p.get("rule", ""),
+                                 "does": p.get("does", "")} for k, p in parts.items()}
     assert saved["page"] == row["parts"]["settings"]
 
 
@@ -158,3 +160,17 @@ def test_what_a_watch_cannot_tell_says_why():
     keys = {p["key"] for p in _parts(_read("watcher", "settings.json"), True)}
     said = [c for w in listed for c in w["cannot"]]
     assert said and all(set(c) == {"key", "why"} and c["why"] and c["key"] in keys for c in said)
+
+
+def test_a_change_card_names_settings_of_that_agent():
+    got = json.loads((V2 / "proposal.json").read_text())
+    card, undo = got["card"], got["answered"]["undo"]
+    labels = {p["key"]: p["label"] for p in _parts(_read(card["who"], "settings.json"), True)}
+    assert all(c["label"] == labels[c["key"]] for c in card["changes"])
+    assert card["loosens"] == any(c["loosens"] for c in card["changes"])
+    assert set(undo["values"]) == {c["key"] for c in card["changes"]}
+    assert set(got["unverified"]) == {"id", "kind", "who", "label"}
+
+
+def test_a_focused_agent_is_granted_ask_only():
+    assert all(a["granted"]["level"] == "ask" for a in ROWS if a["backend"]["focused"])

@@ -319,6 +319,28 @@
             "why": ""
           }
         ],
+        "approvedRules": [
+          {
+            "key": "neverTouch",
+            "rule": "paths.never",
+            "label": "Never touch"
+          },
+          {
+            "key": "lookIn",
+            "rule": "paths.only",
+            "label": "Look in"
+          },
+          {
+            "key": "depth",
+            "rule": "files.contents",
+            "label": "How far it looks"
+          },
+          {
+            "key": "limit",
+            "rule": "files.limit",
+            "label": "Files it may open per search"
+          }
+        ],
         "warnings": []
       },
       "choices": {
@@ -599,6 +621,13 @@
             "label": "May change",
             "held": "no",
             "why": "its saved choices can't be read"
+          }
+        ],
+        "approvedRules": [
+          {
+            "key": "mayChange",
+            "rule": "notes.write",
+            "label": "May change"
           }
         ],
         "warnings": []
@@ -931,7 +960,7 @@
         "notes": "none"
       },
       "granted": {
-        "level": "edits",
+        "level": "ask",
         "listen": true,
         "program": "agy",
         "model": "",
@@ -1071,6 +1100,13 @@
             "label": "Save folder",
             "held": "no",
             "why": "Antigravity cannot hold paths.write yet"
+          }
+        ],
+        "approvedRules": [
+          {
+            "key": "saveTo",
+            "rule": "paths.write",
+            "label": "Save folder"
           }
         ],
         "warnings": []
@@ -1431,6 +1467,7 @@
           ]
         },
         "rules": [],
+        "approvedRules": [],
         "warnings": []
       },
       "choices": {
@@ -1757,6 +1794,7 @@
           ]
         },
         "rules": [],
+        "approvedRules": [],
         "warnings": []
       },
       "choices": {

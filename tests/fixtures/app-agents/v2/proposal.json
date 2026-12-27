@@ -1,5 +1,5 @@
 {
-  "about": "A change card, as `agentvoice pending` gives it (beside its nonce and digest). was and now are words made from the settings file; said is what the daemon heard in that turn.",
+  "about": "A change card, as `agentvoice pending` gives it to the page (beside its nonce and digest), what it gives anyone else, and what `agentvoice permit` prints after a yes that was saved. was and now are words made from the settings file; said is what the daemon heard in that turn.",
   "card": {
     "id": "0123456789ab",
     "kind": "change",
@@ -31,7 +31,17 @@
         "loosens": false
       }
     ],
-    "loosens": false,
+    "loosens": false
+  },
+  "unverified": {
+    "id": "0123456789ab",
+    "kind": "change",
+    "who": "watcher",
+    "label": "Watcher"
+  },
+  "answered": {
+    "ok": true,
+    "said": "Changed 3 settings.",
     "undo": {
       "op": "set",
       "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

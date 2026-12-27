@@ -2,7 +2,39 @@
   "version": 1,
   "agent": "watcher",
   "at": "2026-12-27T16:00:00Z",
-  "stopped": [],
+  "stopped": [
+    {
+      "item": {
+        "id": "w0f1e2d3c",
+        "rev": 2,
+        "label": "backup.service",
+        "kind": "program",
+        "target": {
+          "unit": "backup.service"
+        },
+        "until": "Until it finishes",
+        "by": "you",
+        "at": "2026-12-27T14:00:00Z",
+        "values": {
+          "finished": true,
+          "answer": true,
+          "error": true,
+          "stuck": true,
+          "stuckAfter": 10,
+          "desktop": true,
+          "phone": true,
+          "phoneText": "that",
+          "quietOn": false,
+          "quiet": [
+            "23:00",
+            "07:00"
+          ],
+          "every": "30s"
+        }
+      },
+      "at": "2026-12-27T15:58:00Z"
+    }
+  ],
   "items": [
     {
       "id": "w5e6f7a8b",
