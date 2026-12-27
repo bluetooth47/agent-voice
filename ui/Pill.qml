@@ -19,6 +19,8 @@ Rectangle {
   readonly property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
   property string fontFamily: Style.font.family
 
+  // The words' own colour, for a ground on which the tone's cannot be read.
+  property color textColor: toneColor
   readonly property color toneColor: tone === "alert" ? urgent
                                      : tone === "busy" ? accent
                                      : tone === "active" ? foreground : dim
@@ -38,7 +40,7 @@ Rectangle {
     text: pill.text
     textFormat: Text.PlainText
     elide: Text.ElideRight
-    color: pill.toneColor
+    color: pill.textColor
     font.family: pill.fontFamily
     font.pixelSize: Style.font.caption
   }

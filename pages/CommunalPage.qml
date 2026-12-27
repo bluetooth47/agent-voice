@@ -42,7 +42,7 @@ Column {
   PageHeader {
     width: parent.width
     title: "Communal"
-    subtitle: "What every agent is told. Each agent's own role, personality and instructions are on Agents → Personality."
+    subtitle: "What agents share. Each agent's own role, personality and instructions are on Agents → Personality."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -51,6 +51,9 @@ Column {
                                 ? s.communalTab : "rules"
   TabStrip {
     width: parent.width
+    lined: true
+    accessibleName: "Communal"
+    accent: page.s.accent
     options: [{ id: "rules", label: "Rules & defaults" }, { id: "who", label: "Who gets it" },
               { id: "preview", label: "Preview" }, { id: "tools", label: "Tools" },
               { id: "skills", label: "Skills" }, { id: "notes", label: "Notes" }, { id: "chats", label: "Chats" }]

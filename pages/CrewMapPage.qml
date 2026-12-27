@@ -1470,24 +1470,42 @@ Column {
     var words = { off: "off", own: "its own and shared", all: "every chat" }
     return words.hasOwnProperty(a.chatSearch) ? words[a.chatSearch] : words.off
   }
-  // Picked from the list: the agent, and its card brought into view.
-  function showAgent(id) {
+  // The agent's card stands beside the map where there is room for both,
+  // and under it where there is not.
+  readonly property bool beside: page.readable && page.view === "map" && width >= Style.space(760)
+  // Picked from the list, or its box clicked (`box`): the agent, and its card
+  // brought into view.
+  function showAgent(id, box) {
+    var f = page.s.pageScroll
+    var boxTop = box && f ? box.mapToItem(f.contentItem, 0, 0).y - Style.space(8) : -1
     page.select({ kind: "agent", id: id })
-    Qt.callLater(page.revealAgent)
+    Qt.callLater(page.revealAgent, boxTop)
   }
   // The card may have been hidden until now: a Column places it only at the
   // next frame, so it is placed before anything measures it.
-  function revealAgent() {
+  function revealAgent(boxTop) {
     var f = page.s.pageScroll
     if (!f || !agentCard.visible) return
     page.forceLayout()
     var y = agentCard.mapToItem(f.contentItem, 0, 0).y
-    if (y < f.contentY || y > f.contentY + f.height / 2)
-      f.contentY = Math.max(0, Math.min(y - Style.space(8), f.contentHeight - f.height))
+    // Enough of the card to say whose it is and begin it.
+    var head = Math.min(agentCard.height, Style.space(150))
+    var to
+    if (boxTop === undefined || boxTop < 0) {
+      if (y >= f.contentY && y <= f.contentY + f.height / 2) return
+      to = y - Style.space(8)
+    } else {
+      if (y >= f.contentY && y + head <= f.contentY + f.height) return
+      // The clicked box stays on screen at the top, the card under it. A window
+      // too short for both shows the card, whose title names the agent.
+      to = Math.min(boxTop, y - Style.space(8))
+      if (y + head > to + f.height) to = y - Style.space(8)
+    }
+    f.contentY = Math.max(0, Math.min(to, f.contentHeight - f.height))
   }
   // goTo("crew", id): that agent, clicked.
   function openLinked() {
-    if (page.s.focusAgent !== "") page.select({ kind: "agent", id: page.s.focusAgent })
+    if (page.s.focusAgent !== "") page.showAgent(page.s.focusAgent)
   }
   Component.onCompleted: openLinked()
   Connections {
@@ -1498,6 +1516,7 @@ Column {
     var sel = page.selected
     return sel && sel.kind === "agent" && (page.ids.indexOf(sel.id) >= 0 || page.appIds.indexOf(sel.id) >= 0) ? sel.id : ""
   }
+  property bool legendOpen: false
   property bool deleteAsked: false
   function armDelete() { page.deleteAsked = true }
   // A line drawn from one agent onto another: a new link carrying ask, or
@@ -1722,9 +1741,15 @@ Column {
   }
 
   // --- the links, drawn -------------------------------------------------------------
+  Item {
+    id: mapRow
+    width: parent.width
+    visible: page.readable && page.view === "map"
+    height: Math.max(mapCard.height, page.beside ? besideSlot.height : 0)
+
   Card {
     id: mapCard
-    width: parent.width
+    width: page.beside ? parent.width - besideSlot.width - page.spacing : parent.width
     visible: page.readable && page.view === "map"
     title: "Map"
     subtitle: "Drag a dot onto an agent to link; click an agent to change it."
@@ -1741,8 +1766,10 @@ Column {
       height: stacked ? map.height + gap + sideH : map.height
       // Too narrow for both side by side (a small window at a large text
       // size): the sidebar goes under the map, which keeps the whole width.
-      readonly property bool stacked: width < Style.space(250)
-      readonly property real sideH: headH + Math.max(1, Math.min(3, page.appIds.length)) * rowH + pad + (page.appIds.length ? 0 : Style.space(60))
+      readonly property bool none: page.appIds.length === 0
+      readonly property bool stacked: none || width < Style.space(250)
+      readonly property real sideH: none ? noneNote.implicitHeight + pad * 2
+                                         : headH + Math.min(3, page.appIds.length) * rowH + pad
       readonly property real sideX: stacked ? 0 : width - sideW
       readonly property real sideY: stacked ? map.height + gap : 0
       readonly property real pad: Style.space(10)
@@ -2148,7 +2175,7 @@ Column {
             Keys.onPressed: function(e) {
               var step = (e.modifiers & Qt.ShiftModifier) ? Style.space(48) : Style.space(12)
               if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
-                page.select({ kind: "agent", id: node.aid }); e.accepted = true
+                page.showAgent(node.aid, node); e.accepted = true
               } else if (e.key === Qt.Key_Left) { node.nudge(-step, 0); e.accepted = true }
               else if (e.key === Qt.Key_Right) { node.nudge(step, 0); e.accepted = true }
               else if (e.key === Qt.Key_Up) { node.nudge(0, -step); e.accepted = true }
@@ -2225,7 +2252,7 @@ Column {
               }
               onReleased: {
                 if (node.member) {
-                  if (moved) map.dropTeam(); else page.select({ kind: "agent", id: node.aid })
+                  if (moved) map.dropTeam(); else page.showAgent(node.aid, node)
                   return
                 }
                 if (map.dragId === node.aid) {
@@ -2237,7 +2264,7 @@ Column {
                   if (over !== "") page.teamUp(node.aid, over)
                   else page.dropped(node.aid, cx, cy, map.width, map.height, map.zoneH, body.before)
                 } else {
-                  page.select({ kind: "agent", id: node.aid })
+                  page.showAgent(node.aid, node)
                 }
                 node.rebind()
               }
@@ -2359,6 +2386,7 @@ Column {
         border.width: 1
 
         Column {
+          visible: !stage.none
           x: stage.pad
           y: Style.space(8)
           width: parent.width - stage.pad * 2
@@ -2384,24 +2412,27 @@ Column {
           }
         }
         Text {
+          id: noneNote
           x: stage.pad
-          y: stage.headH
+          y: stage.pad
           width: parent.width - stage.pad * 2
-          visible: page.appIds.length === 0
+          visible: stage.none
           wrapMode: Text.WordWrap
           textFormat: Text.PlainText
-          text: page.appReport === null ? "Reading them…"
-                : !page.appsKnown ? "Could not read them" + (page.appReport.why ? ": " + String(page.appReport.why).slice(0, 120) : ".")
-                : "None approved yet. Approve one on the Application Agents tab."
+          text: "Application agents (links only go in): " +
+                (page.appReport === null ? "reading them…"
+                 : !page.appsKnown ? "could not read them" + (page.appReport.why ? ": " + String(page.appReport.why).slice(0, 120) : ".")
+                 : "none approved yet. Approve one on the Application Agents tab.")
           color: page.s.dim
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.caption
         }
         Flickable {
           id: sideFlick
+          visible: !stage.none
           y: stage.headH
           width: parent.width
-          height: parent.height - stage.headH - stage.pad
+          height: Math.max(0, parent.height - stage.headH - stage.pad)
           contentHeight: page.appIds.length * stage.rowH
           clip: true
           boundsBehavior: Flickable.StopAtBounds
@@ -2446,7 +2477,7 @@ Column {
                 onActiveFocusChanged: if (activeFocus) sideFlick.reveal(approw.index)
                 Keys.onPressed: function(e) {
                   if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
-                    page.select({ kind: "agent", id: approw.aid }); e.accepted = true
+                    page.showAgent(approw.aid, abox); e.accepted = true
                   }
                 }
                 Text {
@@ -2464,7 +2495,7 @@ Column {
                 MouseArea {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: page.select({ kind: "agent", id: approw.aid })
+                  onClicked: page.showAgent(approw.aid, abox)
                 }
               }
               // Only where no line arrives: a line's arrowhead lands on the
@@ -2509,8 +2540,27 @@ Column {
       width: parent.width
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand. A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (beside the map, or under a narrow one) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it." +
+      text: "A ask · D give a task · M message · P pass · ? asks you first · dashed: carries nothing as things stand." +
             (page.plan.lines.length ? " " + page.plan.linkCount + (page.plan.linkCount === 1 ? " saved link is" : " saved links are") + " drawn as " + page.plan.lines.length + (page.plan.lines.length === 1 ? " line." : " lines.") : "")
+      color: page.s.dim
+      font.family: page.s.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    TextLink {
+      objectName: "legendMore"
+      text: page.legendOpen ? "What the lines mean ▾" : "What the lines mean ▸"
+      accessibleName: "What the lines mean" + (page.legendOpen ? ", open" : ", folded")
+      foreground: page.s.foreground
+      accent: page.s.accent
+      font.family: page.s.fontFamily
+      onActivated: page.legendOpen = !page.legendOpen
+    }
+    Text {
+      width: parent.width
+      visible: page.legendOpen
+      wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: "A line goes one way, the arrow at the agent it reaches; arrowheads at both ends are a link that is the same both ways. An outline is a team, only a way to group agents: it replaces the lines between its members while every pair is linked both ways the same way, and a line to or from an outline stands for one saved link per member, drawn once only while every member has it the same way. An application agent (beside the map, or under it) is only asked a question or given a task, so message and pass never go into one and no line leaves one. Click an agent to keep bright only what applies to it."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -2609,7 +2659,7 @@ Column {
       visible: page.selectedLink() === null && page.selectedAgent() === "" && page.selectedTeam() === null && page.selectedLine() === null
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
-      text: "Nothing selected. Tab reaches each agent, each team's outline and its dot, and each line's label; Enter opens it, the arrow keys move an agent or a team, Delete on a line's label asks to delete it. To group agents, drag one onto another, or open an agent and use Team with. To link into an application agent, open an agent and use Link to. An agent opens below the map; Every agent at a glance lists them all."
+      text: "Nothing selected. Tab reaches each agent, each team's outline and its dot, and each line's label; Enter opens it, the arrow keys move an agent or a team, Delete on a line's label asks to delete it. To group agents, drag one onto another, or open an agent and use Team with. To link into an application agent, open an agent and use Link to. An agent opens " + (page.beside ? "beside" : "below") + " the map; Every agent at a glance lists them all."
       color: page.s.dim
       font.family: page.s.fontFamily
       font.pixelSize: Style.font.caption
@@ -2894,6 +2944,32 @@ Column {
     }
   }
 
+    // Where the clicked agent's card goes when there is room. It is there
+    // before anything is clicked, so a click never moves the map.
+    Column {
+      id: besideSlot
+      visible: page.beside
+      anchors.right: parent.right
+      width: Math.max(Style.space(290), Math.round((parent.width - page.spacing) * 0.37))
+      Card {
+        width: parent.width
+        visible: !agentCard.wanted
+        title: "No agent selected"
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+        Text {
+          width: parent.width
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: "Click an agent on the map to change it here."
+          color: page.s.dim
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+  }
+
   // --- the links, as a table ------------------------------------------------------
   Card {
     width: parent.width
@@ -3150,14 +3226,21 @@ Column {
   // --- the agent clicked ----------------------------------------------------------
   // Its links and, for a voice agent, how it works with the others: not a
   // link's, so here whether the crew is drawn, listed or cannot be read.
+  Column {
+    id: belowSlot
+    width: parent.width
+    visible: !page.beside && agentCard.wanted
+  }
   Card {
     id: agentCard
     objectName: "agentCard"
-    width: parent.width
+    parent: page.beside ? besideSlot : belowSlot
+    width: parent ? parent.width : 0
     readonly property string aid: page.selectedAgent()
     readonly property bool app: aid !== "" && page.appIds.indexOf(aid) >= 0
     // An application agent has only what the map says of it.
-    visible: aid !== "" && (!app || (page.readable && page.view === "map"))
+    readonly property bool wanted: aid !== "" && (!app || (page.readable && page.view === "map"))
+    visible: wanted
     title: aid === "" ? "" : page.labelOf(aid)
     subtitle: aid === "" ? ""
               : (page.readable && page.view === "map" ? "selected on the map" : "selected") +

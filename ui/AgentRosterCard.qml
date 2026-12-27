@@ -214,7 +214,9 @@ Rectangle {
         text: card.slim && card.flag !== "" ? card.flag : card.status
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: card.slim && card.flag !== "" ? card.urgent : card.dim
+        // On the chosen card the red is too faint to read; the bar down the
+        // side of a slim card stays red.
+        color: card.slim && card.flag !== "" ? (card.chosen ? card.foreground : card.urgent) : card.dim
         font.bold: card.slim && card.flag !== ""
         font.family: card.fontFamily
         font.pixelSize: Style.font.caption
@@ -230,6 +232,7 @@ Rectangle {
           visible: card.main && !card.compact && !card.slim
           text: "main"
           tone: "busy"
+          textColor: card.chosen ? card.foreground : toneColor
           tooltip: "Always on: something has to answer “" + card.wake + "”."
           foreground: card.foreground
           accent: card.accent
@@ -283,6 +286,8 @@ Rectangle {
           width: Math.min(implicitWidth, body.width)
           text: String(modelData.text || "")
           tone: String(modelData.tone || "idle")
+          // The chosen card's fill leaves a tone's own colour too faint.
+          textColor: card.chosen ? card.foreground : toneColor
           tooltip: String(modelData.tooltip || "")
           foreground: card.foreground
           accent: card.accent
@@ -294,23 +299,30 @@ Rectangle {
 
     // One line each: the whole of it is under the roster while the agent is
     // open, and in the All view.
+    Trouble { words: card.problem }
+    Trouble { words: card.warning }
+  }
+
+  // The mark stays red. The words are the text colour on the chosen card,
+  // whose fill leaves red too faint.
+  component Trouble: Row {
+    property string words: ""
+    width: parent ? parent.width : 0
+    visible: !card.slim && words !== ""
     Text {
-      width: parent.width
-      visible: !card.slim && card.problem !== ""
-      text: "⚠ " + card.problem
+      id: mark
+      text: "⚠ "
       textFormat: Text.PlainText
-      elide: Text.ElideRight
       color: card.urgent
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }
     Text {
-      width: parent.width
-      visible: !card.slim && card.warning !== ""
-      text: "⚠ " + card.warning
+      width: parent.width - mark.width
+      text: parent.words
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: card.urgent
+      color: card.chosen ? card.foreground : card.urgent
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }

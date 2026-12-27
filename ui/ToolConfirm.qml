@@ -45,7 +45,22 @@ FocusScope {
   width: parent ? parent.width : implicitWidth
   implicitHeight: frame.implicitHeight
   height: visible ? implicitHeight : 0
-  onVisibleChanged: if (visible) { cancelButton.forceActiveFocus(); box.shown() }
+  onVisibleChanged: if (visible) { cancelButton.forceActiveFocus(); box.shown(); Qt.callLater(box.showWhole) }
+  // Cancel having the focus, the page shows Cancel. Where the whole box fits,
+  // its title and what is asked are brought into view with it.
+  function showWhole() {
+    if (!box || !box.visible) return
+    var f = [box.parent][0]     // untyped: qmllint sees only an Item
+    while (f && !(f.contentItem !== undefined && f.contentY !== undefined)) f = [f.parent][0]
+    if (!f) return
+    body.forceLayout()
+    var gap = Style.space(8)
+    var y = box.mapToItem(f.contentItem, 0, 0).y
+    var h = frame.implicitHeight
+    if (h + gap * 2 > f.height) return
+    var to = y - gap < f.contentY ? y - gap : y + h + gap > f.contentY + f.height ? y + h + gap - f.height : f.contentY
+    f.contentY = Math.max(0, Math.min(to, f.contentHeight - f.height))
+  }
   Keys.onEscapePressed: box.cancelled()
 
   Rectangle {

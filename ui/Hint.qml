@@ -2,10 +2,11 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// One plain line under a control, with the rest in a tooltip.
+// One short sentence under a control, with the rest in a tooltip.
 //
-// The rule for the redesign (feedback item 17): what a control does fits on
-// one line; why, and the exceptions, are there on hover. A dotted underline
+// The rule for the redesign (feedback item 17): what a control does is said in
+// a line; why, and the exceptions, are there on hover. Where the width is too
+// little for it (a narrow card, large text) it wraps rather than being cut. A dotted underline
 // says there is more. `tone: "warn"` draws the line in the urgent colour, for
 // a hint that is a warning rather than a description.
 //
@@ -22,8 +23,9 @@ Text {
 
   visible: text !== ""
   textFormat: Text.PlainText
+  wrapMode: Text.Wrap
   elide: Text.ElideRight
-  maximumLineCount: 1
+  maximumLineCount: 4
   color: tone === "warn" ? urgent : dim
   font.family: fontFamily
   font.pixelSize: Style.font.caption
