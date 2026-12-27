@@ -1056,11 +1056,12 @@ def _take_back(agent: str, places: list, journal: list, why) -> None:
     import notes
     import transfer
     failed = transfer.put_back(journal)
+    aside = [data for p, data in journal if p in failed and isinstance(data, Path)]
     if any(p.name == notes.META for p in failed):
         raise AgentFsError(f"{why}; and {agent} no longer reads these notes, which could not be "
                            "shared with it again: " + ", ".join(p["name"] for p in places)
                            if places else f"{why}; and the record of who reads the shared notes could "
-                           "not be put back: it is beside where it was, with .bad in its name") from None
+                           f"not be put back; it is kept as {aside[0] if aside else 'it is'}") from None
     if failed:
         raise AgentFsError(f"{why}; and some earlier changes to its notes can no longer be "
                            "undone") from None

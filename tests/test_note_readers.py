@@ -977,14 +977,76 @@ def test_a_quarantined_agents_text_asks_in_two_steps_as_in_one():
     assert change("communal", "n", "add", "sora", confirmed=True)
 
 
-def test_nobody_chosen_again_is_a_choice():
-    """The agent that read it is in the trash, so the list was empty already."""
-    share()
+@pytest.mark.parametrize("how", ["none", "each"])
+def test_a_list_chosen_again_is_a_choice(how):
+    """The agent that read it is in the trash, so the list was so already."""
+    share(readers=["hazel", "main", "sora", "theo"])
+    if how == "none":
+        change("communal", "plan", "set", "theo")
     name = agentfs.trash("theo", ENTRY)
-    change("communal", "plan", "none")
+    write_settings(voiceAgents=[{"name": n, "id": n, "agent": "claude"} for n in ("sora", "hazel")])
+    got = change("communal", "plan", how)
+    assert got["op"] == ""
     said: list = []
     agentfs.restore(name, said)
-    assert readers_of() == [] and "plan" in said[0]
+    assert "theo" not in readers_of() and "plan" in said[0]
+
+
+def by(agent, name, text, base=None):
+    notes.write("communal", name, text, base, reader=agent, author=agent, allowed=lambda: True)
+
+
+@pytest.mark.parametrize("how", ["appended", "combined", "combined after", "versions gone", "unlisted"])
+def test_a_quarantined_agents_text_asks_whoever_wrote_last(how, monkeypatch):
+    share("plan", ["sora", "theo"], text="mine")
+    if how != "versions gone":
+        by("theo", "plan", "theo's words", 1)
+        by("sora", "plan", "sora's words", 2)
+    note = "plan"
+    if how.startswith("combined"):
+        share("other", ["sora", "theo"], text="mine too")
+        note = "new" if how == "combined after" else "other"
+        combine("communal", note, ["other", "plan"])
+    if how == "versions gone":
+        monkeypatch.setattr(notes, "HISTORY_KEEP", 3)
+        for rev in range(1, 5):
+            notes.write("communal", "plan", f"mine {rev}", rev, reader=ME)
+    if how == "unlisted":
+        monkeypatch.setattr(notes, "_version_names", lambda *a: (_ for _ in ()).throw(
+            notes.NotesError("cannot be read")))
+    assert change("communal", note, "add", "main", confirmed=False)["op"]      # nobody is quarantined
+    write_settings(crewQuarantine=["theo"])
+    with pytest.raises(notes.NotesError) as e:
+        change("communal", note, "add", "hazel", confirmed=False)
+    assert e.value.extra["why"] == ["quarantined"]
+    write_settings(crewQuarantine=["main"])
+    if how in ("appended", "combined", "combined after"):
+        assert change("communal", note, "add", "hazel", confirmed=False)["op"]
+
+
+def test_a_combine_that_fails_leaves_no_version_behind(monkeypatch):
+    for n in ("a", "b"):
+        share(n, ["theo"], text=n)
+        by("theo", n, n * 2, 1)
+    before = sorted(p.name for p in (shared_dir() / ".history" / "a").iterdir())
+    real = notes._save_meta
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_save_meta", lambda *a: (_ for _ in ()).throw(OSError(28, "full")))
+        with pytest.raises(notes.NotesError):
+            combine("communal", "a", ["a", "b"])
+    now = sorted(p.name for p in (shared_dir() / ".history" / "a").iterdir())
+    assert set(before) <= set(now) and len(now) <= len(before) + 1     # its own text, as before
+
+
+def test_a_record_that_stays_aside_is_named(monkeypatch):
+    share()
+    (shared_dir() / ".meta.json").write_text("{damaged")
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: ".trash" in b, lambda a, b: ".meta.json.bad-" in a)
+        with pytest.raises(agentfs.AgentFsError) as e:
+            agentfs.trash("theo", ENTRY)
+    (bad,) = shared_dir().glob(".meta.json.bad-*")
+    assert str(bad) in str(e.value) and bad.read_text() == "{damaged"
 
 
 def test_the_settings_are_read_once_for_a_list(monkeypatch):

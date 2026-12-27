@@ -266,7 +266,20 @@ def _drop_history(d: Path, name: str, only: list[str] | None = None) -> None:
 
 # --- one move or copy -------------------------------------------------------------------
 
-def _why_confirm(cfg, frm: str, to: str, entry: dict | None) -> list[tuple[str, str]]:
+def _writers(d: Path, name: str, entry: dict | None) -> tuple[set[str], bool]:
+    """The agents that wrote this note's text or a saved version of it, and
+    whether that is all of them: not when the versions cannot be listed, or
+    when there are as many as are kept, so older ones may be gone."""
+    who = {entry["author"]} if entry is not None and entry.get("author") else set()
+    try:
+        found = notes._version_names(d, name)
+    except (notes.NotesError, AgentFsError):
+        return who - {notes.YOU}, False
+    who |= {notes._VERSION.fullmatch(v).group(2) for v in found}
+    return who - {notes.YOU}, len(found) < notes.HISTORY_KEEP
+
+
+def _why_confirm(cfg, frm: str, to: str, name: str, entry: dict | None) -> list[tuple[str, str]]:
     """Why a note must be confirmed before other agents read it, as (code,
     words): every agent will (master plan, section 7.3), it comes out of a
     quarantined agent (any agent when the list cannot be read), or it may
@@ -275,22 +288,22 @@ def _why_confirm(cfg, frm: str, to: str, entry: dict | None) -> list[tuple[str, 
     if to == COMMUNAL:
         out.append(("every-agent", "every agent will be able to read this note, and its past "
                                    "versions"))
-    if notes.home_of(frm) != COMMUNAL:
+    if frm != COMMUNAL:
+        # Wherever it is kept now: out of a quarantined agent's folder, and
+        # maybe read by nobody yet, the text is still that agent's.
         q = cfg.quarantined() if cfg is not None else None
+        who, all_known = _writers(_dir(frm), name, entry)
         if q is None:
-            out.append(("quarantine-unreadable", "the quarantine list cannot be read, so every "
-                                                 "agent counts as quarantined"))
+            if frm != SHARED or who or not all_known:
+                out.append(("quarantine-unreadable", "the quarantine list cannot be read, so every "
+                                                     "agent counts as quarantined"))
         elif frm in q:
             out.append(("quarantined", f"{frm} is quarantined"))
-    elif frm == SHARED and entry is not None and entry.get("author") not in (None, notes.YOU):
-        # Out of its folder already, and maybe read by nobody yet: the text
-        # is still the quarantined agent's.
-        q = cfg.quarantined() if cfg is not None else None
-        if q is None:
-            out.append(("quarantine-unreadable", "the quarantine list cannot be read, so whoever "
-                                                 "wrote it counts as quarantined"))
-        elif entry["author"] in q:
-            out.append(("quarantined", f"{entry['author']}, who wrote it, is quarantined"))
+        elif who & set(q):
+            out.append(("quarantined", f"{', '.join(sorted(who & set(q)))}, who wrote some of it, "
+                                       "is quarantined"))
+        elif q and not all_known:
+            out.append(("quarantined", "whether a quarantined agent wrote some of it cannot be told"))
     if entry is not None and entry.get("tainted"):
         out.append(("web-text", "it may contain text from web pages"))
     return out
@@ -343,7 +356,7 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
                                f"{name} has changed since it was shown; look again",
                                code="changed", readers=_readers_in(frm, e), rev=e["rev"])
     if not confirmed:
-        _must_confirm(_why_confirm(cfg, frm, to, e))
+        _must_confirm(_why_confirm(cfg, frm, to, name, e))
     dd = _dir(to, create=True)
     dmeta = notes._load_meta(dd)
     if dmeta is None:
@@ -688,9 +701,13 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
            "undo_of": "", "at": round(time.time(), 3), "state": "begun"}
     transfer._save(rec)
     published = False
+    carried: list[Path] = []
 
     def back():
         """The record as it was, and the journal's: nothing was combined."""
+        for p in carried:
+            with contextlib.suppress(OSError):
+                p.unlink()
         with contextlib.suppress(OSError, AgentFsError):
             _uncombine_entry(d, rec)
         transfer._forget(rec)
@@ -700,6 +717,17 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
         for src in sources:
             notes._keep_version(d, src["name"], raw[src["name"]], src["entry"]["author"],
                                 src["entry"]["tainted"])
+        # The kept note says who wrote the others: the newest text of each
+        # agent among their versions is one of its own (_why_confirm).
+        for src in sources:
+            newest = {}
+            for v in notes._version_names(d, src["name"]):
+                m = notes._VERSION.fullmatch(v)
+                if m.group(2) != notes.YOU:
+                    newest[m.group(2)] = (v, bool(m.group(3)))
+            for who, (v, tainted) in sorted(newest.items()):
+                text_then = notes._read_note_bytes(notes._history_dir(d, src["name"]) / v)
+                carried.append(notes._keep_version(d, into, text_then, who, tainted))
         if into_exists:
             notes._keep_version(d, into, raw[into], before["author"], before["tainted"])
             if notes._read_note_bytes(d / (into + notes.SUFFIX)) != raw[into]:
@@ -1182,7 +1210,7 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
                                    "again", code="changed", readers=now, rev=e["rev"])
         then, left_out = _wanted(change, ids, now, cfg)
         if then == now:
-            if folder == SHARED and change in ("none", "set"):
+            if folder == SHARED and change in ("none", "set", "each"):
                 # Chosen, if already so: an agent in the trash that read it
                 # does not get it back (notes._give_back_locked).
                 e["readers_at"] = notes._stamp(meta)
@@ -1195,7 +1223,8 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
                                        "share it with every agent instead", code="too-many")
             check_new([i for i in then if now == EVERY or i not in now], cfg)
         if _gains(now, then) and not confirmed:
-            _must_confirm(_why_confirm(cfg, folder, COMMUNAL if then == EVERY else SHARED, e))
+            _must_confirm(_why_confirm(cfg, folder, COMMUNAL if then == EVERY else SHARED,
+                                       name, e))
         # The text the person was asked about, should an editor save it now.
         rec = _to_readers(folder, name, then, left_out=left_out, expect=_sha(got[name]),
                           expect_rev=e["rev"])

@@ -291,7 +291,10 @@ def put_back(journal: list) -> list[Path]:
     failed = []
     for path, data in journal:
         try:
-            agentfs._atomic_write(path, data)
+            if isinstance(data, Path):      # set aside whole: it could not be read
+                os.rename(data, path)
+            else:
+                agentfs._atomic_write(path, data)
         except OSError:
             failed.append(path)
     return failed

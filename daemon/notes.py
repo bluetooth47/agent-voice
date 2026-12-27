@@ -1420,10 +1420,10 @@ def _off_every_list(agent: str, journal: list | None = None) -> list[dict]:
     d, meta, _ = _current(SHARED)
     if meta is None:
         try:
+            aside = d / f"{META}.bad-{time.time_ns()}"
+            os.rename(d / META, aside)
             if journal is not None:     # put back too, as it was, if the agent stays
-                with contextlib.suppress(OSError, AgentFsError):
-                    journal.append((d / META, agentfs._read_bytes(d / META)[0]))
-            os.rename(d / META, d / f"{META}.bad-{time.time_ns()}")
+                journal.append((d / META, aside))
         except OSError as e:
             raise NotesError(f"the record of who reads the shared notes cannot be read, nor set "
                              f"aside ({e.strerror})", "unreadable-record",
