@@ -368,14 +368,14 @@ def revoke_js(body: str) -> dict:
 var Qt = {{ callLater: function(f) {{ f(); }} }};
 var refreshes = 0;
 var revoker = {{ running: false, launched: false, command: null, said: "", errText: "" }};
-var page = {{ job: null, notes: {{}}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
+var page = {{ job: null, notes: {{}}, s: {{ folders: {{ appWarning: "" }} }}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
   say: function(id, t) {{ var n = Object.assign({{}}, page.notes); n[id] = t; page.notes = n; }},
   refresh: function() {{ refreshes++; }}, revokeDone: revokeDone }};
 {fns(*REVOKE_FNS)}
 function validId(v) {{ return typeof v === "string" && /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 function say(id, t) {{ page.say(id, t); }}
 {body}
-console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, attempts: page.attempts }}));
+console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, warning: page.s.folders.appWarning, attempts: page.attempts }}));
 """)
 
 
@@ -402,6 +402,20 @@ def test_a_failed_revoke_or_remove_says_so_and_still_guards_the_writes():
     assert failed["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}], "guarded after a failure too"
     worked = revoke_js("removeAgent('web-agent'); revoker.launched = true; revokeDone(0);")
     assert worked["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}] and worked["job"] is None
+
+
+@needs_node
+def test_what_was_not_done_after_a_revoke_is_said_and_kept():
+    for code in (0, 1):
+        got = revoke_js("revokeAgent('web-agent'); revoker.launched = true; revoker.said = 'revoked web-agent: x'; "
+                        f"revoker.errText = 'its own folder was not moved'; revokeDone({code});")
+        assert got["warning"] == "revoked web-agent: x. its own folder was not moved"
+        assert "Not revoked" not in got["notes"]["web-agent"]
+    got = revoke_js("removeAgent('web-agent'); revoker.launched = true; revoker.said = 'revoked web-agent: x'; "
+                    "revoker.errText = 'still on a list'; revokeDone(1);")
+    assert got["warning"] == "Not removed: revoked web-agent: x. still on a list"
+    # Kept in the overlay: this page is gone when another is shown.
+    assert 'words: page.s.folders.appWarning' in SRC and '.split("\\n").pop().replace(/^agentvoice: /' not in SRC
 
 
 @needs_node
