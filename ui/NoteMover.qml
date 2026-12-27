@@ -18,7 +18,9 @@ import qs.Ui
 //
 // Combine removes notes from the list, so it is always asked: which note is
 // kept, which are added under it, and that each one's past versions stay.
-// combineNotes() is called only from that confirm's onConfirmed.
+// combineNotes() is called only from that confirm's onConfirmed, and says each
+// note's rev and readers as the question had them. Refused as changed, it is
+// asked again, with what changed first.
 //
 // A change of readers or a copy returns an op; Undo runs `agentvoice notes
 // undo OP`, which the daemon refuses if either side has changed since. A
@@ -39,13 +41,14 @@ Column {
   // The question up: { job, title, lines, warning, confirmText }.
   property var pending: null
   property var pendingCombine: null
-  // A combine the person said yes to, waiting for one more reading.
-  property var confirming: null
+  // A combine refused because a note had changed: { asked, why }, until the
+  // notes are read again and the question can be put again.
+  property var refused: null
   property var last: null                 // { op, text }
   property string said: ""
   property string note: ""
   // Until the answer has been judged, a moment after its command stops.
-  readonly property bool busy: confirming !== null || runner.running || combiner.running || undoer.running ||
+  readonly property bool busy: runner.running || combiner.running || undoer.running ||
                                !runner.done || !combiner.done || !undoer.done
 
   signal changed()
@@ -57,7 +60,7 @@ Column {
   spacing: Style.space(6)
 
   function label(id) { return id === "communal" ? "Communal" : reading ? reading.name(id) : String(id) }
-  function clear() { pending = null; pendingCombine = null; confirming = null; last = null; said = ""; note = "" }
+  function clear() { pending = null; pendingCombine = null; refused = null; last = null; said = ""; note = "" }
 
   // Change who reads `n` (a note of the reading: home, name, readers, rev).
   // `change` is add, remove, all or each; `ids` for the first two.
@@ -77,7 +80,7 @@ Column {
   }
   function run(job) {
     if (busy) { note = "Still doing the last change; try again in a moment."; return }
-    pending = null; pendingCombine = null
+    pending = null; pendingCombine = null; refused = null
     note = ""
     launch(job, ["agentvoice", "notes"].concat(job.argv, ["--json"]))
   }
@@ -119,6 +122,11 @@ Column {
                       (every ? " Every agent includes ones you add later." : ""),
              confirmText: job.kind === "copy" ? "Copy" : "Share" }
   }
+  // Who the daemon could not list, by name.
+  function leftOut(d, why) {
+    return Array.isArray(d.left_out) && d.left_out.length > 0
+           ? " " + why + ": " + d.left_out.map(function(i) { return mover.label(i) }).join(", ") + "." : ""
+  }
   function finish() {
     if (runner.done || runner.running) return
     runner.done = true
@@ -132,9 +140,7 @@ Column {
     } else if (d !== null && d.kind === "note") {
       var text = job.sentence !== "" ? job.sentence
                  : d.name + " is now read by " + reading.who(d.readers) + "."
-      if (Array.isArray(d.left_out) && d.left_out.length > 0)
-        text += " Not listed, having no folder yet: " +
-                d.left_out.map(function(i) { return mover.label(i) }).join(", ") + "."
+      text += leftOut(d, "Not listed, having no folder yet")
       last = d.op ? { op: String(d.op), text: text } : null
       said = d.op ? "" : "Nothing to change."
       done(d)
@@ -145,30 +151,58 @@ Column {
     changed()
   }
   // Combine: always asked. `parts`: notes of one home, the first kept.
-  function askCombine(parts) {
+  // `changes`: what changed since it was asked before.
+  function askCombine(parts, changes) {
     if (busy) { note = "Still doing the last change; try again in a moment."; return }
     if (!parts || parts.length < 2) { note = "Pick two notes that are still here."; return }
     note = ""
-    pending = null
+    pending = null; refused = null
     pendingCombine = { home: parts[0].home, into: parts[0].name,
                        names: parts.map(function(x) { return x.name }),
-                       seen: snapshot(parts),
+                       parts: parts.map(function(x) { return { name: x.name, rev: x.rev, readers: x.readers,
+                                                               locked: x.locked === true, tainted: x.tainted === true } }),
+                       changes: changes || [],
                        others: parts.slice(1).map(function(x) { return x.name }),
                        readers: reading.who(parts[0].readers),
                        tainted: parts.some(function(x) { return x.tainted === true }),
                        locked: parts.some(function(x) { return x.locked === true }) }
   }
-  function snapshot(parts) {
-    return JSON.stringify(parts.map(function(x) { return x === null ? null : [x.rev, reading.readersArg(x.readers), x.locked === true, x.tainted === true] }))
+  // What the last reading says of the notes a question was about that the
+  // question did not, in words: one entry for each.
+  function changesSince(c) {
+    var out = []
+    c.parts.forEach(function(was) {
+      var n = reading.find(c.home, was.name)
+      if (n === null) { out.push(was.name + " is no longer there"); return }
+      if (n.rev !== was.rev) out.push(was.name + " has new text")
+      if (reading.readersArg(n.readers) !== reading.readersArg(was.readers))
+        out.push(was.name + " is now read by " + reading.who(n.readers))
+      if ((n.locked === true) !== was.locked) out.push(was.name + (was.locked ? " is no longer locked" : " is now locked"))
+      if ((n.tainted === true) !== was.tainted)
+        out.push(was.name + (was.tainted ? " is no longer marked as web text" : " may now contain text from web pages"))
+    })
+    return out
   }
-  // A question about notes that have changed since is taken back, not answered.
+  // A question about notes that have changed since is taken back, not
+  // answered; one already answered and refused is put again.
   function recheck() {
-    if (confirming !== null) { combineRead(); return }
-    var c = pendingCombine
-    if (c === null || !reading || reading.got === null) return
-    if (snapshot(c.names.map(function(n) { return reading.find(c.home, n) })) === c.seen) return
+    if (!reading || reading.got === null) return
+    if (refused !== null) {
+      if (!reading.current || busy) return
+      var r = refused, parts = r.asked.names.map(function(n) { return reading.find(r.asked.home, n) })
+      var now = changesSince(r.asked), here = parts.indexOf(null) < 0
+      refused = null
+      if (here && parts.every(function(n) { return reading.readersArg(n.readers) === reading.readersArg(parts[0].readers) }))
+        askCombine(parts, now.length > 0 ? now : [r.why])
+      // Asked again it would be refused again.
+      else if (now.length > 0) note = "Not combined: " + now.join("; ") + "." + (here ? " Only notes with the same readers can be combined." : "")
+      return
+    }
+    if (pendingCombine === null) return
+    var what = changesSince(pendingCombine)
+    if (what.length === 0) return
     pendingCombine = null
-    note = "Not combined: one of those notes, or who reads it, has changed since you were asked. Look again, then combine."
+    note = "Not combined: " + what.join("; ") + ", since you were asked. Look again, then combine."
   }
   Connections {
     target: mover.reading
@@ -179,26 +213,21 @@ Column {
   function combineNotes(c) {
     if (c === null) return
     if (busy) { note = "Still doing the last change; press it again in a moment."; return }
-    if (reading.got === null) { note = "The notes cannot be read now, so nothing was combined."; return }
-    combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, ["--json"])
-    confirming = c
-    reading.refresh()
-  }
-  // The notes as they are now, after the yes: combined only if they are still
-  // what the question said.
-  function combineRead() {
-    if (reading.got !== null && !reading.current) return
-    var c = confirming
-    confirming = null
-    if (reading.got === null) { note = "The notes could not be read again, so nothing was combined."; return }
-    recheck()
-    if (pendingCombine === null) return
     pendingCombine = null
-    combiner.home = c.home
-    combiner.into = c.into
+    note = ""
+    combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, shownAs(c), ["--json"])
+    combiner.asked = c
     combiner.scope = scope
     combiner.out = ""; combiner.errText = ""; combiner.done = false
     combiner.running = true
+  }
+  // Each note as the question had it, in the order of the names.
+  function shownAs(c) {
+    var out = []
+    c.parts.forEach(function(p) {
+      out.push("--rev", String(p.rev), "--was", reading.readersArg(p.readers))
+    })
+    return out
   }
   function combineDone() {
     if (combiner.done || combiner.running) return
@@ -208,17 +237,19 @@ Column {
     try { d = JSON.parse(combiner.out) } catch (e) { d = null }
     if (d !== null && d.action === "combine") {
       last = null
-      said = "Combined into " + combiner.into + "."
-      combined(combiner.home, combiner.into)
+      said = "Combined into " + combiner.asked.into + "."
+      combined(combiner.asked.home, combiner.asked.into)
     } else {
       note = "Not combined: " + (d !== null && d.error ? String(d.error.message)
              : combiner.errText !== "" ? reading.err(combiner.errText) : "the command could not be run.")
+      if (d !== null && d.error && (d.error.code === "changed" || d.error.code === "different-readers"))
+        refused = { asked: combiner.asked, why: String(d.error.message) }
     }
     changed()
   }
   function undoLast() {
     if (last === null || busy) return
-    note = ""; said = ""
+    note = ""; said = ""; refused = null
     undoer.out = ""; undoer.errText = ""; undoer.done = false
     undoer.scope = scope
     undoer.command = ["agentvoice", "notes", "undo", last.op, "--json"]
@@ -232,7 +263,7 @@ Column {
     var d = null
     try { d = JSON.parse(undoer.out) } catch (e) { d = null }
     if (d !== null && !d.error && d.name) {
-      said = "Undone."
+      said = "Undone." + leftOut(d, "Not listed, being gone or having no folder")
       done(d)
     } else {
       note = "Not undone: " + (d !== null && d.error ? String(d.error.message)
@@ -312,13 +343,19 @@ Column {
     visible: mover.pendingCombine !== null
     title: mover.pendingCombine === null ? ""
            : "Combine " + mover.pendingCombine.names.length + " notes into " + mover.pendingCombine.into + "?"
-    lines: mover.pendingCombine === null ? [] : [
+    lines: mover.pendingCombine === null ? []
+           : mover.pendingCombine.changes.map(function(c) { return { label: "Changed since", value: c } }).concat([
              { label: "Kept", value: mover.pendingCombine.into },
-             { label: "Added under it", value: mover.pendingCombine.others.join(", ") +
-                                               ", each under its topic as a heading" },
+             { label: "Added under it", value: mover.pendingCombine.others.slice(0, 4).join(", ") +
+                                               (mover.pendingCombine.others.length > 4 ? "," : ", each under its topic as a heading") }],
+             // A few to a line: the card cuts a long value short.
+             mover.pendingCombine.others.slice(4).map(function(n, i, all) {
+               return i % 4 > 0 ? null : { label: "and", value: all.slice(i, i + 4).join(", ") +
+                                                            (i + 4 < all.length ? "," : ", each under its topic as a heading") }
+             }).filter(function(x) { return x !== null }), [
              { label: "Read by", value: mover.pendingCombine.readers },
              { label: "Afterwards", value: "Only " + mover.pendingCombine.into + " is listed. Each other " +
-                                           "note's past versions stay, and Earlier notes can put it back." }]
+                                           "note's past versions stay, and Earlier notes can put it back." }])
     warning: mover.pendingCombine === null ? ""
              : (mover.pendingCombine.tainted ? "Part of it may contain text from web pages, so the combined note is marked so too. " : "") +
                (mover.pendingCombine.locked ? "Part of it is locked, so the combined note is locked too. " : "") +
@@ -343,8 +380,7 @@ Column {
   Timer { id: runCheck; interval: 200; onTriggered: mover.finish() }
   Process {
     id: combiner
-    property string home: ""
-    property string into: ""
+    property var asked: null
     property string scope: ""
     property string out: ""
     property string errText: ""

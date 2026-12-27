@@ -374,3 +374,16 @@ put("communal", "n", "one", ["main"]); open("communal", "n"); type("secret"); di
 blur(); runAll(); disk["communal/n"].readers = "all"; ed.leave(); open("communal", "n");
 console.log(JSON.stringify([ed.conflictText.indexOf("read by every agent") > 0, disk["communal/n"].text]));""")
     assert got == [True, "one"]
+
+
+@pytest.mark.parametrize("reader", ["", "sora"])
+@pytest.mark.parametrize("typed", ["", "mine"])
+def test_a_note_that_goes_is_never_swapped_for_its_namesake(reader, typed):
+    """Final notes review: it was, draft and all, whether or not anything was typed."""
+    got = drive("""
+put("sora", "n", "one"); put("communal", "n", "theirs", ["sora"]); ed.reader = "%s"; open("sora", "n"); %s
+delete disk["sora/n"]; poll(); blur(); runAll(); poll(); if (ed.isOpen) ed.save(); runAll();
+console.log(JSON.stringify([disk["communal/n"], ed.isOpen, ed.isOpen ? [ed.noteHome, box.text] : null, kept()]));""" % (
+        reader, 'type("mine");' if typed else ""))
+    theirs = {"text": "theirs", "rev": 1, "readers": ["sora"]}
+    assert got == ([theirs, True, ["sora", "mine"], [["sora", "n", "mine"]]] if typed else [theirs, False, None, []])

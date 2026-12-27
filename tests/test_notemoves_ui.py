@@ -254,20 +254,88 @@ console.log(JSON.stringify([to("readers", "add", ["sora", "main"]), to("readers"
     assert "ids: ids || []" in function_source(MOVER, "change")
 
 
+COMBINE = """
+var at = {a: {name: "a", home: "main", rev: 1, readers: ["main"]}, b: {name: "b", home: "main", rev: 2, readers: ["main"], tainted: true}};
+var note = "", said = "", scope = "", last = null, pending = null, pendingCombine = null, refused = null, landed = [];
+var combiner = {running: false, done: true, scope: ""};
+var reading = {got: {}, current: true, readersArg: function(r) { return r.join(",") }, who: function(r) { return r.join(" and ") },
+               err: String, find: function(h, n) { return h === "main" && at[n] || null }};
+Object.defineProperty(globalThis, "busy", {get: function() { return combiner.running || !combiner.done }});
+function changed() { reading.current = false }          // the page reads the notes again
+function read() { reading.current = true; recheck() }
+function combined(home, into) { landed.push(home + "/" + into) }
+function answer(d) { combiner.out = JSON.stringify(d); combiner.running = false; combineDone() }
+askCombine([at.a, at.b]);
+"""
+COMBINERS = ["askCombine", "changesSince", "recheck", "combineNotes", "shownAs", "combineDone"]
+
+
 @node
-def test_combine_is_not_done_on_notes_that_changed_under_the_question():
-    got = run_js(MOVER, ["snapshot", "recheck", "combineNotes", "combineRead"], """
-var at = {a: {rev: 1, readers: "main"}, b: {rev: 2, readers: "main"}}, note = "";
-var confirming = null, busy = false, scope = "", combiner = {running: false};
-var reading = {got: {}, current: true, refresh: function() { this.current = false }, readersArg: String, find: function(h, n) { return at[n] || null }};
-var pendingCombine = {home: "main", names: ["a", "b"], seen: snapshot([at.a, at.b])}, out = [];
-recheck(); out.push(pendingCombine !== null);
-var asked = pendingCombine; combineNotes(asked); recheck(); out.push(combiner.running);       // not on the old reading
-at.b = {rev: 3, readers: "main"}; reading.current = true; recheck();
-out.push(combiner.running, pendingCombine !== null, note.indexOf("changed since you were asked") > 0);
-asked.seen = snapshot([at.a, at.b]); pendingCombine = asked; combineNotes(asked); reading.current = true; recheck(); out.push(combiner.running);
-console.log(JSON.stringify(out));""")
-    assert got == [True, False, False, False, True, True]
+def test_combine_sends_each_note_as_the_question_had_it():
+    """Final notes review, serious 6: an agent's web text went into a locked
+    note while the question was up. The daemon refuses what is not as shown,
+    so what is sent is the question's, never a later reading's."""
+    got = run_js(MOVER, COMBINERS, COMBINE + """
+var c = pendingCombine; at.a = {name: "a", rev: 9, readers: ["main", "sora"], locked: true};
+combineNotes(c); console.log(JSON.stringify([combiner.command, pendingCombine]));""")
+    assert got == [["agentvoice", "notes", "combine", "main", "a", "a", "b",
+                    "--rev", "1", "--was", "main", "--rev", "2", "--was", "main", "--json"], None]
+
+
+@node
+def test_a_combine_refused_as_changed_says_what_and_asks_again():
+    got = run_js(MOVER, COMBINERS, COMBINE + """
+combineNotes(pendingCombine); at.b = {name: "b", home: "main", rev: 3, readers: ["main"], tainted: true, locked: true};
+answer({error: {code: "changed", message: "b has changed"}}); recheck();
+var out = [pendingCombine, note]; read(); out.push(pendingCombine.changes, pendingCombine.locked, combiner.running, note);
+combineNotes(pendingCombine); out.push(combiner.command.slice(11)); answer({action: "combine"}); read();
+console.log(JSON.stringify(out.concat([landed, pendingCombine])));""")
+    assert got == [None, "Not combined: b has changed",        # not on the old reading
+                   ["b has new text", "b is now locked"], True, False, "",
+                   ["--rev", "3", "--was", "main", "--json"], ["main/a"], None]
+
+
+@node
+@pytest.mark.parametrize("after, why", [
+    ('delete at.b; read();', "Not combined: b is no longer there."),
+    ('reading.got = null; read();', "Not combined: b has changed"),
+    ('at.b = {name: "b", rev: 2, readers: ["main", "sora"], tainted: true}; read();',
+     "Not combined: b is now read by main and sora. Only notes with the same readers can be combined."),
+])
+def test_a_refused_combine_is_not_asked_again_when_it_cannot_be_done(after, why):
+    got = run_js(MOVER, COMBINERS, COMBINE + """
+combineNotes(pendingCombine); answer({error: {code: "changed", message: "b has changed"}}); """ + after + """
+console.log(JSON.stringify([pendingCombine === null ? null : pendingCombine.changes, note, combiner.running]));""")
+    assert got == [None, why, False]
+
+
+@node
+def test_an_undo_after_a_refused_combine_keeps_its_own_answer():
+    """Review: the question put again cleared why the undo was refused."""
+    got = run_js(MOVER, COMBINERS + ["undoLast", "undone"], "var undoer = {running: false, done: true};" + COMBINE + """
+last = {op: "x"}; combineNotes(pendingCombine); last = {op: "x"}; answer({error: {code: "changed", message: "b has changed"}});
+undoLast(); undoer.running = false; undoer.out = JSON.stringify({error: {message: "it has changed"}}); undone(); read();
+console.log(JSON.stringify([pendingCombine, note]));""")
+    assert got == [None, "Not undone: it has changed"]
+
+
+@node
+@pytest.mark.parametrize("left, said", [
+    (["b", "gone"], "Undone. Not listed, being gone or having no folder: B, gone."), ([], "Undone."), (None, "Undone.")])
+def test_an_undo_names_who_it_could_not_list(left, said):
+    got = run_js(MOVER, ["undone", "leftOut"], """
+var mover = {label: function(i) { return i === "b" ? "B" : i }}, scope = "", said = "", note = "", undoer = {done: false, running: false, scope: ""};
+function done(d) {}  function changed() {}
+undoer.out = JSON.stringify({name: "n", left_out: """ + json.dumps(left) + """}); undone(); console.log(JSON.stringify([said, note]));""")
+    assert got == [said, ""]
+
+
+@node
+def test_a_combine_question_about_changed_notes_is_taken_back():
+    got = run_js(MOVER, COMBINERS, COMBINE + """
+recheck(); var out = [pendingCombine !== null]; at.b = {name: "b", rev: 3, readers: ["main"], tainted: true}; recheck();
+console.log(JSON.stringify(out.concat([pendingCombine, note])));""")
+    assert got == [True, None, "Not combined: b has new text, since you were asked. Look again, then combine."]
 
 
 def test_a_read_error_is_not_a_gone_note():
