@@ -542,7 +542,9 @@ Column {
               readonly property bool stacked: lockLink.visible && width - lockLink.implicitWidth - Style.space(10)
                                               < Math.min(nameLink.implicitWidth, Style.space(100))
               width: parent.width
-              height: stacked ? nameLink.height + lockLink.height
+              // Apart, so neither's click area reaches into the other's.
+              readonly property real apart: Style.space(12)
+              height: stacked ? nameLink.height + apart + lockLink.height
                               : Math.max(nameLink.height, lockLink.visible ? lockLink.height : 0)
               TextLink {
                 id: nameLink
@@ -573,7 +575,7 @@ Column {
               TextLink {
                 id: lockLink
                 x: named.stacked ? 0 : named.width - width
-                y: named.stacked ? nameLink.height : Math.round((named.height - height) / 2)
+                y: named.stacked ? nameLink.height + named.apart : Math.round((named.height - height) / 2)
                 height: Math.max(implicitHeight, Style.space(30))
                 verticalAlignment: Text.AlignVCenter
                 text: line.n !== null && line.n.locked ? "Unlock" : "Lock"

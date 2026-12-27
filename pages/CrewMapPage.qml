@@ -1495,12 +1495,16 @@ Column {
       // Enough of the card to begin it, and the least that says whose it is.
       var head = Math.min(agentCard.height, Style.space(150))
       var title = Math.min(agentCard.height, Style.space(56))
-      if (y >= f.contentY && y + head <= f.contentY + f.height) return
+      if (y >= f.contentY && y + head <= f.contentY + f.height
+          && box.y >= f.contentY && box.y + box.height <= f.contentY + f.height) return
       // Where both the clicked box and the card's title are on screen, as near
-      // to the card at the top as that allows. A window too short for both
-      // shows the card, whose title names the agent.
-      var lo = Math.max(box.y + box.height + Style.space(8), y + title) - f.height
-      var hi = Math.min(box.y - Style.space(8), y)
+      // to the card at the top as that allows, with no air round them if that
+      // is what it takes. A window too short for both shows the card, whose
+      // title names the agent.
+      var gap = Style.space(8)
+      if (Math.max(box.y + box.height + gap, y + title) - f.height > Math.min(box.y - gap, y)) gap = 0
+      var lo = Math.max(box.y + box.height + gap, y + title) - f.height
+      var hi = Math.min(box.y - gap, y)
       if (lo <= hi) to = Math.max(lo, Math.min(hi, to))
     }
     f.contentY = Math.max(0, Math.min(to, f.contentHeight - f.height))

@@ -1103,7 +1103,7 @@ Column {
                 foreground: page.s.foreground
                 fontFamily: page.s.fontFamily
                 label: "While a step is unfinished"
-                hint: "How long with nothing from its program while something it started has not " +
+                hint: "Seconds with nothing from its program while something it started has not " +
                       "finished, and for a task another agent gave it. Never shorter than the limit above" +
                       (limits.work < limits.idle
                        ? ": this is shorter, so " + limits.idle + " s applies." : ".")
@@ -1111,9 +1111,7 @@ Column {
                 defaultValue: 900
                 changed: limits.work !== 900
                 minimum: 120; maximum: 3600; stepSize: 60
-                // In minutes, unless a saved value is not a whole number of them.
-                displayDivisor: limits.work % 60 === 0 ? 60 : 1
-                unit: limits.work % 60 === 0 ? " min" : " s"
+                unit: " s"
                 onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v), limits.modelData) }
                 onReset: page.putLaunch("workTimeoutS", 900, limits.modelData)
               }
