@@ -167,7 +167,8 @@ def test_typed_text_is_kept_before_a_save_can_be_refused():
     drops = {h for h, _ in calls_of(EDITOR, "drop")}
     assert drops == {"function stash", "function discardDraft", "function shown", "function saved",
                      "function reloadTheirs", "function close",
-                     "function follow", "function asNew"}, drops
+                     "function follow", "function asNew",
+                     "function keepMine"}, drops
 
 
 def test_the_grid_is_not_rebuilt_under_the_keyboard():
@@ -194,3 +195,55 @@ def test_only_an_agent_that_needs_a_folder_is_refused_for_having_none():
     for path in (PANEL, GRID):
         src = scan(path).nocomment
         assert src.count('.kind === "voice" &&') >= 1, path.name
+
+
+# The editor's state as plain variables, so its functions run in node.
+EDITOR_STATE = """
+var drafts = {}, said = [];
+var Drafts = {get: function(k) { return drafts[k] || null }, put: function(k, v) { drafts[k] = v },
+              drop: function(k) { delete drafts[k] }};
+var resetting = false, isOpen = true, creating = false, saving = false, paused = false, holding = false;
+var noteLoaded = true, noteGone = false, noteHome = "communal", noteName = "plans", noteText = "old words";
+var noteRev = 3, noteReaders = ["main", "sora"], noteNote = "", newName = "", held = "", draftTick = 0, reader = "";
+var box = {text: "old words", editing: false};
+function key() { return noteHome + "/" + noteName }
+function clearEditor() { holding = false; held = ""; box.text = ""; noteText = "" }
+function gone(m) { said.push(m) }
+function read() {}
+function close() { noteName = "" }
+function follow(home) { noteHome = home }
+function ids(r) { return Array.isArray(r) ? r : [] }
+var reading = {current: true, got: {}, readersArg: String,
+               reads: function(n, i) { return n.readers === "all" || ids(n.readers).indexOf(i) >= 0 },
+               find: function(h, n) { return found !== null && found.home === h && found.name === n ? found : null }};
+var found = null;
+"""
+
+
+@node
+def test_text_typed_into_a_note_that_is_gone_is_still_kept():
+    """Opened from a kept draft, so never read: what is typed after that must
+    still be stashed."""
+    got = run_js(EDITOR, ["stash"], EDITOR_STATE + """
+noteLoaded = false; noteGone = true; holding = true; noteText = ""; box.text = "kept, then more";
+drafts["communal/plans"] = {text: "kept"};
+stash();
+console.log(JSON.stringify(drafts["communal/plans"].text));""")
+    assert got == "kept, then more"
+
+
+@node
+@pytest.mark.parametrize("typed", [False, True], ids=["untouched", "typed"])
+def test_an_agents_tab_stops_showing_a_note_the_agent_no_longer_reads(typed):
+    got = run_js(EDITOR, ["sync", "withdraw"], EDITOR_STATE + f"""
+reader = "sora"; found = {{home: "communal", name: "plans", rev: 3, readers: ["main"]}};
+if ({json.dumps(typed)}) {{ box.text = "my own words"; holding = true }}
+sync();
+console.log(JSON.stringify([noteName, box.text, drafts["communal/plans"] ? drafts["communal/plans"].text : null,
+                            said]));""")
+    name, shown, draft, said = got
+    assert name == "" and shown == ""
+    assert draft == ("my own words" if typed else None)
+    assert len(said) == 1 and ("Communal" in said[0]) == typed
+    assert "reader: np.target" in scan(PANEL).nocomment
+    assert "reader:" not in scan(GRID).nocomment
