@@ -1,0 +1,5 @@
+{"case":"turn began","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"case":"finished","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","last_agent_message":"<x>"}}
+{"case":"limit: still task_complete, with error","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2","last_agent_message":null,"error":{"message":"<x>","codex_error_info":"usage_limit_exceeded"}}}
+{"case":"stopped","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t3"}}
+{"case":"waiting for approval, a long command and a killed process all end like this","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c1","name":"<x>"}}
