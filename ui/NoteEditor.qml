@@ -115,7 +115,7 @@ Column {
   function typed() {
     if (resetting || doc === null) return
     doc.text = box.text
-    if (Drafts.unsaved(doc) && overtaken()) doc.stale = true
+    if ((Drafts.unsaved(doc) || doc.again) && overtaken()) doc.stale = true
     if (Drafts.calledOff(doc)) { relist(); Qt.callLater(ed.moveOn) }
     if (unsaved || Drafts.unsaved(doc)) justSaved = false
     if (Drafts.keep(doc)) draftTick++
@@ -231,7 +231,7 @@ Column {
   }
   // The last reading says it is not the note that was seen.
   function overtaken() {
-    if (creating || saving || doc.disk === null || !reading || !reading.current || entry === null) return false
+    if (creating || doc.sent !== null || doc.disk === null || !reading || !reading.current || entry === null) return false
     return entry.rev !== noteRev || reading.readersArg(entry.readers) !== reading.readersArg(noteReaders)
   }
   // After each new reading of the notes, and when the box is left. Where the
@@ -306,7 +306,7 @@ Column {
     if (what === "show" && showHistory) loadHistory()
   }
   // Who would get it is said for as long as Keep mine can be pressed.
-  readonly property string conflictText: conflictRev >= 0 ? clash() : ""
+  readonly property string conflictText: tick >= 0 && conflictRev >= 0 ? clash() : ""
   function clash() {
     var by = reading.who(doc.theirs.readers)
     return doc.creating
@@ -451,7 +451,7 @@ Column {
     if (typeof d.rev !== "number" || typeof d.text !== "string") return
     var what = Drafts.learn(doc, { name: tag.name, text: d.text, rev: d.rev,
                                    readers: d.readers === undefined ? null : d.readers })
-    if (what === "theirs" || !creating) noteNote = ""
+    if (what === "theirs" || !doc.creating) noteNote = ""
     paint()
     draftTick++
   }

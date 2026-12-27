@@ -167,6 +167,8 @@ reloadTheirs(); """
     assert got[:3] == [True, "s9", 1] and "kept" in got[3]
     got = run(names, start + 'took({exists: true, stamp: "s9", full: "", problem: "rules.md could not be read: x"}); ' + end)
     assert got[:3] == [True, "s9", 1] and "could not be read" in got[3]
+    got = run(names, start + 'took({exists: true, stamp: "s9", full: "the start", partial: true}); ' + end)
+    assert got[:3] == [True, "s9", 1] and "too large" in got[3]
     assert run(names, start + 'took({exists: true, stamp: "s9", full: "theirs"}); ' + end) == [False, "", 0, ""]
 
 

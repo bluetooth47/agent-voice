@@ -348,3 +348,29 @@ def test_the_same_words_typed_again_over_a_newer_text_are_an_edit():
 put("sora", "n", "A"); open("sora", "n"); type("B"); ed.save(); runAll(); blur(); put("sora", "n", "C"); poll();
 var shown = box.text; type("B"); blur(); runAll(); console.log(JSON.stringify([shown, disk["sora/n"].text]));""")
     assert got == ["C", "B"]
+
+
+def test_the_same_words_after_a_save_was_called_off_are_saved():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); ed.paused = true; type("B"); blur(); type("A"); ed.paused = false; ed.pump(); runAll();
+type("B"); blur(); runAll(); console.log(JSON.stringify([disk["sora/n"].text, kept()]));""")
+    assert got == ["B", []]
+
+
+def test_a_change_seen_while_a_save_waits_is_not_forgotten_by_typing_back():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); ed.paused = true; type("B"); blur(); put("sora", "n", "C"); poll(); type("A");
+ed.paused = false; ed.pump(); blur(); runAll(); poll();
+console.log(JSON.stringify([box.text, kept().length, disk["sora/n"].text]));""")
+    assert got == ["A", 1, "C"]
+
+
+def test_the_readers_named_beside_keep_mine_are_the_ones_it_would_go_to():
+    """Its words are a QML binding: `tick` is what makes it follow doc.theirs
+    when readers change and the rev does not."""
+    assert "conflictText: tick >= 0 && " in EDITOR.read_text()
+    got = drive("""
+put("communal", "n", "one", ["main"]); open("communal", "n"); type("secret"); disk["communal/n"].readers = ["main", "sora"];
+blur(); runAll(); disk["communal/n"].readers = "all"; ed.leave(); open("communal", "n");
+console.log(JSON.stringify([ed.conflictText.indexOf("read by every agent") > 0, disk["communal/n"].text]));""")
+    assert got == [True, "one"]

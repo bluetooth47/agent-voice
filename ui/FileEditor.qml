@@ -369,7 +369,10 @@ Column {
   // The file as `agents show` gives it.
   function took(f) {
     // Nothing to show in its place: what was typed stays, and so does the choice.
-    if (fe.reloading && /could not be read/.test(String(f.problem || ""))) { fe.unread(String(f.problem)); return }
+    if (fe.reloading && (f.partial === true || /could not be read/.test(String(f.problem || "")))) {
+      fe.unread(f.partial === true ? fe.file + " is too large to be read whole" : String(f.problem))
+      return
+    }
     fe.exists = f.exists === true && f.stamp !== "missing"
     fe.saved = String(f.full !== undefined ? f.full : (f.text || ""))
     fe.stamp = String(f.stamp || "missing")

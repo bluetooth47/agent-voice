@@ -61,6 +61,7 @@ function untried(d) { return unsaved(d) && d.tried !== d.text && !(d.creating &&
 // List it or let it go. True when that changed the list.
 function keep(d) {
   var at = list.indexOf(d), wanted = unsaved(d) || d.sent !== null || d.again
+  if (!wanted) d.tried = null            // the same words typed again are a new edit
   if (wanted === (at >= 0)) return false
   if (wanted) list.push(d); else list.splice(at, 1)
   return true
@@ -165,7 +166,7 @@ function learn(d, got) {
     d.disk = got; d.text = got.text; d.theirs = null; d.tried = null
     return "show"
   }
-  d.theirs = got
+  d.theirs = got; d.lost = null
   return "theirs"
 }
 // Keep mine: theirs has been told of, so it is what the next write is based on.

@@ -180,6 +180,7 @@ Column {
     if (c === null) return
     if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     if (reading.got === null) { note = "The notes cannot be read now, so nothing was combined."; return }
+    combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, ["--json"])
     confirming = c
     reading.refresh()
   }
@@ -197,7 +198,6 @@ Column {
     combiner.into = c.into
     combiner.scope = scope
     combiner.out = ""; combiner.errText = ""; combiner.done = false
-    combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, ["--json"])
     combiner.running = true
   }
   function combineDone() {
