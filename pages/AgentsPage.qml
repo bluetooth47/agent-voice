@@ -31,7 +31,50 @@ Column {
 
   required property var s
 
-  spacing: Style.space(12)
+  spacing: Style.space(slim ? 8 : 12)
+
+  // --- full or slim -------------------------------------------------------------
+  // In a short window the roster is one slim row, so that the tab has most of
+  // it. "Short" is what would be left for the tab under the full cards. It is
+  // worked out from the window, the width and the number of agents, never from
+  // what is drawn, so the two shapes cannot chase each other; and it takes a
+  // little more room to go back to full than it took to leave it, so a drag
+  // held at the edge does not flicker.
+  readonly property real viewHeight: s.pageScroll ? s.pageScroll.height : 0
+  function fullRosterHeight(width) {
+    var n = s.voiceAgents.length + 1
+    var narrow = width < Style.space(500)
+    var across = narrow ? width : width - Style.space(72) * 2
+    var columns = Math.max(1, Math.min(n, Math.floor((across + Style.space(8)) / Style.space(narrow ? 158 : 223))))
+    var rows = Math.ceil(n / columns)
+    return rows * Style.space(narrow ? 40 : 104) + (rows - 1) * Style.space(8) + (narrow ? Style.space(52) : 0)
+  }
+  // Under the roster: the title, the tab strip and the gaps between them.
+  readonly property real tabRoom: viewHeight - Style.space(120) - fullRosterHeight(width)
+  // The least there would be a little narrower, here and a little wider. A
+  // column more or less changes the full roster by a whole row, and leaving
+  // the narrow layout makes it taller, so going back to full asks for all
+  // three.
+  readonly property real tabRoomAround: Math.min(tabRoom,
+      viewHeight - Style.space(120) - fullRosterHeight(width - Style.space(24)),
+      viewHeight - Style.space(120) - fullRosterHeight(width + Style.space(24)))
+  property bool slim: false
+  function reslim() {
+    if (viewHeight <= 0 || width <= 0) return
+    var next = slim ? tabRoomAround < Style.space(390) : tabRoom < Style.space(360)
+    if (next === slim) return
+    slim = next
+    refocus.restart()
+  }
+  onTabRoomChanged: reslim()
+  onTabRoomAroundChanged: reslim()
+  // What was being typed in the tab moved with the roster's height: the page
+  // follows it, as it does when the focus moves.
+  Timer {
+    id: refocus
+    interval: 30
+    onTriggered: if (page.s.pageScroll && page.s.pageScroll.followFocus) page.s.pageScroll.followFocus()
+  }
 
   // --- which agent ------------------------------------------------------------
   // Remembered on the overlay (s.detailsAgent, s.detailsTab), so leaving the
@@ -131,7 +174,7 @@ Column {
   // A half-chosen endpoint is this visit's only.
   property bool built: false
   property int agentCount: 0
-  Component.onCompleted: { s.mainEndpointChosen = false; openLinked(); agentCount = s.voiceAgents.length; built = true; renewSetup() }
+  Component.onCompleted: { s.mainEndpointChosen = false; openLinked(); agentCount = s.voiceAgents.length; built = true; renewSetup(); reslim() }
   onTargetChanged: if (built) renewSetup()
   // Two entries sharing an id are two agents, and Setup is built for one of
   // them: a pick, a link or a change to the list can swap which is chosen
@@ -163,15 +206,26 @@ Column {
                 speed: 0, narration: "", level: "ask", projectDir: "" })
     s.put("voiceAgents", list)
     s.folders.create(id)
+    making = id
+    makingLimit.restart()
     s.detailsTab = "setup"
     s.focusAgent = id                   // chosen by openLinked; the tour reads it
+  }
+  // The new agent's folder is on its way: not yet "has no folder". Over once
+  // the folder is read, the making failed, or it has taken too long.
+  property string making: ""
+  Timer { id: makingLimit; interval: 10000; onTriggered: page.making = "" }
+  Connections {
+    target: page.s.folders
+    function onFoldersChanged() { if (page.s.folders.folders[page.making] !== undefined) page.making = "" }
+    function onNoteChanged() { if (page.s.folders.note !== "") page.making = "" }
   }
   function setEnabled(index, value) { s.updateAgent(index, "enabled", value) }
 
   PageHeader {
     width: parent.width
     title: "Agents"
-    subtitle: "Who answers, what each one may do, and what it is told."
+    subtitle: page.slim ? "" : "Who answers, what each one may do, and what it is told."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -185,13 +239,18 @@ Column {
     property string tip: ""
     property bool lit: false
     property bool dashed: false
+    // One line, for a tile stacked on another.
+    property bool small: false
+    // What a screen reader calls it, where the label is a sign.
+    property string spoken: ""
+    property color noteColor: page.s.dim
     property color foreground: page.s.foreground
     property color accent: page.s.accent
     property string fontFamily: page.s.fontFamily
     signal clicked()
 
-    implicitWidth: Math.max(Style.space(64), words.implicitWidth + Style.space(16))
-    implicitHeight: words.implicitHeight + Style.space(10)
+    implicitWidth: Math.max(Style.space(small ? 28 : 56), words.implicitWidth + Style.space(small ? 8 : 16))
+    implicitHeight: words.implicitHeight + Style.space(small ? 2 : 10)
     radius: Style.cornerRadius
     opacity: enabled ? 1 : 0.5
     color: Qt.rgba(foreground.r, foreground.g, foreground.b, lit ? 0.08 : dashed ? 0 : 0.03)
@@ -200,7 +259,7 @@ Column {
                   : Qt.rgba(foreground.r, foreground.g, foreground.b, area.containsMouse ? 0.4 : dashed ? 0.3 : 0.16)
     activeFocusOnTab: enabled
     Accessible.role: Accessible.Button
-    Accessible.name: tile.label + " " + tile.note
+    Accessible.name: tile.spoken !== "" ? tile.spoken : tile.label + " " + tile.note
     Accessible.description: tile.tip
     Accessible.focusable: true
     Accessible.onPressAction: tile.clicked()
@@ -226,8 +285,9 @@ Column {
       }
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
+        visible: !tile.small
         text: tile.note
-        color: page.s.dim
+        color: tile.noteColor
         font.family: tile.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -243,85 +303,253 @@ Column {
   }
 
   // All | the cards, as many across as fit | Add. Narrow, the two ends go
-  // under the cards and a card keeps to its first line.
+  // under the cards and a card keeps to its first line. Slim, it is one row
+  // at any width: the cards scroll sideways between All and Add, the chosen
+  // one stays in sight, and where there is no room beside it All and Add are
+  // stacked.
   Item {
     id: roster
     objectName: "roster"
     width: parent.width
     readonly property bool narrow: width < Style.space(500)
-    readonly property real gap: Style.space(8)
-    readonly property real cardsHeight: cards.implicitHeight
-    height: narrow ? cardsHeight + gap + allTile.implicitHeight : Math.max(cardsHeight, allTile.implicitHeight)
+    readonly property bool stacked: page.slim && width < Style.space(330)
+    readonly property real gap: Style.space(page.slim ? 6 : 8)
+    // Slim, the cards are as tall as the roster, so their own height is asked.
+    readonly property real cardsHeight: page.slim ? cards.rowHeight(0) : cards.implicitHeight
+    // The end tiles' width, and what lies between them.
+    readonly property real endWidth: stacked ? Math.max(allTile.implicitWidth, addTile.implicitWidth)
+                                             : Math.max(allTile.implicitWidth, addRow.implicitWidth)
+    readonly property real between: width - (endWidth + gap) * (stacked ? 1 : 2)
+    readonly property int count: page.s.voiceAgents.length + 1
+    // Slim cards are all one width, and a whole number of them fills the
+    // row, so none is cut in half.
+    function across(room) {
+      var n = Math.floor((room + gap) / (Style.space(128) + gap))
+      return n >= 2 ? n : Math.max(1, Math.min(2, Math.floor((room + gap) / (Style.space(104) + gap))))
+    }
+    readonly property bool overflowing: page.slim && count > across(between)
+    // Arrows where they leave room for two cards; else All says what is out of
+    // sight.
+    readonly property bool arrows: overflowing && between >= Style.space(330)
+    readonly property real arrowWidth: Style.space(34)
+    readonly property real stripRoom: Math.max(0, between - (arrows ? (arrowWidth + gap) * 2 : 0))
+    readonly property int shown: Math.min(count, across(stripRoom))
+    readonly property real slimCell: Math.floor((stripRoom - gap * (shown - 1)) / Math.max(1, shown))
+    // With one card's room, the chosen one cannot also stay over the others.
+    readonly property bool held: shown >= 2
+    // An arrow that goes must not take the keyboard with it, out of sight.
+    onArrowsChanged: {
+      if (arrows || !(before.activeFocus || after.activeFocus)) return
+      var it = cardList.itemAt(Math.max(0, strip.chosenIndex))
+      if (it) it.forceActiveFocus()
+    }
+    height: page.slim ? (stacked ? Math.max(cardsHeight, allTile.implicitHeight + addTile.implicitHeight + Style.space(2))
+                                 : Math.max(cardsHeight, allTile.implicitHeight))
+            : narrow ? cardsHeight + gap + allTile.implicitHeight : Math.max(cardsHeight, allTile.implicitHeight)
+
+    // The agents with something wrong that are out of sight on one side
+    // (-1 before, 1 after): { count, wrong }.
+    function hidden(side) {
+      var out = { count: 0, wrong: 0 }
+      if (!overflowing) return out
+      var left = strip.contentX, right = left + strip.width
+      // The card the chosen one lies over is out of sight too.
+      var over = -1
+      if (held && strip.chosenIndex >= 0) {
+        var at = strip.first()
+        if (strip.chosenIndex < at) over = at
+        else if (strip.chosenIndex > at + shown - 1) over = at + shown - 1
+      }
+      var sel = strip.chosenIndex
+      for (var i = 0; i < cardList.count; i++) {
+        var it = cardList.itemAt(i) as AgentRosterCard
+        if (!it || (held && i === sel)) continue
+        var middle = it.x + it.width / 2
+        var under = i === over && (over === strip.first() ? side < 0 : side > 0)
+        if (!under && (side < 0 ? middle >= left : middle <= right)) continue
+        out.count++
+        if (it.flag !== "") out.wrong++
+      }
+      return out
+    }
+    readonly property var hiddenBefore: hidden(-1)
+    readonly property var hiddenAfter: hidden(1)
 
     Tile {
       id: allTile
       objectName: "roster-all"
+      readonly property int unseen: roster.overflowing && !roster.arrows
+                                    ? roster.hiddenBefore.wrong + roster.hiddenAfter.wrong : 0
       x: 0
-      y: roster.narrow ? roster.cardsHeight + roster.gap : 0
-      width: roster.narrow ? (roster.width - roster.gap) / 2 : Math.max(implicitWidth, addRow.implicitWidth)
-      height: roster.narrow ? implicitHeight : roster.height
-      label: "All"
-      note: (page.s.voiceAgents.length + 1) + " · trash"
+      y: !page.slim && roster.narrow ? roster.cardsHeight + roster.gap : 0
+      width: page.slim ? roster.endWidth : roster.narrow ? (roster.width - roster.gap) / 2 : roster.endWidth
+      height: roster.stacked ? (roster.height - Style.space(2)) / 2
+              : !page.slim && roster.narrow ? implicitHeight : roster.height
+      small: roster.stacked
+      label: unseen > 0 && roster.stacked ? "All ⚠" : "All"
+      note: unseen > 0 ? "⚠ " + unseen + " unseen" : (page.s.voiceAgents.length + 1) + " · trash"
+      noteColor: unseen > 0 ? page.s.urgent : page.s.dim
       tip: "Every agent, the removed ones, and folders no agent uses"
       lit: page.all
       onClicked: page.pickTab("all")
     }
 
-    Grid {
-      id: cards
-      x: roster.narrow ? 0 : allTile.width + roster.gap
-      width: roster.narrow ? roster.width : roster.width - (allTile.width + roster.gap) * 2
-      columnSpacing: roster.gap
-      rowSpacing: roster.gap
-      readonly property real least: roster.narrow ? Style.space(150) : Style.space(215)
-      columns: Math.max(1, Math.min(cardList.count, Math.floor((width + columnSpacing) / (least + columnSpacing))))
-      readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
-      // A row is as tall as its tallest card.
-      function rowHeight(i) {
-        var first = Math.floor(i / columns) * columns, h = 0
-        for (var k = first; k < Math.min(first + columns, cardList.count); k++) {
-          var it = cardList.itemAt(k)
-          if (it) h = Math.max(h, it.implicitHeight)
-        }
-        return h
+    // How many are out of sight on one side, and a way to them.
+    component Arrow: Tile {
+      property int side: 1
+      readonly property var out: side < 0 ? roster.hiddenBefore : roster.hiddenAfter
+      visible: roster.arrows
+      width: roster.arrowWidth
+      height: roster.height
+      // Dimmed, not disabled, at an end: a disabled button would drop the
+      // keyboard of whoever had just pressed it for the last time.
+      opacity: out.count > 0 ? 1 : 0.5
+      label: side < 0 ? "‹" : "›"
+      note: out.wrong > 0 ? "⚠ " + out.wrong : out.count > 0 ? String(out.count) : " "
+      noteColor: out.wrong > 0 ? page.s.urgent : page.s.dim
+      spoken: (side < 0 ? "Earlier agents: " : "Later agents: ") + out.count + " out of sight" +
+              (out.wrong > 0 ? ", " + out.wrong + " with a problem or warning" : "")
+      tip: spoken
+      onClicked: strip.page(side)
+    }
+    Arrow {
+      id: before
+      side: -1
+      x: strip.x - width - roster.gap
+    }
+    Arrow {
+      id: after
+      side: 1
+      x: strip.x + strip.width + roster.gap
+    }
+
+    Flickable {
+      id: strip
+      readonly property int chosenIndex: page.all ? -1 : now.index + 1
+      x: !page.slim && roster.narrow ? 0
+         : roster.endWidth + roster.gap + (roster.arrows ? roster.arrowWidth + roster.gap : 0)
+      width: page.slim ? roster.stripRoom : roster.narrow ? roster.width : roster.between
+      height: page.slim ? roster.height : roster.cardsHeight
+      contentWidth: page.slim ? Math.max(width, cards.implicitWidth) : width
+      contentHeight: height
+      clip: page.slim
+      interactive: page.slim && contentWidth > width + 1
+      flickableDirection: Flickable.HorizontalFlick
+      boundsBehavior: Flickable.StopAtBounds
+
+      readonly property real step: roster.slimCell + roster.gap
+      // Which card is at the left edge, in whole cards.
+      function first() { return step > 0 ? Math.round(contentX / step) : 0 }
+      function scrollTo(n) { contentX = Math.max(0, Math.min(n, roster.count - roster.shown)) * step }
+      // Scrolls so card `i` is in the row and clear of the chosen one, which
+      // may be lying over an end.
+      function reveal(i) {
+        if (!page.slim) { contentX = 0; return }
+        var c = roster.held ? chosenIndex : -1
+        var lead = c >= 0 && c < i ? 1 : 0
+        var trail = c > i ? 1 : 0
+        var at = first()
+        if (i >= 0 && i - lead < at) at = i - lead
+        else if (i >= 0 && i + trail > at + roster.shown - 1) at = i + trail - roster.shown + 1
+        scrollTo(at)
       }
-      Repeater {
-        id: cardList
-        // By count, not by the list. `s.voiceAgents` is a new array after
-        // every save of any setting, and a Repeater handed a new array
-        // rebuilds every delegate, focus and all.
-        model: page.s.voiceAgents.length + 1
-        delegate: AgentRosterCard {
-          id: rosterCard
-          required property int index
-          readonly property int at: index - 1
-          AgentContext {
-            id: who
-            s: page.s
-            agentId: rosterCard.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[rosterCard.at] || {})
-            at: rosterCard.at
+      // The card with the keyboard, else the chosen one.
+      function show() {
+        for (var i = 0; i < cardList.count; i++) {
+          var it = cardList.itemAt(i) as AgentRosterCard
+          if (it && it.holdsFocus) { reveal(i); return }
+        }
+        reveal(chosenIndex)
+      }
+      // A row along, the way the arrow points.
+      function page(side) { scrollTo(first() + side * Math.max(1, roster.shown - 1)) }
+      // Another agent chosen. Where it can lie over an end it is in sight
+      // already, so the card with the keyboard stays; else it takes the row.
+      onChosenIndexChanged: Qt.callLater(function() {
+        if (roster.held) strip.show()
+        else strip.reveal(strip.chosenIndex)
+      })
+      onWidthChanged: Qt.callLater(show)
+      onStepChanged: Qt.callLater(show)
+      onContentWidthChanged: Qt.callLater(show)
+      onMovementEnded: scrollTo(first())
+      WheelHandler {
+        // A plain mouse wheel, only where there are no arrows to press.
+        enabled: roster.overflowing && !roster.arrows
+        acceptedDevices: PointerDevice.Mouse
+        onWheel: function(e) {
+          strip.scrollTo(strip.first() + (e.angleDelta.y < 0 ? 1 : -1))
+        }
+      }
+
+      Grid {
+        id: cards
+        width: page.slim ? implicitWidth : strip.width
+        columnSpacing: roster.gap
+        rowSpacing: roster.gap
+        readonly property real least: roster.narrow ? Style.space(150) : Style.space(215)
+        columns: page.slim ? Math.max(1, cardList.count)
+                 : Math.max(1, Math.min(cardList.count, Math.floor((strip.width + columnSpacing) / (least + columnSpacing))))
+        readonly property real cell: page.slim ? 0 : (strip.width - columnSpacing * (columns - 1)) / columns
+        // A row is as tall as its tallest card.
+        function rowHeight(i) {
+          var first = Math.floor(i / columns) * columns, h = 0
+          for (var k = first; k < Math.min(first + columns, cardList.count); k++) {
+            var it = cardList.itemAt(k)
+            if (it) h = Math.max(h, it.implicitHeight)
           }
-          objectName: "roster-" + who.agentId
-          width: cards.cell
-          height: Math.max(implicitHeight, cards.rowHeight(index))
-          compact: roster.narrow
-          main: who.isMain
-          name: who.label
-          wake: who.wake
-          status: who.on ? who.status : roster.narrow ? "off" : "switched off"
-          tone: who.on ? page.s.statusTone(who.status) : "idle"
-          chips: who.chips
-          problem: who.problem
-          warning: who.ruleOfTwo
-          chosen: !page.all && page.target === who.agentId && now.index === rosterCard.at
-          switchable: !who.isMain
-          on: who.on
-          foreground: page.s.foreground
-          accent: page.s.accent
-          urgent: page.s.urgent
-          fontFamily: page.s.fontFamily
-          onPicked: page.pick(rosterCard.at)
-          onSwitched: page.setEnabled(rosterCard.at, !who.on)
+          return h
+        }
+        onPositioningComplete: if (page.slim) Qt.callLater(strip.show)
+        Repeater {
+          id: cardList
+          // By count, not by the list. `s.voiceAgents` is a new array after
+          // every save of any setting, and a Repeater handed a new array
+          // rebuilds every delegate, focus and all.
+          model: page.s.voiceAgents.length + 1
+          delegate: AgentRosterCard {
+            id: rosterCard
+            required property int index
+            readonly property int at: index - 1
+            AgentContext {
+              id: who
+              s: page.s
+              agentId: rosterCard.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[rosterCard.at] || {})
+              at: rosterCard.at
+            }
+            objectName: "roster-" + who.agentId
+            width: page.slim ? roster.slimCell : cards.cell
+            height: page.slim ? roster.height : Math.max(implicitHeight, cards.rowHeight(index))
+            compact: roster.narrow
+            slim: page.slim
+            backing: Qt.rgba(page.s.background.r, page.s.background.g, page.s.background.b, 1)
+            // The chosen card stays in sight: it lies over its neighbours at
+            // whichever edge it would have left by.
+            z: chosen ? 1 : 0
+            transform: Translate {
+              x: page.slim && roster.held && rosterCard.chosen
+                 ? Math.max(strip.contentX, Math.min(rosterCard.x, strip.contentX + strip.width - rosterCard.width)) - rosterCard.x : 0
+            }
+            // Its switch's focus too: never a switch worked out of sight.
+            onHoldsFocusChanged: if (holdsFocus) strip.reveal(index)
+            main: who.isMain
+            name: who.label
+            wake: who.wake
+            status: who.on ? who.status : roster.narrow || page.slim ? "off" : "switched off"
+            tone: who.on ? page.s.statusTone(who.status) : "idle"
+            chips: who.chips
+            problem: who.problem
+            warning: who.ruleOfTwo
+            chosen: !page.all && page.target === who.agentId && now.index === rosterCard.at
+            switchable: !who.isMain
+            on: who.on
+            foreground: page.s.foreground
+            accent: page.s.accent
+            urgent: page.s.urgent
+            fontFamily: page.s.fontFamily
+            onPicked: page.pick(rosterCard.at)
+            onSwitched: page.setEnabled(rosterCard.at, !who.on)
+          }
         }
       }
     }
@@ -333,14 +561,16 @@ Column {
       readonly property bool full: page.s.voiceAgents.length >= page.s.maxAgents
       implicitWidth: addTile.implicitWidth
       width: allTile.width
-      x: roster.width - width
-      y: allTile.y
+      x: roster.stacked ? 0 : roster.width - width
+      y: roster.stacked ? allTile.height + Style.space(2) : allTile.y
       height: allTile.height
       Tile {
         id: addTile
         objectName: "addAgent"
         anchors.fill: parent
-        label: addRow.full ? "Full" : "+ Add"
+        small: roster.stacked
+        label: addRow.full ? "Full" : roster.stacked ? "+" : "+ Add"
+        spoken: (addRow.full ? "Full " : "+ Add ") + note
         note: addRow.full ? page.s.maxAgents + " at most" : "agent"
         tip: "Each is woken by its own name and keeps its own conversation. They can work " +
              "at the same time; they speak one at a time, and never over you."
@@ -461,7 +691,7 @@ Column {
   // The daemon makes any missing folder when it starts, too.
   Notice {
     objectName: "noFolder"
-    words: page.all || !now.folderMissing || now.reserved ? ""
+    words: page.all || !now.folderMissing || now.reserved || now.agentId === page.making ? ""
            : now.label + " has no folder yet, so its role, notes and skills have nowhere to live."
     tone: "alert"
     action: "Make its folder"

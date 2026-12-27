@@ -6,6 +6,10 @@ import qs.Commons as Commons
 // name and wake phrase, what it is doing, its settings as pills, its On
 // switch, and what is wrong with it. A click, Enter or Space opens it.
 //
+// `slim` is for a short window: two small lines (name over status, or over
+// the mark for what is wrong) and the switch. The rest is in the tooltip, on
+// hover or keyboard focus, and in the screen reader's description.
+//
 //   AgentRosterCard {
 //     objectName: "roster-sora"
 //     name: "Sora"; wake: "sora"; status: "idle"; tone: "active"
@@ -31,6 +35,9 @@ Rectangle {
   property bool switchable: false
   // A narrow roster: the name, the state and the switch.
   property bool compact: false
+  property bool slim: false
+  // Opaque, under a slim card that can stay put over its neighbours.
+  property color backing: "transparent"
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -41,27 +48,60 @@ Rectangle {
   signal picked()
   signal switched()
 
-  readonly property real pad: Style.space(9)
-
+  readonly property real pad: Style.space(slim ? 6 : 9)
+  // What stops it, else what to look out for: said on a slim card in place
+  // of its state.
+  readonly property string flag: problem !== "" ? "⚠ problem" : warning !== "" ? "⚠ risk" : ""
+  // Room is kept for the longest state, so a card does not change shape
+  // each time the agent starts or stops thinking.
+  readonly property real statusRoom: Math.max(statusMetrics.advanceWidth, longest.advanceWidth)
+  TextMetrics { id: statusMetrics; font.family: card.fontFamily; font.pixelSize: Style.font.caption; text: card.status }
+  TextMetrics { id: longest; font.family: card.fontFamily; font.pixelSize: Style.font.caption; text: "transcribing" }
+  TextMetrics { id: nameMetrics; font: nameText.font; text: card.name }
   implicitWidth: Style.space(220)
   implicitHeight: body.implicitHeight + pad * 2
   radius: Style.cornerRadius
-  color: Qt.rgba(foreground.r, foreground.g, foreground.b, chosen ? 0.08 : 0.03)
-  border.width: 1
-  border.color: activeFocus ? accent
-                : chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.6)
+  // The chosen card is the only one filled and framed in the accent, so that
+  // nothing else in the row is taken for it: a problem or risk is a bar and
+  // a word in the urgent colour, and the keyboard alone a thin frame.
+  readonly property color wash: chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
+                                       : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.03)
+  color: slim && backing.a > 0 ? Qt.tint(backing, wash) : wash
+  border.width: chosen ? Math.max(2, Style.space(2)) : 1
+  border.color: activeFocus || chosen ? accent
                 : Qt.rgba(foreground.r, foreground.g, foreground.b, hover.hovered ? 0.4 : 0.16)
 
   activeFocusOnTab: true
   Accessible.role: Accessible.PageTab
   Accessible.name: name + (main ? ", main agent" : "") + (chosen ? ", open" : "")
-  Accessible.description: problem !== "" ? problem : warning !== "" ? warning : status
+  Accessible.description: slim ? details : problem !== "" ? problem : warning !== "" ? warning : status
   Accessible.focusable: true
   Accessible.selected: chosen
   Accessible.onPressAction: card.picked()
-  Keys.onReturnPressed: card.picked()
-  Keys.onEnterPressed: card.picked()
-  Keys.onSpacePressed: card.picked()
+  Keys.onReturnPressed: { card.clicked = true; card.picked() }
+  Keys.onEnterPressed: { card.clicked = true; card.picked() }
+  Keys.onSpacePressed: { card.clicked = true; card.picked() }
+
+  // Everything a slim card leaves out.
+  readonly property string details: {
+    var out = [name + (wake !== "" ? " “" + wake + "”" : "") + (main ? " · main, always on" : "") + " · " + status]
+    var pills = (chips || []).map(function(c) { return String(c.text || "") })
+    if (pills.length > 0) out.push(pills.join(" · "))
+    if (problem !== "") out.push("⚠ " + problem)
+    if (warning !== "") out.push("⚠ " + warning)
+    return out.join("\n")
+  }
+  // The focus on the card or on its switch.
+  readonly property bool holdsFocus: activeFocus || toggle.activeFocus
+  // Picking leaves the focus on the card, and a tooltip raised by that would
+  // lie over the tab just opened: only a focus that has not picked raises it.
+  property bool clicked: false
+  onActiveFocusChanged: if (!activeFocus) clicked = false
+  Tip {
+    tipText: card.details
+    shown: card.slim && !switchHover.hovered && (hover.hovered || (card.activeFocus && !card.clicked))
+    fontFamily: card.fontFamily
+  }
 
   HoverHandler { id: hover }
   // Under everything, so the switch and the pills' tooltips keep theirs. The
@@ -70,14 +110,35 @@ Rectangle {
   MouseArea {
     anchors.fill: parent
     cursorShape: Qt.PointingHandCursor
-    onClicked: { card.forceActiveFocus(); card.picked() }
+    onClicked: { card.clicked = true; card.forceActiveFocus(); card.picked() }
   }
 
   Rectangle {
     visible: card.chosen
     width: parent.width
-    height: Math.max(2, Style.space(2))
+    height: Math.max(3, Style.space(4))
     color: card.accent
+  }
+
+  // A bar down the side of a slim card with something wrong: the chosen
+  // one's mark is along the top, so the two are never taken for each other.
+  Rectangle {
+    visible: card.slim && card.flag !== ""
+    width: Math.max(3, Style.space(3))
+    height: parent.height
+    color: card.urgent
+  }
+
+  // The chosen card is framed already, so the keyboard on it is a second
+  // ring inside the frame.
+  Rectangle {
+    visible: card.chosen && card.activeFocus
+    anchors.fill: parent
+    anchors.margins: card.border.width + 1
+    radius: card.radius
+    color: "transparent"
+    border.width: 1
+    border.color: card.foreground
   }
 
   Column {
@@ -89,13 +150,22 @@ Rectangle {
     opacity: card.on ? 1 : 0.6
 
     Item {
+      id: head
       width: parent.width
-      height: Math.max(nameText.implicitHeight, toggle.implicitHeight)
+      // The state goes under the name on a slim card, and on a full one too
+      // narrow for both: the name is never cut to make room for a state.
+      readonly property bool stacked: card.slim || dot.width + Style.space(7) + nameMetrics.advanceWidth
+          + Style.space(6) + card.statusRoom + Style.space(6)
+          + (card.switchable ? toggle.implicitWidth + Style.space(6) : 0)
+          + (mainPill.visible ? mainPill.implicitWidth + Style.space(6) : 0) > width
+      readonly property real line: Math.max(nameText.implicitHeight + (stacked && !card.slim ? stateBelow.implicitHeight : 0),
+                                            toggle.visible ? toggle.implicitHeight : 0)
+      height: card.slim ? Math.max(nameText.implicitHeight + stateBelow.implicitHeight, line) : line
 
       Rectangle {
         id: dot
         anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: nameText.verticalCenter
         width: Style.space(8)
         height: width
         radius: width / 2
@@ -108,7 +178,8 @@ Rectangle {
         id: nameText
         anchors.left: dot.right
         anchors.leftMargin: Style.space(7)
-        anchors.verticalCenter: parent.verticalCenter
+        y: head.stacked ? Math.round((head.height - implicitHeight - stateBelow.implicitHeight) / 2)
+                        : Math.round((head.height - implicitHeight) / 2)
         // The name gives way last: only the state and the switch are kept
         // clear of it.
         width: Math.min(implicitWidth, Math.max(0, right.x - x - Style.space(6)))
@@ -124,13 +195,27 @@ Rectangle {
         id: wakeText
         anchors.left: nameText.right
         anchors.leftMargin: Style.space(6)
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: nameText.verticalCenter
         width: Math.max(0, Math.min(implicitWidth, right.x - x - Style.space(6)))
-        visible: !card.compact && card.wake !== "" && width > Style.space(24)
+        visible: !card.compact && !card.slim && card.wake !== "" && width > Style.space(24)
         text: "“" + card.wake + "”"
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: card.dim
+        font.family: card.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        id: stateBelow
+        visible: head.stacked
+        anchors.left: nameText.left
+        anchors.top: nameText.bottom
+        width: Math.max(0, right.x - x - Style.space(4))
+        text: card.slim && card.flag !== "" ? card.flag : card.status
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: card.slim && card.flag !== "" ? card.urgent : card.dim
+        font.bold: card.slim && card.flag !== ""
         font.family: card.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -140,8 +225,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(6)
         Pill {
+          id: mainPill
           anchors.verticalCenter: parent.verticalCenter
-          visible: card.main && !card.compact
+          visible: card.main && !card.compact && !card.slim
           text: "main"
           tone: "busy"
           tooltip: "Always on: something has to answer “" + card.wake + "”."
@@ -152,6 +238,7 @@ Rectangle {
         }
         Text {
           anchors.verticalCenter: parent.verticalCenter
+          visible: !head.stacked
           text: card.status
           textFormat: Text.PlainText
           color: card.dim
@@ -187,7 +274,7 @@ Rectangle {
 
     Flow {
       width: parent.width
-      visible: !card.compact
+      visible: !card.compact && !card.slim
       spacing: Style.space(4)
       Repeater {
         model: card.chips
@@ -209,7 +296,7 @@ Rectangle {
     // open, and in the All view.
     Text {
       width: parent.width
-      visible: card.problem !== ""
+      visible: !card.slim && card.problem !== ""
       text: "⚠ " + card.problem
       textFormat: Text.PlainText
       elide: Text.ElideRight
@@ -219,11 +306,11 @@ Rectangle {
     }
     Text {
       width: parent.width
-      visible: card.warning !== ""
+      visible: !card.slim && card.warning !== ""
       text: "⚠ " + card.warning
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: card.accent
+      color: card.urgent
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }
