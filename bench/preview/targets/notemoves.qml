@@ -214,7 +214,7 @@ ShellRoot {
       step("a new Communal note is read by no agent",
            function() { editor().nameInput.text = "gifts"; box().reset("Ideas for gifts."); editor().save("Ideas for gifts.") },
            function() { return readers("communal", "gifts") === "[]" && named("Theo reads gifts") !== null &&
-                               !ticked("Theo reads gifts") && says("Read by no agent") })
+                               !ticked("Theo reads gifts") && !ticked("Sora reads gifts") && !ticked("Every agent reads gifts") })
       step("search finds a note by its text", function() {
              var f = find(content(), function(i) { return i.placeholder === "Search every note" })
              f.text = "heap"; f.searched("heap") },

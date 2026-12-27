@@ -102,6 +102,7 @@ Column {
     var to = every ? "every agent, new ones too"
              : job.kind === "copy" ? label(job.change)
              : reading.join(job.ids.filter(function(i) { return !reading.reads(n, i) }).map(function(i) { return mover.label(i) }))
+    var why = String(error.message).replace(/: run it again with --confirm once you are sure$/, "")
     var lines = [{ label: "Note", value: n.name },
                  { label: "Read now by", value: reading.who(n.readers) },
                  { label: job.kind === "copy" ? "The copy is read by" : "Will also be read by", value: to || "no one new" },
@@ -113,7 +114,7 @@ Column {
                           : (job.kind === "copy" ? "Copy " + n.name + " to " + label(job.change) + "?"
                                                  : "Share " + n.name + "?"),
              lines: lines,
-             warning: String(error.message).replace(/: run it again with --confirm once you are sure$/, "") +
+             warning: why.charAt(0).toUpperCase() + why.slice(1) +
                       ". Whoever can read it can also read what it said before." +
                       (every ? " Every agent includes ones you add later." : ""),
              confirmText: job.kind === "copy" ? "Copy" : "Share" }

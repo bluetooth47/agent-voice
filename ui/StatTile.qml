@@ -62,6 +62,9 @@ Rectangle {
       width: parent.width
       text: tile.caption
       detail: tile.tooltip
+      // Tiles stand in a row and keep one height.
+      maximumLineCount: 1
+      wrapMode: Text.NoWrap
       foreground: tile.foreground
       fontFamily: tile.fontFamily
     }
