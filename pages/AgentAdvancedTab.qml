@@ -1111,8 +1111,9 @@ Column {
                 defaultValue: 900
                 changed: limits.work !== 900
                 minimum: 120; maximum: 3600; stepSize: 60
-                displayDivisor: 60
-                unit: " min"
+                // In minutes, unless a saved value is not a whole number of them.
+                displayDivisor: limits.work % 60 === 0 ? 60 : 1
+                unit: limits.work % 60 === 0 ? " min" : " s"
                 onCommitted: function(v) { page.putLaunch("workTimeoutS", Math.round(v), limits.modelData) }
                 onReset: page.putLaunch("workTimeoutS", 900, limits.modelData)
               }

@@ -1477,29 +1477,31 @@ Column {
   // brought into view.
   function showAgent(id, box) {
     var f = page.s.pageScroll
-    var boxTop = box && f ? box.mapToItem(f.contentItem, 0, 0).y - Style.space(8) : -1
+    var at = box && f ? { y: box.mapToItem(f.contentItem, 0, 0).y, height: box.height } : null
     page.select({ kind: "agent", id: id })
-    Qt.callLater(page.revealAgent, boxTop)
+    Qt.callLater(page.revealAgent, at)
   }
   // The card may have been hidden until now: a Column places it only at the
   // next frame, so it is placed before anything measures it.
-  function revealAgent(boxTop) {
+  function revealAgent(box) {
     var f = page.s.pageScroll
     if (!f || !agentCard.visible) return
     page.forceLayout()
     var y = agentCard.mapToItem(f.contentItem, 0, 0).y
-    // Enough of the card to say whose it is and begin it.
-    var head = Math.min(agentCard.height, Style.space(150))
-    var to
-    if (boxTop === undefined || boxTop < 0) {
+    var to = y - Style.space(8)
+    if (!box) {
       if (y >= f.contentY && y <= f.contentY + f.height / 2) return
-      to = y - Style.space(8)
     } else {
+      // Enough of the card to begin it, and the least that says whose it is.
+      var head = Math.min(agentCard.height, Style.space(150))
+      var title = Math.min(agentCard.height, Style.space(56))
       if (y >= f.contentY && y + head <= f.contentY + f.height) return
-      // The clicked box stays on screen at the top, the card under it. A window
-      // too short for both shows the card, whose title names the agent.
-      to = Math.min(boxTop, y - Style.space(8))
-      if (y + head > to + f.height) to = y - Style.space(8)
+      // Where both the clicked box and the card's title are on screen, as near
+      // to the card at the top as that allows. A window too short for both
+      // shows the card, whose title names the agent.
+      var lo = Math.max(box.y + box.height + Style.space(8), y + title) - f.height
+      var hi = Math.min(box.y - Style.space(8), y)
+      if (lo <= hi) to = Math.max(lo, Math.min(hi, to))
     }
     f.contentY = Math.max(0, Math.min(to, f.contentHeight - f.height))
   }

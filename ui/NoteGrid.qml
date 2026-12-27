@@ -407,10 +407,13 @@ Column {
       width: parent.width
       spacing: 0
       visible: ng.rows.length > 0
-      readonly property real nameWidth: Math.round(Math.min(Style.space(240), width * 0.42))
+      // In a very narrow window the names give way and the columns shrink,
+      // so one whole agent column always shows beside Every agent.
+      readonly property real nameWidth: Math.round(Math.min(Style.space(240), width * 0.42,
+                                        Math.max(Style.space(60), width - Style.space(144))))
       readonly property real room: width - nameWidth
-      readonly property real colWidth: Math.round(Math.max(Style.space(72),
-                                       Math.min(Style.space(116), room / (ng.agents.length + 1))))
+      readonly property real colWidth: Math.floor(Math.min(room / 2, Math.max(Style.space(72),
+                                       Math.min(Style.space(116), room / (ng.agents.length + 1)))))
       // The agents' columns scroll; Every agent stays at their right.
       readonly property real agentsWidth: colWidth * ng.agents.length
       readonly property real view: Math.max(0, Math.min(agentsWidth, room - colWidth))
@@ -534,12 +537,18 @@ Column {
             width: table.nameWidth - Style.space(8)
             spacing: Style.space(2)
             Item {
+              id: named
+              // Lock goes under a name it would leave no room for.
+              readonly property bool stacked: lockLink.visible && width - lockLink.implicitWidth - Style.space(10)
+                                              < Math.min(nameLink.implicitWidth, Style.space(100))
               width: parent.width
-              height: Math.max(nameLink.height, lockLink.visible ? lockLink.height : 0)
+              height: stacked ? nameLink.height + lockLink.height
+                              : Math.max(nameLink.height, lockLink.visible ? lockLink.height : 0)
               TextLink {
                 id: nameLink
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width - (lockLink.visible ? lockLink.width + Style.space(10) : 0))
+                y: named.stacked ? 0 : Math.round((named.height - height) / 2)
+                width: Math.min(implicitWidth, parent.width - (lockLink.visible && !named.stacked
+                                                               ? lockLink.width + Style.space(10) : 0))
                 elide: Text.ElideRight
                 text: line.n === null ? "" : line.n.name
                 accessibleName: line.n === null ? "" : "Open " + line.n.name
@@ -563,8 +572,8 @@ Column {
               }
               TextLink {
                 id: lockLink
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                x: named.stacked ? 0 : named.width - width
+                y: named.stacked ? nameLink.height : Math.round((named.height - height) / 2)
                 height: Math.max(implicitHeight, Style.space(30))
                 verticalAlignment: Text.AlignVCenter
                 text: line.n !== null && line.n.locked ? "Unlock" : "Lock"

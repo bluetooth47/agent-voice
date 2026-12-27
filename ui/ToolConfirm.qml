@@ -54,10 +54,10 @@ FocusScope {
     while (f && !(f.contentItem !== undefined && f.contentY !== undefined)) f = [f.parent][0]
     if (!f) return
     body.forceLayout()
-    var gap = Style.space(8)
     var y = box.mapToItem(f.contentItem, 0, 0).y
     var h = frame.implicitHeight
-    if (h + gap * 2 > f.height) return
+    if (h > f.height) return
+    var gap = Math.min(Style.space(8), (f.height - h) / 2)
     var to = y - gap < f.contentY ? y - gap : y + h + gap > f.contentY + f.height ? y + h + gap - f.height : f.contentY
     f.contentY = Math.max(0, Math.min(to, f.contentHeight - f.height))
   }
