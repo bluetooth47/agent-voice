@@ -217,6 +217,10 @@ Column {
     // Not listed now: gone, or the search leaves it out.
     newButton.forceActiveFocus(Qt.TabFocusReason)
   }
+  // An agent's own Notes tab, once what is typed here is safe.
+  function elsewhere(id) {
+    if (editor.mayLeave(function() { ng.openElsewhere(id) })) ng.openElsewhere(id)
+  }
   function lock(n) {
     if (locker.running) return
     locker.command = ["agentvoice", "agents", "notes", n.home, n.locked ? "unlock" : "lock", n.name]
@@ -429,6 +433,7 @@ Column {
         // The note this was about, not one of its name in another folder.
         if (d.action !== "copy" && editor.noteName === d.name && editor.noteHome === d.from) editor.follow(d.home)
       }
+      onVisit: function(id) { ng.elsewhere(id) }
       onCombined: function(home, into) {
         ng.combining = false; ng.picked = []
         if (editor.noteHome === home && editor.noteName === into) editor.read()
@@ -614,7 +619,7 @@ Column {
                       onActiveFocusChanged: if (activeFocus) ng.reveal(index)
                       onActivated: {
                         var id = agent ? agent.id : ""
-                        if (id !== "" && editor.mayLeave(function() { ng.openElsewhere(id) })) ng.openElsewhere(id)
+                        if (id !== "") ng.elsewhere(id)
                       }
                     }
                     Text {

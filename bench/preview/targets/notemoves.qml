@@ -51,6 +51,7 @@ ShellRoot {
     function button(text) {
       return find(content(), function(i) { return i.clicked !== undefined && i.text === text })
     }
+    function link(text) { return find(content(), function(i) { return i.activated !== undefined && i.text === text }) }
     function mover() { return find(content(), function(i) { return i.pending !== undefined && i.undoLast !== undefined }) }
     function editor() { return find(content(), function(i) { return i.noteName !== undefined && i.openNote !== undefined }) }
     function box() { return find(editor(), function(i) { return i.committed !== undefined && i.reset !== undefined }) }
@@ -461,6 +462,20 @@ ShellRoot {
       step("let go", function() { editor().justRefused = false; editor().close() },
            function() { return editor() === null && panel().keptDrafts.length === 0 })
       step("back on Communal", function() { overlay.goTo("communal", "", "notes") }, function() { return grid() !== null })
+
+      // --- an agent's own notes, combined from here ---------------------------------
+      step("two of hers", function() {
+             sh("for n in soup-a soup-b; do printf '%s\\n' '\"Soup.\"' | agentvoice agents notes sora write $n --line >/dev/null; done") },
+           function() { return note("sora", "soup-b") !== null && named("Open soup-b") !== null })
+      step("asked, it says whose tab puts one back", function() {
+             mover().askCombine(grid().all.filter(function(n) { return n.home === "sora" && n.name.indexOf("soup-") === 0 })) },
+           function() { return says("put back on Sora's Notes tab, under More, Earlier notes") })
+      step("combined, it says so again, with the way there", function() { click(button("Combine"), "Combine") },
+           function() { return says("soup-b can be put back on Sora's Notes tab") && link("Open Sora's Notes tab ›") !== null })
+      step("the link opens it", function() { click(link("Open Sora's Notes tab ›"), "the link") },
+           function() { return panel() !== null && panel().target === "sora" &&
+                               panel().goneList.some(function(r) { return r.g.name === "soup-b" }) })
+      step("and Communal again", function() { overlay.goTo("communal", "", "notes") }, function() { return grid() !== null })
 
       // --- a damaged record ------------------------------------------------------
       step("a damaged shared record is drawn closed",
