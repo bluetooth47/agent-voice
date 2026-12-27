@@ -4724,6 +4724,9 @@ def test_each_agents_approval_mark_carries_its_own_oldest_card_and_a_count(m4a):
     pending = desk.pending()
     oldest_sora = next(c["id"] for c in pending if c["who"] == "sora")
     mains = next(c["id"] for c in pending if c["who"] == "")
+    # The third card is pending a moment before its mark is published.
+    assert _until(lambda: d.state.path.exists() and [
+        m["count"] for m in _hud_marks(_payload(d), "sora", "approval")] == [2])
     payload = _payload(d)
     assert _hud_marks(payload, "sora", "approval") == [
         {"kind": "approval", "card": oldest_sora, "count": 2}]
@@ -4773,7 +4776,7 @@ def test_an_ask_is_a_caption_on_the_asker_and_still_puts_its_card_up(m4a, monkey
     assert _until(lambda: len(desk.pending()) == 1)
     (up,) = desk.pending()
     # The card is pending a moment before its mark is published.
-    assert _until(lambda: _hud_marks(_payload(d), "main", "approval"))
+    assert _until(lambda: d.state.path.exists() and _hud_marks(_payload(d), "main", "approval"))
     payload = _payload(d)
     assert _hud_marks(payload, "main", "approval") == [
         {"kind": "approval", "card": up["id"], "count": 1}]
