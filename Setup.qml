@@ -506,7 +506,7 @@ Item {
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
             text: "The coding agent that answers. It runs as the program you already use, signed in the way you " +
-                  "signed it in; what it may do without asking is set per agent on the Agents page, and starts at " +
+                  "signed it in; what it may do without asking is set per agent on Agents → Setup, and starts at " +
                   "“ask first”."
             color: setup.s.dim
             font.family: setup.s.fontFamily
@@ -545,7 +545,7 @@ Item {
             visible: setup.s.usingEndpoint
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
-            text: "It runs on an endpoint (" + String(setup.s.setting("endpointModel", "")) + "). Change that on the Agents page."
+            text: "It runs on an endpoint (" + String(setup.s.setting("endpointModel", "")) + "). Change that on Agents → Setup."
             color: setup.s.dim
             font.family: setup.s.fontFamily
             font.pixelSize: Style.font.body

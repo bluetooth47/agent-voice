@@ -246,7 +246,7 @@ class CliAgent(Adapter):
 
     def _argv(self, prompt: str, session_id: str | None = None) -> list[str]:
         """The command line for `prompt` (phase M16 split this out of send(),
-        so Agent details shows what send() runs)."""
+        so Agents → Advanced shows what send() runs)."""
         parts = shlex.split(self.template)
         if self.ask_permission:
             # None of these can raise a prompt, so the guard means refusing to

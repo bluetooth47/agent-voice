@@ -424,6 +424,7 @@ Column {
 
         SettingRow {
           id: effortRow
+          objectName: "agent-effort"
           width: models.cell
           stacked: true
           label: "Effort"

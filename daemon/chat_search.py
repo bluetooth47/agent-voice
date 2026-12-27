@@ -16,7 +16,7 @@ moment of the call:
 - `own`: the chats it owns and the ones whose `shared_with` names it -- the
   replay rule, chats.may_replay. Having spoken in a chat, an old session in
   it, a crew link or may_continue is not enough.
-- `all`: every saved chat. The Agents page asks before it is switched on.
+- `all`: every saved chat. The Crew map asks before it is switched on.
 
 and whatever it says, three things close it (scope()):
 
@@ -57,7 +57,7 @@ audit call in this file to names that carry no text.
 
 What this cannot stop: chat files are the person's files, so an agent with a
 shell (Trusted) can read them directly. The scope holds through the tools,
-and the Agents page says so.
+and the Crew map says so.
 """
 from __future__ import annotations
 

@@ -16,6 +16,8 @@
 //   action        something that is not a setting (Mute mic, Run setup).
 // `when` says when the control is on screen at all, for one that is hidden
 // unless something else is chosen; a search for it still lands, and says so.
+// A `page` of "window" is no page of the sidebar: the control is part of the
+// window round the pages.
 // `advanced` marks one folded under an Advanced section, for the result's
 // path.
 //
@@ -28,22 +30,22 @@
 var ENTRIES = [
 {"key": "micThresholdDb", "label": "Microphone gate", "page": "listening", "anchor": "set-micThresholdDb", "words": "gate threshold sensitivity loud quiet level volume noise mic cut off"},
 {"key": "adaptiveGate", "label": "Gate follows the room", "page": "listening", "anchor": "set-adaptiveGate", "words": "adaptive dynamic automatic fixed gate noise floor room"},
-{"key": "gateMarginDb", "label": "Margin above the room", "page": "listening", "anchor": "set-gateMarginDb", "advanced": true, "words": "gate margin adaptive noise floor"},
-{"key": "gateRiseTenths", "label": "Gate rises at most", "page": "listening", "anchor": "gateRiseKnob", "advanced": true, "words": "how fast adapt adapts speed gate rise slow fast"},
-{"key": "gateFallTenths", "label": "Gate falls at most", "page": "listening", "anchor": "gateFallKnob", "advanced": true, "words": "how fast adapt adapts speed gate fall slow fast"},
+{"key": "gateMarginDb", "label": "Margin above the room", "page": "listening", "anchor": "set-gateMarginDb", "advanced": true, "words": "gate margin adaptive noise floor", "when": "the gate follows the room"},
+{"key": "gateRiseTenths", "label": "Gate rises at most", "page": "listening", "anchor": "gateRiseKnob", "advanced": true, "words": "how fast adapt adapts speed gate rise slow fast", "when": "the gate follows the room"},
+{"key": "gateFallTenths", "label": "Gate falls at most", "page": "listening", "anchor": "gateFallKnob", "advanced": true, "words": "how fast adapt adapts speed gate fall slow fast", "when": "the gate follows the room"},
 {"key": "engine", "label": "Wake word engine", "page": "listening", "anchor": "set-engine", "words": "vosk openwakeword sherpa onnx listener hotword detector"},
 {"key": "owwThresholdPct", "label": "openWakeWord detection threshold", "page": "listening", "anchor": "set-owwThresholdPct", "when": "openWakeWord is chosen and installed", "words": "sensitivity false wakes wake word"},
 {"key": "sherpaThresholdPct", "label": "sherpa-onnx detection threshold", "page": "listening", "anchor": "set-sherpaThresholdPct", "when": "sherpa-onnx is chosen and installed", "words": "sensitivity false wakes wake word"},
 {"key": "shortNameBoostPct", "label": "Short-name boost", "page": "listening", "anchor": "set-shortNameBoostPct", "when": "sherpa-onnx is chosen and installed", "words": "short names boost sherpa wake word"},
 {"key": "wakeAlsoSounds", "label": "Also sounds like", "page": "listening", "anchor": "alsoSoundsSection", "when": "sherpa-onnx is chosen and installed", "words": "also wake on words that sounds like sound-alike alternative spelling misheard"},
 {"key": "useVerifier", "label": "Only wake for my voice", "page": "listening", "anchor": "set-useVerifier", "when": "openWakeWord is chosen and installed", "words": "verifier speaker my voice personal train"},
-{"key": "wakeCrossCheck", "label": "Second check for short names", "page": "listening", "anchor": "set-wakeDecision", "words": "cross check whisper second look verify decision either"},
-{"key": "wakeBothAgree", "label": "Both stages must agree", "page": "listening", "anchor": "set-wakeDecision", "words": "decision both agree strict false wakes stages"},
-{"key": "crossCheckEngines", "label": "Second check: who votes", "page": "listening", "anchor": "secondCheckVotes", "words": "cross check vosk whisper votes"},
-{"key": "crossCheckMinMs", "label": "Second check: shortest burst", "page": "listening", "anchor": "set-crossCheckMinMs", "advanced": true, "words": "cross check burst minimum"},
-{"key": "crossCheckMaxMs", "label": "Second check: longest burst", "page": "listening", "anchor": "set-crossCheckMaxMs", "advanced": true, "words": "cross check burst maximum"},
-{"key": "crossCheckTrailingWords", "label": "Second check: words allowed after the name", "page": "listening", "anchor": "set-crossCheckTrailingWords", "advanced": true, "words": "cross check trailing words"},
-{"key": "crossCheckWhisperHint", "label": "Second check: tell Whisper the names", "page": "listening", "anchor": "set-crossCheckWhisperHint", "advanced": true, "words": "cross check whisper hint prompt names"},
+{"key": "wakeCrossCheck", "label": "Second check for short names", "page": "listening", "anchor": "set-wakeDecision", "words": "cross check whisper second look verify decision either", "when": "sherpa-onnx is chosen and installed"},
+{"key": "wakeBothAgree", "label": "Both stages must agree", "page": "listening", "anchor": "set-wakeDecision", "words": "decision both agree strict false wakes stages", "when": "sherpa-onnx is chosen and installed"},
+{"key": "crossCheckEngines", "label": "Second check: who votes", "page": "listening", "anchor": "secondCheckVotes", "words": "cross check vosk whisper votes", "when": "sherpa-onnx is chosen and installed"},
+{"key": "crossCheckMinMs", "label": "Second check: shortest burst", "page": "listening", "anchor": "set-crossCheckMinMs", "advanced": true, "words": "cross check burst minimum", "when": "sherpa-onnx is chosen and installed"},
+{"key": "crossCheckMaxMs", "label": "Second check: longest burst", "page": "listening", "anchor": "set-crossCheckMaxMs", "advanced": true, "words": "cross check burst maximum", "when": "sherpa-onnx is chosen and installed"},
+{"key": "crossCheckTrailingWords", "label": "Second check: words allowed after the name", "page": "listening", "anchor": "set-crossCheckTrailingWords", "advanced": true, "words": "cross check trailing words", "when": "sherpa-onnx is the engine and Whisper has a vote"},
+{"key": "crossCheckWhisperHint", "label": "Second check: tell Whisper the names", "page": "listening", "anchor": "set-crossCheckWhisperHint", "advanced": true, "words": "cross check whisper hint prompt names", "when": "sherpa-onnx is the engine and Whisper has a vote"},
 {"key": "wakeConfidencePct", "label": "Grammar confidence", "page": "listening", "anchor": "set-wakeConfidencePct", "when": "Vosk is the engine", "words": "wake word confidence sensitivity false wakes threshold accuracy vosk"},
 {"action": "wakeTest", "label": "Test my wake word", "page": "listening", "anchor": "wakeTestGroup", "words": "wake test try count calibrate"},
 
@@ -74,8 +76,8 @@ var ENTRIES = [
 {"action": "voiceLibrary", "label": "Voice library", "page": "voice", "anchor": "voiceLibrary", "words": "voices download piper remove sample listen"},
 
 {"key": "saveChats", "label": "Save conversations", "page": "chats", "anchor": "set-saveChats", "words": "save chats history keep conversations disk"},
-{"key": "chatRetention", "label": "Keep saved chats", "page": "chats", "anchor": "set-chatRetention", "words": "retention delete after days week month forever"},
-{"key": "chatSummaries", "label": "Names and summaries", "page": "chats", "anchor": "set-chatSummaries", "words": "chat titles names summaries"},
+{"key": "chatRetention", "label": "Keep saved chats", "page": "chats", "anchor": "set-chatRetention", "words": "retention delete after days week month forever", "when": "conversations are saved"},
+{"key": "chatSummaries", "label": "Names and summaries", "page": "chats", "anchor": "set-chatSummaries", "words": "chat titles names summaries", "when": "conversations are saved"},
 {"key": "keepHistory", "label": "Keep this session's conversation", "page": "chats", "anchor": "set-keepHistory", "words": "history session conversation memory"},
 {"action": "deleteAllChats", "label": "Delete all saved chats", "page": "chats", "anchor": "deleteAllChats", "words": "delete purge erase chats"},
 
@@ -101,21 +103,21 @@ var ENTRIES = [
 {"key": "phrase", "field": "name", "label": "Wake phrase", "page": "agents", "tab": "setup", "anchor": "agent-name", "words": "wake word phrase hotword trigger name call hey computer"},
 {"key": "mainProgram", "field": "agent", "label": "Runs on", "page": "agents", "tab": "setup", "anchor": "agent-program", "words": "program backend cli claude code codex gemini antigravity copilot default agent"},
 {"key": "agentModels", "field": "model", "label": "Model", "page": "agents", "tab": "setup", "anchor": "agent-model", "words": "model opus sonnet haiku fable gpt llm"},
-{"key": "agentEfforts", "field": "effort", "label": "Effort", "page": "agents", "tab": "setup", "anchor": "agent-model", "words": "effort thinking reasoning how hard low medium high"},
+{"key": "agentEfforts", "field": "effort", "label": "Effort", "page": "agents", "tab": "setup", "anchor": "agent-effort", "words": "effort thinking reasoning how hard low medium high"},
 {"key": "permissions", "field": "level", "label": "Permission level", "page": "agents", "tab": "setup", "anchor": "agent-level", "words": "permission level trust trusted ask edits allow approve safety"},
 {"key": "projectDir", "field": "projectDir", "label": "Project folder", "page": "agents", "tab": "setup", "anchor": "agent-projectDir", "words": "project folder directory workspace repo working"},
 {"key": "voice", "field": "voice", "label": "Voice", "page": "agents", "tab": "setup", "anchor": "agent-voice", "words": "voice piper tts speaker sounds like accent"},
 {"key": "voiceSpeed", "field": "speed", "label": "Speaking speed", "page": "agents", "tab": "setup", "anchor": "agent-speed", "words": "speed rate pace fast slow talk"},
 {"key": "mainSpeakWhenDone", "field": "speakWhenDone", "label": "Speak up when work finishes", "page": "agents", "tab": "setup", "anchor": "agent-speakWhenDone", "words": "announce background task done finished notification"},
 {"key": "mainNotesWrite", "field": "notesWrite", "label": "May write notes", "page": "agents", "tab": "notes", "anchor": "agent-notesWrite", "words": "notes write memory"},
-{"key": "mainCollaboration", "field": "collaboration", "label": "Starts collaboration", "page": "crew", "anchor": "agent-collab", "words": "collaboration crew delegate ask other agents"},
-{"key": "mainAcceptsWork", "field": "acceptsWork", "label": "Accepts work from agents", "page": "crew", "anchor": "agent-collab", "words": "accepts work delegate tasks crew"},
-{"key": "mainChatSearch", "field": "chatSearch", "label": "Searches saved chats", "page": "crew", "anchor": "agent-collab", "words": "chat search saved chats own all off"},
-{"key": "endpointUrl", "field": "endpointUrl", "label": "Endpoint URL", "page": "agents", "tab": "setup", "anchor": "agent-endpoint", "when": "the agent runs on an endpoint", "words": "endpoint url openai ollama lm studio vllm local server api"},
-{"key": "endpointModel", "field": "endpointModel", "label": "Endpoint model", "page": "agents", "tab": "setup", "anchor": "agent-endpoint", "when": "the agent runs on an endpoint", "words": "endpoint model ollama local"},
-{"key": "endpointIsAgent", "field": "endpointIsAgent", "label": "This endpoint is an agent", "page": "agents", "tab": "setup", "anchor": "agent-endpoint", "when": "the agent runs on an endpoint", "words": "endpoint agent hermes"},
-{"key": "endpointTimeoutS", "field": "endpointTimeoutS", "label": "Endpoint timeout", "page": "agents", "tab": "setup", "anchor": "agent-endpoint", "when": "the agent runs on an endpoint", "words": "endpoint timeout seconds"},
-{"key": "endpointHistoryTurns", "field": "endpointHistoryTurns", "label": "Endpoint turns remembered", "page": "agents", "tab": "setup", "anchor": "agent-endpoint", "when": "the agent runs on an endpoint", "words": "endpoint history turns memory"},
+{"key": "mainCollaboration", "field": "collaboration", "label": "Hands work to other agents", "page": "crew", "anchor": "crew-collaboration", "words": "starts collaboration crew delegate ask other agents pass message"},
+{"key": "mainAcceptsWork", "field": "acceptsWork", "label": "Takes work from agents", "page": "crew", "anchor": "crew-acceptsWork", "words": "accepts work delegate tasks crew questions only"},
+{"key": "mainChatSearch", "field": "chatSearch", "label": "May search saved chats", "page": "crew", "anchor": "crew-chatSearch", "words": "searches chat search saved chats own all off every"},
+{"key": "endpointUrl", "field": "endpointUrl", "label": "Endpoint URL", "page": "agents", "tab": "setup", "anchor": "endpoint-url", "when": "the agent runs on an endpoint", "words": "endpoint url openai ollama lm studio vllm local server api"},
+{"key": "endpointModel", "field": "endpointModel", "label": "Endpoint model", "page": "agents", "tab": "setup", "anchor": "endpoint-model", "when": "the agent runs on an endpoint", "words": "endpoint model ollama local"},
+{"key": "endpointIsAgent", "field": "endpointIsAgent", "label": "This endpoint is an agent", "page": "agents", "tab": "setup", "anchor": "endpoint-isAgent", "when": "the agent runs on an endpoint", "words": "endpoint agent hermes"},
+{"key": "endpointTimeoutS", "field": "endpointTimeoutS", "label": "Endpoint timeout", "page": "agents", "tab": "setup", "anchor": "endpoint-timeout", "when": "the agent runs on an endpoint", "words": "endpoint timeout seconds"},
+{"key": "endpointHistoryTurns", "field": "endpointHistoryTurns", "label": "Endpoint turns remembered", "page": "agents", "tab": "setup", "anchor": "endpoint-history", "when": "the agent runs on an endpoint", "words": "endpoint history turns memory"},
 {"key": "owwModel", "label": "Wake model", "page": "agents", "tab": "setup", "agent": "main", "anchor": "set-owwModel", "when": "openWakeWord is chosen and installed", "words": "openwakeword phrase wake word jarvis alexa mycroft marvin"},
 {"key": "narration", "field": "narration", "label": "Talk while it works", "page": "agents", "tab": "setup", "anchor": "agent-narration", "words": "narration progress updates tell me what it is doing brief detailed"},
 {"field": "enabled", "label": "On", "page": "agents", "anchor": "agent-enabled", "words": "switch off disable enable agent"},
@@ -131,6 +133,31 @@ var ENTRIES = [
 {"key": "mainWorkTimeoutS", "field": "workTimeoutS", "label": "While a step is unfinished", "page": "agents", "tab": "advanced", "anchor": "set-workTimeoutS", "when": "its program is Claude Code or Codex", "words": "working limit timeout quiet long command image task delegated 900 seconds 15 minutes watchdog"},
 {"key": "mainExtraArgs", "field": "extraArgs", "label": "Extra flags", "page": "agents", "tab": "advanced", "anchor": "set-extraArgs", "words": "flags arguments command line options args"},
 {"action": "agentEnv", "label": "Environment variables", "page": "agents", "tab": "advanced", "anchor": "agentEnv", "words": "environment variables env api key"},
+{"action": "builtInTools", "label": "Built-in tools", "page": "agents", "tab": "tools", "anchor": "builtIn", "words": "built in tools desktop browser omarchy notes and other agents"},
+{"action": "foundTools", "label": "Found on this machine", "page": "agents", "tab": "tools", "anchor": "foundTools", "words": "mcp servers command line tools cli detected rescan turn on"},
+{"action": "communalSkillsHere", "label": "Skills from communal", "page": "agents", "tab": "tools", "anchor": "fromCommunal", "words": "shared communal skills exclude include"},
+{"action": "ownSkills", "label": "Its own skills", "page": "agents", "tab": "tools", "anchor": "ownSkills", "words": "own skills add a skill folder rescan"},
+{"action": "howToSkill", "label": "How to write a skill", "page": "agents", "tab": "tools", "anchor": "howToSkill", "words": "write make a new skill SKILL.md"},
+{"action": "role", "label": "Role", "page": "agents", "tab": "personality", "anchor": "personaRole", "words": "role what it is for job purpose other agents see"},
+{"action": "personality", "label": "Personality", "page": "agents", "tab": "personality", "anchor": "personaText", "words": "personality tone manner character traits warm dry brief formal examples history"},
+{"action": "instructions", "label": "Standing instructions", "page": "agents", "tab": "personality", "anchor": "personaInstructions", "words": "instructions rules system prompt always tell it history"},
+{"action": "tryIt", "label": "Try it", "page": "agents", "tab": "personality", "anchor": "personaTry", "words": "try it hear a sentence preview voice personality"},
+{"action": "toldPreview", "label": "What it is told", "page": "agents", "tab": "personality", "anchor": "personaTold", "words": "what it is told prompt preview refresh read only"},
+{"action": "agentNotes", "label": "An agent's notes", "page": "agents", "tab": "notes", "anchor": "agentNotes", "words": "notes memory what it can look up new note share take away history restore"},
+{"action": "commandLine", "label": "Command line", "page": "agents", "tab": "advanced", "anchor": "launchCommand", "words": "command line launch how it starts process what is running", "when": "the service is running"},
+{"action": "startFresh", "label": "Start fresh", "page": "agents", "tab": "advanced", "anchor": "startFresh", "words": "start fresh new conversation end session forget"},
+{"action": "mcpServers", "label": "MCP servers", "page": "agents", "tab": "advanced", "anchor": "mcpServers", "words": "mcp servers connected running tools"},
+{"action": "promptSent", "label": "What it is sent", "page": "agents", "tab": "advanced", "anchor": "promptSent", "words": "prompt system prompt what it is told sent characters tokens"},
+{"action": "recentLog", "label": "Recent log", "page": "agents", "tab": "advanced", "anchor": "recentLog", "words": "log journal errors turns full log"},
+{"action": "recentDecisions", "label": "Recent permission decisions", "page": "agents", "tab": "advanced", "anchor": "recentDecisions", "words": "permission decisions allowed refused audit history"},
+{"action": "openFolder", "label": "Open its folder", "page": "agents", "tab": "advanced", "anchor": "openFolder", "words": "folder files id where on disk"},
+{"action": "exportAgent", "label": "Export an agent", "page": "agents", "tab": "advanced", "anchor": "exportAgent", "words": "export copy save downloads backup"},
+{"action": "duplicateAgent", "label": "Duplicate an agent", "page": "agents", "tab": "advanced", "anchor": "duplicateAgent", "words": "duplicate clone copy agent"},
+{"action": "resetAgent", "label": "Reset to defaults", "page": "agents", "tab": "advanced", "anchor": "resetAgent", "words": "reset defaults start over", "when": "it is not the main agent"},
+{"action": "removeAgent", "label": "Remove an agent", "page": "agents", "tab": "advanced", "anchor": "removeAgent", "words": "remove delete agent trash", "when": "it is not the main agent"},
+{"action": "allAgents", "label": "All agents", "page": "agents", "tab": "all", "anchor": "allAgents", "words": "all agents overview list every agent order reorder"},
+{"action": "trashedAgents", "label": "Removed agents (trash)", "page": "agents", "tab": "all", "anchor": "agentTrash", "words": "trash restore removed deleted agents undo"},
+{"action": "strayFolders", "label": "Folders with no agent", "page": "agents", "tab": "all", "anchor": "strayFolders", "words": "orphan stray leftover folders", "when": "there is such a folder"},
 
 {"key": "desktopTools", "label": "Desktop tools", "page": "communal", "tab": "tools", "anchor": "set-desktopTools", "words": "desktop tools windows screenshot hyprland every agent"},
 {"key": "browserTools", "label": "Browser", "page": "communal", "tab": "tools", "anchor": "set-browserTools", "words": "browser chrome web every agent"},
@@ -138,11 +165,15 @@ var ENTRIES = [
 {"key": "agentvoiceSkill", "label": "Agent Voice skill", "page": "communal", "tab": "tools", "anchor": "set-agentvoiceSkill", "words": "agent voice skill every agent"},
 {"key": "sharedTools", "label": "Tools found on this machine", "page": "communal", "tab": "tools", "anchor": "sharedToolsList", "words": "mcp servers detected found shared tools cli"},
 {"key": "communalOff", "label": "Who gets Communal", "page": "communal", "tab": "who", "anchor": "communalWho", "words": "communal opt out who gets rules shared"},
-{"key": "communalSkills", "label": "Communal skills", "page": "communal", "tab": "skills", "anchor": "communalList", "words": "communal skills shared group every agent remove add search"},
+{"key": "communalSkills", "label": "Communal skills", "page": "communal", "tab": "skills", "anchor": "communalList", "words": "communal skills shared group every agent remove add search", "when": "the skills have been read"},
 
+{"action": "noteReaders", "label": "Who gets each note", "page": "communal", "tab": "notes", "anchor": "noteGrid", "words": "notes readers share private every agent grid lock who reads"},
 {"key": "crewLinks", "label": "Crew links", "page": "crew", "anchor": "crewMap", "words": "crew map links who may reach collaboration delegate"},
 {"key": "crewQuarantine", "label": "Quarantine", "page": "crew", "anchor": "quarantineZone", "words": "quarantine isolate untrusted crew"},
 {"key": "crewTeams", "label": "Teams", "page": "crew", "anchor": "crewTeams", "words": "crew teams group map outline"},
+
+{"action": "textSize", "label": "Text size", "page": "window", "anchor": "textSize", "words": "font bigger smaller larger zoom scale settings window readability"},
+{"action": "windowSize", "label": "Window size", "page": "window", "anchor": "windowGrip", "words": "resize drag corner bigger smaller settings window width height"},
 
 {"action": "service", "label": "Voice service on or off", "page": "overview", "anchor": "serviceSwitch", "words": "service start stop turn off on power enable disable"},
 {"action": "mute", "label": "Mute mic", "page": "overview", "anchor": "muteButton", "words": "mute unmute pause listening microphone deafen privacy"},
@@ -187,12 +218,15 @@ function tokenScore(t, c) {
   return best
 }
 
+// "window" is not a page: its two controls, the text size in the title row
+// and the resize corner, are on every one.
 function pageLabel(pages, id) {
+  if (id === "window") return "Settings window"
   for (var i = 0; i < pages.length; i++) if (pages[i].id === id) return String(pages[i].label)
   return id
 }
 
-var TAB_LABELS = { "tools": "Tools & skills", "advanced": "Advanced", "who": "Who gets it",
+var TAB_LABELS = { "all": "All", "tools": "Tools & skills", "advanced": "Advanced", "who": "Who gets it",
                    "setup": "Setup", "personality": "Personality", "notes": "Notes", "chats": "Chats",
                    "rules": "Rules", "skills": "Skills", "preview": "Preview" }
 

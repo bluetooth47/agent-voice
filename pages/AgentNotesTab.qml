@@ -101,6 +101,7 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
   NotesPanel {
+    objectName: "agentNotes"
     width: parent.width
     visible: !page.reserved
     active: page.active && !page.reserved

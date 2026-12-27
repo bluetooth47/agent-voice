@@ -271,6 +271,8 @@ def files_lines() -> list[str]:
         "- What each agent is told (its role, personality, instructions, skills, notes) "
         "and the communal folder are kept by Agent Voice and managed by the person in "
         "Settings → Agents and Communal. You are asked before you touch them.",
+        "- Who may read a shared note is the person's choice, made on an agent's Notes tab or on "
+        "Communal. A note you are not a reader of is not listed or readable through your notes tools.",
     ]
 
 

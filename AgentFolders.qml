@@ -459,7 +459,7 @@ Item {
       var left = (d.left || []).map(function(x) { return String(x.name) }).join(", ")
       af.note = ""
       af.done = "Made " + s.agentLabel(d.entry) + ", switched off. Give it a wake phrase of its own " +
-                "on the Agents page, then switch it on." +
+                "on Agents → Setup, then switch it on." +
                 (left !== "" ? " Skills not copied: " + left + "." : "")
       af.rollback = { verb: "duplicate", id: d.entry.id, label: s.agentLabel(d.entry) || "the copy" }
       af.awaitingSave = true

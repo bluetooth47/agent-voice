@@ -142,8 +142,8 @@ Column {
     Text {
       width: parent.width
       wrapMode: Text.WordWrap
-      text: page.speaks ? "Who speaks in which voice, and how fast. Each is set on that agent's card."
-                        : "Replies are not spoken, so these voices are not heard. Each is set on that agent's card."
+      text: page.speaks ? "Who speaks in which voice, and how fast. Each is set on that agent's Setup tab."
+                        : "Replies are not spoken, so these voices are not heard. Each is set on that agent's Setup tab."
       color: page.s.foreground
       opacity: 0.6
       font.family: page.s.fontFamily
