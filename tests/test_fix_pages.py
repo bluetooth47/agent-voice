@@ -86,7 +86,7 @@ console.log(JSON.stringify([mainProgram, puts]))""")
 
 @needs_node
 def test_the_fallback_file_names_the_program_while_shell_json_has_none():
-    toml = '[wake]\nmain_program = "gemini"\n[agent] # x\nmain_program = \'codex\'  # mine\n'
+    toml = '[wake]\nmain_program = "gemini"\n[agent] # x\nother = 1\nmain_program = \'codex\'  # mine\n'
     import tomllib
     assert tomllib.loads(toml)["agent"]["main_program"] == "codex"
     import paths
@@ -96,7 +96,7 @@ def test_the_fallback_file_names_the_program_while_shell_json_has_none():
 var programNames = {prop(OVERLAY, "programNames")}, defaultAgent = "claude", cfg = {{}};
 var tomlProgram = programIn({json.dumps(toml)}), out = [{prop(OVERLAY, "mainKey")}];
 cfg.mainProgram = ""; out.push({prop(OVERLAY, "mainKey")});
-console.log(JSON.stringify(out.concat(programIn("[wake]\\nx = 1"))))""")
+console.log(JSON.stringify(out.concat(programIn("[agent]\\nx = 1\\n[[more]]\\nmain_program = 'gemini'"))))""")
     assert got == ["codex", "claude", ""]
 
 
@@ -106,6 +106,7 @@ def test_a_control_out_of_sight_is_not_worked_by_a_key():
     confirm = scan(ROOT / "ui" / "ToolConfirm.qml").nocomment
     assert "onClicked: if (box.visible) box.confirmed()" in confirm
     switch = scan(ROOT / "ui" / "FocusSwitch.qml").nocomment
+    assert "Keys.enabled: visible" in switch
     assert switch.count("Pressed: function(e) { sw.press(e.isAutoRepeat) }") == 3
 
 
@@ -206,6 +207,13 @@ console.log(JSON.stringify(cards.filter(function(c) {{ return c.holdsFocus }}).m
 ])
 def test_a_card_scrolled_away_gives_the_keyboard_up(shown, x, chosen, holder, held, want):
     assert focus_after(shown, x, chosen, holder, held) == [want]
+
+
+def test_the_room_for_cards_does_not_depend_on_what_all_says():
+    """`more` and `unseen` come from how many fit, so a width from their words loops."""
+    src = scan(PAGE).nocomment
+    end = src[src.index("readonly property real endWidth"):src.index("readonly property real between")]
+    assert "allSize.implicitWidth" in end and "allTile" not in end
 
 
 def test_a_tab_left_by_a_key_gives_the_keyboard_up():

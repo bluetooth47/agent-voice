@@ -522,8 +522,8 @@ Item {
     var section = ""
     var lines = toml.split("\n")
     for (var i = 0; i < lines.length; i++) {
-      var head = lines[i].match(/^\s*\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$/)
-      if (head) { section = head[1]; continue }
+      var head = lines[i].match(/^\s*(\[+)\s*([^\[\]]+?)\s*\]+\s*(#.*)?$/)
+      if (head) { section = head[1] === "[" ? head[2] : ""; continue }
       var m = section === "agent" ? lines[i].match(/^\s*main_program\s*=\s*(?:"([^"]*)"|'([^']*)')/) : null
       if (m) return m[1] !== undefined ? m[1] : m[2]
     }

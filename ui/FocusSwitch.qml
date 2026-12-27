@@ -23,6 +23,7 @@ ToggleSwitch {
 
   // Scrolled out of its view it keeps the keyboard too: the first press brings
   // it back (or does nothing), and only one in sight is worked.
+  Keys.enabled: visible
   // A key held down is one press.
   function press(repeated) {
     if (repeated) return

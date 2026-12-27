@@ -337,8 +337,8 @@ Column {
     // Slim, the cards are as tall as the roster, so their own height is asked.
     readonly property real cardsHeight: page.slim ? cards.rowHeight(0) : cards.implicitHeight
     // The end tiles' width, and what lies between them.
-    readonly property real endWidth: stacked ? Math.max(allTile.implicitWidth, addTile.implicitWidth)
-                                             : Math.max(allTile.implicitWidth, addRow.implicitWidth)
+    readonly property real endWidth: stacked ? Math.max(allSize.implicitWidth, addTile.implicitWidth)
+                                             : Math.max(allSize.implicitWidth, addRow.implicitWidth)
     readonly property real between: width - (endWidth + gap) * (stacked ? 1 : 2)
     readonly property int count: page.s.voiceAgents.length + 1
     // Slim cards are all one width, and a whole number of them fills the
@@ -395,6 +395,15 @@ Column {
     readonly property var hiddenBefore: hidden(-1)
     readonly property var hiddenAfter: hidden(1)
 
+    // All at its widest. What All says depends on how many cards fit, so the
+    // room for the cards cannot depend on what it says.
+    Tile {
+      id: allSize
+      visible: false
+      small: roster.stacked
+      label: roster.stacked ? "All +9" : "All"
+      note: "⚠ 9 unseen"
+    }
     Tile {
       id: allTile
       objectName: "roster-all"
