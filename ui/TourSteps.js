@@ -117,7 +117,7 @@ var STEPS = [
  "more": "Want a second one now? The tour waits while you name it.",
  "naming": {"kicker": "Tour · Agents · your new agent", "title": "Name it, and give it a phrase",
             "body": "Type a name, then a wake phrase. A short, distinct word works best; one that sounds like “{phrase}” will wake the wrong one.",
-            "more": "Everything else starts the same as {name}, and you can change it below. Personality is where you tell it what it is for.",
+            "more": "It starts on Claude Code, asks before it changes anything and uses {name}'s voice; you can change that below. Personality is where you tell it what it is for.",
             "scope": "agent-{agent}", "targets": [["agentIdentity"]]},
  "advance": "next", "recap": "Your agent, and adding another"},
 {"id": "agent-details", "surface": "overlay", "page": "agents", "agent": "main", "tab": "personality",

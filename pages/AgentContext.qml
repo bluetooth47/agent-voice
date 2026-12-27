@@ -39,10 +39,13 @@ QtObject {
   }
   // Another entry claims this id too.
   readonly property bool sharesId: {
+    // Counted, never by `index`: while a list that moved is taken in, that is
+    // still the old place, and the agent itself would be the other entry.
     if (isMain) return false
+    var n = 0
     for (var i = 0; i < s.voiceAgents.length; i++)
-      if (i !== index && s.agentId(s.voiceAgents[i] || {}) === agentId) return true
-    return false
+      if (s.agentId(s.voiceAgents[i] || {}) === agentId) n++
+    return n > 1
   }
   readonly property var entry: index >= 0 ? (s.voiceAgents[index] || {}) : ({})
 
@@ -58,10 +61,11 @@ QtObject {
   readonly property string status: s.agentStatus(isMain ? "" : agentId)
 
   // --- what it runs on ------------------------------------------------------------
-  // `program` is what answers now. `endpoint` is what is chosen, which for
-  // the main agent can be a moment ahead: a half-filled endpoint is chosen
-  // on Setup and not in use yet, so its program still answers.
-  readonly property string program: isMain ? (s.usingEndpoint ? "endpoint" : s.mainAgent)
+  // `program` is what it is set to run, which for the main agent the daemon
+  // may not have caught up with (Settings.mainKey). `endpoint` is what is
+  // chosen, which can be ahead of that: a half-filled endpoint is chosen on
+  // Setup and not in use yet, so its program still answers.
+  readonly property string program: isMain ? (s.usingEndpoint ? "endpoint" : s.mainProgram)
                                            : String(entry.agent || "claude")
   readonly property bool endpoint: isMain ? s.mainOnEndpoint : program === "endpoint"
   // What the "Runs on" list shows: the main agent has Omarchy's default as
@@ -71,14 +75,16 @@ QtObject {
   readonly property string endpointUrl: isMain ? String(s.setting("endpointUrl", "")) : String(entry.endpointUrl || "")
   readonly property string endpointHost: endpointUrl.replace(/^[a-z]+:\/\//i, "").split("/")[0]
   readonly property string endpointModel: isMain ? String(s.setting("endpointModel", "")) : String(entry.endpointModel || "")
-  readonly property string model: isMain ? s.mapValue("agentModels", s.mainAgent) : String(entry.model || "")
-  readonly property string effort: isMain ? s.mapValue("agentEfforts", s.mainAgent) : String(entry.effort || "")
-  // What is saved for this agent, else what the daemon says is in force.
-  readonly property string level: isMain ? (s.mapValue("permissions", s.mainAgent) || s.permissionLevel)
+  readonly property string model: isMain ? s.mapValue("agentModels", s.mainKey) : String(entry.model || "")
+  readonly property string effort: isMain ? s.mapValue("agentEfforts", s.mainKey) : String(entry.effort || "")
+  // What is saved for this agent and its program; nothing saved is "ask", as
+  // the daemon reads it (runtime.Config.level_for).
+  readonly property string level: isMain ? (["ask", "edits", "trusted"].indexOf(s.mapValue("permissions", s.mainKey)) >= 0
+                                            ? s.mapValue("permissions", s.mainKey) : "ask")
                                          : String(entry.level || "ask")
-  readonly property var levels: isMain ? s.agentLevels
+  readonly property var levels: isMain ? (s.mainLive ? s.agentLevels : ["ask", "edits", "trusted"])
                                        : (Array.isArray(info.levels) ? info.levels : ["ask", "edits", "trusted"])
-  readonly property string posture: isMain ? s.vPosture : String(info.posture || "")
+  readonly property string posture: isMain ? (s.mainLive || s.usingEndpoint ? s.vPosture : "") : String(info.posture || "")
   readonly property string projectDir: isMain ? s.projectDir : String(entry.projectDir || "")
 
   // --- how it sounds --------------------------------------------------------------
@@ -89,19 +95,26 @@ QtObject {
   readonly property int speedHeard: speed > 0 ? speed : s.mainSpeed
 
   // --- what it may do --------------------------------------------------------------
+  // One of the main agent's settings as it is saved: `fallback` only for one
+  // that is not there. An explicit null is a value the daemon refuses, which
+  // is not the same as the default (`s.setting` reads them alike).
+  function saved(key, fallback) {
+    var v = s.cfg[key]
+    return v === undefined ? fallback : v
+  }
   readonly property var tools: isMain ? s.setting("mainTools", {}) : (entry.tools || ({}))
   // Exactly "allow" is allow; anything else is what the daemon reads as
   // deny (runtime.notes_choice), so the switch never says more. A missing
   // field on an extra agent is "allow".
   readonly property string notesWrite: isMain
-      ? (s.setting("mainNotesWrite", "allow") === "allow" ? "allow" : "deny")
+      ? (saved("mainNotesWrite", "allow") === "allow" ? "allow" : "deny")
       : (entry.notesWrite === undefined || entry.notesWrite === "allow" ? "allow" : "deny")
-  readonly property string collaboration: isMain ? String(s.setting("mainCollaboration", "announce"))
+  readonly property string collaboration: isMain ? String(saved("mainCollaboration", "announce"))
       : (entry.collaboration === undefined ? "announce" : String(entry.collaboration))
-  readonly property bool acceptsWork: isMain ? s.setting("mainAcceptsWork", true) !== false
+  readonly property bool acceptsWork: isMain ? saved("mainAcceptsWork", true) !== false
                                              : entry.acceptsWork !== false
   // Master plan M20: missing is "own" (runtime.chat_search_choice).
-  readonly property string chatSearch: isMain ? String(s.setting("mainChatSearch", "own"))
+  readonly property string chatSearch: isMain ? String(saved("mainChatSearch", "own"))
       : (entry.chatSearch === undefined ? "own" : String(entry.chatSearch))
 
   // --- its folder ------------------------------------------------------------------
@@ -168,7 +181,7 @@ QtObject {
   readonly property string problem: {
     if (!on) return ""
     if (isMain) {
-      if (!endpoint && s.mainAgent === "")
+      if (!endpoint && s.mainProgram === "")
         return "No default agent is set. Choose one with `omarchy default agent`."
       if (s.serviceActive && s.vMainProblem !== "") return s.vMainProblem
       if (s.projectDir.trim() === "" && level === "edits" && !endpoint)

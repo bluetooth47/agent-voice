@@ -151,9 +151,8 @@ Column {
   }
   function trustOf(id) {
     if (id === "main") {
-      var all = page.s.setting("permissions", {})
-      var v = all && typeof all === "object" ? all[page.s.mainAgent] : ""
-      return typeof v === "string" && v !== "" ? v : page.s.permissionLevel
+      var v = page.s.mapValue("permissions", page.s.mainKey)
+      return ["edits", "trusted"].indexOf(v) >= 0 ? v : "ask"
     }
     var e = entryOf(id)
     return e && ["ask", "edits", "trusted"].indexOf(e.level) >= 0 ? e.level : "ask"
@@ -1058,10 +1057,11 @@ Column {
     }
     commit(withoutLinks(asked.pairs), page.quarantine, "team line delete " + endLabel(asked.line.from) + " → " + endLabel(asked.line.to))
   }
-  // An unreadable list is replaced by none; the other, if readable, kept.
+  // No links, as the question says, even where only the quarantine list was
+  // unreadable: links nobody could use would work again. A quarantine that
+  // can be read is kept.
   function clearUnreadable() {
-    commit(page.readLinks.links === null ? [] : page.links,
-           page.readQuarantine.ids === null ? [] : page.quarantine, "crew reset")
+    commit([], page.readQuarantine.ids === null ? [] : page.quarantine, "crew reset")
   }
   property string lastAction: ""
 
@@ -1658,7 +1658,9 @@ Column {
     }
     DangerButton {
       text: "Start again with no links"
-      question: "Replace the unreadable crew settings with none, so nobody is linked?"
+      question: page.readQuarantine.ids === null
+                ? "Replace the crew settings with none, so nobody is linked and nobody is quarantined?"
+                : "Replace every link with none, so nobody is linked?"
       confirmText: "Replace"
       maxWidth: parent.width
       foreground: page.s.foreground

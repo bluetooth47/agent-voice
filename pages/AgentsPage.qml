@@ -109,6 +109,9 @@ Column {
     at: page.s.detailsAt
   }
 
+  // The roster card of the agent at that place, for settings search: two can
+  // have one id.
+  function cardAt(at) { return cardList.itemAt(at + 1) }
   // `index` is where it is in voiceAgents, -1 for the main agent.
   function pick(index) {
     var id = index < 0 ? "main" : s.agentId(s.voiceAgents[index] || {})
@@ -168,6 +171,16 @@ Column {
     function onTrashedChanged() { if (page.s.folders.trashed !== null) page.toTop() }
     function onResetDoneChanged() { if (page.s.folders.resetDone !== null) page.toTop() }
   }
+  // A tab left by a key, or by a button on it, keeps the keyboard on
+  // whatever had it, out of sight and still working: it goes to the strip,
+  // or to All.
+  onTabChanged: Qt.callLater(focusSeen)
+  function focusSeen() {
+    var at = page.Window.activeFocusItem
+    if (!at || at.visible) return
+    for (var up = at; up; up = up.parent)
+      if (up === page) { if (page.all) allTile.forceActiveFocus(); else tabStrip.forceActiveFocus(); return }
+  }
   function toTop() {
     Qt.callLater(function() { if (page.s.pageScroll) page.s.pageScroll.contentY = 0 })
   }
@@ -179,12 +192,19 @@ Column {
   // Two entries sharing an id are two agents, and Setup is built for one of
   // them: a pick, a link or a change to the list can swap which is chosen
   // with the id still the same.
+  // An id of its own that only moved in the list is the same agent, and
+  // what is half typed on Setup stays: its AgentContext finds it by the id.
   readonly property int chosenAt: now.index
-  onChosenAtChanged: if (built && setupFor.id === target && setupFor.at !== chosenAt) renewSetup()
+  onChosenAtChanged: {
+    if (!built || setupFor.id !== target || setupFor.at === chosenAt) return
+    if (setupFor.shared || now.sharesId) renewSetup()
+  }
 
   // --- coming and going ----------------------------------------------------------
   function addAgent() {
     if (s.voiceAgents.length >= s.maxAgents) return
+    // The list is saved whole: never over one that has not been read.
+    if (s.store.unread !== "") { s.folders.note = "Not added: " + s.store.unread + "."; return }
     var taken = {}
     var mine = s.activePhrase.split(" ")
     for (var m = 0; m < mine.length; m++) taken[mine[m]] = true
@@ -317,8 +337,8 @@ Column {
     // Slim, the cards are as tall as the roster, so their own height is asked.
     readonly property real cardsHeight: page.slim ? cards.rowHeight(0) : cards.implicitHeight
     // The end tiles' width, and what lies between them.
-    readonly property real endWidth: stacked ? Math.max(allTile.implicitWidth, addTile.implicitWidth)
-                                             : Math.max(allTile.implicitWidth, addRow.implicitWidth)
+    readonly property real endWidth: stacked ? Math.max(allSize.implicitWidth, addTile.implicitWidth)
+                                             : Math.max(allSize.implicitWidth, addRow.implicitWidth)
     readonly property real between: width - (endWidth + gap) * (stacked ? 1 : 2)
     readonly property int count: page.s.voiceAgents.length + 1
     // Slim cards are all one width, and a whole number of them fills the
@@ -375,19 +395,31 @@ Column {
     readonly property var hiddenBefore: hidden(-1)
     readonly property var hiddenAfter: hidden(1)
 
+    // All at its widest. What All says depends on how many cards fit, so the
+    // room for the cards cannot depend on what it says.
+    Tile {
+      id: allSize
+      visible: false
+      small: roster.stacked
+      label: roster.stacked ? "All +9" : "All"
+      note: "⚠ 9 unseen"
+    }
     Tile {
       id: allTile
       objectName: "roster-all"
       readonly property int unseen: roster.overflowing && !roster.arrows
                                     ? roster.hiddenBefore.wrong + roster.hiddenAfter.wrong : 0
+      // With no arrows to say it: how many cards the strip is not showing.
+      readonly property int more: roster.overflowing && !roster.arrows
+                                  ? roster.hiddenBefore.count + roster.hiddenAfter.count : 0
       x: 0
       y: !page.slim && roster.narrow ? roster.cardsHeight + roster.gap : 0
       width: page.slim ? roster.endWidth : roster.narrow ? (roster.width - roster.gap) / 2 : roster.endWidth
       height: roster.stacked ? (roster.height - Style.space(2)) / 2
               : !page.slim && roster.narrow ? implicitHeight : roster.height
       small: roster.stacked
-      label: unseen > 0 && roster.stacked ? "All ⚠" : "All"
-      note: unseen > 0 ? "⚠ " + unseen + " unseen" : (page.s.voiceAgents.length + 1) + " · trash"
+      label: !roster.stacked ? "All" : unseen > 0 ? "All ⚠" : more > 0 ? "All +" + more : "All"
+      note: unseen > 0 ? "⚠ " + unseen + " unseen" : more > 0 ? more + " more" : (page.s.voiceAgents.length + 1) + " · trash"
       noteColor: unseen > 0 ? page.s.urgent : page.s.dim
       tip: "Every agent, the removed ones, and folders no agent uses"
       lit: page.all
@@ -441,6 +473,32 @@ Column {
       // Which card is at the left edge, in whole cards.
       function first() { return step > 0 ? Math.round(contentX / step) : 0 }
       function scrollTo(n) { contentX = Math.max(0, Math.min(n, roster.count - roster.shown)) * step }
+      // Whether card `i` can be seen: in the row, and not under the chosen
+      // one lying over an end.
+      function inSight(i) {
+        if (!page.slim) return true
+        if (roster.held && i === chosenIndex) return true
+        var at = first(), last = at + roster.shown - 1
+        if (i < at || i > last) return false
+        return !(roster.held && chosenIndex >= 0 &&
+                 ((chosenIndex < at && i === at) || (chosenIndex > last && i === last)))
+      }
+      // A card scrolled away must not keep the keyboard: Space would work a
+      // switch nobody can see. The chosen card takes it, or the first in the
+      // row; the card itself, never its switch.
+      function keepFocusSeen() {
+        for (var i = 0; i < cardList.count; i++) {
+          var it = cardList.itemAt(i) as AgentRosterCard
+          if (!it || !it.holdsFocus) continue
+          if (inSight(i)) return
+          var to = chosenIndex >= 0 && inSight(chosenIndex) ? chosenIndex : first()
+          while (to < roster.count - 1 && !inSight(to)) to++
+          var next = cardList.itemAt(to) as AgentRosterCard
+          if (next) { next.clicked = true; next.forceActiveFocus() }
+          return
+        }
+      }
+      onContentXChanged: Qt.callLater(keepFocusSeen)
       // Scrolls so card `i` is in the row and clear of the chosen one, which
       // may be lying over an end.
       function reveal(i) {
@@ -468,6 +526,7 @@ Column {
       onChosenIndexChanged: Qt.callLater(function() {
         if (roster.held) strip.show()
         else strip.reveal(strip.chosenIndex)
+        strip.keepFocusSeen()
       })
       onWidthChanged: Qt.callLater(show)
       onStepChanged: Qt.callLater(show)
@@ -735,6 +794,7 @@ Column {
 
   // --- the tabs -----------------------------------------------------------------------
   TabStrip {
+    id: tabStrip
     // Lit by the tour (ui/TourSteps.js).
     objectName: "detailsTabs"
     width: parent.width

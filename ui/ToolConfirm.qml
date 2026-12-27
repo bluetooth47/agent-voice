@@ -147,7 +147,7 @@ FocusScope {
           focusable: true
           foreground: box.accent
           fontFamily: box.fontFamily
-          onClicked: box.confirmed()
+          onClicked: if (box.visible) box.confirmed()
         }
       }
     }

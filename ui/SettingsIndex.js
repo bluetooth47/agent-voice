@@ -235,7 +235,7 @@ var TAB_LABELS = { "all": "All", "tools": "Tools & skills", "advanced": "Advance
 // ([{id, label}]); `agents` is [{id, label}], the main agent first as "main".
 function candidates(pages, agents) {
   var out = []
-  function add(e, agent, agentLabel, order) {
+  function add(e, agent, agentLabel, order, at) {
     var page = String(e.page)
     var path = [pageLabel(pages, page)]
     if (agentLabel) path.push(agentLabel)
@@ -244,7 +244,7 @@ function candidates(pages, agents) {
     var keyText = e.key || e.field || e.action || ""
     out.push({
       label: String(e.label), page: page, agent: agent || "", tab: String(e.tab || ""),
-      anchor: String(e.anchor || ""), when: String(e.when || ""), key: keyText,
+      anchor: String(e.anchor || ""), when: String(e.when || ""), key: keyText, at: at,
       kind: e.action ? "action" : "setting", path: path.join(" › "), order: order,
       labelWords: wordsOf(e.label), synonyms: wordsOf(e.words), keyNorm: norm(keyText).replace(/ /g, ""),
       agentWords: wordsOf(agentLabel), pageWords: wordsOf(pageLabel(pages, page))
@@ -256,7 +256,7 @@ function candidates(pages, agents) {
       for (var a = 0; a < agents.length; a++) {
         var ag = agents[a]
         if (ag.id === "main" && e.key === undefined) continue
-        add(e, ag.id, ag.label, i)
+        add(e, ag.id, ag.label, i, ag.at)
       }
     } else {
       add(e, e.agent || "", e.agent === "main" && agents.length > 0 ? agents[0].label : "", i)
@@ -303,7 +303,7 @@ function search(query, pages, agents, limit) {
   for (var j = 0; j < scored.length && out.length < (limit || 12); j++) {
     var r = scored[j].c
     out.push({ label: r.label, page: r.page, agent: r.agent, tab: r.tab, anchor: r.anchor,
-               when: r.when, key: r.key, kind: r.kind, path: r.path })
+               when: r.when, key: r.key, kind: r.kind, path: r.path, at: r.at })
   }
   return out
 }

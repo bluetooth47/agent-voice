@@ -65,6 +65,9 @@ Item {
   // the one goTo() names, and the Agents page one just added or put back.
   property string page: "overview"
   property string focusAgent: ""
+  // Counts every goTo(), so work that ends late can tell that the person has
+  // gone somewhere since (AgentFolders.show).
+  property int visits: 0
   // A control on the page to bring into view and mark, by its setting's key:
   // {"page": "conversation", "focus": "maxUtteranceMs"} (phase M24: the
   // limit note's "Raise it"). Set after goTo(), which clears it, so a page
@@ -83,8 +86,11 @@ Item {
   // roster: two entries with one id (a hand edit) are told apart by it.
   property int detailsAt: -1
   // A note to open on the Notes screen gone to next: {home, name}, or null.
-  // Set just before goTo(); the page that opens it clears it.
+  // Set just before goTo(); the page that opens it clears it, and the next
+  // goTo() drops one no page got to use.
   property var noteLink: null
+  property bool noteLinkNew: false
+  onNoteLinkChanged: noteLinkNew = noteLink !== null
   // "Endpoint" chosen for the main agent with no address typed yet: not in
   // use until there is one, so nothing is saved. Only for this visit to the
   // Agents page. An address without a model is saved and not in use either,
@@ -482,9 +488,49 @@ Item {
     onLoaded: root.defaultAgent = String(text()).trim()
     onLoadFailed: root.defaultAgent = ""
   }
-  // What the daemon runs, else what it will run: its own choice, else Omarchy's.
-  readonly property string mainAgent: vAgent !== "" ? vAgent
-                                      : (String(setting("mainProgram", "")) || defaultAgent)
+  // The names adapters.main_program() takes; any other falls back to
+  // Omarchy's default (test_fix_pages.py holds the two together).
+  readonly property var programNames: ["claude", "codex", "gemini", "agy", "antigravity", "antigravity-cli", "copilot"]
+  // The program the main agent is set to run, under the name the daemon looks
+  // up its model, effort and level by: what a change made now will be used
+  // with. The one thing those maps are read and written by. Never what is
+  // running: after a change of program, or with the service stopped, that is
+  // still the one before.
+  readonly property string mainKey: {
+    var want = String(cfg["mainProgram"] === undefined ? tomlProgram : cfg["mainProgram"] || "").trim()
+    return programNames.indexOf(want) >= 0 ? want : defaultAgent
+  }
+  // The same as this page names programs: Antigravity has three spellings.
+  function programId(name) { return String(name).indexOf("antigravity") === 0 ? "agy" : String(name) }
+  readonly property string mainProgram: programId(mainKey)
+  // Whether what the daemon says of the main agent (its levels, efforts,
+  // posture) is about that program.
+  readonly property bool mainLive: vAgent !== "" && programId(vAgent) === mainProgram
+  // The daemon's fallback file, read under shell.json (runtime.Config): its
+  // main_program counts while shell.json has none.
+  property string tomlProgram: ""
+  FileView {
+    id: tomlFile
+    path: root.configHome + "/agentvoice/agentvoice.toml"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: tomlFile.reload()
+    onLoaded: root.tomlProgram = root.programIn(String(text()))
+    onLoadFailed: root.tomlProgram = ""
+  }
+  function programIn(toml) {
+    var section = ""
+    var lines = toml.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var head = lines[i].match(/^\s*(\[+)\s*([^\[\]]+?)\s*\]+\s*(#.*)?$/)
+      if (head) { section = head[1] === "[" ? head[2] : ""; continue }
+      var m = section === "agent" ? lines[i].match(/^\s*main_program\s*=\s*(?:"([^"]*)"|'([^']*)')/) : null
+      if (m) return m[1] !== undefined ? m[1] : m[2]
+    }
+    return ""
+  }
+  // What the daemon runs, else what it will run.
+  readonly property string mainAgent: serviceActive && vAgent !== "" ? vAgent : mainProgram
   // How the main agent sounds, which an extra agent set to "same as the
   // main agent" follows.
   readonly property string mainVoice: String(setting("voice", "lessac-medium"))
@@ -1023,7 +1069,7 @@ Item {
     if (voiceMissing(voice))
       out.push({ text: "The voice “" + voiceName(voice) + "” is not downloaded, so another is speaking.",
                  page: "voice" })
-    if (projectDir.trim() === "" && permissionLevel === "edits" && !usingEndpoint)
+    if (projectDir.trim() === "" && mapValue("permissions", mainKey) === "edits" && !usingEndpoint)
       out.push({ text: "“Edits are fine” has no project folder, so every change is still asked about.",
                  page: "agents", agent: "main" })
     if (usingOww && voiceAgents.length > 0)
@@ -1217,6 +1263,9 @@ Item {
     // lands there.
     if (pageId === "agentdetails" && tab === "chats") { pageId = "chats"; tab = "" }
     if (pageId === "chats" && agent) { filterChatsTo(agent); agent = "" }
+    visits++
+    if (!noteLinkNew) noteLink = null
+    noteLinkNew = false
     // Agent details became part of the Agents page; its links still land,
     // on the tab that has what they were for. It opened on its text.
     var details = pageId === "agentdetails"
@@ -1835,7 +1884,7 @@ Item {
     var out = [{ id: "main", label: root.mainLabel }]
     for (var i = 0; i < root.voiceAgents.length; i++) {
       var a = root.voiceAgents[i] || {}
-      out.push({ id: root.agentId(a), label: root.agentLabel(a) || "New agent" })
+      out.push({ id: root.agentId(a), label: root.agentLabel(a) || "New agent", at: i })
     }
     return out
   }
@@ -1855,6 +1904,8 @@ Item {
       return
     }
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
+    // Which of two entries with one id (a hand edit): the one searched for.
+    if (page === "agents" && r.at !== undefined) detailsAt = r.at
     revealing = r
     revealTries = 0
     revealWhere = whereNow()
@@ -1914,13 +1965,20 @@ Item {
       scope = findNamed(top, "agent-" + String(r.agent))
     var target = scope ? findNamed(scope, String(r.anchor)) : null
     // An agent's On switch is on its roster card.
-    if (!target && scope !== top) target = findNamed(findNamed(top, "roster-" + String(r.agent)), String(r.anchor))
+    if (!target && scope !== top) {
+      var at = r.at !== undefined && typeof top.cardAt === "function" ? top.cardAt(r.at) : null
+      if (!at || at.objectName !== "roster-" + String(r.agent)) at = findNamed(top, "roster-" + String(r.agent))
+      target = findNamed(at, String(r.anchor))
+    }
     if (!target) {
       if (++revealTries < 16) { revealTimer.restart(); return }
       revealing = null
       searchNote = "Could not find “" + String(r.label) + "” on this page."
       return
     }
+    // On a tab still reading what it draws this from: looked for again.
+    for (var w = target.parent; w && w !== pageLoader; w = w.parent)
+      if (w.reading === true && !shownOnScreen(target) && ++revealTries < 40) { revealTimer.restart(); return }
     // Unfold from the control outwards; a fold that opened lays out on the
     // next frame, so look again after it before measuring anything.
     var unfolded = false
@@ -2655,7 +2713,14 @@ Item {
       if (typeof value !== "number" || value !== Math.round(value) || value < 120 || value > 3600)
         return false
     } else if (field === "extraArgs") {
-      if (!Array.isArray(value) || value.length > 16) return false
+      // Over the limit only on the way down: a hand-edited list can be put
+      // right one flag at a time.
+      if (!Array.isArray(value) || value.length > 64) return false
+      if (value.length > 16) {
+        var had = root.voiceAgents.filter(function(e, n) {
+          return root.agentId(e || {}) === agentId && (at === undefined || n === at) })[0] || {}
+        if (!Array.isArray(had.extraArgs) || value.length >= had.extraArgs.length) return false
+      }
       for (var k = 0; k < value.length; k++)
         if (typeof value[k] !== "string" || value[k].length > 200) return false
     } else {

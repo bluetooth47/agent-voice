@@ -87,6 +87,8 @@ Item {
   }
   readonly property var orphans: {
     var out = []
+    // Before the agents are read, every folder would look like one.
+    if (!s || s.store.unread !== "") return out
     for (var t in af.folders)
       if (t !== "communal" && !af.hasAgent(t)) out.push(t)
     return out.sort()
@@ -128,6 +130,22 @@ Item {
     saveAgents(list)
     return true
   }
+
+  // The agent at `index` as a folder operation began with it, and whether it
+  // has been changed since: the operation ends by putting back or taking away
+  // what was saved then, and a change made meanwhile would go unsaid.
+  function same(a, b) {
+    function flat(v) {
+      if (Array.isArray(v)) return v.map(flat)
+      if (!v || typeof v !== "object") return v
+      return Object.keys(v).sort().map(function(k) { return [k, flat(v[k])] })
+    }
+    return JSON.stringify(flat(a)) === JSON.stringify(flat(b))
+  }
+  // An agent put back is opened, unless the person has gone somewhere else
+  // since they asked.
+  function place() { return [s.page, s.detailsAgent, s.detailsAt, s.visits].join("|") }
+  function show(id, from) { if (from === place()) s.focusAgent = id }
 
   // --- operations ---------------------------------------------------------------
   function op(args, input, what) {
@@ -213,12 +231,20 @@ Item {
         return
       }
     }
+    // The folder is this one's, and the other would be left with none, and in
+    // the way of an Undo.
+    for (var o = index + 1; o < s.voiceAgents.length; o++)
+      if (s.agentId(s.voiceAgents[o] || {}) === entry.id) {
+        af.note = "Not removed: another entry has the id " + entry.id + " too, and they share one folder. " +
+                  "Remove the other one first."
+        return
+      }
     // Twice in a row (a double click) would trash a second, empty entry
     // over the Undo for the real one.
     if (pending("trash", entry.id)) return
     // The settings entry goes over stdin as one JSON line.
     op(["trash", entry.id, "--line"], JSON.stringify(entry) + "\n",
-       { verb: "trash", id: entry.id, index: index, label: s.agentLabel(a) || "this agent" })
+       { verb: "trash", id: entry.id, index: index, label: s.agentLabel(a) || "this agent", entry: entry })
   }
 
   function undo() {
@@ -256,12 +282,12 @@ Item {
       }
     if (pending("reset", entry.id) || pending("trash", entry.id)) return
     op(["reset", entry.id, "--line"], JSON.stringify(entry) + "\n",
-       { verb: "reset", id: entry.id, index: index, label: s.agentLabel(a) || "this agent" })
+       { verb: "reset", id: entry.id, index: index, label: s.agentLabel(a) || "this agent", entry: entry })
   }
   function undoReset() {
     if (af.resetDone === null) return
     op(["unreset", af.resetDone.name], "",
-       { verb: "unreset", name: af.resetDone.name, id: af.resetDone.id })
+       { verb: "unreset", name: af.resetDone.name, id: af.resetDone.id, from: place() })
   }
 
   // Put a trash entry back: its folder, and its settings entry at `index`
@@ -271,12 +297,13 @@ Item {
     var t = null
     for (var i = 0; i < af.trash.length; i++) if (af.trash[i].name === name) t = af.trash[i]
     var orphan = t !== null && t.orphan === true
+    if (!orphan && s.store.unread !== "") { af.note = "Not restored: " + s.store.unread + "."; return }
     // Phase M17: its id still in the list means it was reset (ids are never
     // reused): putting it back replaces the reset one, folder and entry,
     // and the fresh folder goes to the trash in its turn.
     var tid = String(name).replace(/-[0-9]{19}$/, "")
     if (!orphan && tid !== "main" && af.hasAgent(tid)) {
-      op(["unreset", name], "", { verb: "unreset", name: name, id: tid })
+      op(["unreset", name], "", { verb: "unreset", name: name, id: tid, from: place() })
       return
     }
     if (!orphan && s.voiceAgents.length >= s.maxAgents) {
@@ -300,12 +327,12 @@ Item {
       }
     }
     op(["restore", name], "", { verb: "restore", name: name,
-                                index: index === undefined ? s.voiceAgents.length : index })
+                                index: index === undefined ? s.voiceAgents.length : index, from: place() })
   }
 
   // A folder no agent uses: to the trash with a marker instead of settings.
   function trashOrphan(id) {
-    if (hasAgent(id)) return
+    if (hasAgent(id) || s.store.unread !== "") return
     op(["trash", id, "--line"], JSON.stringify({ id: id, orphan: true }) + "\n",
        { verb: "orphan", id: id })
   }
@@ -404,6 +431,11 @@ Item {
       if (s.agentId(here) === what.id) at = what.index
       for (var j = 0; at < 0 && j < s.voiceAgents.length; j++)
         if (s.agentId(s.voiceAgents[j] || {}) === what.id) at = j
+      if (at >= 0 && !same(entries(-1)[at], what.entry)) {
+        af.op(["restore", out], "", { verb: "rolledback" })
+        af.note = what.label + " was changed while it was being removed, so nothing was removed. Remove it again if you still want to."
+        return
+      }
       var list = entries(at)
       af.trashed = { name: out, label: what.label, index: at < 0 ? list.length : at }
       af.note = ""
@@ -435,7 +467,7 @@ Item {
       back.splice(Math.min(what.index, back.length), 0, entry)
       af.rollback = { verb: "restore", id: s.agentId(entry), entry: entry,
                       label: s.agentLabel(entry) || "the agent" }
-      s.focusAgent = s.agentId(entry)
+      show(s.agentId(entry), what.from)
       af.awaitingSave = true
       saveAgents(back)
     } else if (what.verb === "orphan") {
@@ -484,6 +516,11 @@ Item {
         return
       }
       var reset = entries(-1)
+      if (!same(reset[where], what.entry)) {
+        af.op(["unreset", rs.trash], "", { verb: "rolledback" })
+        af.note = what.label + " was changed while it was being reset, so nothing was reset. Reset it again if you still want to."
+        return
+      }
       rs.entry.id = what.id
       reset[where] = rs.entry
       af.note = ""
@@ -507,7 +544,7 @@ Item {
       af.note = ""
       af.done = "Put " + (s.agentLabel(back2) || "it") + " back as it was before the reset."
       af.rollback = { verb: "unreset", id: what.id, entry: back2, label: s.agentLabel(back2) || "the agent" }
-      s.focusAgent = what.id
+      show(what.id, what.from)
       af.awaitingSave = true
       saveAgents(list2)
     } else if (what.verb === "export") {

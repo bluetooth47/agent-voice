@@ -18,13 +18,30 @@ ToggleSwitch {
 
   property string accessibleName: ""
 
-  function flip() { if (sw.enabled && !sw.busy) sw.toggled() }
+  // Out of sight it keeps the keyboard, and must not work.
+  function flip() { if (sw.visible && sw.enabled && !sw.busy) sw.toggled() }
+
+  // Scrolled out of its view it keeps the keyboard too: the first press brings
+  // it back (or does nothing), and only one in sight is worked.
+  Keys.enabled: visible
+  // A key held down is one press.
+  function press(repeated) {
+    if (repeated) return
+    for (var view = sw.parent; view; view = view.parent) {
+      if (!view.clip) continue
+      var at = sw.mapToItem(view, sw.width / 2, sw.height / 2)
+      if (at.x >= 0 && at.x <= view.width && at.y >= 0 && at.y <= view.height) continue
+      if (typeof view.followFocus === "function") view.followFocus()
+      return
+    }
+    sw.flip()
+  }
 
   activeFocusOnTab: visible && enabled
   hasCursor: activeFocus
-  Keys.onSpacePressed: sw.flip()
-  Keys.onReturnPressed: sw.flip()
-  Keys.onEnterPressed: sw.flip()
+  Keys.onSpacePressed: function(e) { sw.press(e.isAutoRepeat) }
+  Keys.onReturnPressed: function(e) { sw.press(e.isAutoRepeat) }
+  Keys.onEnterPressed: function(e) { sw.press(e.isAutoRepeat) }
 
   Accessible.role: Accessible.CheckBox
   Accessible.name: accessibleName
