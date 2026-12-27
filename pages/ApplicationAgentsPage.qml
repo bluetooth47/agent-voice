@@ -246,7 +246,7 @@ Column {
     if (!a.manifest || typeof a.manifest !== "object" || !a.parts || typeof a.parts !== "object" || !a.detected || typeof a.detected !== "object")
       return "The report did not carry its manifest, so what you would approve cannot be written down. Update Agent Voice."
     if (needsStart(a)) {
-      if (page.changing !== null) return "Saving… One moment."
+      if (page.changing !== null || page.finishing !== null) return "Saving… One moment."
       if (!page.s.serviceActive) return "Turn Agent Voice on first: approving this one also saves its settings, which only Agent Voice can do."
     }
     return writeRefusal(liveList(withEntry(page.approvals, approvalEntry(a, entryOf(a.id), nowText())), a.id), a.id)
@@ -264,6 +264,8 @@ Column {
     page.change(a.id, { op: "start", fingerprint: a.fingerprint },
                 { entry: JSON.parse(JSON.stringify(entry)), before: JSON.stringify(entryOf(a.id)) })
   }
+  // Its settings were made; the entry waits for a listing begun after that.
+  property var finishing: null     // { id, approval }
   // "" when the frozen approval was written, else why not. Everything that
   // held at the click is asked again: the row still shows the same files and
   // still waits, and nobody saved another entry for it meanwhile.
@@ -362,6 +364,11 @@ Column {
     if (page.changing !== null) return
     if (lister.since !== page.changesDone) { page.refresh(); return }
     page.takeListing(text)
+    var f = page.finishing
+    if (f === null) return
+    page.finishing = null
+    var why = page.finishApproval(f.id, f.approval)
+    if (why !== "") page.refuseChange(f.id, why, "failed")
   }
   Timer {
     interval: 5000
@@ -727,7 +734,7 @@ Column {
   // `approval` is what Approve froze, for a `start` that ends in writing it.
   function change(id, request, approval) {
     if (!validId(id)) return
-    if (page.changing !== null) { page.settled = page.settled + 1; return }
+    if (page.changing !== null || page.finishing !== null) { page.settled = page.settled + 1; return }
     page.asking = null
     page.done = null
     page.trouble = null
@@ -749,9 +756,8 @@ Column {
     var d = null
     try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
     if (d && d.ok === true) {
-      var why = j.approval ? page.finishApproval(j.id, j.approval) : ""
-      if (why !== "") refuseChange(j.id, why, "failed")
-      else if (!j.approval) page.showSaved(j.id, d.said, d.undo)
+      if (j.approval) page.finishing = { id: j.id, approval: j.approval }
+      else page.showSaved(j.id, d.said, d.undo)
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
       // `why` is drawn whole: it can end in what else stops with a yes.
       page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm,
@@ -943,8 +949,8 @@ Column {
     readonly property real gap: Style.space(8)
     readonly property real cardsWidth: narrow ? width : width - makeTile.width - gap
     readonly property int count: page.rows.length
-    readonly property int across: Math.max(1, Math.min(Math.max(count, 1), Math.floor((cardsWidth + gap) / (Style.space(200) + gap))))
-    readonly property real cell: Math.min(Style.space(320), (cardsWidth - gap * (across - 1)) / across)
+    readonly property int across: Math.max(1, Math.min(Math.max(count, 1), Math.floor((cardsWidth + gap) / (Style.space(narrow ? 150 : 200) + gap))))
+    readonly property real cell: Math.min(narrow || across > 2 ? cardsWidth : Style.space(320), (cardsWidth - gap * (across - 1)) / across)
     readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(62)))
     readonly property int room: across * maxRows
     property bool all: false
@@ -1029,7 +1035,8 @@ Column {
   }
   TextLink {
     visible: roster.count > roster.room
-    text: roster.all ? "Show fewer" : "Show all " + roster.count
+    readonly property int needy: page.rows.filter(function(r) { return roster.shown.indexOf(r.id) < 0 && page.cardState(r).problem !== "" }).length
+    text: roster.all ? "Show fewer" : "Show all " + roster.count + (needy > 0 ? " (" + needy + " more to look at)" : "")
     accessibleName: text + " application agents"
     foreground: page.s.foreground
     accent: page.s.accent
@@ -1141,7 +1148,7 @@ Column {
       agent: agentBox.a
       shared: page.report !== null && page.report.shared ? page.report.shared : ({ neverTouch: [], state: "ok", why: "" })
       canChange: agentBox.approved && ["ok", "misfit"].indexOf(agentBox.choiceWord) >= 0 && page.reportOk
-                 && page.changing === null && page.s.serviceActive
+                 && page.changing === null && page.finishing === null && page.s.serviceActive
       item: page.item
       settled: page.settled
       onChanged: function(values, item, rev) {
@@ -1425,20 +1432,21 @@ Column {
     return [v.program, v.model, v.effort].filter(function(x) { return x }).join(" ") || "none suggested"
   }
   // The rows of what it asks for, each with what was approved where that
-  // differs. `a.asks` and the approved copy hold the same fields.
+  // differs. The approved copy is the manifest, which may leave out what it
+  // does not ask for; `a.asks` never does.
   function askRows(a) {
     var k = a.asks || {}, w = a.approved && typeof a.approved === "object" ? a.approved : null
     var defs = [
       ["Level", page.fmtLevel(k.level), w ? page.fmtLevel(w.level) : null],
-      ["Tools", page.fmtList(k.tools), w ? page.fmtList(w.tools) : null],
-      ["Skills", page.fmtSkills(k.skills), w ? page.fmtSkills(w.skills) : null],
-      ["Changes it makes", page.fmtChanges(k.changes), w ? page.fmtChanges(w.changes) : null],
+      ["Tools", page.fmtList(k.tools), w ? page.fmtList(w.tools || []) : null],
+      ["Skills", page.fmtSkills(k.skills), w ? page.fmtSkills(w.skills || []) : null],
+      ["Changes it makes", page.fmtChanges(k.changes), w ? page.fmtChanges(w.changes || []) : null],
       ["May ask", page.fmtList(page.list(a.mayAsk)), w ? page.fmtList(page.list(w.asks)) : null],
       ["Watches", page.fmtWatches(a.manifest), w ? page.fmtWatches(w) : null],
       ["Pictures of windows", page.fmtPictures(a.manifest), w ? page.fmtPictures(w) : null],
       ["Rules it is held to", page.fmtRules(a.settings ? a.settings.rules : []), w ? page.fmtRules(a.approvedRules) : null],
       ["Secrets", page.fmtExcluded(k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
-      ["Notes", plain(k.notes), w ? plain(w.notes) : null],
+      ["Notes", plain(k.notes), w ? plain(w.notes) || "none" : null],
       ["Replies", page.fmtReply(k.reply), w ? page.fmtReply(w.reply) : null],
       ["Suggested model", page.fmtModel(k.model), w ? page.fmtModel(w.model) : null]
     ]

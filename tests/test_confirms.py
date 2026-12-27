@@ -239,6 +239,12 @@ def test_the_buttons_that_confirm_are_danger_buttons():
                         re.search(r"agents\W+trash|chats\W+delete|--uninstall|remove|reset", body):
                     wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} ToolConfirm "
                                  f"doing something other than a tool switch")
+            elif el == "AppConfirm":
+                # The daemon's second question about an application agent's own
+                # settings: its yes may only send the asked request again, with
+                # the token that came with it (test_app_agents_page.py).
+                if not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
+                    wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} AppConfirm doing something else")
             elif el != "DangerButton":
                 wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} on {el}")
     assert wrong == [], wrong
