@@ -1289,6 +1289,7 @@ Column {
     width: parent.width
     visible: page.tab === "notes"
     active: page.tab === "notes"
+    scroller: page.s.pageScroll
     link: page.tab === "notes" ? page.s.noteLink : null
     onLinkUsed: page.s.noteLink = null
     // Left before it could be used: it was for this visit, not a later one.

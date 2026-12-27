@@ -122,6 +122,11 @@ Column {
                       (every ? " Every agent includes ones you add later." : ""),
              confirmText: job.kind === "copy" ? "Copy" : "Share" }
   }
+  // Who the daemon could not list, by name.
+  function leftOut(d, why) {
+    return Array.isArray(d.left_out) && d.left_out.length > 0
+           ? " " + why + ": " + d.left_out.map(function(i) { return mover.label(i) }).join(", ") + "." : ""
+  }
   function finish() {
     if (runner.done || runner.running) return
     runner.done = true
@@ -135,9 +140,7 @@ Column {
     } else if (d !== null && d.kind === "note") {
       var text = job.sentence !== "" ? job.sentence
                  : d.name + " is now read by " + reading.who(d.readers) + "."
-      if (Array.isArray(d.left_out) && d.left_out.length > 0)
-        text += " Not listed, having no folder yet: " +
-                d.left_out.map(function(i) { return mover.label(i) }).join(", ") + "."
+      text += leftOut(d, "Not listed, having no folder yet")
       last = d.op ? { op: String(d.op), text: text } : null
       said = d.op ? "" : "Nothing to change."
       done(d)
@@ -260,7 +263,7 @@ Column {
     var d = null
     try { d = JSON.parse(undoer.out) } catch (e) { d = null }
     if (d !== null && !d.error && d.name) {
-      said = "Undone."
+      said = "Undone." + leftOut(d, "Not listed, being gone or having no folder")
       done(d)
     } else {
       note = "Not undone: " + (d !== null && d.error ? String(d.error.message)

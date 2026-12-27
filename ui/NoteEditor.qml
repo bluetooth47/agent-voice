@@ -198,6 +198,12 @@ Column {
     return true
   }
   function focusFirst() { closeButton.forceActiveFocus() }
+  // Its name (a new one's box for it): the top of it, where nothing is pressed
+  // by a second Enter.
+  function focusTitle() {
+    if (creating) nameLoader.forceActiveFocus(Qt.TabFocusReason)
+    else title.forceActiveFocus(Qt.TabFocusReason)
+  }
   function close() {
     // Closing over unsaved text discards it, and the button says so; text no
     // save was asked for yet is saved first, however Close was pressed. Not
@@ -579,8 +585,24 @@ Column {
 
   // --- what it draws --------------------------------------------------------------
   Text {
+    id: title
     width: parent.width
     visible: !ed.creating
+    // Tab goes on from here, and never stops here by itself.
+    activeFocusOnTab: activeFocus
+    Accessible.role: Accessible.Heading
+    Accessible.name: ed.noteName
+    Rectangle {
+      x: -Style.space(4)
+      y: -Style.space(3)
+      width: Math.min(title.paintedWidth, title.width) + Style.space(8)
+      height: parent.height + Style.space(6)
+      visible: title.activeFocus
+      color: "transparent"
+      radius: Style.cornerRadius
+      border.width: 1
+      border.color: Commons.Color.accent
+    }
     text: ed.noteName
     textFormat: Text.PlainText
     wrapMode: Text.WrapAnywhere
@@ -636,6 +658,10 @@ Column {
     visible: active
     width: Math.min(parent.width, Style.space(320))
     onLoaded: ed.fillName(item)
+    onActiveFocusChanged: {
+      var box = [item][0]              // untyped: qmllint sees only a QObject
+      if (activeFocus && box) box.forceActiveFocus(Qt.TabFocusReason)
+    }
     sourceComponent: TextField {
       placeholderText: "name, like shopping-list"
       foreground: ed.foreground

@@ -320,6 +320,17 @@ console.log(JSON.stringify([pendingCombine, note]));""")
 
 
 @node
+@pytest.mark.parametrize("left, said", [
+    (["b", "gone"], "Undone. Not listed, being gone or having no folder: B, gone."), ([], "Undone."), (None, "Undone.")])
+def test_an_undo_names_who_it_could_not_list(left, said):
+    got = run_js(MOVER, ["undone", "leftOut"], """
+var mover = {label: function(i) { return i === "b" ? "B" : i }}, scope = "", said = "", note = "", undoer = {done: false, running: false, scope: ""};
+function done(d) {}  function changed() {}
+undoer.out = JSON.stringify({name: "n", left_out: """ + json.dumps(left) + """}); undone(); console.log(JSON.stringify([said, note]));""")
+    assert got == [said, ""]
+
+
+@node
 def test_a_combine_question_about_changed_notes_is_taken_back():
     got = run_js(MOVER, COMBINERS, COMBINE + """
 recheck(); var out = [pendingCombine !== null]; at.b = {name: "b", rev: 3, readers: ["main"], tainted: true}; recheck();
