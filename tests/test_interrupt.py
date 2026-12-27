@@ -146,11 +146,13 @@ def test_a_real_failure_is_still_announced(daemon):
 
 
 def test_a_new_turn_clears_a_stale_interrupt(daemon):
-    """Otherwise one interrupt would mute every reply that followed it."""
+    """Otherwise one interrupt would mute every reply that followed it.
+    Cleared by what starts the turn, never by answer(), which wiped a stop
+    given as the turn started (test_stop_at_start.py)."""
     daemon.agent = FakeAgent(REPLY[:1])
+    daemon.pipe, daemon.locked, daemon.yielded = None, False, False
     daemon._interrupt.set()
-    daemon.state.publish("thinking")
-    daemon.answer("hello", {})
+    daemon.handle_typed("main", "hello", crew=False)
     assert daemon.speaker.said == [REPLY[0].strip()]
 
 

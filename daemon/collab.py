@@ -1513,6 +1513,11 @@ class Runtime:
         # between two bytecodes, and publishing from it reads line(), which
         # takes this lock -- possibly while that same thread holds it.
         self._lock = threading.RLock()
+        #: Held while a cancelled task's turn is stopped, and while a turn
+        #: lets go of its task: a stop carried out on another thread is over
+        #: before that turn can end and the next one, which it is not for,
+        #: can start. Its own lock, since an adapter's cancel() runs under it.
+        self._stop_lock = threading.RLock()
         # Phase 16, in memory only:
         #: Results of delegated tasks, waiting for their caller's next turn.
         self.reports: dict[str, list] = {}
@@ -2010,9 +2015,9 @@ class Runtime:
             self.publish()
             return False
         if task.state == "cancelled" and getattr(target, "task", None) is task:
-            # Cancelled while the turn was being started: dispatch() cleared
-            # the interrupt, so it is stopped again now. Not a turn that has
-            # already finished on its own.
+            # Cancelled while the turn was being started: dispatch() may have
+            # cleared the interrupt, so it is stopped again now. Not a turn
+            # that has already finished on its own.
             target.stop()
         if task.kind == "pass":
             # Multi-agent M4b: the one place a pass moves the mic floor, for
@@ -2228,7 +2233,8 @@ class Runtime:
         task = getattr(p, "task", None)
         if task is None:
             return
-        p.task = None
+        with self._stop_lock:
+            p.task = None
         p.task_heard = ""
         clear_origin(task.to, self.root)
         state = "cancelled" if stopped else "failed" if failed else "completed"
@@ -2374,7 +2380,13 @@ class Runtime:
             if any(p is q for q in stopped):
                 continue                # its own Stop: the rest of its lines go
             heard: list = []
+            if not p.busy:
+                # Left by a turn that is over; a stop of this line comes after
+                # `releasing` is set, or is noted in `_stop_requested`.
+                p.interrupt.clear()
             self.releasing = p
+            if self._stop_requested:
+                p.interrupt.set()
             try:
                 if self.d._say_for(p, text, outcome=heard):
                     continue
@@ -2505,8 +2517,9 @@ class Runtime:
         for t in tasks:
             self._audit(t)
             p = self.persona(t.to)
-            if t.started and p is not None and getattr(p, "task", None) is t:
-                p.stop()
+            with self._stop_lock:
+                if t.started and p is not None and getattr(p, "task", None) is t:
+                    p.stop()
             side = self.side.get(t.to)
             if side is not None and side[0] is t and side[1] is not None:
                 try:

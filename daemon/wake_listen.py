@@ -2452,8 +2452,37 @@ class Daemon:
             names=self.window_names() if kind in self.WINDOW_KINDS else ())
 
     def _clear_interrupts(self) -> None:
+        """Forget every stop, but not one whose turn has yet to end: an
+        unlock straight after a lock would hand a stopped turn its go-ahead
+        back. The next dispatch() or capture clears that one."""
         for p in self.personas():
-            p.interrupt.clear()
+            if not (p.busy or p.answering):
+                p.interrupt.clear()
+
+    #: How often a turn already told to stop has its agent cancelled again.
+    STOP_AGAIN_S = 0.25
+
+    @contextlib.contextmanager
+    def _stop_reaches(self, p: Persona):
+        """While `p`'s agent is being read: a stop that landed before its
+        process existed found nothing to cancel, so the agent is cancelled
+        again until the reading ends (as collab._ask does for a side turn)."""
+        agent, over = p.agent, threading.Event()
+
+        def watch():
+            while not over.wait(self.STOP_AGAIN_S):
+                if p.interrupt.is_set():
+                    try:
+                        agent.cancel()
+                    except Exception:       # noqa: BLE001 -- tried again
+                        pass
+        watcher = threading.Thread(target=watch, name="stop-watch", daemon=True)
+        watcher.start()
+        try:
+            yield
+        finally:
+            over.set()
+            watcher.join(2.0)       # none is left to cancel the next turn
 
     def say_once(self, key: str, line: str) -> bool:
         """Print `line` if it is not what was last printed under `key`."""
@@ -2590,9 +2619,9 @@ class Daemon:
                 # notification and not said. A turn under way still stops.
                 p.interrupt.set()
                 continue
+            p.interrupt.set()       # first: a turn just starting looks at it
             if p.agent:
                 p.agent.cancel()
-            p.interrupt.set()
         self.deafen(0)
 
     def reconcile_lock(self) -> None:
@@ -3605,6 +3634,7 @@ class Daemon:
             with self._as(p):
                 self._here.typed = True
                 try:
+                    self._interrupt.clear()     # a stop for the turn before
                     if not self.voice_command(self._main, text):
                         self.answer(text, last)
                 finally:
@@ -5747,12 +5777,18 @@ class Daemon:
         # loop -- this agent's own line, which the daemon combines with the
         # others' and the microphone's.
         out = self._out()
-        self._interrupt.clear()
         if not self._in_turn():
             # Beside the loop these belong to it: it may be about to act on a
             # barge that happened during another agent's reply.
             self._barged = None
             self._woke = False
+        # The stop flag is never cleared here. Whoever starts a turn clears
+        # it first (dispatch(), the capture, a typed line), so one found set
+        # was given to this turn as it started; clearing it here wiped that
+        # stop, and a stopped task ran on and said "completed".
+        if self._interrupt.is_set():
+            print(f"  {DIM}(stopped before sending){OFF}", flush=True)
+            return
         if not self.agent:
             if self.speaker and text:
                 out.publish("speaking", **last)
@@ -5898,12 +5934,18 @@ class Daemon:
         held_rest = False
         try:
             with self._watching_session(), self._hearing_wake(), \
+                    self._stop_reaches(persona), \
                     (holding() if holding else contextlib.nullcontext()):
                 # Multi-agent M10, rule 3d: a delegated task runs under the
                 # working limit from its first line; nobody is waiting on it.
                 with contextlib.suppress(AttributeError):
                     self.agent.unattended = persona.task is not None
                 stream = self.agent.send(prompt, self.session_id)
+                if self._interrupt.is_set():
+                    # Looked at after send(), whose body has not run yet: a
+                    # stop before this starts nothing, and one after it is
+                    # _stop_reaches()'s.
+                    stream = iter(())
                 if narr is not None or announcing or prefetch is not None:
                     ticker = Ticker(stream, on_abandon=getattr(self.agent, "cancel", None),
                                     on_sentence=ahead if prefetch is not None else None)
@@ -7109,7 +7151,12 @@ class Daemon:
                 p.stop()        # the stop key while it started (_start_waiting)
             self._record_unprompted(p, ev, kept, "started" if began else "refused")
             return None
+        # Cleared here, before a stop can find the line, and never on the
+        # line's own thread: that wiped a stop that landed as it started.
+        p.interrupt.clear()
         self._announcing = p
+        if getattr(self.collab, "_stop_requested", False):
+            p.interrupt.set()       # the stop key, between those two lines
         if self.crew_mode:
             threading.Thread(target=self._announce_beside, args=(p, ev, line, kept),
                              name=f"announce-{p.name or 'main'}", daemon=True).start()
@@ -7128,7 +7175,6 @@ class Daemon:
         was = getattr(self._here, "announcing", False)
         self._here.announcing = True
         try:
-            p.interrupt.clear()
             began = time.time()
             said = self._say_for(p, line, beside=self.crew_mode)
             heard = getattr(p.speaker, "first_audio_at", None)
@@ -9261,8 +9307,9 @@ class Daemon:
         (`_stopped_since_capture`). The stop key and that agent's own Stop on
         its card are counted: the run loop reads both during the capture. A
         spoken stop is read after it. The task's own end stopping its turn is
-        not a stop of this request."""
-        if self._on_task(p):
+        not a stop of this request. The same for any turn told to stop and
+        not yet over: clearing its flag let it run on."""
+        if self._on_task(p) or (p is not None and p.busy and p.interrupt.is_set()):
             self._capture_stops = (p, self._stops_given(p))
         else:
             self._capture_stops = None
@@ -9283,6 +9330,11 @@ class Daemon:
         after it opened: the stop key or its card's Stop pressed since."""
         if self._capture_cleared(p):
             return flag.is_set()
+        if not p.busy and p.next_request is None:
+            # The turn it stopped is over: it must not silence what is said
+            # about this request. Before the count is read, so a stop given
+            # in between is still counted.
+            flag.clear()
         return self._stops_given(p) != self._capture_stops[1]
 
     def _waits_behind(self, p: Persona | None) -> bool:
@@ -9325,6 +9377,7 @@ class Daemon:
                   f"{OFF}", flush=True)
             self._recompose()
             return True
+        stops = getattr(self, "_stop_keys", 0)
         if p.busy:
             p.stop()
             p.thread.join(timeout=5.0)
@@ -9372,6 +9425,10 @@ class Daemon:
                                     name=f"turn-{p.name or 'main'}",
                                     daemon=True)
         p.thread.start()
+        if getattr(self, "_stop_keys", 0) != stops:
+            # The stop key, while this was starting: its handler runs on
+            # this thread and stops only agents already busy.
+            p.stop()
         return True
 
     def drain_waiting(self) -> None:

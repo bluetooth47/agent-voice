@@ -7,6 +7,10 @@ told apart by commit (About shows both the settings' and the service's).
 
 ## The bug backlog (from 2026-12-22)
 
+- **A Stop that lands as a turn starts is never lost.** It was wiped, and
+  the turn ran on; a stopped task even said "completed". The same for the stop
+  key, a lock, a quarantine, a deleted link and an agent switched off, and
+  for a line an agent says unprompted.
 - **The ryan voices no longer turn to gibberish at the word "dot".** One
   stressed "dot", which every spoken file name has, garbled the rest of the
   sentence. The word is now given to them with a lighter stress.

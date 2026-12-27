@@ -677,7 +677,7 @@ class TestWhoItIsFor:
         gate = threading.Event()
         crew.crew["friday"].agent.wait = gate
         crew.dispatch(crew.crew["friday"], "long job", {})
-        assert _until(lambda: crew.crew["friday"].busy)
+        assert _until(lambda: crew.crew["friday"].agent.sent)
         crew._send(crew._main, "Friday, stop.", {}, {})
         assert crew.crew["friday"].interrupt.is_set()
         gate.set()
