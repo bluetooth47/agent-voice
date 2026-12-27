@@ -8,6 +8,9 @@
 #   bench/app-agents/record-skill-turn.sh <parent folder under /tmp> <fixture path>
 #   bench/app-agents/record-skill-turn.sh --probe <parent folder under /tmp> <fixture path>
 #
+# REC_PY=record_own_tools_turn.py records Agent Voice's own tool server
+# (app_mcp.py) instead, the same way: see that file.
+#
 # --probe: no sign-in at all and no model turn. Claude Code still prints its
 # init (what it loaded) before it finds it is not signed in, so the probe
 # shows the skill reaching the agent as `agentvoice:NAME` and nothing else
@@ -45,10 +48,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
-mkdir -p "$S"/{h,config,data,state,run,claude,logs,code/docs/app-agents}
+mkdir -p "$S"/{h,config,data,state,run,claude,logs,code/tests/fixtures/app-agents}
 chmod 700 "$S" "$S/run" "$S/claude"
 cp -r "$ROOT/daemon" "$S/code/daemon"
-cp -r "$ROOT/docs/app-agents/examples" "$S/code/docs/app-agents/examples"
+cp -r "$ROOT/tests/fixtures/app-agents/"v[12] "$S/code/tests/fixtures/app-agents/"
 find "$S/code" -name __pycache__ -prune -exec rm -rf {} +
 
 if [ -z "$PROBE" ]; then
@@ -74,7 +77,7 @@ env -i HOME="$S/h" XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" \
   PATH=/usr/bin:/bin LANG=C.UTF-8 REC_SCRATCH="$S" REC_CODE="$S/code" REC_REAL_HOME="$HOME" \
   REC_BENCH="$ROOT/bench/app-agents" \
   PYTHONDONTWRITEBYTECODE=1 REC_PROBE="$PROBE" REC_DRY="${REC_DRY:-}" \
-  "$PY" -I -B "$ROOT/bench/app-agents/record_skill_turn.py" "$OUT"
+  "$PY" -I -B "$ROOT/bench/app-agents/${REC_PY:-record_skill_turn.py}" "$OUT"
 if [ -z "$PROBE" ]; then
   echo "claude usage after: $(jq -c '[.limits[] | {label, percent}]' "$USAGE_FILE")"
 fi

@@ -38,10 +38,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
-mkdir -p "$S"/{h,config,data,state,run,claude,logs,code/docs/app-agents}
+mkdir -p "$S"/{h,config,data,state,run,claude,logs,code/tests/fixtures/app-agents}
 chmod 700 "$S" "$S/run" "$S/claude"
 cp -r "$ROOT/daemon" "$S/code/daemon"
-cp -r "$ROOT/docs/app-agents/examples" "$S/code/docs/app-agents/examples"
+cp -r "$ROOT/tests/fixtures/app-agents/"v[12] "$S/code/tests/fixtures/app-agents/"
 find "$S/code" -name __pycache__ -prune -exec rm -rf {} +
 
 install -m 600 "$HOME/.claude/.credentials.json" "$S/claude/.credentials.json"

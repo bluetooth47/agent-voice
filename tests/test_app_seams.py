@@ -609,3 +609,42 @@ def test_activity_keeps_forty_plain_lines(world):
     assert appactivity.record("../x", "x", [], "you", "done") is False
     (world.saved / "file-agent" / "activity.json").write_text("[[[")
     assert appactivity.read("file-agent") == []
+
+
+# --- the recorded turn ---------------------------------------------------------------------------------------
+
+TURN = json.loads((cardhelp.ROOT / "tests" / "fixtures" / "app-agents" / "claude" / "tools"
+                   / "own-tools-turn.json").read_text())
+
+
+def _started(world, monkeypatch, own=("index_search",)):
+    """An adapter holding what the recorded launch held."""
+    ready(world, "web-agent", tools=["index"], model={"program": "claude"})
+    a = cc.ClaudeCode(cwd=str(world.tmp))
+    a.named, a.caller, a.app_fingerprint = "web-agent", "=person", fp(world, "web-agent")
+    a.app_skill_roots = (None, None)
+    a._app_take(runtime.Config().agent_by_id("web-agent"), None)
+    a.own_tools = own
+    return a
+
+
+def test_the_recorded_init_with_its_own_tool_server_is_judged_good(world, monkeypatch):
+    """A real turn: the server started, its one tool offered, the call allowed
+    by the hook with no card and answered by the daemon. Mutation: leave
+    agentvoice-app out of handed_servers."""
+    assert TURN["cli_version"] == cc.ClaudeCode.APP_RECORDED_CLI
+    a = _started(world, monkeypatch)
+    assert a._init_judged(TURN["init"]) == ""
+    assert {c["name"] for c in TURN["calls"]} == {"ToolSearch", "mcp__agentvoice-app__index_search"}
+    assert all(h["permissionDecision"] == "allow" for h in TURN["hook"])
+    assert "asked by =person" in json.dumps(TURN["results"]) and TURN["refused"] == ""
+
+
+def test_an_own_tool_it_is_not_due_ends_the_turn(world, monkeypatch):
+    a = _started(world, monkeypatch, own=())
+    assert a._init_judged(TURN["init"]).code == "init-server"
+    a = _started(world, monkeypatch, own=("watch_list",))
+    assert a._init_judged(TURN["init"]).code == "init-tool"
+    a = _started(world, monkeypatch)
+    more = {**TURN["init"], "tools": [*TURN["init"]["tools"], "mcp__agentvoice-app__ask_app"]}
+    assert a._init_judged(more).code == "init-tool"
