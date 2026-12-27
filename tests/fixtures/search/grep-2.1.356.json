@@ -1,0 +1,150 @@
+{
+ "claude": "2.1.356",
+ "recorded": "2026-12-26",
+ "how": "Claude Code against a local stand-in for the API that asked for each Grep, with an rg on PATH that wrote down its arguments (USE_BUILTIN_RIPGREP=0). No account and no model. It ran every search from inside the folder searched, target '.', as: rg --hidden --no-follow --glob !.git (and .svn .hg .bzr .jj .sl) --max-columns 500 -l --null PATTERN [--type T] [--glob G ...] . ; a file is handed over as /proc/self/fd/3. The white space round a Grep's or Glob's path was taken off by the tool, after the hook had seen it; Read's, Write's and Edit's before.",
+ "rows": [
+  {
+   "glob": "*.none,*.md",
+   "globs": [
+    "*.none",
+    "*.md"
+   ]
+  },
+  {
+   "glob": "*.none .env",
+   "globs": [
+    "*.none",
+    ".env"
+   ]
+  },
+  {
+   "glob": "*.{md,json} x,y",
+   "globs": [
+    "*.{md,json}",
+    "x",
+    "y"
+   ]
+  },
+  {
+   "glob": "!*.md",
+   "globs": [
+    "!*.md"
+   ]
+  },
+  {
+   "glob": "./*.md",
+   "globs": [
+    "/*.md"
+   ]
+  },
+  {
+   "glob": "*.md",
+   "globs": [
+    "*.md"
+   ]
+  },
+  {
+   "glob": "*.none",
+   "globs": [
+    "*.none"
+   ]
+  },
+  {
+   "glob": "-g .env",
+   "globs": [
+    "-g",
+    ".env"
+   ]
+  },
+  {
+   "glob": "--no-ignore",
+   "globs": [
+    "--no-ignore"
+   ]
+  },
+  {
+   "glob": " .env\t*.x\n*.y ",
+   "globs": [
+    ".env",
+    "*.x",
+    "*.y"
+   ]
+  },
+  {
+   "glob": "\u00a0.env",
+   "globs": [
+    ".env"
+   ]
+  },
+  {
+   "glob": "*.none\ufeff.env",
+   "globs": [
+    "*.none",
+    ".env"
+   ]
+  },
+  {
+   "glob": "*.none\u001c.env",
+   "globs": [
+    "*.none\u001c.env"
+   ]
+  },
+  {
+   "glob": "*.none\u0085.env",
+   "globs": [
+    "*.none\u0085.env"
+   ]
+  },
+  {
+   "glob": "",
+   "globs": []
+  },
+  {
+   "glob": "{*.none,.env}",
+   "globs": [
+    "{*.none,.env}"
+   ]
+  },
+  {
+   "glob": "{*.none,.env},credentials.json",
+   "globs": [
+    "{*.none,.env}",
+    "credentials.json"
+   ]
+  },
+  {
+   "glob": "}*.none,.env{",
+   "globs": [
+    "}*.none",
+    ".env{"
+   ]
+  },
+  {
+   "glob": "!!.env",
+   "globs": [
+    "!!.env"
+   ]
+  },
+  {
+   "glob": "../*",
+   "globs": [
+    "../*"
+   ]
+  },
+  {
+   "glob": "\\{a,.env\\}",
+   "globs": [
+    "\\{a",
+    ".env\\}"
+   ]
+  },
+  {
+   "glob": "[{],.env,x}",
+   "globs": [
+    "[{]",
+    ".env",
+    "x}"
+   ]
+  }
+ ]
+}
