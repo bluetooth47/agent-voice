@@ -4,161 +4,281 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Moving, copying and combining notes, and Undo (master plan, M13), for the
-// Notes tabs: a drop on a note lane and a card's "Move to…" both end in
-// request(); the Combine button ends in askCombine(). It knows no setting:
-// the panel hands it the lane names and who is quarantined, both from
-// `agentvoice notes lanes`.
+// The one place a notes screen changes who reads a note, copies one or
+// combines several, asks what must be asked first, and offers Undo. It knows
+// no setting.
 //
-// Widening asks first (section 7.3): into Communal (every agent can read
-// it), out of a quarantined agent (or any agent when the list cannot be
-// read), and a note that may hold text from web pages. The confirm says
-// that past versions go with it. The command then carries --confirm, which
-// is built in transferNote() alone, called only from the ToolConfirm's
-// onConfirmed (tests/test_notemoves_ui.py). Anything else runs at once. The
-// daemon checks again (`agentvoice notes move` refuses a widening move
-// without --confirm), so this is the question, not the guard.
+// Who is asked is the daemon's to decide: a command goes without --confirm,
+// and one that needs it comes back `needs-confirm` with its reasons (every
+// agent, a quarantined agent, web text). Only then is the question put, and
+// --confirm is added in transferNote() alone, called only from the
+// ToolConfirm's onConfirmed (tests/test_notemoves_ui.py). Every command says
+// who was shown as reading the note (--was) and its rev, so one that changed
+// meanwhile is refused and nothing is done on a stale screen.
 //
-// Combine removes notes from the list, so it is always asked: which note
-// is kept, which are added under it, and that each one's past versions
-// stay (Earlier notes puts one back). combineNotes() is called only from
-// that confirm's onConfirmed.
+// Combine removes notes from the list, so it is always asked: which note is
+// kept, which are added under it, and that each one's past versions stay.
+// combineNotes() is called only from that confirm's onConfirmed.
 //
-// After a move or copy an UndoToast offers Undo for ten seconds; Undo runs
-// `agentvoice notes undo OP`, which the daemon refuses if either side has
-// changed since. A failure is said, never silent.
-//
-//   NoteMover {
-//     labels: ({ theo: "Theo", communal: "Communal" })
-//     quarantined: ["hazel"]            // anything but a list: unreadable
-//     onChanged: panel.refresh()
-//   }
+// A change of readers or a copy returns an op; Undo runs `agentvoice notes
+// undo OP`, which the daemon refuses if either side has changed since. A
+// refusal or a failure is said, never silent.
 Column {
   id: mover
 
-  property var labels: ({})
-  property var quarantined: []
+  // NoteReading: names, who(), readersArg().
+  property var reading: null
+  // Whose screen this is. What was asked for one agent is not answered,
+  // asked about or offered an Undo under the next.
+  property string scope: ""
   property color foreground: Commons.Color.foreground
+  property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
   property string fontFamily: Style.font.family
 
-  // What the move confirm asks about: { name, label, from, to, copy, tainted, versions }.
+  // The question up: { job, title, lines, warning, confirmText }.
   property var pending: null
-  // What the Combine confirm asks about: { target, into, names, labels, tainted, locked }.
   property var pendingCombine: null
-  property var last: null
+  property var last: null                 // { op, text }
+  property string said: ""
   property string note: ""
-  readonly property bool busy: runner.running || undoer.running || combiner.running
+  // Until the answer has been judged, a moment after its command stops.
+  readonly property bool busy: runner.running || combiner.running || undoer.running ||
+                               !runner.done || !combiner.done || !undoer.done
 
   signal changed()
-  // A Combine finished: the note kept, so the panel can open it.
-  signal combined(string target, string into)
+  // A change landed, as the daemon answered it.
+  signal done(var result)
+  signal combined(string home, string into)
 
-  width: parent ? parent.width : implicitWidth
+  width: parent ? parent.width : 0
   spacing: Style.space(6)
 
-  function label(id) {
-    if (id === "communal") return "Communal"
-    return labels && labels[id] !== undefined ? String(labels[id]) : String(id)
-  }
-  function quarantineReadable() { return Array.isArray(quarantined) }
-  function isQuarantined(id) { return id !== "communal" && (!quarantineReadable() || quarantined.indexOf(id) >= 0) }
-  function widening(from, to, tainted) {
-    return to === "communal" || isQuarantined(from) || tainted === true
-  }
+  function label(id) { return id === "communal" ? "Communal" : reading ? reading.name(id) : String(id) }
+  function clear() { pending = null; pendingCombine = null; last = null; said = ""; note = "" }
 
-  // Asked by a drop or a menu.
-  function request(name, from, to, copy, tainted, topic, versions) {
-    if (busy || from === to || !name) return
+  // Change who reads `n` (a note of the reading: home, name, readers, rev).
+  // `change` is add, remove, all or each; `ids` for the first two.
+  function change(n, change, ids, sentence) {
+    var args = ["readers", n.home, n.name, change]
+    if (ids && ids.length > 0) args.push(ids.join(","))
+    var was = reading.readersArg(n.readers)
+    if (was !== "") args = args.concat(["--was", was])
+    args = args.concat(["--rev", String(n.rev)])
+    run({ argv: args, kind: "readers", note: n, change: change, sentence: sentence || "" })
+  }
+  // A second note of its own, with the history, for `to` (an agent's id, or
+  // communal for every agent).
+  function makeCopy(n, to) {
+    run({ argv: ["copy", n.home, n.name, to, "--rev", String(n.rev)], kind: "copy", note: n,
+          change: to, sentence: "Copied " + n.name + " to " + label(to) + "." })
+  }
+  function run(job) {
+    if (busy) { note = "Still doing the last change; try again in a moment."; return }
+    pending = null; pendingCombine = null
     note = ""
-    pendingCombine = null
-    if (widening(from, to, tainted)) {
-      pending = { name: name, label: topic || name, from: from, to: to, copy: copy === true,
-                  tainted: tainted === true, versions: versions || 0 }
-      return
-    }
-    pending = null
-    runner.command = ["agentvoice", "notes", copy === true ? "copy" : "move", from, name, to]
+    launch(job, ["agentvoice", "notes"].concat(job.argv, ["--json"]))
+  }
+  function launch(job, command) {
+    job.scope = scope
+    runner.job = job
+    runner.out = ""; runner.errText = ""; runner.done = false
+    runner.command = command
     runner.running = true
   }
-  // The confirmed one: only ever from the move ToolConfirm below.
+  // The confirmed one: only ever from the ToolConfirm below.
   function transferNote(p) {
+    if (p === null) return
+    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pending = null
-    if (busy || p === null) return
-    runner.command = ["agentvoice", "notes", p.copy ? "copy" : "move", p.from, p.name, p.to, "--confirm"]
-    runner.running = true
+    launch(p.job, ["agentvoice", "notes"].concat(p.job.argv, ["--json", "--confirm"]))
   }
-  // Combine: always asked. `parts`: [{ name, label, tainted, locked }], the
-  // first is the note kept.
-  function askCombine(target, parts) {
-    if (busy || !parts || parts.length < 2) return
+  function question(job, error) {
+    var n = job.note
+    var every = job.change === "all" || job.change === "communal"
+    var lines = [{ label: "Note", value: n.name },
+                 { label: "Read now by", value: reading.who(n.readers) },
+                 { label: "Past versions", value: (n.versions > 0 ? n.versions + " saved" : "Any saved ones") +
+                   (job.kind === "copy" ? " are copied too" : " go with it") }]
+    return { job: job,
+             title: every ? (job.kind === "copy" ? "Copy " + n.name + " for every agent?"
+                                                 : "Let every agent read " + n.name + "?")
+                          : (job.kind === "copy" ? "Copy " + n.name + " to " + label(job.change) + "?"
+                                                 : "Share " + n.name + "?"),
+             lines: lines,
+             warning: String(error.message).replace(/: run it again with --confirm once you are sure$/, "") +
+                      ". Whoever can read it can also read what it said before." +
+                      (every ? " Every agent includes ones you add later." : ""),
+             confirmText: job.kind === "copy" ? "Copy" : "Share" }
+  }
+  function finish() {
+    if (runner.done || runner.running) return
+    runner.done = true
+    var job = runner.job
+    if (job.scope !== scope) { changed(); return }
+    var d = null
+    try { d = JSON.parse(runner.out) } catch (e) { d = null }
+    if (d !== null && d.error) {
+      if (d.error.code === "needs-confirm") pending = question(job, d.error)
+      else note = (job.kind === "copy" ? "Not copied: " : "Not changed: ") + String(d.error.message)
+    } else if (d !== null && d.kind === "note") {
+      var text = job.sentence !== "" ? job.sentence
+                 : d.name + " is now read by " + reading.who(d.readers) + "."
+      if (Array.isArray(d.left_out) && d.left_out.length > 0)
+        text += " Not listed, having no folder yet: " +
+                d.left_out.map(function(i) { return mover.label(i) }).join(", ") + "."
+      last = d.op ? { op: String(d.op), text: text } : null
+      said = d.op ? "" : "Nothing to change."
+      done(d)
+    } else {
+      note = "Not done: " + (runner.errText !== "" ? reading.err(runner.errText)
+                                                   : "the agentvoice command could not be run.")
+    }
+    changed()
+  }
+  // Combine: always asked. `parts`: notes of one home, the first kept.
+  function askCombine(parts) {
+    if (busy) { note = "Still doing the last change; try again in a moment."; return }
+    if (!parts || parts.length < 2) { note = "Pick two notes that are still here."; return }
     note = ""
     pending = null
-    pendingCombine = { target: target, into: parts[0].name, intoLabel: parts[0].label,
+    pendingCombine = { home: parts[0].home, into: parts[0].name,
                        names: parts.map(function(x) { return x.name }),
-                       others: parts.slice(1).map(function(x) { return x.label }),
+                       others: parts.slice(1).map(function(x) { return x.name }),
+                       readers: reading.who(parts[0].readers),
                        tainted: parts.some(function(x) { return x.tainted === true }),
                        locked: parts.some(function(x) { return x.locked === true }) }
   }
   // The confirmed one: only ever from the Combine ToolConfirm below.
   function combineNotes(c) {
+    if (c === null) return
+    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pendingCombine = null
-    if (busy || c === null) return
-    combiner.target = c.target
+    combiner.home = c.home
     combiner.into = c.into
-    combiner.command = ["agentvoice", "notes", "combine", c.target, c.into].concat(c.names)
+    combiner.scope = scope
+    combiner.out = ""; combiner.errText = ""; combiner.done = false
+    combiner.command = ["agentvoice", "notes", "combine", c.home, c.into].concat(c.names, ["--json"])
     combiner.running = true
   }
+  function combineDone() {
+    if (combiner.done || combiner.running) return
+    combiner.done = true
+    if (combiner.scope !== scope) { changed(); return }
+    var d = null
+    try { d = JSON.parse(combiner.out) } catch (e) { d = null }
+    if (d !== null && d.action === "combine") {
+      last = null
+      said = "Combined into " + combiner.into + "."
+      combined(combiner.home, combiner.into)
+    } else {
+      note = "Not combined: " + (d !== null && d.error ? String(d.error.message)
+             : combiner.errText !== "" ? reading.err(combiner.errText) : "the command could not be run.")
+    }
+    changed()
+  }
   function undoLast() {
-    if (last === null || undoer.running) return
-    note = ""
-    undoer.command = ["agentvoice", "notes", "undo", String(last.op)]
+    if (last === null || busy) return
+    note = ""; said = ""
+    undoer.out = ""; undoer.errText = ""; undoer.done = false
+    undoer.scope = scope
+    undoer.command = ["agentvoice", "notes", "undo", last.op, "--json"]
     last = null
     undoer.running = true
   }
-  function said(text, prefix) {
-    var t = String(text).trim()
-    return t === "" ? "" : prefix + t.replace(/^agentvoice notes: /, "").split("\n").pop()
+  function undone() {
+    if (undoer.done || undoer.running) return
+    undoer.done = true
+    if (undoer.scope !== scope) { changed(); return }
+    var d = null
+    try { d = JSON.parse(undoer.out) } catch (e) { d = null }
+    if (d !== null && !d.error && d.name) {
+      said = "Undone."
+      done(d)
+    } else {
+      note = "Not undone: " + (d !== null && d.error ? String(d.error.message)
+             : undoer.errText !== "" ? reading.err(undoer.errText) : "the command could not be run.")
+    }
+    changed()
   }
 
+  // --- what it draws --------------------------------------------------------------
+  Rectangle {
+    width: parent.width
+    visible: mover.last !== null
+    implicitHeight: bar.implicitHeight + Style.space(12)
+    height: visible ? implicitHeight : 0
+    radius: Style.cornerRadius
+    color: Qt.rgba(mover.accent.r, mover.accent.g, mover.accent.b, 0.1)
+    border.width: 1
+    border.color: Qt.rgba(mover.accent.r, mover.accent.g, mover.accent.b, 0.5)
+    Flow {
+      id: bar
+      x: Style.space(8)
+      y: Style.space(6)
+      width: parent.width - Style.space(16)
+      spacing: Style.space(10)
+      Text {
+        width: Math.min(implicitWidth, bar.width)
+        text: mover.last === null ? "" : mover.last.text
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: mover.foreground
+        font.family: mover.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      ActionButton {
+        text: "Undo"
+        accessibleName: "Undo the last change to who reads a note"
+        bordered: true
+        enabled: !mover.busy
+        foreground: mover.foreground
+        fontFamily: mover.fontFamily
+        onClicked: mover.undoLast()
+      }
+    }
+  }
+  Text {
+    width: parent.width
+    visible: mover.said !== ""
+    text: mover.said
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    color: mover.foreground
+    font.family: mover.fontFamily
+    font.pixelSize: Style.font.caption
+  }
+  Text {
+    width: parent.width
+    visible: mover.note !== ""
+    text: mover.note
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    color: mover.urgent
+    font.family: mover.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
   ToolConfirm {
     visible: mover.pending !== null
-    title: mover.pending === null ? ""
-           : (mover.pending.copy ? "Copy " : "Move ") + mover.pending.label + " to " +
-             mover.label(mover.pending.to) + "?"
-    lines: mover.pending === null ? [] : [
-             { label: "From", value: mover.label(mover.pending.from) +
-                                     (mover.isQuarantined(mover.pending.from)
-                                      ? (mover.quarantineReadable() ? " (quarantined)"
-                                         : " (the quarantine list cannot be read)") : "") },
-             { label: "Who can read it", value: mover.pending.to === "communal"
-               ? "Every agent here, through the notes tools"
-               : mover.label(mover.pending.to) + (mover.pending.copy ? ", and whoever could read the original" : " only") },
-             { label: "Past versions", value: (mover.pending.versions > 0
-               ? mover.pending.versions + (mover.pending.versions === 1 ? " saved version" : " saved versions")
-               : "Any saved versions") + (mover.pending.copy ? " are copied too" : " go with it") }]
-    warning: mover.pending === null ? ""
-             : (mover.pending.tainted ? "It may contain text from web pages: an agent that reads it is reading that text. " : "") +
-               (mover.isQuarantined(mover.pending.from)
-                ? "This agent is quarantined: it may have written this note for others to read. Read it before you share it. " : "") +
-               "Its past versions " + (mover.pending.copy ? "are copied" : "move") +
-               " too, so whoever can read it there can read what it said before."
-    confirmText: mover.pending !== null && mover.pending.copy ? "Copy" : "Move"
+    title: mover.pending === null ? "" : mover.pending.title
+    lines: mover.pending === null ? [] : mover.pending.lines
+    warning: mover.pending === null ? "" : mover.pending.warning
+    confirmText: mover.pending === null ? "" : mover.pending.confirmText
     foreground: mover.foreground
     fontFamily: mover.fontFamily
     onConfirmed: mover.transferNote(mover.pending)
     onCancelled: mover.pending = null
   }
-
   ToolConfirm {
     visible: mover.pendingCombine !== null
     title: mover.pendingCombine === null ? ""
-           : "Combine " + mover.pendingCombine.names.length + " notes into " + mover.pendingCombine.intoLabel + "?"
+           : "Combine " + mover.pendingCombine.names.length + " notes into " + mover.pendingCombine.into + "?"
     lines: mover.pendingCombine === null ? [] : [
-             { label: "Kept", value: mover.pendingCombine.intoLabel },
+             { label: "Kept", value: mover.pendingCombine.into },
              { label: "Added under it", value: mover.pendingCombine.others.join(", ") +
                                                ", each under its topic as a heading" },
-             { label: "Afterwards", value: "Only " + mover.pendingCombine.intoLabel + " is listed. Each other " +
+             { label: "Read by", value: mover.pendingCombine.readers },
+             { label: "Afterwards", value: "Only " + mover.pendingCombine.into + " is listed. Each other " +
                                            "note's past versions stay, and Earlier notes can put it back." }]
     warning: mover.pendingCombine === null ? ""
              : (mover.pendingCombine.tainted ? "Part of it may contain text from web pages, so the combined note is marked so too. " : "") +
@@ -171,84 +291,39 @@ Column {
     onCancelled: mover.pendingCombine = null
   }
 
-  UndoToast {
-    id: toast
-    width: Math.min(implicitWidth, parent.width)
-    foreground: mover.foreground
-    fontFamily: mover.fontFamily
-    onUndo: mover.undoLast()
-    onExpired: mover.last = null
-  }
-
-  Text {
-    width: parent.width
-    visible: mover.note !== ""
-    wrapMode: Text.WordWrap
-    textFormat: Text.PlainText
-    text: mover.note
-    color: mover.urgent
-    font.family: mover.fontFamily
-    font.pixelSize: Style.font.caption
-  }
-
   Process {
     id: runner
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || !d.op) return
-        mover.last = d
-        toast.show((d.action === "copy" ? "Copied " : "Moved ") + d.name + " to " + mover.label(d.to) + ".")
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = mover.said(text, "Not moved: ")
-        if (t !== "") mover.note = t
-      }
-    }
-    onRunningChanged: if (!running) mover.changed()
+    property var job: null
+    property string out: ""
+    property string errText: ""
+    property bool done: true
+    onRunningChanged: if (!running) runCheck.restart()
+    stdout: StdioCollector { onStreamFinished: runner.out = String(text).trim() }
+    stderr: StdioCollector { onStreamFinished: runner.errText = String(text).trim() }
   }
-  Process {
-    id: undoer
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && d.name) mover.note = ""
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = mover.said(text, "Not undone: ")
-        if (t !== "") mover.note = t
-      }
-    }
-    onRunningChanged: if (!running) mover.changed()
-  }
+  Timer { id: runCheck; interval: 200; onTriggered: mover.finish() }
   Process {
     id: combiner
-    property string target: ""
+    property string home: ""
     property string into: ""
-    property bool done: false
-    onStarted: done = false
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && d.action === "combine") { combiner.done = true; mover.note = "" }
-      }
-    }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = mover.said(text, "Not combined: ")
-        if (t !== "") mover.note = t
-      }
-    }
-    onRunningChanged: if (!running) {
-      mover.changed()
-      if (combiner.done) mover.combined(combiner.target, combiner.into)
-    }
+    property string scope: ""
+    property string out: ""
+    property string errText: ""
+    property bool done: true
+    onRunningChanged: if (!running) combineCheck.restart()
+    stdout: StdioCollector { onStreamFinished: combiner.out = String(text).trim() }
+    stderr: StdioCollector { onStreamFinished: combiner.errText = String(text).trim() }
   }
+  Timer { id: combineCheck; interval: 200; onTriggered: mover.combineDone() }
+  Process {
+    id: undoer
+    property string scope: ""
+    property string out: ""
+    property string errText: ""
+    property bool done: true
+    onRunningChanged: if (!running) undoCheck.restart()
+    stdout: StdioCollector { onStreamFinished: undoer.out = String(text).trim() }
+    stderr: StdioCollector { onStreamFinished: undoer.errText = String(text).trim() }
+  }
+  Timer { id: undoCheck; interval: 200; onTriggered: mover.undone() }
 }

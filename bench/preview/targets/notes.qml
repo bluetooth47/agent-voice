@@ -1,21 +1,14 @@
-// Notes (merged plan, Phase 14), driven by synthetic clicks through the real
-// settings store and the real `agentvoice agents notes`:
+// The two Notes screens in their other shapes: the "may write notes" switch
+// of the main agent and of Sora, an agent whose program has no notes tools,
+// and the grid with eight agents and many notes, its boxes walked by the
+// arrows until the columns scroll.
 //
-//   preview.sh --live-config --wait 60 --out /tmp/n notes
+//   headless.sh --state bench/preview/states/agents.json \
+//     --config bench/preview/configs/agents8.json --scratch-data \
+//     --wait 40 --out /tmp/me/n notes
 //
-// It stops when done (DONE in the log) rather than quitting, so the
-// harness's screenshot at --wait finds it still running.
-//   grep PREVIEW /tmp/n.log; cat /tmp/n.writes
-//
-// The notes knob on the main agent's and on Sora's Collaboration, notes & chats
-// card (Read only, then May write,
-// watching mainNotesWrite and her entry's notesWrite); Sora's Notes tab on
-// Agent details (a seeded note and a dropped file listed, the note opened,
-// edited and saved, a save refused because the note changed underneath and
-// then kept with "Keep mine", the lock and unlock, History and Restore);
-// Communal's Notes tab, and a corrupt .meta.json shown as every note locked.
-// Synthetic notes only, in the scratch data folder; shell.json is a scratch
-// copy.
+// --arg grid stops on the grid, --arg endpoint on an endpoint agent's tab,
+// for screenshots at another --size or --theme.
 import QtQuick
 import QtTest
 import Quickshell
@@ -27,11 +20,8 @@ ShellRoot {
 
   Settings {
     id: overlay
-    Component.onCompleted: {
-      seed.running = true
-      overlay.open('{"page":"agents","agent":"main"}')
-    }
-
+    readonly property string arg: Quickshell.env("PREVIEW_ARG") || ""
+    Component.onCompleted: seed.running = true
     TestEvent { id: input }
 
     property int passed: 0
@@ -40,8 +30,6 @@ ShellRoot {
       if (ok) passed++; else failed++
       console.warn("PREVIEW " + (ok ? "PASS " : "FAIL ") + what)
     }
-    // Skips the hidden and the fully transparent (SegmentedChoice's
-    // measuring copy of its chips, M5).
     function find(item, test) {
       if (!item || item.visible === false || item.opacity === 0) return null
       if (test(item)) return item
@@ -53,191 +41,77 @@ ShellRoot {
       return null
     }
     function content() { return overlay.pageScroll ? overlay.pageScroll.contentItem : null }
+    function grid() { return find(content(), function(i) { return i.footnotes !== undefined && i.rows !== undefined }) }
+    function panel() { return find(content(), function(i) { return i.mine !== undefined && i.others !== undefined }) }
+    function named(name) { return find(content(), function(i) { return i.accessibleName === name }) }
     function click(item, label) {
       if (!item) { check(false, "found " + label); return }
       var flick = overlay.pageScroll
-      if (flick && content()) {
-        var y = item.mapToItem(content(), 0, 0).y
-        flick.contentY = Math.max(0, Math.min(y - 120, flick.contentHeight - flick.height))
-      }
+      var y = item.mapToItem(content(), 0, 0).y
+      flick.contentY = Math.max(0, Math.min(y - 120, flick.contentHeight - flick.height))
       input.mouseClick(item, item.width / 2, item.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
     }
-    // The chosen agent's Notes tab, if it is `id`'s.
-    function switches(id) {
-      return find(content(), function(i) { return i.objectName === "agent-" + id })
-    }
-    function notesRow(sw) {
-      return find(sw, function(i) { return i.label === "Notes" && i.reset !== undefined })
-    }
-    function chip(item, text) {
-      return find(item, function(i) { return i.clicked !== undefined && i.text === text })
-    }
-    function indexOf(id) {
-      for (var i = 0; i < overlay.voiceAgents.length; i++)
-        if (overlay.agentId(overlay.voiceAgents[i]) === id) return i
-      return -1
-    }
-    function panel() { return find(content(), function(i) { return i.notesList !== undefined && i.openName !== undefined }) }
-    function editor(p) { return find(p, function(i) { return i.committed !== undefined && i.reset !== undefined }) }
-    function entry(p, name) {
-      var l = p ? p.notesList : []
-      for (var i = 0; i < l.length; i++) if (l[i].name === name) return l[i]
-      return null
-    }
-    function row(p, name) {
-      return find(p, function(i) { return i.modelData !== undefined && i.modelData.name === name && i.modelData.rev !== undefined })
+    property var keys: null
+    function key(k) {
+      if (!keys) keys = Qt.createQmlObject("import QtTest; TestEvent {}", overlay.pageScroll.contentItem)
+      keys.keyClick(k, Qt.NoModifier, -1)
     }
 
-    // The folders as the daemon makes them, then one synthetic note for Sora
-    // and a file dropped beside it.
     Process {
       id: seed
-      command: ["bash", "-c",
-        'agentvoice agents migrate >/dev/null && d="$1" && ' +
-        'printf "%s\\n" "\\"Buy milk.\\"" | agentvoice agents notes sora write shopping --line >/dev/null && ' +
-        'printf "png" > "$d/agents/sora/notes/photo.png"',
-        "seed", Quickshell.env("PREVIEW_DATA")]
-    }
-    // A change made underneath the open editor, as an agent's write would be.
-    // Saved from the editor the moment it lands, before the 4s poll would
-    // notice it and (rightly) reload the idle editor instead.
-    Process {
-      id: underneath
-      command: ["bash", "-c", 'printf "%s\\n" "\\"Changed by someone else.\\"" | agentvoice agents notes sora write shopping --line --base 2']
+      command: ["agentvoice", "agents", "migrate"]
       onRunningChanged: if (!running) {
-        var b = overlay.editor(overlay.panel())
-        b.reset("My own version.")
-        b.commit()
+        overlay.open(overlay.arg === "grid" ? '{"page":"communal","tab":"notes"}'
+                     : overlay.arg === "endpoint" ? '{"page":"agents","agent":"echo-local","tab":"notes"}'
+                     : '{"page":"agents","agent":"main","tab":"notes"}')
+        if (overlay.arg === "") runner.start()
       }
-    }
-    Process {
-      id: corrupt
-      command: ["bash", "-c", 'mkdir -p "$1/communal/notes" && printf "%s\\n" "\\"x\\"" | agentvoice agents notes communal write shared --line >/dev/null && printf "{broken" > "$1/communal/notes/.meta.json"',
-                "corrupt", Quickshell.env("PREVIEW_DATA")]
     }
 
     property int step: 0
-    property int warm: 0
-
     Timer {
-      interval: 2000
+      id: runner
+      interval: 2500
       repeat: true
-      running: true
       onTriggered: {
-        if (!overlay.store.loaded || seed.running || ++overlay.warm < 3) return
-        overlay.step++
-        var sw, r, p, e, b, i
-        switch (overlay.step) {
+        var p = overlay.panel(), g = overlay.grid(), r, c, e
+        switch (++overlay.step) {
         case 1:
-          overlay.goTo("agents", "main", "notes")
+          overlay.check(p !== null && p.mine.length === 2 && p.shared.length === 14, "Theo's tab: two of its own, fourteen shared")
+          overlay.click(overlay.named("Theo may write notes"), "Theo's switch")
           break
         case 2:
-          sw = overlay.switches("main")
-          r = overlay.notesRow(sw)
-          overlay.check(r !== null && r.stacked, "the main agent's Notes tab has a Notes row with a switch")
-          overlay.click(overlay.chip(r, "Read only"), "main Notes Read only")
+          overlay.check(overlay.setting("mainNotesWrite", "allow") === "deny", "off writes mainNotesWrite = deny")
+          overlay.click(overlay.named("Theo may write notes"), "Theo's switch")
           break
         case 3:
-          overlay.check(overlay.setting("mainNotesWrite", "allow") === "deny",
-                        "Read only writes mainNotesWrite = deny (" + overlay.setting("mainNotesWrite", "?") + ")")
-          sw = overlay.switches("main")
-          r = overlay.notesRow(sw)
-          overlay.check(r && String(r.hint).indexOf("cannot write them") >= 0, "the row says so (" + (r ? r.hint : "") + ")")
-          overlay.click(overlay.chip(overlay.notesRow(sw), "May write"), "main Notes May write")
+          overlay.check(overlay.setting("mainNotesWrite", "?") === "allow", "on puts it back")
+          overlay.goTo("agents", "sora", "notes")
           break
         case 4:
-          overlay.check(overlay.setting("mainNotesWrite", "?") === "allow", "May write puts it back to allow")
-          overlay.goTo("agents", "sora", "notes")
+          overlay.click(overlay.named("Sora may write notes"), "Sora's switch")
           break
         case 5:
-          overlay.click(overlay.chip(overlay.notesRow(overlay.switches("sora")), "Read only"), "Sora Notes Read only")
-          break
-        case 6:
-          i = overlay.indexOf("sora")
-          e = i >= 0 ? overlay.voiceAgents[i] : {}
-          overlay.check(e.notesWrite === "deny", "Read only writes her entry's notesWrite = deny (" + JSON.stringify(e.notesWrite) + ")")
-          overlay.click(overlay.chip(overlay.notesRow(overlay.switches("sora")), "May write"), "Sora Notes May write")
-          break
-        case 7:
-          i = overlay.indexOf("sora")
-          e = i >= 0 ? overlay.voiceAgents[i] : {}
-          overlay.check(e.notesWrite === undefined, "May write removes the key, so the entry is as it was")
-          overlay.goTo("agents", "sora", "notes")
-          break
-        case 8:
-          break                           // the list is read on open
-        case 9:
-          p = overlay.panel()
-          e = overlay.entry(p, "shopping")
-          overlay.check(e !== null && e.rev === 1 && e.author === "you", "Sora's Notes tab lists the seeded note (" + JSON.stringify(e) + ")")
-          overlay.check(p && p.otherFiles.length === 1 && p.otherFiles[0].name === "photo.png", "and the dropped file as another file")
-          overlay.check(p && p.whyNot === "", "Claude Code takes the notes tools, so nothing says otherwise")
-          overlay.check(overlay.row(p, "shopping") !== null && overlay.row(p, "shopping").title === "Shopping",
-                        "the note is a card titled by its topic (M13)")
-          overlay.click(overlay.chip(overlay.row(p, "shopping"), "Open"), "the shopping card's Open")
-          break
-        case 10:
-          p = overlay.panel()
-          b = overlay.editor(p)
-          overlay.check(p && p.openName === "shopping" && b && b.text === "Buy milk.", "a click opens it in the editor")
-          b.reset("Buy milk and eggs.")
-          b.commit()
-          break
-        case 11:
-          p = overlay.panel()
-          overlay.check(p && p.noteRev === 2 && p.justSaved, "saving writes rev 2 (" + (p ? p.noteRev + " " + p.noteNote : "") + ")")
-          underneath.running = true
-          break
-        case 12:
-          break
-        case 13:
-          p = overlay.panel()
-          overlay.check(p && p.conflictRev === 3 && p.noteNote.indexOf("Changed since you opened it") === 0,
-                        "a save on a rev that moved is refused and says why (" + (p ? p.noteNote : "") + ")")
-          overlay.click(overlay.chip(p, "Keep mine"), "Keep mine")
-          break
-        case 14:
-          p = overlay.panel()
-          e = overlay.entry(p, "shopping")
-          overlay.check(p && p.noteRev === 4 && p.conflictRev === -1 && p.noteText === "My own version.", "Keep mine saves it on the new rev")
-          overlay.click(overlay.chip(overlay.row(p, "shopping"), "Lock"), "Lock")
-          break
-        case 15:
-          p = overlay.panel()
-          e = overlay.entry(p, "shopping")
-          overlay.check(e && e.locked, "Lock locks it")
-          overlay.click(overlay.chip(overlay.row(p, "shopping"), "Unlock"), "Unlock")
-          break
-        case 16:
-          p = overlay.panel()
-          e = overlay.entry(p, "shopping")
-          overlay.check(e && !e.locked, "Unlock unlocks it")
-          overlay.click(overlay.chip(p, "History"), "History")
-          break
-        case 17:
-          p = overlay.panel()
-          overlay.check(p && p.versions.length === 3, "History lists the three replaced versions (" + (p ? p.versions.length : 0) + ")")
-          var oldest = p && p.versions.length ? p.versions[p.versions.length - 1] : null
-          overlay.click(overlay.find(p, function(x) { return x.clicked !== undefined && x.text === "Restore" &&
-                                                     x.parent && x.parent.modelData !== undefined && oldest &&
-                                                     x.parent.modelData.version === oldest.version }), "Restore the oldest")
-          break
-        case 18:
-          p = overlay.panel()
-          overlay.check(p && p.noteText === "Buy milk." && p.noteRev === 5, "Restore puts the first version back as rev 5 (" + (p ? p.noteText + " " + p.noteRev : "") + ")")
-          corrupt.running = true
+          e = overlay.voiceAgents.filter(function(a) { return a.id === "sora" })[0]
+          overlay.check(e !== undefined, "Sora's entry is there (" + JSON.stringify(e ? e.notesWrite : null) + ")")
           overlay.goTo("communal", "", "notes")
           break
-        case 19:
+        case 6:
           break
-        case 20:
-          p = overlay.panel()
-          overlay.check(p && p.communal && p.listing && p.listing.locked_all, "a corrupt record reads as every note locked")
-          var warn = overlay.find(overlay.content(), function(x) { return String(x.text).indexOf("cannot be read, so every note is") >= 0 })
-          overlay.check(warn !== null, "and Communal's Notes tab says so")
-          e = overlay.entry(p, "shared")
-          overlay.check(e && e.locked, "its note shows locked")
-          console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
+        case 7:
+          overlay.check(g !== null && g.agents.length >= 8 && g.rows.length === 16,
+                        "the grid has every agent and note (" + (g ? g.agents.length + " x " + g.rows.length : "none") + ")")
+          c = overlay.named("Theo reads todo")
+          overlay.check(c !== null && c.checked, "Theo reads todo")
+          if (c) c.forceActiveFocus()
+          for (var i = 0; i < 12; i++) overlay.key(Qt.Key_Right)
+          break
+        case 8:
+          c = overlay.named("Every agent reads todo")
+          overlay.check(c !== null && c.activeFocus, "the arrows reach Every agent")
+          r = c ? c.mapToItem(g, 0, 0).x : -1
+          overlay.check(c !== null && r >= 0 && r + c.width <= g.width + 1, "and it is scrolled into view (" + Math.round(r) + " of " + Math.round(g.width) + ")")
+          console.warn("PREVIEW DONE passed " + overlay.passed + " failed " + overlay.failed)
           running = false
           break
         }
