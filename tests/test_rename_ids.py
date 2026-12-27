@@ -189,6 +189,21 @@ def test_a_failure_at_the_last_write_never_lists_the_old_id_early(home, monkeypa
     assert seen == [True] and tree(home) == before and lists()["plan"] == [OLD, "sora"]
 
 
+def test_a_new_id_that_wrote_some_of_a_note_before_leaves_the_record_whole(home):
+    """Named twice, it would read as damaged and close every note there."""
+    import notes
+    path = home / "communal" / "shared-notes" / ".meta.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"version": 1, "notes": {"k": {
+        "rev": 1, "author": "you", "at": 1, "hash": "0" * 16, "tainted": False, "locked": False,
+        "readers": [OLD], "readers_at": 1, "writers": [NEW, OLD, "?"]}}}))
+    assert notes._load_meta(path.parent)
+    s = settings()
+    r.apply(r.plan({OLD: NEW}, s), s, save=lambda k, v: None)
+    e = notes._load_meta(path.parent)["k"]
+    assert e["readers"] == [NEW] and sorted(e["writers"]) == ["?", NEW]
+
+
 def test_a_record_too_large_to_read_back_is_refused(home, monkeypatch):
     shared(home, plan=[OLD])
     monkeypatch.setattr(r.agentfs, "READ_CAP", max(

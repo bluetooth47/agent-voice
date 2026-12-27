@@ -47,8 +47,8 @@ WORDS = {"name", "label", "title", "text", "heard", "reply", "said", "summary",
          # What a journal record says was done.
          "kind", "action", "state"}
 
-#: Lists of a note's readers, in its record and in the journal.
-LISTS = {"readers", "was", "left_out"}
+#: Lists of a note's readers and writers, in its record and in the journal.
+LISTS = {"readers", "was", "left_out", "writers"}
 
 
 class RenameError(Exception):
@@ -67,7 +67,9 @@ def swap(value, ids: dict[str, str], field: str = "", keys: bool = True):
         out = {ids.get(k, k) if keys else k: swap(v, ids, k, keys) for k, v in value.items()}
         for k in LISTS & set(out):
             if isinstance(out[k], list) and all(isinstance(i, str) for i in out[k]):
-                out[k] = sorted(out[k])         # as notes.py keeps them
+                # As notes.py keeps them: once each, though the new id may be
+                # there already as an earlier agent's.
+                out[k] = sorted(set(out[k]))
         return out
     if isinstance(value, list):
         return [swap(v, ids, field, keys) for v in value]
