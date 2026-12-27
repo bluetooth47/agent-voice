@@ -78,10 +78,7 @@ Column {
     return out.join("\n")
   }
   readonly property var keptDrafts: {
-    var open = editor.isOpen ? editor.key() : ""
-    return editor.drafts().filter(function(d) {
-      return (d.creating ? "new:" + d.home : d.home + "/" + d.name) !== open
-    })
+    return editor.drafts().filter(function(d) { return d !== editor.doc })
   }
 
   // Readers the grid has no column for (an agent no longer here): said, never
@@ -104,14 +101,17 @@ Column {
   }
   function toggle(n, a) {
     if (mover.busy || !reading.current) { mover.note = "Still reading the notes; try again in a moment."; return }
-    if (editor.isOpen && editor.noteHome === n.home && editor.noteName === n.name && (editor.holding || editor.saving)) {
-      mover.note = "Save " + n.name + ", or discard what you typed in it, first."
-      return
-    }
+    if (unfinished(n)) return
     actionNote = ""
     waiting = n.home + "/" + n.name
     if (a === null) mover.change(n, n.readers === "all" ? "each" : "all", [])
     else mover.change(n, reading.reads(n, a.id) ? "remove" : "add", [a.id])
+  }
+  // Text typed for it, open here or not, waits first: it is for the note as it is.
+  function unfinished(n) {
+    if (!editor.drafts().some(function(d) { return !d.creating && d.home === n.home && d.name === n.name })) return false
+    mover.note = "Save " + n.name + ", or discard what you typed in it, first."
+    return true
   }
   function step(row, col, dx, dy) {
     var r = Math.max(0, Math.min(rows.length - 1, row + dy))
@@ -128,9 +128,9 @@ Column {
     else if (x + table.colWidth > head.contentX + head.width)
       head.contentX = Math.max(0, x + table.colWidth - head.width)
   }
-  function openNote(home, name) {
+  function openNote(home, name, draft) {
     actionNote = ""
-    if (editor.openNote(home, name)) Qt.callLater(editor.focusFirst)
+    if (editor.openNote(home, name, draft)) Qt.callLater(editor.focusFirst)
   }
   function lock(n) {
     if (locker.running) return
@@ -176,7 +176,7 @@ Column {
       var n = reading.find(p.home, p.name)
       if (n !== null) parts.push(n)
     })
-    mover.askCombine(parts)
+    if (!parts.some(unfinished)) mover.askCombine(parts)
   }
   function copyFor(id) {
     var n = editor.entry
@@ -337,8 +337,8 @@ Column {
           h[d.home + "/" + d.name] = true
           ng.hits = h
         }
-        if (d.action !== "copy" && editor.noteName === d.name &&
-            (editor.noteHome === d.from || editor.noteHome === d.home)) editor.follow(d.home, d.rev)
+        // The note this was about, not one of its name in another folder.
+        if (d.action !== "copy" && editor.noteName === d.name && editor.noteHome === d.from) editor.follow(d.home)
       }
       onCombined: function(home, into) {
         ng.combining = false; ng.picked = []
@@ -366,7 +366,7 @@ Column {
           foreground: ng.foreground
           fontFamily: ng.fontFamily
           onClicked: modelData.creating ? editor.startNew(modelData.home)
-                                        : ng.openNote(modelData.home, modelData.name)
+                                        : ng.openNote(modelData.home, modelData.name, modelData.id)
         }
       }
     }
@@ -398,6 +398,17 @@ Column {
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Text {
+      width: parent.width
+      visible: reading.listError !== ""
+      text: "Earlier notes and other files could not be read: " + reading.listError
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.urgent
       font.family: ng.fontFamily
       font.pixelSize: Style.font.bodySmall
     }
@@ -708,10 +719,13 @@ Column {
       lockable: entry !== null && entry.path === undefined
       newReaders: "@none"
       newHome: "communal"
-      newHint: "No agent reads it until you tick one in the grid."
+      // One begun on an agent's tab and opened here is still that agent's.
+      readonly property string whose: noteHome === "communal" ? "" : reading.name(noteHome)
+      newHint: whose === "" ? "No agent reads it until you tick one in the grid."
+               : "It was begun on " + whose + "'s Notes tab: only " + whose + " will read it."
       taken: function(name) {
-        return ng.all.some(function(n) { return n.home === "communal" && n.name === name })
-               ? "There is already a Communal note called " + name + "." : ""
+        return ng.all.some(function(n) { return n.home === editor.noteHome && n.name === name })
+               ? (whose === "" ? "There is already a Communal note called " : whose + " already has a note called ") + name + "." : ""
       }
       foreground: ng.foreground
       fontFamily: ng.fontFamily

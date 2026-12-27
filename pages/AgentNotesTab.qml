@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -35,7 +34,7 @@ Column {
     if (catalogWaits) loadCatalog()
   }
   readonly property int index: a.index
-  onTargetChanged: { catalog = null; loadCatalog() }
+  onTargetChanged: { catalog = null; catalogError = ""; loadCatalog() }
 
   // --- whether it may write them --------------------------------------------------
   function write(field, value) {
@@ -64,9 +63,9 @@ Column {
     if (!page.active) { catalogWaits = true; return }
     catalogWaits = false
     if (cataloger.running) { catalogDelay.restart(); return }
-    cataloger.forTarget = page.target
+    cataloger.tag = page.target
     cataloger.command = ["agentvoice", "agents", "catalog", page.target, "--json"]
-    cataloger.running = true
+    cataloger.start()
   }
   Timer { id: catalogDelay; interval: 250; onTriggered: page.loadCatalog() }
   readonly property string catalogWatch: program + a.level + a.notesWrite + a.watch + JSON.stringify(a.info)
@@ -77,16 +76,17 @@ Column {
     target: page.s.store
     function onSaved(key) { catalogDelay.restart() }
   }
-  Process {
+  // "" or why the line under the switch is missing.
+  property string catalogError: ""
+  NoteRun {
     id: cataloger
-    property string forTarget: ""
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (cataloger.forTarget !== page.target) return
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (d && Array.isArray(d.tools)) page.catalog = d
-      }
+    onEnded: function(out, err) {
+      if (tag !== page.target) return
+      var d = null
+      try { d = JSON.parse(out) } catch (e) { d = null }
+      page.catalog = d !== null && Array.isArray(d.tools) ? d : null
+      page.catalogError = page.catalog !== null ? "" : err !== "" ? err.split("\n").pop()
+                          : "the agentvoice command gave no answer"
     }
   }
 
@@ -133,6 +133,16 @@ Column {
     fontFamily: page.s.fontFamily
     onToggled: page.write("notesWrite", page.notesDenied ? "allow" : "deny")
     onReset: page.write("notesWrite", "allow")
+  }
+  Text {
+    width: parent.width
+    visible: !page.reserved && page.catalogError !== ""
+    wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
+    text: "What it is asked before a write could not be read: " + page.catalogError
+    color: page.s.urgent
+    font.family: page.s.fontFamily
+    font.pixelSize: Style.font.caption
   }
   Text {
     width: parent.width

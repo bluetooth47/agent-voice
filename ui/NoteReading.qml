@@ -22,6 +22,9 @@ Item {
   property var own: null
   property var shared: null
   property string error: ""
+  // Why the files and earlier notes are not listed; "" when they are.
+  readonly property string listError: listErrors.own || listErrors.shared || ""
+  property var listErrors: ({})
   property int wanted: 0
   property int applied: -1
   readonly property bool current: applied >= wanted
@@ -112,13 +115,12 @@ Item {
   }
   function listOne(p, folder) {
     if (p.running) { p.again = true; return }
-    p.forHome = folder
-    p.gen = wanted
+    p.tag = { folder: folder, gen: wanted }
     p.command = ["agentvoice", "agents", "notes", folder, "list", "--json"]
-    p.running = true
+    p.start()
   }
 
-  onHomeChanged: { own = null; shared = null; if (active) refresh() }
+  onHomeChanged: { own = null; shared = null; listErrors = {}; if (active) refresh() }
   // Off screen nothing is kept: coming back shows a new reading, not old ticks.
   onActiveChanged: { if (active) refresh(); else { got = null; own = null; shared = null; wanted++ } }
   Component.onCompleted: if (active) refresh()
@@ -171,36 +173,34 @@ Item {
       if (lanesRunner.again) { lanesRunner.again = false; reading.read() }
     }
   }
-  Process {
-    id: ownLister
-    property string forHome: ""
-    property int gen: 0
+  // `d`: what the listing of `folder` said, or null when it said nothing.
+  function listed(folder, d, err) {
+    var key = folder === home ? "own" : "shared", ok = d !== null && Array.isArray(d.files)
+    var why = ok ? "" : err !== "" ? reading.err(err) : "the agentvoice command gave no answer"
+    if ((listErrors[key] || "") !== why) {
+      var all = { own: listErrors.own, shared: listErrors.shared }
+      all[key] = why
+      listErrors = all
+    }
+    if (!ok) reading[key] = null         // never an old list for a failed read
+    else if (reading[key] === null || JSON.stringify(reading[key]) !== JSON.stringify(d)) reading[key] = d
+  }
+  component Lister: NoteRun {
+    id: lister
     property bool again: false
-    onRunningChanged: if (!running && again) { again = false; Qt.callLater(reading.list) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (ownLister.forHome !== reading.home || ownLister.gen !== reading.wanted) return
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || !Array.isArray(d.files)) return
-        if (reading.own === null || JSON.stringify(reading.own) !== JSON.stringify(d)) reading.own = d
+    property string folder: ""           // whose it lists now
+    onEnded: function(out, err) {
+      // Its own list only: asking for both would keep the two at it for ever.
+      if (again) {
+        again = false
+        Qt.callLater(function() { if (reading.active && lister.folder !== "") reading.listOne(lister, lister.folder) })
       }
+      if (tag.gen !== reading.wanted || (tag.folder !== reading.home && tag.folder !== "communal")) return
+      var d = null
+      try { d = JSON.parse(out) } catch (e) { d = null }
+      reading.listed(tag.folder, d, err)
     }
   }
-  Process {
-    id: sharedLister
-    property string forHome: ""
-    property int gen: 0
-    property bool again: false
-    onRunningChanged: if (!running && again) { again = false; Qt.callLater(reading.list) }
-    stdout: StdioCollector {
-      onStreamFinished: {
-        if (sharedLister.gen !== reading.wanted) return
-        var d
-        try { d = JSON.parse(String(text)) } catch (e) { return }
-        if (!d || !Array.isArray(d.files)) return
-        if (reading.shared === null || JSON.stringify(reading.shared) !== JSON.stringify(d)) reading.shared = d
-      }
-    }
-  }
+  Lister { id: ownLister; folder: reading.home }
+  Lister { id: sharedLister; folder: reading.home === "communal" || reading.home === "" ? "" : "communal" }
 }
