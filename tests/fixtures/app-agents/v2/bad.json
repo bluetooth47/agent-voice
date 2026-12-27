@@ -1,0 +1,978 @@
+{
+  "about": "Each case is one change to a folder under good/. where: schema (manifest-2.schema.json or settings.schema.json refuses it), schema-1 (manifest.schema.json does), check (the schema passes it and the loader must refuse it). value null deletes the field.",
+  "cases": {
+    "unknown-field": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "parts",
+        0,
+        "colour"
+      ],
+      "value": "red",
+      "where": "schema",
+      "why": "a part has a field no part has"
+    },
+    "command-in-part": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        2,
+        "parts",
+        0,
+        "does"
+      ],
+      "value": "rm -rf ~",
+      "where": "schema",
+      "why": "an action not on the list"
+    },
+    "unknown-rule": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "parts",
+        0,
+        "rule"
+      ],
+      "value": "paths.maybe",
+      "where": "schema",
+      "why": "a rule not on the list"
+    },
+    "rule-on-wrong-part": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        1,
+        "rule"
+      ],
+      "value": "paths.never",
+      "where": "schema",
+      "why": "paths.never on a slider"
+    },
+    "markup-in-label": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "title"
+      ],
+      "value": "<b>Where</b>",
+      "where": "schema",
+      "why": "markup"
+    },
+    "invisible-character": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "title"
+      ],
+      "value": "Where​it may go",
+      "where": "schema",
+      "why": "an invisible character"
+    },
+    "too-many-sections": {
+      "agent": "web-agent",
+      "file": "settings.json",
+      "at": [
+        "sections"
+      ],
+      "value": [
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        },
+        {
+          "title": "How it looks things up",
+          "parts": [
+            {
+              "part": "choice",
+              "key": "depth",
+              "label": "How far it goes",
+              "options": [
+                {
+                  "id": "quick",
+                  "label": "Quick answer"
+                },
+                {
+                  "id": "thorough",
+                  "label": "Check several sources"
+                }
+              ],
+              "default": "quick"
+            },
+            {
+              "part": "menu",
+              "key": "recent",
+              "label": "How recent",
+              "options": [
+                {
+                  "id": "any",
+                  "label": "Any time"
+                },
+                {
+                  "id": "year",
+                  "label": "The past year"
+                },
+                {
+                  "id": "month",
+                  "label": "The past month"
+                },
+                {
+                  "id": "week",
+                  "label": "The past week"
+                }
+              ],
+              "default": "any"
+            },
+            {
+              "part": "switch",
+              "key": "sources",
+              "label": "Show its sources",
+              "help": "On screen. It doesn't read them out.",
+              "default": true
+            }
+          ]
+        }
+      ],
+      "where": "schema",
+      "why": "more than 8 sections"
+    },
+    "wrong-agent": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "agent"
+      ],
+      "value": "watcher",
+      "where": "check",
+      "why": "agent is not the manifest's id"
+    },
+    "key-twice": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        1,
+        "key"
+      ],
+      "value": "limit",
+      "where": "check",
+      "why": "a key given to two parts"
+    },
+    "option-twice": {
+      "agent": "web-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        0,
+        "options",
+        1,
+        "id"
+      ],
+      "value": "quick",
+      "where": "check",
+      "why": "an option id twice"
+    },
+    "default-not-an-option": {
+      "agent": "web-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        0,
+        "default"
+      ],
+      "value": "slow",
+      "where": "check",
+      "why": "the default is not an option"
+    },
+    "default-out-of-range": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        2,
+        "default"
+      ],
+      "value": 50,
+      "where": "check",
+      "why": "the default is outside min and max"
+    },
+    "default-off-step": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        4,
+        "default"
+      ],
+      "value": 12,
+      "where": "check",
+      "why": "the default is not on a step"
+    },
+    "needs-nothing": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        4,
+        "needs"
+      ],
+      "value": "nothing",
+      "where": "check",
+      "why": "needs a key that is not there"
+    },
+    "needs-not-a-switch": {
+      "agent": "visualizer",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        2,
+        "needs"
+      ],
+      "value": "saveTo",
+      "where": "check",
+      "why": "needs a part that is not a switch"
+    },
+    "needs-on-a-rule": {
+      "agent": "visualizer",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        0,
+        "needs"
+      ],
+      "value": "open",
+      "where": "check",
+      "why": "a rule that could be hidden"
+    },
+    "for-nothing": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "for"
+      ],
+      "value": "jobs",
+      "where": "check",
+      "why": "for names no job-list"
+    },
+    "rule-inside-for": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        3,
+        "parts",
+        0
+      ],
+      "value": {
+        "part": "slider",
+        "key": "limit",
+        "label": "Limit",
+        "min": 1,
+        "max": 9,
+        "default": 3,
+        "rule": "files.limit"
+      },
+      "where": "check",
+      "why": "a rule kept per item"
+    },
+    "rule-twice": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        1,
+        "rule"
+      ],
+      "value": "files.limit",
+      "where": "check",
+      "why": "one rule on two parts"
+    },
+    "contents-options": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        0,
+        "options",
+        0,
+        "id"
+      ],
+      "value": "titles",
+      "where": "check",
+      "why": "files.contents takes exactly names and inside"
+    },
+    "limit-from-zero": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        2,
+        "min"
+      ],
+      "value": 0,
+      "where": "check",
+      "why": "files.limit starts at 1"
+    },
+    "unknown-part-with-rule": {
+      "agent": "file-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "parts",
+        0,
+        "part"
+      ],
+      "value": "path-tree",
+      "where": "check",
+      "why": "a rule on a part that cannot be drawn"
+    },
+    "write-outside-changes": {
+      "agent": "visualizer",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        0,
+        "default"
+      ],
+      "value": "~/Documents/x",
+      "where": "check",
+      "why": "the default folder is outside the declared changes"
+    },
+    "rule-beside-shell": {
+      "agent": "file-agent",
+      "file": "manifest.json",
+      "at": [
+        "tools"
+      ],
+      "value": [
+        "read",
+        "edit",
+        "index",
+        "shell"
+      ],
+      "where": "schema",
+      "why": "a tool the rules cannot judge (here excludedPaths refuses it first)"
+    },
+    "write-rule-beside-shell": {
+      "agent": "visualizer",
+      "file": "manifest.json",
+      "at": [
+        "tools"
+      ],
+      "value": [
+        "read",
+        "edit",
+        "shell"
+      ],
+      "where": "check",
+      "why": "a shell beside paths.write"
+    },
+    "notes-rule-without-write": {
+      "agent": "notes-helper",
+      "file": "manifest.json",
+      "at": [
+        "notes"
+      ],
+      "value": "read",
+      "where": "schema",
+      "why": "a notes change without notes: write"
+    },
+    "index-action-without-tool": {
+      "agent": "file-agent",
+      "file": "manifest.json",
+      "at": [
+        "tools"
+      ],
+      "value": [
+        "read",
+        "edit"
+      ],
+      "where": "check",
+      "why": "index.rebuild without the index tool"
+    },
+    "asks-itself": {
+      "agent": "notes-helper",
+      "file": "manifest.json",
+      "at": [
+        "asks"
+      ],
+      "value": [
+        "notes-helper"
+      ],
+      "where": "check",
+      "why": "it asks itself"
+    },
+    "asks-switch-without-asks": {
+      "agent": "notes-helper",
+      "file": "manifest.json",
+      "at": [
+        "asks"
+      ],
+      "value": null,
+      "where": "check",
+      "why": "asks.allow with no asks"
+    },
+    "watch-without-watches": {
+      "agent": "watcher",
+      "file": "manifest.json",
+      "at": [
+        "watches"
+      ],
+      "value": null,
+      "where": "schema",
+      "why": "the watch tool with no watches"
+    },
+    "pictures-without-window": {
+      "agent": "watcher",
+      "file": "manifest.json",
+      "at": [
+        "watches",
+        "kinds"
+      ],
+      "value": [
+        "file"
+      ],
+      "where": "check",
+      "why": "pictures with no window"
+    },
+    "settings-is-the-manifest": {
+      "agent": "web-agent",
+      "file": "manifest.json",
+      "at": [
+        "settings"
+      ],
+      "value": "manifest.json",
+      "where": "check",
+      "why": "the settings file is the manifest"
+    },
+    "v2-field-in-v1": {
+      "agent": "web-agent",
+      "file": "manifest.json",
+      "at": [
+        "manifest"
+      ],
+      "value": 1,
+      "where": "schema-1",
+      "why": "format 1 has none of the new fields"
+    },
+    "needs-chain": {
+      "agent": "visualizer",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        1,
+        "needs"
+      ],
+      "value": "open",
+      "where": "check",
+      "why": "a switch that needs itself; a switch named by needs has no needs"
+    },
+    "quotes-in-say": {
+      "agent": "web-agent",
+      "file": "manifest.json",
+      "at": [
+        "say"
+      ],
+      "value": "“Web agent, look it up”",
+      "where": "check",
+      "why": "say holds quotation marks, which the page draws"
+    },
+    "phone-text-default": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        2,
+        "parts",
+        2,
+        "default"
+      ],
+      "value": "what",
+      "where": "check",
+      "why": "a file may not choose detailed phone messages for the person"
+    },
+    "ticked-note-default": {
+      "agent": "notes-helper",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "parts",
+        0,
+        "default"
+      ],
+      "value": [
+        "desktop-windows"
+      ],
+      "where": "schema",
+      "why": "a file may not tick a note"
+    },
+    "unknown-watch-key": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        3,
+        "parts",
+        0,
+        "key"
+      ],
+      "value": "often",
+      "where": "check",
+      "why": "a for: section takes only the watch keys"
+    }
+  }
+}

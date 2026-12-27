@@ -1,0 +1,37 @@
+{
+  "manifest": 2,
+  "id": "visualizer",
+  "name": "Visualizer",
+  "wakePhrase": "picture agent",
+  "short": "Draws pictures",
+  "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+  "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+  "say": "Picture agent, draw how the Agents page is put together.",
+  "model": {
+    "program": "agy"
+  },
+  "level": "edits",
+  "tools": [
+    "read",
+    "edit"
+  ],
+  "instructions": "instructions.md",
+  "reply": {
+    "shape": [
+      "file",
+      "what it shows"
+    ],
+    "maxChars": 600
+  },
+  "settings": "settings.json",
+  "changes": [
+    {
+      "tool": "edit",
+      "paths": [
+        "~/Pictures/**"
+      ],
+      "what": "Writes picture files in the one folder inside Pictures you picked."
+    }
+  ],
+  "notes": "none"
+}

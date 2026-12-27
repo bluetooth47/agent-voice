@@ -1,0 +1,19 @@
+{
+  "about": "Accepted, with a warning.",
+  "cases": {
+    "unknown-part": {
+      "agent": "web-agent",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        2,
+        "part"
+      ],
+      "value": "dial",
+      "where": "warning",
+      "why": "a part this version lacks, with no rule"
+    }
+  }
+}
