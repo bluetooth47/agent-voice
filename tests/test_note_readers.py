@@ -928,6 +928,32 @@ def test_an_undo_that_is_lost_is_said(monkeypatch):
             agentfs.trash("sora", entry_of("sora"))
 
 
+@pytest.mark.parametrize("rg", [True, False])
+def test_a_search_over_the_shared_notes_asks_whatever_its_filters(monkeypatch, tmp_path, rg):
+    """And a search of the communal folder is as before while there is none."""
+    if not rg:
+        monkeypatch.setattr(hook.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
+            FileNotFoundError("rg")))
+    notes.write("communal", "all", "for everyone", reader=ME)
+    where = lambda p, **k: hook._search_would_read({"pattern": "x", "path": str(p), **k})
+    assert where(paths.COMMUNAL_DIR) == []
+    share()
+    for p in (paths.COMMUNAL_DIR, shared_dir()):
+        for k in ({}, {"glob": "*.none,*.md"}, {"glob": "*.none *.md"}, {"glob": "none"}):
+            assert where(p, **k), (p, k)
+    assert where(paths.COMMUNAL_DIR / "notes") == []
+
+
+@pytest.mark.parametrize("cmd", [
+    "agentvoice agents skills-folder ghost", "python3 daemon/agentfs.py skills-folder ghost",
+    "agentvoice agents 2>&1 skills-folder ghost", "agentvoice agents ensure-communal",
+    "agentvoice notes lanes", "agentvoice 2>&1 notes search", "python3 daemon/crew_mcp.py claude theo",
+    "python3 -c 'from daemon import (notes)'", "python3 -c 'import sys , notes, agentfs'",
+    "python3 -m notemoves lanes", "agentvoice agents preview theo"])
+def test_no_shell_command_reads_or_changes_who_reads_as_the_person(cmd):
+    assert hook.orders_write("Bash", {"command": cmd})
+
+
 def test_a_note_saved_while_it_was_hidden_leaves_neither_text_unnamed(monkeypatch):
     notes.write("theo", "n", "first", reader=ME)
     d = notes.notes_dir("theo")

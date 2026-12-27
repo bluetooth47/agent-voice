@@ -1162,7 +1162,7 @@ def restore(name: str, said: list | None = None) -> dict:
             if {**now, "id": agent_id} != {**kept, "id": agent_id}:
                 raise AgentFsError(f"there is an agent with the id {agent_id} now: it would get this "
                                    "one's folder and the notes shared with it. Remove that agent "
-                                   "first")
+                                   "first; if it is this one, just changed, try again in a moment")
         return _restore_locked(name, agent_id, said=said)
 
 

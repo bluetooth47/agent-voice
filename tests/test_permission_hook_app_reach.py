@@ -76,6 +76,7 @@ PLACES = {
     "the try folder": lambda: hook.RUNTIME_DIR / "try" / "1.req",
     "the command file": lambda: hook.RUNTIME_DIR / "command",
     "another agent's notes": lambda: hook.AGENTS_DIR / "theo" / "notes" / "x.md",
+    "a note only some agents read": lambda: hook.COMMUNAL_DIR / "shared-notes" / "x.md",
     "another agent's skill copy": lambda: hook.DATA_DIR / "agent-plugins" / "theo-" / "x",
 }
 
@@ -108,7 +109,8 @@ def test_a_trusted_called_agent_reaches_none_of_them_by_any_tool(world, monkeypa
             (tool, "deny", "refused", "main")], (tool, new)
 
 
-@pytest.mark.parametrize("root", ["data", "runtime", "agents", "runtime parent"])
+@pytest.mark.parametrize("root", ["data", "runtime", "agents", "runtime parent",
+                                  "communal"])
 def test_a_search_rooted_above_them_is_refused_whatever_its_filters(world, monkeypatch, capsys,
                                                                    no_card, root):
     """A search whose folder holds the saved chats, the agents' folders or
@@ -117,6 +119,7 @@ def test_a_search_rooted_above_them_is_refused_whatever_its_filters(world, monke
     this fails."""
     reader(world)
     base = {"data": hook.DATA_DIR, "runtime": hook.RUNTIME_DIR, "agents": hook.AGENTS_DIR,
+            "communal": hook.COMMUNAL_DIR,
             "runtime parent": hook.RUNTIME_DIR.parent}[root]
     for tool, inp in (("Grep", {"pattern": "x", "path": str(base)}),
                       ("Grep", {"pattern": "x", "path": str(base), "glob": "*.md"}),

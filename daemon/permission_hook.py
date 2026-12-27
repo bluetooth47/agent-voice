@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as _paths  # noqa: E402
+import shell_reader  # noqa: E402
 from paths import AGENTS_DIR, COMMUNAL_DIR, CONFIG_DIR, DATA_DIR, RUNTIME_DIR, scope_root  # noqa: E402
 
 #: Where questions and answers were files before phase M7. Nothing reads
@@ -458,8 +459,8 @@ SKILL_WORDS = ("agentvoice skills import", "skillscan.py import",
 #: reading there would step round who reads a note, as writing does its lock.
 #: An agent's own way is its notes tools. The same text match; NOTES_CLI is
 #: the rest of it.
-NOTE_WORDS = ("agentvoice notes", "notemoves.py move", "notemoves.py copy",
-              "notemoves.py combine", "notemoves.py undo", "notemoves.py readers")
+NOTE_WORDS = tuple(f"{p} {v}" for p in ("agentvoice notes", "notemoves.py")
+                   for v in ("move", "copy", "combine", "undo", "readers", "lanes", "history", "search"))
 
 #: Options where argparse takes them: before a verb (`agents -- notes`), and
 #: words between a verb and its action (`notes --base 3 hazel unlock x`),
@@ -469,13 +470,10 @@ _ARGS = r"(?:[^\s;|&]+ )*?"
 
 #: The same for notes, where a word alone will not do: `agents notes` in any
 #: form; `agents preview` and `prompt`, which print the names of the notes an
-#: agent reads; the notes server started by hand, which takes the agent it
-#: speaks for from its own command line; and any of these programs imported.
+#: agent reads. The notes server started by hand, any of these programs
+#: imported and every other spelling are shell_reader's.
 NOTES_CLI = re.compile(
-    r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])"
-    r"|(?<![\w-])(?:notemoves|crew_mcp)(?:\.py)?(?![\w-])"
-    r"|(?<![\w-])(?:import|from) (?:[\w.]+(?: as \w+)?, ?)*(?:\w+\.)*(?:notes|agentfs|notemoves|crew_mcp|"
-    r"rename_ids|transfer)(?![\w-])")
+    r"(?:agentvoice agents|agentfs\.py) " + _OPTS + r"(?:notes|preview|prompt)(?![\w-])")
 
 #: SKILL_WORDS' verbs with an option before them.
 PERSON_VERBS = re.compile(
@@ -506,6 +504,9 @@ FOLDER_WORDS = re.compile(
     # sending its traffic elsewhere, had the list missed it). Only the
     # person does these.
     r"|(?:duplicate|reset|unreset)(?![\w-])"
+    # Both make folders, and one made for an id takes it off every note
+    # shared with whoever had the id before.
+    r"|(?:skills-folder|ensure-communal)(?![\w-])"
     r"|env " + _ARGS + r"(?:set|unset|clear)(?![\w-]))"
     r"|communal_import\.py")
 
@@ -683,7 +684,10 @@ def _command_forms(cmd: str) -> list[str]:
     bare = _BRACED_VAR.sub(lambda m: "$" + m.group(1), bare)
     bare = " ".join(bare.split())
     bare = _MODULE.sub(lambda m: m.group(1) + ".py", bare)
-    return [cmd, flat, bare]
+    # And each simple command as the shell hands it over: no redirect, quote
+    # or line break between two of its words (the attack review, 2026-12-26).
+    plain = [_MODULE.sub(lambda m: m.group(1) + ".py", c) for c in shell_reader.plain(cmd)]
+    return [cmd, flat, bare, *(p for p in dict.fromkeys(plain) if p not in (flat, bare))]
 
 
 #: `omarchy bar set duaneoca.agentvoice ...` writes the settings, and so does
@@ -708,6 +712,23 @@ def _names_child(form: str, dirs: list[Path]) -> str:
         if any(sp in form for sp in _spellings([d.parent])):
             return d.name
     return ""
+
+
+#: The note of a command shell_reader could not read as a harmless one.
+_UNCLEAR = "this command could use Agent Voice as you, or open its private files, and it cannot be " \
+           "told that it does not"
+
+
+def _names_private(form: str) -> str:
+    """One of Agent Voice's own private places named in a command's text,
+    `agentvoice/agents` or the key's file, wherever the path around it leads.
+    No attempt is made to work that out: a link, a moved $HOME or `dd if=`
+    each found a way past one, and there is little else such a path can be."""
+    kids = {d.name for d in _orders_dirs() + _card_dirs() + _crew_dirs()
+            if d.parent in (DATA_DIR, CONFIG_DIR, RUNTIME_DIR)} - {"app", "venv"} | {"chats"}
+    m = re.search(r"agentvoice/+(?:\./+)*(?:" + "|".join(sorted(map(re.escape, kids)))
+                  + r")(?![\w-])|(?<![\w-])" + re.escape(_tool_key().name) + r"(?![\w-])", form)
+    return m.group(0) if m else ""
 
 
 def _command_orders(cmd: str) -> str:
@@ -763,7 +784,24 @@ def _command_orders(cmd: str) -> str:
                     f"({m.group(0)})")
         m = FOLDER_WORDS.search(flat)
         if m:
-            return f"this command changes an agent's folder as you ({m.group(0)})"
+            return ("this command changes an agent's folder as you "
+                    f"({m.group(0)})")
+    for f in forms:
+        place = _names_private(f)
+        if place:
+            return (f"this command names a private place of Agent Voice's ({place}): its agents, "
+                    "their notes and chats, its keys or its records. That always asks, whatever the command does")
+    # Whatever is left: Agent Voice's program, modules or data, reached in a
+    # way that cannot be read as a harmless one (shell_reader).
+    folders = {f(str(d)) for d in (DATA_DIR, CONFIG_DIR, RUNTIME_DIR)
+               for f in (os.path.normpath, os.path.realpath)}
+    here = os.getcwd()
+    guarded = {f(str(d)) for d in _orders_dirs() + [_tool_key()] + _card_dirs() + _crew_dirs()
+               for f in (os.path.normpath, os.path.realpath)}
+    why = shell_reader.unclear(cmd, tuple(folders), shell_reader.modules_in_reach(here),
+                               here=(here,), guarded=tuple(guarded))
+    if why:
+        return f"{_UNCLEAR} ({why})"
     return ""
 
 
@@ -775,8 +813,9 @@ def orders_write(tool_name: str, tool_input) -> str:
     agent should not be able to rewrite what the other agents are told --
     nor, since phase M7, answer an approval card or change what does.
     For a shell command (Bash, Monitor, any tool with a command field) this
-    is a match on the command text, so a command built to hide a path still
-    gets past it; it catches the plain case, not a determined one.
+    is a match on the command text and on its words as the shell reads
+    them, and one that names Agent Voice and cannot be read as harmless is
+    asked about (shell_reader). One that never holds the name gets past it.
 
     Since E2a also: the settings file where XDG puts it, the manifests
     folder, the fingerprint key, the typed folder, the approval verbs, and
@@ -1031,6 +1070,23 @@ _GLOB_TOKEN = re.compile(r"\\.|\[[!^]?\]?[^\]]*\]|[{},]")
 #: A glob piece's leading `./` (any number, any slashes), after an optional
 #: `!`, followed by something that is not a slash.
 _DOT_SLASH = re.compile(r"(!?)(?:\./+)+(?=[^/])")
+#: White space as Claude Code (JavaScript) reads it, which is not Python's:
+#: U+FEFF is in it, U+001C to U+001F and U+0085 are not.
+_JS_SPACE = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+             "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+_JS_SPACES = re.compile(f"[{_JS_SPACE}]+")
+
+
+def _as_searched(tool_name: str, tool_input):
+    """A Grep's or Glob's input with its `path` as Claude Code reads it: the
+    white space at its ends taken off (recorded on 2.1.356,
+    tests/fixtures/search/). The file tools' paths reach this hook already
+    so; a search's do not, and `" ~/.ssh "` read as written is a folder that
+    is not there."""
+    if tool_name in ("Grep", "Glob") and isinstance(tool_input, dict) \
+            and isinstance(tool_input.get("path"), str):
+        return {**tool_input, "path": tool_input["path"].strip(_JS_SPACE)}
+    return tool_input
 
 
 def grep_globs(glob: str) -> list[str]:
@@ -1044,7 +1100,7 @@ def grep_globs(glob: str) -> list[str]:
     adds only leaves files out (`!.git` and the like), so a listing without
     them can only hold more."""
     pieces: list[str] = []
-    for word in re.split(r"\s+", glob):
+    for word in _JS_SPACES.split(glob):
         if "{" in word and "}" in word:
             depth = start = 0
             for m in _GLOB_TOKEN.finditer(word):
@@ -1425,7 +1481,7 @@ def _trash_command(cmd: str, cwd=None) -> str:
         m = _TRASH_WORD.search(f)
         if m and any(sp in f for sp in near):
             return m.group(0)
-    bare = forms[-1]
+    bare = forms[2]                         # the whole line, `cd`s and all
     words = []
     for chunk in bare.split():
         for word in _SHELL_BREAKS.split(chunk):
@@ -2796,11 +2852,13 @@ class _Unjudged(Exception):
 
 def _reach_dirs() -> list[Path]:
     """The places a called agent never reaches: the saved chats, the agents'
-    folders (its own excepted, by _foreign), the plugin copies of their
+    folders (its own excepted, by _foreign), the notes shared with some of
+    them, the plugin copies of their
     skills, the crew folders, and (FXA 1) every agent program's own record
     of conversations (_transcript_stores), which holds the same chats.
     Raises when those records' homes cannot be read."""
-    return [DATA_DIR / "chats", AGENTS_DIR, DATA_DIR / "agent-plugins", *_crew_dirs(),
+    return [DATA_DIR / "chats", AGENTS_DIR, DATA_DIR / "agent-plugins",
+            COMMUNAL_DIR / "shared-notes", *_crew_dirs(),
             *_transcript_stores()]
 
 
@@ -2852,6 +2910,7 @@ def _holds_reach(path: str) -> str:
             dr = d.resolve()
             if r == dr or r in dr.parents:
                 return ("the saved chats" if d == DATA_DIR / "chats" else
+                        "the notes shared with some agents" if d == COMMUNAL_DIR / "shared-notes" else
                         "the crew folders" if d in _crew_dirs() else
                         TRANSCRIPTS_SAID if d in stores else "other agents' folders")
         return ""
@@ -3474,12 +3533,21 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
     None when the question cannot be answered inside the caps. The caller
     asks in that case; "could not tell" is not "nothing there".
 
-    With the search's own `glob`, the listing ignores the ignore files and
-    applies that glob instead: a glob that names a file can outrank the
-    .gitignore that hides it, so the ignored `.env` the plain listing leaves
-    out is exactly what `glob: ".env"` searches. Over-asking there is the
-    safe side. git cannot answer that question, so it is skipped for it.
+    With the search's own `glob`, ripgrep is given it too: a glob that names
+    a file outranks the .gitignore that hides it, so the ignored `.env` the
+    plain listing leaves out is what `glob: ".env"` searches, and ripgrep
+    lists it then. git cannot answer that, so it is skipped for it.
+
+    Asked the way Claude Code runs the search (recorded,
+    tests/fixtures/search/): from inside the folder, and the glob taken
+    apart as it does it (grep_globs). Handed over whole, `*.none,.env` is
+    one glob that matches nothing, so the listing was empty and the search
+    was let through while the real one read the .env; and from outside,
+    `sub/.env` matches nothing either.
     """
+    if not os.path.isdir(root):
+        return [root] if os.path.lexists(root) else []
+    globs = grep_globs(glob) if glob else []
     deadline = time.time() + SEARCH_BUDGET_S
 
     def left() -> float:
@@ -3490,20 +3558,29 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
         # on the protected list is one: .ssh, .aws, .gnupg, .env. Without it
         # this looked like it worked and saw none of them. Ignore rules still
         # apply with it, so an ignored .env is still not a prompt.
-        argv = ["rg", "--files", "--hidden", "--no-messages"]
-        if glob:
-            argv += ["--no-ignore", "-g", glob]
-        proc = subprocess.run(argv + ["--", root],
-                              capture_output=True, text=True, timeout=max(left(), 0.1))
-        # rg exits 1 for "no files", a real answer, and 2 for trouble.
-        if proc.returncode in (0, 1):
-            files = proc.stdout.splitlines()
+        argv = ["rg", "--files", "--null", "--hidden", "--no-follow"]
+        for piece in globs:
+            argv += ["--glob", piece]
+        proc = subprocess.run(argv + ["--", "."], cwd=root,
+                              capture_output=True, timeout=max(left(), 0.1))
+        # rg exits 1 for "no files", a real answer, and 2 for trouble: a
+        # folder this user may not read is one the search cannot read either.
+        trouble = [ln for ln in proc.stderr.splitlines()
+                   if ln.strip() and not ln.endswith(b"Permission denied (os error 13)")]
+        if proc.returncode in (0, 1) or proc.returncode == 2 and proc.stderr and not trouble:
+            files = [os.path.normpath(os.path.join(root, os.fsdecode(n)))
+                     for n in proc.stdout.split(b"\0") if n]
             return None if len(files) > SEARCH_FILE_CAP else files
-    except (OSError, subprocess.SubprocessError):
+        # Any other trouble, such as a glob it cannot read. The walk sees more
+        # than any search would; git below could see less.
+        return _walk(root, deadline, bool(globs))
+    except subprocess.SubprocessError:
+        return None                         # too slow: could not tell
+    except (OSError, ValueError):
         pass
 
-    if glob:
-        return _walk(root, deadline)
+    if globs:
+        return _walk(root, deadline, True)
 
     # Second choice, and it answers the same question: tracked files plus
     # untracked ones git is not ignoring, which is the set rg would have
@@ -3536,14 +3613,25 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
             names = [n for n in proc.stdout.split("\0") if n]
             if len(names) > SEARCH_FILE_CAP:
                 return None
-            return [os.path.join(root, n) for n in names]
+            # Where git's answer can be shorter than ripgrep's, not this
+            # one: a repository inside this one is listed as a folder, an
+            # ignored folder searched by name as empty, and a .ignore or
+            # .rgignore can bring back what .gitignore leaves out.
+            here = Path(root)
+            holds = {root, *map(str, here.parents),
+                     *(os.path.join(root, str(p)) for n in names for p in Path(n).parents)}
+            if names and not any(n.endswith("/") or os.path.isdir(os.path.join(root, n))
+                                 for n in names) \
+                    and not any(os.path.lexists(os.path.join(d, f)) for d in holds
+                                for f in (".ignore", ".rgignore")):
+                return [os.path.join(root, n) for n in names]
     except (OSError, subprocess.SubprocessError):
         pass
 
     return _walk(root, deadline)
 
 
-def _walk(root: str, deadline: float) -> list[str] | None:
+def _walk(root: str, deadline: float, git: bool = False) -> list[str] | None:
     """The same question without ripgrep, and answered more cautiously.
 
     Without rg there is nothing to read .gitignore for us, so this sees
@@ -3555,12 +3643,17 @@ def _walk(root: str, deadline: float) -> list[str] | None:
 
     `.git` is skipped. It is large, it is most of the walk on any real
     repository, and the credential files this list names live in $HOME
-    rather than inside a checkout's object store.
+    rather than inside a checkout's object store. Not with `git`: a search
+    with a glob of its own can bring it back.
     """
     out: list[str] = []
+
+    def unseen(e: OSError) -> None:
+        if not isinstance(e, PermissionError):
+            raise e                         # part of the tree went unseen
     try:
-        for here, dirs, names in os.walk(root, onerror=None):
-            if ".git" in dirs:
+        for here, dirs, names in os.walk(root, onerror=unseen):
+            if ".git" in dirs and not git:
                 dirs.remove(".git")
             for n in names:
                 out.append(os.path.join(here, n))
@@ -3575,7 +3668,8 @@ def _walk(root: str, deadline: float) -> list[str] | None:
     return out
 
 
-def _search_would_read(tool_input: dict, transcripts: bool = False) -> list[str] | None:
+def _search_would_read(tool_input: dict, transcripts: bool = False,
+                       cwd: str | None = None) -> list[str] | None:
     """Protected files a content search would return the contents of.
 
     The hole this closes: `_paths_in` judges a tool by its *arguments*, which
@@ -3585,13 +3679,39 @@ def _search_would_read(tool_input: dict, transcripts: bool = False) -> list[str]
     the folder it sits in did not, for the same bytes. Reported against
     cba1abf by a marketplace reviewer.
     """
+    found: list[str] = []
+    for here in _here(cwd):
+        more = _search_from(here, tool_input, transcripts)
+        if more is None:
+            return None
+        found += [f for f in more if f not in found]
+    return found
+
+
+def _search_from(here: str, tool_input: dict, transcripts: bool) -> list[str] | None:
+    """_search_would_read, for a search run in the folder `here`."""
     root = tool_input.get("path")
-    root = str(root) if isinstance(root, str) and root else os.getcwd()
+    root = root if isinstance(root, str) and root else here
     # Spelled as the tool will read it. Handed over verbatim, "~/x" was a
     # directory that does not exist to rg and to the walk, so the pre-search
     # found nothing and the search was allowed -- while the tool itself
-    # expanded the tilde and searched the real tree.
-    root = str(_resolved(root))
+    # expanded the tilde and searched the real tree. (`~name` is a plain
+    # name to it, so not one to expand here.)
+    if root != "~" and not root.startswith("~/"):
+        root = os.path.join(here, root)
+    # Through a link first, or `..` first: both, since they can differ.
+    found: list[str] = []
+    for form in dict.fromkeys([str(_resolved(root)),
+                               str(_resolved(os.path.normpath(os.path.expanduser(root))))]):
+        more = _search_in(form, tool_input, transcripts)
+        if more is None:
+            return None
+        found += more
+    return found
+
+
+def _search_in(root: str, tool_input: dict, transcripts: bool) -> list[str] | None:
+    """_search_would_read, for a search of the folder `root`, resolved."""
     glob = tool_input.get("glob")
     glob = glob if isinstance(glob, str) and glob else None
     # A search rooted at the agent folders or anything above them can
@@ -3606,6 +3726,11 @@ def _search_would_read(tool_input: dict, transcripts: bool = False) -> list[str]
         agents = AGENTS_DIR.resolve()
         if Path(root) == agents or Path(root) in agents.parents:
             return [str(agents)]
+        # Likewise the notes only some agents read, while there are any.
+        shared = (COMMUNAL_DIR / "shared-notes").resolve()
+        if (Path(root) == shared or Path(root) in shared.parents) and shared.is_dir() \
+                and any(n.endswith(".md") for n in os.listdir(shared)):
+            return [str(shared)]
     except (OSError, RuntimeError, ValueError):
         return [root]
     found = [f for f in files if _is_secret(f) or _foreign(f) or _saved_chat(f)]
@@ -3775,6 +3900,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     None when nobody reported one; only the excluded-paths check reads it."""
     global _GATE_SEEN, _CODE
     _CODE = ""
+    tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process
     # launched as an application agent with a caller that is absent, empty,
     # malformed or nobody, or that is not approved now, or whose files
@@ -3903,9 +4029,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         if why:
             return _undeclared_denial(why)
         if change_kind(tool_name, tool_input) == "shell":
+            why = orders_write(tool_name, tool_input)
+            said = _caller_shell_note(tool_name, tool_input)
             return _ask(tool_name, tool_input,
-                        note=(orders_write(tool_name, tool_input)
-                              or _caller_shell_note(tool_name, tool_input) or SHELL_NOTE),
+                        note=(said if said and why.startswith(_UNCLEAR) else why) or said or SHELL_NOTE,
                         session="")
 
     if tool_name in NO_EFFECT:
@@ -4034,7 +4161,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # of it on $HOME, inside a hook the tool is waiting on.
         if not secrets and tool_name in CONTENT_SEARCH \
                 and settings()[0] != "trusted":
-            found = _search_would_read(tool_input, transcripts=gate is not None)
+            found = _search_would_read(tool_input, gate is not None, cwd)
             if found is None:
                 secrets = ["?"]
                 note = ("this searches a tree too large to check for "

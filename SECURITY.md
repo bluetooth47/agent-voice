@@ -174,7 +174,9 @@ even if nothing malicious is ever hosted.
   or the agents on its own list (`communal/shared-notes/`). The daemon checks
   them on every list, read, search, write, append, history, restore, lock,
   move, copy, combine and undo, and before a prompt names a note; a note the
-  agent is not on the list for is answered as if it did not exist. Only the
+  agent is not on the list for is answered as if it did not exist, and an
+  application agent whose approval does not hold now is answered so for every
+  note. Only the
   person changes a list: `agentvoice notes readers`, and the Communal
   Notes tab and an agent's Notes tab, which run it; no agent tool does. A damaged or missing list
   leaves nobody but the person reading the shared notes. Below Trusted, a
@@ -245,9 +247,9 @@ level, Trusted included.
   (Grep) that would read it, Trusted included: one from its folder or
   above, judged by ripgrep's listing of that folder with the search's own
   glob (split and anchored as Claude Code runs it) and type, and asked
-  whenever that listing cannot be had. For a
-  shell command this is text matching only: at Trusted a command such as
-  `grep -ra . ~/.local/share` reads the key with no card. And so is the
+  whenever that listing cannot be had. A
+  shell command is read apart instead (see "What it does not stop"), so
+  at Trusted one that hides what it names reads the key with no card. And so is the
   audit log (`audit.log`, the `audit.log.1` it is rotated to, and its
   lock), so no agent rewrites its own record unasked.
 - **The caller word.** Every launch says who is asking: `=person`, which no
@@ -540,12 +542,20 @@ shared short root.
 
 **What it does not stop.**
 
-- **For a shell, the orders guard and the crew guard are text matching.**
+- **For a shell, the guards read the command; they do not run it.**
   The guard on the manifests folder and the approvals, and the crew guard
   on the typed route (`agentvoice type`, the typed folder) and on click to
-  talk (`agentvoice talk-to`), ask at every level, but for a shell they
-  match the command's text: a command that spells the path or the verb
-  some other way gets past the match, and below Trusted it is still a card.
+  talk (`agentvoice talk-to`), ask at every level. A shell command
+  is taken apart the way the shell does it (`shell_reader.py`): redirects,
+  quotes, variables set in it, substitutions, `sh -c`, heredocs, Python's
+  imports. One that names Agent Voice's program, modules or folders and
+  cannot be read as a harmless one is asked about, and so is any that
+  names one of its private places (`agentvoice/agents`, `tool-key`),
+  wherever the path leads. Known limits: a command that never holds the
+  name, such as one decoded or downloaded as it runs, a script or a link an
+  earlier call made, or a program that builds the name from pieces; and a
+  folder reached by a pattern or a link that does not spell it. So at Trusted this is advisory, and below Trusted every
+  command is a card anyway.
   This is exactly as strong as the guard on the permission level itself.
   Click to talk is also taken only from the popup the live shell runs, the
   way a card's allow is. A typed line to an application agent is refused
