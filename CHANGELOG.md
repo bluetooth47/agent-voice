@@ -27,7 +27,7 @@ told apart by commit (About shows both the settings' and the service's).
   sets the text size, from 80 to 220 percent, and Normal size puts both back.
   The size and text size are remembered. At a small size the sidebar folds
   to its icons. The window opens taller, and when it is short the agent cards
-  shrink to one slim row each. (ui/fit: not on agents-page yet.)
+  shrink to one slim row each.
 - **A note can be read by chosen agents**, not only by its own agent or by
   every agent. On Communal's Notes tab, a grid ticks which agents read each
   note, "Every agent" included. On an agent's Notes tab, you can share an
