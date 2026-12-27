@@ -207,6 +207,8 @@ def _tombstone(e: dict, keep_lock: bool, meta: dict | None = None) -> dict:
     versions come back to; one moved out leaves none (`meta`, its record)."""
     out = {"rev": e["rev"] + 1, "author": notes.YOU, "at": time.time(), "hash": "",
            "tainted": False, "locked": bool(keep_lock and e["locked"])}
+    if "writers" in e:
+        out["writers"] = e["writers"]       # its versions may be put back
     if "readers" in e:
         out.update(readers=e["readers"], readers_at=e["readers_at"])
         if meta is not None:
@@ -266,7 +268,41 @@ def _drop_history(d: Path, name: str, only: list[str] | None = None) -> None:
 
 # --- one move or copy -------------------------------------------------------------------
 
-def _why_confirm(cfg, frm: str, to: str, entry: dict | None) -> list[tuple[str, str]]:
+def _writers(d: Path, name: str, entry: dict | None) -> tuple[set[str], bool]:
+    """The agents that wrote this note's text, a saved version of it or a
+    note combined into it, and whether that is all of them: not when the
+    versions cannot be listed, when there are as many as are kept, so older
+    ones may be gone, or when it was combined and its entry does not say of
+    whose."""
+    entry = entry or {}
+    who = {entry["author"]} if entry.get("author") else set()
+    told = "writers" in entry or not _was_combined(name)
+    who |= set(entry.get("writers", []))
+    told = told and notes.UNSURE not in who
+    who.discard(notes.UNSURE)
+    try:
+        found = notes._version_names(d, name)
+    except (notes.NotesError, AgentFsError):
+        return who - {notes.YOU}, False
+    who |= {notes._VERSION.fullmatch(v).group(2) for v in found}
+    return who - {notes.YOU}, told and len(found) < notes.HISTORY_KEEP
+
+
+def _was_combined(name: str) -> bool:
+    """Whether the journal has a combine into a note of this name, in any
+    folder (it may have moved since), or cannot be read."""
+    try:
+        for d, n in transfer._files(strict=True):
+            rec = transfer._read_record(d / n)
+            if rec is None or rec.get("kind") == "note" and rec["action"] == "combine" \
+                    and rec["name"] == name:
+                return True
+    except (OSError, AgentFsError):
+        return True
+    return False
+
+
+def _why_confirm(cfg, frm: str, to: str, name: str, entry: dict | None) -> list[tuple[str, str]]:
     """Why a note must be confirmed before other agents read it, as (code,
     words): every agent will (master plan, section 7.3), it comes out of a
     quarantined agent (any agent when the list cannot be read), or it may
@@ -275,13 +311,22 @@ def _why_confirm(cfg, frm: str, to: str, entry: dict | None) -> list[tuple[str, 
     if to == COMMUNAL:
         out.append(("every-agent", "every agent will be able to read this note, and its past "
                                    "versions"))
-    if notes.home_of(frm) != COMMUNAL:
+    if frm != COMMUNAL:
+        # Wherever it is kept now: out of a quarantined agent's folder, and
+        # maybe read by nobody yet, the text is still that agent's.
         q = cfg.quarantined() if cfg is not None else None
+        who, all_known = _writers(_dir(frm), name, entry)
         if q is None:
-            out.append(("quarantine-unreadable", "the quarantine list cannot be read, so every "
-                                                 "agent counts as quarantined"))
+            if frm != SHARED or who or not all_known:
+                out.append(("quarantine-unreadable", "the quarantine list cannot be read, so every "
+                                                     "agent counts as quarantined"))
         elif frm in q:
             out.append(("quarantined", f"{frm} is quarantined"))
+        elif who & set(q):
+            out.append(("quarantined", f"{', '.join(sorted(who & set(q)))}, who wrote some of it, "
+                                       "is quarantined"))
+        elif q and not all_known:
+            out.append(("quarantined", "whether a quarantined agent wrote some of it cannot be told"))
     if entry is not None and entry.get("tainted"):
         out.append(("web-text", "it may contain text from web pages"))
     return out
@@ -334,7 +379,7 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
                                f"{name} has changed since it was shown; look again",
                                code="changed", readers=_readers_in(frm, e), rev=e["rev"])
     if not confirmed:
-        _must_confirm(_why_confirm(cfg, frm, to, e))
+        _must_confirm(_why_confirm(cfg, frm, to, name, e))
     dd = _dir(to, create=True)
     dmeta = notes._load_meta(dd)
     if dmeta is None:
@@ -406,6 +451,10 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
         if action == "move":
             transfer._rename(sfd, name + notes.SUFFIX, sfd, hidden)
             hid = True
+            if notes._read_note_bytes(sd / hidden) != data:
+                # An editor saved it after the look above: put back, unread.
+                raise notes.NotesError(f"{name} changed while it was being moved; nothing was "
+                                       "changed, try again", code="changed")
         transfer._rename(dfd, stage, dfd, name + notes.SUFFIX)
         published, staged = True, False
         transfer._fsync(dfd)
@@ -417,14 +466,21 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
             if staged:
                 with contextlib.suppress(OSError):
                     os.unlink(stage, dir_fd=dfd)
+            stranded = False
             if hid:
-                with contextlib.suppress(OSError, AgentFsError):
+                try:
                     transfer._rename(sfd, hidden, sfd, name + notes.SUFFIX)
+                except (OSError, AgentFsError):
+                    stranded = True         # another of its name is there now
             if entered:
                 with contextlib.suppress(OSError, AgentFsError):
                     _restore_entry(dd, name, entry, before)
             with contextlib.suppress(OSError, AgentFsError):
                 transfer._forget(rec)
+            if stranded and isinstance(err, Exception):
+                raise notes.NotesError(f"{name} was not {'moved' if action == 'move' else 'copied'}, and "
+                                       "another note of that name appeared meanwhile: its text is kept "
+                                       f"in {sd / hidden}") from None
         if isinstance(err, OSError):
             done = "moved" if action == "move" else "copied"
             if published:
@@ -489,8 +545,7 @@ def _finish(rec: dict) -> dict:
                 _drop_history(sd, name)
         else:
             _drop_history(sd, name, only=orig["versions"] if orig else [])
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(sd / f".t-{op}-gone.md")
+        _drop_hidden(rec, sd / f".t-{op}-gone.md")
     undo_of = rec.get("undo_of", "")
     if undo_of:
         orig = transfer._finished(undo_of)
@@ -510,6 +565,19 @@ def _finish(rec: dict) -> dict:
     transfer._save(rec)
     transfer._prune()
     return rec
+
+
+def _drop_hidden(rec: dict, path: Path) -> None:
+    """The note as it was where it came from, gone now that it is in its new
+    place. Not what was moved (an editor that had it open wrote on): that text
+    is kept among the note's versions, which only the person opens."""
+    data = notes._read_note_bytes(path)
+    if data is None:
+        return
+    if _sha(data) != rec["digest"]:
+        there = _dir(rec["from"] if rec.get("to_gone") else rec["to"])
+        notes._keep_version(there, rec["name"], data, notes.YOU, rec["entry"]["tainted"])
+    path.unlink()
 
 
 def _finish_or_say(rec: dict) -> dict:
@@ -597,7 +665,7 @@ def _combine_folder(home: str, into: str, names: list[str]) -> str:
     return folders.pop() if folders else COMMUNAL
 
 
-def _combine_locked(home: str, into: str, names: list[str]) -> dict:
+def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict:
     target = _combine_folder(home, into, names)
     d, meta, got = notes._current(target)
     if meta is None:
@@ -616,6 +684,14 @@ def _combine_locked(home: str, into: str, names: list[str]) -> dict:
         except notes.NotesError as e:
             raise notes.NotesError(f"{n} cannot be combined: {e}") from None
         raw[n] = data
+    for n, (rev, was) in shown.items():
+        now = _readers_in(target, meta[n])
+        what = " and ".join([t for t, moved in (("its text", rev != meta[n]["rev"]),
+                                                ("who reads it", was != now)) if moved])
+        if what:
+            raise notes.NotesError(f"{n} is not as it was shown: {what} changed since. Nothing was "
+                                   "combined; look again", code="changed", readers=now,
+                                   rev=meta[n]["rev"])
     into_exists = into in names
     if not into_exists and (into in got or os.path.lexists(d / (into + notes.SUFFIX))):
         raise notes.NotesError(f"there is already a note called {into}: pick it among the notes "
@@ -636,6 +712,14 @@ def _combine_locked(home: str, into: str, names: list[str]) -> dict:
              "hash": notes._hash(new), "tainted": any(p["tainted"] for p in parts),
              "locked": any(p["locked"] for p in parts) or gone["locked"]
              or bool(before and before["locked"])}
+    # Who wrote the parts, by name only: a part's old versions may hold what
+    # this note's readers were never given, so they stay with the part.
+    wrote, sure = set(), True
+    for n in dict.fromkeys((*names, into)):
+        who, all_known = _writers(d, n, meta.get(n))
+        wrote, sure = wrote | who, sure and all_known
+    entry["writers"] = sorted(wrote)[:notes.WRITERS_MAX] + (
+        [] if sure and len(wrote) <= notes.WRITERS_MAX else [notes.UNSURE])
     if target == SHARED:
         entry.update(readers=list(parts[0]["readers"]), readers_at=notes._stamp(meta))
     sources = [{"name": n, "digest": _sha(raw[n]), "entry": _plain(meta[n])}
@@ -871,12 +955,21 @@ def history_row(rec: dict) -> dict:
     return out
 
 
+def _lists_in(rec: dict) -> list[list]:
+    lists = [x["readers"] for x in (rec["entry"], rec.get("before")) if x and "readers" in x]
+    return lists + ([rec["was"]] if "was" in rec else [])
+
+
+def ids_in(rec: dict) -> set[str]:
+    """The agents a record names, as a folder or on a list."""
+    return ({rec["from"], rec["to"]} | {i for ids in _lists_in(rec) for i in ids}) \
+        - {COMMUNAL, SHARED}
+
+
 def forget_in(rec: dict, agent: str) -> bool:
     """Take `agent` out of a record (transfer.forget_agent); whether it was
     named: as a folder, or on a list of readers."""
-    lists = [x["readers"] for x in (rec["entry"], rec.get("before")) if x and "readers" in x]
-    if "was" in rec:
-        lists.append(rec["was"])
+    lists = _lists_in(rec)
     if agent not in (rec["from"], rec["to"]) and not any(agent in ids for ids in lists):
         return False
     for ids in lists:
@@ -920,6 +1013,7 @@ def _settled(home: str, name: str) -> None:
 def _do(frm: str, name: str, to: str, action: str, confirmed: bool, cfg, rev=None) -> dict:
     _check(frm, to, name)
     with agentfs._locked(), transfer.working():
+        cfg = _cfg(cfg)             # here: a revoke or a quarantine may have been in the way
         transfer._recover_locked()
         for home in (frm, to):
             _settled(home, name)
@@ -948,11 +1042,11 @@ def move(frm: str, name: str, to: str, *, confirmed: bool = False, cfg=None, rev
     communal), with its history and its entry. A widening move needs
     `confirmed`; `cfg` is read for the quarantine list (a fresh Config when
     None)."""
-    return _do(frm, name, to, "move", confirmed, _cfg(cfg), rev)
+    return _do(frm, name, to, "move", confirmed, cfg, rev)
 
 
 def copy(frm: str, name: str, to: str, *, confirmed: bool = False, cfg=None, rev=None) -> dict:
-    return _do(frm, name, to, "copy", confirmed, _cfg(cfg), rev)
+    return _do(frm, name, to, "copy", confirmed, cfg, rev)
 
 
 def _cfg(cfg):
@@ -962,9 +1056,14 @@ def _cfg(cfg):
     return Config()
 
 
-def combine(target: str, into: str, names: list[str]) -> dict:
+def combine(target: str, into: str, names: list[str], *, revs: list[int], was: list) -> dict:
     """Combine the notes `names` of `target` into the topic note `into`: one
-    of them (kept, the others added under it) or a new name."""
+    of them (kept, the others added under it) or a new name. `revs` and
+    `was` (EVERY or a list of ids), one of each per name in the same order:
+    what the person was shown. A note that is not so now is refused: they
+    never saw what would go into the combined one, which may be locked. (A
+    lock can change without a rev, but only the person changes one, and the
+    combined note keeps any part's.)"""
     if not transfer._target_ok(target):
         raise notes.NotesError(f"not an agent id or communal: {target!r}")
     notes._check_name(into)
@@ -975,11 +1074,15 @@ def combine(target: str, into: str, names: list[str]) -> dict:
     others = [n for n in names if n != into]
     if len(others) < 1 or len(names) < 2 or len(names) > COMBINE_MAX:
         raise notes.NotesError(f"combine takes 2 to {COMBINE_MAX} notes")
+    if not (isinstance(revs, list) and isinstance(was, list) and
+            len(revs) == len(was) == len(names)):
+        raise notes.NotesError("say the rev and the readers each note was shown with: one --rev and "
+                               "one --was for each, in the order of the names", code="bad-readers")
     with agentfs._locked(), transfer.working():
         transfer._recover_locked()
         for n in {into, *names}:
             _settled(target, n)
-        rec = _combine_locked(target, into, names)
+        rec = _combine_locked(target, into, names, dict(zip(names, zip(revs, was))))
         transfer._audit(rec, "note_combine", parts_bytes=rec["parts_bytes"])
     return result(rec)
 
@@ -1103,8 +1206,8 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
     if change not in CHANGES or (change in ("add", "remove", "set")) != bool(ids) \
             or not notes.valid_readers(ids):
         raise notes.NotesError("not a change of readers", code="bad-readers")
-    cfg = _cfg(cfg)
     with agentfs._locked(), transfer.working():
+        cfg = _cfg(cfg)             # here: a revoke or a quarantine may have been in the way
         transfer._recover_locked()
         _settled(home, name)
         folder = _folder_of(home, name)
@@ -1123,6 +1226,11 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
                                    "again", code="changed", readers=now, rev=e["rev"])
         then, left_out = _wanted(change, ids, now, cfg)
         if then == now:
+            if folder == SHARED and change in ("none", "set", "each"):
+                # Chosen, if already so: an agent in the trash that read it
+                # does not get it back (notes._give_back_locked).
+                e["readers_at"] = notes._stamp(meta)
+                notes._save_meta(_dir(SHARED), meta)
             return {"op": "", "kind": "note", "action": "readers", "name": name, "from": home,
                     "home": home, "was": now, "readers": now, "rev": e["rev"], "left_out": left_out}
         if then != EVERY:
@@ -1131,7 +1239,8 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
                                        "share it with every agent instead", code="too-many")
             check_new([i for i in then if now == EVERY or i not in now], cfg)
         if _gains(now, then) and not confirmed:
-            _must_confirm(_why_confirm(cfg, folder, COMMUNAL if then == EVERY else SHARED, e))
+            _must_confirm(_why_confirm(cfg, folder, COMMUNAL if then == EVERY else SHARED,
+                                       name, e))
         # The text the person was asked about, should an editor save it now.
         rec = _to_readers(folder, name, then, left_out=left_out, expect=_sha(got[name]),
                           expect_rev=e["rev"])
@@ -1204,12 +1313,27 @@ def _undo_readers(rec: dict) -> dict:
         raise notes.NotesError(f"who reads {name} has changed since; Undo is refused",
                                code="changed",
                                readers=_readers_now(notes.home_of(folder), name))
+    # Nobody goes back on a list who could not be put there today. Refused
+    # when it only gives; taking it from every agent goes on without them.
+    now, left_out = _readers_in(folder, e), []
+    if then != EVERY and notes.home_of(rec["from"]) == COMMUNAL:
+        cfg = _cfg(None)
+        if now != EVERY:
+            check_new([i for i in then if i not in now], cfg)
+        for i in then if now == EVERY else ():
+            try:
+                check_new([i], cfg)
+            except notes.NotesError as why:
+                if why.code not in ("unknown-agent", "no-folder"):
+                    raise
+                left_out.append(i)
+        then = [i for i in then if i not in left_out]
     tied = {}
     if notes.home_of(rec["from"]) != COMMUNAL or _gains(_readers_in(folder, e), then):
         tied = {"expect": rec["digest"], "expect_rev": rec["entry"]["rev"]}
     if notes.home_of(rec["from"]) != COMMUNAL:
         return _move_locked(folder, name, rec["from"], "move", undo_of=op, change=True, **tied)
-    return _to_readers(folder, name, then, undo_of=op, **tied)
+    return _to_readers(folder, name, then, undo_of=op, left_out=left_out, **tied)
 
 
 def undo(op: str) -> dict:
@@ -1319,6 +1443,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("target", help="an agent's folder id, or communal")
     p.add_argument("into", help="the note kept (one of NAMES), or a new note's name")
     p.add_argument("names", nargs="+", metavar="NAME")
+    p.add_argument("--rev", type=int, action="append", default=[], metavar="REV",
+                   help="the rev each NAME was shown at, in their order")
+    p.add_argument("--was", action="append", default=[], metavar="LIST",
+                   help="who read each NAME then, in their order: @all, @none or ID,ID")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("undo", help="undo a move, a copy or a change of readers, if nothing "
                                     "changed since")
@@ -1359,7 +1487,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(undo(a.op)))
             return 0
         if a.cmd == "combine":
-            print(json.dumps(combine(a.target, a.into, list(a.names))))
+            print(json.dumps(combine(a.target, a.into, list(a.names), revs=a.rev,
+                                     was=[parse_list(w) for w in a.was])))
             return 0
         if a.cmd == "readers":
             ids = parse_list(a.ids) if a.ids is not None else []

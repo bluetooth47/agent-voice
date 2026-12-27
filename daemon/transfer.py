@@ -283,18 +283,57 @@ def blocked() -> set[tuple[str, str]]:
     return out
 
 
-def forget_agent(agent: str) -> None:
+def put_back(journal: list) -> list[Path]:
+    """The records forget_agent and notes._off_every_list changed, byte for
+    byte as they were: what it was for did not happen. The lock held since,
+    so nothing else wrote one. The files that could not be saved: a change
+    in one stays not undoable, an agent off a list stays off."""
+    failed = []
+    for path, data in journal:
+        try:
+            if isinstance(data, Path):      # set aside whole: it could not be read
+                os.rename(data, path)
+            else:
+                agentfs._atomic_write(path, data)
+        except OSError:
+            failed.append(path)
+    return failed
+
+
+def named_ids() -> set[str]:
+    """Every id a change that can still be undone names, as a folder or on a
+    list: an Undo would hand the note to whoever has the id then. Raises
+    when one cannot be read."""
+    import notemoves
+    out: set[str] = set()
+    for d, n in _files(strict=True):
+        rec = _read_record(d / n)
+        if rec is None and n.endswith(OPEN) and not os.path.lexists(d / n):
+            rec = _read_record(d / (n.removesuffix(OPEN) + DONE))   # it finished just now
+        if rec is None:
+            raise AgentFsError(f"the record {n} of an earlier change, in {d}, cannot be read")
+        over = rec.get("state") == "undone" or rec.get("state") == "done" and (
+            rec.get("undo_of") or rec.get("action") not in ("move", "copy", "readers"))
+        if rec.get("kind") == "note" and not rec.get("no_undo") and not over:
+            out |= notemoves.ids_in(rec)
+    return out
+
+
+def forget_agent(agent: str, journal: list | None = None) -> None:
     """notes._forget_locked's part: every note record that names `agent`, as
     a folder or on a list of readers, can no longer be undone, and the id
     comes off the lists in it, so neither Undo nor recovery brings it back.
     A record that cannot be read now could be later, naming it: it is set
-    aside for good. Raises when that, or listing them, cannot be done."""
+    aside for good. Raises when that, or listing them, cannot be done.
+    `journal` is given (path, bytes) of each record changed, for put_back."""
     import notemoves
     for d, n in _files(strict=True):
         rec = _read_record(d / n)
         if rec is None:
             os.rename(d / n, d / (n + ".bad"))
         if rec is not None and rec.get("kind") == "note" and notemoves.forget_in(rec, agent):
+            if journal is not None:
+                journal.append((d / n, (d / n).read_bytes()))
             agentfs._atomic_write(d / n, json.dumps(rec, sort_keys=True).encode())
 
 

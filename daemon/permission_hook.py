@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as _paths  # noqa: E402
+import shell_reader  # noqa: E402
 from paths import AGENTS_DIR, COMMUNAL_DIR, CONFIG_DIR, DATA_DIR, RUNTIME_DIR, scope_root  # noqa: E402
 
 #: Where questions and answers were files before phase M7. Nothing reads
@@ -506,6 +507,9 @@ FOLDER_WORDS = re.compile(
     # sending its traffic elsewhere, had the list missed it). Only the
     # person does these.
     r"|(?:duplicate|reset|unreset)(?![\w-])"
+    # Both make folders, and one made for an id takes it off every note
+    # shared with whoever had the id before.
+    r"|(?:skills-folder|ensure-communal)(?![\w-])"
     r"|env " + _ARGS + r"(?:set|unset|clear)(?![\w-]))"
     r"|communal_import\.py")
 
@@ -683,7 +687,10 @@ def _command_forms(cmd: str) -> list[str]:
     bare = _BRACED_VAR.sub(lambda m: "$" + m.group(1), bare)
     bare = " ".join(bare.split())
     bare = _MODULE.sub(lambda m: m.group(1) + ".py", bare)
-    return [cmd, flat, bare]
+    # And each simple command as the shell hands it over: no redirect, quote
+    # or line break between two of its words (the attack review, 2026-12-26).
+    plain = [_MODULE.sub(lambda m: m.group(1) + ".py", c) for c in shell_reader.plain(cmd)]
+    return [cmd, flat, bare, *(p for p in dict.fromkeys(plain) if p not in (flat, bare))]
 
 
 #: `omarchy bar set duaneoca.agentvoice ...` writes the settings, and so does
@@ -708,6 +715,23 @@ def _names_child(form: str, dirs: list[Path]) -> str:
         if any(sp in form for sp in _spellings([d.parent])):
             return d.name
     return ""
+
+
+#: The note of a command shell_reader could not read as a harmless one.
+_UNCLEAR = "this command could use Agent Voice as you, or open its private files, and it cannot be " \
+           "told that it does not"
+
+
+def _names_private(form: str) -> str:
+    """One of Agent Voice's own private places named in a command's text,
+    `agentvoice/agents` or the key's file, wherever the path around it leads.
+    No attempt is made to work that out: a link, a moved $HOME or `dd if=`
+    each found a way past one, and there is little else such a path can be."""
+    kids = {d.name for d in _orders_dirs() + _card_dirs() + _crew_dirs()
+            if d.parent in (DATA_DIR, CONFIG_DIR, RUNTIME_DIR)} - {"app", "venv"} | {"chats"}
+    m = re.search(r"agentvoice/+(?:\./+)*(?:" + "|".join(sorted(map(re.escape, kids)))
+                  + r")(?![\w-])|(?<![\w-])" + re.escape(_tool_key().name) + r"(?![\w-])", form)
+    return m.group(0) if m else ""
 
 
 def _command_orders(cmd: str) -> str:
@@ -763,7 +787,24 @@ def _command_orders(cmd: str) -> str:
                     f"({m.group(0)})")
         m = FOLDER_WORDS.search(flat)
         if m:
-            return f"this command changes an agent's folder as you ({m.group(0)})"
+            return ("this command changes an agent's folder as you "
+                    f"({m.group(0)})")
+    for f in forms:
+        place = _names_private(f)
+        if place:
+            return (f"this command names a private place of Agent Voice's ({place}): its agents, "
+                    "their notes and chats, its keys or its records. That always asks, whatever the command does")
+    # Whatever is left: Agent Voice's program, modules or data, reached in a
+    # way that cannot be read as a harmless one (shell_reader).
+    folders = {f(str(d)) for d in (DATA_DIR, CONFIG_DIR, RUNTIME_DIR)
+               for f in (os.path.normpath, os.path.realpath)}
+    here = os.getcwd()
+    guarded = {f(str(d)) for d in _orders_dirs() + [_tool_key()] + _card_dirs() + _crew_dirs()
+               for f in (os.path.normpath, os.path.realpath)}
+    why = shell_reader.unclear(cmd, tuple(folders), shell_reader.modules_in_reach(here),
+                               here=(here,), guarded=tuple(guarded))
+    if why:
+        return f"{_UNCLEAR} ({why})"
     return ""
 
 
@@ -775,8 +816,9 @@ def orders_write(tool_name: str, tool_input) -> str:
     agent should not be able to rewrite what the other agents are told --
     nor, since phase M7, answer an approval card or change what does.
     For a shell command (Bash, Monitor, any tool with a command field) this
-    is a match on the command text, so a command built to hide a path still
-    gets past it; it catches the plain case, not a determined one.
+    is a match on the command text and on its words as the shell reads
+    them, and one that names Agent Voice and cannot be read as harmless is
+    asked about (shell_reader). One that never holds the name gets past it.
 
     Since E2a also: the settings file where XDG puts it, the manifests
     folder, the fingerprint key, the typed folder, the approval verbs, and
@@ -825,7 +867,8 @@ def _foreign(path: str) -> bool:
     """True when `path` is in another agent's folder (merged plan, Phase 9).
 
     An agent may read its own folder and the communal one, but not, past its
-    notes tools, the communal notes only some agents read; another agent's
+    notes tools, the communal notes only some agents read, nor the saved
+    versions of its own notes; another agent's
     instructions, notes and skills are asked about below Trusted, the way a
     credential is. Its own folder is told apart by the id this hook was
     started with (argv[2]; the main agent's is "", its folder `main`).
@@ -853,7 +896,10 @@ def _foreign(path: str) -> bool:
             return True
         if root not in p.parents:
             return False
-        return p.relative_to(root).parts[0] != me
+        parts = p.relative_to(root).parts
+        # Its own notes' saved versions are the person's to see (notes.
+        # history): one may be from before it could read the note.
+        return parts[0] != me or parts[1:3] == ("notes", ".history")
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1442,7 +1488,7 @@ def _trash_command(cmd: str, cwd=None) -> str:
         m = _TRASH_WORD.search(f)
         if m and any(sp in f for sp in near):
             return m.group(0)
-    bare = forms[-1]
+    bare = forms[2]                         # the whole line, `cd`s and all
     words = []
     for chunk in bare.split():
         for word in _SHELL_BREAKS.split(chunk):
@@ -2813,11 +2859,13 @@ class _Unjudged(Exception):
 
 def _reach_dirs() -> list[Path]:
     """The places a called agent never reaches: the saved chats, the agents'
-    folders (its own excepted, by _foreign), the plugin copies of their
+    folders (its own excepted, by _foreign), the notes shared with some of
+    them, the plugin copies of their
     skills, the crew folders, and (FXA 1) every agent program's own record
     of conversations (_transcript_stores), which holds the same chats.
     Raises when those records' homes cannot be read."""
-    return [DATA_DIR / "chats", AGENTS_DIR, DATA_DIR / "agent-plugins", *_crew_dirs(),
+    return [DATA_DIR / "chats", AGENTS_DIR, DATA_DIR / "agent-plugins",
+            COMMUNAL_DIR / "shared-notes", *_crew_dirs(),
             *_transcript_stores()]
 
 
@@ -2869,6 +2917,7 @@ def _holds_reach(path: str) -> str:
             dr = d.resolve()
             if r == dr or r in dr.parents:
                 return ("the saved chats" if d == DATA_DIR / "chats" else
+                        "the notes shared with some agents" if d == COMMUNAL_DIR / "shared-notes" else
                         "the crew folders" if d in _crew_dirs() else
                         TRANSCRIPTS_SAID if d in stores else "other agents' folders")
         return ""
@@ -3684,6 +3733,11 @@ def _search_in(root: str, tool_input: dict, transcripts: bool) -> list[str] | No
         agents = AGENTS_DIR.resolve()
         if Path(root) == agents or Path(root) in agents.parents:
             return [str(agents)]
+        # Likewise the notes only some agents read, while there are any.
+        shared = (COMMUNAL_DIR / "shared-notes").resolve()
+        if (Path(root) == shared or Path(root) in shared.parents) and shared.is_dir() \
+                and any(n.endswith(".md") for n in os.listdir(shared)):
+            return [str(shared)]
     except (OSError, RuntimeError, ValueError):
         return [root]
     found = [f for f in files if _is_secret(f) or _foreign(f) or _saved_chat(f)]
@@ -3982,9 +4036,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         if why:
             return _undeclared_denial(why)
         if change_kind(tool_name, tool_input) == "shell":
+            why = orders_write(tool_name, tool_input)
+            said = _caller_shell_note(tool_name, tool_input)
             return _ask(tool_name, tool_input,
-                        note=(orders_write(tool_name, tool_input)
-                              or _caller_shell_note(tool_name, tool_input) or SHELL_NOTE),
+                        note=(said if said and why.startswith(_UNCLEAR) else why) or said or SHELL_NOTE,
                         session="")
 
     if tool_name in NO_EFFECT:
@@ -4090,7 +4145,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         note = f"this reads {secrets[0]}" if secrets else ""
         if not secrets:
             secrets = [p for p in _paths_in(tool_input) if _foreign(p)]
-            note = (f"this reads another agent's folder ({secrets[0]})"
+            note = (f"this reads another agent's folder, or old versions of a note ({secrets[0]})"
                     if secrets else "")
         if not secrets:
             # M20: past the chat tools' scope, every agent's saved chats.

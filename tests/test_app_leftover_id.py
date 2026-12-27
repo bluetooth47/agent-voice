@@ -191,6 +191,28 @@ def test_revoked_notes_go_to_the_trash_and_approved_again_starts_fresh(world, ag
     assert not (agents_dir / APP).exists(), "a fresh folder, made when it first needs one"
 
 
+def test_a_revoke_killed_after_the_approval_went_gives_the_id_to_nobody(world, agents_dir, monkeypatch):
+    """Its folder and its notes are still there: the id cannot be approved
+    until the revoke is run again, which then finishes."""
+    put(world)
+    approve(world)
+    note = agents_dir / APP / "notes" / "plan.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("kept")
+    with monkeypatch.context() as m:
+        m.setattr(runtime, "_unshare", lambda i: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            runtime._revoke(APP, io.StringIO(), io.StringIO(), runtime.Config(), _setter(world))
+    a = listed()
+    assert not a.ok and not a.approved and "still among" in str(a.problems)
+    out, err = io.StringIO(), io.StringIO()
+    assert runtime._revoke(APP, out, err, runtime.Config(), _setter(world)) == 0, err.getvalue()
+    (name,) = trashed(agents_dir)
+    assert name in out.getvalue() and not (agents_dir / APP).exists()
+    approve(world)
+    assert listed().approved
+
+
 def test_removed_and_put_back_is_not_refused(world, agents_dir):
     """`app remove` (revoke, then the manifest to the trash) and the same
     manifest put back: its own notes folder is no leftover."""
