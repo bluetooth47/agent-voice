@@ -11,7 +11,9 @@
 // for screenshots at another --size or --theme. --arg "open NAME [TEXT]" opens
 // the grid's note NAME from its row with the text at TEXT percent, and checks
 // what is in view, that no two headings touch and where the keyboard is;
-// "new" for NAME starts a new note; a third word "close" closes it by keys.
+// "new" for NAME starts a new note; a third word "close" closes it by keys;
+// "switch" types in it and clicks the first note, "refuse" the same with more
+// text than a note holds.
 import QtQuick
 import QtTest
 import Quickshell
@@ -131,10 +133,21 @@ ShellRoot {
                          (e.x > 0 ? ", beside" : ", under the grid"))
           }
           overlay.check(overlay.focused() !== null && overlay.inView(overlay.focused()), "the focus is in view, on " + (overlay.focused().accessibleName || overlay.focused().Accessible.name))
-          if (overlay.words[3] !== "close") console.warn("PREVIEW DONE failed " + overlay.failed)
+          if (overlay.words[3] === "close" && name !== "new") overlay.click(overlay.named("Open " + name), name)   // again
+          if (!overlay.words[3]) console.warn("PREVIEW DONE failed " + overlay.failed)
           break
         case 5:
-          if (overlay.words[3] !== "close") { running = false; break }
+          if (!overlay.words[3]) { running = false; break }
+          if (overlay.words[3] !== "close") {
+            var area = overlay.find(e, function(i) { return i.placeholderText !== undefined && i.textFormat !== undefined })
+            area.forceActiveFocus()
+            area.text = overlay.words[3] === "switch" ? "Typed in the preview." : "x".repeat(20001)
+            overlay.click(overlay.find(g, function(i) { return i.accessibleName !== undefined && i.accessibleName.indexOf("Open how-i-like") === 0 }), "the first note")
+            overlay.turn = 10
+            break
+          }
+          if (overlay.tabs === 0) overlay.check(overlay.inView(overlay.focused()) && overlay.focused().text === (name === "new" ? "" : name),
+                                                "clicked again, it is shown again")
           // One Tab a tick: the page follows the focus after each.
           var close = overlay.find(e, function(i) { return i.text === "Close" && i.clicked !== undefined })
           if (close && !close.activeFocus && overlay.tabs++ < 8) { overlay.key(Qt.Key_Tab); overlay.turn--; break }
@@ -148,6 +161,18 @@ ShellRoot {
           overlay.check(e === null, "Enter closes it")
           var f = overlay.focused()
           overlay.check(f !== null && (name === "new" ? f.text === "New note" : f.accessibleName === "Open " + name) && overlay.inView(f), "the keyboard is back on its row, in view")
+          console.warn("PREVIEW DONE failed " + overlay.failed)
+          running = false
+          break
+        case 13:
+          var at = overlay.focused(), told = overlay.find(e, function(i) { return i.objectName === "noteNote" })
+          if (overlay.words[3] === "switch") {
+            overlay.check(e !== null && e.noteName.indexOf("how-i-like") === 0, "after its save the clicked note is open")
+            overlay.check(at !== null && at.text === e.noteName && overlay.inView(at), "with the keyboard on its name, in view")
+          } else {
+            overlay.check(e !== null && e.noteName === name, "the first note stays")
+            overlay.check(told !== null && overlay.inView(told), "and why is in view: " + (told ? told.text : "nothing"))
+          }
           console.warn("PREVIEW DONE failed " + overlay.failed)
           running = false
         }

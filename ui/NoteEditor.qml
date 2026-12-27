@@ -740,6 +740,7 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
   Text {
+    objectName: "noteNote"
     width: parent.width
     visible: ed.noteNote !== ""
     text: ed.noteNote

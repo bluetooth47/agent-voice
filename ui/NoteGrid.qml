@@ -136,7 +136,8 @@ Column {
   }
   function openNote(home, name, draft) {
     actionNote = ""
-    if (editor.openNote(home, name, draft)) present()
+    // Open already: it is shown again.
+    if (editor.openNote(home, name, draft)) present(); else refused()
   }
   // --- where an open note is seen
   readonly property int openAt: {
@@ -146,6 +147,8 @@ Column {
     return -1
   }
   property bool settling: false           // opened, its text not read yet
+  property real shownAt: -1               // where the page was left by show()
+  // Called as it opens, which may be after a save the click had to wait for.
   // The keyboard goes to it and the page shows it; once more when its text
   // has been read, which is when its height is known.
   function present() {
@@ -155,6 +158,22 @@ Column {
       stage.place()
       ng.show()
       editor.focusTitle()
+    })
+  }
+  // The open note could not be left: the reason, which it says itself.
+  function refused() {
+    Qt.callLater(function() {
+      if (editor.saving || !editor.isOpen || !scroller) return
+      stage.place()
+      ng.show()
+      for (var i = 0; i < editor.children.length; i++) {
+        var line = editor.children[i]
+        if (line.objectName !== "noteNote" || !line.visible) continue
+        var y = line.mapToItem(scroller.contentItem, 0, 0).y, gap = Style.space(8)
+        if (y < scroller.contentY) scroller.contentY = Math.max(0, y - gap)
+        else if (y + line.height > scroller.contentY + scroller.height)
+          scroller.contentY = Math.min(y + line.height + gap, scroller.contentHeight) - scroller.height
+      }
     })
   }
   function show() {
@@ -168,8 +187,9 @@ Column {
       var at = row.mapToItem(f.contentItem, 0, 0).y - gap
       if (at < top && end - at <= f.height) top = at
     }
-    if (f.contentY <= top && f.contentY + f.height >= end) return
-    f.contentY = Math.max(0, Math.min(f.contentY > top ? top : end - f.height, f.contentHeight - f.height))
+    if (f.contentY > top || f.contentY + f.height < end)
+      f.contentY = Math.max(0, Math.min(f.contentY > top ? top : end - f.height, f.contentHeight - f.height))
+    shownAt = f.contentY
   }
   // Closed with the keyboard in it: back to the name (or New note) it was opened by.
   readonly property Item focusNow: Window.activeFocusItem
@@ -188,8 +208,10 @@ Column {
     for (var i = 0; i < rows.length; i++)
       if (rows[i].home === shownHome && rows[i].name === shownName) {
         var item = [rowItems.itemAt(i)][0]
-        if (item) item.focusName()
+        if (item) { item.focusName(); return }
       }
+    // Not listed now: gone, or the search leaves it out.
+    newButton.forceActiveFocus(Qt.TabFocusReason)
   }
   function lock(n) {
     if (locker.running) return
@@ -199,7 +221,7 @@ Column {
   function startNew(home) {
     actionNote = ""
     editor.startNew(home || "communal")
-    if (editor.creating) present()
+    if (!editor.creating) refused()
   }
   function search(text) {
     query = text.trim()
@@ -868,11 +890,13 @@ Column {
         onChanged: reading.refresh()
         onNoteLoadedChanged: if (noteLoaded && ng.settling) {
           ng.settling = false
-          Qt.callLater(function() { stage.place(); ng.show() })
+          // Not if the page was scrolled meanwhile.
+          Qt.callLater(function() { if (scroller && scroller.contentY === ng.shownAt) { stage.place(); ng.show() } })
         }
         onNoteNameChanged: if (isOpen && (creating || noteName !== "")) { ng.shownHome = noteHome; ng.shownName = noteName }
+        onNoteHomeChanged: if (isOpen && noteHome !== "") ng.shownHome = noteHome
         onIsOpenChanged: {
-          if (isOpen) { ng.shownHome = noteHome; ng.shownName = noteName }
+          if (isOpen) { ng.shownHome = noteHome; ng.shownName = noteName; ng.present() }
           else if (ng.focusInNote) { ng.focusInNote = false; Qt.callLater(ng.backToRow) }
         }
         onGone: function(message) { ng.actionNote = message }
