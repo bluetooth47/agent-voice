@@ -9,6 +9,12 @@ import "../ui"
 // Personality (one agent, on the Agents page): its role, its personality with
 // the trait chips and Try it, its standing instructions, and what it is told.
 // Each file has one editor, here. Writes no setting.
+//
+// An editor stays with one agent for good: the first time an agent is shown
+// here, three editors are made for it, and another agent gets its own. So
+// text half typed, a refused save and its Keep mine, and a write still
+// running all stay where they were, and none can reach another agent's file.
+// What would be lost with the page is kept by ui/PersonalityDraft.qml.
 Column {
   id: page
 
@@ -34,278 +40,455 @@ Column {
   property bool seen: false
   readonly property string folderTarget: seen ? a.folderTarget : ""
 
-  // Each box: a name, one line on what it is for (the rest on hover),
-  // starters while it is empty, the editor and its meter (phase M6).
-  Column {
-    width: parent.width
-    spacing: Style.space(4)
-    Text {
-      text: "Role"
-      textFormat: Text.PlainText
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
-    }
-    Hint {
-      width: parent.width
-      text: "What " + page.name + " is for. The other agents see it; " + page.name + " does not."
-      detail: "One or two lines, such as “Quick answers and lookups; hand anything that needs " +
-              "code to Theo.” Every other agent sees it in its list of agents here, as " +
-              "information about " + page.name + ", never as instructions to follow."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    StarterChips {
-      width: parent.width
-      visible: page.offerStarters(roleEditor)
-      starters: page.starters.role || []
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      onPicked: function(t) { roleEditor.fill(t) }
-    }
-    FileEditor {
-      id: roleEditor
-      target: page.folderTarget
-      keeper: page.s.folders
-      file: "role.md"
-      limit: 300
-      minHeight: Style.space(48)
-      watch: page.watch
-      placeholder: "e.g. Quick answers and lookups."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
+  // The folders that have editors, and the chosen agent's three of them.
+  ListModel { id: kept }
+  property var roleEditor: null
+  property var personalityEditor: null
+  property var instructionsEditor: null
+  onFolderTargetChanged: {
+    if (folderTarget === "") return
+    for (var i = 0; i < kept.count; i++)
+      if (kept.get(i).agent === folderTarget) return
+    kept.append({ agent: folderTarget })
   }
 
-  Column {
+  Text {
     width: parent.width
-    spacing: Style.space(4)
-    Text {
-      text: "Personality"
-      textFormat: Text.PlainText
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
-    }
-    Hint {
-      width: parent.width
-      text: "Who " + page.name + " is: manner and tone. Told to it on every turn."
-      detail: "Up to 1500 characters, told to " + page.name + " under “About you”. For what " +
-              "it should do or remember, use its instructions below; for how it sounds, its " +
-              "voice is on Setup.\n\nA change is told to it from its next turn, but " +
-              "a conversation already under way keeps its history, and it may go on answering " +
-              "as it has been. A new conversation starts with the change."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    // The trait chips: one managed line at the top of personality.md,
-    // rewritten by `agents traits apply` and saved by the editor below,
-    // so typed text is never touched and the save keeps its stamp check.
-    Repeater {
-      model: page.traitRows
-      Row {
-        required property var modelData
-        spacing: Style.space(8)
+    visible: page.reserved
+    wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
+    text: page.name + " has no folder, because its wake phrase and name give it no usable " +
+          "id, so there is nowhere to keep a role, a personality or instructions. Give it a " +
+          "name on Setup."
+    color: page.s.urgent
+    font.family: page.s.fontFamily
+    font.pixelSize: Style.font.body
+  }
+
+  // The three boxes on the left and what they add up to on the right; one
+  // above the other when narrow.
+  CardGrid {
+    width: parent.width
+    wideAt: Style.space(620)
+    visible: !page.reserved
+
+    Column {
+      spacing: Style.space(12)
+
+      Card {
+        width: parent.width
+        title: "Role"
+        foreground: page.s.foreground
+        accent: page.s.accent
+        fontFamily: page.s.fontFamily
+
+        Hint {
+          width: parent.width
+          text: "What " + page.name + " is for. The other agents see it; " + page.name + " does not."
+          detail: "One or two lines, such as “Quick answers and lookups; hand anything that needs " +
+                  "code to Theo.” Every other agent sees it in its list of agents here, as " +
+                  "information about " + page.name + ", never as instructions to follow."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+        }
+        StarterChips {
+          width: parent.width
+          visible: page.offerStarters(roleEditor)
+          starters: page.starters.role || []
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onPicked: function(t) { roleEditor.fill(t) }
+        }
+        Repeater {
+          model: kept
+          Column {
+            id: roleOf
+            required property string agent
+            readonly property bool chosen: agent === page.folderTarget
+            // Back on this agent: look at its file again.
+            onChosenChanged: if (chosen) { roleBox.reload(); roleHistory.load() }
+            width: parent.width
+            visible: chosen
+            // Off when out of sight: a hidden box keeps the keyboard focus
+            // otherwise, and typing would go on into it. Losing it saves.
+            enabled: chosen && page.active
+            spacing: Style.space(6)
+            AgentContext { id: roleAgent; s: page.s; agentId: roleOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: roleOf; property: "watched"; value: roleAgent.watch
+              when: roleOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            Binding {
+              target: page; property: "roleEditor"; value: roleBox
+              when: roleOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            FileEditor {
+              id: roleBox
+              width: parent.width
+              enabled: !roleDraft.pending
+              target: roleOf.agent
+              keeper: roleDraft
+              file: "role.md"
+              limit: 300
+              minHeight: Style.space(48)
+              watch: roleOf.watched
+              placeholder: "e.g. Quick answers and lookups."
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              onStampChanged: roleHistory.load()
+            }
+            PersonalityDraft {
+              id: roleDraft
+              width: parent.width
+              editor: roleBox
+              active: roleOf.chosen && page.active
+              folders: page.s.folders
+              boxName: roleAgent.label + "'s role"
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+            }
+            FileHistory {
+              id: roleHistory
+              width: parent.width
+              target: roleOf.agent
+              file: "role.md"
+              stamp: roleBox.stamp
+              outside: roleBox.changedOutside
+              watch: roleOf.watched
+              foreground: page.s.foreground
+              accent: page.s.accent
+              urgent: page.s.urgent
+              fontFamily: page.s.fontFamily
+              onRestored: roleBox.reload()
+            }
+          }
+        }
+      }
+
+      Card {
+        width: parent.width
+        title: "Personality"
+        subtitle: "Start from an example, or your own words."
+        foreground: page.s.foreground
+        accent: page.s.accent
+        fontFamily: page.s.fontFamily
+
+        Hint {
+          width: parent.width
+          text: "Who " + page.name + " is: manner and tone. Told to it on every turn."
+          detail: "Up to 1500 characters, told to " + page.name + " under “About you”. For what " +
+                  "it should do or remember, use its instructions below; for how it sounds, its " +
+                  "voice is on Setup.\n\nA change is told to it from its next turn, but " +
+                  "a conversation already under way keeps its history, and it may go on answering " +
+                  "as it has been. A new conversation starts with the change."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+        }
+        // The trait chips: one managed line at the top of personality.md,
+        // rewritten by `agents traits apply` and saved by the editor below,
+        // so typed text is never touched and the save keeps its stamp check.
+        Repeater {
+          model: page.traitRows
+          Flow {
+            required property var modelData
+            width: parent.width
+            spacing: Style.space(8)
+            Text {
+              width: Style.space(76)
+              height: Style.spacing.controlHeight
+              verticalAlignment: Text.AlignVCenter
+              text: modelData.label
+              textFormat: Text.PlainText
+              color: page.s.dim
+              font.family: page.s.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+            ToggleChips {
+              width: Math.min(parent.width, Math.max(implicitWidth, Style.space(200)))
+              accessibleName: modelData.label
+              options: modelData.values.map(function(v) {
+                return { value: v, label: v.charAt(0).toUpperCase() + v.slice(1),
+                         disabledReason: page.traitsWhyNot }
+              })
+              chipStates: page.chipStates(modelData.id)
+              foreground: page.s.foreground
+              accent: page.s.accent
+              urgent: page.s.urgent
+              fontFamily: page.s.fontFamily
+              onToggled: function(value, state) {
+                page.setTrait(modelData.id, state === "on" ? value : null)
+              }
+            }
+          }
+        }
+        Hint {
+          width: parent.width
+          text: page.traitsNote !== "" ? page.traitsNote
+                : "The chips write one line at the top: “Traits: warm, brief, casual.”"
+          tone: page.traitsNote !== "" ? "warn" : ""
+          detail: "Only that line changes; everything you type below it is kept as it is. A " +
+                  "value you typed into the line yourself is kept too."
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+        }
+        StarterChips {
+          width: parent.width
+          visible: page.offerStarters(personalityEditor)
+          starters: page.starters.personality || []
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onPicked: function(t) { personalityEditor.fill(t) }
+        }
+        Repeater {
+          model: kept
+          Column {
+            id: personalityOf
+            required property string agent
+            readonly property bool chosen: agent === page.folderTarget
+            // Back on this agent: look at its file again.
+            onChosenChanged: if (chosen) { personalityBox.reload(); personalityHistory.load() }
+            width: parent.width
+            visible: chosen
+            // Off when out of sight: a hidden box keeps the keyboard focus
+            // otherwise, and typing would go on into it. Losing it saves.
+            enabled: chosen && page.active
+            spacing: Style.space(6)
+            AgentContext { id: personalityAgent; s: page.s; agentId: personalityOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: personalityOf; property: "watched"; value: personalityAgent.watch
+              when: personalityOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            Binding {
+              target: page; property: "personalityEditor"; value: personalityBox
+              when: personalityOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            FileEditor {
+              id: personalityBox
+              width: parent.width
+              enabled: !personalityDraft.pending
+              target: personalityOf.agent
+              keeper: personalityDraft
+              file: "personality.md"
+              limit: 1500
+              watch: personalityOf.watched
+              placeholder: "e.g. Warm and a little dry. Speaks plainly, never gushes."
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              onStampChanged: personalityHistory.load()
+            }
+            PersonalityDraft {
+              id: personalityDraft
+              width: parent.width
+              editor: personalityBox
+              active: personalityOf.chosen && page.active
+              folders: page.s.folders
+              boxName: personalityAgent.label + "'s personality, in your own words"
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+            }
+            FileHistory {
+              id: personalityHistory
+              width: parent.width
+              target: personalityOf.agent
+              file: "personality.md"
+              stamp: personalityBox.stamp
+              outside: personalityBox.changedOutside
+              watch: personalityOf.watched
+              foreground: page.s.foreground
+              accent: page.s.accent
+              urgent: page.s.urgent
+              fontFamily: page.s.fontFamily
+              onRestored: personalityBox.reload()
+            }
+          }
+        }
+        // Try it: one sentence in its voice from what is in the boxes now.
+        Flow {
+          width: parent.width
+          spacing: Style.space(10)
+          ActionButton {
+            id: tryButton
+            text: tryer.running ? "Trying…" : "▶ Try it"
+            bordered: true
+            focusable: true
+            enabled: !tryer.running && !tryCooldown.running && !page.reserved && page.tryWhyNot === ""
+            tooltipText: "Runs one short turn on " + page.name + "'s program, with no tools, and " +
+                         "says its first sentence aloud. Uses what is in the boxes now, saved or " +
+                         "not. Never saved to a chat. One try every 10 seconds."
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+            onClicked: page.tryIt()
+          }
+          Hint {
+            width: Math.min(implicitWidth, parent.width)
+            height: tryButton.height
+            verticalAlignment: Text.AlignVCenter
+            text: page.tryWhyNot !== "" ? page.tryWhyNot
+                  : tryCooldown.running && !tryer.running ? "One try every 10 seconds."
+                  : "Hear one sentence in " + page.name + "'s voice. Costs a short turn."
+            tone: page.tryWhyNot !== "" ? "warn" : ""
+            foreground: page.s.foreground
+            fontFamily: page.s.fontFamily
+          }
+        }
         Text {
-          width: Style.space(76)
-          height: Style.spacing.controlHeight
-          verticalAlignment: Text.AlignVCenter
-          text: modelData.label
+          width: parent.width
+          visible: page.tryNote !== "" && page.tryFor === page.target
+          wrapMode: Text.WordWrap
           textFormat: Text.PlainText
-          color: page.s.dim
+          text: page.tryNote
+          color: page.trySaid ? page.s.foreground : page.s.urgent
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.caption
         }
-        ToggleChips {
-          width: Math.max(implicitWidth, Style.space(200))
-          accessibleName: modelData.label
-          options: modelData.values.map(function(v) {
-            return { value: v, label: v.charAt(0).toUpperCase() + v.slice(1),
-                     disabledReason: page.traitsWhyNot }
-          })
-          chipStates: page.chipStates(modelData.id)
+      }
+
+      Card {
+        width: parent.width
+        title: "Standing instructions"
+        foreground: page.s.foreground
+        accent: page.s.accent
+        fontFamily: page.s.fontFamily
+
+        Hint {
+          width: parent.width
+          text: "What " + page.name + " should always do or keep in mind."
+          detail: "How to address you, what to keep in mind, how long to talk. They sit after " +
+                  "the rule that replies are spoken, so asking for lists or code blocks will still " +
+                  "be read out as speech. Up to 2000 characters. Changing them keeps the conversation."
           foreground: page.s.foreground
-          accent: page.s.accent
-          urgent: page.s.urgent
           fontFamily: page.s.fontFamily
-          onToggled: function(value, state) {
-            page.setTrait(modelData.id, state === "on" ? value : null)
+        }
+        StarterChips {
+          width: parent.width
+          visible: page.offerStarters(instructionsEditor)
+          starters: page.starters.instructions || []
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onPicked: function(t) { instructionsEditor.fill(t) }
+        }
+        Repeater {
+          model: kept
+          Column {
+            id: instructionsOf
+            required property string agent
+            readonly property bool chosen: agent === page.folderTarget
+            // Back on this agent: look at its file again.
+            onChosenChanged: if (chosen) { instructionsBox.reload(); instructionsHistory.load() }
+            width: parent.width
+            visible: chosen
+            // Off when out of sight: a hidden box keeps the keyboard focus
+            // otherwise, and typing would go on into it. Losing it saves.
+            enabled: chosen && page.active
+            spacing: Style.space(6)
+            AgentContext { id: instructionsAgent; s: page.s; agentId: instructionsOf.agent }
+            // Followed only while on screen: each kept editor would otherwise
+            // read its file again after every change to any folder.
+            property string watched: ""
+            Binding {
+              target: instructionsOf; property: "watched"; value: instructionsAgent.watch
+              when: instructionsOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            Binding {
+              target: page; property: "instructionsEditor"; value: instructionsBox
+              when: instructionsOf.chosen; restoreMode: Binding.RestoreNone
+            }
+            // The old setting (`agentInstructions`, or the entry's
+            // `instructions`) only until instructions.md exists (Phase 10).
+            FileEditor {
+              id: instructionsBox
+              width: parent.width
+              enabled: !instructionsDraft.pending
+              target: instructionsOf.agent
+              keeper: instructionsDraft
+              file: "instructions.md"
+              limit: 2000
+              fallback: instructionsAgent.isMain ? String(page.s.setting("agentInstructions", ""))
+                                                 : String(instructionsAgent.entry.instructions || "")
+              watch: instructionsOf.watched
+              placeholder: "e.g. Call me Sam. Keep answers to one sentence unless I ask for more."
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+              onStampChanged: instructionsHistory.load()
+            }
+            PersonalityDraft {
+              id: instructionsDraft
+              width: parent.width
+              editor: instructionsBox
+              active: instructionsOf.chosen && page.active
+              folders: page.s.folders
+              boxName: instructionsAgent.label + "'s standing instructions"
+              foreground: page.s.foreground
+              fontFamily: page.s.fontFamily
+            }
+            FileHistory {
+              id: instructionsHistory
+              width: parent.width
+              target: instructionsOf.agent
+              file: "instructions.md"
+              stamp: instructionsBox.stamp
+              outside: instructionsBox.changedOutside
+              watch: instructionsOf.watched
+              foreground: page.s.foreground
+              accent: page.s.accent
+              urgent: page.s.urgent
+              fontFamily: page.s.fontFamily
+              onRestored: instructionsBox.reload()
+            }
           }
         }
       }
     }
-    Hint {
-      width: parent.width
-      text: page.traitsNote !== "" ? page.traitsNote
-            : "The chips write one line at the top: “Traits: warm, brief, casual.”"
-      tone: page.traitsNote !== "" ? "warn" : ""
-      detail: "Only that line changes; everything you type below it is kept as it is. A " +
-              "value you typed into the line yourself is kept too."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    StarterChips {
-      width: parent.width
-      visible: page.offerStarters(personalityEditor)
-      starters: page.starters.personality || []
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      onPicked: function(t) { personalityEditor.fill(t) }
-    }
-    FileEditor {
-      id: personalityEditor
-      target: page.folderTarget
-      keeper: page.s.folders
-      file: "personality.md"
-      limit: 1500
-      watch: page.watch
-      placeholder: "e.g. Warm and a little dry. Speaks plainly, never gushes."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    // Try it: one sentence in its voice from what is in the boxes now.
-    Flow {
-      width: parent.width
-      spacing: Style.space(10)
-      ActionButton {
-        id: tryButton
-        text: tryer.running ? "Trying…" : "▶ Try it"
-        bordered: true
-        focusable: true
-        enabled: !tryer.running && !tryCooldown.running && !page.reserved && page.tryWhyNot === ""
-        tooltipText: "Runs one short turn on " + page.name + "'s program, with no tools, and " +
-                     "says its first sentence aloud. Uses what is in the boxes now, saved or " +
-                     "not. Never saved to a chat. One try every 10 seconds."
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onClicked: page.tryIt()
-      }
-      Hint {
-        width: Math.min(implicitWidth, parent.width)
-        height: tryButton.height
-        verticalAlignment: Text.AlignVCenter
-        text: page.tryWhyNot !== "" ? page.tryWhyNot
-              : tryCooldown.running && !tryer.running ? "One try every 10 seconds."
-              : "Hear one sentence in " + page.name + "'s voice. Costs a short turn."
-        tone: page.tryWhyNot !== "" ? "warn" : ""
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-      }
-    }
-    Text {
-      width: parent.width
-      visible: page.tryNote !== "" && page.tryFor === page.target
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: page.tryNote
-      color: page.trySaid ? page.s.foreground : page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
 
-  Column {
-    width: parent.width
-    spacing: Style.space(4)
-    Text {
-      text: "Standing instructions"
-      textFormat: Text.PlainText
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
-    }
-    Hint {
-      width: parent.width
-      text: "What " + page.name + " should always do or keep in mind."
-      detail: "How to address you, what to keep in mind, how long to talk. They sit after " +
-              "the rule that replies are spoken, so asking for lists or code blocks will still " +
-              "be read out as speech. Up to 2000 characters. Changing them keeps the conversation."
+    // What the agent is told, built by the same code the daemon builds it
+    // with (`agents preview`), after every save here and every change on disk.
+    Card {
+      title: "What " + page.name + " is told"
+      subtitle: "Read only. Updates after every save."
       foreground: page.s.foreground
+      accent: page.s.accent
       fontFamily: page.s.fontFamily
-    }
-    StarterChips {
-      width: parent.width
-      visible: page.offerStarters(instructionsEditor)
-      starters: page.starters.instructions || []
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-      onPicked: function(t) { instructionsEditor.fill(t) }
-    }
-    // The old setting (`agentInstructions`, or the entry's `instructions`)
-    // only until instructions.md exists (Phase 10).
-    FileEditor {
-      id: instructionsEditor
-      target: page.folderTarget
-      keeper: page.s.folders
-      file: "instructions.md"
-      limit: 2000
-      fallback: page.isMain ? String(page.s.setting("agentInstructions", ""))
-                            : String(page.entry.instructions || "")
-      watch: page.watch
-      placeholder: "e.g. Call me Sam. Keep answers to one sentence unless I ask for more."
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-  }
 
-  // What the agent is told, built by the same code the daemon builds it
-  // with (`agents preview`), after every save here and every change on disk.
-  Column {
-    width: parent.width
-    spacing: Style.space(8)
-
-    Item {
-      width: parent.width
-      height: Math.max(previewTitle.implicitHeight, refreshLink.height)
       Text {
-        id: previewTitle
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        text: "What " + page.name + " is told"
+        width: parent.width
+        wrapMode: Text.WordWrap
         textFormat: Text.PlainText
-        color: page.s.foreground
+        text: "In this order, with every request it is sent; the request itself comes after."
+        color: page.s.dim
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: true
+        font.pixelSize: Style.font.caption
+      }
+      PromptPreview {
+        width: parent.width
+        parts: page.previewParts
+        foreground: page.s.foreground
+        fontFamily: page.s.fontFamily
+      }
+      Text {
+        width: parent.width
+        visible: page.previewError !== ""
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: "Could not show it: " + page.previewError
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
       }
       ActionButton {
-        id: refreshLink
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
         text: previewer.running ? "Reading…" : "Refresh"
+        bordered: true
         focusable: true
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
         fontSize: Style.font.caption
         onClicked: page.loadPreview()
       }
-    }
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      text: "In this order, with every request it is sent; the request itself comes after."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    PromptPreview {
-      width: parent.width
-      parts: page.previewParts
-      foreground: page.s.foreground
-      fontFamily: page.s.fontFamily
-    }
-    Text {
-      width: parent.width
-      visible: page.previewError !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Could not show it: " + page.previewError
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
     }
   }
 
@@ -336,7 +519,7 @@ Column {
   }
   // Offered only for a box that is read, empty and not being typed in.
   function offerStarters(ed) {
-    return !page.reserved && ed.loaded && !ed.holding && !ed.editing && ed.current.trim() === ""
+    return !page.reserved && ed !== null && ed.loaded && !ed.holding && !ed.editing && ed.current.trim() === ""
   }
 
   // The chips' rows, in the order traits.py writes them.
@@ -351,7 +534,8 @@ Column {
   property string traitsFor: ""
   property string traitsNote: ""
   readonly property string traitsWhyNot: page.reserved ? "this agent has no folder"
-                                         : !personalityEditor.loaded ? "reading its personality first"
+                                         : personalityEditor === null || !personalityEditor.loaded
+                                           ? "reading its personality first"
                                          : traitWriter.running ? "saving the last choice"
                                          : ""
   function chipStates(category) {
@@ -366,7 +550,7 @@ Column {
   function readTraits() {
     if (!page.active) { traitsWait = true; return }
     traitsWait = false
-    if (page.reserved || !personalityEditor.loaded) return
+    if (page.reserved || personalityEditor === null || !personalityEditor.loaded) return
     if (traitReader.running) { traitDelay.restart(); return }
     traitReader.forTarget = page.target
     traitReader.baseText = personalityEditor.current
@@ -388,8 +572,10 @@ Column {
     traitWriter.running = true
   }
   Timer { id: traitDelay; interval: 300; onTriggered: page.readTraits() }
+  // Another agent's box, or the first one.
+  onPersonalityEditorChanged: traitDelay.restart()
   Connections {
-    target: personalityEditor
+    target: page.personalityEditor
     function onCurrentChanged() { traitDelay.restart() }
     function onLoadedChanged() { traitDelay.restart() }
   }
@@ -472,7 +658,8 @@ Column {
   property string tryFor: ""
   property bool trySaid: false
   function tryIt() {
-    if (tryer.running || page.reserved) return
+    if (tryer.running || page.reserved || personalityEditor === null ||
+        instructionsEditor === null) return
     page.tryNote = ""
     page.trySaid = false
     tryer.forTarget = page.target
@@ -521,13 +708,14 @@ Column {
     }
   }
 
+  function stampOf(ed) { return ed ? ed.stamp : "" }
   property var previewParts: []
   property string previewError: ""
   // Everything the preview is built from: every folder (the other agents'
   // roles are in the roster), the agent list (names, wake phrases, who is
   // switched on) and who the daemon can reach.
-  readonly property string previewWatch: page.watch + roleEditor.stamp + personalityEditor.stamp +
-                                         instructionsEditor.stamp +
+  readonly property string previewWatch: page.watch + stampOf(roleEditor) +
+                                         stampOf(personalityEditor) + stampOf(instructionsEditor) +
                                          JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
                                          JSON.stringify(s.voiceAgents) + JSON.stringify(s.vCrew) +
                                          s.mainLabel + s.activePhrase +

@@ -530,7 +530,8 @@ def test_the_page_edits_the_folder_files_through_the_cli():
     assert '"--base", fe.stamp' in box
     # The text goes over stdin, as JSON, never into the command.
     assert "JSON.stringify(t)" in box and "writer.pending" in box
-    assert "target: page.folderTarget" in PERSONALITY
+    # One editor per agent, each for good: see the tab's header.
+    assert "target: roleOf.agent" in PERSONALITY
     # On the Personality tab alone.
     assert "FileEditor {" not in PAGE and "InstructionsBox {" not in PAGE
 

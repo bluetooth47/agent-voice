@@ -40,6 +40,8 @@ PageHeader 1.0 PageHeader.qml
 Pill 1.0 Pill.qml
 PracticeCard 1.0 PracticeCard.qml
 PromptPreview 1.0 PromptPreview.qml
+PersonalityDraft 1.0 PersonalityDraft.qml
+PersonalityKeeper 1.0 PersonalityKeeper.qml
 ReadoutLines 1.0 ReadoutLines.qml
 SearchField 1.0 SearchField.qml
 SegmentedChoice 1.0 SegmentedChoice.qml
