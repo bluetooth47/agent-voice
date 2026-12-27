@@ -23,7 +23,9 @@ ToggleSwitch {
 
   // Scrolled out of its view it keeps the keyboard too: the first press brings
   // it back (or does nothing), and only one in sight is worked.
-  function press() {
+  // A key held down is one press.
+  function press(repeated) {
+    if (repeated) return
     for (var view = sw.parent; view; view = view.parent) {
       if (!view.clip) continue
       var at = sw.mapToItem(view, sw.width / 2, sw.height / 2)
@@ -36,9 +38,9 @@ ToggleSwitch {
 
   activeFocusOnTab: visible && enabled
   hasCursor: activeFocus
-  Keys.onSpacePressed: sw.press()
-  Keys.onReturnPressed: sw.press()
-  Keys.onEnterPressed: sw.press()
+  Keys.onSpacePressed: function(e) { sw.press(e.isAutoRepeat) }
+  Keys.onReturnPressed: function(e) { sw.press(e.isAutoRepeat) }
+  Keys.onEnterPressed: function(e) { sw.press(e.isAutoRepeat) }
 
   Accessible.role: Accessible.CheckBox
   Accessible.name: accessibleName

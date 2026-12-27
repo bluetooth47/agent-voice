@@ -350,7 +350,7 @@ Column {
     page.job = null
     // Whatever the exit: a revoke may have worked and the move after it not.
     // Nothing is written from what this page holds until it has seen the result.
-    page.attempts = page.attempts.filter(function(at) { return at.id !== j.id }).concat([{ id: j.id, serial: page.listingSerial, reload: page.reloads }])
+    if (revoker.launched) page.attempts = page.attempts.filter(function(at) { return at.id !== j.id }).concat([{ id: j.id, serial: page.listingSerial, reload: page.reloads }])
     if (code !== 0 || !revoker.launched) {
       page.say(j.id, "Not " + (j.remove ? "removed" : "revoked") + ": " + (revoker.errText || "the agentvoice command could not be run") + ".")
     } else {

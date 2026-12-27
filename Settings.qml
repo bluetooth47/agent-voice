@@ -511,7 +511,7 @@ Item {
   property string tomlProgram: ""
   FileView {
     id: tomlFile
-    path: root.configHome + "/agentvoice.toml"
+    path: root.configHome + "/agentvoice/agentvoice.toml"
     watchChanges: true
     printErrors: false
     onFileChanged: tomlFile.reload()

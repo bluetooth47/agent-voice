@@ -89,6 +89,9 @@ def test_the_fallback_file_names_the_program_while_shell_json_has_none():
     toml = '[wake]\nmain_program = "gemini"\n[agent] # x\nmain_program = \'codex\'  # mine\n'
     import tomllib
     assert tomllib.loads(toml)["agent"]["main_program"] == "codex"
+    import paths
+    here = paths.CONFIG_DIR.name + "/agentvoice.toml"
+    assert f'root.configHome + "/{here}"' in scan(OVERLAY).nocomment
     got = run_js(f"""{function_source(OVERLAY, "programIn")}
 var programNames = {prop(OVERLAY, "programNames")}, defaultAgent = "claude", cfg = {{}};
 var tomlProgram = programIn({json.dumps(toml)}), out = [{prop(OVERLAY, "mainKey")}];
@@ -103,7 +106,7 @@ def test_a_control_out_of_sight_is_not_worked_by_a_key():
     confirm = scan(ROOT / "ui" / "ToolConfirm.qml").nocomment
     assert "onClicked: if (box.visible) box.confirmed()" in confirm
     switch = scan(ROOT / "ui" / "FocusSwitch.qml").nocomment
-    assert switch.count("Pressed: sw.press()") == 3
+    assert switch.count("Pressed: function(e) { sw.press(e.isAutoRepeat) }") == 3
 
 
 def test_nothing_reads_or_writes_those_maps_by_what_is_running():
