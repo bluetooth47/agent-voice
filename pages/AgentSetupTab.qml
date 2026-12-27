@@ -41,11 +41,11 @@ Column {
   readonly property string model: a.model
   readonly property string effort: a.effort
   readonly property var info: a.info
-  readonly property var efforts: isMain ? s.vEfforts : (Array.isArray(info.efforts) ? info.efforts : [])
+  readonly property var efforts: isMain ? (s.mainLive ? s.vEfforts : []) : (Array.isArray(info.efforts) ? info.efforts : [])
   // Whether `efforts` is the daemon's answer for the model in force. An
   // extra agent the daemon has not built yet is listed with no efforts and
   // no posture, which says nothing about its model (Codex review, M5).
-  readonly property bool effortsKnown: isMain ? s.serviceActive && s.vEffortsKnown
+  readonly property bool effortsKnown: isMain ? s.serviceActive && s.mainLive && s.vEffortsKnown
                                               : Array.isArray(info.efforts) && String(info.posture || "") !== ""
   readonly property var levels: a.levels
   readonly property string level: a.level
@@ -60,7 +60,7 @@ Column {
   readonly property string narration: isMain ? String(s.setting("narration", "off")) : String(entry.narration || "")
   // Master plan M27: missing is on, and only a true is on
   // (runtime.speak_when_done_choice), so the switch never says more.
-  readonly property bool speakWhenDone: isMain ? s.setting("mainSpeakWhenDone", true) === true
+  readonly property bool speakWhenDone: isMain ? a.saved("mainSpeakWhenDone", true) === true
       : (entry.speakWhenDone === undefined || entry.speakWhenDone === true)
   // What it can announce at all, by program: tier 1 needs the crew tools
   // (Claude Code, Codex), tier 2 a process that outlives its turn.
@@ -73,8 +73,8 @@ Column {
     return "Nothing to announce for " + (s.programLabel(program) || "this program") + ": only Claude Code and Codex agents start work Agent Voice can see finish."
   }
   function modelProblem() {
-    if (isMain && s.mainAgent === "") return "No default agent is set."
-    if (isMain) return s.serviceActive && !s.vTakesModel ? s.mainAgent + " does not take a model from here." : ""
+    if (isMain && s.mainProgram === "") return "No default agent is set."
+    if (isMain) return s.serviceActive && s.mainLive && !s.vTakesModel ? s.programLabel(program) + " does not take a model from here." : ""
     return info.takes_model === false ? s.programLabel(program) + " does not take a model from here." : ""
   }
   // An endpoint works on its own machine; the main agent's daemon says when
@@ -102,9 +102,9 @@ Column {
       case "label": s.put("mainName", value); break
       case "name": s.put("phrase", value); break
       case "agent": runOn(value); break
-      case "model": s.putMap("agentModels", s.mainAgent, value); break
-      case "effort": s.putMap("agentEfforts", s.mainAgent, value); break
-      case "level": s.putMap("permissions", s.mainAgent, value); break
+      case "model": s.putMap("agentModels", s.mainKey, value); break
+      case "effort": s.putMap("agentEfforts", s.mainKey, value); break
+      case "level": s.putMap("permissions", s.mainKey, value); break
       case "voice": s.put("voice", value); s.chooseVoice(value); break
       case "speed": s.put("voiceSpeed", value); break
       case "narration": s.put("narration", value); break
@@ -229,7 +229,8 @@ Column {
           stacked: true
           label: "Wake phrase"
           property bool refused: false
-          hint: refused ? "⚠  Not saved: one to three plain words, letters only."
+          hint: refused ? (page.isMain ? "⚠  Not saved: one to three plain words, letters only."
+                                       : "⚠  Not saved: with none, nothing would wake it.")
                 : page.isMain && page.s.owwLive ? "A wake model, below." : "What wakes it."
           help: (page.isMain ? "What you say to start a turn with this agent, such as a name. "
                             : "What you say to wake it. Changing it keeps the conversation. ") +
@@ -259,6 +260,9 @@ Column {
                   return
                 }
                 if (v !== page.s.setting("phrase", "hey computer")) page.write("name", v)
+              } else if (v === "" && page.wake !== "") {
+                text = Qt.binding(function() { return page.wake })
+                wakeRow.refused = true
               } else if (v !== page.wake) page.write("name", v)
             }
           }
@@ -555,7 +559,7 @@ Column {
               : page.level === "edits"
                 ? "Source files in its folder are edited without asking. Commands, the network and anything outside still ask."
                 : page.levels.indexOf("edits") < 0 && page.s.serviceActive
-                  ? (page.isMain ? page.s.mainAgent : page.s.programLabel(page.program)) +
+                  ? page.s.programLabel(page.program) +
                     " cannot put a question on screen, so it is held read-only and may refuse work rather than ask."
                   : "Every change is asked about on screen. An unanswered question is denied." +
                     (page.isMain ? "" : " Its own level: what you allow the main agent does not carry over.")
@@ -564,7 +568,7 @@ Column {
               "“edits”, files that make something else run — .git/hooks, .envrc, " +
               ".claude/settings.json — still ask. Your home directory is not accepted " +
               "as a project: it holds the file this level is stored in."
-        disabledReason: page.isMain && page.s.mainAgent === "" ? "No default agent is set." : ""
+        disabledReason: page.isMain && page.s.mainProgram === "" ? "No default agent is set." : ""
         foreground: page.s.foreground
         fontFamily: page.s.fontFamily
         Column {

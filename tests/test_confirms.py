@@ -91,8 +91,9 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
                      [call("folders.resetAgent")]),
     # And an environment variable removed, one or all: the value is kept
     # nowhere else (launch_extras), so it cannot be put back but by typing.
-    "agents env unset": ({"AgentAdvancedTab.qml": ["removeEnv"]}, [call("removeEnv")]),
-    "agents env clear": ({"AgentAdvancedTab.qml": ["clearEnv"]}, [call("clearEnv")]),
+    # All of them is each name the question counted, one after another, so
+    # `env clear` is built nowhere (test_fix_pages.py).
+    "agents env unset": ({"AgentAdvancedTab.qml": ["removeNextEnv"]}, [call("removeEnv"), call("clearEnv")]),
     # Master plan M21: every day of the Overview's numbers, from Other
     # settings → Privacy (Display until M26) -- a Process started only by clearStats(), which only the
     # DangerButton's onConfirmed calls.
@@ -135,7 +136,6 @@ SPELLING = {
     "agents import": '"--confirm", String(planned.token)',
     "agents reset": '["reset"',
     "agents env unset": '"unset", name]',
-    "agents env clear": '"env", page.target, "clear"]',
     "stats clear": '"stats", "clear"',
     "stop-agent --background": '"--background"]',
     "app revoke": '"app", "revoke"',

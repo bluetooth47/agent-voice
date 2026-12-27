@@ -97,7 +97,7 @@ for (var c = 0; c < CALLS.length; c++) {{
     voiceAgents: voiceAgents, put: put, setting: setting, agentId: agentId,
     putMap: putMap, updateAgent: updateAgent,
     chooseVoice: function(v) {{ chose.push(v) }},
-    mainAgent: "claude", mainEndpointChosen: false
+    mainKey: "claude", mainEndpointChosen: false
   }};
   eval(CALLS[c]);
   results.push({{ puts: puts, chose: chose, endpointChosen: s.mainEndpointChosen }});
@@ -356,7 +356,7 @@ GO_TO = """
 var pages = [{id: "overview"}, {id: "agents"}, {id: "communal"}, {id: "crew"}, {id: "chats"}];
 var page = "", communalTab = "rules", focusAgent = "", focusKey = "", mode = "", flashItem = null,
     revealing = null, searchNote = "", detailsAt = 3, detailsAgent = "main", detailsTab = "setup",
-    pageScroll = null, filtered = "";
+    pageScroll = null, filtered = "", visits = 0, noteLink = null, noteLinkNew = false;
 var Qt = { callLater: function() {} };
 function filterChatsTo(id) { filtered = id }
 """
@@ -541,7 +541,7 @@ def test_an_effort_is_called_stale_only_on_the_daemons_answer():
     that must not offer to clear a valid saved effort (Codex review, M5)."""
     text = scan(SETUP).nocomment
     assert 'Array.isArray(info.efforts) && String(info.posture || "") !== ""' in text
-    assert "s.serviceActive && s.vEffortsKnown" in text
+    assert "s.serviceActive && s.mainLive && s.vEffortsKnown" in text
     assert 'staleEffort: page.effort !== "" && page.effortsKnown &&' in text
     settings = scan(ROOT / "Settings.qml").nocomment
     assert "root.vEffortsKnown = Array.isArray(d.efforts)" in settings

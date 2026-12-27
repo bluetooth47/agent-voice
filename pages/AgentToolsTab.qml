@@ -39,29 +39,28 @@ Column {
   property string catalogError: ""
   // Read while on screen; a change meanwhile is read on coming back.
   property bool catalogWaits: false
-  onActiveChanged: if (active && catalogWaits) loadCatalog()
+  onActiveChanged: {
+    if (active && catalogWaits) loadCatalog()
+    else if (!active) asked = null
+  }
+  // Nothing to draw yet: settings search waits for it (Settings.revealStep).
+  readonly property bool reading: !reserved && catalog === null && catalogError === ""
   Component.onCompleted: loadCatalog()
   onTargetChanged: {
-    catalog = null; catalogError = ""; skillNote = ""; howOpen = false
+    catalog = null; catalogError = ""; skillNote = ""; toolNote = ""; howOpen = false
     // A question open for one agent is not a question about the next.
-    confirming = ""; confirmValue = ""
+    confirming = ""; confirmValue = ""; asked = null
     loadCatalog()
   }
   // Nor for another entry of the same id.
   readonly property int index: a.index
-  onIndexChanged: { confirming = ""; confirmValue = ""; skillNote = "" }
+  onIndexChanged: { confirming = ""; confirmValue = ""; asked = null; skillNote = "" }
   // Everything the reading is built from: its folder and the communal one,
-  // the agent list, who the daemon can reach, and the switches.
+  // who the daemon can reach, and the settings, all of them. A list of the
+  // ones that matter left out `sharedTools` for months, so a row said a tool
+  // was off for every agent after it had been turned on.
   readonly property string catalogWatch: a.watch + JSON.stringify(s.vAgentFiles) + JSON.stringify(s.folders.folders) +
-                                         JSON.stringify(s.voiceAgents) + JSON.stringify(s.vCrew) +
-                                         JSON.stringify([s.setting("mainTools", {}),
-                                                         s.setting("desktopTools", false),
-                                                         s.setting("browserTools", false),
-                                                         s.setting("omarchySkill", true),
-                                                         s.setting("agentvoiceSkill", true),
-                                                         s.setting("permissions", {}),
-                                                         s.setting("mainProgram", ""),
-                                                         s.mainAgent, s.usingEndpoint])
+                                         JSON.stringify(s.vCrew) + JSON.stringify(s.cfg) + s.mainKey
   onCatalogWatchChanged: catalogDelay.restart()
   function loadCatalog() {
     if (page.reserved) { catalog = null; return }
@@ -69,6 +68,9 @@ Column {
     catalogWaits = false
     if (cataloger.running) { catalogDelay.restart(); return }
     cataloger.forTarget = page.target
+    cataloger.answered = false
+    cataloger.err = ""
+    if (page.asked !== null) page.asked.read = true
     cataloger.command = ["agentvoice", "agents", "catalog", page.target, "--json"]
     cataloger.running = true
   }
@@ -80,12 +82,44 @@ Column {
   // (ToolConfirm), and is written only from its onConfirmed.
   property string confirming: ""
   property string confirmValue: ""
-  function askTool(id, v) {
-    var row = null
+  // "As every agent" picked, and waiting for a reading begun after the click:
+  // { id, read }. What that turns on was decided somewhere else, perhaps a
+  // moment ago, so it is never judged by the row on screen.
+  property var asked: null
+  property string toolNote: ""
+  function toolRow(id) {
     var rows = toolsTab.c ? toolsTab.c.detected || [] : []
-    for (var i = 0; i < rows.length; i++) if (rows[i].id === id) row = rows[i]
+    for (var i = 0; i < rows.length; i++) if (rows[i].id === id) return rows[i]
+    return null
+  }
+  function askTool(id, v) {
+    page.toolNote = ""
+    page.asked = null
+    if (v !== "inherit") { page.judgeTool(id, v); return }
+    page.confirming = ""
+    page.asked = { id: id, read: false }
+    page.loadCatalog()
+  }
+  // The reading asked for ended, with a new catalog or without one.
+  function readingDone(answered) {
+    if (page.asked === null || page.asked.read !== true) return
+    var id = page.asked.id
+    page.asked = null
+    if (answered && page.toolRow(id) !== null) page.judgeTool(id, "inherit")
+    else page.toolNote = "Not changed: what every agent has could not be read just now. Try again."
+  }
+  // The switch for every agent as it is this moment, which can be newer than
+  // the row.
+  function sharedNow(id) {
+    var all = page.s.setting("sharedTools", {})
+    var v = all && typeof all === "object" ? all[id] : undefined
+    return typeof v === "string" ? v : ""
+  }
+  function judgeTool(id, v) {
+    var row = page.toolRow(id)
     if (row === null) return
-    var turnsOn = v === "on" || (v === "inherit" && row.shared === "on" && !row.shared_changed)
+    var turnsOn = v === "on" || (v === "inherit" && ((row.shared === "on" && !row.shared_changed) ||
+                                                     (row.fp !== "" && page.sharedNow(id) === "on:" + row.fp)))
     if (turnsOn && row.can && row.fp !== "") {
       if (v === row.choice && !row.changed && row.on) return
       page.confirmValue = v
@@ -125,14 +159,43 @@ Column {
     if (r.shared_changed) return "Off: changed since it was turned on for every agent"
     return "Off, as for every agent"
   }
-  Process {
-    id: rescanner
-    command: ["agentvoice", "tools", "scan", "--rescan", "--json"]
-    onRunningChanged: if (!running) page.loadCatalog()
+  // Runs a command and says when it did not work: `ended` once it has, with
+  // why, or "". Its exit and its words are in a moment after it stops, and a
+  // command that never started has neither.
+  component Runner: Process {
+    id: job
+    property int code: -1
+    property string err: ""
+    signal ended(string why)
+    function begin(argv) {
+      if (running || settle.running) return false
+      code = -1; err = ""
+      command = argv
+      running = true
+      return true
+    }
+    onExited: function(exitCode, exitStatus) { job.code = exitCode }
+    stderr: StdioCollector { onStreamFinished: job.err = String(text).trim() }
+    readonly property Timer settle: Timer {
+      interval: 100
+      onTriggered: job.ended(job.code === 0 ? "" : job.err !== "" ? job.err.split("\n").pop().replace(/^agentvoice [a-z]+: /, "")
+                             : job.code === -1 ? "the agentvoice command could not be run" : "agentvoice did not say why")
+    }
+    onRunningChanged: if (!running) settle.restart()
   }
-  Process {
+  Runner {
+    id: rescanner
+    onEnded: function(why) {
+      page.toolNote = why === "" ? "" : "Not scanned: " + why + "."
+      page.loadCatalog()
+    }
+  }
+  Runner {
     id: dismisser
-    onRunningChanged: if (!running) page.loadCatalog()
+    onEnded: function(why) {
+      page.toolNote = why === "" ? "" : "Not dismissed: " + why + "."
+      page.loadCatalog()
+    }
   }
   // The commands read shell.json from disk, which the store writes after
   // the page already shows a change: read again once a save has landed
@@ -150,16 +213,27 @@ Column {
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         if (!d || !Array.isArray(d.tools)) return
+        cataloger.answered = true
         page.catalogError = ""
         page.catalog = d
+        page.readingDone(true)
       }
     }
-    stderr: StdioCollector {
-      onStreamFinished: {
-        var t = String(text).trim()
-        if (t !== "" && cataloger.forTarget === page.target)
-          page.catalogError = t.replace(/^agentvoice agents: /, "").split("\n").pop()
-      }
+    property bool answered: false
+    property string err: ""
+    stderr: StdioCollector { onStreamFinished: cataloger.err = String(text).trim() }
+    onRunningChanged: if (!running) catalogEnd.restart()
+  }
+  // It ended with nothing to show: said, rather than "Reading…" for good.
+  Timer {
+    id: catalogEnd
+    interval: 100
+    onTriggered: {
+      if (cataloger.running || cataloger.answered) return
+      if (cataloger.forTarget !== page.target) return
+      page.catalogError = cataloger.err !== "" ? cataloger.err.replace(/^agentvoice agents: /, "").split("\n").pop()
+                                               : "the agentvoice command could not be run"
+      page.readingDone(false)
     }
   }
   Process { id: opener }
@@ -167,7 +241,7 @@ Column {
     opener.command = ["xdg-open", path]
     opener.running = true
   }
-  Process {
+  Runner {
     id: skillsFolder
     stdout: StdioCollector {
       onStreamFinished: {
@@ -175,32 +249,28 @@ Column {
         if (path !== "") page.openFolder(path)
       }
     }
+    onEnded: function(why) { if (why !== "") page.skillNote = "The folder could not be opened: " + why + "." }
   }
   // Keep a skill made or changed by hand: `agents ack`, on the stamp shown.
   property string skillNote: ""
-  Process {
+  Runner {
     id: skillKeeper
     property string forTarget: ""
-    stderr: StdioCollector {
-      onStreamFinished: {
-        if (skillKeeper.forTarget !== page.target) return
-        var t = String(text).trim()
-        page.skillNote = t === "" ? "" : "Not kept: " + t.replace(/^agentvoice agents: /, "").split("\n").pop()
-      }
+    onEnded: function(why) {
+      if (skillKeeper.forTarget === page.target) page.skillNote = why === "" ? "" : "Not kept: " + why
+      page.s.folders.refresh()
+      page.loadCatalog()
     }
-    onRunningChanged: if (!running) { page.s.folders.refresh(); page.loadCatalog() }
   }
   function keepSkill(source, name, stamp) {
     if (skillKeeper.running) return
     skillNote = ""
     skillKeeper.forTarget = page.target
-    skillKeeper.command = ["agentvoice", "agents", "ack", source, "skills/" + name + "/SKILL.md"]
-                          .concat(stamp ? ["--base", stamp] : [])
-    skillKeeper.running = true
+    skillKeeper.begin(["agentvoice", "agents", "ack", source, "skills/" + name + "/SKILL.md"]
+                      .concat(stamp ? ["--base", stamp] : []))
   }
   function openSkills() {
-    skillsFolder.command = ["agentvoice", "agents", "skills-folder", page.target]
-    skillsFolder.running = true
+    skillsFolder.begin(["agentvoice", "agents", "skills-folder", page.target])
   }
 
   // Phase M11: a skill's switch for this agent, through the one overlay
@@ -383,10 +453,7 @@ Column {
           fontFamily: page.s.fontFamily
           fontSize: Style.font.caption
           tooltipText: "Hide this list. Each tool stays off, and stays under Found on this machine."
-          onClicked: {
-            dismisser.command = ["agentvoice", "tools", "dismiss", page.target]
-            dismisser.running = true
-          }
+          onClicked: dismisser.begin(["agentvoice", "tools", "dismiss", page.target])
         }
       }
     }
@@ -540,7 +607,8 @@ Column {
               stacked: width > 0 && width < Style.space(440)
               onStackedChanged: page.refit(foundRow, foundChoice)
               label: found.modelData.name + (found.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
-              hint: page.toolAlert(found.modelData)
+              hint: page.asked !== null && page.asked.id === found.modelData.id ? "Looking at what every agent has…"
+                    : page.toolAlert(found.modelData)
               help: page.toolHelp(found.modelData)
               foreground: page.s.foreground
               fontFamily: page.s.fontFamily
@@ -589,6 +657,11 @@ Column {
               urgent: page.s.urgent
               fontFamily: page.s.fontFamily
               onConfirmed: {
+                // Every agent's switch moved while this was asked: asked again.
+                if (page.confirmValue === "inherit" && page.sharedNow(found.modelData.id) !== "on:" + found.modelData.fp) {
+                  page.askTool(found.modelData.id, "inherit")
+                  return
+                }
                 page.s.setAgentTool(page.target, found.modelData.id,
                                     page.confirmValue === "inherit" ? "inherit" : "on:" + found.modelData.fp, page.a.index)
                 page.confirming = ""
@@ -605,6 +678,16 @@ Column {
             }
           }
         }
+        Text {
+          width: parent.width
+          visible: page.toolNote !== ""
+          wrapMode: Text.WordWrap
+          textFormat: Text.PlainText
+          text: page.toolNote
+          color: page.s.urgent
+          font.family: page.s.fontFamily
+          font.pixelSize: Style.font.caption
+        }
         ActionButton {
           text: rescanner.running ? "Scanning…" : "Rescan"
           accessibleName: "Rescan for tools"
@@ -616,7 +699,7 @@ Column {
           fontSize: Style.font.caption
           tooltipText: "Read the MCP servers in Claude Code's and Codex's settings, and look for the " +
                        "command-line tools, again. Reads files only; starts nothing."
-          onClicked: rescanner.running = true
+          onClicked: rescanner.begin(["agentvoice", "tools", "scan", "--rescan", "--json"])
         }
       }
     }

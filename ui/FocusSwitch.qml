@@ -18,7 +18,8 @@ ToggleSwitch {
 
   property string accessibleName: ""
 
-  function flip() { if (sw.enabled && !sw.busy) sw.toggled() }
+  // Out of sight it keeps the keyboard, and must not work.
+  function flip() { if (sw.visible && sw.enabled && !sw.busy) sw.toggled() }
 
   activeFocusOnTab: visible && enabled
   hasCursor: activeFocus

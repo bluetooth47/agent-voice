@@ -50,6 +50,13 @@ Item {
   property string error: ""
   readonly property bool busy: writer.running || queue.length > 0
   property bool loaded: false
+  // The last read got nothing out of the file. What was read before stays.
+  property bool unreadable: false
+  // Why a list or a map cannot be changed now, or "". Both are written whole,
+  // from what was read, so one written over a file not read yet, or not
+  // readable, would drop everything that was in it.
+  readonly property string unread: !loaded ? "the settings have not been read yet"
+                                   : unreadable ? "the settings file cannot be read" : ""
   // The widget is on a bar: shell.json lays it out somewhere. The tour
   // hands its bar, popup and readout stops to it only then.
   readonly property bool onBar: loaded && !!cfg && cfg.id === widgetId
@@ -76,6 +83,12 @@ Item {
   }
 
   function set(key, value) {
+    if (unread !== "" && value !== null && typeof value === "object") {
+      var why = "Could not save " + key + ": " + unread + "."
+      error = why
+      Qt.callLater(function() { store.failed(key, why) })
+      return
+    }
     var p = Object.assign({}, pending)
     p[key] = value
     pending = p
@@ -99,8 +112,14 @@ Item {
     pump()
   }
 
+  // A change while the file is being read is read after it.
+  property bool again: false
   function reload() {
-    if (!reader.running) reader.running = true
+    if (reader.running) { again = true; return }
+    again = false
+    reader.answered = false
+    reader.why = ""
+    reader.running = true
   }
 
   // --- internals --------------------------------------------------------------
@@ -208,14 +227,38 @@ Item {
               "--arg", "id", store.widgetId, store.configPath]
     stdout: StdioCollector {
       onStreamFinished: {
-        var parsed = {}
-        try { parsed = JSON.parse(String(text).trim() || "{}") } catch (e) { parsed = {} }
-        store.cfg = parsed
-        store.loaded = true
-        store.rebuild()
-        store.settle()
+        // jq prints at least {} for a file it could read, and nothing for
+        // one it could not.
+        var parsed = null
+        try { parsed = JSON.parse(String(text)) } catch (e) { parsed = null }
+        if (parsed === null) return
+        reader.answered = true
+        store.took(parsed)
       }
     }
+    property bool answered: false
+    property string why: ""
+    stderr: StdioCollector { onStreamFinished: reader.why = String(text) }
+    // Its streams are in a moment after it stops.
+    onRunningChanged: if (!running) readEnd.restart()
+  }
+  Timer {
+    id: readEnd
+    interval: 200
+    onTriggered: {
+      if (reader.running) return
+      // No file at all is an empty one: nothing in it can be lost.
+      if (!reader.answered && reader.why.indexOf("No such file") >= 0) store.took({})
+      else if (!reader.answered) { store.unreadable = true; store.loaded = true; store.rebuild(); store.settle() }
+      if (store.again) store.reload()
+    }
+  }
+  function took(parsed) {
+    store.cfg = parsed
+    store.unreadable = false
+    store.loaded = true
+    store.rebuild()
+    store.settle()
   }
 
   // shell.json changes from more than one place -- this screen, the panel,

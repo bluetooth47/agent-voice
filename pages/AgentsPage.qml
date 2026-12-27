@@ -168,6 +168,16 @@ Column {
     function onTrashedChanged() { if (page.s.folders.trashed !== null) page.toTop() }
     function onResetDoneChanged() { if (page.s.folders.resetDone !== null) page.toTop() }
   }
+  // A tab left by a key, or by a button on it, keeps the keyboard on
+  // whatever had it, out of sight and still working: it goes to the strip,
+  // or to All.
+  onTabChanged: Qt.callLater(focusSeen)
+  function focusSeen() {
+    var at = page.Window.activeFocusItem
+    if (!at || at.visible) return
+    for (var up = at; up; up = up.parent)
+      if (up === page) { if (page.all) allTile.forceActiveFocus(); else tabStrip.forceActiveFocus(); return }
+  }
   function toTop() {
     Qt.callLater(function() { if (page.s.pageScroll) page.s.pageScroll.contentY = 0 })
   }
@@ -179,12 +189,19 @@ Column {
   // Two entries sharing an id are two agents, and Setup is built for one of
   // them: a pick, a link or a change to the list can swap which is chosen
   // with the id still the same.
+  // An id of its own that only moved in the list is the same agent, and
+  // what is half typed on Setup stays: its AgentContext finds it by the id.
   readonly property int chosenAt: now.index
-  onChosenAtChanged: if (built && setupFor.id === target && setupFor.at !== chosenAt) renewSetup()
+  onChosenAtChanged: {
+    if (!built || setupFor.id !== target || setupFor.at === chosenAt) return
+    if (setupFor.shared || now.sharesId) renewSetup()
+  }
 
   // --- coming and going ----------------------------------------------------------
   function addAgent() {
     if (s.voiceAgents.length >= s.maxAgents) return
+    // The list is saved whole: never over one that has not been read.
+    if (s.store.unread !== "") { s.folders.note = "Not added: " + s.store.unread + "."; return }
     var taken = {}
     var mine = s.activePhrase.split(" ")
     for (var m = 0; m < mine.length; m++) taken[mine[m]] = true
@@ -441,6 +458,32 @@ Column {
       // Which card is at the left edge, in whole cards.
       function first() { return step > 0 ? Math.round(contentX / step) : 0 }
       function scrollTo(n) { contentX = Math.max(0, Math.min(n, roster.count - roster.shown)) * step }
+      // Whether card `i` can be seen: in the row, and not under the chosen
+      // one lying over an end.
+      function inSight(i) {
+        if (!page.slim) return true
+        if (roster.held && i === chosenIndex) return true
+        var at = first(), last = at + roster.shown - 1
+        if (i < at || i > last) return false
+        return !(roster.held && chosenIndex >= 0 &&
+                 ((chosenIndex < at && i === at) || (chosenIndex > last && i === last)))
+      }
+      // A card scrolled away must not keep the keyboard: Space would work a
+      // switch nobody can see. The chosen card takes it, or the first in the
+      // row; the card itself, never its switch.
+      function keepFocusSeen() {
+        for (var i = 0; i < cardList.count; i++) {
+          var it = cardList.itemAt(i) as AgentRosterCard
+          if (!it || !it.holdsFocus) continue
+          if (inSight(i)) return
+          var to = chosenIndex >= 0 && inSight(chosenIndex) ? chosenIndex : first()
+          while (to < roster.count - 1 && !inSight(to)) to++
+          var next = cardList.itemAt(to) as AgentRosterCard
+          if (next) { next.clicked = true; next.forceActiveFocus() }
+          return
+        }
+      }
+      onContentXChanged: Qt.callLater(keepFocusSeen)
       // Scrolls so card `i` is in the row and clear of the chosen one, which
       // may be lying over an end.
       function reveal(i) {
@@ -468,6 +511,7 @@ Column {
       onChosenIndexChanged: Qt.callLater(function() {
         if (roster.held) strip.show()
         else strip.reveal(strip.chosenIndex)
+        strip.keepFocusSeen()
       })
       onWidthChanged: Qt.callLater(show)
       onStepChanged: Qt.callLater(show)
@@ -731,6 +775,7 @@ Column {
 
   // --- the tabs -----------------------------------------------------------------------
   TabStrip {
+    id: tabStrip
     // Lit by the tour (ui/TourSteps.js).
     objectName: "detailsTabs"
     width: parent.width

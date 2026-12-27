@@ -176,6 +176,10 @@ Rectangle {
   }
 
   // --- sending --------------------------------------------------------------------
+  // Who it goes to and what it says stay as they were sent until the answer:
+  // the answer names whoever is chosen, and the sheet then closes over what
+  // was typed. The same until a saved chat is read, which fills the brief.
+  readonly property bool locked: sending || sent || !loaded
   Process {
     id: sender
     property string pending: ""
@@ -265,7 +269,7 @@ Rectangle {
   }
   Timer { id: closeLater; interval: 2500; onTriggered: sheet.close() }
   function send() {
-    if (sheet.sending || sheet.toId === "" || sheet.denied !== "") return
+    if (sheet.locked || sheet.toId === "" || sheet.denied !== "") return
     sheet.note = ""
     sheet.sending = true
     sender.failed = false
@@ -371,6 +375,7 @@ Rectangle {
       }
       Dropdown {
         visible: sheet.candidates.length > 0
+        enabled: !sheet.locked
         width: parent.width
         label: "To"
         fontFamily: sheet.s.fontFamily
@@ -389,6 +394,7 @@ Rectangle {
       }
       InstructionsBox {
         id: briefBox
+        enabled: !sheet.locked
         width: parent.width
         maxLength: 2000
         minHeight: Style.space(110)

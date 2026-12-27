@@ -49,6 +49,9 @@ Item {
   readonly property bool showing: query !== "" && box.fieldFocused
 
   signal chosen(var result)
+  // Other words typed: what `note` said of the last result is over. The
+  // overlay clears it; written here it would stop following the overlay.
+  signal retyped()
 
   function focusField() { box.focusField() }
   function clear() { box.clear() }
@@ -111,7 +114,7 @@ Item {
       onSearched: function(t) {
         if (t === search.query) return
         search.query = t
-        search.note = ""
+        search.retyped()
         search.refresh()
       }
       onSubmitted: function(t) {
