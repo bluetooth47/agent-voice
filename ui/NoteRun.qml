@@ -20,7 +20,10 @@ Item {
 
   visible: false
 
+  // Nothing while one is under way: a caller looks at `running` first, and
+  // sets command and tag only then.
   function start() {
+    if (running) return
     out = ""; err = ""; done = false
     program.stdinEnabled = input !== ""
     program.running = true

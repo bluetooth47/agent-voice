@@ -6,7 +6,7 @@
 //
 //   headless.sh --state bench/preview/states/agents.json \
 //     --config bench/preview/configs/transfer3.json --scratch-data \
-//     --wait 330 --out /tmp/me/nm notemoves
+//     --wait 380 --out /tmp/me/nm notemoves
 //   grep PREVIEW /tmp/me/nm.log
 //
 // Every check reads what the daemon says now, not what was clicked. DONE
@@ -397,6 +397,23 @@ ShellRoot {
              var f = find(content(), function(i) { return i.placeholder === "Search every note" })
              f.text = "heap"; f.searched("heap") },
            function() { return grid().hits !== null && grid().searchNote === "" })
+
+      step("a note moved into another agent's folder, open on Sora's tab",
+           function() { sh("printf '%s\\n' '\"Theirs soon.\"' | agentvoice agents notes communal write wandering --line --readers main,sora >/dev/null",
+                           function() { overlay.goTo("agents", "sora", "notes") }) },
+           function() { return panel() !== null && row("wandering") !== null })
+      step("(opened and typed)", function() { click(rowFace("wandering"), "wandering") },
+           function() { if (editor() === null || !editor().noteLoaded) return false
+                        box().reset("Mine, unsaved."); editor().held = "Mine, unsaved."; editor().holding = true; editor().stash()
+                        return true })
+      step("it goes off her tab and the draft goes with the note",
+           function() { sh("agentvoice notes move communal wandering main --confirm >/dev/null") },
+           function() { return editor() === null && row("wandering") === null && panel().keptDrafts.length === 1 &&
+                               panel().keptDrafts[0].home === "main" && !says("Theirs soon.") && !says("Mine, unsaved.") })
+      step("and Communal opens it with both to choose", function() { click(button("Go to it there"), "go") },
+           function() { return grid() !== null && editor() !== null && editor().noteHome === "main" &&
+                               box().text === "Mine, unsaved." && editor().conflictRev >= 0 })
+      step("closed", function() { editor().close() }, function() { return editor() === null })
 
       // --- a damaged record ------------------------------------------------------
       step("a damaged shared record is drawn closed",

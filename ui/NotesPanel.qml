@@ -97,9 +97,14 @@ Column {
   // Text kept for a note this agent no longer reads is not opened here.
   function withheld(d) {
     if (d.creating || reading.got === null) return false
+    var mine = function(n) { return n.home === np.target || reading.reads(n, np.target) }
     var n = reading.find(d.home, d.name)
-    if (n === null) return d.home !== np.target
-    return n.home !== np.target && !reading.reads(n, np.target)
+    if (n !== null) return !mine(n)
+    // Not there any more: a note of that name this agent does not read may be
+    // where it went.
+    var same = editor.namesakes(d.name)
+    if (same.some(mine)) return false
+    return same.length > 0 || d.home !== np.target
   }
   function sharingWords(n) {
     if (n.readers === "all") return "Every agent has this"
@@ -177,6 +182,7 @@ Column {
     goneRestorer.start()
   }
   function openFolder() {
+    if (folderer.running) return
     folderer.tag = np.target
     folderer.command = ["agentvoice", "agents", "notes", np.target, "folder"]
     folderer.start()
@@ -198,7 +204,7 @@ Column {
     home: np.target
     active: np.active && np.target !== ""
     // Later, not here: what is read out of `got` is not yet the new reading.
-    onGotChanged: Qt.callLater(editor.sync)
+    onGotChanged: Qt.callLater(function() { editor.rehome(); editor.sync() })
     onAppliedChanged: Qt.callLater(editor.sync)
   }
 
@@ -295,7 +301,7 @@ Column {
         if (d.action !== "copy" && editor.noteName === d.name &&
             (editor.noteHome === d.from || editor.noteHome === d.home)) {
           var lost = d.readers !== "all" && d.readers !== undefined && d.readers.indexOf(np.target) < 0
-          if (lost) editor.withdraw()
+          if (lost) editor.withdraw(d.home)
           else editor.follow(d.home, d.rev)
         }
       }
@@ -327,7 +333,10 @@ Column {
           foreground: np.foreground
           fontFamily: np.fontFamily
           onClicked: {
-            if (np.withheld(modelData)) np.whoReads(modelData.home, modelData.name)
+            if (np.withheld(modelData)) {
+              var home = modelData.home, name = modelData.name
+              if (editor.mayLeave(function() { np.whoReads(home, name) })) np.whoReads(home, name)
+            }
             else if (modelData.creating) editor.startNew(modelData.home)
             else editor.openNote(modelData.home, modelData.name)
           }

@@ -168,7 +168,7 @@ def test_typed_text_is_kept_before_a_save_can_be_refused():
     assert drops == {"function stash", "function discardDraft", "function shown", "function saved",
                      "function reloadTheirs", "function close",
                      "function follow", "function asNew",
-                     "function keepMine"}, drops
+                     "function keepMine", "function rehome", "function withdraw"}, drops
 
 
 def test_the_grid_is_not_rebuilt_under_the_keyboard():
@@ -215,8 +215,11 @@ function follow(home) { noteHome = home }
 function ids(r) { return Array.isArray(r) ? r : [] }
 var reading = {current: true, got: {}, readersArg: String,
                reads: function(n, i) { return n.readers === "all" || ids(n.readers).indexOf(i) >= 0 },
-               find: function(h, n) { return found !== null && found.home === h && found.name === n ? found : null }};
-var found = null;
+               find: function(h, n) { return reading.notes.filter(function(x) {
+                 return x.home === h && x.name === n })[0] || null },
+               lane: function() { return null }, notes: []};
+Drafts.keys = function() { return Object.keys(drafts) };
+var loader = {running: false};
 """
 
 
@@ -235,8 +238,8 @@ console.log(JSON.stringify(drafts["communal/plans"].text));""")
 @node
 @pytest.mark.parametrize("typed", [False, True], ids=["untouched", "typed"])
 def test_an_agents_tab_stops_showing_a_note_the_agent_no_longer_reads(typed):
-    got = run_js(EDITOR, ["sync", "withdraw"], EDITOR_STATE + f"""
-reader = "sora"; found = {{home: "communal", name: "plans", rev: 3, readers: ["main"]}};
+    got = run_js(EDITOR, ["namesakes", "sync", "withdraw"], EDITOR_STATE + f"""
+reader = "sora"; reading.notes = [{{home: "communal", name: "plans", rev: 3, readers: ["main"]}}];
 if ({json.dumps(typed)}) {{ box.text = "my own words"; holding = true }}
 sync();
 console.log(JSON.stringify([noteName, box.text, drafts["communal/plans"] ? drafts["communal/plans"].text : null,
@@ -247,3 +250,30 @@ console.log(JSON.stringify([noteName, box.text, drafts["communal/plans"] ? draft
     assert len(said) == 1 and ("Communal" in said[0]) == typed
     assert "reader: np.target" in scan(PANEL).nocomment
     assert "reader:" not in scan(GRID).nocomment
+
+
+@node
+def test_a_note_moved_into_another_agents_folder_leaves_the_tab():
+    got = run_js(EDITOR, ["namesakes", "sync", "withdraw"], EDITOR_STATE + """
+reader = "sora"; box.text = "my own words"; holding = true;
+reading.notes = [{home: "main", name: "plans", rev: 3, readers: ["main"]}];
+sync();
+console.log(JSON.stringify([noteName, Object.keys(drafts), drafts["main/plans"].rev, said.length]));""")
+    assert got == ["", ["main/plans"], 0, 1]
+
+
+@node
+@pytest.mark.parametrize("homes, keys", [(["communal"], ["communal/plans"]), ([], ["sora/plans"]),
+                                         (["main", "theo"], ["sora/plans"])])
+def test_a_kept_draft_follows_the_one_note_of_its_name(homes, keys):
+    got = run_js(EDITOR, ["namesakes", "rehome"], EDITOR_STATE + f"""
+isOpen = false;
+drafts["sora/plans"] = {{home: "sora", name: "plans", text: "t", rev: 3}};
+reading.notes = {json.dumps([{"home": h, "name": "plans"} for h in homes])};
+rehome();
+console.log(JSON.stringify(Object.keys(drafts)));""")
+    assert got == keys
+
+
+def test_a_read_error_is_not_a_gone_note():
+    assert 'd.error.code === "not-found"' in function_source(EDITOR, "shown")
