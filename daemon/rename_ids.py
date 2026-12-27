@@ -182,10 +182,36 @@ def plan(ids: dict[str, str], settings: dict, taken=()) -> dict:
         moved = swap(value, ids)
         if moved != value:
             indent = 1 if raw.count(b"\n") > 2 else None
-            files.append((path, json.dumps(moved, ensure_ascii=False, indent=indent).encode()))
+            data = json.dumps(moved, ensure_ascii=False, indent=indent).encode()
+            if len(data) > agentfs.READ_CAP >= len(raw):
+                raise RenameError(f"{path} would be too large to read back with the longer id")
+            files.append((path, data))
     folders = [(paths.AGENTS_DIR / o, paths.AGENTS_DIR / n) for o, n in ids.items()
                if (paths.AGENTS_DIR / o).is_dir()]
-    return {"settings": changed, "files": files, "folders": folders}
+    return {"settings": changed, "files": files, "folders": folders, "ids": dict(ids)}
+
+
+def _taken(ids: dict[str, str], cfg) -> set[str]:
+    """The new ids an application agent claims, its approval holding or not:
+    it would get the notes shared with the voice agent. Cannot tell: taken."""
+    return set(cfg.app_ids()[0]) | {n for n in ids.values()
+                                    if cfg.app_claimed(n) or agentfs._approval(n) is None}
+
+
+def _who_reads(path: Path) -> bool:
+    """A record of who reads notes, or of a change to that an Undo goes by."""
+    return path.parent.name in (".transfers", ".transfers-shared") or \
+        path == paths.COMMUNAL_DIR / "shared-notes" / ".meta.json"
+
+
+def _nobody(data: bytes, ids: dict[str, str]) -> bytes:
+    """The shared notes' record with none of these ids on a list."""
+    value = json.loads(data)
+    gone = {*ids, *ids.values()}
+    for e in value.get("notes", {}).values():
+        if isinstance(e, dict) and isinstance(e.get("readers"), list):
+            e["readers"] = [i for i in e["readers"] if i not in gone]
+    return json.dumps(value, ensure_ascii=False, indent=1).encode()
 
 
 def settle(ids: dict[str, str]) -> None:
@@ -206,7 +232,10 @@ def settle(ids: dict[str, str]) -> None:
 
 def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None = None) -> Path:
     """Do it, or put back everything done so far and raise. Returns the
-    folder the old copies are in."""
+    folder the old copies are in. While it runs neither id reads a shared
+    note, and the new one is put on the lists last, once the settings say
+    whose it is: killed on the way, it leaves no id on a list that another
+    agent could have next."""
     root = backup_root or paths.DATA_DIR / "backups"
     paths.private_dir(root)
     kept = root / f"rename-ids-{time.strftime('%Y-%m-%d-%H%M%S')}"
@@ -224,7 +253,13 @@ def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None =
     try:
         # Files first, by their old paths: a notes list sits in a folder
         # that is about to move.
+        last = []
         for (path, data), (_, copy) in zip(p["files"], copies):
+            if _who_reads(path):
+                last.append((path, data))
+                if path.name != ".meta.json":
+                    continue
+                data = _nobody(data, p["ids"])
             undo.append(lambda path=path, copy=copy: _write(path, copy.read_bytes()))
             _write(path, data)
         for old, new in p["folders"]:
@@ -233,6 +268,10 @@ def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None =
         for key, value in p["settings"].items():
             undo.append(lambda key=key: save(key, old_settings[key]))
             save(key, value)
+        kept_of = dict(copies)
+        for path, data in last:
+            undo.append(lambda path=path: _write(path, kept_of[path].read_bytes()))
+            _write(path, data)
     except BaseException as e:
         stuck = []
         for back in reversed(undo):
@@ -268,10 +307,11 @@ def main(argv: list[str]) -> int:
             if not cfg.settings_readable():
                 raise RenameError("the settings cannot be read")
             settings = cfg._from_shell_json()
+            taken = _taken(ids, cfg)
             if a.apply:
-                plan(ids, settings, taken=cfg.app_ids()[0])     # refuses before anything changes
+                plan(ids, settings, taken=taken)     # refuses before anything changes
                 settle(ids)
-            p = plan(ids, settings, taken=cfg.app_ids()[0])
+            p = plan(ids, settings, taken=taken)
             for old, new in ids.items():
                 print(f"{old} → {new}")
             print(f"  settings: {', '.join(sorted(p['settings'])) or 'none'}")

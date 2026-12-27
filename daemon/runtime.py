@@ -4880,11 +4880,8 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
     if unshared:
         print(f"agentvoice: {agent_id} is still on the lists of notes shared with it: {unshared}; "
               f"run `agentvoice app revoke {agent_id}` again", file=err)
-    if not writes:
-        if unshared:
-            return 1
-        print(f"{agent_id} had no approval and no links; nothing to revoke", file=out)
-        return 0
+    if not writes and unshared:
+        return 1
     # The Crew map and the tab write without this lock, so one may have
     # saved between the last reading and a write: read once more, and never
     # say it was revoked while a link or an approval for it is still there.
@@ -4894,18 +4891,28 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
               f"while this ran); run `agentvoice app revoke {agent_id}` again", file=err)
         return 1
     trashed = ""
-    if approved:
+    if approved or folder != "absent":      # or a revoke before this one was cut short
         # G1 (the person, 2026-12-21): only now that its approval is gone,
         # and never for a revoke that was refused, its own folder in the
         # agents' folders (its notes) goes to the trash, so an agent of this
         # id approved later starts with a fresh one. Never deleted: the
         # person can put it back by hand. One that cannot be moved stays,
         # and approving the id again is refused until it is moved away.
-        trashed, unmoved = trash_app_folder(agent_id)
+        import agentfs
+        try:
+            with agentfs._locked():         # no note is written or moved meanwhile
+                trashed, unmoved = trash_app_folder(agent_id)
+        except (OSError, agentfs.AgentFsError) as e:
+            trashed, unmoved = "", str(e)
         if unmoved:
             print(f"agentvoice: {agent_id}'s own folder in {app_trash_dir().parent} was not moved "
                   f"to the trash: {unmoved}; approving {agent_id} again will be refused until "
                   f"that folder is moved away", file=err)
+    if not writes:
+        print(f"{agent_id} had no approval and no links; nothing to revoke"
+              + (f". Its notes folder was moved to the trash as {APP_TRASH}/{trashed}"
+                 if trashed else ""), file=out)
+        return 0
     print(f"revoked {agent_id}: {'its approval' if approved else 'no approval'} removed, "
           f"{dropped} link{'' if dropped == 1 else 's'} removed"
           + (f", its notes folder moved to the trash as {APP_TRASH}/{trashed}" if trashed else ""),

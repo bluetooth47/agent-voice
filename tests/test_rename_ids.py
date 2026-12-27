@@ -140,6 +140,53 @@ def test_what_makes_it_unsafe_is_refused_before_anything_changes(home):
     assert tree(home) == before
 
 
+def shared(home, **notes):
+    path = home / "communal" / "shared-notes" / ".meta.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "notes": {
+        n: {"readers": ids, "readers_at": 1} for n, ids in notes.items()}}))
+    return lambda: {n: e["readers"] for n, e in json.loads(path.read_text())["notes"].items()}
+
+
+def test_killed_part_way_no_id_is_left_on_a_list(home, monkeypatch):
+    """At every write, rename and setting: whoever has either id next must
+    not find it on a note's list, unless the settings give it to this agent."""
+    lists = shared(home, plan=[OLD, "sora"])
+    s, seen, saved = settings(), [], {}
+    real_write, real_rename = r._write, os.rename
+
+    def look():
+        now = lists()["plan"]
+        mine = {a["id"] for a in saved.get("voiceAgents", s["voiceAgents"])}
+        folder = {i for i in (OLD, NEW) if (home / "agents" / i).is_dir()}
+        seen.append(now)
+        assert set(now) - {"sora"} <= mine & folder
+
+    def write(path, data):
+        real_write(path, data)
+        look()
+    monkeypatch.setattr(r, "_write", write)
+    monkeypatch.setattr(r.os, "rename", lambda a, b: (real_rename(a, b), look()))
+    r.apply(r.plan({OLD: NEW}, s), s, save=lambda k, v: (saved.__setitem__(k, v), look()))
+    assert ["sora"] in seen and sorted(lists()["plan"]) == sorted([NEW, "sora"])
+
+
+def test_a_record_too_large_to_read_back_is_refused(home, monkeypatch):
+    shared(home, plan=[OLD])
+    monkeypatch.setattr(r.agentfs, "READ_CAP", max(
+        len(p.read_bytes()) for p in home.rglob("*.json")) + 5)
+    with pytest.raises(r.RenameError, match="too large"):
+        r.plan({OLD: "a" * 48}, settings())
+
+
+def test_an_id_an_application_agent_claims_is_taken_approved_now_or_not(monkeypatch):
+    class Cfg:
+        def app_ids(self): return frozenset(), frozenset()
+        def app_claimed(self, i): return i == "lapsed"
+    monkeypatch.setattr(r.agentfs, "_approval", lambda i: None if i == "unsure" else "")
+    assert r._taken({"a": "lapsed", "b": "unsure", "c": "free"}, Cfg()) == {"lapsed", "unsure"}
+
+
 def test_an_application_agents_approval_is_never_rewritten(home):
     with pytest.raises(r.RenameError, match="approval"):
         r.plan({OLD: NEW}, {**settings(), "appAgentApprovals": [{"id": OLD}]})
