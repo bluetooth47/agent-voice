@@ -68,13 +68,14 @@ Column {
     return out.join(" ")
   }
   readonly property string footnotes: {
-    var out = []
+    var out = [], held = false
     agents.forEach(function(a) {
-      if (a.why_not) out.push(a.label + ": " + a.why_not + ". A tick is kept for when it can.")
+      if (a.why_not) { held = true; out.push(a.label + ": " + String(a.why_not).replace(/\.+$/, "") + ".") }
       if (a.quarantined) out.push(a.label + " is quarantined: it still reads what it is ticked for, and cannot write " +
                                   "Communal notes.")
     })
-    return out.join(" ")
+    if (held) out.push("A tick is kept for when it can.")
+    return out.join("\n")
   }
   readonly property var keptDrafts: {
     var open = editor.isOpen ? editor.key() : ""
@@ -121,6 +122,7 @@ Column {
   }
   // The column the keyboard is on is brought into the sideways view.
   function reveal(col) {
+    if (col >= ng.agents.length) return
     var x = col * table.colWidth
     if (x < head.contentX) head.contentX = x
     else if (x + table.colWidth > head.contentX + head.width)
@@ -405,11 +407,17 @@ Column {
       width: parent.width
       spacing: 0
       visible: ng.rows.length > 0
-      readonly property real nameWidth: Math.round(Math.min(Style.space(240), width * 0.42))
+      // In a very narrow window the names give way and the columns shrink,
+      // so one whole agent column always shows beside Every agent.
+      readonly property real nameWidth: Math.round(Math.min(Style.space(240), width * 0.42,
+                                        Math.max(Style.space(60), width - Style.space(144))))
       readonly property real room: width - nameWidth
-      readonly property real colWidth: Math.round(Math.max(Style.space(72),
-                                       Math.min(Style.space(116), room / (ng.agents.length + 1))))
-      readonly property real colsWidth: colWidth * (ng.agents.length + 1)
+      readonly property real colWidth: Math.floor(Math.min(room / 2, Math.max(Style.space(72),
+                                       Math.min(Style.space(116), room / (ng.agents.length + 1)))))
+      // The agents' columns scroll; Every agent stays at their right.
+      readonly property real agentsWidth: colWidth * ng.agents.length
+      readonly property real view: Math.max(0, Math.min(agentsWidth, room - colWidth))
+      readonly property bool scrolls: agentsWidth > view + 0.5
       readonly property real shift: head.contentX
 
       Row {
@@ -425,16 +433,16 @@ Column {
         }
         Flickable {
           id: head
-          width: table.room
+          width: table.view
           height: headRow.implicitHeight + (bar.visible ? bar.implicitHeight : 0)
-          contentWidth: table.colsWidth
+          contentWidth: table.agentsWidth
           contentHeight: height
           flickableDirection: Flickable.HorizontalFlick
           boundsBehavior: Flickable.StopAtBounds
           clip: true
           QQC.ScrollBar.horizontal: QQC.ScrollBar {
             id: bar
-            visible: table.colsWidth > table.room
+            visible: table.scrolls
             policy: QQC.ScrollBar.AlwaysOn
           }
           Row {
@@ -475,30 +483,31 @@ Column {
                 }
               }
             }
-            Column {
-              width: table.colWidth
-              Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: "Every agent"
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                color: ng.foreground
-                font.family: ng.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
-              }
-              Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: "new ones too"
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                color: ng.dim
-                font.family: ng.fontFamily
-                font.pixelSize: Style.font.caption
-              }
-            }
+          }
+        }
+        Column {
+          id: everyHead
+          width: table.colWidth
+          Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            text: "Every agent"
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: ng.foreground
+            font.family: ng.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: true
+          }
+          Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            text: "new ones too"
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: ng.dim
+            font.family: ng.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
       }
@@ -527,17 +536,55 @@ Column {
             y: Style.space(5)
             width: table.nameWidth - Style.space(8)
             spacing: Style.space(2)
-            TextLink {
-              width: Math.min(implicitWidth, parent.width)
-              elide: Text.ElideRight
-              text: line.n === null ? "" : line.n.name
-              accessibleName: line.n === null ? "" : "Open " + line.n.name
-              foreground: ng.foreground
-              dim: ng.foreground
-              font.family: ng.fontFamily
-              font.pixelSize: Style.font.bodySmall
-              font.bold: true
-              onActivated: if (line.n !== null) ng.openNote(line.n.home, line.n.name)
+            Item {
+              id: named
+              // Lock goes under a name it would leave no room for.
+              readonly property bool stacked: lockLink.visible && width - lockLink.implicitWidth - Style.space(10)
+                                              < Math.min(nameLink.implicitWidth, Style.space(100))
+              width: parent.width
+              // Apart, so neither's click area reaches into the other's.
+              readonly property real apart: Style.space(12)
+              height: stacked ? nameLink.height + apart + lockLink.height
+                              : Math.max(nameLink.height, lockLink.visible ? lockLink.height : 0)
+              TextLink {
+                id: nameLink
+                y: named.stacked ? 0 : Math.round((named.height - height) / 2)
+                width: Math.min(implicitWidth, parent.width - (lockLink.visible && !named.stacked
+                                                               ? lockLink.width + Style.space(10) : 0))
+                elide: Text.ElideRight
+                text: line.n === null ? "" : line.n.name
+                accessibleName: line.n === null ? "" : "Open " + line.n.name
+                // Who keeps it: the ticks already show who reads it.
+                readonly property string keeper: line.n === null || line.n.home === "communal" ? ""
+                                                 : reading.name(line.n.home) + " keeps it"
+                Accessible.description: line.n === null ? "" : "Read by " + reading.who(line.n.readers) +
+                                        (keeper !== "" ? " · " + keeper : "")
+                foreground: ng.foreground
+                dim: ng.foreground
+                font.family: ng.fontFamily
+                font.pixelSize: Style.font.bodySmall
+                font.bold: true
+                onActivated: if (line.n !== null) ng.openNote(line.n.home, line.n.name)
+                HoverHandler { id: nameHover }
+                Tip {
+                  tipText: nameLink.keeper
+                  shown: nameLink.keeper !== "" && (nameHover.hovered || nameLink.activeFocus)
+                  fontFamily: ng.fontFamily
+                }
+              }
+              TextLink {
+                id: lockLink
+                x: named.stacked ? 0 : named.width - width
+                y: named.stacked ? nameLink.height + named.apart : Math.round((named.height - height) / 2)
+                height: Math.max(implicitHeight, Style.space(30))
+                verticalAlignment: Text.AlignVCenter
+                text: line.n !== null && line.n.locked ? "Unlock" : "Lock"
+                visible: line.n !== null && line.n.path === undefined
+                accessibleName: line.n === null ? "" : (line.n.locked ? "Unlock " : "Lock ") + line.n.name
+                foreground: ng.foreground
+                font.family: ng.fontFamily
+                onActivated: if (line.n !== null) ng.lock(line.n)
+              }
             }
             Text {
               width: parent.width
@@ -545,16 +592,6 @@ Column {
               text: line.n === null ? "" : line.n.first_line || ""
               textFormat: Text.PlainText
               elide: Text.ElideRight
-              color: ng.dim
-              font.family: ng.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            Text {
-              width: parent.width
-              text: line.n === null ? "" : "Read by " + reading.who(line.n.readers) +
-                    (line.n.home !== "communal" ? " · " + reading.name(line.n.home) + " keeps it" : "")
-              textFormat: Text.PlainText
-              wrapMode: Text.Wrap
               color: ng.dim
               font.family: ng.fontFamily
               font.pixelSize: Style.font.caption
@@ -574,14 +611,6 @@ Column {
             Flow {
               width: parent.width
               spacing: Style.space(8)
-              TextLink {
-                text: line.n !== null && line.n.locked ? "Unlock" : "Lock"
-                visible: line.n !== null && line.n.path === undefined
-                accessibleName: line.n === null ? "" : (line.n.locked ? "Unlock " : "Lock ") + line.n.name
-                foreground: ng.foreground
-                font.family: ng.fontFamily
-                onActivated: if (line.n !== null) ng.lock(line.n)
-              }
               TextLink {
                 text: "Open folder"
                 visible: line.n !== null && line.n.path !== undefined
@@ -605,7 +634,7 @@ Column {
           }
           Item {
             x: table.nameWidth
-            width: table.room
+            width: table.view
             height: parent.height
             clip: true
             Row {
@@ -631,26 +660,35 @@ Column {
                   onActiveFocusChanged: if (activeFocus) ng.reveal(index)
                 }
               }
-              NoteCheck {
-                id: every
-                width: table.colWidth
-                height: line.height
-                checked: line.n !== null && line.n.readers === "all"
-                waiting: ng.waiting === line.key && mover.pending === null
-                reason: line.n === null ? "" : ng.reasonFor(line.n, null)
-                accessibleName: line.n === null ? "" : "Every agent reads " + line.n.name
-                foreground: ng.foreground
-                fontFamily: ng.fontFamily
-                onToggled: if (line.n !== null) ng.toggle(line.n, null)
-                onRefused: function(why) { mover.note = why }
-                onStep: function(dx, dy) { ng.step(line.index, ng.agents.length, dx, dy) }
-                onActiveFocusChanged: if (activeFocus) ng.reveal(ng.agents.length)
-              }
             }
+          }
+          Rectangle {
+            visible: table.scrolls
+            x: table.nameWidth + table.view
+            width: 1
+            height: parent.height
+            color: Qt.rgba(ng.foreground.r, ng.foreground.g, ng.foreground.b, 0.3)
+          }
+          NoteCheck {
+            id: every
+            x: table.nameWidth + table.view
+            width: table.colWidth
+            height: line.height
+            checked: line.n !== null && line.n.readers === "all"
+            waiting: ng.waiting === line.key && mover.pending === null
+            reason: line.n === null ? "" : ng.reasonFor(line.n, null)
+            accessibleName: line.n === null ? "" : "Every agent reads " + line.n.name
+            foreground: ng.foreground
+            fontFamily: ng.fontFamily
+            onToggled: if (line.n !== null) ng.toggle(line.n, null)
+            onRefused: function(why) { mover.note = why }
+            onStep: function(dx, dy) { ng.step(line.index, ng.agents.length, dx, dy) }
+            onActiveFocusChanged: if (activeFocus) ng.reveal(ng.agents.length)
           }
         }
       }
     }
+
     Text {
       width: parent.width
       visible: text !== ""

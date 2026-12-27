@@ -536,13 +536,14 @@ Column {
         width: parent.width
         wrapMode: Text.WordWrap
         visible: page.endpointNote
-        text: (page.isMain && page.s.vOverriding !== ""
-               ? "⚠  Answering instead of " + page.s.vOverriding + ", Omarchy's default. " : "⚠  ") +
+        // A warning only when it answers in another's place; else what it is.
+        readonly property bool overriding: page.isMain && page.s.vOverriding !== ""
+        text: (overriding ? "⚠  Answering instead of " + page.s.vOverriding + ", Omarchy's default. " : "") +
               "It works on its own machine, in a directory it chooses: the project " +
               "folder and permission level here reach nothing over there. Restrain " +
               "it where it runs."
         textFormat: Text.PlainText
-        color: page.s.urgent
+        color: overriding ? page.s.urgent : Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.6)
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -655,7 +656,7 @@ Column {
         TextField {
           Accessible.name: "Project folder"
           text: page.projectDir
-          placeholderText: page.isMain ? "~  (your home directory)" : "its folder  (empty: your home directory)"
+          placeholderText: page.isMain ? "~  (your home directory)" : "your home directory"
           foreground: page.s.foreground
           font.family: page.s.fontFamily
           onEditingFinished: {
@@ -679,7 +680,8 @@ Column {
         // "" (same as the main agent) is never missing: the main voice is
         // what it would download, and that row says so on its own agent.
         hint: page.voice !== "" && page.s.voiceMissing(page.voice) ? "Not on this machine yet — choosing it downloads it (about " + page.s.voiceMb(page.voice) + "MB)."
-              : !page.isMain && page.voice === "" ? "Follows the main agent (" + page.s.voiceName(page.s.mainVoice) + ")."
+              : !page.isMain && page.voice === "" ? "Follows the main agent (" + page.s.voiceName(page.s.mainVoice) +
+                                                  (page.s.voiceMissing(page.s.mainVoice) ? ", not downloaded" : "") + ")."
               : "Which voice it speaks in."
         disabledReason: page.s.mainSpeaks ? "" : "Replies are not spoken."
         changed: page.isMain ? page.s.changed("voice") : page.voice !== ""

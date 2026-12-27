@@ -481,6 +481,7 @@ Column {
       value: ed.timeoutS
       minimum: 0; maximum: 600; stepSize: 10
       unit: " s"
+      zeroText: "default"
       onCommitted: function(v) { ed.edited("endpointTimeoutS", Math.round(v)) }
     }
 

@@ -73,6 +73,10 @@ FocusScope {
         required property var modelData
         required property int index
         readonly property bool chosen: modelData.id === strip.current
+        Accessible.role: Accessible.PageTab
+        Accessible.name: modelData.label
+        Accessible.selected: chosen
+        Accessible.onPressAction: strip.picked(modelData.id)
         width: tabWords.implicitWidth + Style.space(20)
         height: tabWords.implicitHeight + Style.space(12)
         color: chosen ? Qt.rgba(strip.foreground.r, strip.foreground.g, strip.foreground.b, 0.06)
