@@ -49,6 +49,9 @@ Item {
   readonly property bool showing: query !== "" && box.fieldFocused
 
   signal chosen(var result)
+  // New words: whoever set `note` clears it. Assigning it here would break
+  // their binding, and no later note would show.
+  signal typed()
 
   function focusField() { box.focusField() }
   function clear() { box.clear() }
@@ -111,7 +114,7 @@ Item {
       onSearched: function(t) {
         if (t === search.query) return
         search.query = t
-        search.note = ""
+        search.typed()
         search.refresh()
       }
       onSubmitted: function(t) {
@@ -122,7 +125,7 @@ Item {
         // are searched first, so the mark moves in the list they give.
         if (box.text !== search.query) {
           search.query = box.text
-          search.note = ""
+          search.typed()
           search.refresh()
         }
         if (search.results.length === 0) return

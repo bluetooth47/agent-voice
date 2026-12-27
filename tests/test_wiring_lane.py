@@ -78,6 +78,12 @@ def test_an_arrow_before_the_search_pause_moves_in_the_new_list():
     assert stepped.index("box.text !== search.query") < stepped.index("search.current =")
 
 
+def test_the_search_box_never_assigns_the_note_it_is_given():
+    src = (ROOT / "ui" / "SettingsSearch.qml").read_text()
+    assert not re.search(r"search\.note\s*=[^=]", src)
+    assert 'onTyped: root.searchNote = ""' in (ROOT / "Settings.qml").read_text()
+
+
 def test_the_guide_opens_the_agent_a_control_is_on():
     named = [e for e in ENTRIES if e.get("agent") and ("key" in e or "action" in e)]
     assert named

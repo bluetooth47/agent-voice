@@ -1900,7 +1900,12 @@ Item {
   }
   function revealStep() {
     var r = revealing
-    if (!r || !opened || mode !== "settings" || page !== String(r.page)) { revealing = null; return }
+    // Gone elsewhere while it was being looked for: another page, or on
+    // Agents another tab or agent.
+    var left = r && String(r.page) === "agents"
+               && ((String(r.tab || "") !== "" && detailsTab !== String(r.tab))
+                   || (String(r.agent || "") !== "" && detailsAgent !== String(r.agent)))
+    if (!r || !opened || mode !== "settings" || page !== String(r.page) || left) { revealing = null; return }
     var top = pageLoader.item
     var scope = top
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
@@ -3448,6 +3453,7 @@ Item {
             background: Qt.rgba(root.background.r, root.background.g, root.background.b, 1)
             fontFamily: root.fontFamily
             onChosen: function(r) { root.reveal(r) }
+            onTyped: root.searchNote = ""
           }
 
           SidebarNav {
