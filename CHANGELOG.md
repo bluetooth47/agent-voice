@@ -41,6 +41,10 @@ told apart by commit (About shows both the settings' and the service's).
 
 ## The bug backlog (from 2026-12-22)
 
+- **A Stop that lands as a turn starts is never lost.** It was wiped, and
+  the turn ran on; a stopped task even said "completed". The same for the stop
+  key, a lock, a quarantine, a deleted link and an agent switched off, and
+  for a line an agent says unprompted.
 - **Two ways round a card are closed.** A search whose file filter held two
   patterns ("*.txt,.env") read a secret file with no card. And a shell
   command could reach the person's own `agentvoice` commands by putting a
