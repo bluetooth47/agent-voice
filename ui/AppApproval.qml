@@ -1,0 +1,194 @@
+import QtQuick
+import qs.Commons
+import qs.Ui
+
+// What an application agent asks for, against what was approved, whether its
+// program can hold it, and Approve, Revoke and Remove. In the open while
+// it waits for an answer; under Access once it is approved.
+Card {
+  id: card
+
+  required property var page
+  required property var a
+  readonly property var s: page.s
+  readonly property string aid: a.id
+  readonly property bool approved: a.state === "approved"
+  readonly property bool canApprove: a.state === "unapproved" || a.state === "changed"
+  readonly property bool hasEntry: page.entryOf(aid) !== null
+  readonly property var backend: a.backend && typeof a.backend === "object" ? a.backend : null
+  readonly property bool focusedOnly: page.focusedOnly(a)
+  readonly property var also: page.alsoLoadsOf(a)
+  readonly property var links: page.list(a.links)
+  readonly property string refusal: page.approveRefusal(a)
+  property bool tableOpen: false
+
+  title: approved ? "What you approved" : a.state === "changed" ? "It changed since you approved it"
+         : a.state === "refused" ? "It can't be used" : "Waiting for your approval"
+  highlighted: canApprove
+  foreground: s.foreground
+  accent: s.accent
+  fontFamily: s.fontFamily
+
+  // Why it is refused or not approved (Agent Voice's own sentence).
+  AppText {
+    s: card.s
+    tone: "alert"
+    text: card.a.state !== "unapproved" && card.page.plain(card.a.why) !== "" ? "⚠  " + String(card.a.why).slice(0, 400) : ""
+  }
+
+  // --- what it asks for, against what was approved -----------------------------------
+  AppText { s: card.s; visible: !!card.a.asks && text !== card.a.about; text: card.page.plain(card.a.job) }
+  AppText {
+    s: card.s
+    font.bold: true
+    visible: !!card.a.asks
+    text: card.approved ? "Asks for, as approved" : card.a.state === "changed" ? "Asks for now, against what you approved" : "Asks for"
+  }
+  Repeater {
+    model: card.a.asks ? card.page.askRows(card.a) : []
+    delegate: Column {
+      id: arow
+      required property var modelData
+      readonly property real labelW: Math.min(Style.space(120), width * 0.36)
+      width: parent ? parent.width : 0
+      spacing: Style.space(1)
+      Row {
+        width: parent.width
+        spacing: Style.space(8)
+        AppText { s: card.s; tone: "dim"; width: arow.labelW; text: arow.modelData.label }
+        AppText {
+          s: card.s
+          width: parent.width - arow.labelW - parent.spacing
+          tone: arow.modelData.differs ? "alert" : ""
+          text: arow.modelData.asks
+        }
+      }
+      AppText {
+        s: card.s
+        tone: "dim"
+        x: arow.labelW + Style.space(8)
+        width: parent.width - x
+        text: arow.modelData.differs ? "You approved: " + arow.modelData.was : ""
+      }
+    }
+  }
+  AppText {
+    s: card.s
+    tone: "dim"
+    visible: card.a.state === "unapproved" && !!card.a.asks
+    text: "Nothing is granted yet. Approving grants exactly this, for the files as they are now (fingerprint " + String(card.a.fingerprint).slice(0, 8) + "…)."
+  }
+
+  // --- the backend support table (G1 item 11) ---------------------------------------------
+  Column {
+    width: parent.width
+    spacing: Style.space(4)
+    visible: card.backend !== null && card.a.state !== "refused"
+    AppText {
+      s: card.s
+      tone: card.backend !== null && card.backend.ok ? "dim" : "alert"
+      text: card.backend === null ? "" : card.backend.ok && card.focusedOnly
+            ? "Runs on " + card.backend.program + ", for you only and always at Ask. No other agent can use it there."
+            : card.backend.ok
+            ? "Runs on " + card.backend.program + ", which can enforce everything it asks for."
+            : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
+    }
+    TextLink {
+      text: card.tableOpen ? "Hide what each program enforces" : "Show what each program enforces"
+      accessibleName: (card.tableOpen ? "Hide" : "Show") + " the backend table for " + card.aid
+      foreground: card.s.foreground
+      accent: card.s.accent
+      onActivated: card.tableOpen = !card.tableOpen
+    }
+    Column {
+      id: table
+      width: parent.width
+      visible: card.tableOpen && card.backend !== null
+      spacing: Style.space(2)
+      readonly property real labelW: width * 0.34
+      readonly property real colW: (width - labelW) / 2
+      Row {
+        AppText { s: card.s; tone: "dim"; width: table.labelW; text: "Rule" }
+        AppText { s: card.s; tone: "dim"; width: table.colW; text: "For you" }
+        AppText { s: card.s; tone: "dim"; width: table.colW; text: "For other agents" }
+      }
+      Repeater {
+        model: card.backend !== null ? card.page.ruleOrder : []
+        delegate: Row {
+          id: rule
+          required property var modelData
+          AppText { s: card.s; width: table.labelW; text: card.page.ruleNames[rule.modelData] || rule.modelData }
+          AppText { s: card.s; width: table.colW; tone: card.page.cellOk(card.backend.person, rule.modelData) ? "" : "dim"; text: card.page.cell(card.backend.person, rule.modelData) }
+          AppText { s: card.s; width: table.colW; tone: card.page.cellOk(card.backend.callers, rule.modelData) ? "" : "dim"; text: card.page.cell(card.backend.callers, rule.modelData) }
+        }
+      }
+    }
+  }
+
+  // --- what Claude Code also reads (G1 item 26 part 4) --------------------------------------
+  // The one sentence naming the files approval does not cover, accepted with
+  // the approval (or, once approved, with Accept): until then it does not
+  // start on Claude Code. Accept is on the page itself (AppAlso).
+  Column {
+    width: parent.width
+    spacing: Style.space(4)
+    visible: card.also !== null && card.a.state !== "refused" && (card.canApprove || card.also.accepted)
+    // Whole, never cut: Approve and Accept save the digest of exactly this.
+    AppText { s: card.s; text: card.also !== null ? card.also.sentence : "" }
+    AppText { s: card.s; tone: "dim"; text: card.canApprove ? "Approving also accepts these." : "You accepted these." }
+  }
+
+  AppLinks { page: card.page; a: card.a; visible: !card.hasEntry && card.links.length > 0 }
+  AppText {
+    s: card.s
+    tone: "dim"
+    text: !card.hasEntry && card.a.state !== "refused"
+          ? "Once approved, you choose here what it runs on and whether its wake phrase is listened for." : ""
+  }
+
+  // --- approve --------------------------------------------------------------------------
+  AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; width: parent.width; height: implicitHeight }
+  Flow {
+    width: parent.width
+    spacing: Style.space(8)
+    ActionButton {
+      objectName: "approve:" + card.aid
+      visible: card.canApprove
+      text: card.a.state === "changed" ? "Approve the changes" : "Approve"
+      bordered: true
+      selected: card.refusal === ""
+      enabled: card.refusal === ""
+      opacity: enabled ? 1 : 0.5
+      tooltipText: card.refusal !== "" ? card.refusal
+                   : "Grants what is listed above, for these files exactly." + (card.also !== null ? " Also accepts what Claude Code reads beside them, named above." : "")
+      foreground: card.s.foreground
+      accent: card.s.accent
+      fontFamily: card.s.fontFamily
+      onClicked: card.page.approve(card.a)
+    }
+    DangerButton {
+      objectName: "revoke:" + card.aid
+      visible: card.hasEntry
+      text: "Revoke"
+      question: "Revoke the approval of " + (card.a.name || card.aid) + "? Its Crew map links go with it."
+      confirmText: "Revoke"
+      maxWidth: card.width - Style.space(24)
+      busy: card.page.job !== null
+      foreground: card.s.foreground
+      fontFamily: card.s.fontFamily
+      onConfirmed: card.page.revokeAgent(card.aid)
+    }
+    DangerButton {
+      objectName: "remove:" + card.aid
+      text: "Remove"
+      question: "Remove " + (card.a.name || card.aid) + "? It is revoked, its Crew map links go with it, and its folder moves to the trash."
+      confirmText: "Remove"
+      maxWidth: card.width - Style.space(24)
+      busy: card.page.job !== null
+      foreground: card.s.foreground
+      fontFamily: card.s.fontFamily
+      onConfirmed: card.page.removeAgent(card.aid)
+    }
+  }
+  AppText { s: card.s; tone: "alert"; text: card.canApprove ? card.refusal : "" }
+}

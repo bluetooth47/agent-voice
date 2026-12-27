@@ -61,7 +61,9 @@ ShellRoot {
     id: overlay
     readonly property string mode: (Quickshell.env("PREVIEW_ARG") || "tab").split(":")[0]
     readonly property bool onMap: overlay.mode === "crew" || overlay.mode === "focusedmap" || overlay.mode.indexOf("map") === 0 || overlay.mode === "teamkeys"
-    Component.onCompleted: overlay.open(overlay.onMap ? '{"page":"crew"}' : '{"page":"appagents"}')
+    // PREVIEW_AGENT: the application agent the page opens on.
+    Component.onCompleted: overlay.open(overlay.onMap ? '{"page":"crew"}'
+      : JSON.stringify({ page: "appagents", agent: Quickshell.env("PREVIEW_AGENT") || "" }))
 
     property int passed: 0
     property int failed: 0
@@ -374,6 +376,9 @@ ShellRoot {
       onTriggered: {
         var f = Number((Quickshell.env("PREVIEW_ARG") || "").split(":")[1] || 0) / 10
         var sc = overlay.pageScroll
+        // PREVIEW_ACCESS=1: with Access open.
+        var pg = overlay.appPage()
+        if (pg && Quickshell.env("PREVIEW_ACCESS")) pg.accessOpen = true
         if (f > 0 && sc) sc.contentY = f * Math.max(0, sc.contentHeight - sc.height)
       }
     }

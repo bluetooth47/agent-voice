@@ -154,7 +154,7 @@ fi
 real_omarchy=$(command -v omarchy || true)
 : > "$out.writes"
 # A card left by an earlier run is not this run's question (M7).
-rm -f "$out.card" "$out.permit" "$out.talk"
+rm -f "$out.card" "$out.permit" "$out.talk" "$out.changes"
 : > "$out.chats"
 config_env=()
 apply=""
@@ -496,7 +496,22 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
         # that folder is the person's own.
         printf 'agentvoice %s\n' "\$*" >> '$out.writes'
         echo "\${2}d \${3:-}: its approval removed, 0 links removed"; exit 0 ;;
+      change)
+        # An agent's own settings: only ever a file's (PREVIEW_APPS below), with
+        # what the page sent kept in <out>.changes. Nothing real is changed.
+        printf 'agentvoice %s\n' "\$*" >> '$out.writes'
+        IFS= read -r line || true
+        printf '%s\n' "\$line" >> '$out.changes'
+        if [ -z "\${PREVIEW_APPS:-}" ]; then
+          echo '{"ok": false, "code": "off", "why": "This preview has no settings engine."}'; exit 1
+        fi
+        printf '%s\n' "\$line" | python3 '$here/app_stub.py' "\$PREVIEW_APPS" '$tmp/apps.json' '$tmp/config/omarchy/shell.json' change "\${3:-}"
+        exit \$? ;;
     esac
+    # PREVIEW_APPS=FILE[#CASE]: the agents come from a saved report.
+    if [ -n "\${PREVIEW_APPS:-}" ] && [ "\${2:-}" = list ]; then
+      python3 '$here/app_stub.py' "\$PREVIEW_APPS" '$tmp/apps.json' '$tmp/config/omarchy/shell.json' list; exit \$?
+    fi
     env XDG_CONFIG_HOME="\${XDG_CONFIG_HOME:-$real_config}" XDG_DATA_HOME='$tmp/data' $tools_env '$repo/bin/agentvoice' "\$@"; exit \$? ;;
   keys)
     # Other settings → Keys (M26): this checkout's reader over the synthetic

@@ -5,17 +5,22 @@ import qs.Commons as Commons
 import qs.Ui
 import ".."
 import "../ui"
+import "../ui/parts"
 
-// Application Agents (G1 items 2, 3, 6, 7, 8, 11, 17, 24, 25, 27; node E5).
+// Application Agents (G1 items 2, 3, 6, 7, 8, 11, 17, 24, 25, 27; node E5; app
+// agents v2, 2026-12-27).
 //
-// One card per manifest in ~/.config/agentvoice/app-agents/: its job, what it
-// asks for against what was approved, the backend support table, and why one
-// is refused. This is the one home of `appAgentApprovals` and the only place
-// anything is approved: Approve writes the entry from the card as it was
-// drawn (its fingerprint included, never one read again at the click), by
-// writeApprovals() and nowhere else. The list is what `agentvoice app list
-// --json` reports; the files are never read here. Revoke and Remove are
-// `agentvoice app revoke` (Remove: `agentvoice app remove`, which also moves the folder to the trash).
+// Every agent in ~/.config/agentvoice/app-agents/ is a card across the top;
+// the chosen one is below: what it is for and whether it is held to its rules
+// (ui/AppHero), what it waits for (ui/AppApproval), Access (ui/AppAccess), its
+// own settings (ui/parts), what it did last. This is the one home of
+// `appAgentApprovals` and the only place anything is approved: Approve writes
+// the entry from the card as it was drawn (its fingerprint included, never one
+// read again at the click), by writeApprovals() and nowhere else. The list is
+// what `agentvoice app list --json --page` reports; the files are never read
+// here. Revoke and Remove are `agentvoice app revoke` (Remove: `agentvoice app
+// remove`, which also moves the folder to the trash). An agent's own settings
+// are changed by `agentvoice app change`, run here and nowhere else.
 //
 // Everything a manifest says is untrusted text: plain text only, never an
 // instruction, never argv. The one thing the page puts in argv is an id, and
@@ -25,7 +30,7 @@ Column {
 
   required property var s
 
-  spacing: Style.space(16)
+  spacing: Style.space(12)
 
   // --- what is saved -------------------------------------------------------------
   readonly property var approvals: {
@@ -187,7 +192,7 @@ Column {
     old = old || {}
     var asked = a.manifest && typeof a.manifest.level === "string" ? a.manifest.level : "ask"
     var also = page.alsoLoadsOf(a)
-    return { id: a.id, fingerprint: a.fingerprint,
+    var entry = { id: a.id, fingerprint: a.fingerprint,
              parts: a.parts,
              approved: a.manifest,
              detected: a.detected,
@@ -196,6 +201,12 @@ Column {
              program: plain(old.program), model: plain(old.model), effort: plain(old.effort),
              alsoLoads: also !== null ? also.digest : "",
              at: typeof old.at === "string" && old.at !== "" ? old.at : at }
+    // The rules of a version 2 agent, so its card can say later which went. An
+    // entry without them is a version 1 approval, and only that may start with
+    // no saved choices.
+    if (a.format === 2)
+      entry.rules = page.list(a.settings ? a.settings.rules : []).map(function(r) { return { key: r.key, rule: r.rule, label: r.label } })
+    return entry
   }
   // What the report says Claude Code also reads for the agent `a`: { sentence,
   // digest, accepted }, or null when it does not run on Claude Code or the
@@ -234,11 +245,35 @@ Column {
     if (!/^[0-9a-f]{32}$/.test(String(a.fingerprint || ""))) return a.why || "It has no fingerprint, so it cannot be approved."
     if (!a.manifest || typeof a.manifest !== "object" || !a.parts || typeof a.parts !== "object" || !a.detected || typeof a.detected !== "object")
       return "The report did not carry its manifest, so what you would approve cannot be written down. Update Agent Voice."
+    if (needsStart(a)) {
+      if (page.changing !== null) return "Saving… One moment."
+      if (!page.s.serviceActive) return "Turn Agent Voice on first: approving this one also saves its settings, which only Agent Voice can do."
+    }
     return writeRefusal(liveList(withEntry(page.approvals, approvalEntry(a, entryOf(a.id), nowText())), a.id), a.id)
   }
+  // A version 2 agent's own settings are made, or settled, before its approval
+  // is written (`start`): so is one whose approval held rules that its files no
+  // longer have, which would otherwise be dropped without a second question.
+  function needsStart(a) { return a.format === 2 || page.list(a.approvedRules).length > 0 }
   function approve(a) {
     if (!validId(a.id) || (a.state !== "unapproved" && a.state !== "changed") || approveRefusal(a) !== "") return
-    writeApprovals(withEntry(page.approvals, approvalEntry(a, entryOf(a.id), nowText())), a.id, a.id)
+    var entry = approvalEntry(a, entryOf(a.id), nowText())
+    if (!needsStart(a)) { writeApprovals(withEntry(page.approvals, entry), a.id, a.id); return }
+    // Frozen as the card shows it now; written by finishApproval once the
+    // settings are there.
+    page.change(a.id, { op: "start", fingerprint: a.fingerprint },
+                { entry: JSON.parse(JSON.stringify(entry)), before: JSON.stringify(entryOf(a.id)) })
+  }
+  // "" when the frozen approval was written, else why not. Everything that
+  // held at the click is asked again: the row still shows the same files and
+  // still waits, and nobody saved another entry for it meanwhile.
+  function finishApproval(id, frozen) {
+    var r = page.rowOf(id)
+    if (r === null || r.fingerprint !== frozen.entry.fingerprint || (r.state !== "unapproved" && r.state !== "changed"))
+      return "It changed while you were approving it, so nothing was approved. Look at it again."
+    if (JSON.stringify(entryOf(id)) !== frozen.before)
+      return "Its saved approval changed while you were approving it, so nothing was approved. Look at it again."
+    return writeApprovals(withEntry(page.approvals, frozen.entry), id, id) ? "" : page.writeNote
   }
   function setEntry(id, key, value) {
     var e = entryOf(id)
@@ -263,12 +298,22 @@ Column {
   }
   readonly property var efforts: ["low", "medium", "high", "xhigh", "max"]
 
-  // --- the report: `agentvoice app list --json` ---------------------------------------
+  // --- the report: `agentvoice app list --json --page` ---------------------------------------
   property var report: null
   // Why the last poll gave nothing usable ("" when it did). A failed poll
   // leaves the last good rows on screen to read, but nothing is approvable
   // from them.
   property string pollWhy: ""
+  property string reportText: ""
+  // Goes up when a report arrived or a change was refused: ui/parts then shows
+  // what the report says again.
+  property int settled: 0
+  // An Agent Voice from before `--page` refuses it with a usage line. The
+  // plain listing is then asked for: its agents, with no settings of their own.
+  property bool askPage: true
+  // Changes finished. A listing already under way when one finished may show
+  // the values from before it, so it is thrown away and read again.
+  property int changesDone: 0
   readonly property bool reportOk: report !== null && report.readable === true && pollWhy === ""
   readonly property var rows: report && Array.isArray(report.agents) ? report.agents.filter(function(r) { return r && validId(r.id) }) : []
   readonly property var refusedFolders: report && Array.isArray(report.refused) ? report.refused : []
@@ -278,14 +323,21 @@ Column {
     if (!e || typeof e !== "object" || !validId(e.id)) return false
     return page.report !== null && !page.rows.some(function(r) { return r.id === e.id })
   })
-  function refresh() { if (!lister.running) lister.running = true }
+  function refresh() {
+    if (lister.running) return
+    lister.since = page.changesDone
+    lister.code = 0
+    lister.running = true
+  }
   // What one poll printed: the report, or why it is not one.
   function takeListing(text) {
     var d = null
     try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
     if (d && typeof d === "object" && Array.isArray(d.agents) && Array.isArray(d.refused)) {
-      page.report = d
+      // The same answer leaves everything drawn as it is.
+      if (String(text) !== page.reportText) { page.reportText = String(text); page.report = d }
       page.pollWhy = ""
+      page.settled = page.settled + 1
       page.listingSerial = page.listingSerial + 1
     } else {
       page.pollWhy = String(text).trim() === "" ? "agentvoice gave no answer" : "agentvoice gave an answer this page cannot read"
@@ -295,14 +347,21 @@ Column {
   Process {
     id: lister
     property string out: ""
-    command: ["agentvoice", "app", "list", "--json"]
+    property int code: 0
+    property int since: 0
+    command: page.askPage ? ["agentvoice", "app", "list", "--json", "--page"] : ["agentvoice", "app", "list", "--json"]
     stdout: StdioCollector { onStreamFinished: lister.out = text }
-    onRunningChanged: {
-      if (running) return
-      var text = lister.out
-      lister.out = ""
-      page.takeListing(text)
-    }
+    onExited: function(code) { lister.code = code }
+    onRunningChanged: if (!running) Qt.callLater(page.listed)
+  }
+  function listed() {
+    var text = lister.out
+    lister.out = ""
+    if (lister.code === 2 && page.askPage) { page.askPage = false; page.refresh(); return }
+    // Read again as soon as the change under way has its answer.
+    if (page.changing !== null) return
+    if (lister.since !== page.changesDone) { page.refresh(); return }
+    page.takeListing(text)
   }
   Timer {
     interval: 5000
@@ -502,22 +561,327 @@ Column {
     onRunningChanged: if (!running) Qt.callLater(function() { page.takeWake(waker.out) })
   }
 
+  // --- which agent ------------------------------------------------------------------------------
+  // Kept on the overlay (s.appAgent), so leaving the page and coming back, or a
+  // link that names one, finds it. One that has gone falls back to the first.
+  readonly property string chosen: {
+    if (page.rowOf(page.s.appAgent) !== null) return page.s.appAgent
+    return page.rows.length > 0 ? page.rows[0].id : ""
+  }
+  readonly property var agent: page.rowOf(page.chosen)
+  property bool accessOpen: false
+  property bool makeOpen: false
+  function pick(id) {
+    if (!validId(id)) return
+    if (id !== page.chosen) { page.asking = null; page.done = null; page.trouble = null }
+    page.s.appAgent = id
+  }
+  // [ and ] for the agent before and after, as on the Agents page.
+  function key(k) {
+    if (k !== Qt.Key_BracketLeft && k !== Qt.Key_BracketRight) return false
+    var n = page.rows.length
+    if (n === 0) return false
+    var here = page.rows.findIndex(function(r) { return r.id === page.chosen })
+    pick(page.rows[(here + (k === Qt.Key_BracketRight ? 1 : -1) + n) % n].id)
+    return true
+  }
+  // A link to an agent the listing does not have is said, not answered with
+  // another agent.
+  readonly property string lostLink: page.reportOk && page.s.appAgent !== "" && page.rowOf(page.s.appAgent) === null
+                                     ? "There is no application agent “" + page.s.appAgent + "” here." : ""
+
+  // --- what the report says, whichever Agent Voice wrote it ---------------------------------------
+  function focusedOnly(a) { return !!a && !!a.backend && a.backend.focused === true }
+  // An Agent Voice from before `held` says it only by its support table, so
+  // "enforced" then needs every rule in it to say so.
+  function heldOf(a) {
+    var h = a.held
+    if (h && typeof h === "object")
+      return { state: h.state === "enforced" || h.state === "told" ? h.state : "no", why: plain(h.why), shared: plain(h.shared) }
+    if (focusedOnly(a)) return { state: "told", why: "", shared: "" }
+    if (a.state !== "approved") return { state: "no", why: a.state === "changed" ? "it changed since you approved it" : "you have not approved it", shared: "" }
+    var p = a.backend && a.backend.ok === true ? a.backend.person : null
+    var all = p && Object.keys(p).length > 0 && Object.keys(p).every(function(k) { return p[k] === "enforced" })
+    return { state: all ? "enforced" : "no", why: all ? "" : plain(a.backend ? a.backend.why : ""), shared: "" }
+  }
+  readonly property bool sharedListed: !!report && !!report.shared && list(report.shared.neverTouch).length > 0
+  function readyOf(a) {
+    if (a.ready && typeof a.ready === "object") return { ok: a.ready.ok === true, why: plain(a.ready.why) }
+    if (a.state !== "approved") return { ok: false, why: plain(a.why) }
+    if (a.backend && a.backend.ok !== true) return { ok: false, why: plain(a.backend.why) }
+    var also = alsoLoadsOf(a)
+    if (also !== null && !also.accepted) return { ok: false, why: "you have not accepted what Claude Code also reads" }
+    return { ok: true, why: "" }
+  }
+  function choiceState(a) { return a.choices && typeof a.choices.state === "string" ? a.choices.state : "none" }
+  function itemList(a) {
+    var out = []
+    var by = a && a.items && typeof a.items === "object" ? a.items : {}
+    for (var k in by) if (by[k]) out = out.concat(list(by[k].list))
+    return out.filter(function(i) { return i && typeof i.id === "string" })
+  }
+  // A card's one or two words, and what to look at on it.
+  function cardState(a) {
+    if (a.state === "refused") return { word: "refused", tone: "idle", problem: plain(a.why) || "It can't be used" }
+    if (a.state === "changed") return { word: "changed", tone: "idle", problem: "Approve the changes" }
+    if (a.state !== "approved") return { word: "waiting", tone: "idle", problem: "Needs your approval" }
+    var r = readyOf(a)
+    if (!r.ok) return { word: "can't start", tone: "idle", problem: r.why || "It can't start" }
+    var n = itemList(a).length
+    return n > 0 ? { word: n + " running", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
+  }
+  function ruleOf(a, key) {
+    var r = a.settings ? list(a.settings.rules).filter(function(x) { return x && x.key === key }) : []
+    return r.length > 0 ? r[0] : null
+  }
+  function misfitWhy(a, key) {
+    var m = a.choices ? list(a.choices.misfit).filter(function(x) { return x && x.key === key }) : []
+    return m.length > 0 ? "Choose this again: " + plain(m[0].why).slice(0, 200) : ""
+  }
+  function names(ids) {
+    return ids.length < 2 ? ids.join("") : ids.slice(0, -1).join(", ") + " and " + ids[ids.length - 1]
+  }
+  // "Runs on Claude Code · haiku. Theo and Sora can ask it."
+  function runsWords(a) {
+    if (a.state === "refused") return ""
+    var g = a.granted && typeof a.granted === "object" ? a.granted : {}
+    var ask = a.asks && a.asks.model ? a.asks.model : {}
+    var program = (a.backend && plain(a.backend.program)) || plain(g.program) || plain(ask.program)
+    var model = plain(g.model) || (program === ask.program ? plain(ask.model) : "")
+    var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + model : "")
+    if (a.state !== "approved") return runs === "" ? "" : "Will run on " + runs + "."
+    var from = list(a.links).map(function(l) { return page.who(l.from) })
+    return (runs === "" ? "" : "Runs on " + runs + ". ") +
+           (focusedOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
+  }
+  // The number of milliseconds since the epoch, read again with each report.
+  readonly property real now: page.settled >= 0 ? Date.now() : 0
+  function ago(at) {
+    var t = Number(at) * 1000, d = page.now - t
+    if (!(t > 0)) return ""
+    if (d < 90000) return "just now"
+    if (d < 3600000) return Math.round(d / 60000) + " min ago"
+    var then = new Date(t), today = new Date(page.now)
+    var days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate())
+                           - new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 86400000)
+    if (days <= 0) return Math.round(d / 3600000) + " h ago"
+    if (days === 1) return "yesterday"
+    return Qt.formatDate(then, days < 7 ? "dddd" : "d MMM")
+  }
+  function whenLine(e) {
+    var asked = plain(e["for"])
+    return ago(e.at) + (asked === "" ? "" : ", for " + (asked === "you" ? "you" : page.who(asked)))
+  }
+  function factsLine(e) {
+    var how = ({ stopped: "stopped", failed: "failed", refused: "refused" })[e.how]
+    return (how ? [how] : []).concat(list(e.facts).map(String)).join(" · ").slice(0, 400)
+  }
+  // One setting's value in words, for AppSettingsPlain.
+  function partWords(a, p, perItem) {
+    if (!p) return ""
+    if (p.part === "status") {
+      var st = a.status && a.status[p.key]
+      return st ? plain(st.problem) || plain(st.text) : ""
+    }
+    if (p.part === "info") return plain(p.help)
+    if (p.part === "button" || p.part === "picture") return ""
+    if (p.part === "job-list") {
+      var by = a.items && a.items[p.key]
+      if (by && by.state === "unreadable") return "The list can't be read: " + plain(by.why)
+      var its = by ? list(by.list) : []
+      return its.length === 0 ? plain(p.empty) || "Nothing yet." : its.map(function(i) { return plain(i.label) + ": " + plain(i.state) }).join("\n")
+    }
+    var known = !perItem && a.choices && a.choices.values ? a.choices.values[p.key] : undefined
+    var word = valueWords(a, p, known !== undefined ? known : p["default"])
+    if (word === "") return ""
+    // A value that could not be read is never shown as the default.
+    if (perItem || (known === undefined && a.state !== "approved")) return "At first: " + word
+    return known === undefined ? "Not known: its saved choices can't be used." : word
+  }
+  function valueWords(a, p, v) {
+    if (v === undefined || v === null) return ""
+    if (typeof v === "boolean") return v ? "On" : "Off"
+    if (typeof v === "number") return v + (p.unit ? " " + p.unit : "")
+    var named = list(p.options).concat(list(a.sources ? a.sources[p.key] : []))
+    function label(x) { var hit = named.filter(function(o) { return o && o.id === x })[0]; return hit ? String(hit.label) : String(x) }
+    if (p.part === "time-range" && isList(v)) return list(v).join(" to ")
+    if (p.part === "table" && isList(v)) return v.length === 0 ? "None" : list(v).map(function(r) { return list(r).join(" · ") }).join("\n")
+    if (isList(v)) return v.length === 0 ? "None" : list(v).map(label).join("\n")
+    if (typeof v === "object") return list(v.days).length === 0 ? "Never" : list(v.days).join(", ") + " at " + plain(v.at)
+    return label(v)
+  }
+
+  // --- its own settings: `agentvoice app change` -------------------------------------------------------
+  // One request at a time, the JSON on stdin. The daemon checks who sent it by
+  // that pipe, as it does for Talk, and does the writing; the page says what
+  // came of it.
+  property var changing: null      // { id, request, approval }
+  property var asking: null        // { id, request, approval, confirm, why, rows }: a second question
+  property var done: null          // { id, said, undo }
+  property var trouble: null       // { id, why, code }
+  readonly property int changeLimitMs: 20000
+  function refuseChange(id, why, code) {
+    page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
+    page.settled = page.settled + 1
+  }
+  // `approval` is what Approve froze, for a `start` that ends in writing it.
+  function change(id, request, approval) {
+    if (!validId(id)) return
+    if (page.changing !== null) { page.settled = page.settled + 1; return }
+    page.asking = null
+    page.done = null
+    page.trouble = null
+    if (!page.s.serviceActive) { refuseChange(id, page.offWords, "off"); return }
+    page.changing = { id: id, request: request, approval: approval || null }
+    changer.line = JSON.stringify(request) + "\n"
+    changer.out = ""
+    changer.command = ["agentvoice", "app", "change", id]
+    changer.running = true
+    changeLimit.restart()
+  }
+  readonly property string offWords: "Turn Agent Voice on first: only it can save these."
+  function changeReplied(text) {
+    var j = page.changing
+    if (j === null) return
+    changeLimit.stop()
+    page.changing = null
+    page.changesDone = page.changesDone + 1
+    var d = null
+    try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
+    if (d && d.ok === true) {
+      var why = j.approval ? page.finishApproval(j.id, j.approval) : ""
+      if (why !== "") refuseChange(j.id, why, "failed")
+      else if (!j.approval) page.showSaved(j.id, d.said, d.undo)
+    } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
+      // `why` is drawn whole: it can end in what else stops with a yes.
+      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm,
+                      why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
+      page.settled = page.settled + 1
+      Qt.callLater(confirmBox.takeFocus)
+    } else if (d && d.ok === false) {
+      refuseChange(j.id, plain(d.why) || "That was refused.", plain(d.code))
+    } else {
+      refuseChange(j.id, "No answer came back, so whether that was saved is not known. What is shown here is read again now.", "failed")
+    }
+    page.refresh()
+  }
+  function showSaved(id, said, undo) {
+    var ok = undo && typeof undo === "object" && typeof undo.op === "string"
+    page.done = { id: id, said: plain(said) || "Saved.", undo: ok ? undo : null }
+  }
+  // What each loosened setting was and would be, worded from its own settings
+  // file. No `now` is a setting its new page no longer has, never an empty value.
+  function loosenRows(id, rows) {
+    var a = page.rowOf(id)
+    return list(rows).map(function(r) {
+      var part = (a ? page.partOf(a, r.key) : null) || {}
+      function words(v) { return page.valueWords(a || {}, part, v).split("\n").join(", ") }
+      return { label: plain(r.label) || String(r.key),
+               was: r.was === null || r.was === undefined ? "not known" : words(r.was),
+               now: r.now === null || r.now === undefined ? "gone, it no longer has this setting" : words(r.now) }
+    })
+  }
+  function partOf(a, key) {
+    var s = a.settings && a.settings.page ? list(a.settings.page.sections) : []
+    for (var i = 0; i < s.length; i++) {
+      var hit = list(s[i].parts).filter(function(p) { return p && p.key === key })
+      if (hit.length > 0) return hit[0]
+    }
+    return null
+  }
+  function confirmAsked() {
+    var q = page.asking
+    if (q !== null) page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval)
+  }
+  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null) }
+  Timer {
+    id: changeLimit
+    interval: page.changeLimitMs
+    onTriggered: { changer.running = false; page.changeReplied("") }
+  }
+  Process {
+    id: changer
+    property string line: ""
+    property string out: ""
+    stdinEnabled: true
+    onStarted: { write(changer.line); changer.line = "" }
+    // `running` going false, not onExited: one that never started emits none.
+    onRunningChanged: if (!running) Qt.callLater(function() { page.changeReplied(changer.out) })
+    stdout: StdioCollector { onStreamFinished: changer.out = String(text) }
+  }
+
+  // Why its settings cannot be changed now, "" when they can.
+  function lockedWhy(a) {
+    if (!a || !a.settings || a.state !== "approved") return ""
+    if (!page.reportOk) return ""
+    return page.s.serviceActive ? "" : page.offWords
+  }
+  // Which watch's settings show: the one clicked, else the first.
+  property string itemPicked: ""
+  readonly property string item: {
+    var its = page.agent ? page.itemList(page.agent) : []
+    if (its.some(function(i) { return i.id === page.itemPicked })) return page.itemPicked
+    return its.length > 0 ? its[0].id : ""
+  }
+
+  // --- talking to it, and telling it what to watch -----------------------------------------------------
+  function talkRefusal(a) {
+    if (!page.s.serviceActive) return "Agent Voice is off. Turn it on to change this by talking."
+    var r = readyOf(a)
+    if (!r.ok) return "It can't start now" + (r.why !== "" ? ": " + r.why.slice(0, 200) : "") + "."
+    if (page.s.vState === "off") return "The microphone is muted. Unmute it to change this by talking."
+    if (page.s.vState === "yielded") return "Another app is using the microphone. Talking works again once it stops."
+    return ""
+  }
+  function talk(a) {
+    if (!validId(a.id) || talkRefusal(a) !== "" || teller.running) return
+    teller.start(a.id, ["agentvoice", "talk-to", a.id], "talk\n", "Listening. Say what to change.")
+  }
+  // The person's own words to the agent, as if typed in the popup: on stdin,
+  // never in argv.
+  function tell(id, words) {
+    var line = String(words).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()
+    if (!validId(id) || line === "" || teller.running) return
+    if (!page.s.serviceActive) { refuseChange(id, "Agent Voice is off, so nothing was sent. Turn it on first.", "off"); return }
+    teller.start(id, ["agentvoice", "type", id, "--line"], line + "\n", "Asked it. It joins the list once it has found what you mean.")
+  }
+  function told(j, code, out, err) {
+    if (j.launched && code === 0) { page.trouble = null; page.done = { id: j.id, said: j.ok, undo: null }; return }
+    var d = null
+    try { d = JSON.parse(String(out).trim().split("\n")[0]) } catch (e) { d = null }
+    refuseChange(j.id, (d && plain(d.text)) || String(err).trim().split("\n").pop().replace(/^agentvoice: /, "")
+                       || "The agentvoice command could not be run.", "failed")
+  }
+  Process {
+    id: teller
+    property var now: null
+    property string line: ""
+    property string out: ""
+    property string err: ""
+    property int code: -1
+    function start(id, argv, text, ok) {
+      teller.now = { id: id, ok: ok, launched: false }
+      teller.line = text
+      teller.out = ""
+      teller.err = ""
+      teller.code = -1
+      teller.command = argv
+      teller.running = true
+    }
+    stdinEnabled: true
+    onStarted: { teller.now.launched = true; write(teller.line); teller.line = "" }
+    onExited: function(code) { teller.code = code }
+    onRunningChanged: if (!running) Qt.callLater(function() { page.told(teller.now, teller.code, teller.out, teller.err) })
+    stdout: StdioCollector { onStreamFinished: teller.out = String(text) }
+    stderr: StdioCollector { onStreamFinished: teller.err = String(text) }
+  }
+
   PageHeader {
     width: parent.width
     title: "Application Agents"
-    subtitle: "Single-job agents, each with a folder of its own. Approve what each asks for here, then link it on the Crew map."
+    subtitle: "Small agents that each do one job."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
-  }
-
-  Text {
-    width: parent.width
-    wrapMode: Text.WrapAnywhere
-    textFormat: Text.PlainText
-    text: "Folder: " + (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents")
-    color: page.s.dim
-    font.family: page.s.fontFamily
-    font.pixelSize: Style.font.caption
   }
 
   KeptNotice {
@@ -528,40 +892,304 @@ Column {
     fontFamily: page.s.fontFamily
     onSeen: page.s.folders.appWarning = ""
   }
+  AppNotice {
+    objectName: "listingFailed"
+    s: page.s
+    tone: "alert"
+    words: page.report === null || page.reportOk ? ""
+           : "The application agents could not be read: " + (page.pollWhy !== "" ? page.pollWhy : page.report.why ? String(page.report.why).slice(0, 300) : "unknown") +
+             ". Nothing can be approved or changed until they can." + (page.rows.length > 0 ? " This is what was read last." : "")
+  }
+  AppNotice { objectName: "writeNote"; s: page.s; tone: "alert"; words: page.writeNote }
+  AppNotice {
+    objectName: "sharedUnreadable"
+    s: page.s
+    tone: "alert"
+    words: page.report !== null && page.report.shared && page.report.shared.state === "unreadable"
+           ? "Your list of what no agent may touch can't be read (" + page.plain(page.report.shared.why).slice(0, 200) + "), so agents are refused every file until it is fixed on Communal." : ""
+    action: "Open Communal"
+    onActed: page.s.goTo("communal", "", "rules")
+  }
+  AppNotice { s: page.s; tone: "alert"; words: page.lostLink }
+  // What is wrong further down, out of sight under the chosen agent.
+  AppNotice {
+    objectName: "furtherDown"
+    s: page.s
+    tone: "alert"
+    words: {
+      var out = []
+      if (page.alikes.length > 0) out.push(page.alikes.length === 1 ? "Two wake phrases sound alike." : page.alikes.length + " pairs of wake phrases sound alike.")
+      if (page.orphans.length > 0) out.push(page.orphans.length === 1 ? "One approved agent's folder is gone." : page.orphans.length + " approved agents' folders are gone.")
+      if (page.refusedFolders.length > 0) out.push(page.refusedFolders.length === 1 ? "One folder can't be used." : page.refusedFolders.length + " folders can't be used.")
+      return out.join(" ")
+    }
+    action: "Show"
+    onActed: {
+      var sc = page.s.pageScroll
+      wakeButton.forceActiveFocus()
+      if (sc) sc.contentY = Math.max(0, Math.min(overallCard.mapToItem(sc.contentItem, 0, 0).y - Style.space(12), sc.contentHeight - sc.height))
+    }
+  }
+
+  // --- every agent -----------------------------------------------------------------------------------
+  // As many across as fit, and Make one at the end. With more agents than two
+  // fifths of the window holds, the rest wait behind Show all: the chosen one
+  // and the ones that need the person stay in sight.
+  Item {
+    id: roster
+    objectName: "appRoster"
+    width: parent.width
+    readonly property bool narrow: width < Style.space(500)
+    readonly property real gap: Style.space(8)
+    readonly property real cardsWidth: narrow ? width : width - makeTile.width - gap
+    readonly property int count: page.rows.length
+    readonly property int across: Math.max(1, Math.min(Math.max(count, 1), Math.floor((cardsWidth + gap) / (Style.space(200) + gap))))
+    readonly property real cell: Math.min(Style.space(320), (cardsWidth - gap * (across - 1)) / across)
+    readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(62)))
+    readonly property int room: across * maxRows
+    property bool all: false
+    readonly property var shown: {
+      var ids = page.rows.map(function(r) { return r.id })
+      if (all || count <= room) return ids
+      var first = page.rows.filter(function(r) { return r.id !== page.chosen && page.cardState(r).problem !== "" }).map(function(r) { return r.id })
+      first = [page.chosen].concat(first).slice(0, room)
+      for (var i = 0; i < ids.length && first.length < room; i++) if (first.indexOf(ids[i]) < 0) first.push(ids[i])
+      return ids.filter(function(id) { return first.indexOf(id) >= 0 })
+    }
+    height: narrow ? cards.implicitHeight + gap + makeTile.implicitHeight : Math.max(cards.implicitHeight, makeTile.implicitHeight)
+
+    Grid {
+      id: cards
+      width: roster.cardsWidth
+      columns: roster.across
+      columnSpacing: roster.gap
+      rowSpacing: roster.gap
+      // Every card as tall as the tallest, so one with a problem does not make
+      // a ragged row.
+      readonly property real tallest: {
+        var h = Style.space(54)
+        for (var i = 0; i < cardList.count; i++) {
+          var it = cardList.itemAt(i)
+          if (it && it.visible) h = Math.max(h, it.implicitHeight)
+        }
+        return h
+      }
+      Repeater {
+        id: cardList
+        // By count: a new list from every reading would rebuild each card,
+        // and the keyboard's place with it.
+        model: page.rows.length
+        delegate: AgentRosterCard {
+          id: tile
+          required property int index
+          readonly property var a: page.rows[index] || ({ id: "", state: "" })
+          readonly property var st: page.cardState(a)
+          objectName: "appcard:" + a.id
+          visible: roster.shown.indexOf(a.id) >= 0
+          width: roster.cell
+          height: cards.tallest
+          name: a.name || a.id
+          status: st.word
+          tone: st.tone
+          line: page.plain(a.short) || page.plain(a.job)
+          problem: st.problem
+          chosen: page.chosen === a.id
+          foreground: page.s.foreground
+          accent: page.s.accent
+          urgent: page.s.urgent
+          fontFamily: page.s.fontFamily
+          onPicked: page.pick(a.id)
+        }
+      }
+    }
+    AppText {
+      s: page.s
+      tone: "dim"
+      width: roster.cardsWidth
+      visible: roster.count === 0
+      text: page.report === null ? "Reading the application agents…" : page.reportOk ? "None yet." : ""
+    }
+
+    ActionButton {
+      id: makeTile
+      objectName: "makeOne"
+      width: roster.narrow ? implicitWidth : Math.max(Style.space(76), implicitWidth)
+      height: roster.narrow ? implicitHeight : roster.height
+      x: roster.narrow ? 0 : roster.width - width
+      y: roster.narrow ? cards.implicitHeight + roster.gap : 0
+      text: "+ Make one"
+      bordered: true
+      selected: page.makeShown
+      tooltipText: "How to add an application agent"
+      foreground: page.s.foreground
+      accent: page.s.accent
+      fontFamily: page.s.fontFamily
+      onClicked: page.makeOpen = !page.makeOpen
+    }
+  }
+  TextLink {
+    visible: roster.count > roster.room
+    text: roster.all ? "Show fewer" : "Show all " + roster.count
+    accessibleName: text + " application agents"
+    foreground: page.s.foreground
+    accent: page.s.accent
+    onActivated: roster.all = !roster.all
+  }
+
+  // With no agent at all this is the page.
+  readonly property bool makeShown: makeOpen || (report !== null && reportOk && rows.length === 0)
+  Card {
+    objectName: "makeOneHow"
+    visible: page.makeShown
+    width: parent.width
+    title: "Make one"
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    AppText {
+      s: page.s
+      text: "Make one from the recipe (docs/app-agents/recipe.md): a folder holding manifest.json and its instructions, saved in " +
+            (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") + ". It appears here to be approved."
+    }
+  }
+
+  // --- the chosen one -----------------------------------------------------------------------------------
+  // Built once and kept while agents are changed, so the reading every few
+  // seconds never takes the keyboard's place away. `agentBox.a` is never null.
+  Column {
+    id: agentBox
+    readonly property var a: page.agent !== null ? page.agent : ({ id: "", name: "", state: "refused", why: "", links: [], did: [], asks: null, backend: null })
+    readonly property string choiceWord: page.choiceState(a)
+    readonly property bool approved: a.state === "approved"
+    objectName: "app-agent-" + a.id
+    width: parent.width
+    visible: page.agent !== null
+    spacing: Style.space(12)
+
+    AppHero { page: page; a: agentBox.a; width: parent.width }
+
+    // What came of the last thing asked for, on this agent.
+    AppNotice {
+      objectName: "appSaved"
+      s: page.s
+      words: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
+      action: page.done !== null && page.done.undo !== null ? "Undo" : ""
+      onActed: page.undoDone()
+    }
+    AppNotice {
+      objectName: "appTrouble"
+      s: page.s
+      tone: "alert"
+      words: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+    }
+    AppNotice { objectName: "revokeSaid"; s: page.s; words: page.notes[agentBox.a.id] || "" }
+    AppConfirm {
+      id: confirmBox
+      objectName: "appConfirm"
+      s: page.s
+      visible: page.asking !== null && page.asking.id === agentBox.a.id
+      words: page.asking !== null ? page.asking.why : ""
+      rows: page.asking !== null ? page.asking.rows : []
+      confirmText: page.asking === null ? "" : page.asking.request.op === "reset" ? "Start again" : page.asking.approval ? "Approve anyway" : "Change it anyway"
+      onConfirmed: page.confirmAsked()
+      onCancelled: page.asking = null
+    }
+
+    AppAlso { page: page; a: agentBox.a; width: parent.width }
+
+    // Its saved choices cannot be used, and the one way on from there.
+    AppNotice {
+      id: choicesNotice
+      objectName: "appChoices"
+      s: page.s
+      tone: "alert"
+      readonly property bool lost: agentBox.approved && ["missing", "unreadable"].indexOf(agentBox.choiceWord) >= 0
+      // Waiting to be approved, none are saved yet; lost ones say so when asked.
+      readonly property bool lostWaiting: agentBox.a.state !== "refused" && !agentBox.approved
+          && (agentBox.choiceWord === "unreadable" || (page.trouble !== null && page.trouble.id === agentBox.a.id
+                                                       && ["missing", "unreadable"].indexOf(page.trouble.code) >= 0))
+      words: lostWaiting ? "Its earlier choices can't be used. Start them again, then approve it."
+             : !agentBox.approved ? ""
+             : lost ? "It can't start: " + page.plain(agentBox.a.choices.why).slice(0, 300) + ". Its rules were in there too, so it stays stopped until you start its choices again."
+             : agentBox.choiceWord === "old" ? "It can't start: " + page.plain(agentBox.a.choices.why).slice(0, 300) + "."
+             : agentBox.choiceWord === "misfit" ? "It can't start until you choose again: " + page.misfitWords(agentBox.a) + "."
+             : page.readyOf(agentBox.a).ok || !page.agentStops(agentBox.a) ? "" : "It can't start: " + page.readyOf(agentBox.a).why.slice(0, 300) + "."
+      action: lost || lostWaiting ? "Start again" : agentBox.approved && agentBox.choiceWord === "old" ? "Use its new settings page" : ""
+      actionReason: page.changing !== null ? "Saving…" : !page.reportOk ? "The list could not be read just now." : page.s.serviceActive ? "" : page.offWords
+      onActed: page.change(agentBox.a.id, { op: choicesNotice.lost || choicesNotice.lostWaiting ? "reset" : "start", fingerprint: agentBox.a.fingerprint }, null)
+    }
+
+    AppApproval { page: page; a: agentBox.a; width: parent.width; visible: !agentBox.approved }
+    AppAccess { page: page; a: agentBox.a; width: parent.width; visible: page.accessOpen && page.entryOf(agentBox.a.id) !== null }
+    AppApproval { page: page; a: agentBox.a; width: parent.width; visible: agentBox.approved && page.accessOpen }
+
+    // --- its own settings: ui/parts draws them, this page runs what they ask for -------------
+    AppProposal {
+      s: page.s
+      agent: agentBox.a
+      request: page.proposal
+      width: parent.width
+      height: implicitHeight
+      onAnswered: function(verdict) { page.proposalAnswered(verdict) }
+    }
+    AppNotice { objectName: "appLocked"; s: page.s; words: page.lockedWhy(agentBox.a) }
+    SettingsSections {
+      id: sections
+      objectName: "appSections"
+      width: parent.width
+      visible: !!agentBox.a.settings
+      s: page.s
+      agent: agentBox.a
+      shared: page.report !== null && page.report.shared ? page.report.shared : ({ neverTouch: [], state: "ok", why: "" })
+      canChange: agentBox.approved && ["ok", "misfit"].indexOf(agentBox.choiceWord) >= 0 && page.reportOk
+                 && page.changing === null && page.s.serviceActive
+      item: page.item
+      settled: page.settled
+      onChanged: function(values, item, rev) {
+        var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
+        if (item !== "") r.item = item
+        page.change(agentBox.a.id, r, null)
+      }
+      onActed: function(does, item) {
+        var r = { op: "do", fingerprint: agentBox.a.fingerprint, does: does }
+        if (item !== "") r.item = item
+        page.change(agentBox.a.id, r, null)
+      }
+      onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null) }
+      onAdded: function(words) { page.tell(agentBox.a.id, words) }
+      onItemPicked: function(item) { page.itemPicked = item }
+    }
+    AppSettingsPlain { page: page; a: agentBox.a; visible: !!agentBox.a.settings && sections.implicitHeight === 0 }
+
+    AppLast { page: page; a: agentBox.a; width: parent.width }
+    AppDid { page: page; a: agentBox.a; width: parent.width }
+  }
+  // The change it proposes when talked to, and the answer: the card's owner in
+  // Settings.qml fills the first and hears the second.
+  property var proposal: null
+  signal proposalAnswered(string verdict)
+  // Not ready for a reason that AppAlso does not already say.
+  function agentStops(a) { return a.state === "approved" && (page.alsoLoadsOf(a) === null || page.alsoLoadsOf(a).accepted) }
+  function misfitWords(a) {
+    return list(a.choices.misfit).map(function(m) {
+      var p = page.partOf(a, m.key)
+      return (p ? plain(p.label) : String(m.key)) + " (" + plain(m.why) + ")"
+    }).join(", ").slice(0, 400)
+  }
 
   // --- the tab as a whole: what is approved, and the wake phrases -------------------------------
   Card {
+    id: overallCard
     objectName: "appAgentApprovals"
     width: parent.width
-    title: "Approvals"
+    title: "Approvals and wake phrases"
     subtitle: page.report === null ? "Reading the application agents…"
-              : page.rows.length === 0 ? "None yet."
+              : page.rows.length === 0 ? (page.reportOk ? "None yet." : "")
               : page.rows.filter(function(r) { return r.state === "approved" }).length + " of " + page.rows.length +
                 " approved. Approving is only ever done here; an edited manifest waits for you again."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
 
-    Text {
-      width: parent.width
-      visible: !page.reportOk && page.report !== null
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "They could not be read: " + (page.report && page.report.why ? String(page.report.why).slice(0, 300) : "unknown") + ". Nothing can be approved until they can."
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      width: parent.width
-      visible: page.report !== null && page.reportOk && page.rows.length === 0 && page.refusedFolders.length === 0
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Make one from the recipe (docs/app-agents/recipe.md): a folder holding manifest.json and its instructions, saved in " +
-            (page.folder !== "" ? page.folder : "the folder above") + ". It appears here to be approved."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
+    AppText { s: page.s; tone: "dim"; wrapMode: Text.WrapAnywhere; text: "Folder: " + (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") }
     Text {
       width: parent.width
       visible: page.listBytes(page.approvals) > page.capBytes * 0.75
@@ -573,16 +1201,6 @@ Column {
       font.pixelSize: Style.font.caption
     }
 
-    Text {
-      width: parent.width
-      visible: page.writeNote !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: page.writeNote
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
     // The wake phrases: shown only while there is something to say, and
     // gone with its cause (a derived list, not a remembered flag).
     Column {
@@ -624,6 +1242,7 @@ Column {
       width: parent.width
       spacing: Style.space(4)
       ActionButton {
+        id: wakeButton
         objectName: "wakeCheckButton"
         text: page.wakeRunning ? "Checking the wake phrases…" : "Check the wake phrases"
         bordered: true
@@ -704,18 +1323,9 @@ Column {
     }
   }
 
-  // --- one card per manifest --------------------------------------------------------------------
-  Repeater {
-    model: page.rows
-    delegate: AgentCard {
-      required property var modelData
-      a: modelData
-      width: page.width
-    }
-  }
-
   // --- what cannot be a card -----------------------------------------------------------------------
   Card {
+    objectName: "refusedFolders"
     visible: page.refusedFolders.length > 0
     width: parent.width
     title: "Folders it cannot use"
@@ -779,509 +1389,16 @@ Column {
     }
   }
 
-  // --- the card -------------------------------------------------------------------------------------
-  component AgentCard: Card {
-    id: card
-
-    property var a
-    readonly property string aid: a.id
-    readonly property bool approved: a.state === "approved"
-    readonly property bool hasEntry: page.entryOf(aid) !== null
-    readonly property bool listening: page.listenOf(aid)
-    readonly property var links: page.list(a.links)
-    readonly property string refusal: page.approveRefusal(a)
-    readonly property bool canApprove: (a.state === "unapproved" || a.state === "changed")
-    readonly property var backend: a.backend && typeof a.backend === "object" ? a.backend : null
-    readonly property var also: page.alsoLoadsOf(a)
-    // Told to keep to its job, not made to (a program with no guard of ours).
-    // Its suggested model and effort, while it runs on the program they are for.
-    readonly property var suggested: a.asks && a.asks.model && (!backend || backend.program === a.asks.model.program) ? a.asks.model : ({})
-    readonly property bool focusedOnly: backend !== null && backend.focused === true
-    readonly property string askedLevel: a.asks && typeof a.asks.level === "string" ? a.asks.level : "ask"
-    // Only Agent Voice's own word for it reaches the screen: a level that is not
-    // one of ours reads "unknown", whatever the manifest says.
-    readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
-    readonly property string stillReach: focusedOnly ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
-    property bool tableOpen: false
-    property bool didAll: false
-
-    objectName: "app:" + aid
-    title: a.name !== "" ? a.name : aid
-    subtitle: aid + (a.wakePhrase ? " · wake phrase “" + a.wakePhrase + "”" : "")
-    foreground: page.s.foreground
-    accent: page.s.accent
-    fontFamily: page.s.fontFamily
-
-    // The state and what to do about it, first: the next step is on the card.
-    Row {
-      spacing: Style.space(8)
-      Pill {
-        text: card.approved ? "Approved" : card.a.state === "changed" ? "Changed since approved"
-              : card.a.state === "refused" ? "Refused" : "Waiting for approval"
-        tone: card.approved ? "active" : card.a.state === "unapproved" ? "busy" : "alert"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-      }
-      Pill {
-        visible: card.approved && card.a.granted && card.a.granted.level
-        text: card.a.granted ? "level: " + card.a.granted.level : ""
-        tooltip: "What you granted it. An agent never gets more than it asked for."
-        foreground: page.s.foreground
-        accent: page.s.accent
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-      }
-      Pill {
-        objectName: "focused:" + card.aid
-        visible: card.focusedOnly && card.a.state !== "refused"
-        text: "Focused"
-        tone: "busy"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        urgent: page.s.urgent
-        fontFamily: page.s.fontFamily
-      }
-    }
-    Text {
-      width: parent.width
-      visible: card.a.job !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: card.a.job
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.body
-    }
-    Text {
-      width: parent.width
-      visible: card.focusedOnly && card.a.state !== "refused"
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Focused, not enforced: it is told to keep to this job, but nothing makes it."
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    // Why it is refused or not approved (Agent Voice's own sentence).
-    Text {
-      width: parent.width
-      visible: card.a.why !== "" && card.a.state !== "unapproved"
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "⚠  " + String(card.a.why).slice(0, 400)
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    // --- what it asks for, against what was approved -----------------------------------
-    Text {
-      width: parent.width
-      visible: card.a.asks !== null
-      textFormat: Text.PlainText
-      text: card.approved ? "Asks for, as approved" : card.a.state === "changed" ? "Asks for now, against what you approved" : "Asks for"
-      color: page.s.foreground
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-      font.bold: true
-    }
-    Repeater {
-      model: card.a.asks ? page.askRows(card.a) : []
-      delegate: Column {
-        id: arow
-        required property var modelData
-        width: parent ? parent.width : 0
-        spacing: Style.space(1)
-        Row {
-          width: parent.width
-          spacing: Style.space(8)
-          Text {
-            id: albl
-            width: Style.space(96)
-            textFormat: Text.PlainText
-            text: arow.modelData.label
-            color: page.s.dim
-            font.family: page.s.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-          Text {
-            width: parent.width - albl.width - parent.spacing
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-            text: arow.modelData.asks
-            color: arow.modelData.differs ? page.s.urgent : page.s.foreground
-            font.family: page.s.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-        Text {
-          x: Style.space(104)
-          width: parent.width - Style.space(104)
-          visible: arow.modelData.differs
-          wrapMode: Text.WordWrap
-          textFormat: Text.PlainText
-          text: "You approved: " + arow.modelData.was
-          color: page.s.dim
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-      }
-    }
-    Text {
-      width: parent.width
-      visible: card.a.state === "unapproved" && card.a.asks !== null
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Nothing is granted yet. Approving grants exactly this, for the files as they are now (fingerprint " + String(card.a.fingerprint).slice(0, 8) + "…)."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-
-    // --- the backend support table (G1 item 11) ---------------------------------------------
-    Column {
-      width: parent.width
-      spacing: Style.space(4)
-      visible: card.backend !== null && card.a.state !== "refused"
-      Text {
-        width: parent.width
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: card.backend === null ? "" : card.backend.ok && card.focusedOnly
-              ? "Runs on " + card.backend.program + ", for you only and always at Ask. No other agent can use it there."
-              : card.backend.ok
-              ? "Runs on " + card.backend.program + ", which can enforce everything it asks for."
-              : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
-        color: card.backend !== null && card.backend.ok ? page.s.dim : page.s.urgent
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      TextLink {
-        text: card.tableOpen ? "Hide what each program enforces" : "Show what each program enforces"
-        accessibleName: (card.tableOpen ? "Hide" : "Show") + " the backend table for " + card.aid
-        foreground: page.s.foreground
-        accent: page.s.accent
-        onActivated: card.tableOpen = !card.tableOpen
-      }
-      Column {
-        id: table
-        width: parent.width
-        visible: card.tableOpen && card.backend !== null
-        spacing: Style.space(2)
-        readonly property real labelW: width * 0.34
-        readonly property real colW: (width - labelW) / 2
-        Row {
-          Text { width: table.labelW; textFormat: Text.PlainText; text: "Rule"; color: page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-          Text { width: table.colW; textFormat: Text.PlainText; text: "For you"; color: page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-          Text { width: table.colW; textFormat: Text.PlainText; text: "For other agents"; color: page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-        }
-        Repeater {
-          model: card.backend !== null ? page.ruleOrder : []
-          delegate: Row {
-            id: rule
-            required property var modelData
-            Text { width: table.labelW; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: page.ruleNames[rule.modelData] || rule.modelData; color: page.s.foreground; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-            Text { width: table.colW; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: page.cell(card.backend.person, rule.modelData); color: page.cellOk(card.backend.person, rule.modelData) ? page.s.foreground : page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-            Text { width: table.colW; wrapMode: Text.WordWrap; textFormat: Text.PlainText; text: page.cell(card.backend.callers, rule.modelData); color: page.cellOk(card.backend.callers, rule.modelData) ? page.s.foreground : page.s.dim; font.family: page.s.fontFamily; font.pixelSize: Style.font.caption }
-          }
-        }
-      }
-    }
-
-    // --- what a focused agent did, by its program's own report ------------------------------
-    Column {
-      width: parent.width
-      spacing: Style.space(2)
-      visible: card.focusedOnly && card.approved
-      Text {
-        width: parent.width
-        textFormat: Text.PlainText
-        text: "What it reported doing"
-        color: page.s.foreground
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-      }
-      Text {
-        width: parent.width
-        visible: page.list(card.a.did).length === 0
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: "Nothing yet. Each file, search and command it reports shows here after a turn."
-        color: page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Repeater {
-        // Newest first.
-        model: page.list(card.a.did).slice(-(card.didAll ? 12 : 4)).reverse()
-        delegate: Text {
-          required property var modelData
-          width: parent ? parent.width : 0
-          wrapMode: Text.Wrap
-          textFormat: Text.PlainText
-          text: page.didLine(modelData)
-          color: page.plain(modelData.outside) !== "" ? page.s.urgent : page.s.dim
-          font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-      }
-      TextLink {
-        visible: page.list(card.a.did).length > 4
-        text: card.didAll ? "Show fewer" : "Show more"
-        accessibleName: text + " of what " + card.aid + " reported doing"
-        foreground: page.s.foreground
-        accent: page.s.accent
-        onActivated: card.didAll = !card.didAll
-      }
-    }
-
-    // --- what Claude Code also reads (G1 item 26 part 4) --------------------------------------
-    // The one sentence naming the files approval does not cover, accepted with
-    // the approval (or, once approved, with Accept): until then it does not
-    // start on Claude Code.
-    Column {
-      width: parent.width
-      spacing: Style.space(4)
-      visible: card.also !== null && card.a.state !== "refused"
-      Text {
-        width: parent.width
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        // Whole, never cut: Approve and Accept save the digest of exactly this.
-        text: card.also !== null ? card.also.sentence : ""
-        color: page.s.foreground
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      Text {
-        width: parent.width
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
-        text: card.also === null ? ""
-              : card.canApprove ? "Approving also accepts these."
-              : card.also.accepted ? "You accepted these."
-              : "⚠  Not accepted yet, so it does not start on Claude Code."
-        color: card.also !== null && !card.canApprove && !card.also.accepted ? page.s.urgent : page.s.dim
-        font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
-      }
-      ActionButton {
-        objectName: "acceptalso:" + card.aid
-        visible: card.also !== null && card.approved && !card.also.accepted
-        text: "Accept these"
-        bordered: true
-        tooltipText: "Lets it start on Claude Code, which also reads the files named above."
-        foreground: page.s.foreground
-        accent: page.s.accent
-        fontFamily: page.s.fontFamily
-        onClicked: page.acceptAlsoLoads(card.a)
-      }
-    }
-
-    // --- approve --------------------------------------------------------------------------
-    Row {
-      visible: card.canApprove
-      spacing: Style.space(8)
-      ActionButton {
-        objectName: "approve:" + card.aid
-        text: card.a.state === "changed" ? "Approve the changes" : "Approve"
-        bordered: true
-        selected: card.refusal === ""
-        enabled: card.refusal === ""
-        opacity: enabled ? 1 : 0.5
-        tooltipText: card.refusal !== "" ? card.refusal
-                     : "Grants what is listed above, for these files exactly." + (card.also !== null ? " Also accepts what Claude Code reads beside them, named above." : "")
-        foreground: page.s.foreground
-        accent: page.s.accent
-        fontFamily: page.s.fontFamily
-        onClicked: page.approve(card.a)
-      }
-    }
-    Text {
-      width: parent.width
-      visible: card.canApprove && card.refusal !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: card.refusal
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-
-    // --- its model: the person's, not the manifest's (G1 item 8) ------------------------------
-    SettingRow {
-      objectName: "appmodel:" + card.aid
-      visible: card.hasEntry
-      width: parent.width
-      stacked: true
-      label: "Runs on"
-      hint: card.hasEntry ? "Empty uses the manifest's suggestion. Changing it needs no new approval; whether the program can run it shows above."
-            : "Yours to choose once it is approved."
-      disabledReason: card.hasEntry ? "" : "Approve it first."
-      foreground: page.s.foreground
-      accent: page.s.accent
-      fontFamily: page.s.fontFamily
-      Flow {
-        width: parent.width
-        spacing: Style.space(8)
-        Dropdown {
-          width: Style.space(230)
-          showLabel: false
-          options: [{ value: "", label: "Its suggestion" + (card.a.asks && card.a.asks.model && card.a.asks.model.program ? " (" + card.a.asks.model.program + ")" : "") }]
-                   .concat(page.s.programOptions.filter(function(o) { return o.value !== "omarchy" }))
-          value: card.hasEntry ? page.plain(page.entryOf(card.aid).program) : ""
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onChanged: function(v) { page.setChoice(card.aid, "program", v) }
-        }
-        ModelPicker {
-          models: page.s.agentModelChoices(card.hasEntry ? page.plain(page.entryOf(card.aid).program) : "", card.hasEntry ? page.plain(page.entryOf(card.aid).model) : "")
-          model: card.hasEntry ? page.plain(page.entryOf(card.aid).model) : ""
-          modelPlaceholder: card.suggested.model ? card.suggested.model + " (its suggestion)" : "default model"
-          efforts: page.s.effortChoices(page.efforts)
-          effort: card.hasEntry ? page.plain(page.entryOf(card.aid).effort) : ""
-          effortPlaceholder: card.suggested.effort || "default"
-          foreground: page.s.foreground
-          accent: page.s.accent
-          fontFamily: page.s.fontFamily
-          onModelCommitted: function(v) { if (v !== "__other__") page.setChoice(card.aid, "model", v) }
-          onEffortCommitted: function(v) { page.setChoice(card.aid, "effort", v) }
-        }
-      }
-    }
-
-    Text {
-      width: parent.width
-      visible: !card.hasEntry && card.a.state !== "refused"
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: "Once approved, you choose here what it runs on and whether its wake phrase is listened for."
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-
-    SettingRow {
-      objectName: "applevel:" + card.aid
-      visible: card.hasEntry && card.approved
-      width: parent.width
-      stacked: true
-      label: "Permission it gets"
-      hint: "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + card.backend.program + " it always gets ask first." : ". You can give it that or less; it never gets more.")
-      foreground: page.s.foreground
-      accent: page.s.accent
-      fontFamily: page.s.fontFamily
-      Flow {
-        width: parent.width
-        Dropdown {
-          width: Style.space(230)
-          showLabel: false
-          options: (card.focusedOnly ? ["ask"] : page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: page.levelLabel(l) } })
-          value: card.focusedOnly ? "ask" : card.hasEntry ? page.grantedLevel(page.entryOf(card.aid), card.askedLevel) : card.askedLevel
-          foreground: page.s.foreground
-          fontFamily: page.s.fontFamily
-          onChanged: function(v) { page.setLevel(card.aid, card.askedLevel, v) }
-        }
-      }
-    }
-
-    // --- reached by voice, by link, or only by typing -------------------------------------------
-    ToggleRow {
-      objectName: "applisten:" + card.aid
-      visible: card.hasEntry
-      width: parent.width
-      label: "Listen for its wake phrase"
-      hint: !card.hasEntry ? "Yours to choose once it is approved."
-            : card.listening ? "Off takes “" + card.a.wakePhrase + "” out of the wake engine. " + card.stillReach
-            : "Not listening for “" + card.a.wakePhrase + "”. " + card.stillReach
-      disabledReason: card.hasEntry ? "" : "Approve it first."
-      checked: card.listening
-      foreground: page.s.foreground
-      accent: page.s.accent
-      fontFamily: page.s.fontFamily
-      onToggled: page.setListen(card.aid, !card.listening)
-    }
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      visible: card.approved || card.links.length > 0
-      text: card.links.length > 0
-            ? (card.focusedOnly && card.approved ? "Linked, but counting for nothing while it is focused, not enforced: "
-               : card.approved ? "Linked to it: " : "Linked, but counting for nothing until you approve it again: ") + page.linkedWords(card.a) + "."
-            : card.focusedOnly ? "Only you can use it: a link counts for nothing while it is focused, not enforced."
-            : "No agent is linked to it, so none can ask it anything. Link one on the Crew map."
-      color: card.links.length > 0 ? page.s.foreground : page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Text {
-      width: parent.width
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      visible: card.approved && !card.listening && card.links.length === 0
-      text: "Only typing reaches it: nobody listens for its wake phrase and no agent is linked."
-      color: page.s.urgent
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    TextLink {
-      visible: card.approved && card.links.length === 0 && !card.focusedOnly
-      text: "Open the Crew map"
-      accessibleName: "Open the Crew map to link " + card.aid
-      foreground: page.s.foreground
-      accent: page.s.accent
-      onActivated: page.s.goTo("crew", "", "")
-    }
-
-    // --- revoke and remove --------------------------------------------------------------------------
-    Flow {
-      width: parent.width
-      spacing: Style.space(8)
-      DangerButton {
-        objectName: "revoke:" + card.aid
-        visible: card.hasEntry
-        text: "Revoke"
-        question: "Revoke the approval of " + (card.a.name || card.aid) + "? Its Crew map links go with it."
-        confirmText: "Revoke"
-        maxWidth: card.width - Style.space(24)
-        busy: page.job !== null
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onConfirmed: page.revokeAgent(card.aid)
-      }
-      DangerButton {
-        objectName: "remove:" + card.aid
-        text: "Remove"
-        question: "Remove " + (card.a.name || card.aid) + "? It is revoked, its Crew map links go with it, and its folder moves to the trash."
-        confirmText: "Remove"
-        maxWidth: card.width - Style.space(24)
-        busy: page.job !== null
-        foreground: page.s.foreground
-        fontFamily: page.s.fontFamily
-        onConfirmed: page.removeAgent(card.aid)
-      }
-    }
-    Text {
-      width: parent.width
-      visible: text !== ""
-      wrapMode: Text.WordWrap
-      textFormat: Text.PlainText
-      text: page.notes[card.aid] || ""
-      color: page.s.dim
-      font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-  }
-
   // --- how the card shows a manifest ---------------------------------------------------------------------
   readonly property var levelWords: ({ ask: "ask (asks before it changes anything)",
                                        edits: "edits (changes files in its own scope without asking)",
                                        trusted: "trusted (runs without asking)" })
   function fmtLevel(v) { return typeof v === "string" ? (page.levelWords[v] || v) : "" }
   function fmtList(v) { return isList(v) ? (v.length ? list(v).map(String).join(", ") : "none") : "" }
+  readonly property var optionalRows: ["May ask", "Watches", "Pictures of windows", "Rules it is held to"]
+  function fmtWatches(m) { return m && m.watches && typeof m.watches === "object" ? fmtList(list(m.watches.kinds)) : "none" }
+  function fmtPictures(m) { return m && m.watches && m.watches.pictures === true ? "yes, it may look at pictures of the windows it watches" : "none" }
+  function fmtRules(v) { return fmtList(list(v).map(function(r) { return r && r.label })) }
   function fmtSkills(v) {
     if (!isList(v)) return ""
     if (!v.length) return "none"
@@ -1316,6 +1433,10 @@ Column {
       ["Tools", page.fmtList(k.tools), w ? page.fmtList(w.tools) : null],
       ["Skills", page.fmtSkills(k.skills), w ? page.fmtSkills(w.skills) : null],
       ["Changes it makes", page.fmtChanges(k.changes), w ? page.fmtChanges(w.changes) : null],
+      ["May ask", page.fmtList(page.list(a.mayAsk)), w ? page.fmtList(page.list(w.asks)) : null],
+      ["Watches", page.fmtWatches(a.manifest), w ? page.fmtWatches(w) : null],
+      ["Pictures of windows", page.fmtPictures(a.manifest), w ? page.fmtPictures(w) : null],
+      ["Rules it is held to", page.fmtRules(a.settings ? a.settings.rules : []), w ? page.fmtRules(a.approvedRules) : null],
       ["Secrets", page.fmtExcluded(k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
       ["Notes", plain(k.notes), w ? plain(w.notes) : null],
       ["Replies", page.fmtReply(k.reply), w ? page.fmtReply(w.reply) : null],
@@ -1324,14 +1445,17 @@ Column {
     var out = []
     for (var i = 0; i < defs.length; i++) {
       var was = defs[i][2]
+      // Only what it has, or had: most agents ask nobody and watch nothing.
+      if (page.optionalRows.indexOf(defs[i][0]) >= 0 && defs[i][1] === "none" && (was === null || was === "none")) continue
       out.push({ label: defs[i][0], asks: defs[i][1], was: was === null ? "" : was,
                  differs: a.state === "changed" && was !== null && was !== defs[i][1] })
     }
     // What the manifest says about itself, only when it changed.
     if (a.state === "changed" && w) {
-      var self = [["Name", a.name, w.name], ["Wake phrase", a.wakePhrase, w.wakePhrase], ["Job", a.job, w.job]]
+      var self = [["Name", a.name, w.name], ["Wake phrase", a.wakePhrase, w.wakePhrase], ["Job", a.job, w.job],
+                  ["About", a.about, w.about], ["Example", a.say, w.say], ["On its card", a.short, w.short]]
       for (var j = 0; j < self.length; j++)
-        if (typeof self[j][2] === "string" && self[j][2] !== self[j][1])
+        if (typeof self[j][2] === "string" && self[j][1] !== undefined && self[j][2] !== self[j][1])
           out.push({ label: self[j][0], asks: String(self[j][1]), was: self[j][2], differs: true })
     }
     return out

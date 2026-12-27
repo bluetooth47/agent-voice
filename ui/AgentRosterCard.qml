@@ -22,6 +22,8 @@ Rectangle {
   property string name: ""
   property string wake: ""
   property string status: ""
+  // One dim line under the name, for what the agent is for.
+  property string line: ""
   // "idle", "active" or "busy", as StatusCard.
   property string tone: "idle"
   // [{ text, tone, tooltip }]
@@ -275,9 +277,19 @@ Rectangle {
       }
     }
 
+    Text {
+      width: parent.width
+      visible: !card.slim && card.line !== ""
+      text: card.line
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: card.dim
+      font.family: card.fontFamily
+      font.pixelSize: Style.font.caption
+    }
     Flow {
       width: parent.width
-      visible: !card.compact && !card.slim
+      visible: !card.compact && !card.slim && (card.chips || []).length > 0
       spacing: Style.space(4)
       Repeater {
         model: card.chips
