@@ -228,7 +228,7 @@ moves. `--arg '{"page":"agents","agent":"main"}'` opens a page, `popup`
 draws the bar widget's popup with no bar behind it, and `clicks` drives
 real controls and logs what each one wrote. `--state FILE` draws it as if
 the service were running with that state file (`bench/preview/states/
-showcase.json` is the one the README's `docs/images/hero-popup.png` was made
+showcase.json` is the one the README's `docs/images/hero-popup-2.png` was made
 from): the file goes into a scratch runtime directory and `agentvoice` becomes a stub that only answers
 `is-active`. It never takes the keyboard (Exclusive focus is rewritten to None in
 its copies) and never writes shell.json (`omarchy bar set` is stubbed to a
@@ -396,7 +396,7 @@ a skill switched off is switched off where the CLI looks too
 that cannot be read switches off every one the CLI finds.
 
 **A flag the person adds is still a flag.** Since M17 an agent's program can
-be given extra flags and environment variables (Agent details → Advanced),
+be given extra flags and environment variables (the Agents page's Advanced tab),
 and one of either switches the guard off: `--bare` and `--safe-mode` start
 Claude Code with no hooks, `CLAUDE_CODE_SIMPLE=1` does the same, `PYTHONPATH`
 loads code into the hook itself, `ANTHROPIC_BASE_URL` sends the key
