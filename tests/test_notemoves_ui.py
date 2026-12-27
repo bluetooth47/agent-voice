@@ -291,7 +291,7 @@ var out = [pendingCombine, note]; read(); out.push(pendingCombine.changes, pendi
 combineNotes(pendingCombine); out.push(combiner.command.slice(11)); answer({action: "combine"}); read();
 console.log(JSON.stringify(out.concat([landed, pendingCombine])));""")
     assert got == [None, "Not combined: b has changed",        # not on the old reading
-                   "b has new text; b is now locked", True, False, "",
+                   ["b has new text", "b is now locked"], True, False, "",
                    ["--rev", "3", "--was", "main", "--json"], ["main/a"], None]
 
 
@@ -307,6 +307,16 @@ def test_a_refused_combine_is_not_asked_again_when_it_cannot_be_done(after, why)
 combineNotes(pendingCombine); answer({error: {code: "changed", message: "b has changed"}}); """ + after + """
 console.log(JSON.stringify([pendingCombine === null ? null : pendingCombine.changes, note, combiner.running]));""")
     assert got == [None, why, False]
+
+
+@node
+def test_an_undo_after_a_refused_combine_keeps_its_own_answer():
+    """Review: the question put again cleared why the undo was refused."""
+    got = run_js(MOVER, COMBINERS + ["undoLast", "undone"], "var undoer = {running: false, done: true};" + COMBINE + """
+last = {op: "x"}; combineNotes(pendingCombine); last = {op: "x"}; answer({error: {code: "changed", message: "b has changed"}});
+undoLast(); undoer.running = false; undoer.out = JSON.stringify({error: {message: "it has changed"}}); undone(); read();
+console.log(JSON.stringify([pendingCombine, note]));""")
+    assert got == [None, "Not undone: it has changed"]
 
 
 @node

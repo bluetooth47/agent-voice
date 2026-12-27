@@ -158,14 +158,14 @@ Column {
                        names: parts.map(function(x) { return x.name }),
                        parts: parts.map(function(x) { return { name: x.name, rev: x.rev, readers: x.readers,
                                                                locked: x.locked === true, tainted: x.tainted === true } }),
-                       changes: changes || "",
+                       changes: changes || [],
                        others: parts.slice(1).map(function(x) { return x.name }),
                        readers: reading.who(parts[0].readers),
                        tainted: parts.some(function(x) { return x.tainted === true }),
                        locked: parts.some(function(x) { return x.locked === true }) }
   }
   // What the last reading says of the notes a question was about that the
-  // question did not, in words; "" when nothing.
+  // question did not, in words: one entry for each.
   function changesSince(c) {
     var out = []
     c.parts.forEach(function(was) {
@@ -178,7 +178,7 @@ Column {
       if ((n.tainted === true) !== was.tainted)
         out.push(was.name + (was.tainted ? " is no longer marked as web text" : " may now contain text from web pages"))
     })
-    return out.join("; ")
+    return out
   }
   // A question about notes that have changed since is taken back, not
   // answered; one already answered and refused is put again.
@@ -190,16 +190,16 @@ Column {
       var now = changesSince(r.asked), here = parts.indexOf(null) < 0
       refused = null
       if (here && parts.every(function(n) { return reading.readersArg(n.readers) === reading.readersArg(parts[0].readers) }))
-        askCombine(parts, now || r.why)
+        askCombine(parts, now.length > 0 ? now : [r.why])
       // Asked again it would be refused again.
-      else if (now !== "") note = "Not combined: " + now + "." + (here ? " Only notes with the same readers can be combined." : "")
+      else if (now.length > 0) note = "Not combined: " + now.join("; ") + "." + (here ? " Only notes with the same readers can be combined." : "")
       return
     }
     if (pendingCombine === null) return
     var what = changesSince(pendingCombine)
-    if (what === "") return
+    if (what.length === 0) return
     pendingCombine = null
-    note = "Not combined: " + what + ", since you were asked. Look again, then combine."
+    note = "Not combined: " + what.join("; ") + ", since you were asked. Look again, then combine."
   }
   Connections {
     target: mover.reading
@@ -246,7 +246,7 @@ Column {
   }
   function undoLast() {
     if (last === null || busy) return
-    note = ""; said = ""
+    note = ""; said = ""; refused = null
     undoer.out = ""; undoer.errText = ""; undoer.done = false
     undoer.scope = scope
     undoer.command = ["agentvoice", "notes", "undo", last.op, "--json"]
@@ -341,10 +341,15 @@ Column {
     title: mover.pendingCombine === null ? ""
            : "Combine " + mover.pendingCombine.names.length + " notes into " + mover.pendingCombine.into + "?"
     lines: mover.pendingCombine === null ? []
-           : (mover.pendingCombine.changes === "" ? [] : [{ label: "Changed since", value: mover.pendingCombine.changes }]).concat([
+           : mover.pendingCombine.changes.map(function(c) { return { label: "Changed since", value: c } }).concat([
              { label: "Kept", value: mover.pendingCombine.into },
-             { label: "Added under it", value: mover.pendingCombine.others.join(", ") +
-                                               ", each under its topic as a heading" },
+             { label: "Added under it", value: mover.pendingCombine.others.slice(0, 4).join(", ") +
+                                               (mover.pendingCombine.others.length > 4 ? "," : ", each under its topic as a heading") }],
+             // A few to a line: the card cuts a long value short.
+             mover.pendingCombine.others.slice(4).map(function(n, i, all) {
+               return i % 4 > 0 ? null : { label: "and", value: all.slice(i, i + 4).join(", ") +
+                                                            (i + 4 < all.length ? "," : ", each under its topic as a heading") }
+             }).filter(function(x) { return x !== null }), [
              { label: "Read by", value: mover.pendingCombine.readers },
              { label: "Afterwards", value: "Only " + mover.pendingCombine.into + " is listed. Each other " +
                                            "note's past versions stay, and Earlier notes can put it back." }])

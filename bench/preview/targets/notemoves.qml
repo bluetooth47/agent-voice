@@ -303,7 +303,7 @@ ShellRoot {
       step("refused where a note is not as it was shown, and asked again with what changed", function() {
              mover().pendingCombine.parts[1].rev--        // as if compost had been written since
              click(button("Combine"), "Combine") },
-           function() { return mover().pendingCombine !== null && mover().pendingCombine.changes === "compost has new text" &&
+           function() { return mover().pendingCombine !== null && mover().pendingCombine.changes.join() === "compost has new text" &&
                                says("compost has new text") && note("sora", "compost") !== null })
       step("combined, the other under Earlier notes", function() { click(button("Combine"), "Combine") },
            function() { return note("sora", "compost") === null && panel().goneList.length === 1 })
