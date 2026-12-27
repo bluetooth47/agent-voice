@@ -84,6 +84,13 @@ def test_the_search_box_never_assigns_the_note_it_is_given():
     assert 'onTyped: root.searchNote = ""' in (ROOT / "Settings.qml").read_text()
 
 
+def test_a_result_left_behind_is_dropped():
+    src = (ROOT / "Settings.qml").read_text()
+    step = src[src.index("function revealStep()"):src.index("var target = scope ?")]
+    assert "[detailsTab, detailsAgent, communalTab]" in step
+    assert "else if (where !== revealWhere) { revealing = null; return }" in step
+
+
 def test_the_guide_opens_the_agent_a_control_is_on():
     named = [e for e in ENTRIES if e.get("agent") and ("key" in e or "action" in e)]
     assert named

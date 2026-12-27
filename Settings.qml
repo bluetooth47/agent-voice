@@ -1827,6 +1827,8 @@ Item {
   // giving up says so, under the search box.
   property var revealing: null
   property int revealTries: 0
+  // The tab and agent the result's page opened on.
+  property string revealWhere: ""
   property string searchNote: ""
   // The agents as search lists them: the main one first, as "main".
   readonly property var searchAgents: {
@@ -1855,6 +1857,7 @@ Item {
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
     revealing = r
     revealTries = 0
+    revealWhere = ""
     revealTimer.restart()
   }
   // Whether an endpoint answers for this agent ("main", "" or an id).
@@ -1900,12 +1903,12 @@ Item {
   }
   function revealStep() {
     var r = revealing
-    // Gone elsewhere while it was being looked for: another page, or on
-    // Agents another tab or agent.
-    var left = r && String(r.page) === "agents"
-               && ((String(r.tab || "") !== "" && detailsTab !== String(r.tab))
-                   || (String(r.agent || "") !== "" && detailsAgent !== String(r.agent)))
-    if (!r || !opened || mode !== "settings" || page !== String(r.page) || left) { revealing = null; return }
+    if (!r || !opened || mode !== "settings" || page !== String(r.page)) { revealing = null; return }
+    // Another tab or agent picked while it was being looked for: the person
+    // has gone elsewhere, and the result is dropped.
+    var where = [detailsTab, detailsAgent, communalTab].join("/")
+    if (revealWhere === "") revealWhere = where
+    else if (where !== revealWhere) { revealing = null; return }
     var top = pageLoader.item
     var scope = top
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
