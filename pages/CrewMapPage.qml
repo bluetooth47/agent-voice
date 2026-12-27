@@ -1417,6 +1417,13 @@ Column {
     var words = { off: "off", ask: "ask me first", announce: "announce", allow: "quietly" }
     return words.hasOwnProperty(a.collaboration) ? words[a.collaboration] : words.ask
   }
+  // The same, said: the level is what it may hand on, so one that is switched
+  // off, or whose program can only be asked, says that instead.
+  function handsWords(a) {
+    if (isOff(a.agentId)) return "switched off"
+    var h = handsOn(a)
+    return h !== "cannot" ? h : a.program === "" ? "no program" : a.acceptsWork ? "takes work" : "answers only"
+  }
   function takesWork(a) {
     if (!page.readable) return "nothing"
     return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only"
@@ -2116,7 +2123,8 @@ Column {
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: page.labelOf(aid) + (held ? ", quarantined" : "") + (member ? ", in team " + team.name : "")
-            Accessible.description: "Hands work on: " + page.handsOn(nodeWho)
+            Accessible.description: node.held ? "Quarantined" : page.handsOn(nodeWho) !== "cannot" && !page.isOff(node.aid)
+                                    ? "Hands work on: " + page.handsOn(nodeWho) : page.handsWords(nodeWho)
             AgentContext { id: nodeWho; s: page.s; agentId: node.aid }
 
             function rebind() {
@@ -2167,9 +2175,7 @@ Column {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: {
-                  if (node.held) return "quarantined"
-                  var h = page.handsOn(nodeWho)
-                  return h === "cannot" ? "cannot start" : h
+                  return node.held ? "quarantined" : page.handsWords(nodeWho)
                 }
                 color: page.s.dim
                 font.family: page.s.fontFamily
@@ -3386,7 +3392,8 @@ Column {
         readonly property bool held: page.isQuarantined(aid)
         readonly property string reaches: "reaches " + page.reachWords(page.reachNow(aid))
         readonly property var says: {
-          var out = ["hands on: " + page.handsOn(who)]
+          var h = page.handsOn(who)
+          var out = [h === "cannot" ? "starts no work itself" : "hands on: " + h]
           if (page.takesWork(who) !== "") out.push("takes: " + page.takesWork(who))
           out.push("chats: " + page.searches(who))
           return out
