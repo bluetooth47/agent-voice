@@ -35,6 +35,15 @@ ROOT = Path(__file__).resolve().parent.parent
 P = "mcp__agentvoice-crew__"
 
 
+def combine(target, into, names):
+    """notemoves.combine, shown every note as it is now."""
+    folder = notemoves._combine_folder(target, into, names) if len(names) > 1 else target
+    meta = notes._load_meta(notes.notes_dir(folder)) or {}
+    es = [meta.get(n) for n in names]
+    return notemoves.combine(target, into, names, revs=[e["rev"] if e else 0 for e in es],
+                             was=[notemoves._readers_in(folder, e) if e else [] for e in es])
+
+
 @pytest.fixture(autouse=True)
 def data(tmp_path, monkeypatch):
     d = tmp_path / "data"
@@ -499,7 +508,7 @@ def test_combine_merges_into_the_first_and_keeps_every_history():
     notes.set_locked("theo", "compost", True, reader=notes.PERSON)
     hist = {n: history_names("theo", n) for n in ("garden", "seeds", "compost")}
     texts = {n: notes.read_note("theo", n, reader=notes.PERSON)["text"] for n in ("garden", "seeds", "compost")}
-    got = notemoves.combine("theo", "garden", ["garden", "seeds", "compost"])
+    got = combine("theo", "garden", ["garden", "seeds", "compost"])
     assert got["combined"] == ["seeds", "compost"]
     n = notes.read_note("theo", "garden", reader=notes.PERSON)
     assert n["text"].startswith(texts["garden"])
@@ -528,7 +537,7 @@ def test_combine_merges_into_the_first_and_keeps_every_history():
 def test_combine_into_a_new_name_heads_every_part():
     notes.write("communal", "a", "first", reader=notes.PERSON)
     notes.write("communal", "b", "second", reader=notes.PERSON)
-    notemoves.combine("communal", "letters", ["a", "b"])
+    combine("communal", "letters", ["a", "b"])
     assert notes.read_note("communal", "letters", reader=notes.PERSON)["text"] == "## A\n\nfirst\n\n## B\n\nsecond\n"
 
 
@@ -543,7 +552,7 @@ def test_combine_refusals_change_nothing(into, names, why):
     notes.write("theo", "taken", "t", reader=notes.PERSON)
     before = meta("theo")
     with pytest.raises(notes.NotesError, match=why):
-        notemoves.combine("theo", into, names)
+        combine("theo", into, names)
     assert meta("theo") == before and open_records() == []
 
 
@@ -552,7 +561,7 @@ def test_combine_over_the_size_cap_is_refused(monkeypatch):
     notes.write("theo", "a", "x" * 20, reader=notes.PERSON)
     notes.write("theo", "b", "y" * 20, reader=notes.PERSON)
     with pytest.raises(notes.NotesError, match="at most 30"):
-        notemoves.combine("theo", "a", ["a", "b"])
+        combine("theo", "a", ["a", "b"])
     assert notes.read_note("theo", "b", reader=notes.PERSON)["text"] == "y" * 20
 
 
@@ -561,7 +570,7 @@ def test_combine_refuses_on_a_corrupt_record():
     notes.write("theo", "b", "y", reader=notes.PERSON)
     (ndir("theo") / ".meta.json").write_text("[]")
     with pytest.raises(notes.NotesError, match="cannot be read"):
-        notemoves.combine("theo", "a", ["a", "b"])
+        combine("theo", "a", ["a", "b"])
 
 
 # --- audit: names and sizes, never text ----------------------------------------------
@@ -574,7 +583,7 @@ def test_every_move_copy_combine_and_undo_writes_one_line_of_names_and_sizes():
     op = notemoves.move("theo", "garden", "sora", cfg=OK)["op"]
     notemoves.undo(op)
     notemoves.copy("theo", "garden", "sora", cfg=OK)
-    notemoves.combine("theo", "garden", ["garden", "seeds"])
+    combine("theo", "garden", ["garden", "seeds"])
     lines = audit_lines()[n:]
     assert [l["kind"] for l in lines] == ["note_move", "note_undo", "note_copy", "note_combine"]
     assert lines[0] == {**lines[0], "from": "theo", "to": "sora", "note": "garden",
@@ -695,13 +704,13 @@ def test_a_combine_cut_short_is_settled():
     notes.write("theo", "b", "second", reader=notes.PERSON)
     # Before the kept note is written: nothing changed.
     crash(die_when(agentfs, "_atomic_write", lambda p, d, **k: p.name == "a.md"),
-          lambda: notemoves.combine("theo", "a", ["a", "b"]))
+          lambda: combine("theo", "a", ["a", "b"]))
     transfer.recover()
     assert notes.read_note("theo", "a", reader=notes.PERSON)["text"] == "first"
     assert notes.read_note("theo", "b", reader=notes.PERSON)["text"] == "second"
     # After it: finished, b gone and tombstoned, a's entry right.
     crash(die_when(agentfs, "_atomic_write", lambda p, d, **k: p.name == "a.md", "after"),
-          lambda: notemoves.combine("theo", "a", ["a", "b"]))
+          lambda: combine("theo", "a", ["a", "b"]))
     transfer.recover()
     n = notes.read_note("theo", "a", reader=notes.PERSON)
     assert "## B\n\nsecond" in n["text"] and n["author"] == "you"
@@ -903,7 +912,9 @@ def test_the_cli_round_trip(capsys):
     assert notemoves.main(["undo", op]) == 0
     capsys.readouterr()
     notes.write("theo", "seeds", "s", reader=notes.PERSON)
-    assert notemoves.main(["combine", "theo", "garden", "garden", "seeds"]) == 0
+    rev = notes.read_note("theo", "garden", reader=notes.PERSON)["rev"]
+    assert notemoves.main(["combine", "theo", "garden", "garden", "seeds",
+                           "--rev", str(rev), "--rev", "1", "--was", "theo", "--was", "theo"]) == 0
     assert json.loads(capsys.readouterr().out)["combined"] == ["seeds"]
     assert notemoves.main(["lanes", "--json"]) == 0
     assert "lanes" in json.loads(capsys.readouterr().out)

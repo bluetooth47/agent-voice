@@ -38,6 +38,15 @@ AGENTS = ("theo", "hazel", "sora")
 SECRET = "the canary words"
 
 
+def combine(target, into, names):
+    """notemoves.combine, shown every note as it is now."""
+    folder = notemoves._combine_folder(target, into, names) if len(names) > 1 else target
+    meta = notes._load_meta(notes.notes_dir(folder)) or {}
+    es = [meta.get(n) for n in names]
+    return notemoves.combine(target, into, names, revs=[e["rev"] if e else 0 for e in es],
+                             was=[notemoves._readers_in(folder, e) if e else [] for e in es])
+
+
 def write_settings(**values):
     entry = {"id": runtime.PLUGIN_ID,
              "voiceAgents": [{"name": n, "id": n, "label": n.title(), "agent": "claude",
@@ -735,12 +744,12 @@ def test_combine_needs_exactly_the_same_readers(as_agent):
     for other in ("c", "d"):
         for names in (["a", other], [other, "a"]):
             with pytest.raises(notes.NotesError) as e:
-                notemoves.combine("communal", names[0], names)
+                combine("communal", names[0], names)
             assert e.value.code == "different-readers"
     with pytest.raises(notes.NotesError) as e:
-        notemoves.combine("communal", "d", ["a", "b"])
+        combine("communal", "d", ["a", "b"])
     assert e.value.code == "name-taken"
-    got = notemoves.combine("communal", "both", ["a", "b"])
+    got = combine("communal", "both", ["a", "b"])
     assert got["readers"] == ["sora", "theo"] and "second" in as_agent("sora", "notes_read", name="both")
     with pytest.raises(ToolError):
         as_agent("hazel", "notes_read", name="both")
@@ -1136,7 +1145,7 @@ def test_new_text_never_lands_under_an_old_notes_readers(what, as_agent):
         share("a", ["theo"], "one")
         share("b", ["theo"], "two")
         crash(die_when(agentfs, "_atomic_write", lambda p, d, **k: p.name == "a.md"),
-              lambda: notemoves.combine("communal", "a", ["a", "b"]))
+              lambda: combine("communal", "a", ["a", "b"]))
         assert "one" in as_agent("theo", "notes_read", name="a")
         assert record()["a"]["rev"] == 1 and "two" in as_agent("theo", "notes_read", name="b")
         return
@@ -1222,7 +1231,7 @@ def test_nothing_is_written_that_could_not_be_read_back(monkeypatch):
     (shared_dir() / ".meta.json").write_text(json.dumps(v))
     before = (shared_dir() / ".meta.json").read_text()
     with pytest.raises(agentfs.AgentFsError, match="too much"):
-        notemoves.combine("communal", "a", ["a", *names])
+        combine("communal", "a", ["a", *names])
     assert (shared_dir() / ".meta.json").read_text() == before and not transfer.pending()
     monkeypatch.setattr(agentfs, "READ_CAP", len(before) + 10)
     with pytest.raises(notes.NotesError) as e:
@@ -1234,7 +1243,7 @@ def test_recovery_never_takes_readers_from_the_journal():
     share("a", ["theo"], "one")
     share("b", ["theo"], "two")
     crash(die_when(notemoves, "_finish", lambda rec: True),
-          lambda: notemoves.combine("communal", "a", ["a", "b"]))
+          lambda: combine("communal", "a", ["a", "b"]))
     (shared_dir() / ".meta.json").unlink()
     assert "two" in notes.read_note("communal", "a", reader=ME)["text"]
     assert record()["a"]["readers"] == [] and record()["a"]["tainted"] is True
@@ -1327,7 +1336,7 @@ def test_a_combine_of_twenty_into_a_new_note_is_finished_after_a_crash():
     for n in names:
         share(n, ["theo"], n)
     crash(die_when(notemoves, "_finish", lambda rec: True),
-          lambda: notemoves.combine("communal", "all-of-it", names))
+          lambda: combine("communal", "all-of-it", names))
     got = [n["name"] for n in notes.list_notes("communal", reader=ME)["notes"]]
     assert got == ["all-of-it"] and not transfer.pending()
     assert not list((paths.AGENTS_DIR / ".transfers-shared").glob("*.bad"))
@@ -1359,7 +1368,7 @@ def test_undo_of_every_agent_stands_after_a_combine():
     share()
     op = change("communal", "plan", "all")["op"]
     notes.write("communal", "more", "x", reader=ME)
-    notemoves.combine("communal", "plan", ["plan", "more"])
+    combine("communal", "plan", ["plan", "more"])
     assert notemoves.undo(op)["readers"] == ["theo"]
 
 
@@ -1370,7 +1379,7 @@ def test_a_combine_recovered_over_an_older_record_brings_back_nobody():
     share("b", ["theo"], "two")
     backup = (shared_dir() / ".meta.json").read_text()
     crash(die_when(notemoves, "_finish", lambda rec: True),
-          lambda: notemoves.combine("communal", "into", ["a", "b"]))
+          lambda: combine("communal", "into", ["a", "b"]))
     (shared_dir() / ".meta.json").write_text(backup)
     assert readers_of("into") == []
 
@@ -1822,6 +1831,40 @@ def test_the_program_says_a_refusal_and_never_a_traceback(tmp_path):
     assert r.returncode == 1 and "Traceback" not in r.stderr and r.stderr.strip()
 
 
+def test_combine_takes_only_what_was_shown(cli):
+    """What an agent writes while the confirm is up is not combined: it was
+    not in what the person read, and the kept note may be locked."""
+    share("a", ["theo"], text="one")
+    share("b", ["theo"], text="two")
+    notes.set_locked("communal", "a", True, reader=ME)
+    go = lambda revs, was: notemoves.combine("communal", "a", ["a", "b"], revs=revs, was=was)
+    notes.write("communal", "b", "from a web page", 1, reader="theo", author="theo", tainted=True,
+                allowed=lambda: True)
+    with pytest.raises(notes.NotesError, match="b is not as it was shown: its text") as e:
+        go([1, 1], [["theo"], ["theo"]])
+    assert e.value.code == "changed"
+    for n in "ab":
+        change("communal", n, "add", "sora")
+    with pytest.raises(notes.NotesError, match="who reads it") as e:
+        go([1, 2], [["theo"], ["theo"]])
+    assert e.value.code == "changed" and notemoves.history()[0]["action"] == "readers"
+    assert notes.read_note("communal", "a", reader=ME)["text"] == "one"
+    for revs, was in (([], []), ([1], [["theo"]]), ([1, 2], []), (None, None)):
+        with pytest.raises(notes.NotesError, match="say the rev"):
+            go(revs, was)
+    for n in "ab":
+        change("communal", n, "remove", "sora")
+    code, out, err = cli("notes", "combine", "communal", "a", "a", "b", "--json")
+    assert code == 1 and out["error"]["code"] == "bad-readers"
+    code, out, err = cli("notes", "combine", "communal", "a", "a", "b", "--rev", "1", "--rev", "1",
+                         "--was", "theo", "--was", "theo", "--json")
+    assert out["error"]["code"] == "changed" and "b is not" in out["error"]["message"]
+    code, out, err = cli("notes", "combine", "communal", "a", "a", "b", "--rev", "1", "--rev", "2",
+                         "--was", "theo", "--was", "theo", "--json")
+    assert code == 0, out
+    assert record()["a"]["locked"] and record()["a"]["tainted"]
+
+
 def test_undo_of_a_move_whose_readers_changed_since_says_changed():
     notes.write("theo", "plan", "x", reader=ME)
     op = notemoves.move("theo", "plan", "communal", confirmed=True)["op"]
@@ -1940,7 +1983,7 @@ def test_undo_sees_a_move_to_an_agent_and_back():
 def test_a_stuck_combine_of_a_removed_agent_touches_no_new_one(at):
     for n in ("a", "b"):
         notes.write("theo", n, "same", reader=ME)
-    crash(STEPS[at], lambda: notemoves.combine("theo", "both", ["a", "b"]))
+    crash(STEPS[at], lambda: combine("theo", "both", ["a", "b"]))
     (paths.AGENTS_DIR / "theo/notes/.meta.json").write_text("{")
     transfer.recover()
     assert transfer.pending()

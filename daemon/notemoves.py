@@ -613,7 +613,7 @@ def _combine_folder(home: str, into: str, names: list[str]) -> str:
     return folders.pop() if folders else COMMUNAL
 
 
-def _combine_locked(home: str, into: str, names: list[str]) -> dict:
+def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict:
     target = _combine_folder(home, into, names)
     d, meta, got = notes._current(target)
     if meta is None:
@@ -632,6 +632,14 @@ def _combine_locked(home: str, into: str, names: list[str]) -> dict:
         except notes.NotesError as e:
             raise notes.NotesError(f"{n} cannot be combined: {e}") from None
         raw[n] = data
+    for n, (rev, was) in shown.items():
+        now = _readers_in(target, meta[n])
+        what = " and ".join([t for t, moved in (("its text", rev != meta[n]["rev"]),
+                                                ("who reads it", was != now)) if moved])
+        if what:
+            raise notes.NotesError(f"{n} is not as it was shown: {what} changed since. Nothing was "
+                                   "combined; look again", code="changed", readers=now,
+                                   rev=meta[n]["rev"])
     into_exists = into in names
     if not into_exists and (into in got or os.path.lexists(d / (into + notes.SUFFIX))):
         raise notes.NotesError(f"there is already a note called {into}: pick it among the notes "
@@ -987,9 +995,14 @@ def _cfg(cfg):
     return Config()
 
 
-def combine(target: str, into: str, names: list[str]) -> dict:
+def combine(target: str, into: str, names: list[str], *, revs: list[int], was: list) -> dict:
     """Combine the notes `names` of `target` into the topic note `into`: one
-    of them (kept, the others added under it) or a new name."""
+    of them (kept, the others added under it) or a new name. `revs` and
+    `was` (EVERY or a list of ids), one of each per name in the same order:
+    what the person was shown. A note that is not so now is refused: they
+    never saw what would go into the combined one, which may be locked. (A
+    lock can change without a rev, but only the person changes one, and the
+    combined note keeps any part's.)"""
     if not transfer._target_ok(target):
         raise notes.NotesError(f"not an agent id or communal: {target!r}")
     notes._check_name(into)
@@ -1000,11 +1013,15 @@ def combine(target: str, into: str, names: list[str]) -> dict:
     others = [n for n in names if n != into]
     if len(others) < 1 or len(names) < 2 or len(names) > COMBINE_MAX:
         raise notes.NotesError(f"combine takes 2 to {COMBINE_MAX} notes")
+    if not (isinstance(revs, list) and isinstance(was, list) and
+            len(revs) == len(was) == len(names)):
+        raise notes.NotesError("say the rev and the readers each note was shown with: one --rev and "
+                               "one --was for each, in the order of the names", code="bad-readers")
     with agentfs._locked(), transfer.working():
         transfer._recover_locked()
         for n in {into, *names}:
             _settled(target, n)
-        rec = _combine_locked(target, into, names)
+        rec = _combine_locked(target, into, names, dict(zip(names, zip(revs, was))))
         transfer._audit(rec, "note_combine", parts_bytes=rec["parts_bytes"])
     return result(rec)
 
@@ -1344,6 +1361,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("target", help="an agent's folder id, or communal")
     p.add_argument("into", help="the note kept (one of NAMES), or a new note's name")
     p.add_argument("names", nargs="+", metavar="NAME")
+    p.add_argument("--rev", type=int, action="append", default=[], metavar="REV",
+                   help="the rev each NAME was shown at, in their order")
+    p.add_argument("--was", action="append", default=[], metavar="LIST",
+                   help="who read each NAME then, in their order: @all, @none or ID,ID")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("undo", help="undo a move, a copy or a change of readers, if nothing "
                                     "changed since")
@@ -1384,7 +1405,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(undo(a.op)))
             return 0
         if a.cmd == "combine":
-            print(json.dumps(combine(a.target, a.into, list(a.names))))
+            print(json.dumps(combine(a.target, a.into, list(a.names), revs=a.rev,
+                                     was=[parse_list(w) for w in a.was])))
             return 0
         if a.cmd == "readers":
             ids = parse_list(a.ids) if a.ids is not None else []
