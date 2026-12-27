@@ -26,6 +26,9 @@ QQC.ToolTip {
   delay: 400
   padding: 0
   text: tipText
+  // Capped on the popup: it takes its width from here, so a cap on the text
+  // alone left a long sentence on one very long line.
+  contentWidth: Math.min(contentItem.implicitWidth, Style.space(360))
 
   background: BorderSurface {
     color: Commons.Color.tooltip.background
@@ -35,8 +38,7 @@ QQC.ToolTip {
   contentItem: Text {
     textFormat: Text.PlainText
     text: tip.tipText
-    wrapMode: Text.WordWrap
-    width: Math.min(implicitWidth, Style.space(360))
+    wrapMode: Text.Wrap
     color: Commons.Color.tooltip.text
     font.family: tip.fontFamily
     font.pixelSize: Style.font.bodySmall

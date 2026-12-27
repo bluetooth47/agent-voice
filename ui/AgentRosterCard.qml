@@ -52,7 +52,6 @@ Rectangle {
   // What stops it, else what to look out for: said on a slim card in place
   // of its state.
   readonly property string flag: problem !== "" ? "⚠ problem" : warning !== "" ? "⚠ risk" : ""
-  readonly property color flagColor: problem !== "" ? urgent : accent
   // Room is kept for the longest state, so a card does not change shape
   // each time the agent starts or stops thinking.
   readonly property real statusRoom: Math.max(statusMetrics.advanceWidth, longest.advanceWidth)
@@ -62,13 +61,14 @@ Rectangle {
   implicitWidth: Style.space(220)
   implicitHeight: body.implicitHeight + pad * 2
   radius: Style.cornerRadius
-  readonly property color wash: Qt.rgba(foreground.r, foreground.g, foreground.b, chosen ? 0.08 : 0.03)
-  readonly property color ground: slim && flag !== "" ? Qt.tint(wash, Qt.rgba(flagColor.r, flagColor.g, flagColor.b, 0.14)) : wash
-  color: slim && backing.a > 0 ? Qt.tint(backing, ground) : ground
-  border.width: 1
-  border.color: activeFocus ? accent
-                : slim && flag !== "" ? flagColor
-                : chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.6)
+  // The chosen card is the only one filled and framed in the accent, so that
+  // nothing else in the row is taken for it: a problem or risk is a bar and
+  // a word in the urgent colour, and the keyboard alone a thin frame.
+  readonly property color wash: chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
+                                       : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.03)
+  color: slim && backing.a > 0 ? Qt.tint(backing, wash) : wash
+  border.width: chosen ? Math.max(2, Style.space(2)) : 1
+  border.color: activeFocus || chosen ? accent
                 : Qt.rgba(foreground.r, foreground.g, foreground.b, hover.hovered ? 0.4 : 0.16)
 
   activeFocusOnTab: true
@@ -98,8 +98,6 @@ Rectangle {
   property bool clicked: false
   onActiveFocusChanged: if (!activeFocus) clicked = false
   Tip {
-    // Capped here: a long problem wraps rather than making one long line.
-    contentWidth: Math.min(contentItem.implicitWidth, Style.space(360))
     tipText: card.details
     shown: card.slim && !switchHover.hovered && (hover.hovered || (card.activeFocus && !card.clicked))
     fontFamily: card.fontFamily
@@ -118,7 +116,7 @@ Rectangle {
   Rectangle {
     visible: card.chosen
     width: parent.width
-    height: Math.max(2, Style.space(2))
+    height: Math.max(3, Style.space(4))
     color: card.accent
   }
 
@@ -128,7 +126,19 @@ Rectangle {
     visible: card.slim && card.flag !== ""
     width: Math.max(3, Style.space(3))
     height: parent.height
-    color: card.flagColor
+    color: card.urgent
+  }
+
+  // The chosen card is framed already, so the keyboard on it is a second
+  // ring inside the frame.
+  Rectangle {
+    visible: card.chosen && card.activeFocus
+    anchors.fill: parent
+    anchors.margins: card.border.width + 1
+    radius: card.radius
+    color: "transparent"
+    border.width: 1
+    border.color: card.foreground
   }
 
   Column {
@@ -204,7 +214,7 @@ Rectangle {
         text: card.slim && card.flag !== "" ? card.flag : card.status
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: card.slim && card.flag !== "" ? card.flagColor : card.dim
+        color: card.slim && card.flag !== "" ? card.urgent : card.dim
         font.bold: card.slim && card.flag !== ""
         font.family: card.fontFamily
         font.pixelSize: Style.font.caption
@@ -300,7 +310,7 @@ Rectangle {
       text: "⚠ " + card.warning
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: card.accent
+      color: card.urgent
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }
