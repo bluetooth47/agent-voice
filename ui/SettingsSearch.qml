@@ -106,10 +106,15 @@ Item {
       accent: search.accent
       fontFamily: search.fontFamily
       Accessible.name: "Search settings"
-      onSearched: function(t) { search.query = t; search.note = ""; search.refresh() }
-      onSubmitted: function(t) {
+      // Enter says `searched` again, then `submitted`: the same words search
+      // nothing anew, or the row the arrows marked would be the first again.
+      onSearched: function(t) {
+        if (t === search.query) return
         search.query = t
+        search.note = ""
         search.refresh()
+      }
+      onSubmitted: function(t) {
         search.choose(search.current)
       }
       onStepped: function(d) {

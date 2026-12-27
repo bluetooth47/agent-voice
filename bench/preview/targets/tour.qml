@@ -11,6 +11,9 @@
 //     bench/preview/states/showcase.json --scratch-data --size 1280x720 \
 //     --wait 60 --arg keys --out /tmp/tour tour
 //   grep PREVIEW /tmp/tour.log; cat /tmp/tour.writes /tmp/tour.tour.json
+// "each" opens every overlay stop in turn and checks what it lights and that
+// its card covers none of it -- also with PREVIEW_WINDOW set to a small
+// window and large text, where "keys" cannot click About's button.
 // "naming" stops after Add one now, for a screenshot of the new agent's
 // name and phrase lit. "handoff" (W2) checks the overlay hands the
 // widget's stops over through the marker and takes back only its own.
@@ -117,6 +120,7 @@ ShellRoot {
         else if (overlay.want === "practice") overlay.practiceButtons()
         else if (overlay.want === "focus") overlay.focusRules()
         else if (overlay.want === "handoff") overlay.handoff()
+        else if (overlay.want === "each") overlay.eachStop()
         // Add one now pressed, for a screenshot of the naming.
         else if (overlay.want === "naming") {
           if (overlay.step === 1) overlay.startTour("add-agent")
@@ -141,7 +145,44 @@ ShellRoot {
       check(v && (v.targets.length === 0 || v.practice || overlay.tourItems.length === v.targets.length),
             "lights " + (v ? v.targets.length : 0) + " control(s), found " + overlay.tourItems.length)
       check(overlay.tourNote === "", "and says nothing is missing (" + overlay.tourNote + ")")
+      clearOfEachOther()
       done()
+    }
+
+    // The stop's card is inside the window and covers nothing it is about:
+    // neither a lit control nor stop 8's practice card.
+    function clearOfEachOther() {
+      var card = byName("tourCard"), mark = byName("tourMark")
+      if (!card || !mark || overlay.tourView.targets.length === 0 && !overlay.tourView.practice) return
+      var c = card.mapToItem(mark, 0, 0, card.width, card.height)
+      check(c.x >= 0 && c.y >= 0 && c.x + c.width <= mark.width && c.y + c.height <= mark.height,
+            "the card is inside the window (" + Math.round(c.x) + "," + Math.round(c.y) + " " + Math.round(c.width) +
+            "x" + Math.round(c.height) + " in " + Math.round(mark.width) + "x" + Math.round(mark.height) + ")")
+      var others = overlay.tourView.practice ? [byName("practiceCard")] : overlay.tourItems
+      for (var i = 0; i < others.length; i++) {
+        var o = others[i].mapToItem(mark, 0, 0, others[i].width, others[i].height)
+        check(c.x >= o.x + o.width || o.x >= c.x + c.width || c.y >= o.y + o.height || o.y >= c.y + c.height,
+              "and not over " + others[i].objectName + " (" + Math.round(o.x) + "," + Math.round(o.y) + " " +
+              Math.round(o.width) + "x" + Math.round(o.height) + ")")
+        if (overlay.tourView.practice)
+          check(o.x >= 0 && o.y >= 0 && o.x + o.width <= mark.width && o.y + o.height <= mark.height,
+                "which is inside the window too")
+      }
+    }
+
+    function eachStop() {
+      // A lit control is looked for for about two seconds.
+      if (step % 3 !== 0) return
+      if (at > 0 && at <= route.length) {
+        var v = overlay.tourView
+        check(stopId() === route[at - 1], "at " + route[at - 1] + " (" + stopId() + ")")
+        check(v && (v.practice || overlay.tourItems.length === v.targets.length) && overlay.tourNote === "",
+              route[at - 1] + " lights " + (v ? v.targets.length : 0) + ", found " + overlay.tourItems.length +
+              " " + overlay.tourNote)
+        clearOfEachOther()
+      }
+      if (at < route.length) { startTour(route[at]); at++; return }
+      if (at === route.length) { done(); at++ }
     }
 
     function walkKeys() {
@@ -175,6 +216,7 @@ ShellRoot {
         check(v.practice || overlay.tourItems.length === v.targets.length,
               id + " lights " + v.targets.length + ", found " + overlay.tourItems.length)
         check(focusName() === "tourCard", id + ": the card has the keyboard (" + focusName() + ")")
+        clearOfEachOther()
         key(at % 2 === 0 ? Qt.Key_Return : Qt.Key_Right)
         at++
         return

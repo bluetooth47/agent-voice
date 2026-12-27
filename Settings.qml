@@ -1637,7 +1637,7 @@ Item {
       var want = String(TourSteps.STEPS[tourIndex].page || "")
       if (want !== "" && page !== want) tourEnd()
     }
-    if (guideShown && guideLight && page !== String(guideLight.page || "")) guideHide()
+    if (guideShown && guideLight && guideLight.page !== "window" && page !== String(guideLight.page || "")) guideHide()
   }
 
   // --- the Guide's pointing (walkthrough plan W4) --------------------------------
@@ -1777,7 +1777,9 @@ Item {
     }
     guideItems = []
     guideNote = ""
-    goTo(String(light.page || "overview"), String(light.agent || ""), String(light.tab || ""))
+    // The window's own controls are on every page, so none is opened.
+    if (light.page !== "window")
+      goTo(String(light.page || "overview"), String(light.agent || ""), String(light.tab || ""))
     guideShown = true
     guideTries = 0
     guideTimer.restart()
@@ -1840,10 +1842,29 @@ Item {
     if (!r || typeof r !== "object") return
     searchNote = ""
     if (r.kind === "page" || String(r.anchor || "") === "") { goTo(String(r.page), ""); return }
+    // The window's own size and text size are on every page: the keyboard
+    // goes to the control, whose focus ring shows where it is.
+    if (String(r.page) === "window") {
+      flashItem = null
+      revealing = null
+      var own = firstFocusable(findNamed(card, String(r.anchor)))
+      if (own) own.forceActiveFocus()
+      else searchNote = "“" + String(r.label) + "” is not on screen right now."
+      return
+    }
     goTo(String(r.page), String(r.agent || ""), String(r.tab || ""))
     revealing = r
     revealTries = 0
     revealTimer.restart()
+  }
+  // Whether an endpoint answers for this agent ("main", "" or an id).
+  function onEndpoint(id) {
+    if (id === "" || id === "main") return usingEndpoint
+    for (var i = 0; i < voiceAgents.length; i++) {
+      var a = voiceAgents[i] || {}
+      if (agentId(a) === id) return String(a.endpointUrl || "") !== "" && String(a.endpointModel || "") !== ""
+    }
+    return false
   }
   // Depth first through the visual tree, `item` included.
   function findNamed(item, name) {
@@ -1903,8 +1924,12 @@ Item {
     var shown = target
     if (!shownOnScreen(target)) {
       while (shown && shown !== pageLoader && !shownOnScreen(shown)) shown = shown.parent
+      // An agent on an endpoint has no program, so no model, level, folder
+      // or launch settings: said, rather than left a puzzle.
+      var endpoint = String(r.page) === "agents" && onEndpoint(String(r.agent || detailsAgent))
       searchNote = "“" + String(r.label) + "” is not on screen right now" +
-                   (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "." : ".")
+                   (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "."
+                    : endpoint ? ": this agent runs on an endpoint, which has none." : ".")
       if (!shown || shown === pageLoader) shown = top
     }
     flashItem = shown
@@ -1916,6 +1941,13 @@ Item {
     var f = shown === target ? firstFocusable(target) : null
     if (f) f.forceActiveFocus()
     else card.forceActiveFocus()
+    // A card's first control may be far down it: the card's top stays in view.
+    var top = shown
+    Qt.callLater(function() {
+      if (top !== flashItem) return
+      var at = top.mapToItem(formScroll.contentItem, 0, 0).y
+      if (at < formScroll.contentY) formScroll.contentY = Math.max(0, at - Style.space(12))
+    })
   }
   // The outline drawn round the control found, for a moment.
   property Item flashItem: null
@@ -3008,7 +3040,7 @@ Item {
                          roomHeight)
               : root.mode === "settings" && root.windowHeight > 0
                 ? WindowSize.fit(root.windowHeight, WindowSize.MIN_HEIGHT, roomHeight) / scene.scale
-                : Math.min(Style.space(700), roomHeight) / scene.scale
+                : Math.min(Style.space(root.mode === "settings" ? 1300 : 700), roomHeight) / scene.scale
       radius: Style.cornerRadius
       color: root.background
       borderSpec: root.borderSpec
@@ -3583,10 +3615,19 @@ Item {
               radius: Style.cornerRadius
               border.width: Math.max(2, Style.space(2))
               border.color: root.accent
+              property Item placed: null
+              property real placedY: 0
               function place() {
                 var it = root.flashItem
-                if (!it) return
+                if (!it) { placed = null; return }
                 var p = it.mapToItem(formScroll.contentItem, 0, 0)
+                // Something above it arrived late and pushed it out of
+                // sight (a tab's skills or notes, still being read).
+                if (placed === it && Math.abs(p.y - placedY) > 0.5
+                    && (p.y < formScroll.contentY || p.y + Math.min(it.height, Style.space(40)) > formScroll.contentY + formScroll.height))
+                  formScroll.contentY = Math.max(0, Math.min(p.y - Style.space(90), formScroll.contentHeight - formScroll.height))
+                placed = it
+                placedY = p.y
                 x = p.x - Style.space(4)
                 y = p.y - Style.space(4)
                 width = it.width + Style.space(8)

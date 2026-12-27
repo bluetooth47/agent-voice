@@ -8,7 +8,7 @@ something, and the agent on your machine (Claude Code, Codex, Gemini,
 Antigravity, Copilot, or a model behind an OpenAI-compatible endpoint) does
 it and answers out loud.
 
-![The bar popup beside the settings' Overview: the picked agent's chats and the settings by the service switch, the microphone level with open mic and Mute beside it, the agents with Stop all, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero-popup.png)
+![The bar popup beside the settings' Overview: the picked agent's chats and the settings by the service switch, the microphone level with open mic and Mute beside it, the agents with Stop all, quick switches and the last exchange; and the Overview's tour reminder, today's numbers and the microphone](docs/images/hero-popup-2.png)
 
 - **Local first.** The wake word, transcription and speech all run on your
   machine, CPU only. Only the agent's own call leaves it, if your agent does.
@@ -94,7 +94,7 @@ pages you can leave for later. Enter moves on, Left goes back, and Esc ends
 it. It changes nothing. Start it again from the About page, or by saying
 "show me around".
 
-![A tour stop: the Agents page dimmed, the Permissions card lit, and the tour's card beside it explaining Ask first, Edits are fine and Trust everything, with Back and Next](docs/images/tour.png)
+![A tour stop: the Agents page dimmed, the Permission card lit, and the tour's card beside it explaining Ask first, Edits are fine and Trust everything, with Back and Next](docs/images/tour-2.png)
 
 **The guide** is the same route, talked through. It is a temporary agent
 that runs on your main agent's program (Claude Code or Codex), listens
@@ -105,7 +105,7 @@ more. It can suggest a preference such as a voice or the speaking speed,
 but nothing is written until you press **Apply**. Say "that's all" or press
 **End guide** to finish, and a summary shows what it covered.
 
-![The guide pointing: the Conversation page dimmed, the "Closes after" control lit, and the guide's note beside it explaining open mic](docs/images/guide.png)
+![The guide pointing: the Conversation page dimmed, the "Closes after" control lit, and the guide's note beside it explaining open mic](docs/images/guide-2.png)
 
 In the settings, **Ctrl+F** searches every page. Type "pause" or "voice",
 press Enter, and it opens the page and puts the keyboard on the control.
@@ -178,7 +178,7 @@ leave its work running. A dictation or a call in another program stops the
 voices too: the agents keep working, and what they would have said waits
 until the microphone is back.
 
-![The Agents page with the main agent open: its Identity, Permissions, Voice and Tools cards](docs/images/agents.png)
+![The Agents page: the agents in a row, the main one chosen, and its Setup tab with the Identity, Permission, Voice and While it works cards](docs/images/agents-2.png)
 
 These have answered real turns here, and nothing else is offered:
 
@@ -206,7 +206,7 @@ what for whom. Each agent's collaboration, whether it takes work from
 others, and whether it may search saved chats are set in the panel of the
 agent you click on the Crew map.
 
-![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](docs/images/crew-map.png)
+![The Crew map: three agents as boxes, arrows between them labelled with what each link carries, and the quarantine zone underneath](docs/images/crew-map-2.png)
 
 **Tools and skills.** On an agent's **Tools & skills** tab, under
 **Agents**, each agent has switches for desktop tools (windows, workspaces,
@@ -216,7 +216,7 @@ Everything found on the machine starts switched off. **Communal** sets rules,
 skills and notes that every agent shares. Its Notes tab has a grid of
 which agents read each note: tick the ones that may read it.
 
-![Agent details, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](docs/images/skills.png)
+![Agents, Tools & skills: skills from Communal, each with Exclude, and the agent's own skills, each with a switch](docs/images/skills-2.png)
 
 Agent Voice also gives its agents two references of its own: the exact
 Omarchy commands and key bindings on your machine, and how Agent Voice
@@ -312,7 +312,7 @@ not. Three engines are offered because they fail differently: Vosk takes any
 phrase and is the default, openWakeWord separates near-misses better, and
 sherpa-onnx catches short names with the fewest false wakes.
 
-![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](docs/images/listening.png)
+![The Listening page: four numbered stages, the microphone with its gate, the first listener with its engine, the second check, and the decision](docs/images/listening-2.png)
 
 **Conversation** sets the pace (Patient, Balanced or Snappy), the follow-up
 window, open mic, how long an agent stays quiet before it speaks while it
@@ -321,19 +321,19 @@ set on its **Setup** tab. Conversation says whether talking over an answer
 works right now, with your current output, and **Check microphone** tests
 your room for it.
 
-![The Conversation page: the pace, follow-ups, and open mic switched on with Theo holding the floor](docs/images/conversation-open-mic.png)
+![The Conversation page: the pace, follow-ups, and open mic switched on with Theo holding the floor](docs/images/conversation-open-mic-2.png)
 
 **Voice and sounds** gives each agent its own voice and speed. Every voice
 can be heard before you download it, and **Test** plays one you have.
 
-![The Voice and sounds page: quick switches, each agent's voice with a Test button, and the voice library](docs/images/voice.png)
+![The Voice and sounds page: quick switches, each agent's voice with a Test button, and the voice library](docs/images/voice-2.png)
 
 **Chats** keeps this session's conversation in memory. With saving switched
 on, it also keeps past chats you can search, continue, rename, pin, export
 or pass to another agent. "Theo, continue the chat about the garden" works
 by voice too.
 
-![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats-crew.png)
+![The Chats page: this session and saved chats grouped by day, and one chat open as a conversation](docs/images/chats-crew-2.png)
 
 The rest: **Overview** (what it is doing and how it has been going),
 **Agents** (every agent's Setup, Personality, Tools & skills, Notes and

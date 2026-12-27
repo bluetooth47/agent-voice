@@ -188,7 +188,8 @@ function view(light, extra) {
 
 var PAGES = { overview: "Overview", agents: "Agents", communal: "Communal", crew: "Crew map",
               chats: "Chats", listening: "Listening", conversation: "Conversation", voice: "Voice and sounds", other: "Other settings",
-              about: "About", display: "Readout" }
+              about: "About", display: "Readout",
+              appagents: "Application Agents", window: "Settings window" }
 function pageName(page) { return PAGES[String(page || "")] || String(page || "") }
 
 // Each stop as the summary card lists it (mockup A5), in tour order.

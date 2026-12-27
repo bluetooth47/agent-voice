@@ -42,7 +42,7 @@ Column {
   PageHeader {
     width: parent.width
     title: "Communal"
-    subtitle: "What every agent is told. Each agent's own role, personality and instructions are on the Agents page."
+    subtitle: "What every agent is told. Each agent's own role, personality and instructions are on Agents → Personality."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
@@ -1279,6 +1279,7 @@ Column {
   // --- Notes (Phase 14) -----------------------------------------------------------
   // Who gets each note: every note against every agent (ui/NoteGrid.qml).
   NoteGrid {
+    objectName: "noteGrid"
     width: parent.width
     visible: page.tab === "notes"
     active: page.tab === "notes"

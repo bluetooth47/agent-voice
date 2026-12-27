@@ -2265,7 +2265,7 @@ class ClaudeCode(Adapter):
         # thread that will read everything it writes.
         self._bg = Between()
         self._pump = self._new_pump(proc, self._bg, token, session=launched_as)
-        self._launched(argv, proc)          # phase M16: Agent details → Advanced
+        self._launched(argv, proc)          # phase M16: Agents → Advanced
         return proc
 
     def _hand_unprompted(self, said: Unprompted) -> None:

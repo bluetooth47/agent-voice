@@ -618,7 +618,7 @@ class Codex(Adapter):
         except OSError as e:
             yield Chunk(error=f"could not start codex: {e}")
             return
-        self._launched(argv, proc)          # phase M16: Agent details → Advanced
+        self._launched(argv, proc)          # phase M16: Agents → Advanced
         feed(proc, prompt)
 
         # Drained in the background from here on: stderr is a 64KB pipe

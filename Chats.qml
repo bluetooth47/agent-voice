@@ -1180,6 +1180,8 @@ Item {
 
     ActionButton {
       id: back
+      // Lit by the tour where the list is folded away behind it.
+      objectName: "chatsBack"
       visible: view.narrow
       text: "← All chats"
       bordered: true

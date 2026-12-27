@@ -346,7 +346,7 @@ class Gemini(Adapter):
 
     def _argv(self, text: str, session_id: str | None) -> list[str]:
         """The command line, without the prompt (phase M16 split this out of
-        send(), so Agent details shows what send() runs)."""
+        send(), so Agents → Advanced shows what send() runs)."""
         # An empty `-p` forces headless mode and the prompt arrives on stdin,
         # which --help describes as "appended to input on stdin (if any)" and
         # a real turn confirms. Out of argv, where /proc exposes it to any
@@ -442,7 +442,7 @@ class Gemini(Adapter):
         except OSError as e:
             yield Chunk(error=f"could not start gemini: {e}")
             return
-        self._launched(argv, proc)          # phase M16: Agent details → Advanced
+        self._launched(argv, proc)          # phase M16: Agents → Advanced
         feed(proc, prompt)
 
         # Drained in the background from here on: stderr is a 64KB pipe

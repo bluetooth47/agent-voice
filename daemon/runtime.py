@@ -524,7 +524,7 @@ DEFAULTS = {
     # folder's, or a plugin's `plugin:name`): its own, the communal ones and
     # the ones its CLI finds by itself (~/.claude/skills, ~/.codex/skills).
     # Empty is every skill it would get, as before M11. Extra agents keep
-    # theirs in their entry, as `skillsOff`. Written on Agent details →
+    # theirs in their entry, as `skillsOff`. Written on Agents →
     # Tools & skills, through setAgentSkill.
     "mainSkillsOff": [],
     # Whether the main agent may write notes (merged plan, Phase 14): allow
@@ -559,7 +559,7 @@ DEFAULTS = {
     # 16 teams, name 1 to 40 plain characters, members valid ids. Grants
     # nothing; written only on the Crew map page; defaults-only, no TOML alias.
     "crewTeams": [],
-    # Phase M17: how the main agent is launched (Agent details → Advanced).
+    # Phase M17: how the main agent is launched (Agents → Advanced).
     # Whether its conversation is carried from turn to turn (only an
     # explicit false is off: unreadable resumes, as before M17); the
     # seconds of silence before a turn is presumed hung (30 to 600; the
@@ -1158,7 +1158,7 @@ class Config:
                 # only here; E4a makes the wake roster obey it.
                 "listen": listen_choice(entry, "listen"),
                 "projectDir": folder.strip() if isinstance(folder, str) else "",
-                # Phase M17: how it is launched (Agent details → Advanced):
+                # Phase M17: how it is launched (Agents → Advanced):
                 # whether its conversation is resumed, its hung-turn limit,
                 # and its extra flags as written -- judged at launch by
                 # launch_extras; None when they cannot be read (then none).
@@ -4733,7 +4733,7 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
     if agent_id in APP_RESERVED_IDS:
         return refuse(f"{agent_id} is a reserved id, never an application agent's")
     if any(s["id"] == agent_id for s in cfg._agents()[2]):
-        return refuse(f"{agent_id} is a voice agent; remove it on the Agents page")
+        return refuse(f"{agent_id} is a voice agent; remove it on Agents → Advanced")
     with _revoke_lock() as locked:
         if locked:
             return refuse(locked)
@@ -4806,7 +4806,7 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
     if agent_id in APP_RESERVED_IDS:
         return refuse(f"{agent_id} is a reserved id, never an application agent's")
     if any(s["id"] == agent_id for s in cfg._agents()[2]):
-        return refuse(f"{agent_id} is a voice agent; remove it on the Agents page")
+        return refuse(f"{agent_id} is a voice agent; remove it on Agents → Advanced")
     approvals = cfg["appAgentApprovals"]
     links_raw, quarantine_raw = cfg["crewLinks"], cfg["crewQuarantine"]
     if not isinstance(approvals, list):

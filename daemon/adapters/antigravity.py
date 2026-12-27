@@ -353,7 +353,7 @@ class Antigravity(Adapter):
         except OSError as e:
             yield Chunk(error=f"could not start agy: {e}")
             return
-        self._launched(argv, proc)          # phase M16: Agent details → Advanced
+        self._launched(argv, proc)          # phase M16: Agents → Advanced
         feed(proc, self.prompt_line(text))
 
         # Drained in the background from here on: stderr is a 64KB pipe

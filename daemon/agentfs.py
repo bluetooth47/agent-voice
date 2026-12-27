@@ -783,7 +783,7 @@ def _templates(kind: str) -> dict[str, str]:
     return out
 
 
-#: Agent Details offers starters for an empty box (phase M6, item 10): one
+#: The Personality tab offers starters for an empty box (phase M6, item 10): one
 #: folder per file, `templates/<kind>/<id>.md`, whose first line is a
 #: comment holding the label and whose rest is the text put in the box.
 STARTER_KINDS = {"role": "role.md", "personality": "personality.md",
@@ -1190,7 +1190,7 @@ def undo_reset(name: str) -> dict:
 
 def is_folder_only(entry: dict) -> bool:
     """A trash entry with no agent to put back: a folder no agent used,
-    trashed from Agent details, or one trashed with an empty settings entry.
+    trashed from Agents → Advanced, or one trashed with an empty settings entry.
     Restoring it brings the folder back and adds nothing to the agent list.
     The one rule the trash list and the page both go by (Phase 12 review)."""
     return entry.get("orphan") is True or not isinstance(entry.get("name"), str) \
@@ -2634,7 +2634,7 @@ def _notes_index(me: str) -> dict:
 
 def preview(agent_id: str, cfg, live_ids=None) -> list[dict]:
     """What the agent is told, piece by piece, in the order it is told it:
-    label, where it comes from, and the text. For the Agent details page
+    label, where it comes from, and the text. For the Agents page
     (Phase 12) and `agents preview`.
 
     The spoken style is given in full, since it is what most often explains

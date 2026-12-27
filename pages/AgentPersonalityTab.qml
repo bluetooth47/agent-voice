@@ -77,6 +77,7 @@ Column {
 
       Card {
         width: parent.width
+        objectName: "personaRole"
         title: "Role"
         foreground: page.s.foreground
         accent: page.s.accent
@@ -170,6 +171,7 @@ Column {
 
       Card {
         width: parent.width
+        objectName: "personaText"
         title: "Personality"
         subtitle: "Start from an example, or your own words."
         foreground: page.s.foreground
@@ -314,6 +316,7 @@ Column {
           spacing: Style.space(10)
           ActionButton {
             id: tryButton
+            objectName: "personaTry"
             text: tryer.running ? "Trying…" : "▶ Try it"
             bordered: true
             focusable: true
@@ -351,6 +354,7 @@ Column {
 
       Card {
         width: parent.width
+        objectName: "personaInstructions"
         title: "Standing instructions"
         foreground: page.s.foreground
         accent: page.s.accent
@@ -449,6 +453,7 @@ Column {
     // What the agent is told, built by the same code the daemon builds it
     // with (`agents preview`), after every save here and every change on disk.
     Card {
+      objectName: "personaTold"
       title: "What " + page.name + " is told"
       subtitle: "Read only. Updates after every save."
       foreground: page.s.foreground

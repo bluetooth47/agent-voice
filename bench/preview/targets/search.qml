@@ -101,6 +101,7 @@ ShellRoot {
 
     property int step: 0
     property int warm: 0
+    property var second: null
     property var soraId: ""
     property var hazelId: ""
     Timer {
@@ -243,9 +244,28 @@ ShellRoot {
           break
         case 16:
           overlay.check(overlay.focusKey === "", "and its focus is taken by the page, as in M24")
-          writesReader.running = true
+          // Down then Enter, typed: the marked result opens, not the first.
+          overlay.byName("settingsCard").forceActiveFocus()
+          overlay.key(Qt.Key_F, Qt.ControlModifier)
+          overlay.typeKeys("pause")
           break
         case 17:
+          overlay.key(Qt.Key_Down)
+          overlay.check(s.current === 1 && s.results.length > 1, "Down marks the second result (" + s.current + ")")
+          overlay.second = s.results.length > 1 ? s.results[1] : null
+          overlay.key(Qt.Key_Return)
+          break
+        case 18:
+        case 19:
+          if (overlay.revealing !== null) { overlay.step--; break }
+          if (overlay.step === 19) break
+          overlay.check(overlay.second !== null && overlay.page === overlay.second.page && overlay.flashItem !== null
+                        && overlay.flashItem.objectName === overlay.second.anchor,
+                        "Enter opens the marked result, " + (overlay.second ? overlay.second.label : "none") +
+                        " (outlined " + (overlay.flashItem ? overlay.flashItem.objectName : "nothing") + " on " + overlay.page + ")")
+          writesReader.running = true
+          break
+        case 20:
           overlay.check(overlay.writes.trim() === "", "searching wrote nothing (" + overlay.writes.trim() + ")")
           console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
           break

@@ -223,6 +223,7 @@ Column {
     wideAt: Style.space(700)
 
     Card {
+      objectName: "agentTrash"
       title: "Trash"
       foreground: page.s.foreground
       accent: page.s.accent
@@ -304,6 +305,7 @@ Column {
 
     Card {
       visible: page.s.folders.orphans.length > 0
+      objectName: "strayFolders"
       title: "Folders with no agent"
       foreground: page.s.foreground
       accent: page.s.accent

@@ -104,7 +104,7 @@ def note(agent: dict, turns: int, running: bool = True) -> str:
     program = agent.get("program") or ""
     if not program:
         problem = agent.get("problem") or "No agent is set up for it."
-        return f"{problem} Set it up in Agent Voice's settings, on the Agents page."
+        return f"{problem} Set it up in Agent Voice's settings, on Agents → Setup."
     parts = [program_label(program)]
     if agent.get("model"):
         parts.append(str(agent["model"]))
