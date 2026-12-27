@@ -257,6 +257,11 @@ Column {
       if (fe.holding || fe.partial || fe.sentChars(t) > fe.limit) return
     }
     if (!fe.keeper || !fe.loaded || forTarget === "" || writer.running) return
+    if (fe.keepDrafts) {
+      var saver = Drafts.keeper(fe.keeper)
+      if (saver) saver.send(forTarget, fe.file, t, fe.stamp)
+      return
+    }
     fe.keeper.keep(forTarget, fe.file, t, fe.stamp)
   }
   Component.onDestruction: handOff(fe.boundTarget)
@@ -278,22 +283,49 @@ Column {
   onLoadedChanged: track()
   onBusyChanged: track()
 
+  // What the daemon makes of a text, near enough to tell two apart.
+  function same(a, b) {
+    var tidy = function(t) {
+      var x = String(t).replace(/\r\n?/g, "\n").replace(/\t/g, " ")
+      while (/^\s*<!--[\s\S]*?-->/.test(x)) x = x.replace(/^\s*<!--[\s\S]*?-->/, "")
+      return x.trim()
+    }
+    return tidy(a) === tidy(b)
+  }
   // An earlier editor's text, back in the box.
   function restoreDraft() {
     if (!fe.keepDrafts) return
     var d = Drafts.get(fe.boundTarget, fe.file)
     if (d === null) return
     fe.draftBase = d.base
-    fe.checkDraft = true
     fe.unsaved = d.text
     fe.holding = true
-    fe.note = "Not saved yet: this is what you typed earlier."
+    // Still being written: judged once that has ended (keeping, below).
+    fe.keeping = Drafts.pending(fe.boundTarget, fe.file)
+    fe.checkDraft = !fe.keeping
+    fe.note = fe.keeping ? "Saving what you typed earlier…" : "Not saved yet: this is what you typed earlier."
+  }
+  property bool keeping: false
+  Timer {
+    interval: 300
+    repeat: true
+    running: fe.keeping
+    onTriggered: {
+      if (Drafts.pending(fe.boundTarget, fe.file)) return
+      fe.keeping = false
+      if (Drafts.get(fe.boundTarget, fe.file) === null) { fe.showTheirs(); return }
+      fe.checkDraft = true
+      fe.note = "Not saved yet: this is what you typed earlier."
+      fe.reload()
+    }
   }
   // The first read of the file under it: saved meanwhile, or changed.
   function checkRestored() {
     if (!fe.checkDraft) return
     fe.checkDraft = false
-    if (fe.unsaved.trim() === fe.saved.trim()) {
+    if (fe.same(fe.unsaved, fe.saved)) {
+      // Nothing left to save, typed back or landed.
+      fe.retryAfterRead = false
       fe.holding = false
       fe.unsaved = ""
       fe.note = ""
@@ -330,6 +362,7 @@ Column {
     handOff(boundTarget)
     resetting = true
     checkDraft = false
+    keeping = false
     boundTarget = target
     saveGen++; session++
     holding = false; loaded = false; exists = false; reloadWanted = false
@@ -371,6 +404,12 @@ Column {
         fe.changedOutside = f.changed_outside === true
         fe.partial = f.partial === true
         fe.checkRestored()
+        if (fe.keepDrafts && fe.retryAfterRead && fe.exists && !fe.same(fe.unsaved, fe.saved)) {
+          fe.retryAfterRead = false
+          fe.conflictStamp = fe.stamp
+          fe.stamp = "missing"
+          fe.note = "The file already held text you had not seen, so yours was not saved."
+        }
         // A save that waited for this read: now it has a base.
         if (fe.retryAfterRead) {
           fe.retryAfterRead = false

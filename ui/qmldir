@@ -15,6 +15,7 @@ DropLane 1.0 DropLane.qml
 EndpointEditor 1.0 EndpointEditor.qml
 ExchangeItem 1.0 ExchangeItem.qml
 FileEditor 1.0 FileEditor.qml
+FileKeeper 1.0 FileKeeper.qml
 FileHistory 1.0 FileHistory.qml
 FocusSwitch 1.0 FocusSwitch.qml
 GuideConsent 1.0 GuideConsent.qml

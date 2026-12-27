@@ -20,7 +20,9 @@ STATE = """
 var drafts = {}, kept = [];
 var Drafts = {get: function(t, f) { return drafts[t + "/" + f] || null },
               set: function(t, f, x, b) { drafts[t + "/" + f] = {text: x, base: b} },
-              drop: function(t, f) { delete drafts[t + "/" + f] }};
+              drop: function(t, f) { delete drafts[t + "/" + f] },
+              pending: function() { return false },
+              keeper: function() { return {send: function(t, f, x, b) { kept.push(x) }} }};
 var box = {text: "my new rule"};
 var writer = {running: false};
 var fe = {keepDrafts: true, resetting: false, target: "communal", boundTarget: "communal", file: "rules.md",
@@ -35,7 +37,7 @@ with (fe) {}
 def run(names, script):
     body = "\n".join(function_source(FE, n) for n in names)
     # The functions say `fe.x` and `x` both, as QML lets them.
-    out = subprocess.run([NODE, "-e", STATE + "with (fe) {\n" + body + "\nfe.typed = typed;\n" + script + "\n}"],
+    out = subprocess.run([NODE, "-e", STATE + "with (fe) {\n" + body + "\nfe.typed = typed; if (typeof same === 'function') fe.same = same;\n" + script + "\n}"],
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -56,7 +58,7 @@ console.log(JSON.stringify([kept, drafts["communal/rules.md"] ? drafts["communal
 
 @node
 def test_kept_text_is_not_written_over_a_file_that_changed():
-    got = run(["typed", "restoreDraft", "checkRestored"], """
+    got = run(["typed", "same", "restoreDraft", "checkRestored"], """
 drafts["communal/rules.md"] = {text: "mine", base: "s0"};
 restoreDraft();
 var before = [fe.holding, fe.unsaved, fe.checkDraft];
@@ -69,3 +71,32 @@ console.log(JSON.stringify([before, fe.conflictStamp, fe.stamp, fe.retryAfterRea
 def test_communals_editors_keep_their_text():
     page = (ROOT / "pages" / "CommunalPage.qml").read_text()
     assert page.count("keepDrafts: true") == 2
+
+
+@node
+def test_a_restored_draft_typed_back_to_the_file_saves_nothing():
+    """It used to leave retryAfterRead set, so the reader saved the emptied text."""
+    got = run(["typed", "same", "restoreDraft", "checkRestored"], """
+drafts["communal/rules.md"] = {text: "old", base: "s1"};
+restoreDraft();
+fe.saved = "old"; fe.stamp = "s1"; fe.retryAfterRead = true;
+checkRestored();
+console.log(JSON.stringify([fe.retryAfterRead, fe.holding]));""")
+    assert got == [False, False]
+
+
+@node
+@pytest.mark.parametrize("out, left", [("mine\n", None), ("theirs", "mine")])
+def test_the_draft_goes_once_the_file_is_read_back_holding_it(out, left):
+    keeper = ROOT / "ui" / "FileKeeper.qml"
+    body = function_source(keeper, "landed")
+    script = f"""
+var drafts = {{"communal/rules.md": {{text: "mine"}}}};
+var Drafts = {{get: function(t, f) {{ return drafts[t + "/" + f] || null }},
+              drop: function(t, f) {{ delete drafts[t + "/" + f] }}}};
+{body}
+landed({{target: "communal", file: "rules.md", text: "mine"}}, {json.dumps(out)});
+console.log(JSON.stringify(drafts["communal/rules.md"] ? drafts["communal/rules.md"].text : null));"""
+    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == left

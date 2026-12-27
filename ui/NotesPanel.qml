@@ -204,7 +204,7 @@ Column {
     home: np.target
     active: np.active && np.target !== ""
     // Later, not here: what is read out of `got` is not yet the new reading.
-    onGotChanged: Qt.callLater(function() { editor.rehome(); editor.sync() })
+    onGotChanged: Qt.callLater(editor.sync)
     onAppliedChanged: Qt.callLater(editor.sync)
   }
 

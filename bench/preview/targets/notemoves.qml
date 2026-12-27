@@ -409,10 +409,9 @@ ShellRoot {
       step("it goes off her tab and the draft goes with the note",
            function() { sh("agentvoice notes move communal wandering main --confirm >/dev/null") },
            function() { return editor() === null && row("wandering") === null && panel().keptDrafts.length === 1 &&
-                               panel().keptDrafts[0].home === "main" && !says("Theirs soon.") && !says("Mine, unsaved.") })
-      step("and Communal opens it with both to choose", function() { click(button("Go to it there"), "go") },
-           function() { return grid() !== null && editor() !== null && editor().noteHome === "main" &&
-                               box().text === "Mine, unsaved." && editor().conflictRev >= 0 })
+                               !says("Theirs soon.") && !says("Mine, unsaved.") })
+      step("and Communal opens what was typed, to save anew", function() { click(button("Go to it there"), "go") },
+           function() { return grid() !== null && editor() !== null && box().text === "Mine, unsaved." && editor().noteGone })
       step("closed", function() { editor().close() }, function() { return editor() === null })
 
       // --- a damaged record ------------------------------------------------------

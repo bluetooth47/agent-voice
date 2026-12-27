@@ -135,7 +135,7 @@ Column {
     resetting = true
     ed.forceActiveFocus()                // out of the box, so a read can land
     noteText = ""; noteRev = -1; noteReaders = null; noteLoaded = false
-    holding = false; held = ""; conflictRev = -1; conflictReaders = null; noteNote = ""; justSaved = false
+    holding = false; held = ""; conflictRev = -1; conflictReaders = null; conflictName = ""; noteNote = ""; justSaved = false
     hasQueued = false; queued = ""; afterSave = null; noteGone = false
     showHistory = false; versions = []; viewing = ""; viewingText = ""
     box.reset("")
@@ -148,7 +148,8 @@ Column {
     if (box.dirty) box.commit()
     if (saving) { afterSave = then || null; noteNote = "Saving first…"; return false }
     // A note that is gone cannot be saved; its text stays in the drafts.
-    if (holding && !noteGone) { noteNote = "Save this note, or discard what you typed, first."; return false }
+    // One never read cannot be saved yet either.
+    if (holding && !noteGone && noteLoaded) { noteNote = "Save this note, or discard what you typed, first."; return false }
     return true
   }
   // The screen is now about something else (another agent): save what can be
@@ -159,7 +160,10 @@ Column {
     noteName = ""; creating = false; noteHome = ""
   }
   function openNote(home, name) {
-    if (noteHome === home && noteName === name && !creating) return true
+    if (noteHome === home && noteName === name && !creating) {
+      if (!noteLoaded) read()
+      return true
+    }
     if (!mayLeave(function() { ed.openNote(home, name) })) return false
     clearEditor()
     creating = false
@@ -213,6 +217,13 @@ Column {
   // changed here): the box goes with it and keeps its text.
   function follow(home, rev) {
     if (!isOpen || creating || typeof home !== "string" || home === "") return
+    // Text already kept for that note there is not written over: both stay.
+    if (home !== noteHome && Drafts.get(home + "/" + noteName) !== null && Drafts.get(key()) !== null) {
+      var left = noteName
+      leave()
+      gone(left + " moved, and other unsaved text is already kept for it there. Both are listed.")
+      return
+    }
     var d = Drafts.get(key())
     if (d !== null) Drafts.drop(key())
     noteHome = home
@@ -222,27 +233,6 @@ Column {
   }
   // Every note of this name the last reading lists, wherever it is kept.
   function namesakes(name) { return reading.notes.filter(function(n) { return n.name === name }) }
-  // A kept draft whose note is no longer at its home, with exactly one note of
-  // that name elsewhere: it was moved there, so the draft goes with it. Its rev
-  // is forgotten, so opening it shows both texts and asks.
-  function rehome() {
-    if (!reading || reading.got === null || !reading.current) return
-    Drafts.keys().forEach(function(k) {
-      var d = Drafts.get(k)
-      if (d.creating || (isOpen && k === key()) || reading.find(d.home, d.name) !== null) return
-      var lane = reading.lane(d.home)
-      var same = namesakes(d.name)
-      // A folder that cannot be read lists nothing: not a move.
-      if ((lane !== null && lane.problem) || same.length !== 1) return
-      var to = same[0].home
-      if (Drafts.get(to + "/" + d.name) !== null) return
-      Drafts.drop(k)
-      if (d.home !== "communal") d.via = d.via || d.home
-      d.home = to; d.rev = 0
-      Drafts.put(to + "/" + d.name, d)
-      draftTick++
-    })
-  }
   // The agent this screen is about no longer reads the note: it goes off the
   // screen at once. What was typed and not saved stays in the drafts, which
   // Communal's Notes tab lists.
@@ -262,21 +252,25 @@ Column {
     }
     clearEditor()
     noteName = ""; creating = false; noteHome = ""
-    gone(left + " is no longer read by this agent, so it is not shown here." +
+    gone(left + " is no longer here for this agent, so it is not shown." +
          (kept ? " What you typed was not saved: it is kept on the Communal page's Notes tab." : ""))
   }
   // After each new reading of the notes.
   function sync() {
     if (!isOpen || creating || paused || !reading || !reading.current) return
     var e = reading.find(noteHome, noteName)
+    // A folder that cannot be read lists nothing: that is not a note gone.
+    var lane = e === null ? reading.lane(noteHome) : null
+    if (lane !== null && lane.problem) return
     if (reader !== "" && reading.got !== null) {
       if (e === null) {
-        // Moved by a change made elsewhere: followed where this agent still
-        // reads it, taken off the screen where it does not.
+        // A change made elsewhere: followed where this agent still reads a
+        // note of that name, else taken off the screen. Its own note that is
+        // simply gone stays, to be saved anew.
         var same = namesakes(noteName)
         var mine = same.filter(function(n) { return n.home === reader || reading.reads(n, reader) })
         if (mine.length > 0) { follow(mine[0].home); return }
-        if (same.length > 0) { withdraw(same.length === 1 ? same[0].home : ""); return }
+        if (same.length > 0 || noteHome !== reader) { withdraw(); return }
       } else if (e.home !== reader && !reading.reads(e, reader)) {
         withdraw()
         return
@@ -380,6 +374,7 @@ Column {
     }
     if (creating && taken(name) !== "") { refuse(taken(name)); return }
     if (!creating && !noteLoaded) {
+      if (!noteGone) read()
       refuse(noteGone ? noteName + " is not there any more. What you typed is kept: Save as a new note."
                       : "Still reading the note; save again in a moment.")
       return

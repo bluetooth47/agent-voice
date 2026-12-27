@@ -168,7 +168,7 @@ def test_typed_text_is_kept_before_a_save_can_be_refused():
     assert drops == {"function stash", "function discardDraft", "function shown", "function saved",
                      "function reloadTheirs", "function close",
                      "function follow", "function asNew",
-                     "function keepMine", "function rehome", "function withdraw"}, drops
+                     "function keepMine", "function withdraw"}, drops
 
 
 def test_the_grid_is_not_rebuilt_under_the_keyboard():
@@ -258,21 +258,13 @@ def test_a_note_moved_into_another_agents_folder_leaves_the_tab():
 reader = "sora"; box.text = "my own words"; holding = true;
 reading.notes = [{home: "main", name: "plans", rev: 3, readers: ["main"]}];
 sync();
-console.log(JSON.stringify([noteName, Object.keys(drafts), drafts["main/plans"].rev, said.length]));""")
-    assert got == ["", ["main/plans"], 0, 1]
+console.log(JSON.stringify([noteName, Object.keys(drafts), drafts["communal/plans"].rev, said.length]));""")
+    assert got == ["", ["communal/plans"], 3, 1]
 
 
-@node
-@pytest.mark.parametrize("homes, keys", [(["communal"], ["communal/plans"]), ([], ["sora/plans"]),
-                                         (["main", "theo"], ["sora/plans"])])
-def test_a_kept_draft_follows_the_one_note_of_its_name(homes, keys):
-    got = run_js(EDITOR, ["namesakes", "rehome"], EDITOR_STATE + f"""
-isOpen = false;
-drafts["sora/plans"] = {{home: "sora", name: "plans", text: "t", rev: 3}};
-reading.notes = {json.dumps([{"home": h, "name": "plans"} for h in homes])};
-rehome();
-console.log(JSON.stringify(Object.keys(drafts)));""")
-    assert got == keys
+def test_a_draft_is_never_moved_to_another_note_by_its_name():
+    """Another agent's note of the same name is not the one that was typed in."""
+    assert "function rehome" not in EDITOR.read_text()
 
 
 def test_a_read_error_is_not_a_gone_note():

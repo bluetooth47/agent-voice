@@ -221,7 +221,7 @@ Column {
     home: "communal"
     active: ng.active
     // Later, not here: what is read out of `got` is not yet the new reading.
-    onGotChanged: Qt.callLater(function() { editor.rehome(); ng.useLink(); ng.runSearch(); editor.sync() })
+    onGotChanged: Qt.callLater(function() { ng.useLink(); ng.runSearch(); editor.sync() })
     onAppliedChanged: { if (!mover.busy && mover.pending === null) ng.waiting = ""; Qt.callLater(editor.sync) }
   }
 
