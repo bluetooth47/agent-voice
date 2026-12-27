@@ -270,7 +270,10 @@ def apply(p: dict, settings: dict, save=save_setting, backup_root: Path | None =
             save(key, value)
         kept_of = dict(copies)
         for path, data in last:
-            undo.append(lambda path=path: _write(path, kept_of[path].read_bytes()))
+            # Back to nobody first: the step that gave it that undoes the rest.
+            undo.append(lambda path=path: _write(path, _nobody(kept_of[path].read_bytes(), p["ids"])
+                                                 if path.name == ".meta.json" else
+                                                 kept_of[path].read_bytes()))
             _write(path, data)
     except BaseException as e:
         stuck = []

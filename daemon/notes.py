@@ -491,11 +491,16 @@ class _Home:
         self.blocked = {n for h, n in transfer.blocked() if h == home}
         self._standing: dict[str, str] = {}
 
-    def closed(self, reader: str) -> bool:
-        """Whether the id is an application agent's that reads no note now."""
+    def standing(self, reader: str) -> str:
+        """_standing, asked once: it reads the settings, and more for an
+        application agent."""
         if reader not in self._standing:
             self._standing[reader] = _standing(reader)
-        return self._standing[reader] == "closed"
+        return self._standing[reader]
+
+    def closed(self, reader: str) -> bool:
+        """Whether the id is an application agent's that reads no note now."""
+        return self.standing(reader) == "closed"
 
     def at(self, name: str) -> list[str]:
         """The folders holding something of that name. A link or a pipe there
@@ -545,14 +550,14 @@ def _standing(reader: str) -> str:
         return "closed"
 
 
-def _has_place(reader: str) -> bool:
+def _has_place(reader: str, is_now: str | None = None) -> bool:
     """Whether an id on a list is somebody now: the main agent, a voice agent
     with a folder, or an application agent approved now. A voice agent with
     no folder may be a new one whose id has not been cleared yet
-    (forget_agent), so it is nobody."""
+    (forget_agent), so it is nobody. `is_now`: its _standing, when known."""
     if reader == agentfs.MAIN:
         return True
-    is_now = _standing(reader)
+    is_now = _standing(reader) if is_now is None else is_now
     if is_now:
         return is_now == "app"
     try:
@@ -577,7 +582,7 @@ def _may(view: _Home, name: str, reader) -> bool:
         return True
     e = view.entry(SHARED, name)
     return (e is not None and e["hash"] != "" and reader in e["readers"]
-            and _has_place(reader))
+            and _has_place(reader, view.standing(reader)))
 
 
 def may_read(home: str, name: str, reader) -> bool:
@@ -1416,7 +1421,8 @@ def _off_every_list(agent: str, journal: list | None = None) -> list[dict]:
     if meta is None:
         try:
             if journal is not None:     # put back too, as it was, if the agent stays
-                journal.append((d / META, agentfs._read_bytes(d / META)[0]))
+                with contextlib.suppress(OSError, AgentFsError):
+                    journal.append((d / META, agentfs._read_bytes(d / META)[0]))
             os.rename(d / META, d / f"{META}.bad-{time.time_ns()}")
         except OSError as e:
             raise NotesError(f"the record of who reads the shared notes cannot be read, nor set "

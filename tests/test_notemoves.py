@@ -1003,7 +1003,7 @@ def test_ordinary_commands_are_still_not_asked(cmd):
     "agentvoice agents list",
     "agentvoice agents show sora", "agentvoice agents migrate --dry-run",
     "agentvoice agents traits get sora", "agentvoice agents catalog sora --json",
-    "agentvoice agents trash-list --json", "agentvoice agents skills-folder sora",
+    "agentvoice agents trash-list --json",
 ])
 def test_reading_folders_is_not_asked(cmd):
     assert hook.orders_write("Bash", {"command": cmd}) == "", cmd

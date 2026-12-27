@@ -171,6 +171,24 @@ def test_killed_part_way_no_id_is_left_on_a_list(home, monkeypatch):
     assert ["sora"] in seen and sorted(lists()["plan"]) == sorted([NEW, "sora"])
 
 
+def test_a_failure_at_the_last_write_never_lists_the_old_id_early(home, monkeypatch):
+    lists = shared(home, plan=[OLD, "sora"])
+    before = tree(home)
+    s, saved, real, seen = settings(), {}, r._write, []
+
+    def write(path, data):
+        if path.parent.name == "shared-notes" and NEW.encode() in data:
+            raise OSError(28, "No space left")
+        real(path, data)
+        if path.parent.name == "shared-notes" and OLD.encode() in data:
+            seen.append((home / "agents" / OLD).is_dir() and
+                        any(a["id"] == OLD for a in saved["voiceAgents"]))
+    monkeypatch.setattr(r, "_write", write)
+    with pytest.raises(r.RenameError, match="nothing was changed"):
+        r.apply(r.plan({OLD: NEW}, s), s, save=saved.__setitem__)
+    assert seen == [True] and tree(home) == before and lists()["plan"] == [OLD, "sora"]
+
+
 def test_a_record_too_large_to_read_back_is_refused(home, monkeypatch):
     shared(home, plan=[OLD])
     monkeypatch.setattr(r.agentfs, "READ_CAP", max(

@@ -282,6 +282,15 @@ def _why_confirm(cfg, frm: str, to: str, entry: dict | None) -> list[tuple[str, 
                                                  "agent counts as quarantined"))
         elif frm in q:
             out.append(("quarantined", f"{frm} is quarantined"))
+    elif frm == SHARED and entry is not None and entry.get("author") not in (None, notes.YOU):
+        # Out of its folder already, and maybe read by nobody yet: the text
+        # is still the quarantined agent's.
+        q = cfg.quarantined() if cfg is not None else None
+        if q is None:
+            out.append(("quarantine-unreadable", "the quarantine list cannot be read, so whoever "
+                                                 "wrote it counts as quarantined"))
+        elif entry["author"] in q:
+            out.append(("quarantined", f"{entry['author']}, who wrote it, is quarantined"))
     if entry is not None and entry.get("tainted"):
         out.append(("web-text", "it may contain text from web pages"))
     return out
@@ -1173,6 +1182,11 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
                                    "again", code="changed", readers=now, rev=e["rev"])
         then, left_out = _wanted(change, ids, now, cfg)
         if then == now:
+            if folder == SHARED and change in ("none", "set"):
+                # Chosen, if already so: an agent in the trash that read it
+                # does not get it back (notes._give_back_locked).
+                e["readers_at"] = notes._stamp(meta)
+                notes._save_meta(_dir(SHARED), meta)
             return {"op": "", "kind": "note", "action": "readers", "name": name, "from": home,
                     "home": home, "was": now, "readers": now, "rev": e["rev"], "left_out": left_out}
         if then != EVERY:
@@ -1254,18 +1268,27 @@ def _undo_readers(rec: dict) -> dict:
         raise notes.NotesError(f"who reads {name} has changed since; Undo is refused",
                                code="changed",
                                readers=_readers_now(notes.home_of(folder), name))
-    # Nobody goes back on a list who could not be put there today.
-    now = _readers_in(folder, e)
-    if then != EVERY and now != EVERY:
-        check_new([i for i in then if i not in now], _cfg(None))
-    elif then != EVERY:
-        check_new(then, _cfg(None))
+    # Nobody goes back on a list who could not be put there today. Refused
+    # when it only gives; taking it from every agent goes on without them.
+    now, left_out = _readers_in(folder, e), []
+    if then != EVERY and notes.home_of(rec["from"]) == COMMUNAL:
+        cfg = _cfg(None)
+        if now != EVERY:
+            check_new([i for i in then if i not in now], cfg)
+        for i in then if now == EVERY else ():
+            try:
+                check_new([i], cfg)
+            except notes.NotesError as why:
+                if why.code not in ("unknown-agent", "no-folder"):
+                    raise
+                left_out.append(i)
+        then = [i for i in then if i not in left_out]
     tied = {}
     if notes.home_of(rec["from"]) != COMMUNAL or _gains(_readers_in(folder, e), then):
         tied = {"expect": rec["digest"], "expect_rev": rec["entry"]["rev"]}
     if notes.home_of(rec["from"]) != COMMUNAL:
         return _move_locked(folder, name, rec["from"], "move", undo_of=op, change=True, **tied)
-    return _to_readers(folder, name, then, undo_of=op, **tied)
+    return _to_readers(folder, name, then, undo_of=op, left_out=left_out, **tied)
 
 
 def undo(op: str) -> dict:

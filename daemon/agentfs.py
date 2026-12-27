@@ -980,7 +980,8 @@ def _saved_places(tdir: Path, name: str) -> list | None:
         return []
     except (OSError, ValueError, AgentFsError):
         return None
-    return got if isinstance(got, list) else None
+    return got if isinstance(got, list) and all(
+        isinstance(p, dict) and isinstance(p.get("name"), str) for p in got) else None
 
 
 #: What trash() keeps of an application agent's approval, in the settings
@@ -1012,6 +1013,10 @@ def _not_another_apps(agent_id: str, entry: dict) -> None:
     approved with since: it would get the folder, and the notes shared with
     whoever had it. Its own folder, trashed under the same approval, is its."""
     kept, now = entry.pop(APPROVAL, ""), _approval(agent_id)
+    if kept and now is not None and now != kept:
+        raise AgentFsError(f"it was the application agent {agent_id}'s, whose approval was taken back "
+                           "since, so it is not put back: its folder and notes stay whole in "
+                           f"{_trash_dir()}, to copy from by hand")
     if now is None or now != kept:
         raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
                            "say so cannot be read: it would get this one's folder and the "
@@ -1214,8 +1219,7 @@ def _restore_locked(name: str, agent_id: str, since: list = (), said: list | Non
                 said.append(f"which notes were shared with {agent_id} cannot be read, so it reads "
                             f"none of them again; the list is kept as {_places_file(tdir, name)}")
             now = {p["name"]: p for p in since}
-            _give_back(agent_id, [now.get(p.get("name"), p) if isinstance(p, dict) else p
-                                  for p in saved or ()], said)
+            _give_back(agent_id, [now.get(p["name"], p) for p in saved or ()], said)
         except BaseException as e:
             try:
                 os.rename(dest, src)

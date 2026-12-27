@@ -872,7 +872,7 @@ def test_restore_gives_the_places_back_unless_the_note_changed(as_agent):
     assert not list((paths.AGENTS_DIR / ".trash").glob("*.json"))
 
 
-@pytest.mark.parametrize("sidecar", ["{", "[1, null, {}]", '[{"name": "plan"}]', None])
+@pytest.mark.parametrize("sidecar", ["{", "[1, null, {}]", '[{"name": []}]', '[{"name": "plan"}]', None])
 def test_a_restore_with_no_good_list_gives_nothing_back(sidecar):
     share()
     name = agentfs.trash("theo", ENTRY)
@@ -881,7 +881,7 @@ def test_a_restore_with_no_good_list_gives_nothing_back(sidecar):
     said: list = []
     agentfs.restore(name, said)
     assert readers_of() == []
-    if sidecar in ("{", "{}"):          # damaged: said, and kept
+    if sidecar and "plan" not in sidecar:      # damaged: said, and kept
         assert "cannot be read" in said[0] and f.exists()
 
 
@@ -952,6 +952,61 @@ def test_a_search_over_the_shared_notes_asks_whatever_its_filters(monkeypatch, t
     "python3 -m notemoves lanes", "agentvoice agents preview theo"])
 def test_no_shell_command_reads_or_changes_who_reads_as_the_person(cmd):
     assert hook.orders_write("Bash", {"command": cmd})
+
+
+def test_undo_that_takes_a_note_from_others_is_not_held_up_by_who_is_gone(monkeypatch):
+    with_ghost()
+    share("list", ["ghost", "theo"])
+    every = change("communal", "list", "all", confirmed=True)["op"]
+    notes.write("ghost", "own", "x", reader=ME)
+    op = change("ghost", "own", "add", "theo", confirmed=True)["op"]
+    write_settings()
+    got = notemoves.undo(every)
+    assert readers_of("list") == ["theo"] and got["left_out"] == ["ghost"]
+    assert notemoves.undo(op) and readers_of("own", "ghost") == ["ghost"]
+
+
+def test_a_quarantined_agents_text_asks_in_two_steps_as_in_one():
+    notes.write("theo", "n", "x", reader="theo", author="theo", allowed=lambda: True)
+    write_settings(crewQuarantine=["theo"])
+    change("theo", "n", "none", confirmed=False)
+    for how in (("add", "sora"), ("all",)):
+        with pytest.raises(notes.NotesError) as e:
+            change("communal", "n", *how, confirmed=False)
+        assert e.value.code == "needs-confirm" and "quarantined" in e.value.extra["why"]
+    assert change("communal", "n", "add", "sora", confirmed=True)
+
+
+def test_nobody_chosen_again_is_a_choice():
+    """The agent that read it is in the trash, so the list was empty already."""
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    change("communal", "plan", "none")
+    said: list = []
+    agentfs.restore(name, said)
+    assert readers_of() == [] and "plan" in said[0]
+
+
+def test_the_settings_are_read_once_for_a_list(monkeypatch):
+    for i in range(12):
+        share(f"n{i}")
+    asked = []
+    real = notes._standing
+    monkeypatch.setattr(notes, "_standing", lambda i: asked.append(i) or real(i))
+    assert len(notes.list_notes("communal", reader="theo")["notes"]) == 12
+    assert asked == ["theo"]
+
+
+def test_a_record_that_cannot_even_be_opened_does_not_hold_an_agent(monkeypatch):
+    share()
+    f = shared_dir() / ".meta.json"
+    f.chmod(0)
+    try:
+        name = agentfs.trash("theo", ENTRY)
+        agentfs.restore(name)
+    finally:
+        for p in shared_dir().glob(".meta.json*"):
+            p.chmod(0o600)
 
 
 def test_a_note_saved_while_it_was_hidden_leaves_neither_text_unnamed(monkeypatch):
@@ -2074,6 +2129,10 @@ def test_a_revoked_agents_trash_entry_is_no_voice_agents():
     for approvals in ([], "damaged", {"cad": 1}):
         write_settings(appAgentApprovals=approvals)
         with pytest.raises(agentfs.AgentFsError, match="application agent"):
+            agentfs.restore(name)
+    for approvals, says in (([], "stay whole in"), ([{"id": "cad", "at": 2}], "stay whole in")):
+        write_settings(appAgentApprovals=approvals)
+        with pytest.raises(agentfs.AgentFsError, match=says):
             agentfs.restore(name)
     write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
     agentfs.restore(name)
