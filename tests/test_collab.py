@@ -52,6 +52,15 @@ def _until(cond, timeout=5.0):
     return bool(cond())
 
 
+def _turns_over(before):
+    """Wait for the turns a test started and did not wait for. One left
+    running writes on into the next test, puts a removed short_tmp folder
+    back, and once monkeypatch is undone runs the real notify-send."""
+    assert _until(lambda: not any(t.name.startswith("turn-") and t not in before
+                                  for t in threading.enumerate()), 10.0), \
+        "a turn outlived its test"
+
+
 # --- the task model -------------------------------------------------------------
 
 def task(i="a" * 16, frm="main", to="sora", **kw):
@@ -490,6 +499,10 @@ def crew(daemon, tmp_path):
     from crew import Persona
     log: list = []
     d = daemon
+    before = set(threading.enumerate())
+    # A state file of its own: the sandbox's is shared by every test in the
+    # process, so another daemon's late write would be read back here.
+    d.state.path = tmp_path / "daemon-state"
     # Phase M8: everyone linked to everyone, as collaboration was before
     # crew links -- what "Link everyone as before" writes. The link and
     # quarantine cases themselves are in the M8 section at the end.
@@ -534,7 +547,8 @@ def crew(daemon, tmp_path):
         d.events.append(("say", p.id, line))
         return real_say(p, line, **kw)
     d.chats.share, d.dispatch, d._say_for = share, dispatch, say_for
-    return d
+    yield d
+    _turns_over(before)
 
 
 def _idle(d):
@@ -1217,8 +1231,7 @@ def test_a_sheet_brief_is_not_the_display_transcript(crew):
                          BRIEF_MARK, crew.collab.root)
     crew.collab.tick()
     _idle(crew)
-    import paths
-    state = (paths.RUNTIME_DIR / "state").read_text()
+    state = crew.state.path.read_text()
     assert BRIEF_MARK not in state
 
 
@@ -1514,6 +1527,7 @@ def agents(crew, monkeypatch, short_tmp):
     process (this test, by the kernel's pid) taken to descend from whichever
     CLI `call()` says it is calling from."""
     d = crew
+    before = set(threading.enumerate())
     for ext, pid in PIDS.items():
         d.collab.persona(ext).agent._proc = FakeProc(pid)
     # A short folder: a Unix socket's path is at most 107 bytes.
@@ -1540,6 +1554,7 @@ def agents(crew, monkeypatch, short_tmp):
     d.collab.listen()
     yield d
     d.collab.listener.stop()
+    _turns_over(before)                    # before short_tmp is removed
 
 
 class _Turn:
@@ -4757,6 +4772,8 @@ def test_an_ask_is_a_caption_on_the_asker_and_still_puts_its_card_up(m4a, monkey
     th.start()
     assert _until(lambda: len(desk.pending()) == 1)
     (up,) = desk.pending()
+    # The card is pending a moment before its mark is published.
+    assert _until(lambda: _hud_marks(_payload(d), "main", "approval"))
     payload = _payload(d)
     assert _hud_marks(payload, "main", "approval") == [
         {"kind": "approval", "card": up["id"], "count": 1}]
