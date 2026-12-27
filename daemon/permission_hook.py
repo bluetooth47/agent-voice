@@ -1016,6 +1016,23 @@ _GLOB_TOKEN = re.compile(r"\\.|\[[!^]?\]?[^\]]*\]|[{},]")
 #: A glob piece's leading `./` (any number, any slashes), after an optional
 #: `!`, followed by something that is not a slash.
 _DOT_SLASH = re.compile(r"(!?)(?:\./+)+(?=[^/])")
+#: White space as Claude Code (JavaScript) reads it, which is not Python's:
+#: U+FEFF is in it, U+001C to U+001F and U+0085 are not.
+_JS_SPACE = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+             "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+_JS_SPACES = re.compile(f"[{_JS_SPACE}]+")
+
+
+def _as_searched(tool_name: str, tool_input):
+    """A Grep's or Glob's input with its `path` as Claude Code reads it: the
+    white space at its ends taken off (recorded on 2.1.356,
+    tests/fixtures/search/). The file tools' paths reach this hook already
+    so; a search's do not, and `" ~/.ssh "` read as written is a folder that
+    is not there."""
+    if tool_name in ("Grep", "Glob") and isinstance(tool_input, dict) \
+            and isinstance(tool_input.get("path"), str):
+        return {**tool_input, "path": tool_input["path"].strip(_JS_SPACE)}
+    return tool_input
 
 
 def grep_globs(glob: str) -> list[str]:
@@ -1029,7 +1046,7 @@ def grep_globs(glob: str) -> list[str]:
     adds only leaves files out (`!.git` and the like), so a listing without
     them can only hold more."""
     pieces: list[str] = []
-    for word in re.split(r"\s+", glob):
+    for word in _JS_SPACES.split(glob):
         if "{" in word and "}" in word:
             depth = start = 0
             for m in _GLOB_TOKEN.finditer(word):
@@ -3445,12 +3462,21 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
     None when the question cannot be answered inside the caps. The caller
     asks in that case; "could not tell" is not "nothing there".
 
-    With the search's own `glob`, the listing ignores the ignore files and
-    applies that glob instead: a glob that names a file can outrank the
-    .gitignore that hides it, so the ignored `.env` the plain listing leaves
-    out is exactly what `glob: ".env"` searches. Over-asking there is the
-    safe side. git cannot answer that question, so it is skipped for it.
+    With the search's own `glob`, ripgrep is given it too: a glob that names
+    a file outranks the .gitignore that hides it, so the ignored `.env` the
+    plain listing leaves out is what `glob: ".env"` searches, and ripgrep
+    lists it then. git cannot answer that, so it is skipped for it.
+
+    Asked the way Claude Code runs the search (recorded,
+    tests/fixtures/search/): from inside the folder, and the glob taken
+    apart as it does it (grep_globs). Handed over whole, `*.none,.env` is
+    one glob that matches nothing, so the listing was empty and the search
+    was let through while the real one read the .env; and from outside,
+    `sub/.env` matches nothing either.
     """
+    if not os.path.isdir(root):
+        return [root] if os.path.lexists(root) else []
+    globs = grep_globs(glob) if glob else []
     deadline = time.time() + SEARCH_BUDGET_S
 
     def left() -> float:
@@ -3461,20 +3487,29 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
         # on the protected list is one: .ssh, .aws, .gnupg, .env. Without it
         # this looked like it worked and saw none of them. Ignore rules still
         # apply with it, so an ignored .env is still not a prompt.
-        argv = ["rg", "--files", "--hidden", "--no-messages"]
-        if glob:
-            argv += ["--no-ignore", "-g", glob]
-        proc = subprocess.run(argv + ["--", root],
-                              capture_output=True, text=True, timeout=max(left(), 0.1))
-        # rg exits 1 for "no files", a real answer, and 2 for trouble.
-        if proc.returncode in (0, 1):
-            files = proc.stdout.splitlines()
+        argv = ["rg", "--files", "--null", "--hidden", "--no-follow"]
+        for piece in globs:
+            argv += ["--glob", piece]
+        proc = subprocess.run(argv + ["--", "."], cwd=root,
+                              capture_output=True, timeout=max(left(), 0.1))
+        # rg exits 1 for "no files", a real answer, and 2 for trouble: a
+        # folder this user may not read is one the search cannot read either.
+        trouble = [ln for ln in proc.stderr.splitlines()
+                   if ln.strip() and not ln.endswith(b"Permission denied (os error 13)")]
+        if proc.returncode in (0, 1) or proc.returncode == 2 and proc.stderr and not trouble:
+            files = [os.path.normpath(os.path.join(root, os.fsdecode(n)))
+                     for n in proc.stdout.split(b"\0") if n]
             return None if len(files) > SEARCH_FILE_CAP else files
-    except (OSError, subprocess.SubprocessError):
+        # Any other trouble, such as a glob it cannot read. The walk sees more
+        # than any search would; git below could see less.
+        return _walk(root, deadline, bool(globs))
+    except subprocess.SubprocessError:
+        return None                         # too slow: could not tell
+    except (OSError, ValueError):
         pass
 
-    if glob:
-        return _walk(root, deadline)
+    if globs:
+        return _walk(root, deadline, True)
 
     # Second choice, and it answers the same question: tracked files plus
     # untracked ones git is not ignoring, which is the set rg would have
@@ -3507,14 +3542,25 @@ def _searchable(root: str, glob: str | None = None) -> list[str] | None:
             names = [n for n in proc.stdout.split("\0") if n]
             if len(names) > SEARCH_FILE_CAP:
                 return None
-            return [os.path.join(root, n) for n in names]
+            # Where git's answer can be shorter than ripgrep's, not this
+            # one: a repository inside this one is listed as a folder, an
+            # ignored folder searched by name as empty, and a .ignore or
+            # .rgignore can bring back what .gitignore leaves out.
+            here = Path(root)
+            holds = {root, *map(str, here.parents),
+                     *(os.path.join(root, str(p)) for n in names for p in Path(n).parents)}
+            if names and not any(n.endswith("/") or os.path.isdir(os.path.join(root, n))
+                                 for n in names) \
+                    and not any(os.path.lexists(os.path.join(d, f)) for d in holds
+                                for f in (".ignore", ".rgignore")):
+                return [os.path.join(root, n) for n in names]
     except (OSError, subprocess.SubprocessError):
         pass
 
     return _walk(root, deadline)
 
 
-def _walk(root: str, deadline: float) -> list[str] | None:
+def _walk(root: str, deadline: float, git: bool = False) -> list[str] | None:
     """The same question without ripgrep, and answered more cautiously.
 
     Without rg there is nothing to read .gitignore for us, so this sees
@@ -3526,12 +3572,17 @@ def _walk(root: str, deadline: float) -> list[str] | None:
 
     `.git` is skipped. It is large, it is most of the walk on any real
     repository, and the credential files this list names live in $HOME
-    rather than inside a checkout's object store.
+    rather than inside a checkout's object store. Not with `git`: a search
+    with a glob of its own can bring it back.
     """
     out: list[str] = []
+
+    def unseen(e: OSError) -> None:
+        if not isinstance(e, PermissionError):
+            raise e                         # part of the tree went unseen
     try:
-        for here, dirs, names in os.walk(root, onerror=None):
-            if ".git" in dirs:
+        for here, dirs, names in os.walk(root, onerror=unseen):
+            if ".git" in dirs and not git:
                 dirs.remove(".git")
             for n in names:
                 out.append(os.path.join(here, n))
@@ -3546,7 +3597,8 @@ def _walk(root: str, deadline: float) -> list[str] | None:
     return out
 
 
-def _search_would_read(tool_input: dict, transcripts: bool = False) -> list[str] | None:
+def _search_would_read(tool_input: dict, transcripts: bool = False,
+                       cwd: str | None = None) -> list[str] | None:
     """Protected files a content search would return the contents of.
 
     The hole this closes: `_paths_in` judges a tool by its *arguments*, which
@@ -3556,13 +3608,39 @@ def _search_would_read(tool_input: dict, transcripts: bool = False) -> list[str]
     the folder it sits in did not, for the same bytes. Reported against
     cba1abf by a marketplace reviewer.
     """
+    found: list[str] = []
+    for here in _here(cwd):
+        more = _search_from(here, tool_input, transcripts)
+        if more is None:
+            return None
+        found += [f for f in more if f not in found]
+    return found
+
+
+def _search_from(here: str, tool_input: dict, transcripts: bool) -> list[str] | None:
+    """_search_would_read, for a search run in the folder `here`."""
     root = tool_input.get("path")
-    root = str(root) if isinstance(root, str) and root else os.getcwd()
+    root = root if isinstance(root, str) and root else here
     # Spelled as the tool will read it. Handed over verbatim, "~/x" was a
     # directory that does not exist to rg and to the walk, so the pre-search
     # found nothing and the search was allowed -- while the tool itself
-    # expanded the tilde and searched the real tree.
-    root = str(_resolved(root))
+    # expanded the tilde and searched the real tree. (`~name` is a plain
+    # name to it, so not one to expand here.)
+    if root != "~" and not root.startswith("~/"):
+        root = os.path.join(here, root)
+    # Through a link first, or `..` first: both, since they can differ.
+    found: list[str] = []
+    for form in dict.fromkeys([str(_resolved(root)),
+                               str(_resolved(os.path.normpath(os.path.expanduser(root))))]):
+        more = _search_in(form, tool_input, transcripts)
+        if more is None:
+            return None
+        found += more
+    return found
+
+
+def _search_in(root: str, tool_input: dict, transcripts: bool) -> list[str] | None:
+    """_search_would_read, for a search of the folder `root`, resolved."""
     glob = tool_input.get("glob")
     glob = glob if isinstance(glob, str) and glob else None
     # A search rooted at the agent folders or anything above them can
@@ -3746,6 +3824,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     None when nobody reported one; only the excluded-paths check reads it."""
     global _GATE_SEEN, _CODE
     _CODE = ""
+    tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process
     # launched as an application agent with a caller that is absent, empty,
     # malformed or nobody, or that is not approved now, or whose files
@@ -4005,7 +4084,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # of it on $HOME, inside a hook the tool is waiting on.
         if not secrets and tool_name in CONTENT_SEARCH \
                 and settings()[0] != "trusted":
-            found = _search_would_read(tool_input, transcripts=gate is not None)
+            found = _search_would_read(tool_input, gate is not None, cwd)
             if found is None:
                 secrets = ["?"]
                 note = ("this searches a tree too large to check for "
