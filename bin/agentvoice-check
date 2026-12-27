@@ -217,7 +217,7 @@ else say "no nested bash -c in a launcher command" "ok"; fi
 out=$(python3 - "$ROOT" <<'QQ'
 import pathlib, sys
 bad = []
-for name in ("ui", "pages"):
+for name in ("ui", "ui/parts", "pages"):
     root = pathlib.Path(sys.argv[1]) / name
     if not root.is_dir():
         continue

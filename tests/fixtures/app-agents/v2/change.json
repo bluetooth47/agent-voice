@@ -5,6 +5,7 @@
       "id": "file-agent",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 7,
         "values": {
           "limit": 3
@@ -14,7 +15,12 @@
         "ok": true,
         "rev": 8,
         "undo": {
-          "limit": 5
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rev": 8,
+          "values": {
+            "limit": 5
+          }
         },
         "said": "Saved."
       },
@@ -24,6 +30,7 @@
       "id": "file-agent",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 8,
         "values": {
           "neverTouch": []
@@ -51,6 +58,7 @@
       "id": "file-agent",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 8,
         "values": {
           "neverTouch": []
@@ -61,9 +69,14 @@
         "ok": true,
         "rev": 9,
         "undo": {
-          "neverTouch": [
-            "~/Documents/taxes"
-          ]
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rev": 9,
+          "values": {
+            "neverTouch": [
+              "~/Documents/taxes"
+            ]
+          }
         },
         "said": "Saved."
       },
@@ -73,6 +86,7 @@
       "id": "watcher",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "item": "w1a2b3c4d",
         "rev": 3,
         "values": {
@@ -83,7 +97,13 @@
         "ok": true,
         "rev": 4,
         "undo": {
-          "quietOn": false
+          "op": "set",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "item": "w1a2b3c4d",
+          "rev": 4,
+          "values": {
+            "quietOn": false
+          }
         },
         "said": "Saved."
       },
@@ -93,13 +113,18 @@
       "id": "watcher",
       "in": {
         "op": "stop",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "item": "w5e6f7a8b",
         "rev": 1
       },
       "out": {
         "ok": true,
         "rev": 0,
-        "undo": null,
+        "undo": {
+          "op": "restore",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "item": "w5e6f7a8b"
+        },
         "said": "Stopped watching spider-bot.zip."
       },
       "exit": 0
@@ -108,6 +133,7 @@
       "id": "file-agent",
       "in": {
         "op": "do",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "does": "index.rebuild"
       },
       "out": {
@@ -132,10 +158,45 @@
       },
       "exit": 0
     },
+    "restore": {
+      "id": "watcher",
+      "in": {
+        "op": "restore",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "item": "w5e6f7a8b"
+      },
+      "out": {
+        "ok": true,
+        "rev": 1,
+        "undo": null,
+        "said": "Watching spider-bot.zip again."
+      },
+      "exit": 0
+    },
+    "too-big": {
+      "id": "file-agent",
+      "in": {
+        "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rev": 8,
+        "values": {
+          "neverTouch": [
+            "~/x"
+          ]
+        }
+      },
+      "out": {
+        "ok": false,
+        "code": "too-big",
+        "why": "That is more than can be saved. Nothing was changed."
+      },
+      "exit": 1
+    },
     "stale": {
       "id": "file-agent",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 7,
         "values": {
           "limit": 9
@@ -152,6 +213,7 @@
       "id": "notes-helper",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 0,
         "values": {
           "tidy": "self"
@@ -167,7 +229,8 @@
     "reset": {
       "id": "notes-helper",
       "in": {
-        "op": "reset"
+        "op": "reset",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       "out": {
         "ok": false,
@@ -189,6 +252,7 @@
       "id": "file-agent",
       "in": {
         "op": "set",
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "rev": 8,
         "values": {
           "limit": 9

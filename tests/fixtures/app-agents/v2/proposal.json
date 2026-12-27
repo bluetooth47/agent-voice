@@ -1,0 +1,50 @@
+{
+  "about": "A change card, as `agentvoice pending` gives it (beside its nonce and digest). was and now are words made from the settings file; said is what the daemon heard in that turn.",
+  "card": {
+    "id": "0123456789ab",
+    "kind": "change",
+    "who": "watcher",
+    "label": "Watcher",
+    "item": "w1a2b3c4d",
+    "itemLabel": "Agents page build, in Claude Desktop",
+    "said": "Turn on quiet hours from ten, and give it twenty minutes before you call it stuck.",
+    "changes": [
+      {
+        "key": "quietOn",
+        "label": "Quiet hours",
+        "was": "off",
+        "now": "on",
+        "loosens": false
+      },
+      {
+        "key": "quiet",
+        "label": "Quiet from",
+        "was": "23:00 to 07:00",
+        "now": "22:00 to 07:00",
+        "loosens": false
+      },
+      {
+        "key": "stuckAfter",
+        "label": "Call it stuck after",
+        "was": "10 min",
+        "now": "20 min",
+        "loosens": false
+      }
+    ],
+    "loosens": false,
+    "undo": {
+      "op": "set",
+      "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "item": "w1a2b3c4d",
+      "rev": 4,
+      "values": {
+        "quietOn": false,
+        "quiet": [
+          "23:00",
+          "07:00"
+        ],
+        "stuckAfter": 10
+      }
+    }
+  }
+}

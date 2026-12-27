@@ -3,6 +3,13 @@
   "agent": "file-agent",
   "rev": 7,
   "at": "2026-12-27T16:00:00Z",
+  "page": "33333333333333333333333333333333",
+  "rules": {
+    "neverTouch": "paths.never",
+    "lookIn": "paths.only",
+    "depth": "files.contents",
+    "limit": "files.limit"
+  },
   "values": {
     "neverTouch": [
       "~/Documents/taxes"

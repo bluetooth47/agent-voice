@@ -188,7 +188,11 @@
         "why": ""
       },
       "did": [],
-      "alsoLoads": null,
+      "alsoLoads": {
+        "sentence": "Claude Code also reads its own settings in ~/.claude.",
+        "digest": "99999999999999999999999999999999",
+        "accepted": true
+      },
       "format": 2,
       "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
       "say": "File agent, find the lab report that mentions a firewall.",
@@ -359,7 +363,8 @@
       ],
       "held": {
         "state": "enforced",
-        "why": ""
+        "why": "",
+        "shared": "enforced"
       },
       "ready": {
         "ok": true,
@@ -517,7 +522,11 @@
         "why": ""
       },
       "did": [],
-      "alsoLoads": null,
+      "alsoLoads": {
+        "sentence": "Claude Code also reads its own settings in ~/.claude.",
+        "digest": "99999999999999999999999999999999",
+        "accepted": true
+      },
       "format": 2,
       "about": "Finds, sorts and tidies the notes your agents share.",
       "say": "Notes helper, put everything about the spider bot in one note.",
@@ -606,12 +615,12 @@
       "sources": {
         "mayChange": [
           {
-            "id": "future-development",
+            "id": "future-development@0",
             "label": "future-development",
             "note": "changed yesterday"
           },
           {
-            "id": "desktop-windows",
+            "id": "desktop-windows@1798300000",
             "label": "desktop-windows",
             "note": "changed 2 weeks ago"
           }
@@ -630,7 +639,8 @@
       "last": [],
       "held": {
         "state": "no",
-        "why": "its saved choices can't be read"
+        "why": "its saved choices can't be read",
+        "shared": "enforced"
       },
       "ready": {
         "ok": false,
@@ -767,7 +777,11 @@
         "why": ""
       },
       "did": [],
-      "alsoLoads": null,
+      "alsoLoads": {
+        "sentence": "Claude Code also reads its own settings in ~/.claude.",
+        "digest": "99999999999999999999999999999999",
+        "accepted": true
+      },
       "format": 1,
       "about": "Looks things up the way it did before.",
       "say": "",
@@ -787,7 +801,8 @@
       "last": [],
       "held": {
         "state": "enforced",
-        "why": ""
+        "why": "",
+        "shared": "enforced"
       },
       "ready": {
         "ok": true,
@@ -926,21 +941,21 @@
       "backend": {
         "program": "agy",
         "ok": false,
-        "focused": false,
+        "focused": true,
         "person": {
-          "level": "enforced",
-          "tools": "enforced",
-          "fullGuard": "enforced",
-          "excludedPaths": "enforced"
+          "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+          "tools": "focused: told to use only these; agy's own tools and skills are still there",
+          "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+          "excludedPaths": "focused: told never to open them; nothing stops a read"
         },
         "callers": {
-          "level": "enforced",
-          "tools": "enforced",
-          "fullGuard": "enforced",
-          "excludedPaths": "enforced",
-          "callerLimit": "enforced",
-          "declaredChanges": "enforced",
-          "noCrewOut": "enforced"
+          "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+          "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+          "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+          "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+          "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+          "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+          "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
         },
         "why": "Antigravity cannot hold paths.write yet"
       },
@@ -1091,7 +1106,8 @@
       "last": [],
       "held": {
         "state": "no",
-        "why": "Antigravity cannot hold paths.write yet"
+        "why": "Antigravity cannot hold paths.write yet",
+        "shared": "told"
       },
       "ready": {
         "ok": false,
@@ -1250,7 +1266,11 @@
         "why": ""
       },
       "did": [],
-      "alsoLoads": null,
+      "alsoLoads": {
+        "sentence": "Claude Code also reads its own settings in ~/.claude.",
+        "digest": "99999999999999999999999999999999",
+        "accepted": true
+      },
       "format": 2,
       "about": "Watches something on this computer and tells you when it needs you. It only looks: it can’t click, type or change anything.",
       "say": "Watcher, tell me when the build in Claude Desktop is done.",
@@ -1487,8 +1507,51 @@
                 "every": "5m"
               },
               "cannot": [
-                "answer",
-                "error"
+                {
+                  "key": "answer",
+                  "why": "A file never asks for an answer."
+                },
+                {
+                  "key": "error",
+                  "why": "A file can’t say that something went wrong."
+                }
+              ]
+            },
+            {
+              "id": "w9c8d7e6f",
+              "rev": 1,
+              "label": "Fix the login page, in Codex",
+              "kind": "session",
+              "until": "Until it finishes",
+              "state": "stopped, can’t tell how",
+              "tone": "idle",
+              "since": 1798378500,
+              "by": "you",
+              "where": [
+                "desktop",
+                "phone"
+              ],
+              "values": {
+                "finished": true,
+                "answer": true,
+                "error": true,
+                "stuck": true,
+                "stuckAfter": 10,
+                "desktop": true,
+                "phone": true,
+                "phoneText": "that",
+                "quietOn": false,
+                "quiet": [
+                  "23:00",
+                  "07:00"
+                ],
+                "every": "30s"
+              },
+              "cannot": [
+                {
+                  "key": "answer",
+                  "why": "Codex doesn’t show when it is waiting for you, so this can’t be told."
+                }
               ]
             }
           ]
@@ -1499,7 +1562,8 @@
       "last": [],
       "held": {
         "state": "enforced",
-        "why": ""
+        "why": "",
+        "shared": "enforced"
       },
       "ready": {
         "ok": true,
@@ -1575,31 +1639,31 @@
       "detected": {},
       "approved": null,
       "granted": {
-        "level": "trusted",
+        "level": "ask",
         "listen": true,
-        "program": "claude",
-        "model": "sonnet",
+        "program": "agy",
+        "model": "",
         "effort": ""
       },
       "links": [],
       "backend": {
-        "program": "claude",
+        "program": "agy",
         "ok": true,
-        "focused": false,
+        "focused": true,
         "person": {
-          "level": "enforced",
-          "tools": "enforced",
-          "fullGuard": "enforced",
-          "excludedPaths": "enforced"
+          "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+          "tools": "focused: told to use only these; agy's own tools and skills are still there",
+          "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+          "excludedPaths": "focused: told never to open them; nothing stops a read"
         },
         "callers": {
-          "level": "enforced",
-          "tools": "enforced",
-          "fullGuard": "enforced",
-          "excludedPaths": "enforced",
-          "callerLimit": "enforced",
-          "declaredChanges": "enforced",
-          "noCrewOut": "enforced"
+          "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+          "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+          "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+          "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+          "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+          "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+          "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
         },
         "why": ""
       },
@@ -1707,8 +1771,9 @@
       "sources": {},
       "last": [],
       "held": {
-        "state": "enforced",
-        "why": ""
+        "state": "told",
+        "why": "Antigravity is told its rules; nothing holds it to them",
+        "shared": "told"
       },
       "ready": {
         "ok": false,

@@ -906,6 +906,60 @@
       "where": "schema-1",
       "why": "format 1 has none of the new fields"
     },
+    "needs-chain": {
+      "agent": "visualizer",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        1,
+        "parts",
+        1,
+        "needs"
+      ],
+      "value": "open",
+      "where": "check",
+      "why": "a switch that needs itself; a switch named by needs has no needs"
+    },
+    "quotes-in-say": {
+      "agent": "web-agent",
+      "file": "manifest.json",
+      "at": [
+        "say"
+      ],
+      "value": "“Web agent, look it up”",
+      "where": "check",
+      "why": "say holds quotation marks, which the page draws"
+    },
+    "phone-text-default": {
+      "agent": "watcher",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        2,
+        "parts",
+        2,
+        "default"
+      ],
+      "value": "what",
+      "where": "check",
+      "why": "a file may not choose detailed phone messages for the person"
+    },
+    "ticked-note-default": {
+      "agent": "notes-helper",
+      "file": "settings.json",
+      "at": [
+        "sections",
+        0,
+        "parts",
+        0,
+        "default"
+      ],
+      "value": [
+        "desktop-windows"
+      ],
+      "where": "schema",
+      "why": "a file may not tick a note"
+    },
     "unknown-watch-key": {
       "agent": "watcher",
       "file": "settings.json",

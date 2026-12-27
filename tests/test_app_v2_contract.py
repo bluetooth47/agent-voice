@@ -80,3 +80,81 @@ def test_a_format_1_manifest_is_not_format_2(path):
     value = json.loads(path.read_text())
     if value["manifest"] == 1:
         assert _errors(value, FORMAT_1) == [] and _errors(value, SCHEMAS["manifest.json"]) != []
+
+
+# --- the saved files, the report and the commands agree with the folders -------
+
+REPORT = json.loads((V2 / "report.json").read_text())
+FAILURES = json.loads((V2 / "report-failures.json").read_text())["cases"]
+CHANGE = json.loads((V2 / "change.json").read_text())["cases"]
+ROWS = [a for r in [REPORT, *FAILURES.values()] for a in r["agents"]]
+CODES = {"loosens", "stale", "missing", "unreadable", "misfit", "bad-value", "not-approved",
+         "not-page", "no-item", "off", "busy", "locked", "too-big", "failed"}
+
+
+def _parts(page: dict, per_item: bool):
+    for section in page["sections"]:
+        if ("for" in section) == per_item:
+            yield from section["parts"]
+
+
+def test_every_row_has_the_same_keys():
+    assert all(set(a) == set(ROWS[0]) for a in ROWS)
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda a: f"{a['id']}-{a['choices']['state']}")
+def test_a_row_says_what_its_settings_file_says(row):
+    if row["settings"] is None:
+        assert row["choices"]["state"] == "none"
+        return
+    page = row["settings"]["page"]
+    assert page == _read(row["id"], "settings.json")
+    rules = {p["key"]: p["rule"] for p in _parts(page, False) if "rule" in p}
+    assert {r["key"]: r["rule"] for r in row["settings"]["rules"]} == rules
+    if row["choices"]["state"] in ("ok", "misfit"):
+        assert set(row["choices"]["values"]) == {p["key"] for p in _parts(page, False)
+                                                 if "default" in p}
+    else:
+        assert row["choices"]["values"] == {}
+    if row["held"]["state"] == "enforced":
+        assert row["ready"]["ok"] and row["choices"]["state"] == "ok"
+        assert all(r["held"] == "enforced" for r in row["settings"]["rules"])
+    if any(r["held"] != "enforced" for r in row["settings"]["rules"]):
+        assert not row["ready"]["ok"]
+
+
+def test_the_saved_choices_are_the_reports():
+    saved = json.loads((V2 / "choices.json").read_text())
+    row = next(a for a in REPORT["agents"] if a["id"] == saved["agent"])
+    assert saved["values"] == row["choices"]["values"] and saved["rev"] == row["choices"]["rev"]
+    assert saved["rules"] == {r["key"]: r["rule"] for r in row["settings"]["rules"]}
+    assert saved["page"] == row["parts"]["settings"]
+
+
+def test_a_saved_watch_is_the_reports():
+    saved = json.loads((V2 / "watches.json").read_text())["items"][0]
+    listed = next(a for a in REPORT["agents"] if a["id"] == "watcher")["items"]["watches"]["list"]
+    row = next(w for w in listed if w["id"] == saved["id"])
+    assert all(saved[k] == row[k] for k in ("rev", "label", "kind", "until", "by", "values"))
+    keys = {p["key"] for p in _parts(_read("watcher", "settings.json"), True) if "default" in p}
+    assert set(saved["values"]) == keys
+
+
+@pytest.mark.parametrize("name", sorted(CHANGE))
+def test_a_command_answers_in_one_of_the_two_shapes(name):
+    case = CHANGE[name]
+    assert case["in"]["op"] in {"set", "start", "reset", "stop", "restore", "do"}
+    assert "fingerprint" in case["in"]
+    if case["out"]["ok"]:
+        assert set(case["out"]) == {"ok", "rev", "undo", "said"} and case["exit"] == 0
+        assert case["out"]["undo"] is None or "fingerprint" in case["out"]["undo"]
+    else:
+        assert case["out"]["code"] in CODES and case["exit"] == 1
+        assert ("confirm" in case["out"]) == (case["out"]["code"] == "loosens")
+
+
+def test_what_a_watch_cannot_tell_says_why():
+    listed = [w for a in ROWS if a["items"] for w in a["items"]["watches"]["list"]]
+    keys = {p["key"] for p in _parts(_read("watcher", "settings.json"), True)}
+    said = [c for w in listed for c in w["cannot"]]
+    assert said and all(set(c) == {"key", "why"} and c["why"] and c["key"] in keys for c in said)

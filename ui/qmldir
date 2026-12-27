@@ -75,3 +75,6 @@ VoiceAgentRow 1.0 VoiceAgentRow.qml
 VoiceLibraryRow 1.0 VoiceLibraryRow.qml
 VoiceSlider 1.0 VoiceSlider.qml
 WindowGrip 1.0 WindowGrip.qml
+AppHeldLine 1.0 AppHeldLine.qml
+AppProposal 1.0 AppProposal.qml
+WatchCapture 1.0 WatchCapture.qml
