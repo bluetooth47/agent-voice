@@ -76,7 +76,7 @@ diff cmp comm colordiff delta sed awk gawk mawk jq yq find fd stat file du df to
 install chmod chown realpath readlink dirname basename pwd cd pushd popd echo printf test [ [[ true false :
 which type whereis hash tee date sleep tar zip unzip gzip gunzip zstd rsync sha256sum md5sum b3sum cksum
 xxd od hexdump strings nl fold fmt column paste seq pytest ruff mypy pyflakes flake8 black shellcheck qmllint
-qmlformat systemctl journalctl pgrep pkill killall kill ps ss lsof man help wl-copy xclip notify-send
+qmlformat kill killall pkill pgrep systemctl journalctl ps ss lsof man help wl-copy xclip notify-send
 code nvim vim nano micro export declare local typeset readonly unset set shopt return exit break continue
 wait jobs umask inotifywait mktemp omaview grim identify magick convert codex claude gemini agy
 """.split())
