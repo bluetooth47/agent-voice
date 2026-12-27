@@ -867,7 +867,8 @@ def _foreign(path: str) -> bool:
     """True when `path` is in another agent's folder (merged plan, Phase 9).
 
     An agent may read its own folder and the communal one, but not, past its
-    notes tools, the communal notes only some agents read; another agent's
+    notes tools, the communal notes only some agents read, nor the saved
+    versions of its own notes; another agent's
     instructions, notes and skills are asked about below Trusted, the way a
     credential is. Its own folder is told apart by the id this hook was
     started with (argv[2]; the main agent's is "", its folder `main`).
@@ -895,7 +896,10 @@ def _foreign(path: str) -> bool:
             return True
         if root not in p.parents:
             return False
-        return p.relative_to(root).parts[0] != me
+        parts = p.relative_to(root).parts
+        # Its own notes' saved versions are the person's to see (notes.
+        # history): one may be from before it could read the note.
+        return parts[0] != me or parts[1:3] == ("notes", ".history")
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -4141,7 +4145,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         note = f"this reads {secrets[0]}" if secrets else ""
         if not secrets:
             secrets = [p for p in _paths_in(tool_input) if _foreign(p)]
-            note = (f"this reads another agent's folder ({secrets[0]})"
+            note = (f"this reads another agent's folder, or old versions of a note ({secrets[0]})"
                     if secrets else "")
         if not secrets:
             # M20: past the chat tools' scope, every agent's saved chats.

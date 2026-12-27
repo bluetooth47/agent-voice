@@ -181,7 +181,8 @@ even if nothing malicious is ever hosted.
   Notes tab and an agent's Notes tab, which run it; no agent tool does. A damaged or missing list
   leaves nobody but the person reading the shared notes. Below Trusted, a
   Claude agent's direct read of `shared-notes` is asked about, as another
-  agent's folder is. **What it does not stop:** an agent at Trust everything
+  agent's folder is, and so is one of the saved versions of its own notes: a
+  version can be from before it could read the note. **What it does not stop:** an agent at Trust everything
   has a shell and can open the files, read any note and edit its list, and a
   Codex agent, which has no hook, can read the files with its own tools. A
   way past the list *through the tools* is a report.

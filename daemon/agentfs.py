@@ -1337,7 +1337,9 @@ def undo_reset(name: str, current: str = "", said: list | None = None) -> dict:
         now = shown or _current_entry(agent_id)
         undo: list = []
         since: list = []
-        if now is not None or os.path.lexists(_base(agent_id)):
+        # With no folder there is nothing made since: an entry with an empty
+        # one, restored, would take the real folder's place.
+        if os.path.lexists(_base(agent_id)):
             aside = _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
                                   else {"id": agent_id, "orphan": True}, undo)
             since = _saved_places(tdir, aside) or []

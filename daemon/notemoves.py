@@ -207,6 +207,8 @@ def _tombstone(e: dict, keep_lock: bool, meta: dict | None = None) -> dict:
     versions come back to; one moved out leaves none (`meta`, its record)."""
     out = {"rev": e["rev"] + 1, "author": notes.YOU, "at": time.time(), "hash": "",
            "tainted": False, "locked": bool(keep_lock and e["locked"])}
+    if "writers" in e:
+        out["writers"] = e["writers"]       # its versions may be put back
     if "readers" in e:
         out.update(readers=e["readers"], readers_at=e["readers_at"])
         if meta is not None:
@@ -267,16 +269,37 @@ def _drop_history(d: Path, name: str, only: list[str] | None = None) -> None:
 # --- one move or copy -------------------------------------------------------------------
 
 def _writers(d: Path, name: str, entry: dict | None) -> tuple[set[str], bool]:
-    """The agents that wrote this note's text or a saved version of it, and
-    whether that is all of them: not when the versions cannot be listed, or
-    when there are as many as are kept, so older ones may be gone."""
-    who = {entry["author"]} if entry is not None and entry.get("author") else set()
+    """The agents that wrote this note's text, a saved version of it or a
+    note combined into it, and whether that is all of them: not when the
+    versions cannot be listed, when there are as many as are kept, so older
+    ones may be gone, or when it was combined and its entry does not say of
+    whose."""
+    entry = entry or {}
+    who = {entry["author"]} if entry.get("author") else set()
+    told = "writers" in entry or not _was_combined(name)
+    who |= set(entry.get("writers", []))
+    told = told and notes.UNSURE not in who
+    who.discard(notes.UNSURE)
     try:
         found = notes._version_names(d, name)
     except (notes.NotesError, AgentFsError):
         return who - {notes.YOU}, False
     who |= {notes._VERSION.fullmatch(v).group(2) for v in found}
-    return who - {notes.YOU}, len(found) < notes.HISTORY_KEEP
+    return who - {notes.YOU}, told and len(found) < notes.HISTORY_KEEP
+
+
+def _was_combined(name: str) -> bool:
+    """Whether the journal has a combine into a note of this name, in any
+    folder (it may have moved since), or cannot be read."""
+    try:
+        for d, n in transfer._files(strict=True):
+            rec = transfer._read_record(d / n)
+            if rec is None or rec.get("kind") == "note" and rec["action"] == "combine" \
+                    and rec["name"] == name:
+                return True
+    except (OSError, AgentFsError):
+        return True
+    return False
 
 
 def _why_confirm(cfg, frm: str, to: str, name: str, entry: dict | None) -> list[tuple[str, str]]:
@@ -689,6 +712,14 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
              "hash": notes._hash(new), "tainted": any(p["tainted"] for p in parts),
              "locked": any(p["locked"] for p in parts) or gone["locked"]
              or bool(before and before["locked"])}
+    # Who wrote the parts, by name only: a part's old versions may hold what
+    # this note's readers were never given, so they stay with the part.
+    wrote, sure = set(), True
+    for n in dict.fromkeys((*names, into)):
+        who, all_known = _writers(d, n, meta.get(n))
+        wrote, sure = wrote | who, sure and all_known
+    entry["writers"] = sorted(wrote)[:notes.WRITERS_MAX] + (
+        [] if sure and len(wrote) <= notes.WRITERS_MAX else [notes.UNSURE])
     if target == SHARED:
         entry.update(readers=list(parts[0]["readers"]), readers_at=notes._stamp(meta))
     sources = [{"name": n, "digest": _sha(raw[n]), "entry": _plain(meta[n])}
@@ -701,13 +732,9 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
            "undo_of": "", "at": round(time.time(), 3), "state": "begun"}
     transfer._save(rec)
     published = False
-    carried: list[Path] = []
 
     def back():
         """The record as it was, and the journal's: nothing was combined."""
-        for p in carried:
-            with contextlib.suppress(OSError):
-                p.unlink()
         with contextlib.suppress(OSError, AgentFsError):
             _uncombine_entry(d, rec)
         transfer._forget(rec)
@@ -717,17 +744,6 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
         for src in sources:
             notes._keep_version(d, src["name"], raw[src["name"]], src["entry"]["author"],
                                 src["entry"]["tainted"])
-        # The kept note says who wrote the others: the newest text of each
-        # agent among their versions is one of its own (_why_confirm).
-        for src in sources:
-            newest = {}
-            for v in notes._version_names(d, src["name"]):
-                m = notes._VERSION.fullmatch(v)
-                if m.group(2) != notes.YOU:
-                    newest[m.group(2)] = (v, bool(m.group(3)))
-            for who, (v, tainted) in sorted(newest.items()):
-                text_then = notes._read_note_bytes(notes._history_dir(d, src["name"]) / v)
-                carried.append(notes._keep_version(d, into, text_then, who, tainted))
         if into_exists:
             notes._keep_version(d, into, raw[into], before["author"], before["tainted"])
             if notes._read_note_bytes(d / (into + notes.SUFFIX)) != raw[into]:

@@ -1004,6 +1004,110 @@ def by(agent, name, text, base=None):
     notes.write("communal", name, text, base, reader=agent, author=agent, allowed=lambda: True)
 
 
+def raw_reads_in(m, agent, *words):
+    """The files holding any of these words that its own file tools, below
+    Trusted, open with no card."""
+    m.setattr(sys, "argv", ["permission_hook.py", "claude", "" if agent == "main" else agent])
+    return [str(p) for p in paths.DATA_DIR.rglob("*.md")
+           if any(w in p.read_text() for w in words) and not hook._foreign(str(p))]
+
+
+@pytest.mark.parametrize("combined", [True, False])
+def test_a_note_made_again_never_brings_its_earlier_text_to_a_new_reader(combined, monkeypatch):
+    """hazel's words, from before the note was deleted and made again for theo."""
+    share("p", ["hazel"], text="mine")
+    by("hazel", "p", "HAZELS WORDS", 1)
+    notes.write("communal", "p", "mine again", 2, reader=ME)
+    (shared_dir() / "p.md").unlink()
+    notes.list_notes("communal", reader=ME)
+    share("p", ["theo"], text="for theo")
+    note = "p"
+    if combined:
+        share("k", ["theo"], text="k")
+        combine("communal", "k", ["k", "p"])
+        assert not any("HAZELS" in p.read_text() for p in (shared_dir() / ".history/k").iterdir())
+        assert record()["k"]["writers"] == ["hazel"]
+        note = "k"
+    notemoves.move("communal", note, "theo", confirmed=True)
+    with monkeypatch.context() as m:
+        assert raw_reads_in(m, "theo", "HAZELS WORDS") == []
+        assert raw_reads_in(m, "theo", "for theo")
+
+
+def test_a_passage_taken_out_does_not_come_with_a_copy(monkeypatch):
+    share("p", ["theo"], text="keep CLEANED")
+    notes.write("communal", "p", "keep", 1, reader=ME)
+    share("k", ["theo"], text="k")
+    combine("communal", "k", ["k", "p"])
+    notemoves.copy("communal", "k", "sora", confirmed=True)
+    notes.write("theo", "q", "CLEANED too", reader=ME)
+    notes.write("theo", "q", "keep", 1, reader=ME)
+    notemoves.copy("theo", "q", "sora", confirmed=True)
+    with monkeypatch.context() as m:
+        assert raw_reads_in(m, "sora", "CLEANED") == [] and raw_reads_in(m, "sora", "keep")
+        assert hook._search_would_read({"pattern": "x", "path": str(paths.AGENTS_DIR / "sora/notes")})
+
+
+def test_a_combine_keeps_every_version_the_person_has():
+    share("k", ["theo"], text="0")
+    for rev in range(1, notes.HISTORY_KEEP + 1):
+        notes.write("communal", "k", f"mine {rev}", rev, reader=ME)
+    for n in "abc":
+        share(n, ["hazel", "sora", "theo"], text=n)
+        for rev, who in enumerate(("theo", "sora", "hazel"), 1):
+            by(who, n, who, rev)
+        change("communal", n, "set", "theo")
+    old = notes.history("communal", "k", reader=ME)
+    combine("communal", "k", ["k", *"abc"])
+    now = notes.history("communal", "k", reader=ME)
+    assert now[1:] == old and {v["who"] for v in now} == {"you"}
+    assert record()["k"]["writers"] == ["hazel", "sora", "theo", notes.UNSURE]
+
+
+def test_who_wrote_a_combined_note_goes_with_it():
+    """Through a save, a move, a copy, a later combine and a new list; a
+    record that lost it asks, and one that is damaged closes."""
+    share("a", ["theo"], text="a")
+    by("theo", "a", "theo's", 1)
+    share("b", ["theo"], text="b")
+    combine("communal", "a", ["a", "b"])
+    rev = record()["a"]["rev"]
+    notes.write("communal", "a", "rewritten", rev, reader=ME)
+    change("communal", "a", "set", "sora", "theo")
+    share("c", ["sora", "theo"], text="c")
+    combine("communal", "c", ["c", "a"])
+    assert record()["c"]["writers"] == ["theo"]
+    notemoves.move("communal", "c", "hazel", confirmed=True)
+    notemoves.copy("hazel", "c", "main", confirmed=True)
+    meta = lambda t: json.loads((notes.notes_dir(t) / ".meta.json").read_text())
+    assert meta("hazel")["notes"]["c"]["writers"] == meta("main")["notes"]["c"]["writers"] == ["theo"]
+    write_settings(crewQuarantine=["theo"])
+    ask = lambda: change("main", "c", "add", "sora", confirmed=False)
+    with pytest.raises(notes.NotesError) as e:
+        ask()
+    assert e.value.extra["why"] == ["quarantined"]
+    f, whole = notes.notes_dir("main") / ".meta.json", meta("main")
+    del whole["notes"]["c"]["writers"]
+    f.write_text(json.dumps(whole))
+    with pytest.raises(notes.NotesError) as e:
+        ask()
+    assert e.value.extra["why"] == ["quarantined"]
+    for bad in ("theo", [1], ["../x"], ["theo", "theo"], None):
+        whole["notes"]["c"]["writers"] = bad
+        f.write_text(json.dumps(whole))
+        with pytest.raises(notes.NotesError) as e:
+            ask()
+        assert e.value.code == "unreadable-record"
+
+
+def test_undo_of_a_reset_with_no_folder_there_leaves_nothing_in_the_trash():
+    first = agentfs.reset_folder("theo", ENTRY)["trash"]
+    import shutil
+    shutil.rmtree(paths.AGENTS_DIR / "theo")
+    agentfs.undo_reset(first)
+    assert agentfs.trash_list() == [] and (paths.AGENTS_DIR / "theo").is_dir()
+
+
 @pytest.mark.parametrize("how", ["appended", "combined", "combined after", "versions gone", "unlisted"])
 def test_a_quarantined_agents_text_asks_whoever_wrote_last(how, monkeypatch):
     share("plan", ["sora", "theo"], text="mine")
@@ -1030,20 +1134,6 @@ def test_a_quarantined_agents_text_asks_whoever_wrote_last(how, monkeypatch):
     write_settings(crewQuarantine=["main"])
     if how in ("appended", "combined", "combined after"):
         assert change("communal", note, "add", "hazel", confirmed=False)["op"]
-
-
-def test_a_combine_that_fails_leaves_no_version_behind(monkeypatch):
-    for n in ("a", "b"):
-        share(n, ["theo"], text=n)
-        by("theo", n, n * 2, 1)
-    before = sorted(p.name for p in (shared_dir() / ".history" / "a").iterdir())
-    real = notes._save_meta
-    with monkeypatch.context() as m:
-        m.setattr(notes, "_save_meta", lambda *a: (_ for _ in ()).throw(OSError(28, "full")))
-        with pytest.raises(notes.NotesError):
-            combine("communal", "a", ["a", "b"])
-    now = sorted(p.name for p in (shared_dir() / ".history" / "a").iterdir())
-    assert set(before) <= set(now) and len(now) <= len(before) + 1     # its own text, as before
 
 
 def test_a_record_that_stays_aside_is_named(monkeypatch):

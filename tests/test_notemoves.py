@@ -515,11 +515,11 @@ def test_combine_merges_into_the_first_and_keeps_every_history():
     assert "## Seeds\n\nTomatoes\nbasil\nchillies" in n["text"]
     assert "## Compost\n\nTurn weekly" in n["text"]
     assert (n["rev"], n["author"], n["tainted"], n["locked"]) == (4, "you", True, True)
-    # The kept note's last text is a version, the newest; before it the last
-    # text of each agent that wrote a part. Every other's whole history stays
-    # under its own name, its last text saved there first.
-    new = history_names("theo", "garden")[len(hist["garden"]):]
-    assert [v.split("-", 1)[1] for v in new] == ["sora.t.md", "theo.t.md", "sora.md", "theo.md"]
+    # The kept note's last text is a version; every other's whole history
+    # stays under its own name, its last text saved there first. Who wrote
+    # them all is in its entry.
+    assert len(history_names("theo", "garden")) == len(hist["garden"]) + 1
+    assert meta("theo")["garden"]["writers"] == ["sora", "theo"]
     for src in ("seeds", "compost"):
         assert not (ndir("theo") / f"{src}.md").exists()
         assert set(hist[src]) < set(history_names("theo", src))

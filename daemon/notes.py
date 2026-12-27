@@ -236,6 +236,17 @@ def _hash(data: bytes) -> str:
 # --- the record ---------------------------------------------------------------
 
 _ENTRY = {"rev", "author", "at", "hash", "tainted", "locked"}
+#: In `writers`: agents beyond those named may have written some of it.
+UNSURE = "?"
+WRITERS_MAX = 64
+
+
+def _valid_writers(who) -> bool:
+    """The agents that wrote any part of a combined note, which nothing else
+    says: its author is the person, its parts' versions stay with them."""
+    return (isinstance(who, list) and len(who) <= WRITERS_MAX + 1
+            and all(isinstance(i, str) and (i == UNSURE or NAME.fullmatch(i)) for i in who)
+            and len(set(who)) == len(who))
 
 
 def _valid_entry(e, shared: bool = False) -> bool:
@@ -243,7 +254,8 @@ def _valid_entry(e, shared: bool = False) -> bool:
         return isinstance(v, int) and not isinstance(v, bool) and v >= 0
     at = e.get("at") if isinstance(e, dict) else None
     return (isinstance(e, dict)
-            and set(e) == (_ENTRY | {"readers", "readers_at"} if shared else _ENTRY)
+            and set(e) - {"writers"} == (_ENTRY | {"readers", "readers_at"} if shared else _ENTRY)
+            and _valid_writers(e.get("writers", []))
             and whole(e["rev"])
             and isinstance(e["author"], str) and bool(NAME.fullmatch(e["author"]))
             and isinstance(at, (int, float)) and not isinstance(at, bool)
@@ -1144,6 +1156,8 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         entry = {"rev": rev + 1, "author": author, "at": time.time(), "hash": _hash(data),
                  "tainted": bool(tainted),
                  "locked": bool((e and e["locked"]) or (gone and gone["locked"]))}
+        if e and "writers" in e:            # the new text may be the old one, edited
+            entry["writers"] = e["writers"]
         if place == SHARED:
             same = previous is not None and previous["readers"] == listed
             entry.update(readers=listed,
