@@ -89,8 +89,13 @@ Column {
     }
     ed.unsaved = d.text
     ed.holding = true
-    if (d.base !== "" && d.base !== ed.stamp) {
+    // Typed before the file was ever read counts as typed against no file.
+    var base = d.base !== "" ? d.base : "missing"
+    if (base !== ed.stamp) {
+      // The stamp goes back to the one the text was typed against, as after
+      // a refused save: only Keep mine may write over what is there now.
       ed.conflictStamp = ed.stamp
+      ed.stamp = base
       ed.note = "Changed outside Settings since you typed this, so it was not saved."
     } else {
       ed.note = "Not saved yet: this is what you typed earlier."

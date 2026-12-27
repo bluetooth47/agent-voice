@@ -82,3 +82,8 @@ def test_a_discarded_draft_is_not_written_and_a_dead_keeper_is_replaced():
     assert "j.base !== \"\" && wanted(j)" in keeper
     assert "Component.onDestruction: Drafts.forget(keeper)" in keeper
     assert "if (!alive() && folders)" in STORE
+
+
+def test_a_restored_conflict_still_protects_what_is_on_disk():
+    restore = DRAFT[DRAFT.index("function restore("):DRAFT.index("function nameBox(")]
+    assert restore.index("ed.conflictStamp = ed.stamp") < restore.index("ed.stamp = base")
