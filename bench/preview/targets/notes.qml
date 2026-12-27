@@ -13,7 +13,7 @@
 // what is in view, that no two headings touch and where the keyboard is;
 // "new" for NAME starts a new note; a third word "close" closes it by keys;
 // "switch" types in it and clicks the first note, "refuse" the same with more
-// text than a note holds.
+// text than a note holds; "gone" searches with the note open while it is deleted.
 import QtQuick
 import QtTest
 import Quickshell
@@ -106,6 +106,7 @@ ShellRoot {
       for (var n = 1; n < all.length; n++) near = Math.min(near, all[n][1] - all[n - 1][2])
       return { shown: last.length, near: Math.round(near), cut: last.some(function(l) { return l[2] > left + row.width + 1 }) }
     }
+    Process { id: remover }
     property int turn: 0
     property int tabs: 0
     Timer {
@@ -138,6 +139,14 @@ ShellRoot {
           break
         case 5:
           if (!overlay.words[3]) { running = false; break }
+          if (overlay.words[3] === "gone") {
+            var field = overlay.find(g, function(i) { return i.placeholderText === "Search every note" })
+            field.forceActiveFocus()
+            remover.command = ["bash", "-c", 'find "${PREVIEW_DATA:?}" -name "$1.md" -delete', "remove", name]   // the scratch data only
+            remover.running = true
+            overlay.turn = 20
+            break
+          }
           if (overlay.words[3] !== "close") {
             var area = overlay.find(e, function(i) { return i.placeholderText !== undefined && i.textFormat !== undefined })
             area.forceActiveFocus()
@@ -161,6 +170,13 @@ ShellRoot {
           overlay.check(e === null, "Enter closes it")
           var f = overlay.focused()
           overlay.check(f !== null && (name === "new" ? f.text === "New note" : f.accessibleName === "Open " + name) && overlay.inView(f), "the keyboard is back on its row, in view")
+          console.warn("PREVIEW DONE failed " + overlay.failed)
+          running = false
+          break
+        case 26:
+          overlay.check(e === null, "a note that went is closed")
+          var where = overlay.focused()
+          overlay.check(where === null || where.text !== "New note", "and the keyboard was not taken to New note")
           console.warn("PREVIEW DONE failed " + overlay.failed)
           running = false
           break

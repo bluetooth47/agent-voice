@@ -730,6 +730,7 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
   Text {
+    objectName: "conflictText"
     width: parent.width
     visible: ed.conflictText !== ""
     text: ed.conflictText

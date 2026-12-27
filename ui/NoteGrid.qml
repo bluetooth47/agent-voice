@@ -161,14 +161,17 @@ Column {
     })
   }
   // The open note could not be left: the reason, which it says itself.
+  property bool askedToLeave: false       // and a save is under way first
   function refused() {
+    askedToLeave = editor.saving
+    if (askedToLeave) return              // again when it has ended
     Qt.callLater(function() {
-      if (editor.saving || !editor.isOpen || !scroller) return
+      if (!editor.isOpen || !scroller) return
       stage.place()
       ng.show()
       for (var i = 0; i < editor.children.length; i++) {
         var line = editor.children[i]
-        if (line.objectName !== "noteNote" || !line.visible) continue
+        if (["noteNote", "conflictText"].indexOf(line.objectName) < 0 || !line.visible) continue
         var y = line.mapToItem(scroller.contentItem, 0, 0).y, gap = Style.space(8)
         if (y < scroller.contentY) scroller.contentY = Math.max(0, y - gap)
         else if (y + line.height > scroller.contentY + scroller.height)
@@ -197,7 +200,8 @@ Column {
   property string shownHome: ""
   property string shownName: ""
   onFocusNowChanged: {
-    if (!editor.isOpen) return
+    // It takes the focus itself as it changes notes: that says nothing.
+    if (!editor.isOpen || focusNow === editor) return
     var it = focusNow
     while (it && it !== editor) it = it.parent
     focusInNote = it === editor
@@ -220,8 +224,7 @@ Column {
   }
   function startNew(home) {
     actionNote = ""
-    editor.startNew(home || "communal")
-    if (!editor.creating) refused()
+    if (!editor.startNew(home || "communal")) refused()
   }
   function search(text) {
     query = text.trim()
@@ -894,6 +897,8 @@ Column {
           Qt.callLater(function() { if (scroller && scroller.contentY === ng.shownAt) { stage.place(); ng.show() } })
         }
         onNoteNameChanged: if (isOpen && (creating || noteName !== "")) { ng.shownHome = noteHome; ng.shownName = noteName }
+        onSavingChanged: if (!saving && ng.askedToLeave) ng.refused()
+        onNoteNoteChanged: if (noteNote !== "") ng.settling = false
         onNoteHomeChanged: if (isOpen && noteHome !== "") ng.shownHome = noteHome
         onIsOpenChanged: {
           if (isOpen) { ng.shownHome = noteHome; ng.shownName = noteName; ng.present() }
