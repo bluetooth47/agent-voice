@@ -74,15 +74,15 @@ def test_communals_editors_keep_their_text():
 
 
 @node
-def test_a_restored_draft_typed_back_to_the_file_saves_nothing():
-    """It used to leave retryAfterRead set, so the reader saved the emptied text."""
+def test_a_restored_draft_that_only_looks_like_the_file_is_kept():
+    """A tab reads back as a space: only the stamp says that it landed."""
     got = run(["typed", "landed", "settled", "restoreDraft", "checkRestored"], """
 drafts["communal/rules.md"] = {text: "old", base: "s1"};
 restoreDraft();
 fe.saved = "old"; fe.stamp = "s1"; fe.retryAfterRead = true;
 checkRestored();
-console.log(JSON.stringify([fe.retryAfterRead, fe.holding]));""")
-    assert got == [False, False]
+console.log(JSON.stringify([fe.conflictStamp, fe.holding, fe.unsaved]));""")
+    assert got == ["", True, "old"]
 
 
 @node
@@ -165,6 +165,8 @@ reloadTheirs(); """
     end = "console.log(JSON.stringify([fe.holding, fe.conflictStamp, Object.keys(drafts).length, fe.note]))"
     got = run(names, start + 'unread("no answer"); ' + end)
     assert got[:3] == [True, "s9", 1] and "kept" in got[3]
+    got = run(names, start + 'took({exists: true, stamp: "s9", full: "", problem: "rules.md could not be read: x"}); ' + end)
+    assert got[:3] == [True, "s9", 1] and "could not be read" in got[3]
     assert run(names, start + 'took({exists: true, stamp: "s9", full: "theirs"}); ' + end) == [False, "", 0, ""]
 
 

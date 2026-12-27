@@ -74,7 +74,7 @@ def editor_js() -> str:
     props, reads = [], []
     for line, bare in zip(s.nocomment.splitlines(), s.clean.splitlines()):
         m = re.match(r"  (readonly )?property (?:var|bool|int|string|real|color) (\w+)(?:: (.*))?$", line)
-        if m and m.group(2) not in ("nameInput", "newName", "foreground", "dim", "fontFamily", "entry", "taken"):
+        if m and m.group(2) not in ("nameInput", "newName", "foreground", "dim", "fontFamily", "taken"):
             (reads if m.group(1) else props).append((m.group(2), m.group(3) or '""'))
     ed = ",\n".join([f"{n}: {v}" for n, v in props] + [f"get {n}() {{ with (ed) {{ return {v} }} }}" for n, v in reads])
     functions = "\n".join(function_source(EDITOR, n) + f"\ned.{n} = {n};" for n in names)
@@ -154,7 +154,7 @@ def test_a_note_changed_under_typed_text_is_not_overwritten():
     got = drive("""
 put("communal", "n", "one", ["sora"]); open("communal", "n"); type("mine"); put("communal", "n", "theirs", ["sora", "main"]);
 blur(); runAll(); ed.save(); runAll();
-var before = [disk["communal/n"].text, box.text, ed.noteNote]; ed.keepMine(); runAll();
+var before = [disk["communal/n"].text, box.text, ed.conflictText]; ed.keepMine(); runAll();
 console.log(JSON.stringify(before.concat([disk["communal/n"].text, kept().length])));""")
     assert got[:2] == ["theirs", "mine"] and "read by sora and main" in got[2]     # who is about to get it
     assert got[3:] == ["mine", 0]
@@ -193,7 +193,7 @@ def test_a_change_of_readers_here_takes_the_draft_and_asks_before_writing():
 put("sora", "n", "one"); open("sora", "n"); ed.paused = true; type("for me only"); blur(); var early = calls.length;
 disk["communal/n"] = {text: "one", rev: 1, readers: ["main", "sora"]}; delete disk["sora/n"]; reading.refresh();
 ed.follow("communal"); ed.paused = false; ed.pump(); runAll();
-console.log(JSON.stringify([disk["communal/n"].text, disk["sora/n"] || null, box.text, ed.noteHome, ed.noteNote, early]));""")
+console.log(JSON.stringify([disk["communal/n"].text, disk["sora/n"] || null, box.text, ed.noteHome, ed.conflictText, early]));""")
     assert got[:4] == ["one", None, "for me only", "communal"] and "read by main and sora" in got[4]
     assert got[5] == 0
 
@@ -274,8 +274,8 @@ console.log(JSON.stringify(kept()));""")
 def test_a_save_that_waited_and_was_typed_back_does_not_wait_for_ever():
     got = drive("""
 put("sora", "n", "A"); open("sora", "n"); ed.paused = true; type("B"); ed.save(); type("A"); ed.paused = false; ed.pump(); runAll();
-console.log(JSON.stringify([ed.saving, disk["sora/n"].text, kept()]));""")
-    assert got == [False, "A", []]
+console.log(JSON.stringify([ed.saving, disk["sora/n"].text, kept(), disk["sora/n"].rev]));""")
+    assert got == [False, "A", [], 1]              # nothing written: it would drop the web-text mark
 
 
 def test_two_drafts_that_came_to_one_name_are_both_reached():
@@ -308,6 +308,43 @@ ed.reloadTheirs(); console.log(JSON.stringify([box.text, ed.unsaved, kept(), ed.
 def test_a_new_name_already_taken_offers_theirs_or_mine():
     got = drive("""
 put("communal", "x", "theirs", ["main"]); ed.startNew("communal"); type("mine"); ed.named("x"); ed.save(); runAll();
-var a = [ed.conflictRev, ed.noteNote.indexOf("read by main") > 0, disk["communal/x"].text]; ed.keepMine(); runAll();
+var a = [ed.conflictRev, ed.conflictText.indexOf("read by main") > 0, disk["communal/x"].text]; ed.keepMine(); runAll();
 console.log(JSON.stringify(a.concat([disk["communal/x"].text, disk["communal/x"].readers])));""")
     assert got == [1, True, "theirs", "mine", ["main"]]
+
+
+def test_a_change_a_listing_told_of_is_not_forgotten_by_typing_back():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); type("B"); put("sora", "n", "C"); poll(); type("A"); blur(); runAll();
+console.log(JSON.stringify([box.text, kept().length, ed.conflictRev, disk["sora/n"].text]));""")
+    assert got == ["A", 1, 2, "C"]
+
+
+def test_a_first_save_found_again_names_readers_it_got_since():
+    got = drive("""
+ed.startNew("communal"); type("one"); ed.named("first"); ed.save(); reply(calls[0]); calls[0].end("", "");
+disk["communal/first"].readers = ["main"]; type("private"); reading.refresh(); ed.sync(); runAll(); blur(); runAll();
+console.log(JSON.stringify([disk["communal/first"].text, box.text, ed.conflictText.indexOf("read by main") > 0]));""")
+    assert got == ["one", "private", True]
+
+
+def test_typing_back_to_what_was_sent_leaves_nothing_listed():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); type("B"); ed.save(); type("C"); ed.save(); type("B"); runAll();
+console.log(JSON.stringify([kept(), ed.saving, disk["sora/n"].rev]));""")
+    assert got == [[], False, 2]
+
+
+def test_who_would_get_it_is_said_as_long_as_keep_mine_is_offered():
+    got = drive("""
+put("communal", "x", "theirs", ["main"]); ed.startNew("communal"); type("mine"); ed.named("x"); ed.save(); runAll();
+ed.named("x "); ed.mayLeave(); var a = ed.conflictText; ed.named("y");
+console.log(JSON.stringify([a.indexOf("read by main") > 0, ed.conflictText, ed.conflictRev]));""")
+    assert got == [True, "", -1]
+
+
+def test_the_same_words_typed_again_over_a_newer_text_are_an_edit():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); type("B"); ed.save(); runAll(); blur(); put("sora", "n", "C"); poll();
+var shown = box.text; type("B"); blur(); runAll(); console.log(JSON.stringify([shown, disk["sora/n"].text]));""")
+    assert got == ["C", "B"]

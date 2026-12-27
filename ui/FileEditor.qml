@@ -355,8 +355,7 @@ Column {
     if (!fe.checkDraft) return
     fe.checkDraft = false
     var base = fe.draftBase !== "" ? fe.draftBase : "missing"
-    // It landed, or was typed back to what it was typed over.
-    if (fe.landed() || (base === fe.stamp && fe.unsaved === fe.shown)) { fe.settled(); return }
+    if (fe.landed()) { fe.settled(); return }
     // An earlier text of this draft, sent as the page went, is no surprise.
     if (base !== fe.stamp && fe.stamp !== fe.draftSent) {
       // As after a refused save: only Keep mine may write over what is there.
@@ -369,6 +368,8 @@ Column {
 
   // The file as `agents show` gives it.
   function took(f) {
+    // Nothing to show in its place: what was typed stays, and so does the choice.
+    if (fe.reloading && /could not be read/.test(String(f.problem || ""))) { fe.unread(String(f.problem)); return }
     fe.exists = f.exists === true && f.stamp !== "missing"
     fe.saved = String(f.full !== undefined ? f.full : (f.text || ""))
     fe.stamp = String(f.stamp || "missing")
@@ -715,10 +716,9 @@ Column {
     visible: fe.keepDrafts && fe.holding && !fe.busy && fe.conflictStamp === "" && fe.note !== ""
     spacing: Style.space(8)
     ActionButton {
-      text: "Save again"
+      text: "Save again"                 // reads the file first where it has not been
       bordered: true
       focusable: true
-      enabled: fe.loaded
       foreground: fe.foreground
       fontFamily: fe.fontFamily
       onClicked: fe.save(fe.current.trim())
@@ -734,6 +734,16 @@ Column {
     }
   }
 
+  Text {
+    width: parent.width
+    visible: fe.conflictStamp !== ""
+    wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
+    text: "Keep mine replaces it with yours; Reload shows theirs and drops yours."
+    color: fe.foreground
+    font.family: fe.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
   Row {
     visible: fe.conflictStamp !== ""
     spacing: Style.space(8)

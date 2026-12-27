@@ -115,6 +115,8 @@ Column {
   function typed() {
     if (resetting || doc === null) return
     doc.text = box.text
+    if (Drafts.unsaved(doc) && overtaken()) doc.stale = true
+    if (Drafts.calledOff(doc)) { relist(); Qt.callLater(ed.moveOn) }
     if (unsaved || Drafts.unsaved(doc)) justSaved = false
     if (Drafts.keep(doc)) draftTick++
     touch()
@@ -122,7 +124,6 @@ Column {
   function named(t) {
     if (resetting || doc === null || !doc.creating) return
     // Keep mine and Reload were about a note of the name it had.
-    if (doc.theirs !== null) noteNote = ""
     Drafts.rename(doc, String(t).trim())
     if (Drafts.keep(doc)) draftTick++
     touch()
@@ -228,6 +229,11 @@ Column {
     gone(left + " is no longer here for this agent, so it is not shown." +
          (kept ? " What you typed was not saved: it is kept on the Communal page's Notes tab." : ""))
   }
+  // The last reading says it is not the note that was seen.
+  function overtaken() {
+    if (creating || saving || doc.disk === null || !reading || !reading.current || entry === null) return false
+    return entry.rev !== noteRev || reading.readersArg(entry.readers) !== reading.readersArg(noteReaders)
+  }
   // After each new reading of the notes, and when the box is left. Where the
   // note is not where it was, nothing else of its name is taken for it.
   function sync() {
@@ -257,8 +263,9 @@ Column {
     // Back again, never read (it was not there, or the read failed), or a
     // save nobody knows the end of.
     if (noteGone || !noteLoaded || doc.lost !== null) { if (!loader.running) read(); return }
-    if (unsaved || box.editing) return
-    if (e.rev !== noteRev || reading.readersArg(e.readers) !== reading.readersArg(noteReaders)) read()
+    if (!overtaken()) return
+    if (unsaved) { doc.stale = true; touch() }     // told when it is saved
+    else if (!box.editing) read()
   }
   function read() {
     if (noteName === "" || noteHome === "") return
@@ -292,13 +299,14 @@ Column {
     noteLoaded = true
     var before = unsaved
     var what = Drafts.learn(doc, got)
-    if (what === "theirs") noteNote = clash()
+    if (what === "theirs") noteNote = ""
     paint()
     draftTick++
     if (before && !unsaved) noteNote = ""
     if (what === "show" && showHistory) loadHistory()
   }
-  // Who would get it is said before Keep mine can be pressed.
+  // Who would get it is said for as long as Keep mine can be pressed.
+  readonly property string conflictText: conflictRev >= 0 ? clash() : ""
   function clash() {
     var by = reading.who(doc.theirs.readers)
     return doc.creating
@@ -308,7 +316,7 @@ Column {
              ". Keep mine replaces it with yours; Reload shows theirs and drops yours."
   }
   function refuse(why) {
-    noteNote = why
+    noteNote = doc.theirs !== null ? "" : why
     doc.why = why
     justRefused = true
     touch()
@@ -354,7 +362,7 @@ Column {
     var why = Drafts.refusal(d)
     if (why !== "" || d.theirs !== null) {
       d.again = false
-      if (d === doc) refuse(why !== "" ? why : clash())
+      if (d === doc) { refuse(why !== "" ? why : clash()); moveOn() }
       else { d.why = why; Drafts.keep(d); relist() }
       pump()
       return
@@ -370,7 +378,7 @@ Column {
       var was = reading.readersArg(d.disk.readers)
       if (was !== "") args = args.concat(["--was", was])
     }
-    Drafts.send(d)
+    Drafts.send(d, d.home !== "communal" ? [d.home] : (newReaders || "@none") === "@none" ? [] : null)
     writer.tag = d
     writer.input = JSON.stringify(d.sent.text) + "\n"
     writer.command = cli(d.home, args)
@@ -384,7 +392,6 @@ Column {
     var open = w === doc
     if (d !== null && typeof d.rev === "number") {
       Drafts.landed(w, d.rev, d.readers)
-      if (!Drafts.unsaved(w)) w.again = false      // typed back to what was sent
       if (open) {
         noteLoaded = true
         justSaved = !Drafts.unsaved(w)
@@ -412,8 +419,11 @@ Column {
     relist()
     changed()
     pump()
-    // Cleared with the editor, so it is always the open note's. A save that
-    // waits runs first.
+    moveOn()
+  }
+  // Where the person was going, once nothing waits to be saved. Cleared with
+  // the editor, so it is always the open note's.
+  function moveOn() {
     if (saving) return
     var then = afterSave
     afterSave = null
@@ -423,7 +433,8 @@ Column {
   }
   // The note a new one's name belongs to already.
   function peek(name) {
-    if (peeker.running || !creating) return
+    if (!creating) return
+    if (peeker.running) { peeker.next = name; return }
     peeker.tag = { doc: doc, name: name, turn: doc.turn }
     peeker.command = cli(noteHome, ["show", name, "--json"])
     peeker.start()
@@ -440,7 +451,7 @@ Column {
     if (typeof d.rev !== "number" || typeof d.text !== "string") return
     var what = Drafts.learn(doc, { name: tag.name, text: d.text, rev: d.rev,
                                    readers: d.readers === undefined ? null : d.readers })
-    noteNote = what === "theirs" ? clash() : ""
+    if (what === "theirs" || !creating) noteNote = ""
     paint()
     draftTick++
   }
@@ -554,7 +565,13 @@ Column {
   }
   NoteRun {
     id: peeker
-    onEnded: function(out, err) { ed.peeked(tag, out) }
+    property string next: ""
+    onEnded: function(out, err) {
+      ed.peeked(tag, out)
+      var name = next
+      next = ""
+      if (name !== "" && ed.creating && ed.doc.name === name) ed.peek(name)
+    }
   }
   onPausedChanged: if (!paused) Qt.callLater(ed.pump)
   // A write dies with its page: nobody then knows whether it landed.
@@ -641,7 +658,7 @@ Column {
   }
   Text {
     width: parent.width
-    visible: ed.creating && ed.newHint !== ""
+    visible: ed.creating && ed.newHint !== "" && ed.conflictRev < 0
     text: ed.newHint
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
@@ -683,6 +700,16 @@ Column {
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
     color: ed.dim
+    font.family: ed.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
+  Text {
+    width: parent.width
+    visible: ed.conflictText !== ""
+    text: ed.conflictText
+    textFormat: Text.PlainText
+    wrapMode: Text.WordWrap
+    color: Commons.Color.urgent
     font.family: ed.fontFamily
     font.pixelSize: Style.font.bodySmall
   }

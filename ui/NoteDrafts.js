@@ -12,7 +12,7 @@
 //   text                   what is in the box now
 //   disk                   {text, rev, readers}: the note as this person last
 //                          saw it, or null. Every write is based on it.
-//   sent                   {name, text} of a write whose answer is awaited
+//   sent                   {name, text, readers} of a write whose answer is awaited
 //   lost                   the same, of a write after which nobody knows what
 //                          the disk holds: no answer, or refused as changed
 //   again                  save once more when that answer is in
@@ -20,6 +20,7 @@
 //   theirs                 {name, text, rev, readers} on disk, not what was
 //                          seen: only Keep mine writes over it
 //   gone                   the note is not where it was
+//   stale                  a listing said it changed since it was seen
 //   why                    what the last refusal said
 //   id                     its own number: two may be for one name
 //   via                    the agent whose tab it was typed on
@@ -34,7 +35,7 @@ var made = 0
 
 function make(home, name, creating, via) {
   return { home: home, name: name, creating: creating, text: "", disk: null, sent: null, lost: null,
-           again: false, tried: null, theirs: null, gone: false, why: "", id: ++made, via: via, turn: 0 }
+           again: false, tried: null, theirs: null, gone: false, stale: false, why: "", id: ++made, via: via, turn: 0 }
 }
 // Two texts the box cannot tell apart: it reads a no-break space back as a
 // space and every kind of line end as one.
@@ -51,7 +52,7 @@ function sameNote(a, b) {
 // seen is no change only while that is still what the disk holds.
 function unsaved(d) {
   if (d.sent !== null) return !same(d.text, d.sent.text)
-  if (d.lost !== null || d.theirs !== null || d.gone) return true
+  if (d.lost !== null || d.theirs !== null || d.gone || d.stale) return true
   if (d.creating) return d.text.trim() !== "" || d.name !== ""
   return d.disk === null ? d.text !== "" : !same(d.text, d.disk.text)
 }
@@ -92,10 +93,19 @@ function refusal(d) {
   if (n > LIMIT) return "Not saved: " + n + " characters, and a note holds at most " + LIMIT + "."
   return ""
 }
-function send(d) {
+// Typed back to what is on disk before the save that waited was sent: there is
+// nothing left to write, and writing it would mark the text as the person's.
+function calledOff(d) {
+  if (!d.again || d.sent !== null || unsaved(d)) return false
+  d.again = false
+  keep(d)
+  return true
+}
+// `readers`: who a new note is made for, or null.
+function send(d, readers) {
   d.again = false; d.why = ""
   d.tried = d.text
-  d.sent = { name: d.name, text: d.text }
+  d.sent = { name: d.name, text: d.text, readers: readers }
   d.turn++
   keep(d)
 }
@@ -104,8 +114,9 @@ function landed(d, rev, readers) {
   var was = d.disk
   if (d.creating) { d.creating = false; d.name = d.sent.name }
   d.disk = { text: d.sent.text, rev: rev, readers: readers !== undefined ? readers : was ? was.readers : null }
-  d.sent = null; d.lost = null; d.theirs = null; d.gone = false
+  d.sent = null; d.lost = null; d.theirs = null; d.gone = false; d.stale = false
   d.turn++
+  if (!unsaved(d)) d.again = false       // typed back to what was sent
   keep(d)
 }
 // `unknown`: no answer, so it may have landed all the same; or the note is not
@@ -123,13 +134,17 @@ function failed(d, unknown, why) {
 function learn(d, got) {
   if (d.sent !== null) return ""         // the answer to the write says more
   var lost = d.lost, dirty = unsaved(d)
-  d.gone = false
+  d.gone = false; d.stale = false
   if (d.creating) {
     if (lost !== null && lost.name === got.name && d.name === got.name && same(lost.text, got.text)) {
-      d.creating = false; d.name = got.name
-      d.disk = got; d.lost = null; d.theirs = null
+      // It was made. Typed on since, for the readers it was made for: any
+      // others are told of before they are sent it.
+      var known = same(d.text, got.text) || JSON.stringify(lost.readers) === JSON.stringify(got.readers)
+      d.creating = false; d.lost = null
+      d.disk = known ? got : { text: lost.text, rev: got.rev, readers: lost.readers }
+      d.theirs = known ? null : got
       keep(d)
-      return ""
+      return known ? "" : "theirs"
     }
     d.theirs = got
     return "theirs"
@@ -147,7 +162,7 @@ function learn(d, got) {
     return ""
   }
   if (!dirty) {
-    d.disk = got; d.text = got.text; d.theirs = null
+    d.disk = got; d.text = got.text; d.theirs = null; d.tried = null
     return "show"
   }
   d.theirs = got
@@ -156,7 +171,7 @@ function learn(d, got) {
 // Keep mine: theirs has been told of, so it is what the next write is based on.
 function takeOver(d) {
   d.creating = false; d.name = d.theirs.name
-  d.disk = d.theirs; d.theirs = null; d.lost = null; d.gone = false
+  d.disk = d.theirs; d.theirs = null; d.lost = null; d.gone = false; d.stale = false
   d.turn++
 }
 // Theirs instead: what was typed goes.
@@ -168,7 +183,7 @@ function giveUp(d) {
 // Its note is gone: the text becomes a new note's.
 function asNew(d, home) {
   d.home = home; d.name = ""; d.creating = true
-  d.disk = null; d.theirs = null; d.lost = null; d.gone = false
+  d.disk = null; d.theirs = null; d.lost = null; d.gone = false; d.stale = false
   d.turn++
   keep(d)
 }
