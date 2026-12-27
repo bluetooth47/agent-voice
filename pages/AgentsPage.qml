@@ -717,13 +717,17 @@ Column {
     readonly property var folder: (page.s.serviceActive ? page.s.vAgentFiles[now.agentId] : undefined) || now.folder || {}
     readonly property var outside: folder.changed_outside || []
     readonly property var skills: outside.filter(function(n) { return n.indexOf("skills/") === 0 })
+    // On Tools & skills itself the tab says it.
+    readonly property bool skillNews: !page.all && !now.reserved && skills.length > 0 && page.tab !== "tools"
+    action: skillNews ? "Open Tools & skills" : ""
+    onActed: page.pickTab("tools")
     words: {
       if (page.all || now.reserved) return ""
       var out = []
       if (outside.length > skills.length) out.push("Changed outside Settings: see Personality.")
-      if (skills.length > 0)
+      if (skillNews)
         out.push((skills.length === 1 ? "A skill" : skills.length + " skills") +
-                 " added or changed outside Settings: see Tools & skills.")
+                 " added or changed outside Settings.")
       if ((folder.problems || []).length > 0) out.push("⚠  " + folder.problems[0])
       return out.join(" ")
     }

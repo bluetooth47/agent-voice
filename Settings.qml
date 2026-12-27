@@ -3035,14 +3035,13 @@ Item {
       // Centred on a whole pixel, so its edges and text stay sharp.
       x: Math.round((window.width - width * scene.scale) / 2) / scene.scale
       y: Math.round((window.height - height * scene.scale) / 2) / scene.scale
-      // The settings get a sidebar and room beside it, the Chats page a
-      // little more, for a list and a chat side by side (M18); the prompt is
+      // The settings open wide enough for two columns beside the sidebar, the
+      // same on every page, and never wider than the screen; the prompt is
       // one question. Once dragged, the settings are the size they were
-      // dragged to, on every page.
+      // dragged to.
       width: root.mode === "settings" && root.windowWidth > 0
              ? WindowSize.fit(root.windowWidth, WindowSize.MIN_WIDTH, roomWidth) / scene.scale
-             : Math.min(Style.space(root.mode === "permission" ? 560 : root.mode === "setup" ? 880
-                                    : root.page === "chats" ? 980 : 880),
+             : Math.min(Style.space(root.mode === "permission" ? 560 : root.mode === "setup" ? 880 : 1320),
                         roomWidth) / scene.scale
       // The prompt is as tall as what it says, up to the screen: it was a
       // fixed 300, and a long command with a note pushed the buttons off

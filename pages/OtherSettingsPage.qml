@@ -391,8 +391,9 @@ Column {
       }
       // Why it does nothing, when it would do nothing.
       Hint {
-        anchors.verticalCenter: previewButton.verticalCenter
         width: parent.width - previewButton.width - parent.spacing
+        height: Math.max(implicitHeight, previewButton.height)
+        verticalAlignment: Text.AlignVCenter
         text: page.s.hudPreviewBlocked !== "" ? page.s.hudPreviewBlocked
               : "Four seconds, with sample text, where the readout appears."
         foreground: page.s.foreground

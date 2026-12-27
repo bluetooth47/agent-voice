@@ -330,7 +330,7 @@ Column {
           }
           Hint {
             width: Math.min(implicitWidth, parent.width)
-            height: tryButton.height
+            height: Math.max(implicitHeight, tryButton.height)
             verticalAlignment: Text.AlignVCenter
             text: page.tryWhyNot !== "" ? page.tryWhyNot
                   : tryCooldown.running && !tryer.running ? "One try every 10 seconds."

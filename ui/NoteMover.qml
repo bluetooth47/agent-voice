@@ -96,6 +96,7 @@ Column {
   function question(job, error) {
     var n = job.note
     var every = job.change === "all" || job.change === "communal"
+    var why = String(error.message).replace(/: run it again with --confirm once you are sure$/, "")
     var lines = [{ label: "Note", value: n.name },
                  { label: "Read now by", value: reading.who(n.readers) },
                  { label: "Past versions", value: (n.versions > 0 ? n.versions + " saved" : "Any saved ones") +
@@ -106,7 +107,7 @@ Column {
                           : (job.kind === "copy" ? "Copy " + n.name + " to " + label(job.change) + "?"
                                                  : "Share " + n.name + "?"),
              lines: lines,
-             warning: String(error.message).replace(/: run it again with --confirm once you are sure$/, "") +
+             warning: why.charAt(0).toUpperCase() + why.slice(1) +
                       ". Whoever can read it can also read what it said before." +
                       (every ? " Every agent includes ones you add later." : ""),
              confirmText: job.kind === "copy" ? "Copy" : "Share" }
