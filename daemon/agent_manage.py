@@ -230,8 +230,18 @@ def reset(agent_id: str, settings_json: str) -> dict:
     return {"trash": done["trash"], "entry": reset_entry({**entry, "id": agent_id})}
 
 
+def unreset(name: str, settings_json: str = "") -> dict:
+    """Undo of a reset. `settings_json`: the entry the agent has now, "" to
+    read it from the settings file."""
+    if settings_json.strip():
+        entry = agentfs._entry_of(name.rpartition("-")[0], settings_json)
+        if _entry_id(entry) != name.rpartition("-")[0]:
+            raise Refused("the settings entry is another agent's, so nothing was put back")
+    return agentfs.undo_reset(name, settings_json)
+
+
 def cli(a) -> int:
-    """`agentvoice agents duplicate ID | reset ID [--line] | unreset NAME`."""
+    """`agentvoice agents duplicate ID | reset ID [--line] | unreset NAME [--line]`."""
     try:
         if a.cmd == "duplicate":
             from runtime import Config
@@ -241,7 +251,8 @@ def cli(a) -> int:
                    else sys.stdin.read(agentfs.SETTINGS_CAP + 1))
             print(json.dumps(reset(a.id, raw), ensure_ascii=False))
         elif a.cmd == "unreset":
-            print(json.dumps(agentfs.undo_reset(a.name), ensure_ascii=False))
+            raw = sys.stdin.readline(agentfs.SETTINGS_CAP + 1) if a.line else ""
+            print(json.dumps(unreset(a.name, raw), ensure_ascii=False))
     except Refused as e:
         print(f"agentvoice agents: {e}", file=sys.stderr)
         return 1

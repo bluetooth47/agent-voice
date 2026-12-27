@@ -1035,17 +1035,15 @@ def _give_back(agent: str, places: list) -> None:
 
 
 def _take_back(agent: str, places: list, journal: list, why) -> None:
-    """Undo _forget_places, after what it was for failed (`why`). Raises when
-    the notes cannot be given back (the disk is full still), and names them:
-    nothing else remembers them."""
+    """Undo _forget_places, after what it was for failed (`why`): every
+    record exactly as it was. Raises when the lists cannot be saved (the disk
+    is full still), and names the notes: nothing else remembers them."""
+    import notes
     import transfer
-    try:
-        _give_back(agent, places)
-    except (OSError, AgentFsError):
+    failed = transfer.put_back(journal)
+    if places and any(p.name == notes.META for p in failed):
         raise AgentFsError(f"{why}; and {agent} no longer reads these notes, which could not be "
                            "shared with it again: " + ", ".join(p["name"] for p in places)) from None
-    finally:
-        transfer.put_back(journal)
 
 
 def trash(agent_id: str, settings_json: str) -> str:
@@ -1076,8 +1074,10 @@ def _entry_of(agent_id: str, settings_json: str) -> dict:
     return entry
 
 
-def _trash_locked(agent_id: str, entry: dict) -> str:
-    """trash(), the lock held."""
+def _trash_locked(agent_id: str, entry: dict, undo: list | None = None) -> str:
+    """trash(), the lock held. `undo` is given a function that takes it all
+    back, for what comes next in the same change and fails (`why`): the
+    folder, the entries beside it, and every record as it was."""
     tdir = _trash_dir(create=True)
     name = f"{agent_id}-{time.time_ns():019d}"
     dest = tdir / name
@@ -1092,22 +1092,38 @@ def _trash_locked(agent_id: str, entry: dict) -> str:
     approval = _approval(agent_id)
     if approval:
         entry[APPROVAL] = approval
+    had = os.path.lexists(src)
+
+    def back(why) -> None:
+        if os.path.lexists(dest):
+            try:
+                os.rename(dest, src) if had else os.rmdir(dest)
+            except OSError as e:
+                raise AgentFsError(f"{why}; and it could not be put back ({e.strerror}): its folder "
+                                   f"and settings are whole in the trash, as {name}; restore it "
+                                   "from there") from None
+        for f in (side, _places_file(tdir, name)):
+            with contextlib.suppress(OSError):
+                f.unlink()
+        _take_back(agent_id, places, journal, why)
     try:
         # Before anything is taken away: a full disk is found out here.
         _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
-        places = _forget_places(agent_id, journal)
-        if places:
+        # An id with no folder may be on the lists as an earlier agent's
+        # (_new_folder): taken off, and not kept as this one's.
+        own = had or _same_app(agent_id)
+        places += _forget_places(agent_id, journal)
+        if places and own:
             _atomic_write(_places_file(tdir, name), json.dumps(places).encode("utf-8"))
-        if os.path.lexists(src):
+        if had:
             os.rename(src, dest)
         else:
             paths.private_dir(dest)
     except BaseException as e:
-        for f in (side, _places_file(tdir, name)):
-            with contextlib.suppress(OSError):
-                f.unlink()
-        _take_back(agent_id, places, journal, e)
+        back(e)
         raise
+    if undo is not None:
+        undo.append(back)
     return name
 
 
@@ -1122,6 +1138,10 @@ def restore(name: str) -> dict:
         raise AgentFsError(f"not a trash entry: {name!r}")
     with _locked():
         return _restore_locked(name, m.group(1))
+
+
+class _HalfRestored(AgentFsError):
+    """The folder is back, its settings and notes are not."""
 
 
 def _saved_entry(tdir: Path, name: str) -> dict:
@@ -1160,9 +1180,18 @@ def _restore_locked(name: str, agent_id: str) -> dict:
         os.rename(src, dest)
         try:
             _give_back(agent_id, _saved_places(tdir, name))
-        except BaseException:
-            os.rename(dest, src)
+        except BaseException as e:
+            try:
+                os.rename(dest, src)
+            except OSError as e2:
+                # Its folder is in place and the rest is not: nobody is given
+                # anything, and the list of its notes stays in the trash.
+                raise _HalfRestored(f"{agent_id}'s folder is back, but {e}; it could not be "
+                                    f"returned to the trash either ({e2.strerror}). Its settings "
+                                    f"and the list of its notes are still there, as {name}") from None
             raise
+    except _HalfRestored:
+        raise
     except BaseException as e:
         _take_back(agent_id, places, journal, e)
         raise
@@ -1225,16 +1254,12 @@ def reset_folder(agent_id: str, settings_json: str) -> dict:
     with _locked():
         stage = _fresh_folder(agent_id)
         try:
-            name = _trash_locked(agent_id, entry)
+            undo: list = []
+            name = _trash_locked(agent_id, entry, undo)
             try:
                 os.rename(stage, _base(agent_id))
             except BaseException as e:
-                try:
-                    _restore_locked(name, agent_id)
-                except Exception as e2:     # noqa: BLE001 -- said, never swallowed
-                    raise AgentFsError(f"{agent_id} was half reset ({e}) and could not be put back "
-                                       f"({e2}): its folder and settings are whole in the trash, as "
-                                       f"{name}; restore it from there") from None
+                undo[0](f"{agent_id} was half reset ({e})")
                 raise
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1251,35 +1276,35 @@ def _current_entry(agent_id: str) -> dict | None:
         if isinstance(raw, list) else None
 
 
-def undo_reset(name: str) -> dict:
+def undo_reset(name: str, current: str = "") -> dict:
     """Put back an agent that was reset (phase M17): the trash entry `name`
     returns to its folder, and the one made in its place goes to the trash
     whole, as trash() puts it there: with its settings as they are now and
     the notes shared with it since -- so this too can be undone, from the
-    trash list, and nothing done since the reset is lost. Like restore() otherwise: returns the settings entry,
-    and leaves an entry whose settings cannot be read where it is."""
+    trash list, and nothing done since the reset is lost. `current`: that entry as the
+    Settings window holds it, which may not be saved yet; without it, as the
+    settings file has it. Like restore() otherwise: returns the settings
+    entry, and leaves an entry whose settings cannot be read where it is."""
     m = _TRASHED.fullmatch(name or "")
     if not m or not _valid_agent(m.group(1)):
         raise AgentFsError(f"not a trash entry: {name!r}")
     agent_id = m.group(1)
+    shown = _entry_of(agent_id, current) if current.strip() else None
     with _locked():
         tdir = _trash_dir(create=True)
         _not_another_apps(agent_id, _saved_entry(tdir, name))
-        now = _current_entry(agent_id)
-        aside = None
+        now = shown or _current_entry(agent_id)
+        undo: list = []
         if now is not None or os.path.lexists(_base(agent_id)):
-            aside = _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
-                                  else {"id": agent_id, "orphan": True})
+            _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
+                          else {"id": agent_id, "orphan": True}, undo)
         try:
             return _restore_locked(name, agent_id)
+        except _HalfRestored:
+            raise                           # its folder is where the other one's would go
         except BaseException as e:
-            if aside is not None:
-                try:
-                    _restore_locked(aside, agent_id)
-                except Exception as e2:     # noqa: BLE001 -- said, never swallowed
-                    raise AgentFsError(f"{agent_id} could not be put back ({e}), nor the one made in "
-                                       f"its place ({e2}): both are whole in the trash, as {name} "
-                                       f"and {aside}") from None
+            if undo:
+                undo[0](f"{agent_id} could not be put back as it was ({e})")
             raise
 
 
@@ -3243,6 +3268,8 @@ def main(argv=None) -> int:
                    help="the entry is one line of JSON (the page writes it so)")
     p = sub.add_parser("unreset", help="put back an agent that was reset, from its trash name")
     p.add_argument("name")
+    p.add_argument("--line", action="store_true",
+                   help="its settings entry as it is now, JSON on one line of stdin")
     p = sub.add_parser("flags", help="whether extra flags would be passed (a JSON list on stdin)")
     p.add_argument("action", choices=("check",))
     p.add_argument("program")
@@ -3488,7 +3515,10 @@ def main(argv=None) -> int:
               f"was read; current stamp {e.current}",
               file=sys.stderr)
         return 3
-    except AgentFsError as e:
+    except Exception as e:      # noqa: BLE001 -- only these; the rest is raised
+        import agentfs as twin  # run as a script, notes.py raises this module's own class
+        if not isinstance(e, (AgentFsError, twin.AgentFsError, OSError)):
+            raise
         print(f"agentvoice agents: {e}", file=sys.stderr)
         return 1
     return 0

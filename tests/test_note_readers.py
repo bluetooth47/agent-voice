@@ -1642,6 +1642,186 @@ def test_what_an_editor_saves_during_a_move_is_not_lost(when, monkeypatch):
     assert notes.list_notes("communal", reader=ME)["notes"] == []
 
 
+def with_ghost():
+    """`ghost` among the voice agents, until ghost_gone()."""
+    (paths.AGENTS_DIR / "ghost").mkdir()
+    write_settings(voiceAgents=[{"name": n, "id": n, "agent": "claude"} for n in (*AGENTS, "ghost")])
+
+
+def ghost_gone():
+    """Off the settings and its folder deleted, by hand: nothing was tidied."""
+    write_settings()
+    (paths.AGENTS_DIR / "ghost").rmdir()
+
+
+def fails(monkeypatch, *when):
+    """os.rename, failing for each (a, b) one of `when` says so for."""
+    real = os.rename
+    monkeypatch.setattr(agentfs.os, "rename", lambda a, b, **k: (_ for _ in ()).throw(
+        OSError(5, "Input/output error")) if any(w(str(a), str(b)) for w in when) else real(a, b, **k))
+
+
+def test_an_undo_a_revoke_took_away_never_comes_back(monkeypatch):
+    """The review's first: revoked, and the lists could not be saved. The
+    record of the last change to them would have given the note to whoever
+    is approved under the id next."""
+    share()
+    with_ghost()
+    change("communal", "plan", "add", "ghost")
+    op = change("communal", "plan", "remove", "ghost")["op"]
+    hand("plan", "ghost", "theo")
+    ghost_gone()
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_save_meta", lambda *a: (_ for _ in ()).throw(OSError(5, "io")))
+        assert runtime._unshare("ghost")
+    with pytest.raises(agentfs.AgentFsError):
+        notemoves.undo(op)
+    assert "ghost" in runtime.Config()._leftover_ids({"main"})["notes"]
+
+
+def test_an_id_an_undo_would_give_a_note_to_cannot_be_approved():
+    """Off every list, with the Undo that puts it back still there."""
+    with_ghost()
+    share("plan", ["theo", "ghost"])
+    op = change("communal", "plan", "remove", "ghost")["op"]
+    ghost_gone()
+    left = lambda: runtime.Config()._leftover_ids({"main", "theo", "sora", "hazel"})
+    assert left()["notes"] == ["ghost"] and not left()["why"]
+    assert runtime._unshare("ghost") == ""
+    assert left()["notes"] == []
+    with pytest.raises(agentfs.AgentFsError):
+        notemoves.undo(op)
+    (transfer.journal_dir(name=transfer.JOURNAL_SHARED) / "1234567890123456789-deadbeef.json"
+     ).write_text("{broken")
+    assert left()["why"]
+
+
+def test_a_note_that_cannot_be_read_is_not_given_back(monkeypatch):
+    """The review's second: changed while the agent was in the trash, and
+    unreadable at the moment it came back."""
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    (shared_dir() / "plan.md").write_text("not what was shared")
+    real = notes._read_note_bytes
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_read_note_bytes", lambda p: (_ for _ in ()).throw(
+            notes.NotesError("unreadable")) if p.name == "plan.md" else real(p))
+        with pytest.raises(agentfs.AgentFsError, match="cannot be read"):
+            agentfs.restore(name)
+        assert record()["plan"]["readers"] == [] and agentfs.trash_list()[0]["name"] == name
+    agentfs.restore(name)
+    assert readers_of() == []
+
+
+def test_a_record_that_cannot_be_read_gives_nothing_back_and_loses_nothing(monkeypatch):
+    share()
+    hand("plan", "ghost", "theo")
+    write_settings(appAgentApprovals=[{"id": "ghost", "at": 1}])
+    agentfs.create("ghost")
+    name = agentfs.trash("ghost", "{}")
+    real = notes._load_meta
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_load_meta", lambda d: None if d == shared_dir() else real(d))
+        with pytest.raises(agentfs.AgentFsError):
+            agentfs.restore(name)
+    agentfs.restore(name)
+    assert readers_of() == ["ghost", "theo"]
+
+
+@pytest.mark.parametrize("breaks", [False, True])
+def test_a_new_agent_with_no_folder_never_gets_an_earlier_ones_notes(breaks, monkeypatch):
+    """The review's third: its id is on a list from before, and a reset of it
+    fails and is put back, or works and is undone."""
+    share()
+    hand("plan", "ghost", "theo")
+    new = {"name": "ghost", "id": "ghost", "agent": "claude"}
+    write_settings(voiceAgents=[new])
+    if breaks:
+        with monkeypatch.context() as m:
+            fails(m, lambda a, b: ".new-" in a)
+            with pytest.raises(OSError):
+                agentfs.reset_folder("ghost", json.dumps(new))
+        assert not (paths.AGENTS_DIR / "ghost").exists() and agentfs.trash_list() == []
+        agentfs.create("ghost")
+    else:
+        agentfs.undo_reset(agentfs.reset_folder("ghost", json.dumps(new))["trash"])
+    assert readers_of() == ["theo"]
+    with pytest.raises(notes.NotesError):
+        notes.read_note("communal", "plan", reader="ghost")
+
+
+def test_what_fails_leaves_every_record_as_it_was(monkeypatch):
+    """Byte for byte: a list given back with a new stamp could not be undone."""
+    share()
+    op = change("communal", "plan", "add", "sora")["op"]
+    kept = {p: p.read_bytes() for p in paths.AGENTS_DIR.parent.rglob("*") if p.is_file()}
+    same = lambda: {p: p.read_bytes() for p in paths.AGENTS_DIR.parent.rglob("*") if p.is_file()} == kept
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: a.endswith("agents/sora"))
+        with pytest.raises(OSError):
+            agentfs.trash("sora", ENTRY.replace("theo", "sora"))
+    assert same()
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: ".new-" in a)
+        with pytest.raises(OSError):
+            agentfs.reset_folder("sora", ENTRY.replace("theo", "sora"))
+    assert same()
+    assert notemoves.undo(op) and readers_of() == ["theo"]
+
+
+def test_an_undo_of_a_reset_that_fails_leaves_the_new_one_as_it_was(monkeypatch):
+    first = agentfs.reset_folder("theo", ENTRY)["trash"]
+    share()
+    op = change("communal", "plan", "add", "sora")["op"]
+    with monkeypatch.context() as m:
+        fails(m, lambda a, b: a.endswith(first))
+        with pytest.raises(OSError):
+            agentfs.undo_reset(first)
+    assert [t["name"] for t in agentfs.trash_list()] == [first]
+    assert readers_of() == ["sora", "theo"] and notemoves.undo(op)
+
+
+def test_undo_of_a_reset_takes_the_settings_the_window_holds(monkeypatch, capsys):
+    """A change made a moment ago may not be in the settings file yet."""
+    old = {"name": "theo", "id": "theo", "agent": "claude"}
+    write_settings(voiceAgents=[old])
+    first = agentfs.reset_folder("theo", json.dumps(old))["trash"]
+    now = json.dumps({**old, "label": "Not saved yet"})
+    monkeypatch.setattr(sys, "stdin", io.StringIO(now.replace("theo", "sora") + "\n"))
+    assert agentfs.main(["unreset", first, "--line"]) == 1
+    assert "another agent's" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "stdin", io.StringIO(now + "\n"))
+    assert agentfs.main(["unreset", first, "--line"]) == 0
+    assert [t["label"] for t in agentfs.trash_list()] == ["Not saved yet"]
+
+
+def test_a_restore_stuck_half_way_says_what_is_where(monkeypatch):
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_save_meta", lambda *a: (_ for _ in ()).throw(OSError(30, "read-only")))
+        fails(m, lambda a, b: a.endswith("agents/theo"))
+        with pytest.raises(agentfs.AgentFsError, match="folder is back") as e:
+            agentfs.restore(name)
+    assert name in str(e.value) and readers_of() == []
+
+
+def test_the_program_says_a_refusal_and_never_a_traceback(tmp_path):
+    import subprocess
+    d = tmp_path / "x/agentvoice"
+    (d / "agents").mkdir(parents=True)
+    (d / "communal").mkdir()
+    (tmp_path / "moved").mkdir()
+    os.symlink(tmp_path / "moved", d / "communal/shared-notes")
+    (tmp_path / "c/omarchy").mkdir(parents=True)
+    (tmp_path / "c/omarchy/shell.json").write_text("{broken")
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "x"),
+           "XDG_CONFIG_HOME": str(tmp_path / "c"), "PYTHONDONTWRITEBYTECODE": "1"}
+    r = subprocess.run([sys.executable, str(ROOT / "daemon/agentfs.py"), "create", "ghost"],
+                       env=env, capture_output=True, text=True)
+    assert r.returncode == 1 and "Traceback" not in r.stderr and r.stderr.strip()
+
+
 def test_undo_of_a_move_whose_readers_changed_since_says_changed():
     notes.write("theo", "plan", "x", reader=ME)
     op = notemoves.move("theo", "plan", "communal", confirmed=True)["op"]

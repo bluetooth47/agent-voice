@@ -887,12 +887,21 @@ def history_row(rec: dict) -> dict:
     return out
 
 
+def _lists_in(rec: dict) -> list[list]:
+    lists = [x["readers"] for x in (rec["entry"], rec.get("before")) if x and "readers" in x]
+    return lists + ([rec["was"]] if "was" in rec else [])
+
+
+def ids_in(rec: dict) -> set[str]:
+    """The agents a record names, as a folder or on a list."""
+    return ({rec["from"], rec["to"]} | {i for ids in _lists_in(rec) for i in ids}) \
+        - {COMMUNAL, SHARED}
+
+
 def forget_in(rec: dict, agent: str) -> bool:
     """Take `agent` out of a record (transfer.forget_agent); whether it was
     named: as a folder, or on a list of readers."""
-    lists = [x["readers"] for x in (rec["entry"], rec.get("before")) if x and "readers" in x]
-    if "was" in rec:
-        lists.append(rec["was"])
+    lists = _lists_in(rec)
     if agent not in (rec["from"], rec["to"]) and not any(agent in ids for ids in lists):
         return False
     for ids in lists:

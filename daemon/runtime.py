@@ -1679,14 +1679,17 @@ class Config:
         out["folders"] = sorted(found)
         try:
             import notes
+            import transfer
             record = notes._load_meta(notes.notes_dir(notes.SHARED))
+            undoable = transfer.named_ids()     # an Undo would give it those notes
         except Exception:           # noqa: BLE001 -- unsure is a refusal
             record = None
         if record is None:
             out["why"] = out["why"] or "who reads the shared notes cannot be read"
         else:
             # Gone notes' lists too: a note put back comes back to them.
-            out["notes"] = sorted({i for e in record.values() for i in e["readers"]} - held)
+            out["notes"] = sorted((undoable | {i for e in record.values() for i in e["readers"]})
+                                  - held)
         return out
 
     def app_view(self, keep_buffers_for: str | None = None) -> "AppView":

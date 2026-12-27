@@ -1365,21 +1365,18 @@ def _forget_locked(agent: str, journal: list | None = None) -> list[dict]:
     lists last: after a crash between them the id is still on a list, where
     Config._leftover_ids sees it. An unreadable record is set aside, so that
     mending it later cannot bring old readers back; then nobody reads those
-    notes until the person chooses. Raises when it cannot be done, with the
-    journal as it was (`journal`: transfer.forget_agent)."""
+    notes until the person chooses. Raises when it cannot be done. `journal`
+    is given (path, bytes) of each file it changes, as it was, for a caller
+    that can put them back (transfer.put_back) because the agent stays; with
+    none (a revoke, an id with a new holder) what was done stays done."""
     import transfer
     if transfer.pending():
         transfer._recover_locked()
-    journal = [] if journal is None else journal
-    try:
-        transfer.forget_agent(agent, journal)
-        return _off_every_list(agent)
-    except BaseException:
-        transfer.put_back(journal)
-        raise
+    transfer.forget_agent(agent, journal)
+    return _off_every_list(agent, journal)
 
 
-def _off_every_list(agent: str) -> list[dict]:
+def _off_every_list(agent: str, journal: list | None = None) -> list[dict]:
     # Brought up to date first: a note edited by hand just before is at the
     # rev _give_back_locked will find.
     d, meta, _ = _current(SHARED)
@@ -1392,6 +1389,8 @@ def _off_every_list(agent: str) -> list[dict]:
                              "unreadable-record") from None
         return []
     names = sorted(n for n, e in meta.items() if agent in e["readers"])
+    if names and journal is not None:
+        journal.append((d / META, (d / META).read_bytes()))
     for n in names:
         meta[n].update(readers=[i for i in meta[n]["readers"] if i != agent],
                        readers_at=_stamp(meta))
@@ -1408,18 +1407,26 @@ def _off_every_list(agent: str) -> list[dict]:
 def _give_back_locked(agent: str, places) -> list[str]:
     """Put `agent` back on the lists it was on (`places`, as _forget_locked
     gave them), the lock held: only where neither the note nor its readers
-    changed since. Anything unsure is not put back. Raises when the lists
-    cannot be read or saved, with none of them changed."""
+    changed since. Anything unsure is not put back. Raises when the lists,
+    or a note that would be given back, cannot be read or saved, with none of
+    them changed."""
     if not valid_reader(agent) or not isinstance(places, list) or not places:
         return []
-    d, meta, _ = _current(SHARED)
+    d, meta, got = _current(SHARED)
+    if meta is None:
+        raise NotesError("the record of who reads the shared notes cannot be read",
+                         "unreadable-record", "unreadable-record")
     done = []
-    for p in places if meta else ():
+    for p in places:
         e = meta.get(p.get("name")) if isinstance(p, dict) and isinstance(p.get("name"), str) \
             else None
         if e is None or any(p.get(k) != e[k] or isinstance(p.get(k), bool)
                             for k in ("readers_at", "rev", "hash")):
             continue
+        # The record is only as good as the text it was checked against now.
+        if isinstance(got.get(p["name"]), NotesError):
+            raise NotesError(f"{p['name']} cannot be read now, so whether it is the note that was "
+                             "shared cannot be told", "unreadable")
         ids = sorted({*e["readers"], agent})
         if len(ids) <= READERS_MAX:
             e.update(readers=ids, readers_at=_stamp(meta))

@@ -283,12 +283,33 @@ def blocked() -> set[tuple[str, str]]:
     return out
 
 
-def put_back(journal: list) -> None:
-    """The records forget_agent changed, as they were: what it was for did
-    not happen. The lock held; one that cannot be saved stays not undoable."""
+def put_back(journal: list) -> list[Path]:
+    """The records forget_agent and notes._off_every_list changed, byte for
+    byte as they were: what it was for did not happen. The lock held since,
+    so nothing else wrote one. The files that could not be saved: a change
+    in one stays not undoable, an agent off a list stays off."""
+    failed = []
     for path, data in journal:
-        with contextlib.suppress(OSError):
+        try:
             agentfs._atomic_write(path, data)
+        except OSError:
+            failed.append(path)
+    return failed
+
+
+def named_ids() -> set[str]:
+    """Every id a change that can still be undone names, as a folder or on a
+    list: an Undo would hand the note to whoever has the id then. Raises
+    when one cannot be read."""
+    import notemoves
+    out: set[str] = set()
+    for d, n in _files(strict=True):
+        rec = _read_record(d / n)
+        if rec is None:
+            raise AgentFsError("a record of an earlier change to notes cannot be read")
+        if rec.get("kind") == "note" and not rec.get("no_undo"):
+            out |= notemoves.ids_in(rec)
+    return out
 
 
 def forget_agent(agent: str, journal: list | None = None) -> None:
