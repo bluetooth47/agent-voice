@@ -400,14 +400,17 @@ Column {
       objectName: "roster-all"
       readonly property int unseen: roster.overflowing && !roster.arrows
                                     ? roster.hiddenBefore.wrong + roster.hiddenAfter.wrong : 0
+      // With no arrows to say it: how many cards the strip is not showing.
+      readonly property int more: roster.overflowing && !roster.arrows
+                                  ? roster.hiddenBefore.count + roster.hiddenAfter.count : 0
       x: 0
       y: !page.slim && roster.narrow ? roster.cardsHeight + roster.gap : 0
       width: page.slim ? roster.endWidth : roster.narrow ? (roster.width - roster.gap) / 2 : roster.endWidth
       height: roster.stacked ? (roster.height - Style.space(2)) / 2
               : !page.slim && roster.narrow ? implicitHeight : roster.height
       small: roster.stacked
-      label: unseen > 0 && roster.stacked ? "All ⚠" : "All"
-      note: unseen > 0 ? "⚠ " + unseen + " unseen" : (page.s.voiceAgents.length + 1) + " · trash"
+      label: !roster.stacked ? "All" : unseen > 0 ? "All ⚠" : more > 0 ? "All +" + more : "All"
+      note: unseen > 0 ? "⚠ " + unseen + " unseen" : more > 0 ? more + " more" : (page.s.voiceAgents.length + 1) + " · trash"
       noteColor: unseen > 0 ? page.s.urgent : page.s.dim
       tip: "Every agent, the removed ones, and folders no agent uses"
       lit: page.all
