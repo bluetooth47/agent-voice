@@ -160,14 +160,15 @@ def _no_link(path: Path) -> None:
         raise AgentFsError(f"{path.name} cannot be checked ({e.strerror})") from None
 
 
-def _forget_places(agent: str) -> list[dict]:
+def _forget_places(agent: str, journal: list | None = None) -> list[dict]:
     """Take `agent` off every note's list of readers (notes.forget_agent),
     the lock held: it goes, or its id is about to be another agent's. The
-    places it had. Raises when it cannot be done: then nothing goes and no
+    places it had; `journal` is given the change records as they were, for
+    _take_back. Raises when it cannot be done: then nothing goes and no
     folder is made."""
     import notes
     try:
-        return notes._forget_locked(agent)
+        return notes._forget_locked(agent, journal)
     except Exception as e:      # noqa: BLE001 -- also this class, imported twice when run as a script
         raise AgentFsError(f"{agent} could not be taken off the notes shared with it ({e}), "
                            "so nothing was changed") from None
@@ -177,9 +178,20 @@ def _new_folder(target: str) -> None:
     """Before a folder is made for an agent other than main: an id with no
     folder may have been an earlier agent's, and whoever has it now gets none
     of the notes shared with that one. Every place that makes one passes
-    here, the lock held."""
-    if target not in (MAIN, COMMUNAL) and not os.path.lexists(_base(target)):
-        _forget_places(target)
+    here, the lock held. An application agent may have been given notes
+    before its first folder: approved, the id is its own, and they stay."""
+    if target in (MAIN, COMMUNAL) or os.path.lexists(_base(target)) or _same_app(target):
+        return
+    if _approval(target) is None and _is_reader(target):
+        raise AgentFsError(f"notes are shared with {target}, and whether it is the same agent "
+                           "cannot be told while the settings cannot be read, so no folder was made")
+    _forget_places(target)
+
+
+def _is_reader(agent: str) -> bool:
+    import notes
+    meta = notes._load_meta(notes.notes_dir(notes.SHARED))
+    return meta is not None and any(agent in e["readers"] for e in meta.values())
 
 
 def _resolve(target: str, file: str, create: bool = False) -> tuple[Path, int]:
@@ -883,15 +895,41 @@ def create(agent_id: str) -> list[str]:
         raise AgentFsError("an agent whose id is 'communal' cannot have a folder: "
                            "that name is the shared folder's; give it another id")
     base = _base(agent_id)
-    made = []
     with _locked():
         _no_link(paths.AGENTS_DIR)
         if os.path.lexists(base):
             raise AgentFsError(f"a folder for {agent_id} already exists")
+        stage = _fresh_folder(agent_id)
+        try:
+            _new_folder(agent_id)
+            os.rename(stage, base)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+    return list(_templates("agent"))
+
+
+def _fresh_folder(agent_id: str) -> Path:
+    """A new agent's folder from the template, made whole beside its place
+    under a name no agent can have, the lock held: a rename puts it there,
+    and a disk that fills on the way leaves no half of one. Each file has its
+    first version, as write() saves it."""
+    paths.private_dir(paths.AGENTS_DIR)
+    _no_link(paths.AGENTS_DIR)
+    stage = paths.AGENTS_DIR / f".new-{agent_id}-{time.time_ns():019d}"
+    try:
+        stage.mkdir(mode=0o700)
         for name, text in _templates("agent").items():
-            _write_locked(agent_id, name, text, None, "template")
-            made.append(name)
-    return made
+            data = text.encode("utf-8")
+            kept = stage / ".history" / name
+            for d in (stage / ".history", kept):
+                paths.private_dir(d)
+            _atomic_write(kept / f"{time.time_ns():019d}-template.md", data)
+            _atomic_write(stage / name, data)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    return stage
 
 
 def ensure_communal() -> list[str]:
@@ -976,9 +1014,38 @@ def _not_another_apps(agent_id: str, entry: dict) -> None:
                            f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
 
 
+def _same_app(agent_id: str, kept: str | None = None) -> bool:
+    """Whether the id is an application agent's and no voice agent's; with
+    `kept`, under the very approval its folder was trashed with. Then the
+    notes shared with the id now were shared with it. Cannot tell: no."""
+    now = _approval(agent_id)
+    if not now or (kept is not None and kept != now):
+        return False
+    from runtime import Config
+    return agent_id not in {a["id"] for a in Config().all_agents()}
+
+
 def _give_back(agent: str, places: list) -> None:
+    """Raises when the lists cannot be saved."""
     import notes
-    notes._give_back_locked(agent, places)
+    try:
+        notes._give_back_locked(agent, places)
+    except Exception as e:      # noqa: BLE001 -- as in _forget_places
+        raise AgentFsError(f"the notes shared with {agent} could not be given back ({e})") from None
+
+
+def _take_back(agent: str, places: list, journal: list, why) -> None:
+    """Undo _forget_places, after what it was for failed (`why`). Raises when
+    the notes cannot be given back (the disk is full still), and names them:
+    nothing else remembers them."""
+    import transfer
+    try:
+        _give_back(agent, places)
+    except (OSError, AgentFsError):
+        raise AgentFsError(f"{why}; and {agent} no longer reads these notes, which could not be "
+                           "shared with it again: " + ", ".join(p["name"] for p in places)) from None
+    finally:
+        transfer.put_back(journal)
 
 
 def trash(agent_id: str, settings_json: str) -> str:
@@ -990,6 +1057,12 @@ def trash(agent_id: str, settings_json: str) -> str:
 
     The entry is written first and the folder moved second; if the move
     fails the entry is taken back out, so the trash never holds half."""
+    entry = _entry_of(agent_id, settings_json)
+    with _locked():
+        return _trash_locked(agent_id, entry)
+
+
+def _entry_of(agent_id: str, settings_json: str) -> dict:
     if not _valid_agent(agent_id) or agent_id == MAIN:
         raise AgentFsError(f"{agent_id!r} cannot be moved to the trash")
     if len(settings_json.encode("utf-8")) > SETTINGS_CAP:
@@ -1000,34 +1073,41 @@ def trash(agent_id: str, settings_json: str) -> str:
         raise AgentFsError("the settings entry is not JSON") from None
     if not isinstance(entry, dict):
         raise AgentFsError("the settings entry must be a JSON object")
-    with _locked():
-        tdir = _trash_dir(create=True)
-        name = f"{agent_id}-{time.time_ns():019d}"
-        dest = tdir / name
-        side = _sidecar(tdir, name)
-        if os.path.lexists(dest) or os.path.lexists(side):
-            raise AgentFsError("a trash entry with that name exists; try again")
-        src = _base(agent_id)
-        _no_link(src)
-        places = _forget_places(agent_id)
-        entry.pop(APPROVAL, None)           # said here, never by the caller
-        approval = _approval(agent_id)
-        if approval:
-            entry[APPROVAL] = approval
-        try:
-            _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
-            if places:
-                _atomic_write(_places_file(tdir, name), json.dumps(places).encode("utf-8"))
-            if os.path.lexists(src):
-                os.rename(src, dest)
-            else:
-                paths.private_dir(dest)
-        except BaseException:
-            for f in (side, _places_file(tdir, name)):
-                with contextlib.suppress(OSError):
-                    f.unlink()
-            _give_back(agent_id, places)
-            raise
+    return entry
+
+
+def _trash_locked(agent_id: str, entry: dict) -> str:
+    """trash(), the lock held."""
+    tdir = _trash_dir(create=True)
+    name = f"{agent_id}-{time.time_ns():019d}"
+    dest = tdir / name
+    side = _sidecar(tdir, name)
+    if os.path.lexists(dest) or os.path.lexists(side):
+        raise AgentFsError("a trash entry with that name exists; try again")
+    src = _base(agent_id)
+    _no_link(src)
+    journal: list = []
+    places: list = []
+    entry = {k: v for k, v in entry.items() if k != APPROVAL}       # said here, never by the caller
+    approval = _approval(agent_id)
+    if approval:
+        entry[APPROVAL] = approval
+    try:
+        # Before anything is taken away: a full disk is found out here.
+        _atomic_write(side, json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+        places = _forget_places(agent_id, journal)
+        if places:
+            _atomic_write(_places_file(tdir, name), json.dumps(places).encode("utf-8"))
+        if os.path.lexists(src):
+            os.rename(src, dest)
+        else:
+            paths.private_dir(dest)
+    except BaseException as e:
+        for f in (side, _places_file(tdir, name)):
+            with contextlib.suppress(OSError):
+                f.unlink()
+        _take_back(agent_id, places, journal, e)
+        raise
     return name
 
 
@@ -1040,33 +1120,55 @@ def restore(name: str) -> dict:
     m = _TRASHED.fullmatch(name or "")
     if not m or not _valid_agent(m.group(1)):
         raise AgentFsError(f"not a trash entry: {name!r}")
-    agent_id = m.group(1)
     with _locked():
-        tdir = _trash_dir()
-        src = tdir / name
-        _no_link(src)
-        if not os.path.isdir(src):
-            raise AgentFsError(f"nothing in the trash called {name}")
-        dest = _base(agent_id)
-        _no_link(paths.AGENTS_DIR)
-        if os.path.lexists(dest):
-            raise AgentFsError(f"an agent folder {agent_id} exists already")
-        side = _sidecar(tdir, name)
-        try:
-            entry = json.loads(_decode(*_read_bytes(side)))
-        except (OSError, ValueError, AgentFsError):
-            raise AgentFsError(f"the settings saved with {name} cannot be read; "
-                               f"it is left in the trash") from None
-        if not isinstance(entry, dict):
-            raise AgentFsError(f"the settings saved with {name} are not an object; "
-                               f"it is left in the trash")
-        _not_another_apps(agent_id, entry)
-        _forget_places(agent_id)        # nobody's since, or an agent's that had no folder
+        return _restore_locked(name, m.group(1))
+
+
+def _saved_entry(tdir: Path, name: str) -> dict:
+    """The settings entry kept beside the trashed folder `name`."""
+    src = tdir / name
+    _no_link(src)
+    if not os.path.isdir(src):
+        raise AgentFsError(f"nothing in the trash called {name}")
+    try:
+        entry = json.loads(_decode(*_read_bytes(_sidecar(tdir, name))))
+    except (OSError, ValueError, AgentFsError):
+        raise AgentFsError(f"the settings saved with {name} cannot be read; "
+                           f"it is left in the trash") from None
+    if not isinstance(entry, dict):
+        raise AgentFsError(f"the settings saved with {name} are not an object; "
+                           f"it is left in the trash")
+    return entry
+
+
+def _restore_locked(name: str, agent_id: str) -> dict:
+    """restore(), the lock held. All of it or none: notes that cannot be
+    given back leave the folder, and the list of them, in the trash."""
+    tdir = _trash_dir()
+    src, dest = tdir / name, _base(agent_id)
+    _no_link(paths.AGENTS_DIR)
+    if os.path.isdir(src) and os.path.lexists(dest):
+        raise AgentFsError(f"an agent folder {agent_id} exists already")
+    entry = _saved_entry(tdir, name)
+    kept = entry.get(APPROVAL)
+    _not_another_apps(agent_id, entry)
+    journal: list = []
+    places: list = []
+    if not (kept and _same_app(agent_id, kept)):
+        places = _forget_places(agent_id, journal)      # an agent's that had no folder
+    try:
         os.rename(src, dest)
-        _give_back(agent_id, _saved_places(tdir, name))
-        for f in (side, _places_file(tdir, name)):
-            with contextlib.suppress(OSError):
-                f.unlink()
+        try:
+            _give_back(agent_id, _saved_places(tdir, name))
+        except BaseException:
+            os.rename(dest, src)
+            raise
+    except BaseException as e:
+        _take_back(agent_id, places, journal, e)
+        raise
+    for f in (_sidecar(tdir, name), _places_file(tdir, name)):
+        with contextlib.suppress(OSError):
+            f.unlink()
     return entry
 
 
@@ -1112,26 +1214,49 @@ def reset_folder(agent_id: str, settings_json: str) -> dict:
     """Reset an agent's folder to the starting templates (phase M17, Reset to
     defaults): the folder and its settings entry go to the trash first, as
     for a removal, so Restore -- or the Undo -- gives the agent back whole;
-    then a fresh folder is made under the same id. If that fails, the old
-    one is put back. Returns {"trash": its trash name, "made": [files]}."""
+    then a fresh folder, made whole before anything moved, takes the same
+    id. If that fails, the old one is put back, and when even that fails the
+    error says where it is. Returns {"trash": its trash name, "made":
+    [files]}."""
     if agent_id == MAIN:
         raise AgentFsError("the main agent cannot be reset here: it cannot go to the trash, "
                            "so nothing could undo it")
-    name = trash(agent_id, settings_json)
-    try:
-        made = create(agent_id)
-    except BaseException:
-        with contextlib.suppress(Exception):
-            restore(name)
-        raise
-    return {"trash": name, "made": made}
+    entry = _entry_of(agent_id, settings_json)
+    with _locked():
+        stage = _fresh_folder(agent_id)
+        try:
+            name = _trash_locked(agent_id, entry)
+            try:
+                os.rename(stage, _base(agent_id))
+            except BaseException as e:
+                try:
+                    _restore_locked(name, agent_id)
+                except Exception as e2:     # noqa: BLE001 -- said, never swallowed
+                    raise AgentFsError(f"{agent_id} was half reset ({e}) and could not be put back "
+                                       f"({e2}): its folder and settings are whole in the trash, as "
+                                       f"{name}; restore it from there") from None
+                raise
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+    return {"trash": name, "made": list(_templates("agent"))}
+
+
+def _current_entry(agent_id: str) -> dict | None:
+    """The agent's entry as the settings hold it now, None when it has none."""
+    from agent_manage import _entry_id
+    from runtime import Config
+    raw = Config()._values.get("voiceAgents")
+    return next((e for e in raw if isinstance(e, dict) and _entry_id(e) == agent_id), None) \
+        if isinstance(raw, list) else None
 
 
 def undo_reset(name: str) -> dict:
     """Put back an agent that was reset (phase M17): the trash entry `name`
-    returns to its folder, and the fresh folder made in its place goes to
-    the trash as a folder no agent uses -- so this too can be undone, from
-    the trash list. Like restore() otherwise: returns the settings entry,
+    returns to its folder, and the one made in its place goes to the trash
+    whole, as trash() puts it there: with its settings as they are now and
+    the notes shared with it since -- so this too can be undone, from the
+    trash list, and nothing done since the reset is lost. Like restore() otherwise: returns the settings entry,
     and leaves an entry whose settings cannot be read where it is."""
     m = _TRASHED.fullmatch(name or "")
     if not m or not _valid_agent(m.group(1)):
@@ -1139,53 +1264,23 @@ def undo_reset(name: str) -> dict:
     agent_id = m.group(1)
     with _locked():
         tdir = _trash_dir(create=True)
-        src = tdir / name
-        _no_link(src)
-        if not os.path.isdir(src):
-            raise AgentFsError(f"nothing in the trash called {name}")
-        side = _sidecar(tdir, name)
-        try:
-            entry = json.loads(_decode(*_read_bytes(side)))
-        except (OSError, ValueError, AgentFsError):
-            raise AgentFsError(f"the settings saved with {name} cannot be read; "
-                               f"it is left in the trash") from None
-        if not isinstance(entry, dict):
-            raise AgentFsError(f"the settings saved with {name} are not an object; "
-                               f"it is left in the trash")
-        _not_another_apps(agent_id, entry)
-        dest = _base(agent_id)
-        _no_link(paths.AGENTS_DIR)
-        _no_link(dest)
-        # The agent made in its place is another one: what was shared with it
-        # does not go to the one coming back.
-        replaced = _forget_places(agent_id)
+        _not_another_apps(agent_id, _saved_entry(tdir, name))
+        now = _current_entry(agent_id)
         aside = None
-        if os.path.lexists(dest):
-            aside = f"{agent_id}-{time.time_ns():019d}"
-            if aside == name or os.path.lexists(tdir / aside):
-                _give_back(agent_id, replaced)
-                raise AgentFsError("a trash entry with that name exists; try again")
-            try:
-                _atomic_write(_sidecar(tdir, aside),
-                              json.dumps({"id": agent_id, "orphan": True}).encode("utf-8"))
-                os.rename(dest, tdir / aside)
-            except BaseException:
-                _give_back(agent_id, replaced)
-                raise
+        if now is not None or os.path.lexists(_base(agent_id)):
+            aside = _trash_locked(agent_id, {**now, "id": agent_id} if now is not None
+                                  else {"id": agent_id, "orphan": True})
         try:
-            os.rename(src, dest)
-        except BaseException:
+            return _restore_locked(name, agent_id)
+        except BaseException as e:
             if aside is not None:
-                with contextlib.suppress(OSError):
-                    os.rename(tdir / aside, dest)
-                    _sidecar(tdir, aside).unlink()
-            _give_back(agent_id, replaced)
+                try:
+                    _restore_locked(aside, agent_id)
+                except Exception as e2:     # noqa: BLE001 -- said, never swallowed
+                    raise AgentFsError(f"{agent_id} could not be put back ({e}), nor the one made in "
+                                       f"its place ({e2}): both are whole in the trash, as {name} "
+                                       f"and {aside}") from None
             raise
-        _give_back(agent_id, _saved_places(tdir, name))
-        for f in (side, _places_file(tdir, name)):
-            with contextlib.suppress(OSError):
-                f.unlink()
-    return entry
 
 
 def is_folder_only(entry: dict) -> bool:

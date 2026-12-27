@@ -1033,7 +1033,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
             import notemoves
             notemoves.check_new(readers, notemoves._cfg(None))
         view = _Home(target, create=True,
-                     make_folder=allowed is None or target == agentfs.MAIN)
+                     # Text of a note that was there does not bring back the
+                     # folder of an agent removed meanwhile: Restore needs its place.
+                     make_folder=target == agentfs.MAIN or (allowed is None and not base
+                                                            and version is None))
         why = _reader_refusal(view, name, reader)
         if why:
             raise refuse(why, "not-reader")
@@ -1357,18 +1360,29 @@ def forget_agent(agent: str) -> list[dict]:
         return _forget_locked(agent)
 
 
-def _forget_locked(agent: str) -> list[dict]:
+def _forget_locked(agent: str, journal: list | None = None) -> list[dict]:
     """forget_agent, the lock held. Settled first, then the journal, the
     lists last: after a crash between them the id is still on a list, where
     Config._leftover_ids sees it. An unreadable record is set aside, so that
     mending it later cannot bring old readers back; then nobody reads those
-    notes until the person chooses. Raises when it cannot be done."""
+    notes until the person chooses. Raises when it cannot be done, with the
+    journal as it was (`journal`: transfer.forget_agent)."""
     import transfer
     if transfer.pending():
         transfer._recover_locked()
-    transfer.forget_agent(agent)
-    d = notes_dir(SHARED)
-    meta = _load_meta(d)
+    journal = [] if journal is None else journal
+    try:
+        transfer.forget_agent(agent, journal)
+        return _off_every_list(agent)
+    except BaseException:
+        transfer.put_back(journal)
+        raise
+
+
+def _off_every_list(agent: str) -> list[dict]:
+    # Brought up to date first: a note edited by hand just before is at the
+    # rev _give_back_locked will find.
+    d, meta, _ = _current(SHARED)
     if meta is None:
         try:
             os.rename(d / META, d / f"{META}.bad-{time.time_ns()}")
@@ -1394,28 +1408,25 @@ def _forget_locked(agent: str) -> list[dict]:
 def _give_back_locked(agent: str, places) -> list[str]:
     """Put `agent` back on the lists it was on (`places`, as _forget_locked
     gave them), the lock held: only where neither the note nor its readers
-    changed since. Anything unsure is not put back."""
-    if not valid_reader(agent) or not isinstance(places, list):
+    changed since. Anything unsure is not put back. Raises when the lists
+    cannot be read or saved, with none of them changed."""
+    if not valid_reader(agent) or not isinstance(places, list) or not places:
         return []
-    try:
-        _settle_transfers()
-        d, meta, _ = _current(SHARED)
-        done = []
-        for p in places if meta else ():
-            e = meta.get(p.get("name")) if isinstance(p, dict) and isinstance(p.get("name"), str) \
-                else None
-            if e is None or any(p.get(k) != e[k] or isinstance(p.get(k), bool)
-                                for k in ("readers_at", "rev", "hash")):
-                continue
-            ids = sorted({*e["readers"], agent})
-            if len(ids) <= READERS_MAX:
-                e.update(readers=ids, readers_at=_stamp(meta))
-                done.append(p["name"])
-        if done:
-            _save_meta(d, meta)
-        return done
-    except (OSError, AgentFsError):
-        return []
+    d, meta, _ = _current(SHARED)
+    done = []
+    for p in places if meta else ():
+        e = meta.get(p.get("name")) if isinstance(p, dict) and isinstance(p.get("name"), str) \
+            else None
+        if e is None or any(p.get(k) != e[k] or isinstance(p.get(k), bool)
+                            for k in ("readers_at", "rev", "hash")):
+            continue
+        ids = sorted({*e["readers"], agent})
+        if len(ids) <= READERS_MAX:
+            e.update(readers=ids, readers_at=_stamp(meta))
+            done.append(p["name"])
+    if done:
+        _save_meta(d, meta)
+    return done
 
 
 # --- who is who ---------------------------------------------------------------

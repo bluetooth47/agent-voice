@@ -249,7 +249,7 @@ def test_a_reset_that_cannot_make_the_new_folder_puts_the_old_one_back(monkeypat
 
     def boom(agent_id):
         raise agentfs.AgentFsError("disk full")
-    monkeypatch.setattr(agentfs, "create", boom)
+    monkeypatch.setattr(agentfs, "_fresh_folder", boom)
     with pytest.raises(agentfs.AgentFsError):
         agentfs.reset_folder("sora-1", json.dumps(SORA))
     assert agentfs.read_file("sora-1", "role.md")["text"] == "Reads carefully."

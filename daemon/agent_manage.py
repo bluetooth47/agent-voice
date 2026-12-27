@@ -245,7 +245,7 @@ def cli(a) -> int:
     except Refused as e:
         print(f"agentvoice agents: {e}", file=sys.stderr)
         return 1
-    except agentfs.AgentFsError as e:
+    except (OSError, agentfs.AgentFsError) as e:
         print(f"agentvoice agents: {e}", file=sys.stderr)
         return 1
     return 0

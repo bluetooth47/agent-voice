@@ -406,6 +406,10 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
         if action == "move":
             transfer._rename(sfd, name + notes.SUFFIX, sfd, hidden)
             hid = True
+            if notes._read_note_bytes(sd / hidden) != data:
+                # An editor saved it after the look above: put back, unread.
+                raise notes.NotesError(f"{name} changed while it was being moved; nothing was "
+                                       "changed, try again", code="changed")
         transfer._rename(dfd, stage, dfd, name + notes.SUFFIX)
         published, staged = True, False
         transfer._fsync(dfd)
@@ -489,8 +493,7 @@ def _finish(rec: dict) -> dict:
                 _drop_history(sd, name)
         else:
             _drop_history(sd, name, only=orig["versions"] if orig else [])
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(sd / f".t-{op}-gone.md")
+        _drop_hidden(rec, sd / f".t-{op}-gone.md")
     undo_of = rec.get("undo_of", "")
     if undo_of:
         orig = transfer._finished(undo_of)
@@ -510,6 +513,19 @@ def _finish(rec: dict) -> dict:
     transfer._save(rec)
     transfer._prune()
     return rec
+
+
+def _drop_hidden(rec: dict, path: Path) -> None:
+    """The note as it was where it came from, gone now that it is in its new
+    place. Not what was moved (an editor that had it open wrote on): that text
+    is kept among the note's versions, which only the person opens."""
+    data = notes._read_note_bytes(path)
+    if data is None:
+        return
+    if _sha(data) != rec["digest"]:
+        there = _dir(rec["from"] if rec.get("to_gone") else rec["to"])
+        notes._keep_version(there, rec["name"], data, notes.YOU, rec["entry"]["tainted"])
+    path.unlink()
 
 
 def _finish_or_say(rec: dict) -> dict:

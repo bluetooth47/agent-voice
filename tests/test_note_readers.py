@@ -1445,6 +1445,203 @@ def test_an_application_agents_own_folder_comes_back_under_the_same_approval():
         agentfs.restore(name)
 
 
+def test_an_application_agents_shares_since_are_kept_with_its_folder():
+    """Shared with it while its folder was in the trash, or before it had one:
+    the same approval, so the same agent."""
+    agentfs.create("cad")
+    share("before", ["theo"])
+    share("since", ["theo"])
+    hand("before", "cad", "theo")
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1, "fingerprint": "f"}])
+    name = agentfs.trash("cad", json.dumps({"id": "cad", "orphan": True}))
+    hand("since", "cad", "theo")
+    agentfs.restore(name)
+    assert readers_of("before") == readers_of("since") == ["cad", "theo"]
+    for made in (lambda: agentfs.create("ghost"), lambda: notes.folder("ghost")):
+        write_settings(appAgentApprovals=[{"id": "ghost", "at": 1}])
+        hand("since", "ghost", "theo")
+        made()
+        assert readers_of("since") == ["ghost", "theo"]
+        agentfs.trash("ghost", "{}")
+
+
+def test_an_approval_a_voice_agent_shares_its_id_with_keeps_no_shares():
+    share()
+    hand("plan", "ghost", "theo")
+    write_settings(appAgentApprovals=[{"id": "ghost", "at": 1}],
+                   voiceAgents=[{"name": "ghost", "id": "ghost", "agent": "claude"}])
+    agentfs.create("ghost")
+    assert readers_of() == ["theo"]
+
+
+def test_no_folder_is_made_for_a_reader_nobody_can_name_now():
+    share()
+    hand("plan", "ghost", "theo")
+    runtime.SHELL_JSON.write_text("{broken")
+    with pytest.raises(agentfs.AgentFsError, match="cannot be told"):
+        agentfs.create("ghost")
+    assert readers_of() == ["ghost", "theo"] and not (paths.AGENTS_DIR / "ghost").exists()
+    agentfs.create("nobody")                        # on no list: as ever
+
+
+def test_undo_of_a_reset_keeps_what_was_done_since_in_the_trash():
+    old = {"name": "theo", "id": "theo", "label": "Theo", "agent": "claude"}
+    new = {**old, "label": "Changed since", "level": "edits"}
+    share("before", ["theo"])
+    share("since", ["sora"])
+    write_settings(voiceAgents=[old])
+    first = agentfs.reset_folder("theo", json.dumps(old))["trash"]
+    write_settings(voiceAgents=[new])
+    change("communal", "since", "add", "theo")
+    notes.write("theo", "todo", "made since", reader=ME)
+    assert agentfs.undo_reset(first) == old
+    assert readers_of("before") == ["theo"] and readers_of("since") == ["sora"]
+    write_settings(voiceAgents=[old])
+    (kept,) = agentfs.trash_list()
+    assert kept["label"] == "Changed since" and kept["orphan"] is False
+    # Undone in its turn, as the page does it: all of it is back.
+    assert agentfs.undo_reset(kept["name"]) == new
+    assert readers_of("since") == ["sora", "theo"] and readers_of("before") == []
+    assert notes.read_note("theo", "todo", reader=ME)["text"] == "made since"
+
+
+@pytest.mark.parametrize("nth", range(1, 12))
+def test_a_reset_that_fails_anywhere_leaves_the_agent_whole(nth, monkeypatch):
+    """A disk that is full from the nth write on (and stays full)."""
+    share()
+    agentfs.write("theo", "role.md", "careful")
+    real, seen = agentfs._atomic_write, []
+
+    def full(path, data_, exclusive=False):
+        seen.append(path)
+        if len(seen) >= nth:
+            raise OSError(28, "No space left on device")
+        return real(path, data_, exclusive)
+    with monkeypatch.context() as m:
+        m.setattr(agentfs, "_atomic_write", full)
+        try:
+            agentfs.reset_folder("theo", ENTRY)
+        except (OSError, agentfs.AgentFsError) as e:
+            assert len(seen) >= nth
+            # Taken off, and the full disk keeps it off: said, by name.
+            assert readers_of() == ["theo"] or "could not be shared with it again: plan" in str(e)
+        else:
+            assert len(seen) < nth
+            return
+    assert agentfs.read_file("theo", "role.md")["text"] == "careful"
+    assert agentfs.trash_list() == []
+    assert not [p for p in paths.AGENTS_DIR.iterdir() if p.name.startswith(".new-")]
+
+
+def test_a_reset_that_cannot_be_put_back_says_where_it_is(monkeypatch):
+    real = os.rename
+
+    def stuck(a, b, **k):
+        if ".new-" in str(a) or (".trash" in str(a) and str(b).endswith("agents/theo")):
+            raise OSError(5, "Input/output error")
+        return real(a, b, **k)
+    agentfs.write("theo", "role.md", "careful")
+    with monkeypatch.context() as m:
+        m.setattr(agentfs.os, "rename", stuck)
+        with pytest.raises(agentfs.AgentFsError, match="could not be put back") as e:
+            agentfs.reset_folder("theo", ENTRY)
+    (kept,) = agentfs.trash_list()
+    assert kept["name"] in str(e.value) and not kept["problem"]
+    agentfs.restore(kept["name"])
+    assert agentfs.read_file("theo", "role.md")["text"] == "careful"
+
+
+def test_a_new_folder_is_whole_or_not_there(monkeypatch):
+    real, seen = agentfs._atomic_write, []
+
+    def full(path, data_, exclusive=False):
+        seen.append(path)
+        if len(seen) == 4:
+            raise OSError(28, "No space left on device")
+        return real(path, data_, exclusive)
+    with monkeypatch.context() as m:
+        m.setattr(agentfs, "_atomic_write", full)
+        with pytest.raises(OSError):
+            agentfs.create("ghost")
+    assert sorted(p.name for p in paths.AGENTS_DIR.iterdir()) == ["hazel", "main", "sora", "theo"]
+    assert agentfs.create("ghost") == list(agentfs.AGENT_FILES)
+    assert len(agentfs.history("ghost", "role.md")) == 1
+
+
+def test_a_restore_that_cannot_give_the_notes_back_changes_nothing(monkeypatch):
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    with monkeypatch.context() as m:
+        m.setattr(notes, "_save_meta", lambda *a: (_ for _ in ()).throw(OSError(30, "read-only")))
+        with pytest.raises(agentfs.AgentFsError, match="could not be given back"):
+            agentfs.restore(name)
+    assert not (paths.AGENTS_DIR / "theo").exists() and agentfs.trash_list()[0]["name"] == name
+    agentfs.restore(name)
+    assert readers_of() == ["theo"]
+
+
+def test_a_removal_that_fails_leaves_undo_as_it_was(monkeypatch):
+    notes.write("theo", "n", "x", reader=ME)
+    op = notemoves.move("theo", "n", "sora")["op"]
+    share()
+    for obj, attr, bad in ((agentfs.os, "rename", lambda a, b: str(a).endswith("agents/theo")),
+                           (notes, "_save_meta", lambda d, m: True)):
+        real = getattr(obj, attr)
+        with monkeypatch.context() as m:
+            m.setattr(obj, attr, lambda *a, real=real, bad=bad: (_ for _ in ()).throw(OSError(5, "io"))
+                      if bad(*a) else real(*a))
+            with pytest.raises((OSError, agentfs.AgentFsError)):
+                agentfs.trash("theo", ENTRY)
+        assert notemoves.history()[0]["undoable"] is True and readers_of() == ["theo"]
+    assert notemoves.undo(op)["to"] == "theo"
+
+
+def test_an_edit_by_hand_just_before_a_removal_does_not_lose_the_place():
+    share()
+    (shared_dir() / "plan.md").write_text("edited by hand")
+    agentfs.restore(agentfs.trash("theo", ENTRY))
+    assert readers_of() == ["theo"]
+
+
+def test_a_late_save_does_not_bring_back_a_removed_agents_folder():
+    notes.write("theo", "n", "x", reader=ME)
+    notes.append("theo", "n", "y", reader=ME)
+    v = notes.history("theo", "n", reader=ME)[0]["version"]
+    name = agentfs.trash("theo", ENTRY)
+    for late in (lambda: notes.write("theo", "n", "late", 2, reader=ME),
+                 lambda: notes.restore("theo", "n", v, 2, reader=ME)):
+        with pytest.raises(notes.NotesError, match="no folder now"):
+            late()
+    assert not (paths.AGENTS_DIR / "theo").exists()
+    agentfs.restore(name)
+
+
+@pytest.mark.parametrize("when", ["before the rename", "after it"])
+def test_what_an_editor_saves_during_a_move_is_not_lost(when, monkeypatch):
+    notes.write("theo", "plan", "shown", reader=ME)
+    d = paths.AGENTS_DIR / "theo/notes"
+    real = transfer._rename
+
+    def rename(fa, a, fb, b):
+        if when == "before the rename" and b.endswith("-gone.md"):
+            (d / "plan.md").write_text("private")
+        real(fa, a, fb, b)
+        if when == "after it" and a.startswith(".t-") and "-gone" not in a:
+            next(d.glob(".t-*-gone.md")).write_text("private")      # through its open file
+    monkeypatch.setattr(transfer, "_rename", rename)
+    if when == "after it":
+        change("theo", "plan", "add", "sora")
+        (v,) = notes.history("communal", "plan", reader=ME)
+        assert notes.version_text("communal", "plan", v["version"], reader=ME) == "private"
+        assert notes.read_note("communal", "plan", reader="sora")["text"] == "shown"
+        return
+    with pytest.raises(notes.NotesError) as e:
+        change("theo", "plan", "add", "sora")
+    assert e.value.code == "changed"
+    assert notes.read_note("theo", "plan", reader=ME)["text"] == "private"
+    assert notes.list_notes("communal", reader=ME)["notes"] == []
+
+
 def test_undo_of_a_move_whose_readers_changed_since_says_changed():
     notes.write("theo", "plan", "x", reader=ME)
     op = notemoves.move("theo", "plan", "communal", confirmed=True)["op"]
