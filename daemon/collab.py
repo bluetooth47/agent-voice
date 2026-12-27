@@ -172,6 +172,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import appturns  # noqa: E402
 import crew_links  # noqa: E402
 import paths  # noqa: E402
 
@@ -884,6 +885,8 @@ REFUSAL_SAID = {
                     "Code loaded was checked",
     "not-current": "its approval, its program or who asked does not hold now",
     "focused": "it is focused, not enforced, so only the person can use it",
+    "choices": "what the person chose for it cannot be used now; its settings page says why",
+    "rule-not-held": "its program cannot hold it to one of its rules, so it does not start",
     "not-accepted": "the person has not accepted what Claude Code also reads for it",
     "no-words": "its launch lacked its id, who asked or its approval",
     "skills-unwritable": "its skills could not be given to it",
@@ -1128,6 +1131,10 @@ def ask_note(kind: str, caller: str, target: str, host: str = "",
 
 SOCKET_NAME = "calls.sock"
 CALL_MAX = 64 * 1024
+#: Agent Voice's own tools for an application agent (apptools.NAMES, which a
+#: test holds equal).
+APP_TOOLS = ("index_search", "watch_add", "watch_list", "watch_stop", "ask_app",
+             "settings_propose")
 
 
 def socket_path(root: Path | None = None) -> Path:
@@ -1145,7 +1152,7 @@ def parse_call(raw: bytes, pid: int) -> dict | None:
         return None
     if not (isinstance(data["id"], str) and _CALL.fullmatch(data["id"])):
         return None
-    if data["tool"] not in CALL_TOOLS + CHAT_TOOLS + GUIDE_TOOLS or not isinstance(data["args"], dict):
+    if data["tool"] not in CALL_TOOLS + CHAT_TOOLS + GUIDE_TOOLS + APP_TOOLS or not isinstance(data["args"], dict):
         return None
     who = data["from"]
     if not (isinstance(who, str) and (who == "" or _AGENT.fullmatch(who))):
@@ -1527,6 +1534,8 @@ class Runtime:
         self.side: dict[str, tuple] = {}
         #: When each agent made its recent acting calls, for RATE_PER_MIN.
         self._rate: dict[str, deque] = {}
+        #: Application agents' own tool calls being answered at once.
+        self._app_calls = threading.BoundedSemaphore(16)
         #: Held from the last check to the task going on the board, so two
         #: calls cannot both pass a limit before either counts.
         self._admit = threading.Lock()
@@ -2966,6 +2975,29 @@ class Runtime:
         rate before any work is spawned; then the call is judged and carried
         out on a thread of its own -- a card waits, a question takes up to
         two minutes -- and `reply` answers it."""
+        if call["tool"] in APP_TOOLS:
+            # An application agent's own tool: who is calling, and whether it
+            # may, is apptools' to settle from the process alone. `from` is
+            # not read.
+            if not self._app_calls.acquire(blocking=False):
+                return reply({"ok": False, "text": "Not done: too many calls at once; wait a "
+                                                   "moment."})
+
+            def run() -> None:
+                try:
+                    import apptools
+                    ok, text = apptools.answer(call["tool"], call["args"], call["pid"])
+                    print(f"  app tool {call['tool']}: {'done' if ok else 'refused'}",
+                          flush=True)
+                    reply({"ok": ok, "text": text})
+                finally:
+                    self._app_calls.release()
+            try:
+                threading.Thread(target=run, name=f"app-{call['tool']}", daemon=True).start()
+            except Exception:           # noqa: BLE001 -- no thread: no call
+                self._app_calls.release()
+                reply({"ok": False, "text": "Not done: it could not be started."})
+            return
         caller, why = self._caller(call)
         if caller is None:
             print(f"  call {call['tool']} refused: {why}", flush=True)
@@ -3748,7 +3780,8 @@ class Runtime:
             # a signal stop read here too (fix round 2, item 4).
             with self._lock:
                 go = task.state == "active" and not cut_now()
-                asking = (side.send(question_prompt(task.frm_label, T, question, context), None)
+                asking = (appturns.watched(side, side.send(question_prompt(
+                              task.frm_label, T, question, context), None), d.cfg)
                           if go else ())
             size = 0
             finished = False
@@ -4302,7 +4335,7 @@ class Runtime:
                 with self._lock:
                     self._cut_now(ended)
                     # A fresh session: no session id, ever.
-                    stream = (side.send(prompt, None)
+                    stream = (appturns.watched(side, side.send(prompt, None), d.cfg)
                               if task.state == "active" and not ended else ())
                 size = 0
                 finished = False

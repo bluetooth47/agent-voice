@@ -20,7 +20,7 @@ What has to hold (frozen 2026-12-19):
   from an origin file, and the audit line names the caller ("you" for the
   person).
 
-Every manifest is a scratch copy of docs/app-agents/examples, the settings
+Every manifest is a scratch copy of tests/fixtures/app-agents/v1, the settings
 a scratch shell.json, the key a fixed test key; cards go to the in-process
 desk conftest installs.
 """
@@ -46,7 +46,7 @@ import runtime
 import tooldetect
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -278,6 +278,7 @@ def _past_the_check(monkeypatch, paths, caller="theo", level="edits"):
     the check (E1a would refuse most of these): its gate is stood in."""
     spec = {"kind": "app", "id": "file-agent", "label": "File agent", "agent": "claude",
             "level": level, "notesWrite": "deny", "detected": {},
+            "settings": {"why": "", "rev": 0, "values": {}, "rules": {}},
             "changes": [{"tool": "edit", "paths": list(paths), "what": "x"}]}
     gate = hook.AppGate(spec=spec, caller=caller, level=level, root=None,
                         cfg=runtime.Config())

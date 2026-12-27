@@ -375,6 +375,7 @@ class Chunk:
     #: subagent ran. Arrives after `tool`, which carries only the name.
     activity: dict | None = None
     tool_done: str | None = None     # the id of a tool that has returned
+    tool_failed: bool = False        # with tool_done: it said it did not work
     #: A reasoning model's thinking, never spoken: shown greyed in the
     #: conversation view and nowhere else (plan 7b).
     thinking: str = ""
@@ -675,6 +676,14 @@ class Adapter(ABC):
     #: no table, which refuses every application agent on it. A row says
     #: "enforced" only where tests and a recorded turn show it.
     APP_SUPPORT: dict | None = None
+    #: Which rules of an application agent's settings this backend holds it to
+    #: (appagents.SETTING_RULES; the app agents v2 contract, section 4):
+    #: "enforced", or "refused: <why>". Changed only with a recorded turn, by
+    #: the box that built what holds it. An agent with a rule that is not
+    #: enforced here does not start.
+    RULE_SUPPORT: dict = {rule: "refused: not built yet" for rule in (
+        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
+        "notes.write")}
 
     #: Whether the daemon carries its conversation from turn to turn. Read
     #: by the daemon, which sends every turn with no session when it is off;

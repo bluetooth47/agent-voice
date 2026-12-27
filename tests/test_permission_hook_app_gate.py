@@ -19,7 +19,7 @@ What has to hold, each a decision this node builds on (G1 items 9, 10, 11,
 - Claude Code launches an application agent with the hook on every tool,
   at every level, with the caller word in the hook command.
 
-Every manifest is a scratch copy of docs/app-agents/examples, the settings
+Every manifest is a scratch copy of tests/fixtures/app-agents/v1, the settings
 a scratch shell.json, the fingerprint key a fixed test key; cards go to the
 in-process desk conftest installs.
 """
@@ -42,7 +42,7 @@ import runtime
 import tooldetect
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID

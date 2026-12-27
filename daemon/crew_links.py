@@ -548,3 +548,14 @@ def check_write(links_raw, quarantine_raw, known_ids, saved_links=None,
 def raw_order(quarantine_raw) -> list[str]:
     """A quarantine list as written, each id once, in its first place."""
     return list(dict.fromkeys(quarantine_raw)) if isinstance(quarantine_raw, list) else []
+
+
+# --- one application agent asking another (the app agents v2 contract, section 7) ----------
+
+def asks_refusal(crew, call, view) -> tuple[str, str]:
+    """(why, code) an application agent's question to another may not go on,
+    ("", "") when it may. Judged at the call, before it starts, on the sweep,
+    before the answer goes back, and by the target's hook at every tool.
+
+    **A stub: it refuses everything** until the `asks` box builds it."""
+    return "one application agent cannot ask another yet", "not-built"

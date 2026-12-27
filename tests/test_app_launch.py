@@ -47,7 +47,7 @@ from launch_extras import LaunchRefused
 _REAL_POPEN = subprocess.Popen
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID

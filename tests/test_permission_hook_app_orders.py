@@ -162,8 +162,8 @@ def test_the_tools_row_says_enforced_only_beside_its_recorded_turns():
         return
     # What the launch would carry today, from the example manifest's tools
     # (not from the recording): APP_BUILTINS of each tool, in order.
-    manifest = json.loads((Path(__file__).resolve().parent.parent / "docs" / "app-agents"
-                           / "examples" / "file-agent" / "manifest.json").read_text())
+    manifest = json.loads((Path(__file__).resolve().parent.parent / "tests" / "fixtures"
+                           / "app-agents" / "v1" / "file-agent" / "manifest.json").read_text())
     want = []
     for tool in manifest["tools"]:
         want += [n for n in ClaudeCode.APP_BUILTINS.get(tool, ()) if n not in want]

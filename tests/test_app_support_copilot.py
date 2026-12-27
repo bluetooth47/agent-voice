@@ -23,7 +23,7 @@ from adapters import cli_agent
 from adapters.cli_agent import APP_TABLES, COPILOT_APP_SUPPORT, CliAgent, shared_table
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 FIXTURES = ROOT / "tests" / "fixtures" / "app-agents"
 ROWS = [(who, rule) for who, rules in appagents.RULES.items() for rule in rules]
 

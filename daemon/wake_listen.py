@@ -90,6 +90,8 @@ import try_it  # noqa: E402
 import chat_names  # noqa: E402
 import sessions  # noqa: E402
 import runinfo  # noqa: E402
+import appservices  # noqa: E402
+import appturns  # noqa: E402
 import stats  # noqa: E402
 import launch_extras  # noqa: E402
 from runtime import (  # noqa: E402
@@ -2657,6 +2659,7 @@ class Daemon:
         if locked == self.locked:
             return
         self.locked = locked
+        appservices.locked(bool(locked))
         if locked:
             self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
@@ -2738,6 +2741,7 @@ class Daemon:
         if cmd not in ("lock", "unlock"):
             return False
         self.locked = cmd == "lock"
+        appservices.locked(self.locked)
         if self.locked:
             self.drop_talk("the screen locked")             # ET
             self._undo = None           # phase M4: a lock ends the chance
@@ -5946,7 +5950,8 @@ class Daemon:
                 # working limit from its first line; nobody is waiting on it.
                 with contextlib.suppress(AttributeError):
                     self.agent.unattended = persona.task is not None
-                stream = self.agent.send(prompt, self.session_id)
+                stream = appturns.watched(self.agent, self.agent.send(prompt, self.session_id),
+                                          self.cfg)
                 if self._interrupt.is_set():
                     # Looked at after send(), whose body has not run yet: a
                     # stop before this starts nothing, and one after it is
@@ -8078,7 +8083,9 @@ class Daemon:
         if not program:
             p.problem = "no program can run it (the program chosen for it is not one)"
             return
-        why = appagents.program_refusal(app_needs(spec), program, "person", spec["level"])
+        settings = spec.get("settings") or {}
+        why = appagents.program_refusal(app_needs(spec), program, "person", spec["level"]) \
+            or settings.get("why") or appagents.rules_refusal(program, settings.get("rules") or ())
         if why:
             p.problem = why
             return
@@ -8168,7 +8175,11 @@ class Daemon:
                 "chatSearch",
                 # G1 item 24: only whose wake phrase is listened for, which
                 # the wake engine and the routing read; the agent is the same.
-                "listen")
+                "listen",
+                # What the person chose for an application agent: read fresh
+                # by its launch check before every turn, which lets a warm
+                # process started on an older revision go.
+                "settings")
         same = {k: v for k, v in spec.items() if k not in kept}
         was = {k: v for k, v in old.items() if k not in kept}
         if same == was and p.agent is not None:
@@ -9833,6 +9844,10 @@ class Daemon:
             # and a wake inside that started Claude on the old preamble
             # (Phase 11 review).
             self.refresh()
+            # What application agents have running beside their turns: the
+            # index, the watches (appservices), on a thread of their own.
+            appservices.start(self)
+            appservices.locked(self.locked)
             threading.Thread(target=self._watch_quiet, name="quiet", daemon=True).start()
             last_poll = last_lock_poll = time.time()
             # Push-to-talk: the key decides both ends of the turn, so the
@@ -11102,6 +11117,11 @@ def main() -> int:
         daemon.cards.on_up = card_up
         # ET: a Talk on a chip, once the desk has taken it from the popup.
         daemon.cards.on_talk = daemon.request_talk
+        # And a change to an application agent's settings, once it has taken it
+        # from the settings page.
+        import appsettings
+        daemon.cards.on_change = lambda agent_id, line: appsettings.change(
+            agent_id, line.encode("utf-8"), "page")
         # Only for the live loop: a simulated turn has no room to chime into.
         # Built whether or not the setting is on, because it can be switched
         # on while running; rendering the three sounds costs a few ms.
@@ -11112,6 +11132,7 @@ def main() -> int:
         return 0
     finally:
         state.clear()
+        appservices.stop()
         # W5: a Guide running when the service stops ends here, so its
         # folder goes and the summary says why.
         try:

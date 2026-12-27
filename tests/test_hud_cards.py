@@ -794,7 +794,7 @@ def app_world(tmp_path, monkeypatch, daemon):
     (tmp_path / "claude" / "skills").mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     root = tmp_path / "app-agents"
-    shutil.copytree(ROOT / "docs" / "app-agents" / "examples" / "web-agent", root / "web-agent")
+    shutil.copytree(ROOT / "tests" / "fixtures" / "app-agents" / "v1" / "web-agent", root / "web-agent")
     monkeypatch.setattr(runtime, "app_agents_dir", lambda: root)
     monkeypatch.setattr(appagents, "manifests_dir", lambda: root)
     monkeypatch.setattr(runtime, "_fingerprint_key", lambda: b"k" * 32)

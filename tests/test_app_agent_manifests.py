@@ -12,6 +12,7 @@ import copy
 import json
 import re
 import runpy
+import shutil
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs" / "app-agents"
 CHECK = runpy.run_path(str(DOCS / "schema_check.py"))
 SCHEMA = CHECK["load_schema"]()
-EXAMPLES = sorted(DOCS.glob("examples/*/manifest.json"))
+V1 = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
+V2 = ROOT / "tests" / "fixtures" / "app-agents" / "v2"
+EXAMPLES = sorted(V1.glob("*/manifest.json"))
 
 
 def _errors(value) -> list[str]:
@@ -28,7 +31,7 @@ def _errors(value) -> list[str]:
 
 
 def _example(name: str) -> dict:
-    return json.loads((DOCS / "examples" / name / "manifest.json").read_text())
+    return json.loads((V1 / name / "manifest.json").read_text())
 
 
 def test_there_are_three_examples():
@@ -167,7 +170,7 @@ def test_every_pattern_in_the_schema_is_anchored():
 
 
 def test_a_key_given_twice_is_refused(tmp_path):
-    text = (DOCS / "examples" / "file-agent" / "manifest.json").read_text()
+    text = (V1 / "file-agent" / "manifest.json").read_text()
     twice = text.replace('"level": "edits",', '"level": "edits", "level": "trusted",')
     assert twice != text
     (tmp_path / "manifest.json").write_text(twice)
@@ -522,7 +525,19 @@ def test_every_word_of_the_schema_is_held_by_a_case():
 
 def test_the_checker_command_passes_on_the_examples(capsys):
     assert CHECK["main"]([]) == 0
-    assert capsys.readouterr().out.strip().endswith("3 of 3 valid")
+    n = len(list(DOCS.glob("examples/*/manifest.json")))
+    assert n >= 3 and capsys.readouterr().out.strip().endswith(f"{n} of {n} valid")
+
+
+def test_the_checker_command_reads_both_formats(capsys, tmp_path):
+    both = [*EXAMPLES, *sorted(V2.glob("good/*/manifest.json"))]
+    assert CHECK["main"]([str(p) for p in both]) == 0
+    assert "8 of 8 valid" in capsys.readouterr().out
+    shutil.copytree(V2 / "good" / "web-agent", tmp_path / "web-agent")
+    page = tmp_path / "web-agent" / "settings.json"
+    page.write_text(page.read_text().replace('"text-list"', '"menu"', 1))
+    assert CHECK["main"]([str(page.parent / "manifest.json")]) == 1
+    assert "settings.json: sections[0].parts[0]" in capsys.readouterr().out
 
 
 def test_the_recipe_names_the_check_command_and_its_example_validates():

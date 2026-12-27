@@ -133,7 +133,7 @@ tooldetect.tool_key()
 root = runtime.app_agents_dir()
 root.mkdir(parents=True, exist_ok=True)
 folder = root / "file-agent"
-shutil.copytree(Path(CODE) / "docs/app-agents/examples/file-agent", folder)
+shutil.copytree(Path(CODE) / "tests/fixtures/app-agents/v1/file-agent", folder)
 with open(folder / "instructions.md", "a") as f:
     f.write("\n" + marker("BANANA-0", "agent's instructions"))
 entry = {"id": runtime.PLUGIN_ID}

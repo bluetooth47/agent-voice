@@ -21,7 +21,7 @@ What has to hold:
 - an agent with no excluded paths, a voice agent and the main agent are not
   judged at all, and their hook never imports the matcher (amendment 7).
 
-Every manifest is a scratch copy of docs/app-agents/examples, the settings a
+Every manifest is a scratch copy of tests/fixtures/app-agents/v1, the settings a
 scratch shell.json, the fingerprint key a fixed test key; cards go to the
 in-process desk conftest installs, so a test can say none was put up.
 """
@@ -47,7 +47,7 @@ import runtime
 import tooldetect
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-20T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID
@@ -417,10 +417,11 @@ def test_the_check_comes_straight_after_the_gate():
     at = calls[0].lineno
     early = [n for n in ast.walk(fn) if isinstance(n, ast.Return) and n.lineno < at]
     # The only returns above it are the gate's own refusal, the agents'
-    # trash's (G1, 2026-12-21: a denial for every agent) and the name check's.
+    # trash's (G1, 2026-12-21: a denial for every agent), the private stores'
+    # (a denial too) and the name check's.
     assert sorted(ast.unparse(r) for r in early) == [
         "return ('deny', gate.refusal)", "return _not_given_denial(why)",
-        "return _trash_denial(trash_why)"]
+        "return _store_denial(store_why)", "return _trash_denial(trash_why)"]
 
 
 # --- fails closed --------------------------------------------------------------------
@@ -625,7 +626,7 @@ sys.path.insert(0, sys.argv[1] + "/daemon")
 import paths, runtime, tooldetect
 tooldetect.tool_key()
 root = paths.CONFIG_DIR / "app-agents"
-shutil.copytree(Path(sys.argv[1]) / "docs/app-agents/examples/file-agent", root / "file-agent")
+shutil.copytree(Path(sys.argv[1]) / "tests/fixtures/app-agents/v1/file-agent", root / "file-agent")
 f = root / "file-agent" / "manifest.json"
 m = json.loads(f.read_text()); m["level"] = "trusted"; f.write_text(json.dumps(m))
 entry = {"id": runtime.PLUGIN_ID, "permissions": {"claude": "trusted"}}

@@ -62,7 +62,10 @@ diagnostics keys status is-active help version""".split())
 #: Modules that act as the person when imported. The second set are ordinary
 #: names too, so they count only where Agent Voice's code is in reach.
 MODULES = {"agentfs", "notemoves", "crew_mcp", "skillscan", "communal_import", "rename_ids",
-           "agent_manage", "appagents", "tooldetect", "launch_extras"}
+           "agent_manage", "appagents", "tooldetect", "launch_extras",
+           "appsettings", "apprules", "apptools", "app_mcp", "appservices", "appactivity",
+           "appreport", "appturns", "callerword", "appindex", "appwatch", "appasks",
+           "appproposals", "app_open"}
 COMMON = {"notes", "transfer", "runtime", "cards", "chats", "collab", "audit", "try_it"}
 _OURS = re.compile(r"agent-?voice", re.I)
 
@@ -602,6 +605,10 @@ def _call(group: str, args: list[str], wrapped: bool) -> str:
     if verb == "migrate" and "--dry-run" not in args:
         return "agents migrate"
     writes = WRITES.get(verb) if group == "agents" else None
+    if group == "app" and verb == "list" and ("--page" in rest or any(HOLE in w for w in rest)
+                                              or wrapped):
+        # The settings page's own listing holds what only the person sees.
+        return "app list --page"
     if writes and (writes & set(rest) or any(HOLE in w for w in rest) or wrapped):
         return f"{group} {verb}, which may change it"
     return ""

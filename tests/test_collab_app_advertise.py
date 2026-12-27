@@ -44,7 +44,7 @@ from test_collab import (CALL_MARK, SlowAgent, _card, _idle, _release, _until,  
                          act, agents, call, crew, in_turn, level, links, refused_code)
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "docs" / "app-agents" / "examples" / "web-agent"
+EXAMPLE = ROOT / "tests" / "fixtures" / "app-agents" / "v1" / "web-agent"
 KEY = b"k" * 32
 APP = "web-agent"
 CAP = 300

@@ -392,7 +392,8 @@ def test_the_trash_check_comes_straight_after_the_gate():
     between = [ast.unparse(r) for r in returns
                if denials[0].lineno < r.lineno < denials[1].lineno]
     assert between and all(r.startswith(("return _not_given_denial(", "return _excluded_denial(",
-                                         "return _reach_denial(", "return ('deny',"))
+                                         "return _reach_denial(", "return _ruled_denial(",
+                                         "return _store_denial(", "return ('deny',"))
                            for r in between), between
     assert hook._trash_denial("x")[0] == "deny"
 

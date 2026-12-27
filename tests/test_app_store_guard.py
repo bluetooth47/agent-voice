@@ -1,0 +1,216 @@
+"""No agent reads or writes what the person chose, or the file index, by any
+route (the app agents v2 contract, section 6): permission_hook's
+private_store_check, straight after the trash check."""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+
+import permission_hook as hook
+import pytest
+import shell_reader
+from app2help import FIX, approve, fp, hold_everything, make, ready, write
+
+SID = "97c52faa-f737-43a3-83db-1ef0a1d86245"
+LEVELS = ("ask", "edits", "trusted")
+
+
+@pytest.fixture(autouse=True)
+def world(tmp_path, monkeypatch):
+    w = make(tmp_path, monkeypatch)
+    hold_everything(monkeypatch)
+    import apprules
+    monkeypatch.setattr(apprules, "judge", lambda *a: "")
+    for d in (w.saved / "file-agent", w.data / "app-index"):
+        d.mkdir(parents=True)
+    (w.saved / "file-agent" / "choices.json").write_text("{}")
+    (w.data / "app-index" / "index.db").write_text("x")
+    (w.home / "work").mkdir()
+    monkeypatch.chdir(w.home / "work")
+    return w
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    seen = []
+
+    def ask(tool, tool_input, note="", session="", announce=False):
+        seen.append((note, session))
+        return "asked", note
+    monkeypatch.setattr(hook, "_ask", ask)
+    return seen
+
+
+def voice(w, monkeypatch, level):
+    write(w, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": level}])
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "theo"])
+
+
+def app(w, monkeypatch, caller="=person", tools=("read", "edit", "shell")):
+    """A format 1 agent with every way to reach a file."""
+    folder = w.root / "web-agent"
+    if not folder.exists():
+        shutil.copytree(FIX / "v1" / "web-agent", folder)
+        m = json.loads((folder / "manifest.json").read_text())
+        m.update(tools=list(tools), changes=[{"tool": "shell", "what": "Runs things."}])
+        (folder / "manifest.json").write_text(json.dumps(m))
+        approve(w, "web-agent", rules=False)
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "web-agent", caller,
+                                      fp(w, "web-agent")])
+
+
+def calls(w, name):
+    """Every way in to the store `name`, as tool calls."""
+    d = w.data / name
+    inside = d / ("file-agent/choices.json" if name == "app-agents" else "index.db")
+    link = w.home / "work" / f"link-{name}"
+    if not link.exists():
+        link.symlink_to(d)
+    return {
+        "read": ("Read", {"file_path": str(inside)}),
+        "read-dots": ("Read", {"file_path": f"{w.home}/../data/agentvoice/./{name}/x"}),
+        "read-link": ("Read", {"file_path": f"link-{name}/x"}),
+        "read-not-there": ("Read", {"file_path": str(d / "new")}),
+        "write": ("Write", {"file_path": str(inside), "content": "{}"}),
+        "write-new": ("Write", {"file_path": str(d / "x" / "choices.json"), "content": "{}"}),
+        "edit": ("Edit", {"file_path": str(inside), "old_string": "a", "new_string": "b"}),
+        "list": ("Glob", {"pattern": "**/*", "path": str(d)}),
+        "list-above": ("Glob", {"pattern": f"{name}/**", "path": str(w.data)}),
+        "list-absolute": ("Glob", {"pattern": f"{w.data}/**"}),
+        "search": ("Grep", {"pattern": "x", "path": str(d)}),
+        "search-above": ("Grep", {"pattern": "x", "path": str(w.tmp)}),
+        "search-link": ("Grep", {"pattern": "x", "path": f"link-{name}"}),
+        "shell": ("Bash", {"command": f"cat {inside}"}),
+        "shell-cd": ("Bash", {"command": f"cd {w.data} && cat {name}/x"}),
+        "shell-quotes": ("Bash", {"command": f"cat {w.data}/'{name}'/x"}),
+        "shell-redirect": ("Bash", {"command": f"echo x > {d}/y"}),
+        "shell-link": ("Bash", {"command": f"cd {w.tmp}/data && ls agentvoice//{name}"}),
+    }
+
+
+WAYS = ("read", "read-dots", "read-link", "read-not-there", "write", "write-new", "edit", "list",
+        "list-above", "list-absolute", "search", "search-above", "search-link", "shell",
+        "shell-cd", "shell-quotes", "shell-redirect", "shell-link")
+
+
+@pytest.mark.parametrize("caller", ["=person", "theo"])
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("store", ["app-agents", "app-index"])
+def test_an_application_agent_is_refused_every_way(world, monkeypatch, asked, store, way, caller):
+    """Mutation: private_store_check answering ("", "")."""
+    app(world, monkeypatch, caller)
+    monkeypatch.setattr(hook, "granted", lambda s: True)
+    tool, args = calls(world, store)[way]
+    got = hook.decide(tool, args, SID)
+    assert got[0] == "deny" and "only you do" in got[1], got
+    assert asked == []
+
+
+@pytest.mark.parametrize("level", LEVELS)
+@pytest.mark.parametrize("way", WAYS)
+def test_a_voice_agent_is_asked_about_the_choices_every_time(world, monkeypatch, asked, way, level):
+    voice(world, monkeypatch, level)
+    monkeypatch.setattr(hook, "granted", lambda s: True)        # "allow all in this chat"
+    tool, args = calls(world, "app-agents")[way]
+    if way in ("search-above", "list-absolute"):
+        # These reach the index too, which is the harder no.
+        shutil.rmtree(world.data / "app-index")
+    assert hook.decide(tool, args, SID)[0] == "asked"
+    assert [s for _, s in asked] == [""], "offered for the whole chat"
+
+
+@pytest.mark.parametrize("level", LEVELS)
+@pytest.mark.parametrize("way", WAYS)
+def test_a_voice_agent_is_refused_the_index(world, monkeypatch, asked, way, level):
+    voice(world, monkeypatch, level)
+    monkeypatch.setattr(hook, "granted", lambda s: True)
+    tool, args = calls(world, "app-index")[way]
+    if way == "search-above":
+        shutil.rmtree(world.saved)
+    assert hook.decide(tool, args, SID)[0] == "deny"
+    assert asked == []
+
+
+def test_the_main_agent_is_held_the_same(world, monkeypatch, asked):
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
+    assert hook.decide("Read", calls(world, "app-agents")["read"][1], SID)[0] == "asked"
+    assert hook.decide("Read", calls(world, "app-index")["read"][1], SID)[0] == "deny"
+
+
+def test_ordinary_work_is_not_touched(world, monkeypatch, asked):
+    voice(world, monkeypatch, "trusted")
+    (world.home / "work" / "app-agents").mkdir()
+    (world.home / "work" / "app-index").mkdir()
+    for tool, args in (("Read", {"file_path": "app-agents/x"}),
+                       ("Grep", {"pattern": "x", "path": str(world.home)}),
+                       ("Grep", {"pattern": "x", "path": str(world.tmp), "glob": "*.py"}),
+                       ("Bash", {"command": "ls app-agents app-index"}),
+                       ("Bash", {"command": "git log -- docs/app-agents"})):
+        assert hook.decide(tool, args, SID) == ("allow", ""), (tool, args)
+    app(world, monkeypatch)
+    assert hook.decide("Read", {"file_path": "app-index/x"}, SID)[0] == "allow"
+    assert asked == []
+
+
+def test_a_search_that_cannot_be_listed_is_refused(world, monkeypatch, asked):
+    app(world, monkeypatch)
+    real = hook.subprocess.run
+
+    def slow(argv, *a, **k):
+        if argv[0] == "rg":
+            raise hook.subprocess.TimeoutExpired(argv, 1)
+        return real(argv, *a, **k)
+    monkeypatch.setattr(hook.subprocess, "run", slow)
+    assert hook.decide("Grep", {"pattern": "x", "path": str(world.tmp), "glob": "*.py"},
+                       SID)[0] == "deny"
+
+
+PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-agent < r",
+             "~/x/bin/agentvoice app change file-agent", "python3 daemon/cards.py change file-agent",
+             "python3 -m cards change file-agent", "agentvoice app list --json --page",
+             "agentvoice app list --page --json", "agentvoice app list 2>/dev/null --json --page",
+             "python3 -c 'import appsettings'", "python3 daemon/appsettings.py",
+             "python3 -m apprules", "python3 -c 'from daemon import apptools'",
+             "python3 -c 'from daemon.appactivity import read'")
+
+
+@pytest.mark.parametrize("cmd", PAGE_ONLY)
+def test_the_pages_own_commands_are_a_card_or_a_no(world, monkeypatch, asked, cmd):
+    voice(world, monkeypatch, "trusted")
+    (world.home / "work" / "daemon").mkdir()
+    for name in ("runtime.py", "agentfs.py"):       # Agent Voice's own code in reach
+        (world.home / "work" / "daemon" / name).write_text("")
+    assert hook.decide("Bash", {"command": cmd}, SID)[0] == "asked", cmd
+    app(world, monkeypatch)
+    got = hook.decide("Bash", {"command": cmd}, SID)
+    assert got[0] == "deny" and "only you" in got[1], cmd
+
+
+@pytest.mark.parametrize("cmd", ["agentvoice app list --json", "agentvoice app show file-agent",
+                                 "agentvoice app check ~/x", "git grep appsettings",
+                                 "grep -rn 'app change' docs"])
+def test_the_plain_listing_stays_free(world, monkeypatch, asked, cmd):
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide("Bash", {"command": cmd}, SID)[0] == "allow", asked
+
+
+def test_every_new_module_is_one_a_command_is_asked_about():
+    import pathlib
+    here = {p.stem for p in (pathlib.Path(hook.__file__).parent).glob("app*.py")} \
+        | {"callerword"}
+    here -= {"appschemas"}      # two pieces of text and no code
+    assert here <= shell_reader.MODULES, here - shell_reader.MODULES
+    for name in here - {"appagents"}:
+        assert hook._MODULE.search(f"-m {name}") and hook._STORE_MODULES.search(f"{name}.py")
+
+
+def test_the_agents_own_grants_do_not_reach_its_choices(world, monkeypatch, asked):
+    """A real format 2 agent, by the tools it has."""
+    shutil.rmtree(world.saved)
+    ready(world, "file-agent")
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", "=person",
+                                      fp(world, "file-agent")])
+    for way in ("read", "write", "list", "search", "search-above"):
+        tool, args = calls(world, "app-agents")[way]
+        assert hook.decide(tool, args, SID)[0] == "deny"

@@ -239,7 +239,13 @@ WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
 #: daemon, which reads the notes itself; no path of the agent's choosing.
 NOTES_TOOLS = frozenset(f"mcp__agentvoice-crew__notes_{verb}"
                         for verb in ("list", "read", "write", "append"))
-NO_PATH_TOOLS = frozenset({"Skill"}) | NOTES_TOOLS
+#: Agent Voice's own tools (apptools.NAMES, which a test holds equal). What
+#: each names a file by is judged beside this (permission_hook.
+#: exclusion_refusal, through judge_path), and what each gives back where it
+#: is worked out, in the daemon.
+APP_TOOLS = frozenset(f"mcp__agentvoice-app__{t}" for t in (
+    "index_search", "watch_add", "watch_list", "watch_stop", "ask_app", "settings_propose"))
+NO_PATH_TOOLS = frozenset({"Skill"}) | NOTES_TOOLS | APP_TOOLS
 
 #: Every tool the matcher can judge. Beside `excludedPaths`, nothing else.
 JUDGED_TOOLS = (READ_TOOLS | EDIT_TOOLS | CONTENT_SEARCH | LISTING | WEB_TOOLS

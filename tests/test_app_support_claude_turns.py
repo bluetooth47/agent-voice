@@ -52,7 +52,7 @@ from adapters.claude_code import ClaudeCode
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures" / "app-agents" / "claude"
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-20T10:00:00Z"
 PLUGIN = runtime.PLUGIN_ID

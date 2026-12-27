@@ -1,0 +1,321 @@
+"""What the page reads: `agentvoice app list --json --page` against the frozen
+example (the app agents v2 contract, section 8), and after every command."""
+from __future__ import annotations
+
+import io
+import json
+import shutil
+
+import appreport
+import appsettings
+import pytest
+import runtime
+from app2help import (FIX, V2, agent_now, approve, ask, hold_everything, make, put, ready,
+                      write)
+
+REPORT = json.loads((V2 / "report.json").read_text())
+FAILURES = json.loads((V2 / "report-failures.json").read_text())["cases"]
+#: What version 1 answered, key for key (dev fc5aa50).
+V1_TOP = {"version", "folder", "readable", "why", "ceiling", "agents", "refused"}
+V1_ROW = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerprint",
+          "approvedFingerprint", "asks", "manifest", "parts", "detected", "approved", "granted",
+          "links", "backend", "did", "alsoLoads"}
+
+
+@pytest.fixture(autouse=True)
+def world(tmp_path, monkeypatch):
+    w = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime, "kernel_refusal", lambda: "")
+    from adapters.claude_code import ClaudeCode
+    monkeypatch.setattr(appreport, "claude_version", lambda: ClaudeCode.APP_RECORDED_CLI)
+    monkeypatch.setattr(appreport, "monitor_source", lambda: [
+        {"id": "main", "label": "Main screen"}, {"id": "DP-5", "label": "DP-5 (3840 × 2160)"}])
+    return w
+
+
+def report(page=True):
+    """Through the command the page runs."""
+    out = io.StringIO()
+    args = ["list", "--json"] + (["--page"] if page else [])
+    assert runtime.cli_app(args, None, out, io.StringIO()) == 0
+    return json.loads(out.getvalue())
+
+
+def row(agent, page=True):
+    return next(a for a in report(page)["agents"] if a["id"] == agent)
+
+
+def same_shape(mine, theirs, at=""):
+    """Every key of the example, each of its kind; a list by its first item."""
+    if theirs is None or mine is None:
+        return
+    assert type(mine) is type(theirs), (at, mine, theirs)
+    if isinstance(theirs, dict):
+        if at.rsplit(".", 1)[-1] in ("values", "status", "sources", "items", "detected"):
+            return
+        assert set(theirs) <= set(mine), (at, set(theirs) - set(mine))
+        for k in theirs:
+            same_shape(mine[k], theirs[k], f"{at}.{k}")
+    elif isinstance(theirs, list) and mine and theirs:
+        same_shape(mine[0], theirs[0], f"{at}[]")
+
+
+def everyone(world, monkeypatch):
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    ready(world, "notes-helper")
+    ready(world, "watcher")
+    put(world, "visualizer")
+    ask(world, "visualizer", "start")
+    approve(world, "visualizer", program="agy")
+    put(world, "web-agent")
+    shutil.copytree(FIX / "v1" / "web-agent", world.root / "old-agent")
+    m = json.loads((world.root / "old-agent" / "manifest.json").read_text())
+    m.update(id="old-agent", name="Old agent", wakePhrase="old agent",
+             job="Looks things up the way it did before.")
+    (world.root / "old-agent" / "manifest.json").write_text(json.dumps(m))
+    approve(world, "old-agent", rules=False)
+    appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "theo")
+
+
+def test_the_real_report_has_every_key_of_the_example_and_of_version_1(world, monkeypatch):
+    everyone(world, monkeypatch)
+    got = report()
+    assert got["version"] == 2 and V1_TOP <= set(got) and set(REPORT) == set(got)
+    for want in REPORT["agents"]:
+        mine = next(a for a in got["agents"] if a["id"] == want["id"])
+        assert V1_ROW <= set(mine)
+        assert set(want) == set(mine), want["id"]
+        same_shape(mine, want, want["id"])
+
+
+def test_a_good_agent_says_enforced_and_ready(world, monkeypatch):
+    everyone(world, monkeypatch)
+    r = row("file-agent")
+    assert r["state"] == "approved" and r["choices"]["state"] == "ok"
+    assert r["held"] == {"state": "enforced", "why": "", "shared": "enforced"}
+    assert r["ready"] == {"ok": True, "why": ""} and r["backend"]["ok"]
+    assert [x["held"] for x in r["settings"]["rules"]] == ["enforced"] * 4
+    assert r["approvedRules"][0] == {"key": "neverTouch", "rule": "paths.never",
+                                     "label": "Never touch"}
+    old = row("old-agent")
+    assert old["format"] == 1 and old["settings"] is None and old["choices"]["state"] == "none"
+    assert old["held"]["state"] == "enforced" and old["ready"]["ok"]
+    assert old["about"] == old["short"] == old["job"] and old["say"] == ""
+
+
+def test_enforced_is_never_said_of_what_is_not_held(world, monkeypatch):
+    """Mutations: leave out of _rules the approval, the program's answer, its
+    version, or the choices."""
+    ready(world, "file-agent")
+    r = row("file-agent")                       # nothing holds a rule yet
+    assert r["held"]["state"] == "no" and not r["ready"]["ok"] and not r["backend"]["ok"]
+    assert r["ready"]["why"] == "Claude Code cannot hold paths.never yet"
+    hold_everything(monkeypatch)
+    assert row("file-agent")["held"]["state"] == "enforced"
+    monkeypatch.setattr(appreport, "claude_version", lambda: "9.9.9")
+    r = row("file-agent")
+    assert r["held"]["state"] == "no" and "9.9.9" in r["settings"]["rules"][0]["why"]
+    monkeypatch.setattr(appreport, "claude_version", lambda: "")
+    assert row("file-agent")["held"]["state"] == "no"
+    monkeypatch.undo()
+
+
+def test_antigravity_with_a_rule_is_not_ready_and_without_one_is_told(world):
+    put(world, "visualizer")
+    ask(world, "visualizer", "start")
+    approve(world, "visualizer", program="agy")
+    r = row("visualizer")
+    want = next(a for a in REPORT["agents"] if a["id"] == "visualizer")
+    assert r["held"] == want["held"] and r["ready"] == want["ready"]
+    assert r["settings"]["rules"] == want["settings"]["rules"]
+    assert r["backend"]["why"] == want["backend"]["why"]
+    put(world, "web-agent")
+    r = row("web-agent")
+    want = next(a for a in REPORT["agents"] if a["id"] == "web-agent")
+    for key in ("held", "ready", "choices", "state", "why"):
+        assert r[key] == want[key], key
+
+
+def _case(name):
+    return FAILURES[name]["agents"][0]
+
+
+def test_the_failure_shapes(world, monkeypatch):
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    keep = ("state", "choices", "held", "ready", "settings", "approvedRules")
+
+    def check(name, r, but=()):
+        want = _case(name)
+        for k in keep:
+            if k in but:
+                continue
+            a, b = r[k], want[k]
+            if k == "choices":
+                a, b = ({**x, "rev": 0, "values": {}} for x in (a, b))
+            assert a == b, (name, k)
+    file = world.saved / "file-agent" / "choices.json"
+    good = file.read_bytes()
+    file.unlink()
+    check("missing", row("file-agent"))
+    file.write_bytes(good)
+    file.chmod(0o600)
+
+    d = json.loads(good)
+    d["values"]["limit"] = 30
+    d["seal"] = appsettings._seal(appsettings._choices_parts(d), appsettings._key())
+    file.write_text(json.dumps(d))
+    check("misfit", row("file-agent"))
+    file.write_bytes(good)
+
+    ask(world, "file-agent", "set", rev=1, values={"limit": 4})
+    put(world, "file-agent", page=lambda s: s["sections"][0].update(title="Where it goes"))
+    r = row("file-agent")
+    assert r["changed"] == ["settings"] and r["why"] == _case("changed")["why"]
+    check("changed", r, but=("settings",))
+
+    put(world, "web-agent", page=lambda s: s["sections"][0]["parts"][1].update(key="prefer"))
+    r = row("web-agent")
+    want = _case("refused")
+    assert r["state"] == "refused" and r["settings"] is None and r["held"] == want["held"]
+    assert (r["about"], r["say"], r["short"]) == (want["about"], want["say"], want["short"])
+    assert r["choices"] == want["choices"] and not r["ready"]["ok"]
+
+
+def test_the_shared_list(world):
+    write(world, neverTouch=["~/.ssh"])
+    assert report()["shared"] == {"neverTouch": ["~/.ssh"], "state": "ok", "why": ""}
+    for bad in ("~/.ssh", {"a": 1}, [7], ["a"], ["~/../x"], ["~/a"] * 2,
+                [f"~/{i}" for i in range(65)]):
+        write(world, neverTouch=bad)
+        got = report()["shared"]
+        assert got["state"] == "unreadable" and got["neverTouch"] == [] and got["why"], bad
+
+
+def test_without_page_nothing_only_the_person_sees_comes_out(world, monkeypatch):
+    """Mutation: drop any one `self.page` from the row."""
+    everyone(world, monkeypatch)
+    write(world, neverTouch=["~/secret-place"])
+    ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/hidden-place"]})
+    import appactivity
+    assert appactivity.record("file-agent", "Found the hidden thing", ["opened 1 file"], "you", "done")
+    assert "hidden" in json.dumps(report())
+    plain = report(page=False)
+    text = json.dumps(plain)
+    assert "hidden" not in text and "secret-place" not in text and "a.zip" not in text
+    for r in plain["agents"]:
+        assert r["choices"]["values"] == {} and r["items"] is None and r["status"] == {}
+        assert r["sources"] == {} and r["last"] == []
+    out = io.StringIO()
+    assert runtime.cli_app(["show", "file-agent", "--json"], None, out, io.StringIO()) == 0
+    assert "hidden" not in out.getvalue()
+    assert set(json.loads(out.getvalue())) == set(plain["agents"][0])
+
+
+def test_each_command_is_followed_by_a_report_that_shows_what_it_did(world, monkeypatch):
+    hold_everything(monkeypatch)
+    put(world, "file-agent")
+    assert row("file-agent")["choices"]["state"] == "missing"
+    ask(world, "file-agent", "start")
+    assert row("file-agent")["choices"]["state"] == "ok"
+    assert row("file-agent")["state"] == "unapproved"
+    approve(world, "file-agent")
+    assert row("file-agent")["ready"]["ok"]
+    ask(world, "file-agent", "set", rev=1, values={"limit": 3})
+    r = row("file-agent")["choices"]
+    assert r["rev"] == 2 and r["values"]["limit"] == 3
+    ask(world, "file-agent", "reset", confirm=True)
+    r = row("file-agent")["choices"]
+    assert r["rev"] == 3 and r["values"]["limit"] == 5
+
+    ready(world, "watcher")
+    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "theo")
+
+    def listed():
+        return row("watcher")["items"]["watches"]
+    assert listed()["state"] == "ok"
+    got = listed()["list"][0]
+    assert set(got) == set(next(a for a in REPORT["agents"] if a["id"] == "watcher")
+                           ["items"]["watches"]["list"][0])
+    assert got["where"] == ["desktop", "phone"] and got["by"] == "theo" and got["since"] > 0
+    ask(world, "watcher", "set", item=item["id"], rev=1, values={"phone": False})
+    assert listed()["list"][0]["where"] == ["desktop"] and listed()["list"][0]["rev"] == 2
+    ask(world, "watcher", "stop", item=item["id"], rev=2)
+    assert listed()["list"] == []
+    ask(world, "watcher", "restore", item=item["id"], rev=3)
+    assert listed()["list"][0]["rev"] == 4
+
+
+def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypatch):
+    import appservices
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    ready(world, "watcher")
+    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "you")
+
+    class Service:
+        def status(self, agent_id):
+            return {"index.rebuild": {"text": "48,210 <b>files", "busy": True},
+                    "items": {item["id"]: {"state": "no change for 8 min", "tone": "idle",
+                                           "since": 5, "cannot": [
+                                               {"key": "phone", "why": "No phone."},
+                                               {"key": "nope", "why": "x"}, 7]}}}
+
+    class Broken:
+        def status(self, agent_id):
+            raise RuntimeError
+    monkeypatch.setattr(appservices, "_services", [Broken(), Service()])
+    assert row("file-agent")["status"] == {
+        "index": {"text": "48,210 b files", "busy": True, "problem": ""}}
+    got = row("watcher")["items"]["watches"]["list"][0]
+    assert got["state"] == "no change for 8 min" and got["since"] == 5
+    assert got["cannot"] == [{"key": "phone", "why": "No phone."}] and got["where"] == ["desktop"]
+    monkeypatch.setattr(appservices, "_services", [])
+    assert row("file-agent")["status"]["index"]["problem"]
+
+
+def test_the_sources(world, monkeypatch):
+    hold_everything(monkeypatch)
+    ready(world, "notes-helper")
+    monkeypatch.setattr(appreport, "note_source", lambda cfg: [
+        {"id": "a@0", "label": "a"}, {"id": "b@1798300000", "label": "b"}])
+    got = row("notes-helper")["sources"]
+    assert [x["id"] for x in got["mayChange"]] == ["a@0", "b@1798300000"]
+    assert {"id": "theo", "label": "Theo’s notes"} in got["newNotes"]
+    # Only a note there is may be ticked, and only a place there is chosen.
+    assert ask(world, "notes-helper", "set", rev=1, values={"mayChange": ["c@0"]})["code"] \
+        == "bad-value"
+    assert ask(world, "notes-helper", "set", rev=1, values={"newNotes": "nobody"})["code"] \
+        == "bad-value"
+    assert ask(world, "notes-helper", "set", rev=1, values={"mayChange": ["a@0"]},
+               confirm=True)["ok"]
+    ready(world, "visualizer", model={"program": "claude"})
+    assert row("visualizer")["sources"]["screen"][1]["id"] == "DP-5"
+
+
+def test_the_newest_picture_and_nothing_that_only_looks_like_one(world):
+    import os
+    folder = world.home / "Pictures" / "p"
+    folder.mkdir()
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+    for i, (name, data) in enumerate([("old.png", png), ("new.png", png), ("code.svg", b"<svg/>"),
+                                      ("lies.png", b"<script>"), ("big.png", png)]):
+        (folder / name).write_bytes(data)
+        os.utime(folder / name, (1000 + i, 1000 + i))
+    os.truncate(folder / "big.png", appreport.PICTURE_MAX + 1)
+    os.utime(folder / "big.png", (3000, 3000))
+    (folder / "link.png").symlink_to(world.home / "x.png")
+    assert appreport.picture_source("~/Pictures/p") == [
+        {"id": str(folder / "new.png"), "label": "new.png"}]
+    assert appreport.picture_source("~/none") == [] and appreport.picture_source(None) == []
+
+
+def test_the_report_never_raises_on_a_broken_saved_file(world, monkeypatch):
+    everyone(world, monkeypatch)
+    for f in list(world.saved.glob("*/*.json")):
+        f.write_bytes(b"\xff\x00[")
+    got = report()
+    assert got["readable"] and len(got["agents"]) == 6
+    assert row("watcher")["items"]["watches"]["state"] == "unreadable"
+    assert agent_now(world, "watcher").ok

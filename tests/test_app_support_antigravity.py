@@ -37,7 +37,7 @@ from test_antigravity import AcpProc
 from test_app_running import approve, put, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 TURN = Path(__file__).parent / "fixtures" / "app-agents" / "antigravity"
 WHO = {"person": "for you", "callers": "for other agents"}
 
