@@ -74,6 +74,7 @@
           "short": "Looks things up",
           "mayAsk": [],
           "settings": null,
+          "approvedRules": [],
           "choices": {
             "state": "none",
             "why": "",
@@ -418,30 +419,30 @@
                 "why": "its settings page changed since they were saved"
               }
             ],
-            "approvedRules": [
-              {
-                "key": "neverTouch",
-                "rule": "paths.never",
-                "label": "Never touch"
-              },
-              {
-                "key": "lookIn",
-                "rule": "paths.only",
-                "label": "Look in"
-              },
-              {
-                "key": "depth",
-                "rule": "files.contents",
-                "label": "How far it looks"
-              },
-              {
-                "key": "limit",
-                "rule": "files.limit",
-                "label": "Files it may open per search"
-              }
-            ],
             "warnings": []
           },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
           "choices": {
             "state": "old",
             "why": "its settings page changed since they were saved",
@@ -801,30 +802,30 @@
                 "why": "a saved choice no longer fits"
               }
             ],
-            "approvedRules": [
-              {
-                "key": "neverTouch",
-                "rule": "paths.never",
-                "label": "Never touch"
-              },
-              {
-                "key": "lookIn",
-                "rule": "paths.only",
-                "label": "Look in"
-              },
-              {
-                "key": "depth",
-                "rule": "files.contents",
-                "label": "How far it looks"
-              },
-              {
-                "key": "limit",
-                "rule": "files.limit",
-                "label": "Files it may open per search"
-              }
-            ],
             "warnings": []
           },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
           "choices": {
             "state": "misfit",
             "why": "a saved choice no longer fits",
@@ -1201,30 +1202,30 @@
                 "why": "its saved choices are missing"
               }
             ],
-            "approvedRules": [
-              {
-                "key": "neverTouch",
-                "rule": "paths.never",
-                "label": "Never touch"
-              },
-              {
-                "key": "lookIn",
-                "rule": "paths.only",
-                "label": "Look in"
-              },
-              {
-                "key": "depth",
-                "rule": "files.contents",
-                "label": "How far it looks"
-              },
-              {
-                "key": "limit",
-                "rule": "files.limit",
-                "label": "Files it may open per search"
-              }
-            ],
             "warnings": []
           },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
           "choices": {
             "state": "missing",
             "why": "its saved choices are missing",

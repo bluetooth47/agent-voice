@@ -319,30 +319,30 @@
             "why": ""
           }
         ],
-        "approvedRules": [
-          {
-            "key": "neverTouch",
-            "rule": "paths.never",
-            "label": "Never touch"
-          },
-          {
-            "key": "lookIn",
-            "rule": "paths.only",
-            "label": "Look in"
-          },
-          {
-            "key": "depth",
-            "rule": "files.contents",
-            "label": "How far it looks"
-          },
-          {
-            "key": "limit",
-            "rule": "files.limit",
-            "label": "Files it may open per search"
-          }
-        ],
         "warnings": []
       },
+      "approvedRules": [
+        {
+          "key": "neverTouch",
+          "rule": "paths.never",
+          "label": "Never touch"
+        },
+        {
+          "key": "lookIn",
+          "rule": "paths.only",
+          "label": "Look in"
+        },
+        {
+          "key": "depth",
+          "rule": "files.contents",
+          "label": "How far it looks"
+        },
+        {
+          "key": "limit",
+          "rule": "files.limit",
+          "label": "Files it may open per search"
+        }
+      ],
       "choices": {
         "state": "ok",
         "why": "",
@@ -623,15 +623,15 @@
             "why": "its saved choices can't be read"
           }
         ],
-        "approvedRules": [
-          {
-            "key": "mayChange",
-            "rule": "notes.write",
-            "label": "May change"
-          }
-        ],
         "warnings": []
       },
+      "approvedRules": [
+        {
+          "key": "mayChange",
+          "rule": "notes.write",
+          "label": "May change"
+        }
+      ],
       "choices": {
         "state": "unreadable",
         "why": "choices.json was changed outside Agent Voice",
@@ -817,6 +817,7 @@
       "short": "Looks things up the way it did before.",
       "mayAsk": [],
       "settings": null,
+      "approvedRules": [],
       "choices": {
         "state": "none",
         "why": "",
@@ -1102,15 +1103,15 @@
             "why": "Antigravity cannot hold paths.write yet"
           }
         ],
-        "approvedRules": [
-          {
-            "key": "saveTo",
-            "rule": "paths.write",
-            "label": "Save folder"
-          }
-        ],
         "warnings": []
       },
+      "approvedRules": [
+        {
+          "key": "saveTo",
+          "rule": "paths.write",
+          "label": "Save folder"
+        }
+      ],
       "choices": {
         "state": "ok",
         "why": "",
@@ -1467,9 +1468,9 @@
           ]
         },
         "rules": [],
-        "approvedRules": [],
         "warnings": []
       },
+      "approvedRules": [],
       "choices": {
         "state": "ok",
         "why": "",
@@ -1794,9 +1795,9 @@
           ]
         },
         "rules": [],
-        "approvedRules": [],
         "warnings": []
       },
+      "approvedRules": [],
       "choices": {
         "state": "missing",
         "why": "it has no saved choices yet",
