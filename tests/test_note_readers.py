@@ -9,6 +9,7 @@ forked child that dies at the step named.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -812,7 +813,13 @@ def test_a_save_is_for_the_readers_that_were_shown():
 
 # --- an agent goes, or its id is used again -----------------------------------------------------
 
-ENTRY = json.dumps({"id": "theo", "name": "theo"})
+def entry_of(agent):
+    """Its settings entry, as write_settings puts it there."""
+    return json.dumps({"name": agent, "id": agent, "label": agent.title(), "agent": "claude",
+                       "level": "ask"})
+
+
+ENTRY = entry_of("theo")
 
 
 def test_a_removed_agent_leaves_every_list_and_a_new_one_with_its_id_gets_nothing(as_agent):
@@ -1168,7 +1175,8 @@ def test_new_text_never_lands_under_an_old_notes_readers(what, as_agent):
             notes.restore("communal", "n", v, reader=ME)
     finally:
         agentfs._atomic_write = real
-    assert seen == [["sora"] if what == "create" else ["theo"]]
+    assert seen == [[]]         # nor an old version with new ones: read by nobody until it is there
+    assert readers_of("n") == (["sora"] if what == "create" else ["theo"])
     (shared_dir() / "n.md").unlink()
     crash(die_when(agentfs, "_atomic_write", lambda p, d, **k: p.name == "n.md"),
           lambda: share("n", ["hazel"], "for hazel only"))
@@ -1768,12 +1776,12 @@ def test_what_fails_leaves_every_record_as_it_was(monkeypatch):
     with monkeypatch.context() as m:
         fails(m, lambda a, b: a.endswith("agents/sora"))
         with pytest.raises(OSError):
-            agentfs.trash("sora", ENTRY.replace("theo", "sora"))
+            agentfs.trash("sora", entry_of("sora"))
     assert same()
     with monkeypatch.context() as m:
         fails(m, lambda a, b: ".new-" in a)
         with pytest.raises(OSError):
-            agentfs.reset_folder("sora", ENTRY.replace("theo", "sora"))
+            agentfs.reset_folder("sora", entry_of("sora"))
     assert same()
     assert notemoves.undo(op) and readers_of() == ["theo"]
 
@@ -1802,10 +1810,6 @@ def test_undo_of_a_reset_takes_the_settings_the_window_holds(monkeypatch, capsys
     monkeypatch.setattr(sys, "stdin", io.StringIO(now + "\n"))
     assert agentfs.main(["unreset", first, "--line"]) == 0
     assert [t["label"] for t in agentfs.trash_list()] == ["Not saved yet"]
-
-
-def entry_of(agent):
-    return ENTRY.replace("theo", agent)
 
 
 @pytest.mark.parametrize("back", [("theo", "sora"), ("sora", "theo")])
@@ -1861,6 +1865,129 @@ def test_an_agent_that_goes_opens_no_undo(monkeypatch):
     with pytest.raises((notes.NotesError, agentfs.AgentFsError)):
         notemoves.undo(op)
     assert record()["plan"]["readers"] == []
+
+
+def approve(monkeypatch, **spec):
+    """An application agent `cad` the settings name; `spec` as approved now, or lapsed."""
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
+    monkeypatch.setattr(runtime.Config, "_app_spec", lambda self, i, *a: (
+        {"id": "cad", "label": "Cad", "kind": "app", "agent": "claude", **spec}
+        if i == "cad" and spec else None))
+
+
+def test_an_application_agent_reads_only_while_its_approval_holds(monkeypatch):
+    """Its folder is still there when the approval lapses, or no longer asks for notes."""
+    agentfs.create("cad")
+    share()
+    hand("plan", "cad", "theo")
+    notes.write("communal", "all", "for everyone", reader=ME)
+    notes.write("cad", "own", "its own", reader=ME)
+    reads = lambda: [n for h, n in (("communal", "plan"), ("communal", "all"), ("cad", "own"))
+                     if notes.may_read(h, n, "cad")]
+    approve(monkeypatch, notes="read")
+    assert reads() == ["plan", "all", "own"]
+    lists = lambda: notes.list_notes("communal", reader="cad")["notes"]
+    assert lists()
+    for spec in ({}, {"notes": "none"}):
+        approve(monkeypatch, **spec)
+        assert reads() == [] and not lists()
+        assert notes.write_refusal("cad", "new", reader="cad")
+    assert notes.may_read("communal", "plan", "theo")
+    runtime.SHELL_JSON.write_text("{broken")
+    assert notes.may_read("theo", "x", "theo") is False and not notes.may_read("communal", "plan", "theo")
+    assert notes.may_read("communal", "all", "theo")
+
+
+def test_who_there_is_is_read_after_the_wait_for_the_lock(monkeypatch):
+    """A revoke or a quarantine that held the lock counts."""
+    share()
+    real = agentfs._locked
+
+    @contextlib.contextmanager
+    def waited(*a, **k):
+        with real(*a, **k) as got:
+            write_settings(voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude"}],
+                           crewQuarantine=["theo"])
+            yield got
+    notes.write("theo", "mine", "x", reader=ME)
+    with monkeypatch.context() as m:
+        m.setattr(agentfs, "_locked", waited)
+        with pytest.raises(notes.NotesError, match="no agent"):
+            change("communal", "plan", "add", "sora")
+        with pytest.raises(notes.NotesError) as e:
+            notemoves.move("theo", "mine", "sora")
+    assert e.value.code == "needs-confirm"
+    assert readers_of() == ["theo"]
+
+
+def test_undo_puts_nobody_back_who_could_not_be_put_there():
+    share(readers=["sora", "theo"])
+    op = change("communal", "plan", "remove", "sora")["op"]
+    every = change("communal", "plan", "all", confirmed=True)["op"]
+    write_settings(voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude"}])
+    assert notemoves.undo(every) and readers_of() == ["theo"]
+    op2 = change("communal", "plan", "none")["op"]
+    assert notemoves.undo(op2) and readers_of() == ["theo"]
+    with pytest.raises((notes.NotesError, agentfs.AgentFsError)):
+        notemoves.undo(op)
+    assert readers_of() == ["theo"]
+
+
+def test_undo_of_the_last_change_checks_the_agent_too():
+    share(readers=["sora", "theo"])
+    op = change("communal", "plan", "remove", "sora")["op"]
+    write_settings(voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude"}])
+    with pytest.raises(notes.NotesError, match="no agent"):
+        notemoves.undo(op)
+    assert readers_of() == ["theo"]
+
+
+def test_old_versions_never_get_the_readers_of_a_text_not_there_yet(monkeypatch):
+    """Killed between the record and the text, over a note that was deleted:
+    its earlier versions were not for the new readers."""
+    share("plan", ["sora"])
+    notes.write("communal", "plan", "second", 1, reader=ME)
+    (shared_dir() / "plan.md").unlink()
+    notes.list_notes("communal", reader=ME)
+    real = agentfs._atomic_write
+
+    def killed(path, *a, **k):
+        if Path(path).name == "plan.md":
+            raise KeyboardInterrupt
+        return real(path, *a, **k)
+    with monkeypatch.context() as m:
+        m.setattr(agentfs, "_atomic_write", killed)
+        m.setattr(notes, "_save_meta", lambda d, meta, _s=notes._save_meta, _n=[]: (
+            _n.append(1), _s(d, meta) if len(_n) == 1 else None)[1])
+        with pytest.raises(KeyboardInterrupt):
+            notes.write("communal", "plan", "for theo", None, reader=ME, readers=["theo"])
+    assert "theo" not in record()["plan"]["readers"]
+    share("fresh", ["theo"])
+    assert readers_of("fresh") == ["theo"]
+
+
+def test_a_trash_entry_is_not_restored_onto_another_agent():
+    share()
+    name = agentfs.trash("theo", ENTRY)
+    write_settings(voiceAgents=[{"name": "theo", "id": "theo", "agent": "codex"}])
+    with pytest.raises(agentfs.AgentFsError, match="there is an agent"):
+        agentfs.restore(name)
+    write_settings(voiceAgents=[json.loads(ENTRY)])     # its own, not saved away yet
+    agentfs.restore(name)
+    assert readers_of() == ["theo"]
+
+
+def test_a_revoked_agents_trash_entry_is_no_voice_agents():
+    """Its approval is gone, or the list of them is damaged."""
+    agentfs.create("cad")
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
+    name = agentfs.trash("cad", json.dumps({"id": "cad", "orphan": True}))
+    for approvals in ([], "damaged", {"cad": 1}):
+        write_settings(appAgentApprovals=approvals)
+        with pytest.raises(agentfs.AgentFsError, match="application agent"):
+            agentfs.restore(name)
+    write_settings(appAgentApprovals=[{"id": "cad", "at": 1}])
+    agentfs.restore(name)
 
 
 def test_a_restore_stuck_half_way_says_what_is_where(monkeypatch):

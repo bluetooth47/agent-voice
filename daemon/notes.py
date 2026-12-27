@@ -489,6 +489,13 @@ class _Home:
             self.parts[SHARED] = _current(SHARED)
         self.there = {t: _there(d) for t, (d, _, _) in self.parts.items()}
         self.blocked = {n for h, n in transfer.blocked() if h == home}
+        self._standing: dict[str, str] = {}
+
+    def closed(self, reader: str) -> bool:
+        """Whether the id is an application agent's that reads no note now."""
+        if reader not in self._standing:
+            self._standing[reader] = _standing(reader)
+        return self._standing[reader] == "closed"
 
     def at(self, name: str) -> list[str]:
         """The folders holding something of that name. A link or a pipe there
@@ -517,21 +524,40 @@ class _Home:
         return list(e["readers"]) if e is not None else []
 
 
+def _standing(reader: str) -> str:
+    """What the settings say an id is now: "app", an application agent
+    approved now whose manifest asks for notes; "closed", one an application
+    agent claims that is not that (lapsed, revoked, no notes, a voice
+    agent's too); "unsure" when they cannot be read; "" anyone else. A folder says
+    nothing: it is still there when an approval lapses."""
+    if reader == agentfs.MAIN:
+        return ""
+    try:
+        from runtime import Config
+        cfg = Config()
+        spec = cfg.agent_by_id(reader)
+        if isinstance(spec, dict) and spec.get("kind") == "app":
+            return "app" if spec.get("notes", "none") != "none" else "closed"
+        if cfg.app_claimed(reader):
+            return "closed"
+        return "" if cfg.settings_readable() else "unsure"
+    except Exception:                   # noqa: BLE001 -- a guard closes
+        return "closed"
+
+
 def _has_place(reader: str) -> bool:
-    """Whether an id on a list is somebody now: the main agent, an agent with
-    a folder, or an application agent approved now. A voice agent with no
-    folder may be a new one whose id has not been cleared yet
+    """Whether an id on a list is somebody now: the main agent, a voice agent
+    with a folder, or an application agent approved now. A voice agent with
+    no folder may be a new one whose id has not been cleared yet
     (forget_agent), so it is nobody."""
     if reader == agentfs.MAIN:
         return True
+    is_now = _standing(reader)
+    if is_now:
+        return is_now == "app"
     try:
-        with contextlib.suppress(FileNotFoundError):
-            if stat.S_ISDIR(os.lstat(paths.AGENTS_DIR / reader).st_mode):
-                return True
-        from runtime import Config
-        spec = Config().agent_by_id(reader)
-        return isinstance(spec, dict) and spec.get("kind") == "app"
-    except Exception:                   # noqa: BLE001 -- a guard closes
+        return stat.S_ISDIR(os.lstat(paths.AGENTS_DIR / reader).st_mode)
+    except OSError:
         return False
 
 
@@ -540,7 +566,7 @@ def _may(view: _Home, name: str, reader) -> bool:
     is decided. False for a name no note has."""
     if reader is PERSON:
         return True
-    if not valid_reader(reader) or name in view.blocked:
+    if not valid_reader(reader) or name in view.blocked or view.closed(reader):
         return False
     at = view.at(name)
     if len(at) != 1:
@@ -573,6 +599,8 @@ def _reader_refusal(view: _Home, name: str, reader) -> str:
         return "you have no notes there"
     if name in view.blocked:
         return TAKEN
+    if view.closed(reader):
+        return "you have no notes there"
     if view.at(name):
         return "" if _may(view, name, reader) else TAKEN
     if view.home == agentfs.COMMUNAL:
@@ -1132,6 +1160,9 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         # Clean text over tainted: that mark goes only once the text has.
         final = entry
         entry = {**entry, "tainted": bool(entry["tainted"] or (exists and e["tainted"]))}
+        if place == SHARED:
+            # Nor the old text, or an old version, with readers it was not for.
+            entry["readers"] = [i for i in listed if exists and i in e["readers"]]
         meta[name] = entry
         try:
             _save_meta(d, meta)
@@ -1152,8 +1183,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
             raise
         if final != entry:
             meta[name] = final
-            with contextlib.suppress(OSError, AgentFsError):    # else it stays marked
+            try:
                 _save_meta(d, meta)
+            except (OSError, AgentFsError):     # it stays marked, and read by fewer
+                listed = entry.get("readers")
         _prune(d, name)
         # Inside the lock, so the log's order is the order the writes landed.
         old_size = len(old) if old is not None else None

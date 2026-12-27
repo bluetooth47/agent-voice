@@ -994,6 +994,8 @@ def _approval(agent_id: str) -> str | None:
     cfg = Config()
     if not cfg.settings_readable():
         return None
+    if not isinstance(cfg._values.get("appAgentApprovals") or [], list):
+        return None
     if agent_id not in cfg._approval_ids():
         return ""
     # Which approval it is, not how the agent is set up since: its model or
@@ -1008,7 +1010,7 @@ def _not_another_apps(agent_id: str, entry: dict) -> None:
     approved with since: it would get the folder, and the notes shared with
     whoever had it. Its own folder, trashed under the same approval, is its."""
     kept, now = entry.pop(APPROVAL, ""), _approval(agent_id)
-    if now is None or (now and now != kept):
+    if now is None or now != kept:
         raise AgentFsError(f"{agent_id} is an application agent's id now, or the settings that "
                            "say so cannot be read: it would get this one's folder and the "
                            f"notes shared with it. Run `agentvoice app revoke {agent_id}` first")
@@ -1141,8 +1143,18 @@ def restore(name: str, said: list | None = None) -> dict:
     m = _TRASHED.fullmatch(name or "")
     if not m or not _valid_agent(m.group(1)):
         raise AgentFsError(f"not a trash entry: {name!r}")
+    agent_id = m.group(1)
     with _locked():
-        return _restore_locked(name, m.group(1), said=said)
+        now = _current_entry(agent_id)
+        if now is not None:
+            # The very one in the trash is the settings not saved yet since.
+            kept = _saved_entry(_trash_dir(), name)
+            kept.pop(APPROVAL, None)
+            if {**now, "id": agent_id} != {**kept, "id": agent_id}:
+                raise AgentFsError(f"there is an agent with the id {agent_id} now: it would get this "
+                                   "one's folder and the notes shared with it. Remove that agent "
+                                   "first")
+        return _restore_locked(name, agent_id, said=said)
 
 
 class _HalfRestored(AgentFsError):

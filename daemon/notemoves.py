@@ -953,6 +953,7 @@ def _settled(home: str, name: str) -> None:
 def _do(frm: str, name: str, to: str, action: str, confirmed: bool, cfg, rev=None) -> dict:
     _check(frm, to, name)
     with agentfs._locked(), transfer.working():
+        cfg = _cfg(cfg)             # here: a revoke or a quarantine may have been in the way
         transfer._recover_locked()
         for home in (frm, to):
             _settled(home, name)
@@ -981,11 +982,11 @@ def move(frm: str, name: str, to: str, *, confirmed: bool = False, cfg=None, rev
     communal), with its history and its entry. A widening move needs
     `confirmed`; `cfg` is read for the quarantine list (a fresh Config when
     None)."""
-    return _do(frm, name, to, "move", confirmed, _cfg(cfg), rev)
+    return _do(frm, name, to, "move", confirmed, cfg, rev)
 
 
 def copy(frm: str, name: str, to: str, *, confirmed: bool = False, cfg=None, rev=None) -> dict:
-    return _do(frm, name, to, "copy", confirmed, _cfg(cfg), rev)
+    return _do(frm, name, to, "copy", confirmed, cfg, rev)
 
 
 def _cfg(cfg):
@@ -1145,8 +1146,8 @@ def change_readers(home: str, name: str, change: str, ids=(), *, was=None, rev=N
     if change not in CHANGES or (change in ("add", "remove", "set")) != bool(ids) \
             or not notes.valid_readers(ids):
         raise notes.NotesError("not a change of readers", code="bad-readers")
-    cfg = _cfg(cfg)
     with agentfs._locked(), transfer.working():
+        cfg = _cfg(cfg)             # here: a revoke or a quarantine may have been in the way
         transfer._recover_locked()
         _settled(home, name)
         folder = _folder_of(home, name)
@@ -1246,6 +1247,12 @@ def _undo_readers(rec: dict) -> dict:
         raise notes.NotesError(f"who reads {name} has changed since; Undo is refused",
                                code="changed",
                                readers=_readers_now(notes.home_of(folder), name))
+    # Nobody goes back on a list who could not be put there today.
+    now = _readers_in(folder, e)
+    if then != EVERY and now != EVERY:
+        check_new([i for i in then if i not in now], _cfg(None))
+    elif then != EVERY:
+        check_new(then, _cfg(None))
     tied = {}
     if notes.home_of(rec["from"]) != COMMUNAL or _gains(_readers_in(folder, e), then):
         tied = {"expect": rec["digest"], "expect_rev": rec["entry"]["rev"]}
