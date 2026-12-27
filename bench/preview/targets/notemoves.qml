@@ -410,8 +410,10 @@ ShellRoot {
            function() { sh("agentvoice notes move communal wandering main --confirm >/dev/null") },
            function() { return editor() === null && row("wandering") === null && panel().keptDrafts.length === 1 &&
                                !says("Theirs soon.") && !says("Mine, unsaved.") })
-      step("and Communal opens what was typed, to save anew", function() { click(button("Go to it there"), "go") },
-           function() { return grid() !== null && editor() !== null && box().text === "Mine, unsaved." && editor().noteGone })
+      step("there Communal lists the typed text", function() { click(button("Go to it there"), "go") },
+           function() { return grid() !== null && button("Open it") !== null })
+      step("and opens it, to save anew", function() { click(button("Open it"), "Open it") },
+           function() { return editor() !== null && box().text === "Mine, unsaved." && editor().noteGone })
       step("closed", function() { editor().close() }, function() { return editor() === null })
 
       // --- a damaged record ------------------------------------------------------
