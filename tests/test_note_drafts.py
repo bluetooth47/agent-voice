@@ -181,7 +181,7 @@ console.log(JSON.stringify([disk["sora/n"].text, disk["main/n"].text, kept()]));
 def test_a_read_from_before_a_save_does_not_put_the_old_text_back():
     got = drive("""
 put("sora", "n", "one"); open("sora", "n"); ed.read(); var slow = calls.shift(), old = reply(slow); calls.push(slow);
-type("two"); ed.save(); var w = calls[1], r = reply(w); w.end(r[0], r[1]); slow.end(old[0], old[1]); 
+type("two"); ed.save(); var w = calls[1], r = reply(w); w.end(r[0], r[1]); box.editing = false; slow.end(old[0], old[1]); 
 var then = [box.text, ed.noteRev]; runAll(); console.log(JSON.stringify([then, box.text, ed.noteRev, kept()]));""")
     assert got == [["two", 2], "two", 2, []]
 
