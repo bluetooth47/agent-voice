@@ -56,9 +56,10 @@ def _turns_over(before):
     """Wait for the turns a test started and did not wait for. One left
     running writes on into the next test, puts a removed short_tmp folder
     back, and once monkeypatch is undone runs the real notify-send."""
-    assert _until(lambda: not any(t.name.startswith(("turn-", "task-", "stuck-")) and t not in before
-                                  for t in threading.enumerate()), 10.0), \
-        "a turn outlived its test"
+    def left():
+        return [t.name for t in threading.enumerate()
+                if t.name.startswith(("turn-", "task-", "stuck-")) and t not in before]
+    assert _until(lambda: not left(), 10.0), f"threads outlived their test: {left()}"
 
 
 # --- the task model -------------------------------------------------------------
