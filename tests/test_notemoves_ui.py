@@ -259,7 +259,9 @@ var at = {a: {name: "a", home: "main", rev: 1, readers: ["main"]}, b: {name: "b"
 var note = "", said = "", scope = "", last = null, pending = null, pendingCombine = null, refused = null, landed = [];
 var combiner = {running: false, done: true, scope: ""};
 var reading = {got: {}, current: true, readersArg: function(r) { return r.join(",") }, who: function(r) { return r.join(" and ") },
-               err: String, find: function(h, n) { return h === "main" && at[n] || null }};
+               agents: [{id: "main", kind: "main"}, {id: "game", kind: "app"}],
+               onlyReader: function(n, i) { return n.readers.length === 1 && n.readers[0] === i }, err: String, find: function(h, n) { return h === "main" && at[n] || null }};
+var saidOf = null, label = function(i) { return {main: "Theo", game: "Game"}[i] || i };
 Object.defineProperty(globalThis, "busy", {get: function() { return combiner.running || !combiner.done }});
 function changed() { reading.current = false }          // the page reads the notes again
 function read() { reading.current = true; recheck() }
@@ -267,7 +269,7 @@ function combined(home, into) { landed.push(home + "/" + into) }
 function answer(d) { combiner.out = JSON.stringify(d); combiner.running = false; combineDone() }
 askCombine([at.a, at.b]);
 """
-COMBINERS = ["askCombine", "changesSince", "recheck", "combineNotes", "shownAs", "combineDone"]
+COMBINERS = ["askCombine", "changesSince", "recheck", "combineNotes", "shownAs", "combineDone", "putBackAt", "afterwards"]
 
 
 @node
@@ -307,6 +309,26 @@ def test_a_refused_combine_is_not_asked_again_when_it_cannot_be_done(after, why)
 combineNotes(pendingCombine); answer({error: {code: "changed", message: "b has changed"}}); """ + after + """
 console.log(JSON.stringify([pendingCombine === null ? null : pendingCombine.changes, note, combiner.running]));""")
     assert got == [None, why, False]
+
+
+@node
+@pytest.mark.parametrize("home, readers, screen, before, after, link", [
+    ("main", ["main"], "", "it can be put back on Theo's Notes tab, under More, Earlier notes.",
+     "Combined into a. b can be put back on Theo's Notes tab, under More, Earlier notes.", "main"),
+    ("main", ["main"], "main", "stay, and Earlier notes can put it back.", "Combined into a.", ""),
+    ("communal", ["main", "sora"], "", "stay, and Earlier notes can put it back.", "Combined into a.", ""),
+    ("communal", ["main"], "main", "stay, and Earlier notes can put it back.", "Combined into a.", ""),
+    ("communal", ["main", "sora"], "main", "put back on the Communal page's Notes tab, under More, Earlier notes.",
+     "Combined into a. b can be put back on the Communal page's Notes tab, under More, Earlier notes.", ""),
+    ("game", ["game"], "", "stay in Game's folder, but no page can put it back.", "Combined into a.", ""),
+])
+def test_combine_says_where_the_others_can_be_put_back(home, readers, screen, before, after, link):
+    """Tried on Communal with an agent's own notes, it promised its Earlier notes, which showed (0)."""
+    got = run_js(MOVER, COMBINERS, COMBINE + """
+scope = "%s"; var r = %s; askCombine([{home: "%s", name: "a", rev: 1, readers: r}, {home: "%s", name: "b", rev: 1, readers: r}]);
+var before = afterwards(pendingCombine); combineNotes(pendingCombine); answer({action: "combine"});
+console.log(JSON.stringify([before, said, saidOf.agent, saidOf.text === said]));""" % (screen, json.dumps(readers), home, home))
+    assert got[0].endswith(before) and got[1:] == [after, link, True]
 
 
 @node

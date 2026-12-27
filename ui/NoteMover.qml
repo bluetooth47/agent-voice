@@ -46,6 +46,7 @@ Column {
   property var refused: null
   property var last: null                 // { op, text }
   property string said: ""
+  property var saidOf: null               // { text, agent }: a link goes with that `said`
   property string note: ""
   // Until the answer has been judged, a moment after its command stops.
   readonly property bool busy: runner.running || combiner.running || undoer.running ||
@@ -55,6 +56,8 @@ Column {
   // A change landed, as the daemon answered it.
   signal done(var result)
   signal combined(string home, string into)
+  // The link after a combine: the Notes tab of the agent who keeps the notes.
+  signal visit(string agentId)
 
   width: parent ? parent.width : 0
   spacing: Style.space(6)
@@ -167,6 +170,23 @@ Column {
                        tainted: parts.some(function(x) { return x.tainted === true }),
                        locked: parts.some(function(x) { return x.locked === true }) }
   }
+  // Where the notes combined away can be put back: the screens list different
+  // ones. { text: "" for this screen's Earlier notes, agent: whose tab to open }.
+  function putBackAt(home, readers) {
+    if (home === "communal")
+      return { agent: "", text: scope === "" || reading.onlyReader({ readers: readers }, scope) ? ""
+                                : "the Communal page's Notes tab, under More, Earlier notes" }
+    if (home === scope) return { agent: "", text: "" }
+    // An application agent has no Notes tab.
+    var app = reading.agents.some(function(a) { return a.id === home && a.kind === "app" })
+    return { agent: app ? "" : home, text: app ? null : label(home) + "'s Notes tab, under More, Earlier notes" }
+  }
+  function afterwards(c) {
+    var at = putBackAt(c.home, c.parts[0].readers)
+    return "Only " + c.into + " is listed. Each other note's past versions stay" +
+           (at.text === null ? " in " + label(c.home) + "'s folder, but no page can put it back."
+            : at.text === "" ? ", and Earlier notes can put it back." : ", and it can be put back on " + at.text + ".")
+  }
   // What the last reading says of the notes a question was about that the
   // question did not, in words: one entry for each.
   function changesSince(c) {
@@ -237,7 +257,10 @@ Column {
     try { d = JSON.parse(combiner.out) } catch (e) { d = null }
     if (d !== null && d.action === "combine") {
       last = null
-      said = "Combined into " + combiner.asked.into + "."
+      var at = putBackAt(combiner.asked.home, combiner.asked.parts[0].readers)
+      said = "Combined into " + combiner.asked.into + "." +
+             (at.text ? " " + combiner.asked.others.join(", ") + " can be put back on " + at.text + "." : "")
+      saidOf = { text: said, agent: at.agent }
       combined(combiner.asked.home, combiner.asked.into)
     } else {
       note = "Not combined: " + (d !== null && d.error ? String(d.error.message)
@@ -318,6 +341,15 @@ Column {
     font.family: mover.fontFamily
     font.pixelSize: Style.font.caption
   }
+  TextLink {
+    readonly property string agent: mover.said !== "" && mover.saidOf !== null && mover.saidOf.text === mover.said
+                                    ? mover.saidOf.agent : ""
+    visible: agent !== ""
+    text: agent === "" ? "" : "Open " + mover.label(agent) + "'s Notes tab ›"
+    foreground: mover.foreground
+    font.family: mover.fontFamily
+    onActivated: mover.visit(agent)
+  }
   Text {
     width: parent.width
     visible: mover.note !== ""
@@ -354,8 +386,7 @@ Column {
                                                             (i + 4 < all.length ? "," : ", each under its topic as a heading") }
              }).filter(function(x) { return x !== null }), [
              { label: "Read by", value: mover.pendingCombine.readers },
-             { label: "Afterwards", value: "Only " + mover.pendingCombine.into + " is listed. Each other " +
-                                           "note's past versions stay, and Earlier notes can put it back." }])
+             { label: "Afterwards", value: mover.afterwards(mover.pendingCombine) }])
     warning: mover.pendingCombine === null ? ""
              : (mover.pendingCombine.tainted ? "Part of it may contain text from web pages, so the combined note is marked so too. " : "") +
                (mover.pendingCombine.locked ? "Part of it is locked, so the combined note is locked too. " : "") +
