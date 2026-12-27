@@ -5187,15 +5187,22 @@ _SYNTH_LOCK = threading.Lock()
 #: "dot" makes both ryan voices garble the rest of the sentence, and espeak
 #: says it for every "runtime.py" and "example.com": 5 sentences in 5 came
 #: back as nonsense, none with the lighter stress (bench/FINDINGS.md). Other
-#: words with the same vowel are fine. Each pair is the same length.
+#: words with the same vowel are fine. Each pair is the same length, except
+#: the glide mark (ʲ) that espeak writes between two vowels, which ryan-high
+#: garbles the rest of the sentence at ("Theo", "video", "real", "see all"):
+#: 12 sentences in 27 that had it garbled, none in 25 with it removed. It is
+#: removed outright, so it alone may be replaced by nothing. Only ryan-high:
+#: ryan-medium and ryan-low were not garbled by it and keep it.
+#: A voice matching more than one key gets the pairs of all of them.
 MISSPOKEN = {
     "en_US-ryan-": (("d\u02c8\u0251\u02d0t", "d\u02cc\u0251\u02d0t"),),
+    "en_US-ryan-high": (("\u02b2", ""),),
 }
 
 
 def respell_phonemes(voice, stem: str) -> None:
     """Make a loaded Piper voice avoid the sounds MISSPOKEN lists for it."""
-    pairs = next((v for k, v in MISSPOKEN.items() if stem.startswith(k)), ())
+    pairs = [p for k, v in MISSPOKEN.items() if stem.startswith(k) for p in v]
     if not pairs:
         return
     phonemize = voice.phonemize
@@ -5206,9 +5213,13 @@ def respell_phonemes(voice, stem: str) -> None:
             sentence = list(sentence)
             for old, new in pairs:
                 n = len(old)
-                for i in range(len(sentence) - n + 1):
+                i = 0
+                while i <= len(sentence) - n:
                     if sentence[i:i + n] == list(old):
                         sentence[i:i + n] = list(new)
+                        if not new:      # removed: the next one is now at i
+                            continue
+                    i += 1
             out.append(sentence)
         return out
     voice.phonemize = fixed
