@@ -62,7 +62,8 @@ def test_a_choice_for_the_main_agent_is_saved_for_the_program_it_will_run(settin
     assert (adapters.main_program(setting) or "") == key
     write = function_source(SETUP, "write")
     got = run_js(f"""
-var SETTINGS = {{mainProgram: {json.dumps(setting)}, permissions: {{claude: "ask"}}}}, vAgent = "claude", serviceActive = true;
+var tomlProgram = "gemini", cfg = {{mainProgram: {json.dumps(setting)}}};
+var SETTINGS = {{permissions: {{claude: "ask"}}}}, vAgent = "claude", serviceActive = true;
 var defaultAgent = {json.dumps(default)}, puts = [];
 function setting(k, d) {{ return SETTINGS[k] === undefined ? d : SETTINGS[k] }}
 function put(k, v) {{ puts.push([k, v]) }}
@@ -81,6 +82,28 @@ console.log(JSON.stringify([mainProgram, puts]))""")
         return
     want = {"claude": "ask", key: "trusted"}
     assert got[1] == [["agentModels", {key: "m"}], ["agentEfforts", {key: "high"}], ["permissions", want]]
+
+
+@needs_node
+def test_the_fallback_file_names_the_program_while_shell_json_has_none():
+    toml = '[wake]\nmain_program = "gemini"\n[agent] # x\nmain_program = \'codex\'  # mine\n'
+    import tomllib
+    assert tomllib.loads(toml)["agent"]["main_program"] == "codex"
+    got = run_js(f"""{function_source(OVERLAY, "programIn")}
+var programNames = {prop(OVERLAY, "programNames")}, defaultAgent = "claude", cfg = {{}};
+var tomlProgram = programIn({json.dumps(toml)}), out = [{prop(OVERLAY, "mainKey")}];
+cfg.mainProgram = ""; out.push({prop(OVERLAY, "mainKey")});
+console.log(JSON.stringify(out.concat(programIn("[wake]\\nx = 1"))))""")
+    assert got == ["codex", "claude", ""]
+
+
+def test_a_control_out_of_sight_is_not_worked_by_a_key():
+    """Qt leaves the keyboard on an item that is hidden or scrolled away."""
+    assert "Keys.enabled: visible" in scan(ROOT / "ui" / "ActionButton.qml").nocomment
+    confirm = scan(ROOT / "ui" / "ToolConfirm.qml").nocomment
+    assert "onClicked: if (box.visible) box.confirmed()" in confirm
+    switch = scan(ROOT / "ui" / "FocusSwitch.qml").nocomment
+    assert switch.count("Pressed: sw.press()") == 3
 
 
 def test_nothing_reads_or_writes_those_maps_by_what_is_running():

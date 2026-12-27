@@ -497,7 +497,7 @@ Item {
   // running: after a change of program, or with the service stopped, that is
   // still the one before.
   readonly property string mainKey: {
-    var want = String(setting("mainProgram", "")).trim()
+    var want = String(cfg["mainProgram"] === undefined ? tomlProgram : cfg["mainProgram"] || "").trim()
     return programNames.indexOf(want) >= 0 ? want : defaultAgent
   }
   // The same as this page names programs: Antigravity has three spellings.
@@ -506,6 +506,29 @@ Item {
   // Whether what the daemon says of the main agent (its levels, efforts,
   // posture) is about that program.
   readonly property bool mainLive: vAgent !== "" && programId(vAgent) === mainProgram
+  // The daemon's fallback file, read under shell.json (runtime.Config): its
+  // main_program counts while shell.json has none.
+  property string tomlProgram: ""
+  FileView {
+    id: tomlFile
+    path: root.configHome + "/agentvoice.toml"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: tomlFile.reload()
+    onLoaded: root.tomlProgram = root.programIn(String(text()))
+    onLoadFailed: root.tomlProgram = ""
+  }
+  function programIn(toml) {
+    var section = ""
+    var lines = toml.split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var head = lines[i].match(/^\s*\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$/)
+      if (head) { section = head[1]; continue }
+      var m = section === "agent" ? lines[i].match(/^\s*main_program\s*=\s*(?:"([^"]*)"|'([^']*)')/) : null
+      if (m) return m[1] !== undefined ? m[1] : m[2]
+    }
+    return ""
+  }
   // What the daemon runs, else what it will run.
   readonly property string mainAgent: serviceActive && vAgent !== "" ? vAgent : mainProgram
   // How the main agent sounds, which an extra agent set to "same as the
@@ -1935,7 +1958,11 @@ Item {
       scope = findNamed(top, "agent-" + String(r.agent))
     var target = scope ? findNamed(scope, String(r.anchor)) : null
     // An agent's On switch is on its roster card.
-    if (!target && scope !== top) target = findNamed(findNamed(top, "roster-" + String(r.agent)), String(r.anchor))
+    if (!target && scope !== top) {
+      var at = r.at !== undefined && typeof top.cardAt === "function" ? top.cardAt(r.at) : null
+      if (!at || at.objectName !== "roster-" + String(r.agent)) at = findNamed(top, "roster-" + String(r.agent))
+      target = findNamed(at, String(r.anchor))
+    }
     if (!target) {
       if (++revealTries < 16) { revealTimer.restart(); return }
       revealing = null

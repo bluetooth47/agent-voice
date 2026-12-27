@@ -365,6 +365,8 @@ Column {
     property bool launched: false
     onStarted: launched = true
     onExited: function(code) { Qt.callLater(function() { page.revokeDone(code) }) }
+    // One that never started emits no exit.
+    onRunningChanged: if (!running && !launched) page.revokeDone(-1)
     stdout: StdioCollector { onStreamFinished: revoker.said = String(text).trim().split("\n").pop() }
     stderr: StdioCollector { onStreamFinished: revoker.errText = String(text).trim().split("\n").pop().replace(/^agentvoice: /, "").slice(0, 300) }
   }

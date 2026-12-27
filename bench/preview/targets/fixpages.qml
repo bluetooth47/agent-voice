@@ -3,7 +3,7 @@
 //
 //   PREVIEW_WINDOW='{"version":1,"width":700,"height":600,"text":100}' \
 //   headless.sh --state bench/preview/states/agents.json --scratch-data \
-//     --config bench/preview/configs/agents8.json --size 1100x900 --wait 90 \
+//     --config bench/preview/configs/agents8.json --size 1100x900 --wait 105 \
 //     --out "$MYTMP/fix" fixpages
 //   grep PREVIEW "$MYTMP/fix.log"
 //
@@ -92,7 +92,7 @@ ShellRoot {
         overlay.at += 1
         try { overlay.step(overlay.at) }
         catch (e) { overlay.check(false, "step " + overlay.at + " " + e) }
-        if (overlay.at > 40) { console.warn("PREVIEW DONE"); stop() }
+        if (overlay.at > 48) { console.warn("PREVIEW DONE"); stop() }
       }
     }
     function step(n) {
@@ -211,6 +211,30 @@ ShellRoot {
         env("agentvoice agents env sora list --json")
       } else if (n === 40) {
         check(other.said.indexOf("THREE_KEY") >= 0 && other.said.indexOf("ONE_KEY") < 0, "only those two went: " + other.said)
+        // --- a question cancelled with the keyboard on its yes ---
+        goTo("agents", "sora", "tools")
+      } else if (n === 42) {
+        click(words(row("github · MCP server"), "On"), "github → On")
+      } else if (n === 43) {
+        kept = words(asking(), "Turn on")
+        kept.forceActiveFocus()
+        key(Qt.Key_Escape)
+      } else if (n === 44) {
+        check(asking() === null, "Escape closes the question")
+        key(Qt.Key_Space)
+      } else if (n === 45) {
+        check(agent("sora").tools["mcp:github"] === "off", "and Space afterwards answers nothing")
+        // --- a switch scrolled off the top ---
+        overlay["windowHeight"] = 500
+        seek(part("roster-hazel"), function(i) { return i.objectName === "agent-enabled" }).forceActiveFocus()
+      } else if (n === 46) {
+        pageScroll.contentY = pageScroll.contentHeight - pageScroll.height
+        key(Qt.Key_Space)
+      } else if (n === 47) {
+        check(agent("hazel").enabled !== false && pageScroll.contentY < 200, "Space on a switch scrolled away shows it first: " + pageScroll.contentY)
+        key(Qt.Key_Space)
+      } else if (n === 48) {
+        check(agent("hazel").enabled === false, "and works it once it is seen")
       }
     }
     function env(script) { other.command = ["bash", "-c", script]; other.running = true }

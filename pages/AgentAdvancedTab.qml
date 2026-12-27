@@ -75,8 +75,9 @@ Column {
   }
   function entryMoved() {
     if (page.resetAt === page.index) return
+    disarmAll()
     if (!page.resetShared && !page.a.sharesId) { page.resetAt = page.index; return }
-    disarmAll(); resetRun()
+    resetRun()
   }
   // A question armed for one agent is not a question about the next.
   function disarmAll() {
@@ -430,7 +431,11 @@ Column {
         envLister.answered = true
         if (page.envNote.indexOf("Not read") === 0) page.envNote = ""
         page.envRefused = d.refused || ({})
-        page.envNames = d.names
+        // Its question counts these names, so it is not left standing over others.
+        if (JSON.stringify(d.names) !== JSON.stringify(page.envNames)) {
+          clearEnvButton.disarm()
+          page.envNames = d.names
+        }
         page.envProblem = String(d.problem || "")
       }
     }

@@ -109,6 +109,9 @@ Column {
     at: page.s.detailsAt
   }
 
+  // The roster card of the agent at that place, for settings search: two can
+  // have one id.
+  function cardAt(at) { return cardList.itemAt(at + 1) }
   // `index` is where it is in voiceAgents, -1 for the main agent.
   function pick(index) {
     var id = index < 0 ? "main" : s.agentId(s.voiceAgents[index] || {})

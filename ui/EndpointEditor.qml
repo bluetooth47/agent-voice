@@ -114,8 +114,9 @@ Column {
     function onFinished() {
       var run = ed.keyRun
       // A failure is said even when the address has changed since.
-      if (!run.ok) { EndpointKey.takeFailure(run.host); ed.keyNote = run.failure; return }
-      if (run.host !== ed.hostOf(ed.url)) return
+      var here = run.host === ed.hostOf(ed.url)
+      if (!run.ok) { if (here) EndpointKey.takeFailure(run.host); ed.keyNote = run.failure; return }
+      if (!here) return
       // What is used now: after a clear, a key in the login keyring still is.
       ed.keyShown = ""
       ed.afterClear = run.verb === "clear"

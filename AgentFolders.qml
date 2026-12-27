@@ -294,10 +294,10 @@ Item {
   // (the end when not given). An entry trashed as an orphan folder has no
   // settings to put back, so only its folder returns.
   function restore(name, index) {
-    if (s.store.unread !== "") { af.note = "Not restored: " + s.store.unread + "."; return }
     var t = null
     for (var i = 0; i < af.trash.length; i++) if (af.trash[i].name === name) t = af.trash[i]
     var orphan = t !== null && t.orphan === true
+    if (!orphan && s.store.unread !== "") { af.note = "Not restored: " + s.store.unread + "."; return }
     // Phase M17: its id still in the list means it was reset (ids are never
     // reused): putting it back replaces the reset one, folder and entry,
     // and the fresh folder goes to the trash in its turn.

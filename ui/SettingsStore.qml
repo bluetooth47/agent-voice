@@ -119,6 +119,7 @@ Item {
     again = false
     reader.answered = false
     reader.why = ""
+    reader.code = -1
     reader.running = true
   }
 
@@ -237,6 +238,8 @@ Item {
       }
     }
     property bool answered: false
+    property int code: -1
+    onExited: function(exitCode) { reader.code = exitCode }
     property string why: ""
     stderr: StdioCollector { onStreamFinished: reader.why = String(text) }
     // Its streams are in a moment after it stops.
@@ -247,8 +250,10 @@ Item {
     interval: 200
     onTriggered: {
       if (reader.running) return
-      // No file at all is an empty one: nothing in it can be lost.
-      if (!reader.answered && reader.why.indexOf("No such file") >= 0) store.took({})
+      // No file, or an empty one where nothing was read before: nothing in it
+      // can be lost. Empty after that may be one being written.
+      if (!reader.answered && (reader.why.indexOf("No such file") >= 0 ||
+                               (reader.code === 0 && Object.keys(store.cfg).length === 0))) store.took({})
       else if (!reader.answered) { store.unreadable = true; store.loaded = true; store.rebuild(); store.settle() }
       if (store.again) store.reload()
     }
