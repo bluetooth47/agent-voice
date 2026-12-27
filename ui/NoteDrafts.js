@@ -13,12 +13,15 @@
 //   disk                   {text, rev, readers}: the note as this person last
 //                          saw it, or null. Every write is based on it.
 //   sent                   {name, text} of a write whose answer is awaited
-//   lost                   the same, of a write whose answer never came
+//   lost                   the same, of a write after which nobody knows what
+//                          the disk holds: no answer, or refused as changed
 //   again                  save once more when that answer is in
 //   tried                  the text the last save was asked for
 //   theirs                 {name, text, rev, readers} on disk, not what was
 //                          seen: only Keep mine writes over it
 //   gone                   the note is not where it was
+//   why                    what the last refusal said
+//   id                     its own number: two may be for one name
 //   via                    the agent whose tab it was typed on
 //   turn                   how many writes began or ended: a read that began
 //                          under another turn says nothing about this one
@@ -27,10 +30,11 @@
 // Memory only: a restart of the shell empties it.
 var list = []
 var LIMIT = 20000
+var made = 0
 
 function make(home, name, creating, via) {
   return { home: home, name: name, creating: creating, text: "", disk: null, sent: null, lost: null,
-           again: false, tried: null, theirs: null, gone: false, via: via, turn: 0 }
+           again: false, tried: null, theirs: null, gone: false, why: "", id: ++made, via: via, turn: 0 }
 }
 // Two texts the box cannot tell apart: it reads a no-break space back as a
 // space and every kind of line end as one.
@@ -43,17 +47,19 @@ function same(a, b) {
 function sameNote(a, b) {
   return a.rev === b.rev && same(a.text, b.text) && JSON.stringify(a.readers) === JSON.stringify(b.readers)
 }
-// Typed, and not known to be on disk or on its way there. After a write with no
-// answer nobody knows what the disk holds, so everything counts.
+// Typed, and not known to be on disk or on its way there. Typing back to what was
+// seen is no change only while that is still what the disk holds.
 function unsaved(d) {
   if (d.sent !== null) return !same(d.text, d.sent.text)
-  if (d.lost !== null) return true
+  if (d.lost !== null || d.theirs !== null || d.gone) return true
   if (d.creating) return d.text.trim() !== "" || d.name !== ""
   return d.disk === null ? d.text !== "" : !same(d.text, d.disk.text)
 }
+// A new note with only a name has nothing to save yet.
+function untried(d) { return unsaved(d) && d.tried !== d.text && !(d.creating && d.text.trim() === "") }
 // List it or let it go. True when that changed the list.
 function keep(d) {
-  var at = list.indexOf(d), wanted = unsaved(d) || d.sent !== null
+  var at = list.indexOf(d), wanted = unsaved(d) || d.sent !== null || d.again
   if (wanted === (at >= 0)) return false
   if (wanted) list.push(d); else list.splice(at, 1)
   return true
@@ -62,10 +68,20 @@ function discard(d) {
   var at = list.indexOf(d)
   if (at >= 0) list.splice(at, 1)
 }
-function find(home, name) {
-  return list.filter(function(d) { return !d.creating && d.home === home && d.name === name })[0] || null
+// `other`: not this one. `id`: that one, where it is still for this note.
+function find(home, name, other, id) {
+  var all = list.filter(function(d) { return !d.creating && d.home === home && d.name === name && d !== other })
+  return all.filter(function(d) { return d.id === id })[0] || all[0] || null
 }
 function findNew(home) { return list.filter(function(d) { return d.creating && d.home === home })[0] || null }
+// The new note's name was typed over. A note made under the old one, if one
+// was, is not this one.
+function rename(d, name) {
+  if (d.name === name) return
+  d.name = name
+  d.tried = null; d.theirs = null; d.lost = null
+  d.turn++
+}
 
 // "" or why it cannot be sent as it is.
 function refusal(d) {
@@ -77,7 +93,7 @@ function refusal(d) {
   return ""
 }
 function send(d) {
-  d.again = false
+  d.again = false; d.why = ""
   d.tried = d.text
   d.sent = { name: d.name, text: d.text }
   d.turn++
@@ -92,9 +108,11 @@ function landed(d, rev, readers) {
   d.turn++
   keep(d)
 }
-// `answered`: the daemon said no. Otherwise it may have landed all the same.
-function failed(d, answered) {
-  if (!answered) d.lost = d.sent
+// `unknown`: no answer, so it may have landed all the same; or the note is not
+// what was seen any more.
+function failed(d, unknown, why) {
+  if (unknown) d.lost = d.sent
+  d.why = why
   d.sent = null; d.again = false
   d.turn++
   keep(d)
@@ -104,10 +122,10 @@ function failed(d, answered) {
 // what was seen and there is typed text, so the person has to choose.
 function learn(d, got) {
   if (d.sent !== null) return ""         // the answer to the write says more
-  var lost = d.lost
+  var lost = d.lost, dirty = unsaved(d)
   d.gone = false
   if (d.creating) {
-    if (lost !== null && lost.name === got.name && same(lost.text, got.text)) {
+    if (lost !== null && lost.name === got.name && d.name === got.name && same(lost.text, got.text)) {
       d.creating = false; d.name = got.name
       d.disk = got; d.lost = null; d.theirs = null
       keep(d)
@@ -128,7 +146,7 @@ function learn(d, got) {
     keep(d)
     return ""
   }
-  if (!unsaved(d)) {
+  if (!dirty) {
     d.disk = got; d.text = got.text; d.theirs = null
     return "show"
   }
@@ -141,6 +159,12 @@ function takeOver(d) {
   d.disk = d.theirs; d.theirs = null; d.lost = null; d.gone = false
   d.turn++
 }
+// Theirs instead: what was typed goes.
+function giveUp(d) {
+  takeOver(d)
+  d.text = d.disk.text; d.tried = null; d.why = ""
+  keep(d)
+}
 // Its note is gone: the text becomes a new note's.
 function asNew(d, home) {
   d.home = home; d.name = ""; d.creating = true
@@ -151,4 +175,4 @@ function asNew(d, home) {
 // Changed here, by the person, to be kept in another folder: this very note.
 function moved(d, home) { d.home = home; d.turn++ }
 // The editor is going, and a write under way with it.
-function abandon() { list.slice().forEach(function(d) { if (d.sent !== null) failed(d, false); d.again = false }) }
+function abandon() { list.slice().forEach(function(d) { d.again = false; if (d.sent !== null) failed(d, true, ""); else keep(d) }) }

@@ -62,6 +62,8 @@ Column {
   readonly property bool unsaved: tick >= 0 && doc !== null && Drafts.unsaved(doc)
   // The same, and a save of it was asked for: refused, or an earlier page's.
   readonly property bool holding: tick >= 0 && unsaved && doc.tried === doc.text
+  // The same, and none was asked for yet.
+  readonly property bool untried: tick >= 0 && doc !== null && Drafts.untried(doc)
   readonly property bool saving: tick >= 0 && doc !== null && (doc.sent !== null || doc.again)
 
   // Read since it was opened here.
@@ -113,14 +115,15 @@ Column {
   function typed() {
     if (resetting || doc === null) return
     doc.text = box.text
+    if (unsaved || Drafts.unsaved(doc)) justSaved = false
     if (Drafts.keep(doc)) draftTick++
     touch()
   }
   function named(t) {
     if (resetting || doc === null || !doc.creating) return
-    doc.name = String(t).trim()
     // Keep mine and Reload were about a note of the name it had.
-    if (doc.theirs !== null) { doc.theirs = null; noteNote = "" }
+    if (doc.theirs !== null) noteNote = ""
+    Drafts.rename(doc, String(t).trim())
     if (Drafts.keep(doc)) draftTick++
     touch()
   }
@@ -148,12 +151,8 @@ Column {
     draftTick++
   }
 
-  // Typed and not yet asked to be saved: focus left the box, or Ctrl+S.
-  function commit() {
-    if (resetting || doc === null || !unsaved || doc.tried === doc.text) return
-    if (doc.creating && doc.text.trim() === "") return
-    save()
-  }
+  // Focus left the box, or Ctrl+S.
+  function commit() { if (!resetting && untried) save() }
   // Unsaved text goes first: false when the box cannot be left yet, and says why.
   // With a save in the air, `then` is done once it has landed.
   function mayLeave(then) {
@@ -162,6 +161,7 @@ Column {
     if (saving) { afterSave = then || null; noteNote = "Saving first…"; return false }
     // A note that is gone cannot be saved; its text stays in the drafts.
     // One never read cannot be saved yet either.
+    if (justRefused) return noteGone || !noteLoaded          // it has just said why
     if (holding && !noteGone && noteLoaded) { noteNote = "Save this note, or discard what you typed, first."; return false }
     return true
   }
@@ -171,17 +171,18 @@ Column {
     commit()
     display(null)
   }
-  function openNote(home, name) {
-    var kept = Drafts.find(home, name)
-    if (isOpen && !creating && noteHome === home && noteName === name && (kept === null || kept === doc)) {
+  // `id`: which draft, where text is kept for two notes that came to one name.
+  function openNote(home, name, id) {
+    var here = isOpen && !creating && noteHome === home && noteName === name
+    if (here && Drafts.find(home, name, doc) === null) {
       if (!noteLoaded) read()
       return true
     }
-    if (!mayLeave(function() { ed.openNote(home, name) })) return false
-    var d = Drafts.find(home, name) || Drafts.make(home, name, false, reader)
+    if (!mayLeave(function() { ed.openNote(home, name, id) })) return false
+    var d = Drafts.find(home, name, here ? doc : null, id) || Drafts.make(home, name, false, reader)
     if (reader !== "") d.via = reader
     display(d)
-    if (unsaved) noteNote = "What you typed was not saved; it is kept here."
+    if (unsaved) noteNote = (d.why !== "" ? d.why + " " : "") + "What you typed was not saved; it is kept here."
     read()
     return true
   }
@@ -190,15 +191,17 @@ Column {
     var d = Drafts.findNew(home) || Drafts.make(home, "", true, reader)
     display(d)
     noteLoaded = true
-    if (d.text.trim() !== "") noteNote = "What you typed was not saved; it is kept here."
+    if (d.text.trim() !== "") noteNote = (d.why !== "" ? d.why + " " : "") + "What you typed was not saved; it is kept here."
     sync()
     Qt.callLater(function() { if (ed.nameInput) ed.nameInput.forceActiveFocus() })
     return true
   }
   function focusFirst() { closeButton.forceActiveFocus() }
   function close() {
-    // Said on the button: closing over unsaved text discards it.
-    // Not over anything typed after Close was pressed.
+    // Closing over unsaved text discards it, and the button says so; text no
+    // save was asked for yet is saved first, however Close was pressed. Not
+    // over anything typed after it was.
+    commit()
     if (saving) { afterSave = function() { if (!ed.unsaved) ed.close() }; noteNote = "Saving first…"; return }
     if (justRefused) return
     if (isOpen) Drafts.discard(doc)
@@ -264,6 +267,15 @@ Column {
     loader.command = cli(noteHome, ["show", noteName, "--json"])
     loader.start()
   }
+  function answered(tag, out, err) {
+    if (tag.doc !== doc) return
+    // A save began or ended meanwhile: this may be from before it.
+    if (tag.turn !== doc.turn) { if (!saving) read(); return }
+    var d = null
+    try { d = JSON.parse(out) } catch (e) { d = null }
+    if (d !== null) shown(d)
+    else if (!noteLoaded) noteNote = "The note could not be read: " + why(err)
+  }
   function shown(d) {
     if (d.error) {
       // Gone only when the daemon says so: busy or damaged may pass.
@@ -291,12 +303,13 @@ Column {
     var by = reading.who(doc.theirs.readers)
     return doc.creating
            ? "A note called " + doc.theirs.name + " already exists, so yours was not saved. It is read by " + by +
-             ". Keep mine replaces it with yours; Reload shows it."
+             ". Keep mine replaces it with yours; Reload shows it and drops yours."
            : "Not saved: the note, or who reads it, changed since you opened it. It is now read by " + by +
-             ". Keep mine replaces it with yours; Reload shows theirs."
+             ". Keep mine replaces it with yours; Reload shows theirs and drops yours."
   }
   function refuse(why) {
     noteNote = why
+    doc.why = why
     justRefused = true
     touch()
     Qt.callLater(function() { ed.justRefused = false })
@@ -342,6 +355,7 @@ Column {
     if (why !== "" || d.theirs !== null) {
       d.again = false
       if (d === doc) refuse(why !== "" ? why : clash())
+      else { d.why = why; Drafts.keep(d); relist() }
       pump()
       return
     }
@@ -380,20 +394,19 @@ Column {
         if (showHistory) loadHistory()
       }
     } else {
-      var name = w.name
-      var changedSince = (d !== null && d.error && d.error.code === "changed") || err.indexOf("conflict:") === 0
-      Drafts.failed(w, (d !== null && !!d.error) || /^(agentvoice|conflict:)/.test(err))
+      var code = d !== null && d.error ? d.error.code : ""
+      var changedSince = code === "changed" || err.indexOf("conflict:") === 0 || (w.creating && code === "name-taken")
+      var noAnswer = code === "" && !/^(agentvoice|conflict:)/.test(err)
+      Drafts.failed(w, noAnswer || (changedSince && !w.creating),
+                    changedSince && w.creating ? "A note called " + w.name + " already exists, so yours was not saved."
+                    : changedSince ? "Not saved: it changed since you opened it."
+                    : "Not saved: " + (code !== "" ? String(d.error.message) : why(err)))
       if (open) {
         paint()
-        if (changedSince && w.creating) {
-          noteNote = "A note called " + name + " already exists, so yours was not saved."
-          peek(name)
-        } else if (changedSince) {
-          noteNote = "Not saved: it changed since you opened it."
-          read()                         // who reads it now, and its rev
-        } else {
-          noteNote = "Not saved: " + (d !== null && d.error ? String(d.error.message) : why(err))
-        }
+        noteNote = w.why
+        // Who reads it now, and its rev.
+        if (changedSince && w.creating) peek(w.name)
+        else if (changedSince) read()
       }
     }
     relist()
@@ -415,14 +428,17 @@ Column {
     peeker.command = cli(noteHome, ["show", name, "--json"])
     peeker.start()
   }
-  function peeked(name, d) {
+  function peeked(tag, out) {
+    if (tag.doc !== doc || tag.turn !== doc.turn || !creating) return
+    var d = null
+    try { d = JSON.parse(out) } catch (e) { d = null }
     if (d === null) return
     if (d.error) {
       if (d.error.code === "not-found") { doc.lost = null; relist() }
       return
     }
     if (typeof d.rev !== "number" || typeof d.text !== "string") return
-    var what = Drafts.learn(doc, { name: name, text: d.text, rev: d.rev,
+    var what = Drafts.learn(doc, { name: tag.name, text: d.text, rev: d.rev,
                                    readers: d.readers === undefined ? null : d.readers })
     noteNote = what === "theirs" ? clash() : ""
     paint()
@@ -436,10 +452,12 @@ Column {
     save()
   }
   function reloadTheirs() {
-    var home = noteHome, name = doc.theirs !== null ? doc.theirs.name : doc.name
-    Drafts.discard(doc)
-    display(null)
-    openNote(home, name)
+    if (conflictRev < 0) return
+    Drafts.giveUp(doc)                   // it is in hand: no read can fail in between
+    noteLoaded = true; noteNote = ""
+    paint()
+    draftTick++
+    read()
   }
   function setLock(on) {
     if (locker.running || noteName === "") return
@@ -481,13 +499,7 @@ Column {
     property bool again: false
     onEnded: function(out, err) {
       if (again) { again = false; Qt.callLater(ed.read); return }
-      if (tag.doc !== ed.doc) return
-      // A save began or ended meanwhile: this may be from before it.
-      if (tag.turn !== ed.doc.turn) { if (!ed.saving) ed.read(); return }
-      var d = null
-      try { d = JSON.parse(out) } catch (e) { d = null }
-      if (d !== null) ed.shown(d)
-      else if (!ed.noteLoaded) ed.noteNote = "The note could not be read: " + ed.why(err)
+      ed.answered(tag, out, err)
     }
   }
   NoteRun {
@@ -542,12 +554,7 @@ Column {
   }
   NoteRun {
     id: peeker
-    onEnded: function(out, err) {
-      if (tag.doc !== ed.doc || tag.turn !== ed.doc.turn || !ed.creating) return
-      var d = null
-      try { d = JSON.parse(out) } catch (e) { d = null }
-      ed.peeked(tag.name, d)
-    }
+    onEnded: function(out, err) { ed.peeked(tag, out) }
   }
   onPausedChanged: if (!paused) Qt.callLater(ed.pump)
   // A write dies with its page: nobody then knows whether it landed.
@@ -737,7 +744,7 @@ Column {
     ActionButton {
       id: closeButton
       // What it does to unsaved text, said on the button.
-      text: ed.unsaved && (ed.holding || !box.editing) ? "Discard and close" : "Close"
+      text: ed.unsaved && !ed.untried && !ed.saving ? "Discard and close" : "Close"
       bordered: true
       foreground: ed.foreground
       fontFamily: ed.fontFamily

@@ -70,7 +70,8 @@ def test_a_change_noticed_mid_read_is_read_again():
     reload = box[box.index("function reload()"):box.index("function save(")]
     assert "if (reader.running) { readAgain = true; return }" in reload
     reader = box[box.index("id: reader"):]
-    assert "onRunningChanged: if (!running && fe.readAgain)" in reader[:400]
+    ended = reader[reader.index("onRunningChanged: if (!running) {"):reader.index("stdout:")]
+    assert "if (!fe.readAgain) {" in ended and "fe.read(); else fe.reload()" in ended
 
 
 def test_only_the_file_editor_runs_agents_write():
@@ -254,7 +255,8 @@ def test_keep_mine_saves_what_is_in_the_box_now():
 def test_a_save_before_the_first_read_waits_for_it():
     save = BOX[BOX.index("function save("):BOX.index("function keepMine(")]
     assert "fe.retryAfterRead = true" in save
-    reader = BOX[BOX.index("id: reader"):BOX.index("id: writer")]
+    reader = BOX[BOX.index("function took("):BOX.index("function fix(")]
+    assert "fe.took(f)" in BOX[BOX.index("id: reader"):BOX.index("id: writer")]
     assert "if (fe.retryAfterRead) {" in reader and "fe.save(t)" in reader
 
 

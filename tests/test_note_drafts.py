@@ -36,6 +36,7 @@ function reply(c) {
   if (a[4] === "show") return n ? [JSON.stringify(n), ""] : no("not-found", "there is no note called " + a[5]);
   if (a[4] !== "write") return ["[]", ""];
   if (opt("--readers") !== null && a[3] !== "communal") return no("bad-readers", "not a list of who reads it");
+  if (n && opt("--readers") !== null) return no("name-taken", "there is a note called " + a[5] + " already");
   if (n ? opt("--base") !== String(n.rev) : opt("--base") !== null) return ["", "conflict: changed, current rev"];
   if (n && opt("--was") !== arg(n.readers)) return no("changed", "who reads it has changed");
   put(a[3], a[5], JSON.parse(c.input), n ? n.readers : opt("--readers") === "@none" ? [] : [a[3]]);
@@ -91,8 +92,8 @@ with (ed) {{
 }}
 var writer = runner(function(o, e, t) {{ ed.saved(t, o, e) }});
 var loader = runner(function(o, e, t) {{ if (this.again) {{ this.again = false; ed.read(); return }}
-  if (t.doc !== ed.doc) return; if (t.turn !== ed.doc.turn) {{ if (!ed.saving) ed.read(); return }} if (o) ed.shown(JSON.parse(o)) }});
-var peeker = runner(function(o, e, t) {{ if (t.doc === ed.doc && t.turn === ed.doc.turn && ed.creating) ed.peeked(t.name, JSON.parse(o)) }});
+  ed.answered(t, o, e) }});
+var peeker = runner(function(o, e, t) {{ ed.peeked(t, o) }});
 var historian = runner(function() {{}});
 function type(t) {{ box.editing = true; box.text = t; ed.typed() }}
 function blur() {{ box.editing = false; ed.commit(); ed.sync() }}
@@ -180,20 +181,21 @@ console.log(JSON.stringify([disk["sora/n"].text, disk["main/n"].text, kept()]));
 def test_a_read_from_before_a_save_does_not_put_the_old_text_back():
     got = drive("""
 put("sora", "n", "one"); open("sora", "n"); ed.read(); var slow = calls.shift(), old = reply(slow); calls.push(slow);
-type("two"); ed.save(); var w = calls[1], r = reply(w); w.end(r[0], r[1]); slow.end(old[0], old[1]); runAll();
-console.log(JSON.stringify([box.text, ed.noteRev, kept()]));""")
-    assert got == ["two", 2, []]
+type("two"); ed.save(); var w = calls[1], r = reply(w); w.end(r[0], r[1]); slow.end(old[0], old[1]); 
+var then = [box.text, ed.noteRev]; runAll(); console.log(JSON.stringify([then, box.text, ed.noteRev, kept()]));""")
+    assert got == [["two", 2], "two", 2, []]
 
 
 def test_a_change_of_readers_here_takes_the_draft_and_asks_before_writing():
     """Typed while the note was being shared: the same note, but its new
     readers are named before it goes to them."""
     got = drive("""
-put("sora", "n", "one"); open("sora", "n"); ed.paused = true; type("for me only"); blur();
+put("sora", "n", "one"); open("sora", "n"); ed.paused = true; type("for me only"); blur(); var early = calls.length;
 disk["communal/n"] = {text: "one", rev: 1, readers: ["main", "sora"]}; delete disk["sora/n"]; reading.refresh();
 ed.follow("communal"); ed.paused = false; ed.pump(); runAll();
-console.log(JSON.stringify([disk["communal/n"].text, disk["sora/n"] || null, box.text, ed.noteHome, ed.noteNote]));""")
+console.log(JSON.stringify([disk["communal/n"].text, disk["sora/n"] || null, box.text, ed.noteHome, ed.noteNote, early]));""")
     assert got[:4] == ["one", None, "for me only", "communal"] and "read by main and sora" in got[4]
+    assert got[5] == 0
 
 
 def test_a_missed_change_is_shown_once_the_box_is_left():
@@ -221,7 +223,14 @@ console.log(JSON.stringify(calls.map(function(c) { return c.command[4] })));""")
 def test_a_name_alone_is_discarded_only_by_a_button_that_says_so():
     assert drive('ed.startNew("communal"); ed.named("x"); console.log(JSON.stringify([ed.unsaved, ed.holding, ed.mayLeave()]))') \
         == [True, False, True]
-    assert 'text: ed.unsaved && (ed.holding || !box.editing) ? "Discard and close" : "Close"' in EDITOR.read_text()
+    assert 'text: ed.unsaved && !ed.untried && !ed.saving ? "Discard and close" : "Close"' in EDITOR.read_text()
+    # Pressed without the box being left first (a screen reader's press): text
+    # nobody asked to save is saved, or kept with the reason.
+    got = drive("""
+put("sora", "n", "one"); open("sora", "n"); type("two"); ed.close(); runAll(); var a = [disk["sora/n"].text, ed.isOpen];
+open("sora", "n"); type("x".repeat(20001)); ed.close(); runAll();
+console.log(JSON.stringify(a.concat([ed.isOpen, kept().length, ed.noteNote.indexOf("at most") > 0])));""")
+    assert got == ["two", False, True, 1, True]
 
 
 def test_what_the_box_cannot_show_is_not_typing():
@@ -229,3 +238,76 @@ def test_what_the_box_cannot_show_is_not_typing():
 put("sora", "n", "a\u00a0b\r\nc"); open("sora", "n"); box.text = "a b\nc"; ed.typed();
 console.log(JSON.stringify([ed.unsaved, kept().length]));""")
     assert got == [False, 0]
+
+
+def test_a_new_notes_first_save_cut_off_by_leaving_is_found_again():
+    got = drive("""
+ed.startNew("communal"); type("one"); ed.named("first"); ed.save(); type("two");
+reply(calls[0]); calls = []; writer.running = false; Drafts.abandon(); ed.doc = null;
+reading.refresh(); ed.startNew("communal"); runAll();
+var back = [ed.noteName, ed.unsaved, box.text]; ed.save(); runAll();
+console.log(JSON.stringify([back, disk["communal/first"].text, kept()]));""")
+    assert got == [["first", True, "two"], "two", []]
+
+
+def test_a_renamed_new_note_is_not_taken_for_the_one_its_first_save_made():
+    got = drive("""
+ed.startNew("communal"); type("one"); ed.named("first"); ed.save(); reply(calls[0]); calls[0].end("", "");
+poll = null; reading.refresh(); ed.sync();                       // looks whether `first` was made
+ed.named("second"); type("other words"); runAll();
+var held = [ed.creating, ed.doc.name]; ed.save(); runAll();
+console.log(JSON.stringify([held, disk["communal/first"].text, disk["communal/second"].text]));""")
+    assert got == [[True, "second"], "one", "other words"]
+
+
+def test_typed_back_to_a_text_the_disk_no_longer_holds_is_not_saved():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); type("B"); ed.save(); type("A"); put("sora", "n", "C"); blur(); runAll();
+console.log(JSON.stringify([box.text, kept(), ed.conflictRev, disk["sora/n"].text]));""")
+    assert got == ["A", [["sora", "n", "A"]], 2, "C"]
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); type("B"); delete disk["sora/n"]; poll(); type("A"); ed.leave();
+console.log(JSON.stringify(kept()));""")
+    assert got == [["sora", "n", "A"]]
+
+
+def test_a_save_that_waited_and_was_typed_back_does_not_wait_for_ever():
+    got = drive("""
+put("sora", "n", "A"); open("sora", "n"); ed.paused = true; type("B"); ed.save(); type("A"); ed.paused = false; ed.pump(); runAll();
+console.log(JSON.stringify([ed.saving, disk["sora/n"].text, kept()]));""")
+    assert got == [False, "A", []]
+
+
+def test_two_drafts_that_came_to_one_name_are_both_reached():
+    got = drive("""
+put("communal", "x", "c", ["sora"]); open("communal", "x"); type("first"); delete disk["communal/x"]; poll(); ed.leave();
+put("sora", "x", "s"); open("sora", "x"); ed.paused = true; type("second");
+disk["communal/x"] = {text: "s", rev: 1, readers: ["main", "sora"]}; delete disk["sora/x"]; reading.refresh();
+ed.follow("communal"); ed.paused = false; ed.pump(); runAll();
+var ids = ed.drafts().map(function(d) { return d.id }), seen = [];
+ed.leave(); runAll();
+ids.forEach(function(i) { ed.openNote("communal", "x", i); seen.push(box.text); ed.display(null) });
+console.log(JSON.stringify(seen.sort()));""")
+    assert got == ["first", "second"]
+
+
+def test_why_a_save_failed_is_still_said_after_another_agent_was_chosen():
+    got = drive("""
+put("sora", "n", "one"); open("sora", "n"); type("two"); ed.save(); ed.leave(); calls[0].end("", "agentvoice agents: the disk is full");
+open("sora", "n"); console.log(JSON.stringify([box.text, ed.noteNote]));""")
+    assert got[0] == "two" and "the disk is full" in got[1] and "kept here" in got[1]
+
+
+def test_reload_shows_theirs_at_once():
+    got = drive("""
+put("sora", "n", "one"); open("sora", "n"); type("mine"); put("sora", "n", "theirs"); blur(); runAll(); calls = [];
+ed.reloadTheirs(); console.log(JSON.stringify([box.text, ed.unsaved, kept(), ed.noteRev]));""")
+    assert got == ["theirs", False, [], 2]
+
+
+def test_a_new_name_already_taken_offers_theirs_or_mine():
+    got = drive("""
+put("communal", "x", "theirs", ["main"]); ed.startNew("communal"); type("mine"); ed.named("x"); ed.save(); runAll();
+var a = [ed.conflictRev, ed.noteNote.indexOf("read by main") > 0, disk["communal/x"].text]; ed.keepMine(); runAll();
+console.log(JSON.stringify(a.concat([disk["communal/x"].text, disk["communal/x"].readers])));""")
+    assert got == [1, True, "theirs", "mine", ["main"]]

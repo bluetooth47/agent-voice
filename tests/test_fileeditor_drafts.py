@@ -21,14 +21,14 @@ var drafts = {}, kept = [], saves = [], Qt = {callLater: function(f) { f() }};
 var Drafts = {stampOf: function(t) { return "stamp of " + t }, get: function(t, f) { return drafts[t + "/" + f] || null },
               set: function(t, f, x, b, sent) { drafts[t + "/" + f] = {text: x, base: b, sent: sent || ""} },
               drop: function(t, f) { delete drafts[t + "/" + f] },
-              pending: function() { return false },
+              pending: function() { return false }, sending: function() {},
               keeper: function() { return {send: function(t, f, x, b) { kept.push(x) }} }};
 var box = {text: "my new rule"};
 var writer = {running: false};
 var fe = {keepDrafts: true, resetting: false, target: "communal", boundTarget: "communal", file: "rules.md",
           keeper: {keep: function(t, f, x, b) { kept.push(x) }}, holding: false, unsaved: "", shown: "old",
           saved: "old", loaded: true, partial: false, busy: false, stamp: "s1", conflictStamp: "", note: "",
-          limit: 100, checkDraft: false, draftBase: "", draftSent: "", exists: true, file: "rules.md", save: function(t) { saves.push(t) }, retryAfterRead: false,
+          limit: 100, checkDraft: false, draftBase: "", draftSent: "", reloading: false, exists: true, file: "rules.md", save: function(t) { saves.push(t) }, retryAfterRead: false,
           sentChars: function(t) { return t.length }};
 with (fe) {}
 """
@@ -108,12 +108,13 @@ console.log(JSON.stringify(drafts["communal/rules.md"] ? drafts["communal/rules.
     ("Their old words", "", False, [], "s9"),           # serious 6: never seen, so never written over
     ("Their old words", "", True, [], "s9"),
     ("", "it is not UTF-8 text", False, [], "s9"),
-    ("", "", False, ["my new rule"], "")])              # there, and empty
+    ("", "", False, [], "s9"),                           # only a comment, which a read hides
+    ("", "empty", False, ["my new rule"], "")])         # there, and empty
 def test_text_typed_before_the_file_was_read_is_not_saved_over_it(saved, problem, keep, saves, conflict):
     got = run(["typed", "landed", "settled", "checkRestored", "took"], f"""
 fe.keepDrafts = {json.dumps(keep)}; fe.loaded = false; fe.stamp = ""; fe.saved = "";
 fe.holding = true; fe.unsaved = "my new rule"; fe.retryAfterRead = true;
-took({{exists: true, stamp: "s9", full: {json.dumps(saved)}, problem: {json.dumps(problem)}}});
+took({{exists: true, stamp: {json.dumps("stamp of " if problem == "empty" else "s9")}, full: {json.dumps(saved)}, problem: ""}});
 console.log(JSON.stringify([saves, fe.conflictStamp, fe.holding, fe.unsaved, fe.note !== ""]));""")
     assert got == [saves, conflict, True, "my new rule", conflict != ""]
 
@@ -152,3 +153,24 @@ def test_the_stamp_is_the_daemons():
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == [agentfs._stamp_from(t.encode()) for t in texts]
+
+
+@node
+def test_reload_lets_go_of_what_was_typed_only_once_theirs_was_read():
+    names = ["typed", "landed", "settled", "checkRestored", "took", "unread", "reloadTheirs"]
+    start = """
+var box = {text: "mine", reset: function(t) { this.text = t }}; function read() {}
+fe.holding = true; fe.unsaved = "mine"; fe.conflictStamp = "s9"; drafts["communal/rules.md"] = {text: "mine"};
+reloadTheirs(); """
+    end = "console.log(JSON.stringify([fe.holding, fe.conflictStamp, Object.keys(drafts).length, fe.note]))"
+    got = run(names, start + 'unread("no answer"); ' + end)
+    assert got[:3] == [True, "s9", 1] and "kept" in got[3]
+    assert run(names, start + 'took({exists: true, stamp: "s9", full: "theirs"}); ' + end) == [False, "", 0, ""]
+
+
+def test_a_save_that_gave_no_answer_leaves_nothing_queued():
+    src = FE.read_text()
+    silent = src[src.index("id: silentCheck"):]
+    assert "fe.hasQueued = false" in silent[:silent.index("could not be run")]
+    save = function_source(FE, "save")
+    assert save.index("fe.hasQueued = false") < save.index("writer.running = true")

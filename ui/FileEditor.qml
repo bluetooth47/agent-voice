@@ -179,6 +179,10 @@ Column {
   }
   function unread(why) {
     fe.readProblem = why
+    if (fe.reloading) {
+      fe.reloading = false
+      fe.note = "Not reloaded, so what you typed is kept: " + why
+    }
     if (!fe.retryAfterRead) return
     fe.retryAfterRead = false
     fe.note = "Not saved: the file could not be read first (" + why + "), so saving might overwrite it."
@@ -192,6 +196,8 @@ Column {
       return
     }
     fe.saveGen++
+    fe.hasQueued = false; fe.queued = ""
+    fe.reloading = false
     fe.unsaved = t
     fe.holding = true
     fe.justSaved = false
@@ -248,6 +254,13 @@ Column {
     if (fe.keepDrafts) Drafts.drop(fe.boundTarget, fe.file)
     reload()
   }
+  // Reload after a conflict: what was typed goes once theirs has been read, not
+  // before, so a read that fails loses nothing.
+  property bool reloading: false
+  function reloadTheirs() {
+    fe.reloading = true
+    read()
+  }
   // Text typed here and not saved: what the keeper is handed when this
   // editor can no longer save it. null when there is none.
   function typed() {
@@ -296,9 +309,10 @@ Column {
   onLoadedChanged: track()
   onBusyChanged: track()
 
-  // The file as just read holds what was typed, or the box would show just that.
+  // The file as just read holds what was typed: by its stamp, for the text a
+  // read gives back is a cleaned one.
   function landed() {
-    return fe.exists && !fe.partial && (Drafts.stampOf(fe.unsaved) === fe.stamp || fe.unsaved === fe.saved)
+    return fe.exists && Drafts.stampOf(fe.unsaved) === fe.stamp
   }
   function settled() {
     fe.retryAfterRead = false
@@ -340,8 +354,9 @@ Column {
   function checkRestored() {
     if (!fe.checkDraft) return
     fe.checkDraft = false
-    if (fe.landed() || (!fe.exists && fe.unsaved === fe.shown)) { fe.settled(); return }
     var base = fe.draftBase !== "" ? fe.draftBase : "missing"
+    // It landed, or was typed back to what it was typed over.
+    if (fe.landed() || (base === fe.stamp && fe.unsaved === fe.shown)) { fe.settled(); return }
     // An earlier text of this draft, sent as the page went, is no surprise.
     if (base !== fe.stamp && fe.stamp !== fe.draftSent) {
       // As after a refused save: only Keep mine may write over what is there.
@@ -361,10 +376,17 @@ Column {
     fe.readProblem = f.problem ? String(f.problem) : ""
     fe.changedOutside = f.changed_outside === true
     fe.partial = f.partial === true
+    if (fe.reloading) {
+      fe.reloading = false
+      fe.checkDraft = false
+      fe.conflictStamp = ""
+      fe.settled()
+      box.reset(fe.shown)
+    }
     if (fe.checkDraft) fe.checkRestored()
     else if (fe.retryAfterRead && fe.landed()) fe.settled()
-    else if (fe.retryAfterRead && fe.exists && (fe.saved !== "" || fe.readProblem !== "")) {
-      // Typed before the file was ever shown.
+    else if (fe.retryAfterRead && fe.exists && fe.stamp !== Drafts.stampOf("")) {
+      // Typed before the file was ever shown; a comment alone counts.
       fe.retryAfterRead = false
       fe.conflictStamp = fe.stamp
       fe.stamp = "missing"
@@ -422,14 +444,19 @@ Column {
       if (!fe.readAgain) { readCheck.restart(); return }
       fe.readAgain = false
       // A save waiting for its base reads past the hold that stops reloads.
-      Qt.callLater(function() { if (fe.retryAfterRead) fe.read(); else fe.reload() })
+      Qt.callLater(function() { if (fe.retryAfterRead || fe.reloading) fe.read(); else fe.reload() })
     }
     stdout: StdioCollector {
       onStreamFinished: {
         if (reader.gen !== fe.saveGen || reader.forTarget !== fe.target ||
-            (fe.holding && !fe.retryAfterRead && !fe.checkDraft)) { reader.answered = true; return }
+            (fe.holding && !fe.retryAfterRead && !fe.checkDraft && !fe.reloading)) { reader.answered = true; return }
         // An edit began while this read ran: read again once it ends.
-        if (box.editing && !fe.retryAfterRead) { reader.answered = true; fe.reloadWanted = true; return }
+        if (box.editing && !fe.retryAfterRead) {
+          reader.answered = true
+          fe.reloading = false           // typing again: Reload is still there to press
+          fe.reloadWanted = true
+          return
+        }
         var d
         try { d = JSON.parse(String(text)) } catch (e) { return }
         var f = ((d || {}).files || {})[fe.file]
@@ -525,6 +552,8 @@ Column {
     interval: 300
     onTriggered: if (!writer.answered && !writer.running && writer.session === fe.session) {
       writer.answered = true
+      // As after a refusal: what waited behind it is the newest text.
+      if (fe.hasQueued) { fe.unsaved = fe.queued; fe.hasQueued = false; fe.queued = "" }
       fe.note = "Not saved: the agentvoice command could not be run."
     }
   }
@@ -722,7 +751,7 @@ Column {
       focusable: true
       foreground: fe.foreground
       fontFamily: fe.fontFamily
-      onClicked: fe.showTheirs()
+      onClicked: fe.reloadTheirs()
     }
   }
 }

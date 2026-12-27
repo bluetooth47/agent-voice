@@ -126,9 +126,9 @@ Column {
     else if (x + table.colWidth > head.contentX + head.width)
       head.contentX = Math.max(0, x + table.colWidth - head.width)
   }
-  function openNote(home, name) {
+  function openNote(home, name, draft) {
     actionNote = ""
-    if (editor.openNote(home, name)) Qt.callLater(editor.focusFirst)
+    if (editor.openNote(home, name, draft)) Qt.callLater(editor.focusFirst)
   }
   function lock(n) {
     if (locker.running) return
@@ -364,7 +364,7 @@ Column {
           foreground: ng.foreground
           fontFamily: ng.fontFamily
           onClicked: modelData.creating ? editor.startNew(modelData.home)
-                                        : ng.openNote(modelData.home, modelData.name)
+                                        : ng.openNote(modelData.home, modelData.name, modelData.id)
         }
       }
     }
@@ -392,11 +392,21 @@ Column {
       text: reading.got === null && reading.error === "" ? "Reading…"
             : reading.got !== null && ng.all.length === 0 ? "No notes yet."
             : ng.query !== "" && ng.rows.length === 0 ? "No note matches."
-            : reading.listError !== "" ? "Earlier notes and other files could not be read: " + reading.listError
             : ng.moreHits ? "Only the first matches are shown; type more of the words." : ""
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
       color: ng.dim
+      font.family: ng.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Text {
+      width: parent.width
+      visible: reading.listError !== ""
+      text: "Earlier notes and other files could not be read: " + reading.listError
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.urgent
       font.family: ng.fontFamily
       font.pixelSize: Style.font.bodySmall
     }

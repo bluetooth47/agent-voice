@@ -186,15 +186,21 @@ Item {
     else if (reading[key] === null || JSON.stringify(reading[key]) !== JSON.stringify(d)) reading[key] = d
   }
   component Lister: NoteRun {
+    id: lister
     property bool again: false
+    property string folder: ""           // whose it lists now
     onEnded: function(out, err) {
-      if (again) { again = false; Qt.callLater(reading.list) }
+      // Its own list only: asking for both would keep the two at it for ever.
+      if (again) {
+        again = false
+        Qt.callLater(function() { if (reading.active && lister.folder !== "") reading.listOne(lister, lister.folder) })
+      }
       if (tag.gen !== reading.wanted || (tag.folder !== reading.home && tag.folder !== "communal")) return
       var d = null
       try { d = JSON.parse(out) } catch (e) { d = null }
       reading.listed(tag.folder, d, err)
     }
   }
-  Lister { id: ownLister }
-  Lister { id: sharedLister }
+  Lister { id: ownLister; folder: reading.home }
+  Lister { id: sharedLister; folder: reading.home === "communal" || reading.home === "" ? "" : "communal" }
 }

@@ -162,7 +162,8 @@ def test_a_draft_is_let_go_in_two_places_only():
     """It leaves the list when the disk holds it (NoteDrafts.keep); or the
     person discards it, or asks for theirs instead. test_note_drafts.py drives
     the rest."""
-    assert {h for h, _ in calls_of(EDITOR, "discard")} == {"function reloadTheirs", "function close"}
+    assert {h for h, _ in calls_of(EDITOR, "discard")} == {"function close"}
+    assert {h for h, _ in calls_of(EDITOR, "giveUp")} == {"function reloadTheirs"}
     assert "splice" not in EDITOR.read_text()
     assert "commit()" in function_source(EDITOR, "leave")
     assert "editor.leave()" in scan(PANEL).nocomment
@@ -247,23 +248,26 @@ function to(kind, change, ids) {
   return q.lines.filter(function(l) { return /read by$/.test(l.label) })[0].value;
 }
 console.log(JSON.stringify([to("readers", "add", ["sora", "main"]), to("readers", "all", []), to("copy", "sora"),
-                            to("copy", "communal")]));""")
-    assert got == ["Sora", "every agent, new ones too", "Sora", "every agent, new ones too"]
+                            to("copy", "communal"), to("copy", "all")]));""")
+    # An agent's id can be "all": a copy to it is not one for every agent.
+    assert got == ["Sora", "every agent, new ones too", "Sora", "every agent, new ones too", "all"]
     assert "ids: ids || []" in function_source(MOVER, "change")
 
 
 @node
 def test_combine_is_not_done_on_notes_that_changed_under_the_question():
-    got = run_js(MOVER, ["snapshot", "recheck"], """
+    got = run_js(MOVER, ["snapshot", "recheck", "combineNotes", "combineRead"], """
 var at = {a: {rev: 1, readers: "main"}, b: {rev: 2, readers: "main"}}, note = "";
-var reading = {got: {}, readersArg: String, find: function(h, n) { return at[n] || null }};
+var confirming = null, busy = false, scope = "", combiner = {running: false};
+var reading = {got: {}, current: true, refresh: function() { this.current = false }, readersArg: String, find: function(h, n) { return at[n] || null }};
 var pendingCombine = {home: "main", names: ["a", "b"], seen: snapshot([at.a, at.b])}, out = [];
 recheck(); out.push(pendingCombine !== null);
-at.b = {rev: 3, readers: "main"}; recheck(); out.push(pendingCombine !== null, note.indexOf("changed since you were asked") > 0);
+var asked = pendingCombine; combineNotes(asked); recheck(); out.push(combiner.running);       // not on the old reading
+at.b = {rev: 3, readers: "main"}; reading.current = true; recheck();
+out.push(combiner.running, pendingCombine !== null, note.indexOf("changed since you were asked") > 0);
+asked.seen = snapshot([at.a, at.b]); pendingCombine = asked; combineNotes(asked); reading.current = true; recheck(); out.push(combiner.running);
 console.log(JSON.stringify(out));""")
-    assert got == [True, False, True]
-    fn = function_source(MOVER, "combineNotes")
-    assert fn.index("recheck()") < fn.index("combiner.command")
+    assert got == [True, False, False, False, True, True]
 
 
 def test_a_read_error_is_not_a_gone_note():

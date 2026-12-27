@@ -39,11 +39,13 @@ Column {
   // The question up: { job, title, lines, warning, confirmText }.
   property var pending: null
   property var pendingCombine: null
+  // A combine the person said yes to, waiting for one more reading.
+  property var confirming: null
   property var last: null                 // { op, text }
   property string said: ""
   property string note: ""
   // Until the answer has been judged, a moment after its command stops.
-  readonly property bool busy: runner.running || combiner.running || undoer.running ||
+  readonly property bool busy: confirming !== null || runner.running || combiner.running || undoer.running ||
                                !runner.done || !combiner.done || !undoer.done
 
   signal changed()
@@ -55,7 +57,7 @@ Column {
   spacing: Style.space(6)
 
   function label(id) { return id === "communal" ? "Communal" : reading ? reading.name(id) : String(id) }
-  function clear() { pending = null; pendingCombine = null; last = null; said = ""; note = "" }
+  function clear() { pending = null; pendingCombine = null; confirming = null; last = null; said = ""; note = "" }
 
   // Change who reads `n` (a note of the reading: home, name, readers, rev).
   // `change` is add, remove, all or each; `ids` for the first two.
@@ -95,7 +97,7 @@ Column {
   }
   function question(job, error) {
     var n = job.note
-    var every = job.change === "all" || job.change === "communal"
+    var every = job.change === (job.kind === "copy" ? "communal" : "all")     // an agent's id can be "all"
     // Who is about to get it, by name.
     var to = every ? "every agent, new ones too"
              : job.kind === "copy" ? label(job.change)
@@ -160,6 +162,7 @@ Column {
   }
   // A question about notes that have changed since is taken back, not answered.
   function recheck() {
+    if (confirming !== null) { combineRead(); return }
     var c = pendingCombine
     if (c === null || !reading || reading.got === null) return
     if (snapshot(c.names.map(function(n) { return reading.find(c.home, n) })) === c.seen) return
@@ -169,13 +172,25 @@ Column {
   Connections {
     target: mover.reading
     function onGotChanged() { Qt.callLater(mover.recheck) }
+    function onAppliedChanged() { Qt.callLater(mover.recheck) }
   }
   // The confirmed one: only ever from the Combine ToolConfirm below.
   function combineNotes(c) {
     if (c === null) return
+    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
+    if (reading.got === null) { note = "The notes cannot be read now, so nothing was combined."; return }
+    confirming = c
+    reading.refresh()
+  }
+  // The notes as they are now, after the yes: combined only if they are still
+  // what the question said.
+  function combineRead() {
+    if (reading.got !== null && !reading.current) return
+    var c = confirming
+    confirming = null
+    if (reading.got === null) { note = "The notes could not be read again, so nothing was combined."; return }
     recheck()
     if (pendingCombine === null) return
-    if (busy) { note = "Still doing the last change; press it again in a moment."; return }
     pendingCombine = null
     combiner.home = c.home
     combiner.into = c.into
