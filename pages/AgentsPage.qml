@@ -348,9 +348,9 @@ Column {
             : narrow ? cardsHeight + gap + allTile.implicitHeight : Math.max(cardsHeight, allTile.implicitHeight)
 
     // The agents with something wrong that are out of sight on one side
-    // (-1 before, 1 after): { count, wrong, urgent }.
+    // (-1 before, 1 after): { count, wrong }.
     function hidden(side) {
-      var out = { count: 0, wrong: 0, urgent: false }
+      var out = { count: 0, wrong: 0 }
       if (!overflowing) return out
       var left = strip.contentX, right = left + strip.width
       // The card the chosen one lies over is out of sight too.
@@ -369,7 +369,6 @@ Column {
         if (!under && (side < 0 ? middle >= left : middle <= right)) continue
         out.count++
         if (it.flag !== "") out.wrong++
-        if (it.problem !== "") out.urgent = true
       }
       return out
     }
@@ -407,7 +406,7 @@ Column {
       opacity: out.count > 0 ? 1 : 0.5
       label: side < 0 ? "‹" : "›"
       note: out.wrong > 0 ? "⚠ " + out.wrong : out.count > 0 ? String(out.count) : " "
-      noteColor: out.wrong > 0 ? (out.urgent ? page.s.urgent : page.s.accent) : page.s.dim
+      noteColor: out.wrong > 0 ? page.s.urgent : page.s.dim
       spoken: (side < 0 ? "Earlier agents: " : "Later agents: ") + out.count + " out of sight" +
               (out.wrong > 0 ? ", " + out.wrong + " with a problem or warning" : "")
       tip: spoken
