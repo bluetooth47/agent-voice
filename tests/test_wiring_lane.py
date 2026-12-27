@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import re
 
+import guide_points
+
 from test_settings_search import ENTRIES, FILES, PIECES, ROOT, _file_of
 from test_tour import steps
 
@@ -68,6 +70,22 @@ def test_enter_in_the_search_box_takes_the_marked_result():
     assert "if (t === search.query) return" in searched
     submitted = searched[searched.index("onSubmitted:"):]
     assert "refresh" not in submitted and "search.choose(search.current)" in submitted
+
+
+def test_an_arrow_before_the_search_pause_moves_in_the_new_list():
+    src = (ROOT / "ui" / "SettingsSearch.qml").read_text()
+    stepped = src[src.index("onStepped:"):]
+    assert stepped.index("box.text !== search.query") < stepped.index("search.current =")
+
+
+def test_the_guide_opens_the_agent_a_control_is_on():
+    named = [e for e in ENTRIES if e.get("agent") and ("key" in e or "action" in e)]
+    assert named
+    cat = guide_points.catalogue()
+    for e in named:
+        tid = "setting:" + e["key"] if "key" in e else "action:" + e["action"]
+        assert (cat[tid]["agent"], cat[tid]["scope"]) == (e["agent"], "agent-{agent}"), tid
+    assert 'String(e.agent || (e.field' in (ROOT / "ui" / "GuideView.js").read_text()
 
 
 def test_nothing_shown_or_said_names_a_place_that_is_gone():

@@ -118,6 +118,13 @@ Item {
         search.choose(search.current)
       }
       onStepped: function(d) {
+        // An arrow pressed before the pause that searches: the words typed
+        // are searched first, so the mark moves in the list they give.
+        if (box.text !== search.query) {
+          search.query = box.text
+          search.note = ""
+          search.refresh()
+        }
         if (search.results.length === 0) return
         search.current = Math.max(0, Math.min(search.results.length - 1, search.current + d))
       }

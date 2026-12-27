@@ -1859,10 +1859,10 @@ Item {
   }
   // Whether an endpoint answers for this agent ("main", "" or an id).
   function onEndpoint(id) {
-    if (id === "" || id === "main") return usingEndpoint
+    if (id === "" || id === "main") return mainOnEndpoint
     for (var i = 0; i < voiceAgents.length; i++) {
       var a = voiceAgents[i] || {}
-      if (agentId(a) === id) return String(a.endpointUrl || "") !== "" && String(a.endpointModel || "") !== ""
+      if (agentId(a) === id) return String(a.agent || "") === "endpoint"
     }
     return false
   }
@@ -1920,6 +1920,8 @@ Item {
     for (var a = target.parent; a && a !== pageLoader; a = a.parent)
       if (a.expanded === false && typeof a.flip === "function") { a.flip(); unfolded = true }
     if (unfolded && ++revealTries < 16) { revealTimer.restart(); return }
+    // There, but not drawn yet: some rows wait for what the page reads.
+    if (!shownOnScreen(target) && ++revealTries < 10) { revealTimer.restart(); return }
     revealing = null
     var shown = target
     if (!shownOnScreen(target)) {
@@ -1931,6 +1933,9 @@ Item {
                    (String(r.when || "") !== "" ? ": it is shown when " + String(r.when) + "."
                     : endpoint ? ": this agent runs on an endpoint, which has none." : ".")
       if (!shown || shown === pageLoader) shown = top
+      // The words stand under the search box: a narrow window's drawer
+      // is opened again to show them.
+      if (navNarrow) navCompact = false
     }
     flashItem = shown
     flashBox.place()
