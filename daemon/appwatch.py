@@ -128,10 +128,15 @@ def choose(kind, which, candidates):
         line = saved.plain_label(name) + " " + title
         if len(available) < 10:
             available.append(line)
+            if not which and len(available) == 10:
+                break
         if which and (which == name or which in aliases or which == t.get("address")):
             exact.append((line, t))
-        elif which and (which == title if kind == "program" else any(
-                which.casefold() in s.casefold() for s in [title, t.get("class", ""), *aliases])):
+        elif kind == "program":
+            if which and title in (which, which[:15]):
+                found.append((line, t))
+        elif which and any(
+                which.casefold() in s.casefold() for s in [title, t.get("class", ""), *aliases]):
             found.append((line, t))
     matches = exact or found
     if len(matches) == 1:
@@ -283,7 +288,11 @@ class Engine:
                     return False, why
                 if fd is not None:
                     self.handles.live[item["id"]] = fd
-            return True, "Watching " + item["id"]
+            memory = {}
+            cannot(self.world, item, memory, pictures)
+            lines = [f"Watching {item['label']} ({item['id']}). {item['until']}."]
+            lines.extend(f"{c['key']}: {c['why']}" for c in memory["cannot"])
+            return True, "\n".join(lines)
         except Locked:
             return False, "The screen is locked."
         except Pause as e:
@@ -338,7 +347,11 @@ class Engine:
         if not enabled(values, key):
             del m["pending"]
             return
-        if quiet(values, now) or now < p.get("retry", 0):
+        if quiet(values, now):
+            state(m, now, f"{phrase}; will tell you at {values['quiet'][1]}",
+                  "idle" if key == "finished" else "problem")
+            return
+        if now < p.get("retry", 0):
             if p.get("failed"):
                 state(m, now, p["failed"], "problem")
             return
@@ -355,8 +368,9 @@ class Engine:
                 sessions.verify(item["target"], m)
             if item["kind"] == "window":
                 self.unlocked()
-                if key != "stopped" and windows.locate(self, item["target"], m) is None:
-                    raise Pause("can't find the window")
+                # A closed window leaves the observation valid. A reused ID raises.
+                if key != "stopped":
+                    windows.locate(self, item["target"], m)
                 if p.get("picture") and not pictures:
                     raise Pause("window pictures are no longer allowed")
             result = send(self.world, channel, key,
@@ -580,10 +594,25 @@ def tool(name, description, props, required):
                       dict(description=description, inputSchema=schema), handle)
 
 
-tool("watch_add", "Watch a session, program, file or window. For windows give short phrases.",
-     {"kind": {"type": "string", "enum": list(UNTIL)}, "which": {"type": "string"},
+tool("watch_add", "Watch one target and notify the person. Returns its watch ID, end condition "
+     "and limitations. Use says_* only for windows.",
+     {"kind": {"type": "string", "enum": list(UNTIL),
+               "description": "Choose the type of target to watch."},
+      "which": {"type": "string", "description":
+                "Session: Claude or Codex ID or part of its title. Program: PID, process name "
+                "or user unit ending in .service. Window: stable ID, address or part of its title "
+                "or class. Leave empty to list choices for these kinds. File: supply an absolute "
+                "path or ~/path to the final file."},
       **{"says_" + k: {"type": "array", "maxItems": 6,
-                       "items": {"type": "string", "maxLength": 80}} for k in windows.KEYS}},
+                       "description": f"Window only. Give up to six phrases indicating {meaning}. "
+                                      "Any newly appearing phrase in the title or permitted picture "
+                                      "triggers the alert.",
+                       "items": {"type": "string", "maxLength": 80}}
+         for k, meaning in {"error": "an error", "finished": "completion",
+                            "answer": "a request for input"}.items()}},
      ["kind"])
-tool("watch_list", "List watches and their states.", {}, [])
-tool("watch_stop", "Stop a watch by its id.", {"id": {"type": "string"}}, ["id"])
+tool("watch_list", "List this agent's watches with their IDs, labels, kinds and states. "
+     "Use the ID with watch_stop.", {}, [])
+tool("watch_stop", "Stop one watch without affecting the target.",
+     {"id": {"type": "string", "description": "Watch ID returned by watch_add or watch_list."}},
+     ["id"])

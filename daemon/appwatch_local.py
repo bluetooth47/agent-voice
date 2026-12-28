@@ -80,13 +80,12 @@ def programs(world, which):
             yield dict(unit=which, invocation=u["InvocationID"], title=which)
         return
     here = boot()
-    for p in Path("/proc").iterdir():
-        if not p.name.isdecimal():
-            continue
+    pids = (int(p.name) for p in Path("/proc").iterdir() if p.name.isdecimal())
+    for pid in sorted(pids, reverse=True):
         try:
-            proc = process(p.name)
+            proc = process(pid)
             if proc:
-                yield dict(pid=int(p.name), start=proc[0], boot=here, title=proc[1])
+                yield dict(pid=pid, start=proc[0], boot=here, title=proc[1])
         except OSError:
             continue
 
@@ -224,6 +223,7 @@ def path_allowed(cfg, spec, path):
     roots = [*never, str(paths.DATA_DIR), str(paths.CONFIG_DIR)]
     denied = [Path(f) for p in roots for f in appsettings.forms(p)]
     rules = spec["settings"]["rules"]
+    permission_hook._start_clock()
     for p in dict.fromkeys(spellings(path)):
         inp = {"file_path": p}
         if any(permission_hook.private_store_check("Read", inp)) or any(
@@ -296,20 +296,21 @@ def file(world, item, memory, cycle):
         memory["moved"] = True
     if any(parts):
         memory["download"] = True
-    if not main:
+    if not any(current):
+        memory.pop("changed", None)
         if memory.get("missing"):
             return "stopped", "is gone"
-        memory["missing"] = bool(before[0])
-    else:
-        memory["missing"] = False
-        if main[2] and not any(parts):
-            if (memory.get("download") or any(before[1:])) and before[0] != main:
-                return "finished", "arrived"
-            memory.pop("download", None)
-            if elapsed(world, memory, current) >= 60:
-                if "open" not in cycle:
-                    cycle["open"] = open_files()
-                if not writing(cycle["open"], main) and file_info(t["path"]) == current:
-                    return "finished", ("stopped changing" if memory.get("moved")
-                                        else "was already there and is not changing")
+        memory["missing"] = any(before)
+        return None
+    memory["missing"] = False
+    if main and main[2] and not any(parts):
+        if (memory.get("download") or any(before[1:])) and before[0] != main:
+            return "finished", "arrived"
+        memory.pop("download", None)
+        if elapsed(world, memory, current) >= 60:
+            if "open" not in cycle:
+                cycle["open"] = open_files()
+            if not writing(cycle["open"], main) and file_info(t["path"]) == current:
+                return "finished", ("stopped changing" if memory.get("moved")
+                                    else "was already there and is not changing")
     return stuck(world, item, memory, current, "has not changed")

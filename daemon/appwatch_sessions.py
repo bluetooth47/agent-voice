@@ -158,16 +158,16 @@ def sessions():
         if host.startswith("local_") and sid not in by_cli:
             continue
         t = by_cli.setdefault(sid, dict(program="claude", id=sid, cli=sid))
-        t.update(pid=int(r["pid"]), start=str(r.get("procStart")), boot=boot())
+        t.update(pid=int(r["pid"]), start=str(r.get("procStart")), boot=boot(), last=r.get("status"))
+        if "desktop" not in t:
+            t["title"] = plain_label(r.get("name") or "") or sid
     for sid, t in by_cli.items():
         try:
             path = transcript(sid)
             title, result, mark = summary(path)
-            t.setdefault("title", title or sid)
+            if title and "desktop" not in t:
+                t["title"] = title
             t["record"] = str(path)
-            if t.get("pid"):
-                r = json.loads(read(claude_home() / "sessions" / f"{t['pid']}.json"))
-                t["last"] = r["status"]
             if t.get("last", "idle") == "idle" and result:
                 t["already"] = mark
             yield t
@@ -196,8 +196,9 @@ def held(sid):
         fields = line.split()
         if fields[1] == b"->":
             continue
-        major, minor, inode = fields[5].split(b":")
-        if int(inode) == s.st_ino and os.makedev(int(major, 16), int(minor, 16)) == s.st_dev:
+        # btrfs reports the superblock here and the subvolume in stat.
+        # An inode collision only delays reporting a lost writer.
+        if int(fields[5].rsplit(b":", 1)[-1]) == s.st_ino:
             return True
     return False
 
@@ -256,11 +257,11 @@ def claude_record(t, m):
         if gone:
             return cli, None
         raise
-    if r["sessionId"] != cli or int(r["pid"]) != pid:
+    if int(r["pid"]) != pid or not ID.fullmatch(r["sessionId"]):
         raise Pause("the session identity changed")
     if not str(r["procStart"]).isdecimal():
         raise ValueError
-    if gone or str(r["procStart"]) != proc[0]:
+    if r["sessionId"] != cli or gone or str(r["procStart"]) != proc[0]:
         return cli, None
     return cli, r
 
@@ -273,12 +274,14 @@ def session(world, item, m):
     path = Path(t["record"]) if cli == t["cli"] else transcript(cli)
     _, result, mark = summary(path)
     status = r["status"] if r else "gone"
-    if status not in ("idle", "gone") or result != DONE:
+    if status not in ("idle", "gone") or not result:
         m.pop("hold", None)
     if r:
         m["last"] = status
     if status != "busy":
         m.pop("changed", None)
+    if status == "shell":
+        return None
     if status == "waiting":
         return "answer", ("needs your permission" if r.get("waitingFor") == "permission prompt"
                           else "is asking you something")
@@ -288,13 +291,14 @@ def session(world, item, m):
         return stuck(world, item, m, [mark, hash_stamps(stamps)], "has written nothing")
     if status not in ("idle", "gone") or not result:
         raise ValueError
-    if result == DONE:
-        hold = [mark, status, r.get("statusUpdatedAt") if r else None]
-        if m.get("hold") != hold or m.get("began", 0) > world.mono():
-            m.update(hold=hold, began=world.mono())
-        if world.mono() - m["began"] < 10:
-            return None
-    elif status == "gone" and result not in (LIMIT, ERROR):
+    # The registry and transcript can cross in either order at a turn boundary.
+    hold = [mark, status, r.get("statusUpdatedAt") if r else None]
+    now = world.mono()
+    if m.get("hold") != hold or m.get("began", 0) > now:
+        m.update(hold=hold, began=now)
+    if now - m["began"] < 10:
+        return None
+    if status == "gone" and result not in (DONE, LIMIT, ERROR):
         return "stopped", (LOST if m.get("last", t.get("last")) in ("busy", "waiting", "shell")
                            else "was closed")
     return ending(result, mark == t.get("already"))
@@ -312,8 +316,8 @@ def verify(t, m):
         if str(path) != t["record"]:
             raise Pause("the thread record changed")
     elif "desktop" in t:
-        if desktop(Path(t["desktop"]))["cliSessionId"] != m.get("cli", t["cli"]):
-            raise Pause("the desktop session has changed turns")
+        if desktop(Path(t["desktop"]))["sessionId"] != t["id"]:
+            raise Pause("the desktop session changed")
     else:
         if signature(t["record"]) is None:
             raise Pause("the session record changed")

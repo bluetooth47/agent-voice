@@ -100,10 +100,12 @@ def test_quiet_hours_keep_watching_and_tell_at_their_end(w):
 
     def at(s):
         return time.strftime("%H:%M", time.localtime(w.clock.t + s))
+    end_time = at(1800)
     values(w, item, quietOn=True, quiet=[at(-600), at(1800)])
     finish(w, p)
     look(w), look(w)
     assert told(w) == [] and w.run.sent("notify-send") == [] and item in items()
+    assert status(item)["state"] == f"finished its turn; will tell you at {end_time}"
     w.engine = engine(w)                            # a restart keeps what is waiting
     look(w, 3600)
     assert told(w) == ["Something needs you"] and item not in items()
@@ -876,3 +878,206 @@ def test_two_settling_files_share_one_process_walk(w, monkeypatch):
     assert not calls
     look(w, 90)
     assert len(calls) == 1 and len(told(w)) == 2
+
+
+def test_codex_lock_on_a_different_btrfs_device(w, monkeypatch):
+    sessions = appwatch.sessions
+    folder = sessions.codex_home() / "thread-writer-locks"
+    folder.mkdir(parents=True)
+    path = folder / (THREAD + ".lock")
+    path.touch()
+    stat = path.stat()
+    minor = os.minor(stat.st_dev) + 1
+    monkeypatch.setattr(sessions, "read", lambda *args:
+                        f"1: FLOCK ADVISORY WRITE 42 00:{minor:x}:{stat.st_ino}\n".encode())
+    assert sessions.held(THREAD)
+
+
+def test_idle_can_precede_duration_and_a_prompt_can_precede_busy(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant())
+    registry(w, p, "idle")
+    look(w)
+    assert not told(w)
+    record(turn_over())
+    look(w)
+    record(user())
+    look(w)
+    registry(w, p, "busy")
+    look(w)
+    assert not told(w)
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: finished its turn"]
+
+
+def test_even_an_error_needs_ten_seconds_with_the_same_status_timestamp(w):
+    p = claude(w)
+    add(w, "session", SID)
+    record(api_error())
+    registry(w, p, "idle")
+    look(w)
+    registry(w, p, "idle")
+    look(w)
+    w.engine = engine(w)
+    look(w, 9)
+    assert not told(w)
+    w.engine = engine(w)
+    look(w, 1)
+    assert told(w) == ["Something needs you"]
+
+
+def test_shell_is_still_watching(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    finish(w, p)
+    registry(w, p, "shell")
+    look(w), look(w, 900)
+    assert not told(w) and status(item)["state"] == "watching"
+
+
+def test_terminal_name_without_custom_title(w):
+    registry(w, sleeper(w), name="Build docs")
+    record(user())
+    item = add(w, "session", SID)
+    assert items()[item]["label"] == "Build docs"
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_terminal_moves_to_another_session(w, done):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    if done:
+        record(assistant(), turn_over())
+    registry(w, p, sid=THREAD)
+    look(w)
+    assert not told(w)
+    w.engine = engine(w)
+    look(w)
+    phrase = "finished its turn" if done else "ended without finishing"
+    assert told(w) == [f"Fix the build: {phrase}"]
+
+
+def test_desktop_turn_changes_during_retry(w):
+    p = sleeper(w)
+    registry(w, p, hostSessionId="local_test")
+    record(user())
+    path = appwatch.sessions.desktops() / "a/b/local_test.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=SID)))
+    item = add(w, "session", "local_test")
+    w.run.failing.add("notify-phone")
+    finish(w, p, hostSessionId="local_test")
+    look(w), look(w)
+    assert item in items() and len(told(w)) == 1
+    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=THREAD)))
+    w.run.failing.clear()
+    look(w)
+    assert item not in items() and len(told(w)) == 2
+
+
+def test_window_retry_pauses_for_changed_identity_but_delivers_after_close(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_finished=["done"])
+    what(w, item)
+    w.run.failing.add("notify-phone")
+    w.run.clients = [window("build done")]
+    look(w)
+    w.run.failing.clear()
+    w.run.clients = [window("other", cls="other")]
+    look(w)
+    assert status(item)["state"].startswith("paused") and len(told(w)) == 1
+    w.run.clients = []
+    w.engine = engine(w)
+    look(w)
+    assert told(w) == ["build: the window now shows words you asked about"] * 2
+    assert item not in items()
+
+
+def test_never_seen_file_cannot_stall(w):
+    item = add(w, "file", "~/missing")
+    look(w), look(w, 900)
+    assert not told(w) and status(item)["state"] == "watching"
+
+
+def test_partial_download_disappears_twice(w):
+    part = w.home / "out.part"
+    part.touch()
+    item = add(w, "file", str(w.home / "out"))
+    what(w, item)
+    part.unlink()
+    look(w)
+    assert not told(w)
+    w.engine = engine(w)
+    look(w)
+    assert told(w) == ["out: is gone"]
+
+
+def test_file_check_has_a_fresh_deadline_each_poll(w, monkeypatch):
+    import permission_hook
+    item = add(w, "file", "~/out")
+    monkeypatch.setattr(permission_hook, "_places_until", 0)
+    look(w)
+    assert status(item)["state"] == "watching"
+
+
+def test_add_reports_watch_and_each_limitation(w):
+    ok, reply = w.engine.add("watcher", dict(kind="file", which="~/out"), "you")
+    assert ok
+    item, = items().values()
+    first, *lines = reply.splitlines()
+    assert all(item[k] in first for k in ("label", "id", "until"))
+    look(w)
+    reasons = status(item["id"])["cannot"]
+    assert len(lines) == len(reasons) >= 2
+    for reason in reasons:
+        assert any(reason["key"] in line and reason["why"] in line for line in lines)
+
+
+def test_watch_tool_arguments_explain_target_selection(w):
+    for name in ("watch_add", "watch_stop"):
+        props = apptools._tools[name][1]["inputSchema"]["properties"]
+        assert all(p.get("description") for p in props.values())
+    which = apptools._tools["watch_add"][1]["inputSchema"]["properties"]["which"]
+    assert all(k in which["description"].lower() for k in (*appwatch.UNTIL, "empty", "list"))
+
+
+def test_program_choices_newest_pid_first(w, monkeypatch):
+    local = appwatch.local
+    monkeypatch.setattr(local.Path, "iterdir", lambda path: iter(map(local.Path, ["9", "100", "21"])))
+    monkeypatch.setattr(local, "process", lambda pid: ("1", "worker", 0))
+    assert [t["pid"] for t in local.programs(w.engine.world, "")] == [100, 21, 9]
+
+
+def test_program_long_name_matches_linux_comm(w):
+    name = "long-running-worker"
+    target = dict(pid=42, title=name[:15])
+    assert appwatch.choose("program", name, [target]) == target
+
+
+def test_terminal_moves_on_while_finished_message_waits(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    finish(w, p)
+    w.run.failing.add("notify-phone")
+    look(w), look(w)
+    assert item in items() and len(told(w)) == 1
+    registry(w, p, sid=THREAD)
+    w.run.failing.clear()
+    w.engine = engine(w)
+    look(w)
+    assert item not in items() and len(told(w)) == 2
+
+
+def test_empty_program_listing_stops_after_ten_choices():
+    def choices():
+        for pid in range(20, 10, -1):
+            yield dict(pid=pid, title="worker")
+        pytest.fail("read past the last displayed choice")
+
+    with pytest.raises(appwatch.Pause) as result:
+        appwatch.choose("program", "", choices())
+    assert str(result.value).splitlines()[1:] == [f"{pid} worker" for pid in range(20, 10, -1)]
