@@ -65,9 +65,10 @@ MODULES = {"agentfs", "notemoves", "crew_mcp", "skillscan", "communal_import", "
            "agent_manage", "appagents", "tooldetect", "launch_extras",
            "apprules", "apptools", "app_mcp", "appservices", "appactivity",
            "appreport", "appturns", "callerword", "appindex", "appwatch", "appasks",
-           "appproposals", "app_open"}
+           "appproposals", "app_open", "appwatch_local", "appwatch_sessions", "appwatch_windows",
+           "held_report", "held_settings", "agy_guard", "agy_sandbox"}
 COMMON = {"notes", "transfer", "runtime", "cards", "chats", "collab", "audit", "try_it",
-          "appsettings"}
+          "appsettings", "hold"}
 _OURS = re.compile(r"agent-?voice", re.I)
 
 #: Commands that show, search, move or build text and files, and run none of
