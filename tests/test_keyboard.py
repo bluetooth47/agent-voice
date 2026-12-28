@@ -85,7 +85,11 @@ CURSOR_CONTROLS = {"ui/SegmentedChoice.qml", "ui/TabStrip.qml", "ui/ToggleChips.
 # The permission card's two allows stay pointer-only, so a keypress meant for
 # something else can never approve a card; Deny is reachable. phaseM29notes.md
 # records it as an open issue.
-POINTER_ONLY_ALLOWS = {('Settings.qml', '"Allow once"'), ('Settings.qml', '"Allow all in this chat"')}
+POINTER_ONLY_ALLOWS = {('Settings.qml', '"Allow once"'), ('Settings.qml', '"Allow all in this chat"'),
+                       # The yes, and the second yes, to a change an application
+                       # agent proposes: the same card, the same reason. Their
+                       # words depend on how many settings it changes.
+                       ('ui/AppProposal.qml', '')}
 
 
 def test_every_button_is_an_actionbutton():
