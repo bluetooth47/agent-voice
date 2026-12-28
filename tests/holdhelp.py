@@ -109,6 +109,16 @@ def forge_choices(w, agent, key=h.KEY, **values):
     os.chmod(f / "choices.json", 0o600)
 
 
+def confirm_in(env):
+    """For a test that starts a process with folders of its own: there nothing
+    counts until it is confirmed, the main agent's usual settings included."""
+    import subprocess
+    import sys
+    subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path[:0] = sys.argv[1:]; "
+                    "import holdhelp; assert holdhelp.confirm()['ok']",
+                    str(h.ROOT / "daemon"), str(h.ROOT / "tests")], env=env, check=True, timeout=60)
+
+
 def full(w):
     save(w, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": "trusted",
                           "tools": {"desktop": "on", "browser": "off"}, "skillsOff": ["x"],

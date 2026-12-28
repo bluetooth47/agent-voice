@@ -282,7 +282,7 @@ def test_a_restore_never_takes_a_wake_phrase_another_agent_has():
 
 def test_a_restored_entry_takes_the_id_its_folder_came_back_under():
     handled = FOLDERS[FOLDERS.index('what.verb === "restore"'):]
-    assert handled.index("entry.id = String(what.name)") < handled.index("saveAgents(back)")
+    assert handled.index("entry.id = String(what.name)") < handled.index("saveFromTrash(back)")
 
 
 def test_the_picker_and_the_tab_stay_bound():
