@@ -1789,11 +1789,11 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
     if not isinstance(tool_input, dict) or not isinstance(tool_name, str):
         return "", ""                       # refused later as unreadable
     try:
+        found: dict[str, str] = {}
         for cmd in _shell_commands(tool_name, tool_input) or ():
             name = _store_command(cmd, cwd)
             if name:
-                return name, f"this command names {STORE_SAID[name]}"
-        found: dict[str, str] = {}
+                found.setdefault(name, f"this command names {STORE_SAID[name]}")
         folders = _here(cwd)
         for path in _places(tool_name, tool_input):
             for folder in folders:
@@ -1835,50 +1835,67 @@ def _page_only(tool_name, tool_input) -> str:
     return ""
 
 
-#: Commands that run the one after them, for finding which program a line runs.
-_CARRIERS = {"env", "sudo", "nohup", "nice", "ionice", "time", "timeout", "stdbuf", "setsid",
-             "exec", "command", "builtin", "uv", "uvx", "run", "chronic", "doas"}
-_CARRIED = re.compile(r"-.*|\w+=.*|\d+[smhd]?")
-#: Shells, and what reads its own words as a command.
-_EVALS = {"eval", "source", "."}
+#: Commands that run the one after them, and their options that take a word of
+#: their own, for finding which program a line runs.
+_CARRIERS = {"env": "uCS", "sudo": "ugUhpCDRT", "doas": "uC", "nohup": "", "nice": "n",
+             "ionice": "cnpu", "time": "fo", "timeout": "sk", "stdbuf": "ioe", "setsid": "",
+             "exec": "a", "command": "", "builtin": "", "uv": "", "uvx": "", "chronic": ""}
+_DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+#: Code that reads one of the modules in, and a file that is one.
+_STORE_IMPORT = re.compile(r"(?:\bfrom|\bimport\w*|\brun_(?:module|path))\W[^\n;]*?(?<![\w-])(?:"
+                           + _STORE_NAMES + r")(?![\w-])")
+_STORE_FILE = re.compile(r"(?:.*/)?(?:" + _STORE_NAMES + r")\.py")
 
 
 def _carried(words: list[str]) -> list[str]:
     """`words` from the program they run on, the commands that only carry it
-    taken off. An option of theirs with a word of its own (`env -u X`, `sudo -u
-    root`) is passed over by looking for a program known here first."""
-    at = 0
-    while at < len(words) and (shell_reader._base(words[at]) in _CARRIERS
-                               or at and _CARRIED.fullmatch(words[at])):
-        at += 1
-    if at and at < len(words) and words[at - 1].startswith("-"):
-        known = next((i for i in range(at, len(words)) if _known_program(words[i])), at)
-        at = known
-    return words[at:]
+    taken off with their own options."""
+    while words and shell_reader._base(words[0]) in _CARRIERS:
+        carrier = shell_reader._base(words[0])
+        takes, i = _CARRIERS[carrier], 1
+        while i < len(words):
+            w = words[i]
+            if w == "--":
+                i += 1
+                break
+            if w.startswith("-") and w != "-":
+                if carrier == "command" and set(w) & {"v", "V"}:
+                    return []               # says where it is, and runs nothing
+                i += 2 if len(w) == 2 and w[1] in takes else 1
+            elif re.match(r"\w+=", w) or carrier == "uv" and w == "run":
+                i += 1
+            else:
+                break
+        if carrier == "timeout" and i < len(words) and _DURATION.fullmatch(words[i]):
+            i += 1
+        words = words[i:]
+    return words
 
 
-def _known_program(word: str) -> bool:
-    base = shell_reader._base(word)
-    return bool(_PYTHON_WORD.fullmatch(word)) or base in shell_reader.SHELLS \
-        or base in shell_reader.TEXT or base in _EVALS or base.endswith(".py")
-
-
-def _fed(c) -> str:
-    """What a command reads on its input, as far as the line says: its here-
-    documents, the files it is redirected from, and the words, files and here-
-    documents of everything piped into it."""
-    out, seen = [*c.texts, *c.targets], 0
+def _fed(c) -> tuple[list[str], list[str]]:
+    """(texts, words) a command reads on its input, as far as the line says:
+    its here-documents and the files it is redirected from, and the same of
+    everything piped into it with the words that was given."""
+    texts, words, seen = list(c.texts), list(c.inputs), 0
     while c.before is not None and seen < 64:
         c, seen = c.before, seen + 1
-        out += [*_carried(c.words)[1:], *c.texts, *c.targets]
-    return "\n".join(out)
+        texts += c.texts
+        words += c.inputs + _carried(c.words)[1:]
+    return texts, words
+
+
+def _reads_store(texts, words) -> "re.Match | None":
+    return next(filter(None, map(_STORE_IMPORT.search, [*texts, *words])), None) \
+        or next(filter(None, map(_STORE_FILE.fullmatch, words)), None)
 
 
 def _runs_store_module(cmd: str, depth: int = 0):
     """The module behind the settings page that Python is run with in this
-    command, or None: the module after `-m`, the script, the code after `-c`,
-    or a program read from its input. A file handed to another tool, and a name
-    read or searched for (`git grep appsettings`), are words."""
+    command, or None: the module after `-m`, the script, an import in the code
+    after `-c` or in what it reads as its program. A file handed to another
+    tool, a file it writes, and a name read, printed or searched for are words.
+    A reading of the line, like every check of a command here: one built to
+    hide what it runs gets past it."""
     try:
         commands = [c for c in shell_reader.read(cmd) if c.words]
     except (shell_reader.Unread, RecursionError):
@@ -1887,28 +1904,42 @@ def _runs_store_module(cmd: str, depth: int = 0):
         words = _carried(c.words)
         if not words:
             continue
-        program, rest = words[0], words[1:]
-        base, m = shell_reader._base(program), None
-        if _PYTHON_WORD.fullmatch(program):
-            m = _python_store_module(rest, _fed(c))
-        elif base in shell_reader.SHELLS | _EVALS and depth < 4:
-            # `-c TEXT` alone is a command; what follows it is that one's data.
-            i = next((i for i, w in enumerate(rest) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)),
-                     len(rest))
-            text = " ".join(rest) if base == "eval" else \
-                rest[i + 1] if i + 1 < len(rest) else \
-                "" if any(not w.startswith("-") for w in rest) else _fed(c)
-            m = _runs_store_module(text, depth + 1) if text else None
-        elif program.endswith(".py"):
-            m = _STORE_MODULES.search(base)
+        base, rest, m = shell_reader._base(words[0]), words[1:], None
+        if _PYTHON_WORD.fullmatch(words[0]):
+            m = _python_store_module(rest, c)
+        elif base == "eval" or base in shell_reader.SHELLS:
+            texts = [" ".join(rest[1:] if rest[:1] == ["--"] else rest)] if base == "eval" \
+                else _shell_text(rest, c)
+            m = next(filter(None, (_runs_store_module(x, depth + 1) for x in texts if x)), None) \
+                if depth < 4 else None
+        elif words[0].endswith(".py"):
+            m = _STORE_FILE.fullmatch(words[0])
         if m:
             return m
     return None
 
 
-def _python_store_module(args: list[str], fed: str):
+def _shell_text(args: list[str], c) -> list[str]:
+    """The commands a shell started with `args` runs, as far as they are in the
+    line: the word after its options when one of them is `-c`, and otherwise
+    what it reads on its input when it is given no script."""
+    i, text, fed = 0, False, False
+    while i < len(args) and args[i][:1] in ("-", "+") and args[i] not in ("-", "--"):
+        w = args[i]
+        text, fed = text or not w.startswith("--") and "c" in w, fed or w == "-s"
+        i += 2 if w[-1:] in "oO" and not w.startswith("--") else 1
+    i += i < len(args) and args[i] in ("-", "--")
+    if text:
+        return args[i:i + 1]
+    if i < len(args) and not fed:
+        return []
+    texts, words = _fed(c)
+    return [*texts, *words]
+
+
+def _python_store_module(args: list[str], c):
     """The module of the settings page `python ARGS` runs or imports, or None.
-    `fed`: what it reads when it is given no program."""
+    `c`: the command, for what it reads when it is given no program."""
     i = 0
     while i < len(args):
         w = args[i]
@@ -1920,14 +1951,16 @@ def _python_store_module(args: list[str], fed: str):
             continue
         m = re.fullmatch(r"-[bBdEiIOPqsSuvx]*([cm])(.*)", w, re.S)
         if m:
-            return _STORE_MODULES.search(m.group(2) or (args[i + 1] if i + 1 < len(args) else ""))
+            what = m.group(2) or (args[i + 1] if i + 1 < len(args) else "")
+            return _STORE_IMPORT.search(what) if m.group(1) == "c" else _STORE_MODULES.search(what)
         if re.fullmatch(r"-[A-Za-z]*[Vh?][A-Za-z]*|--version|--help(?:-\w+)?", w):
             return None
-        if w.startswith("-") and w != "-":
-            i += 1
-            continue
-        return _STORE_MODULES.search(fed if w == "-" else shell_reader._base(w))
-    return _STORE_MODULES.search(fed)
+        if w == "-":
+            break
+        if not w.startswith("-"):
+            return _STORE_FILE.fullmatch(w)
+        i += 1
+    return _reads_store(*_fed(c))
 
 
 def _store_denial(why: str) -> tuple[str, str]:

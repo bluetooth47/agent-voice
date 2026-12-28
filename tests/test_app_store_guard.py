@@ -233,7 +233,9 @@ def test_a_call_that_reaches_both_is_judged_by_the_index(world, monkeypatch, ask
             ("Grep", {"x": str(mine), "path": str(index.parent), "pattern": "x"}),
             ("Grep", {"path": str(world.home / "both"), "pattern": "x"}),
             ("Bash", {"command": "cat app-agents/file-agent/choices.json app-index/index.db"}),
-            ("Bash", {"command": "cat $X/app-agents/a $X/app-index/b"})):
+            ("Bash", {"command": "cat $X/app-agents/a $X/app-index/b"}),
+            ("Read", {"command": f"cat {mine}", "file_path": str(index)}),
+            ("Bash", {"command": f"cat {mine}", "script": f"cat {index}"})):
         assert hook.decide(tool, args, SID)[0] == "deny", (tool, args)
     assert asked == []
 
@@ -279,9 +281,22 @@ def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monke
                                  "echo 'appsettings.py is a file' && python3 < check.py",
                                  "echo 'appsettings is a module'; echo 'print(42)' | python3",
                                  "cat docs/appsettings.md > /dev/null && python3 < check.py",
-                                 "printf '%s' appsettings && python3 - < check.py"])
-def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
-    """Mutation: _page_only by the bare name."""
+                                 "printf '%s' appsettings && python3 - < check.py",
+                                 "python3 - <<'EOF' > appsettings.json\nimport json\nEOF",
+                                 "python3 < build.py > appreport.txt",
+                                 "echo 'print(1)' | python3 2> appservices.err",
+                                 "bash <<'EOF' > appsettings.py\necho x\nEOF",
+                                 "env -i pyright daemon/appsettings.py",
+                                 "env -u CI pre-commit run --files daemon/appsettings.py",
+                                 "stdbuf -oL pyright daemon/appsettings.py",
+                                 "nice -- pylint daemon/appsettings.py", "command -v appsettings.py",
+                                 "python3 -c 'import json; json.load(open(\"appsettings.json\"))'",
+                                 "bash scripts/check.sh -c 'python3 daemon/appsettings.py'"])
+def test_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
+    """For an application agent, and for a Trusted voice agent. Mutation:
+    _page_only by the bare name."""
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide("Bash", {"command": cmd}, SID)[0] == "allow", asked
     app(world, monkeypatch)
     assert hook.decide("Bash", {"command": cmd}, SID)[0] != "deny", asked
 
@@ -355,6 +370,14 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "python3 -Xfaulthandler -c 'import appsettings'", "python3 -Ximporttime -m appsettings",
              "python3 -Wmodule -m appsettings", "bash <<'EOF'\npython3 -m appsettings\nEOF",
              "bash <<< 'python3 -m appsettings'", "echo 'python3 -m appsettings' | bash",
+             "bash -euo pipefail <<'EOF'\npython3 -m appsettings\nEOF",
+             "bash -o pipefail <<< 'python3 -m appsettings'",
+             "echo 'python3 -m appsettings' | bash -s arg1",
+             "cat daemon/appsettings.py | PYTHONPATH=$(pwd) python3",
+             "cat daemon/appsettings.py | env PYTHONPATH=$(pwd) python3",
+             "timeout 1.5 python3 -m appsettings", "eval -- 'python3 -m appsettings'",
+             "python3 -c 'import sys; import appsettings.x'",
+             "python3 -c 'import importlib; importlib.import_module(\"appsettings\")'",
              "eval 'python3 -m appsettings'", "sudo -u root python3 -m appsettings",
              "cat <<'EOF' | python3\nimport appsettings\nEOF",
              "sudo -n uv run python3 daemon/appsettings.py", "python3 - <<'E'\nimport appsettings\nE",
@@ -386,7 +409,8 @@ def test_every_new_module_is_one_a_command_is_asked_about():
     here = {p.stem for p in (pathlib.Path(hook.__file__).parent).glob("app*.py")} \
         | {"callerword"}
     here -= {"appschemas"}      # two pieces of text and no code
-    assert here <= shell_reader.MODULES, here - shell_reader.MODULES
+    known = shell_reader.MODULES | shell_reader.COMMON      # appsettings.json is .NET's too
+    assert here <= known, here - known
     for name in here - {"appagents"}:
         assert hook._MODULE.search(f"-m {name}") and hook._STORE_MODULES.search(f"{name}.py")
 

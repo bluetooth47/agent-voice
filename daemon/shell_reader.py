@@ -63,10 +63,11 @@ diagnostics keys status is-active help version""".split())
 #: names too, so they count only where Agent Voice's code is in reach.
 MODULES = {"agentfs", "notemoves", "crew_mcp", "skillscan", "communal_import", "rename_ids",
            "agent_manage", "appagents", "tooldetect", "launch_extras",
-           "appsettings", "apprules", "apptools", "app_mcp", "appservices", "appactivity",
+           "apprules", "apptools", "app_mcp", "appservices", "appactivity",
            "appreport", "appturns", "callerword", "appindex", "appwatch", "appasks",
            "appproposals", "app_open"}
-COMMON = {"notes", "transfer", "runtime", "cards", "chats", "collab", "audit", "try_it"}
+COMMON = {"notes", "transfer", "runtime", "cards", "chats", "collab", "audit", "try_it",
+          "appsettings"}
 _OURS = re.compile(r"agent-?voice", re.I)
 
 #: Commands that show, search, move or build text and files, and run none of
@@ -109,6 +110,7 @@ class Command:
         self.words: list[str] = []
         self.texts: list[str] = []          # heredocs and here-strings
         self.targets: list[str] = []        # where a redirect goes
+        self.inputs: list[str] = []         # those of them it reads from
         self.before: Command | None = None  # the command piped into this one
 
 
@@ -132,7 +134,8 @@ class _Parser:
         self.nested = depth
         self.grown = 0                      # characters the variables have put in
         self.after = ""
-        self.piped = False                  # a | stands before the command being read
+        #: The command before the | the one being read stands behind.
+        self.pipe_from: Command | None = None
 
     # --- pieces ---------------------------------------------------------------
 
@@ -403,8 +406,7 @@ class _Parser:
             self.set_here -= set(w[1:])
             self.maybe -= set(w[1:])
         if self.cur.words or self.cur.texts or self.cur.targets:
-            self.cur.before = self.out[-1] if self.piped and self.out else None
-            self.piped = False
+            self.cur.before, self.pipe_from = self.pipe_from, None
             self.out.append(self.cur)
         self.cur = Command()
 
@@ -447,6 +449,8 @@ class _Parser:
             self.cur.texts.append(" ".join(words))
         else:
             self.cur.targets += words
+            if op in ("<", "<>"):
+                self.cur.inputs += words
 
     def parse(self) -> list[Command]:
         s = self.s
@@ -477,8 +481,9 @@ class _Parser:
                 self.i += len(self.after)
                 self.parens = max(0, self.parens + {"(": 1, ")": -1}.get(c, 0))
                 self._end()
-                if c == "|" or c == ";" or self.after in ("&&", "||"):
-                    self.piped = c == "|" and self.after != "||"
+                if c in "|;" or self.after == "&&":
+                    self.pipe_from = self.out[-1] if c == "|" and self.after != "||" \
+                        and self.out else None
             else:
                 words, quoted = self._word()
                 self._take(words, quoted)
