@@ -220,6 +220,18 @@ def pytest_terminal_summary(terminalreporter):
 
 
 @pytest.fixture(autouse=True)
+def _no_services_left_running():
+    """`Daemon.run` starts the application agents' services and only
+    wake_listen.main stops them, so a test that drives run() would leave their
+    threads going: the real watch engine, on the real clock, polling every later
+    test's watches (nine red in one full run, 2026-12-28)."""
+    yield
+    services = sys.modules.get("appservices")
+    if services is not None:
+        services.stop()
+
+
+@pytest.fixture(autouse=True)
 def _no_runner_argv(monkeypatch):
     """sys.argv is who the permission hook, the crew server and the desktop
     server guard: program, agent id, and for an application agent a caller
