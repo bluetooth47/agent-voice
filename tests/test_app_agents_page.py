@@ -120,7 +120,7 @@ APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry"
                "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
                "unsent", "sending", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
                "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement",
-               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated", "holdState", "waitsFor", "counted", "holdOver", "nameOf")
+               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated", "holdState", "waitsFor", "counted", "changeable", "holdOver", "nameOf")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -502,9 +502,9 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   say: function() {{}}, refresh: function() {{}} }};
 var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated", "holdState", "waitsFor", "counted")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated", "holdState", "waitsFor", "counted", "changeable")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","holdState","waitsFor","counted","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","holdState","waitsFor","counted","changeable","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -1329,6 +1329,15 @@ def test_a_program_or_a_switch_nobody_confirmed_is_not_carried_on():
     del row["hold"]
     row["granted"]["level"] = "edits"
     assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == "edits"
+
+
+@needs_node
+def test_before_the_first_list_is_confirmed_a_small_change_throws_no_level_away_and_approve_still_starts_low():
+    e, row = _waiting("held")
+    for state, level in (("first", "edits"), ("lost", "edits"), ("ok", "ask"), ("new", "ask")):
+        got = approve_js(f"page.report = {{ hold: {{ state: '{state}' }} }}; setListen('file-agent', false);"
+                         "var result = counted('file-agent').level;", [e], [row])
+        assert (got["puts"][0][1][0]["level"], got["result"]) == (level, "ask"), state
 
 
 @needs_node

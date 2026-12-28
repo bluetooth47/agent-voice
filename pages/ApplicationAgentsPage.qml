@@ -292,6 +292,14 @@ Column {
     if (any === null || !any.on) delete out.askAnyway
     return out
   }
+  // Where a small change starts from. Before the first list is confirmed nothing
+  // counts yet, so `counted` would throw away every level the person ever gave:
+  // then the entry stays as it is, and the list still asks about all of it (a
+  // save confirms only the field that was changed).
+  function changeable(id) {
+    var h = page.report ? page.report.hold : null
+    return h && ["first", "lost"].indexOf(h.state) >= 0 ? entryOf(id) : page.counted(id)
+  }
   // `e` read from the file just now, with what doesn't count taken from it.
   function holdOver(e, c) {
     if (c === null) return e
@@ -547,7 +555,7 @@ Column {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
         // The file as it is now, but never what of it still waits.
-        var copy = page.withValue(page.holdOver(e, page.counted(x.id)), x.key, x.value)
+        var copy = page.withValue(page.holdOver(e, page.changeable(x.id)), x.key, x.value)
         var next = withEntry(list, copy)
         // An agent no longer listed as approved is left out of what is written.
         if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }
@@ -586,7 +594,7 @@ Column {
       page.edits = page.edits.filter(function(x) { return x.id !== id || x.key !== key }).concat([{ id: id, key: key, value: value, fingerprint: e.fingerprint, at: Date.now() }])
       return
     }
-    writeApprovals(withEntry(page.approvals, page.withValue(page.counted(id), key, value)), undefined, id)
+    writeApprovals(withEntry(page.approvals, page.withValue(page.changeable(id), key, value)), undefined, id)
   }
   function setListen(id, on) { setEntry(id, "listen", on === true) }
   // The level the person grants: what it asks, or lower.
