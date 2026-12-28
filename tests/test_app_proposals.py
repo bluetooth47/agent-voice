@@ -493,6 +493,12 @@ def test_accept_itself_wants_the_second_yes(talk):
     for loosen in (False, None, 1, "yes"):
         assert appsettings.accept(FILE, got, loosen)["code"] == "loosens"
     assert appsettings.accept(FILE, got, True)["ok"]
+    # A switch is no rule, so nothing after this check would ask again.
+    by_hand(talk, NOTES, useFiles=False)
+    got = appsettings.propose(NOTES, w2.fp(talk.world, NOTES), {"useFiles": True})
+    before = file_of(talk, NOTES)
+    assert appsettings.accept(NOTES, got, False)["code"] == "loosens"
+    assert file_of(talk, NOTES) == before
 
 
 # --- things that moved -----------------------------------------------------------------------------------
