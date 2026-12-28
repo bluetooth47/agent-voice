@@ -1153,81 +1153,16 @@ def grep_globs(glob: str) -> list[str]:
     return out
 
 
-def _key_listed(root: str, glob, kind) -> bool:
-    """Whether a search from the folder `root`, which is above the key,
-    with its own `glob` and `type`, would read the key: ripgrep's listing of
-    the key's own folder alone, taken from `root` so a glob with a `/`
-    means what it means to the search, every file counted (hidden and
-    ignored ones too), the glob as Claude Code runs it (grep_globs). The folder is named, never the key: ripgrep applies
-    no glob or type to a file it is handed by name. True when that listing
-    holds the key, and whenever it cannot be had (no ripgrep, an error, too
-    slow, a root that is not above the key after all): unsure is yes."""
-    key = _tool_key().resolve()
-    try:
-        if not os.path.lexists(key):
-            return False                    # nothing there to read
-        here = os.path.realpath(root)
-        rel = os.path.relpath(key.parent, here)
-        if rel == ".." or rel.startswith("../") or os.path.isabs(rel):
-            return True
-        argv = ["rg", "--files", "--hidden", "--no-ignore", "--max-depth", "1"]
-        for piece in grep_globs(glob) if glob else ():
-            argv += ["-g", piece]
-        if kind:
-            argv += ["-t", kind]
-        proc = subprocess.run(argv + ["--", rel], cwd=here, capture_output=True, text=True,
-                              timeout=SEARCH_BUDGET_S)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return True
-    if proc.returncode == 1 and not proc.stdout:
-        return False                        # rg: no file at all
-    if proc.returncode != 0:
-        return True
-    return any(os.path.basename(line) == key.name for line in proc.stdout.splitlines())
-
-
 def _key_search(tool_name: str, tool_input, cwd=None) -> str:
     """Why this content search could return the fingerprint key's bytes,
-    "" when it is no content search or would not. A search from the key's
-    folder or above it (its `path`, as written or resolved) is judged by
-    what it would read, its glob and type applied (_key_listed); a glob
-    whose own fixed part starts elsewhere at or above the key, or a search
-    whose places cannot be read, is a why: unsure is yes."""
+    "" when it is no content search or would not: judged as the private
+    folders are (_folder_search). One that cannot be judged is a why."""
     if tool_name not in CONTENT_SEARCH or not isinstance(tool_input, dict):
         return ""
-    key = _tool_key()
-    said = f"this search would read the approvals' key ({key})"
     try:
-        written, real = Path(os.path.normpath(key)), key.resolve()
-
-        def above(form: str) -> bool:
-            w, r = Path(os.path.normpath(form)), _resolved(form)
-            return w == written or w in written.parents or r == real or r in real.parents
-
-        glob, kind = tool_input.get("glob"), tool_input.get("type")
-        if (glob is not None and not isinstance(glob, str)) or \
-                (kind is not None and not isinstance(kind, str)):
-            return "this search's glob or type is not text, and it could read the approvals' key"
-        for folder in _here(cwd):
-            roots = _search_roots(tool_name, tool_input, folder)
-            start = [Path(os.path.normpath(f)) for f in _forms(roots[0])]
-            for i, base in enumerate(roots):
-                for form in _forms(base):
-                    if not above(form):
-                        continue
-                    if _key_path(form):
-                        return said
-                    if i == 0:
-                        if _key_listed(form, glob or None, kind or None):
-                            return said
-                        continue
-                    # A glob's fixed part: one under the search's own folder
-                    # is what the listing above judged, glob and all; one
-                    # that starts elsewhere (absolute, `~`, `..`) is not.
-                    b = Path(os.path.normpath(form))
-                    if not any(b == s or s in b.parents for s in start):
-                        return said
-        return ""
+        key = _tool_key()
+        return f"this search would read the approvals' key ({key})" \
+            if _folder_search(tool_name, tool_input, cwd, key) else ""
     except _Unjudged as e:
         return f"where this search reads cannot be checked ({e}), and it could read the approvals' key"
     except (OSError, ValueError, RuntimeError):
@@ -1319,163 +1254,83 @@ def _is_sweep_lock(form: str) -> bool:
         return True
 
 
-def _above_trash(form: str, t: Path | None = None) -> bool:
-    """True when the folder `form`, as written or resolved, holds the trash
-    (or the folder `t`) somewhere beneath it. Unsure is yes."""
-    try:
-        t = t if t is not None else _trash()
-        written = Path(os.path.normpath(os.path.join(os.getcwd(), form)))
-        if written in Path(os.path.normpath(t)).parents:
-            return True
-        return _resolved(form) in t.resolve().parents
-    except (OSError, ValueError, RuntimeError):
-        return True
+#: How long the checks of the trash and the private folders may take in all,
+#: for one call: past it the call is refused. Well inside the time Claude Code
+#: gives a hook, so the answer is always this file's own.
+PLACES_BUDGET_S = 10.0
+#: And how long after the hook began they must be done once a card has been
+#: waited for.
+PLACES_LATEST_S = 57.0
+_places_until: float | None = None
 
 
-def _trash_listed(root: str, globs, kind, t: Path | None = None) -> bool:
-    """Whether a search from the folder `root`, which is above the trash (or
-    the folder `t`),
-    with its own globs and type, would reach any file in it: ripgrep's
-    listing of the trash alone, taken from `root` resolved (a link to the
-    agents' folders lists them) so a glob with a `/` means what it means to
-    the search, every file counted (hidden and ignored ones too), no link
-    followed inside (Claude Code's Glob and Grep follow none inside the
-    tree they search). True when that listing holds anything, and whenever
-    it cannot be had (no ripgrep, an error, too slow, a root that is not
-    above the trash after all): unsure is yes."""
-    t = t if t is not None else _trash()
-    try:
-        if not os.path.lexists(t):
-            return False                    # nothing there to reach
-        here = os.path.realpath(root)
-        rel = os.path.relpath(os.path.realpath(t), here)
-        if rel == ".." or rel.startswith("../") or os.path.isabs(rel):
-            return True
-        argv = ["rg", "--files", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
-        for piece in globs or ():
-            argv += ["-g", piece]
-        if kind:
-            argv += ["-t", kind]
-        proc = subprocess.run(argv + ["--", rel], cwd=here, capture_output=True, text=True,
-                              timeout=SEARCH_BUDGET_S)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return True
-    if proc.returncode == 1 and not proc.stdout:
-        return False                        # rg: no file at all
-    return True                             # a file listed, or an error: yes
+def _start_clock(after_card: bool = False) -> None:
+    """The time for this call's checks of places starts now: decide(), and
+    again once a card is answered."""
+    global _places_until
+    _places_until = time.monotonic() + PLACES_BUDGET_S
+    if after_card and _HOOK_STARTED is not None:
+        _places_until = min(_places_until, _HOOK_STARTED + PLACES_LATEST_S)
 
 
-def _glob_splits(root: str, pattern: str) -> list[tuple[str, str]]:
-    """For a Glob `pattern` searched from `root`: (the folder each pattern
-    it stands for reads from, what is globbed from there), as Claude Code's
-    Glob runs it -- the pattern's fixed part (absolute, `~`, or under
-    `root`) becomes ripgrep's folder and the rest its `--glob` (G1 round 1:
-    an absolute pattern judged with its own glob, not with none). A segment
-    with a backslash ends the fixed part, so ripgrep's escapes are judged
-    as its glob. A rest of "" is a pattern with no wildcard: that one path.
-
-    And each as ripgrep is handed it, since a glob means more than its path
-    (Gemini's review, 2026-12-27; exclusions.glob_roots reads it the same): one
-    with no `/` matches at any depth (`index.db`, or the name an absolute path
-    ends in; one that ends in `/` names nothing, and lists it all), one that
-    begins with `!` lists everything else, and one that begins by repeating the
-    end of the folder is searched without that when there is no such folder.
-    Raises _Unjudged as _braces and _fixed_part do."""
-    out: list[tuple[str, str]] = []
-
-    def add(folder: str, rest: str) -> None:
-        if (folder, rest) not in out:
-            out.append((folder, rest))
-    for alt in _braces(pattern):
-        alt = _tilde(alt)
-        full = alt if os.path.isabs(alt) else os.path.join(root, alt)
-        if len(full) > _PLACE_MAX:
-            raise _Unjudged(_TOO_LONG)
-        _fixed_part(full, False)            # refuses a `..` after a wildcard
-        parts = full.split("/")
-        i = 0
-        while i < len(parts) and not _GLOB_CHARS.search(parts[i]) and "\\" not in parts[i]:
-            i += 1
-        add("/".join(parts[:i]) or "/", "/".join(parts[i:]))
-        if os.path.isabs(alt):
-            if i == len(parts):
-                add("/".join(parts[:-1]) or "/", parts[-1] or "**")
-            continue
-        while alt.startswith("./"):
-            alt = alt[2:]
-        if not alt:
-            continue
-        add(root, alt)
-        segs = alt.split("/")
-        # As written, tidied as Node does it, and where it leads.
-        spelled = {root, os.path.normpath(root), os.path.realpath(root)}
-        if segs[0].casefold() in {p.casefold() for s in spelled for p in s.split("/") if p}:
-            if __name__ == "__main__":
-                sys.modules.setdefault("permission_hook", sys.modules[__name__])
-            import exclusions
-            for v in {v for s in spelled for v in exclusions._repeated_folder_variants(alt, s)}:
-                dropped = segs[:len(segs) - v.count("/")]
-                if not os.path.isdir(os.path.join(root, *dropped)):
-                    add(root, v)
-    return out
+def _in_time() -> None:
+    """Raises _Unjudged when it is up."""
+    if _places_until is not None and time.monotonic() > _places_until:
+        raise _Unjudged("it takes too long to check")
 
 
-def _trash_search(tool_name: str, tool_input: dict, cwd=None) -> str:
-    """For Glob and Grep: where this search reaches the trash ("" when it
-    does not): a folder it reads from in the trash, or one at or above it
-    (as written or through a link) from which the search, its globs and
-    type applied, would list a file in it. Raises _Unjudged."""
-    return _folder_search(tool_name, tool_input, cwd, None)
-
-
-def _folder_search(tool_name: str, tool_input: dict, cwd, t: Path | None) -> str:
-    """_trash_search for the folder `t`; None is the trash."""
-    for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
-        for form in _forms(base):
-            if _in_trash(form) if t is None else _in_folder(form, t):
-                return form
-            if globs is None:
-                continue                    # one path, with no wildcard: not in it
-            if _above_trash(form, t) and _trash_listed(form, globs, kind, t):
-                return form
-    return ""
-
-
-def _search_pairs(tool_name: str, tool_input: dict, cwd):
-    """(folder, globs, type) for each place this search reads from. `globs`
-    None: that one path, or a place the listing from another judges. Each
-    folder it runs in both as written and tidied as Node does it before
-    anything is opened: past a link, `link/..` is two places."""
+def _search_starts(tool_name: str, tool_input: dict, cwd) -> tuple[dict, str | None]:
+    """(where this search starts and what it takes from there, its type), as
+    glob_reach has them: judged by the real folders it could start in, and by
+    its pattern only from one that holds something private. Raises _Unjudged
+    for a pattern that is not one of the few forms read there."""
+    import glob_reach
     glob, kind = tool_input.get("glob"), tool_input.get("type")
     if (glob is not None and not isinstance(glob, str)) or \
             (kind is not None and not isinstance(kind, str)):
         raise _Unjudged("its glob or type is not text")
-    pattern = tool_input.get("pattern") if tool_name == "Glob" else None
-    if tool_name == "Glob" and pattern is not None and not isinstance(pattern, str):
-        raise _Unjudged("its pattern is not text")
-    for folder in _here(cwd):
-        roots = _search_roots(tool_name, tool_input, folder)
-        root = roots[0]
-        if tool_name == "Glob":
-            pairs = [(b, [rest] if rest else None) for r in _forms(root)
-                     for b, rest in _glob_splits(r, pattern)] if pattern else [(root, [])]
-            kind_here = None
-        else:
-            pairs = [(root, grep_globs(glob) if glob else [])]
-            kind_here = kind or None
-            start = [Path(os.path.normpath(f)) for f in _forms(root)]
-            for base in roots[1:]:
-                # A glob's fixed part in the trash refuses; one under the
-                # search's folder is otherwise what the listing from it
-                # judges, glob and all; one that starts elsewhere
-                # (absolute, `~`, `..`) is judged as a folder.
-                b = Path(os.path.normpath(base))
-                if not any(b == s or s in b.parents for s in start):
-                    pairs.append((base, []))
-                else:
-                    pairs.append((base, None))
-        for base, globs in pairs:
-            yield base, globs, kind_here
+    out: dict[str, list] = {}
+    try:
+        for folder in _here(cwd):
+            root = _search_roots(tool_name, tool_input, folder)[0]
+            if tool_name == "Glob":
+                begun = glob_reach.glob_starts(root, _tilde(tool_input.get("pattern") or ""),
+                                               _in_time)
+            else:
+                begun = glob_reach.grep_starts(root, grep_globs(glob) if glob else [])
+                if glob and _ELSEWHERE.search(glob):
+                    # A glob that names a place of its own. ripgrep only looks for
+                    # it in the folder searched (`/*.py` is `*.py` at its top); a
+                    # reader that went there instead would find these.
+                    for piece in grep_globs(glob):
+                        if piece.startswith("!"):
+                            continue
+                        for at, rests in glob_reach.glob_starts(
+                                root, _tilde(piece), _in_time).items():
+                            if at != "/":
+                                begun.setdefault(at, []).extend(rests)
+            for at, rests in begun.items():
+                out.setdefault(at, []).extend(rests)
+    except glob_reach.Unread as e:
+        raise _Unjudged(str(e)) from None
+    # A file a glob asks for comes back whatever the type (ripgrep's order).
+    asked = tool_name == "Glob" or any(not g.startswith("!") for g in grep_globs(glob or ""))
+    return out, None if asked else kind or None
+
+
+#: A Grep glob with a piece that starts at `/` or `~`, or climbs.
+_ELSEWHERE = re.compile(r"(?:^|[\s,{])[/~]|\.\.")
+
+
+def _folder_search(tool_name: str, tool_input: dict, cwd, place: Path) -> str:
+    """For Glob and Grep: the folder from which this search could return a file
+    of `place`, "" when it could not. Raises _Unjudged."""
+    import glob_reach
+    begun, kind = _search_starts(tool_name, tool_input, cwd)
+    try:
+        return glob_reach.reached(begun, kind, str(place), _in_time)
+    except glob_reach.Unread as e:
+        raise _Unjudged(str(e)) from None
 
 
 #: The most places one word may stand for, over every folder it is joined
@@ -1607,17 +1462,24 @@ def trash_check(tool_name, tool_input, cwd=None) -> tuple[str, bool]:
                 for folder in folders:
                     at = path if os.path.isabs(path) else os.path.join(folder, path)
                     for form in _forms(at):
+                        _in_time()
                         if _in_trash(form):
                             return f"this reaches {TRASH_SAID} ({path[:200]})", False
+                        if _second_name(form, [_trash()]):
+                            return (f"this is another name for a file in {TRASH_SAID} "
+                                    f"({path[:200]})"), False
                         if _is_sweep_lock(form):
                             return f"this reaches Agent Voice's sweep lock ({path[:200]})", False
             if tool_name in SEARCHES:
-                where = _trash_search(tool_name, tool_input, cwd)
+                where = _folder_search(tool_name, tool_input, cwd, _trash())
                 if where:
                     return (f"this search would reach {TRASH_SAID} "
                             f"({_trash()}) from {where[:200]}; search a narrower folder "
                             "that does not hold it, or give a glob or type its files do not "
                             "match"), False
+                if _linked_search(tool_name, tool_input, cwd, [_trash()]):
+                    return ("this search would reach another name for a file in "
+                            f"{TRASH_SAID}"), False
         except _Unjudged as e:
             return f"{e}, so whether it reaches {TRASH_SAID} cannot be told", True
         return "", False
@@ -1668,14 +1530,15 @@ def _stores() -> list[Path]:
     return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, RUNTIME_DIR / "prompts"]
 
 
-def _second_name(form: str) -> list[str]:
-    """The stores that hold the file `form` under another name too: a hard link has no path that leads back. Only a file with more
+def _second_name(form: str, folders=None) -> list[str]:
+    """Which of `folders` (the stores) hold the file `form` under another name too: a hard link has no path that leads back. Only a file with more
     than one name is looked for."""
     try:
         st = os.stat(form)
     except OSError:
         return []
-    return _is_second(st, [(d.name, _linked(d)) for d in _stores()]) if st.st_nlink > 1 else []
+    return _is_second(st, [(d.name, _linked(d)) for d in folders or _stores()]) \
+        if st.st_nlink > 1 else []
 
 
 def _is_second(st, linked) -> list[str]:
@@ -1688,7 +1551,7 @@ def _is_second(st, linked) -> list[str]:
 
 def _linked(folder: Path) -> set[tuple[int, int]] | None:
     """The files under `folder` that have a second name somewhere; None when
-    not all of it could be looked at (an error, more than 4096 entries)."""
+    not all of it could be looked at (an error, more than 20,000 entries)."""
     out, seen, todo = set(), 0, [str(folder)]
     while todo:
         try:
@@ -1701,7 +1564,7 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
             with it as entries:
                 for e in entries:
                     seen += 1
-                    if seen > 4096:
+                    if seen > SEARCH_FILE_CAP:
                         return None
                     try:
                         if e.is_dir(follow_symlinks=False):
@@ -1717,51 +1580,28 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
     return out
 
 
-def _linked_search(tool_name: str, tool_input: dict, cwd) -> set[str]:
-    """The stores a file of which this search would reach under another name.
+def _linked_search(tool_name: str, tool_input: dict, cwd, folders=None) -> set[str]:
+    """Which of `folders` (the stores) hold a file of which this search would reach under another name.
     Its own files are looked at only when some private file has a
     second name, or they could not all be seen. Raises _Unjudged when what it
     would reach cannot be listed."""
-    linked = [(name, held) for name, held in ((d.name, _linked(d)) for d in _stores())
+    linked = [(name, held) for name, held in ((d.name, _linked(d)) for d in folders or _stores())
               if held is None or held]
     if not linked:
         return set()
     out: set[str] = set()
-    # The bounded listing of the excluded-paths check, which needs this very
-    # module's lists: handed it, as exclusion_refusal does.
-    if __name__ == "__main__":
-        sys.modules.setdefault("permission_hook", sys.modules[__name__])
-    import exclusions
-    end, seen, done = time.monotonic() + SEARCH_BUDGET_S, 0, set()
-    for base, globs, kind in ((form, globs, kind) for base, globs, kind in _search_pairs(
-            tool_name, tool_input, cwd) for form in _forms(base)):
-        same = (os.path.realpath(base), None if globs is None else tuple(globs), kind)
-        if same in done:
-            continue                        # the same search from another folder
-        done.add(same)
-        extra = ["--no-ignore", "--no-messages"]
-        for piece in globs or ():
-            extra += ["-g", piece]
-        extra += ["-t", kind] if kind else []
-        root = os.path.realpath(base)
-        if globs is None or not os.path.isdir(root):
-            files = [root]                  # that one path; a folder is no file
-        else:
-            files = exclusions._rg_files(root, extra, end)
-            if not isinstance(files, list):
-                raise _Unjudged("what it would search cannot be listed, or is too much to check")
-        seen += len(files)
-        if seen > SEARCH_FILE_CAP:
-            raise _Unjudged("it searches too much to check")
-        for f in files:
-            if time.monotonic() > end:
-                raise _Unjudged("it searches too much to check")
+    import glob_reach
+    begun, kind = _search_starts(tool_name, tool_input, cwd)
+    try:
+        for f in glob_reach.returned(begun, kind, _in_time):
             try:
-                out.update(_is_second(os.stat(f), linked))
+                out.update(_is_second(os.stat(f, follow_symlinks=False), linked))
             except FileNotFoundError:
                 continue
             except OSError:
                 raise _Unjudged("a file it would search cannot be looked at") from None
+    except glob_reach.Unread as e:
+        raise _Unjudged(str(e)) from None
     return out
 
 
@@ -1833,6 +1673,7 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
             for folder in folders:
                 at = path if os.path.isabs(path) else os.path.join(folder, path)
                 for form in _forms(at):
+                    _in_time()
                     for d in _stores():
                         if _in_folder(form, d):
                             found.setdefault(d.name, f"this reaches {STORE_SAID[d.name]} "
@@ -4448,6 +4289,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     global _GATE_SEEN, _CODE, _CWD_SEEN
     _CODE = ""
     _CWD_SEEN = cwd
+    _start_clock()
     tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process
     # launched as an application agent with a caller that is absent, empty,
@@ -4789,6 +4631,7 @@ def _no_longer(tool_name, tool_input) -> str:
         return ""
     if gate.refusal:
         return gate.refusal
+    _start_clock(after_card=True)
     cwd = _CWD_SEEN
     return (_init_verdict()[0] or trash_check(tool_name, tool_input, cwd)[0]
             or private_store_check(tool_name, tool_input, cwd)[1]

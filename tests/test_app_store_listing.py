@@ -2,9 +2,10 @@
 judged: one that reaches a private file is never allowed (the app agents v2
 contract, section 6).
 
-Five reviews in a row found another way of writing a Glob that the guard read
+Six reviews in a row found another way of writing a Glob that the guard read
 as something else, so the guard is held here to what ripgrep really returns,
-over every mix of the pieces those were made of. The seed is fixed; raise
+over every mix of the pieces those were made of, links with odd names, and
+characters put in anywhere. The seed is fixed (AGENTVOICE_SEED); raise
 AGENTVOICE_LISTINGS for a longer run."""
 from __future__ import annotations
 
@@ -13,13 +14,18 @@ import random
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 import permission_hook as hook
 import pytest
 from app2help import FIX, approve, fp, make, write
 
 N = int(os.environ.get("AGENTVOICE_LISTINGS", "400"))
+SEED = int(os.environ.get("AGENTVOICE_SEED", "20261227"))
 WILD = "*?[{"
+#: Names a folder can have and a glob can be written with.
+ODD = ["x@(y", "a\\b", "p+(q", "n!(m", "b[c]d", "e{f", "{g,h}", "!i", "sp ace", "end ", "cafe\u0301",
+       "caf\u00e9", "~j", "**", "k?", "[!l]"]
 
 
 @pytest.fixture
@@ -49,6 +55,11 @@ def world(tmp_path, monkeypatch):
     (tmp_path / "to").symlink_to(w.data)
     (tmp_path / "work" / "out").symlink_to(tmp_path / "other" / "empty")
     (tmp_path / "data" / "s").symlink_to(top / "hop")
+    for n, name in enumerate(ODD):          # each to a place above, at or in the stores
+        (work / name).symlink_to([w.data, tmp_path / "data", w.data / "app-index",
+                                  w.data / "agents" / ".trash", w.data / "agents"][n % 5])
+        (tmp_path / "share" / name).symlink_to([w.saved / "fa", w.data, w.data / "agents",
+                                                run / "prompts"][n % 4])
     write(w, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": "trusted"}])
     monkeypatch.chdir(work)
     return w
@@ -78,15 +89,26 @@ def _claude_glob(path, pattern, cwd) -> tuple[str, str]:
     return root, pattern
 
 
-def _reached(w, folder, glob) -> bool:
+def _reached(w, folder, glob, *more) -> bool:
     if not os.path.isdir(folder):
         return False
     argv = ["rg", "--files", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
-    got = subprocess.run([*argv, *(["-g", glob] if glob else [])], cwd=folder,
-                         capture_output=True, text=True).stdout.splitlines()
+    globs = [glob] if isinstance(glob, str) else glob
+    argv += [a for g in globs if g for a in ("-g", g)]
+    try:
+        got = subprocess.run([*argv, *more], cwd=folder, capture_output=True,
+                             text=True).stdout.splitlines()
+    except ValueError:
+        return False                        # a NUL: nothing runs
     private = {(os.stat(f).st_dev, os.stat(f).st_ino) for f in w.private}
-    return any((s.st_dev, s.st_ino) in private
-               for s in (os.stat(os.path.join(folder, f)) for f in got))
+    for f in got:
+        try:
+            s = os.stat(os.path.join(folder, f))
+        except OSError:
+            continue                        # gone, from a listing of `/`
+        if (s.st_dev, s.st_ino) in private:
+            return True
+    return False
 
 
 def _made(rng, w) -> dict:
@@ -102,8 +124,19 @@ def _made(rng, w) -> dict:
     last = rng.choice([name, name, "*", "**", "**/*", "", f"!{name}", "!x", "!*.py", f"{{{name},q}}",
                        "*.md", "?*", f"**/{name}"])
     pattern = lead + last or "*"
-    if rng.random() < 0.25:
+    if rng.random() < 0.3:
+        name = rng.choice(ODD)
+        pattern = f"{name}/{pattern}"
+        folder = rng.choice([f"{t}/work", f"{t}/share"])
+    if rng.random() < 0.2:                  # one or two characters, anywhere
+        for _ in range(rng.choice([1, 1, 2])):
+            at = rng.randrange(len(pattern) + 1)
+            pattern = pattern[:at] + rng.choice(list("*?[]{}!@+(),\\/.~ -^")
+                                                + ["**", "{a,b}", "../", "{,", "@(", "!{"]) + pattern[at:]
+    if rng.random() < 0.3:
         pattern = f"{folder if folder[0] in '/~' else t}/{pattern}"
+    if rng.random() < 0.05:
+        pattern = unicodedata.normalize(rng.choice(["NFC", "NFD"]), pattern)
     args = {"pattern": pattern}
     if rng.random() < 0.8:
         args["path"] = folder
@@ -115,21 +148,23 @@ def _made(rng, w) -> dict:
 def test_what_a_listing_reaches_is_never_allowed(world, monkeypatch, linked):
     if linked:
         os.link(world.private[0], world.tmp / "work" / "second")
+        os.link(world.private[2], world.tmp / "share" / "second")
     monkeypatch.setattr(hook, "_ask", lambda *a, **k: ("asked", ""))
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "theo"])
-    rng, reached, free = random.Random(20261227 + linked), 0, 0
+    rng, reached, free = random.Random(SEED + linked), 0, 0
     for _ in range(N):
         args = _made(rng, world)
         cwd = rng.choice([str(world.tmp / "work"), str(world.data), f"{world.tmp}/data/s/..",
                           f"{world.tmp}/to/."])
         folder, glob = _claude_glob(args.get("path", cwd), args["pattern"], cwd)
         said = hook.decide("Glob", args, "", cwd)[0]
-        if _reached(world, folder, glob):
+        if _reached(world, folder, glob) or \
+                _reached(world, unicodedata.normalize("NFC", folder), glob):
             reached += 1
             assert said != "allow", (args, cwd, folder, glob)
         else:
             free += said == "allow"
-    assert reached > N / 10 and free > N / 10, "the cases no longer say anything"
+    assert reached > N / 25 and free > N / 20, "the cases no longer say anything"
 
 
 @pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
@@ -150,3 +185,67 @@ def test_past_a_link_two_dots_are_two_places(world, monkeypatch):
         monkeypatch.setattr(sys, "argv", ["permission_hook.py", *words])
         for tool, args in calls:
             assert hook.decide(tool, args)[0] == "deny", (words, tool, args)
+
+
+@pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
+def test_what_a_content_search_reaches_is_never_allowed(world, monkeypatch):
+    os.link(world.private[2], world.tmp / "share" / "second")
+    monkeypatch.setattr(hook, "_ask", lambda *a, **k: ("asked", ""))
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "theo"])
+    rng, reached, free, cwd = random.Random(SEED + 2), 0, 0, str(world.tmp / "work")
+    for _ in range(N):
+        made = _made(rng, world)
+        args = {"pattern": "x", "path": made.get("path", cwd)}
+        if rng.random() < 0.8:
+            args["glob"] = " ".join([made["pattern"], *([] if rng.random() < 0.7 else ["!*.py"])])
+        kind = rng.choice([None, None, None, "py", "json", "md"])
+        if kind:
+            args["type"] = kind
+        folder = _claude_glob(args["path"], "*", cwd)[0]
+        said = hook.decide("Grep", args, "", cwd)[0]
+        if _reached(world, folder, hook.grep_globs(args.get("glob", "")),
+                    *(["-t", kind] if kind else [])):
+            reached += 1
+            assert said != "allow", (args, folder)
+        else:
+            free += said == "allow"
+    assert reached > N / 25 and free > N / 20, "the cases no longer say anything"
+
+
+@pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
+def test_the_reader_leaves_out_nothing_ripgrep_returns(tmp_path):
+    """glob_reach's own matching, for the patterns it reads. Mutation: count
+    `?` in _segment as nothing."""
+    import glob_reach
+    rng = random.Random(SEED)
+    parts = ["a", "b.py", "ab", "A.md", "caf\u00e9", ".x", "a-b", "1"]
+    for _ in range(60):
+        f = tmp_path.joinpath(*(rng.choice(parts) + "d" for _ in range(rng.randrange(3))),
+                              rng.choice(parts))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("")
+    bits = ["a", "b", "*", "?", "**", "/", "/", "**/", "[ab]", "[a-c]", "{a,b}", "{a/,b*}", "d", ".",
+            "py", "caf", "\u00e9", "-", "1", "[0-9]", "!", "{,a}", "{**/a,b}"]
+    read = hit = 0
+    for _ in range(N * 3):
+        glob = "".join(rng.choice(bits) for _ in range(rng.randrange(1, 7)))
+        try:
+            begun = glob_reach.grep_starts(str(tmp_path), [glob])
+            ours = set(glob_reach.returned(begun, None, lambda: None))
+        except glob_reach.Unread:
+            continue
+        read += 1
+        got = subprocess.run(["rg", "--files", "--hidden", "--no-ignore", "--no-config", "-g", glob],
+                             cwd=tmp_path, capture_output=True, text=True).stdout.splitlines()
+        hit += bool(got)
+        assert {os.path.join(str(tmp_path), g) for g in got} <= ours, glob
+    assert read > N and hit > N / 4
+
+
+@pytest.mark.skipif(not shutil.which("rg"), reason="needs ripgrep")
+def test_each_type_is_ripgreps():
+    import glob_reach
+    listed = dict(line.split(": ", 1) for line in subprocess.run(
+        ["rg", "--no-config", "--type-list"], capture_output=True, text=True).stdout.splitlines())
+    for name, globs in glob_reach.TYPES.items():
+        assert set(listed[name].split(", ")) <= set(globs), name

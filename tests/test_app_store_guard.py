@@ -4,6 +4,7 @@ private_store_check, straight after the trash check."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 
@@ -248,21 +249,6 @@ def test_a_call_that_reaches_both_is_judged_by_the_index(world, monkeypatch, ask
 
 
 @needs_rg
-def test_one_search_is_listed_once(world, monkeypatch, asked):
-    """Told of another folder to run in, an absolute search is still one."""
-    import exclusions
-    voice(world, monkeypatch, "trusted")
-    monkeypatch.setattr(hook, "_linked", lambda d: None)
-    asks = []
-    real = exclusions._rg_files
-    monkeypatch.setattr(exclusions, "_rg_files", lambda *a: asks.append(a) or real(*a))
-    (world.home / "work" / "a.py").write_text("x")
-    assert hook.decide("Grep", {"pattern": "x", "path": str(world.home / "work")}, SID,
-                       str(world.home))[0] == "allow"
-    assert len(asks) == 1
-
-
-@needs_rg
 def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monkeypatch, asked):
     import os
     monkeypatch.setattr(hook, "_linked", lambda d: None)
@@ -377,17 +363,101 @@ def test_the_agents_trash_is_read_the_same(world, monkeypatch, asked):
     assert hook.decide("Glob", {"path": str(world.data), "pattern": "other.md"}, SID)[0] == "allow"
 
 
-@pytest.mark.parametrize("pattern", ["!*.pyc", "src/!*.py", "!node_modules/**", "{*.py,!test_*.py}",
-                                     "src/*.py", "proj/**", "src/main.py", "HERE/!README.md",
-                                     "HERE/", "HERE/src/!(test).py"])
-def test_an_ordinary_listing_stays_free(world, monkeypatch, asked, pattern):
+#: What agents list every day, from a project: never a question.
+EVERY_DAY = ["*", "**", "**/*", "*.py", "**/*.py", "src/*.py", "src/**/*.py", "src/**", "src/main.py",
+             "main.py", "proj/**", "./src/*.py", "src/", "../proj/*.md", "**/*.{ts,tsx}", "{src,tests}/**/*.py",
+             "**/test_*.py", "**/*test*", "*.{js,jsx,ts,tsx,json,md}", "src/[a-m]*.py", "v[0-9].txt",
+             "file?.txt", ".github/**/*.yml", "**/.env*", "**/package.json", "docs/**/README.md",
+             "!*.pyc", "!node_modules/**", "HERE/*.py", "HERE/**/*.md", "HERE/src/main.py", "HERE/",
+             "HERE", "HERE/{src,docs}/**", "a (copy)/*.txt", "with space/*.py", "caf\u00e9/*.md",
+             "app/[id]/page.tsx", "**/node_modules/**/index.js", "a,b/*.txt"]
+
+
+@pytest.mark.parametrize("where", ["path", "cwd"])
+@pytest.mark.parametrize("pattern", EVERY_DAY)
+def test_an_ordinary_listing_stays_free(world, monkeypatch, asked, pattern, where):
+    proj = world.home / "Projects" / "proj"
+    (proj / "src").mkdir(parents=True)
+    args = {"pattern": pattern.replace("HERE", str(proj))}
+    if where == "path":
+        args["path"] = str(proj)
+    else:
+        monkeypatch.chdir(proj)
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide("Glob", args, SID, str(proj)) == ("allow", "")
+    app(world, monkeypatch)
+    assert hook.decide("Glob", args, SID, str(proj))[0] == "allow"
+    assert asked == []
+
+
+@pytest.mark.parametrize("args", [
+    {"pattern": "Projects/**/*.py"}, {"pattern": "Documents/*.md"}, {"pattern": "*/README.md"},
+    {"pattern": "~/Projects/**/*.py"}, {"pattern": "~/Downloads/*"}, {"pattern": "**/*.qml"}])
+def test_an_ordinary_listing_from_home_stays_free(world, monkeypatch, asked, args):
+    voice(world, monkeypatch, "trusted")
+    (world.home / "Projects").mkdir(exist_ok=True)
+    assert hook.decide("Glob", {**args, "path": str(world.home)}, SID) == ("allow", "")
+
+
+@pytest.mark.parametrize("pattern", [
+    "src/!*.py", "{*.py,!test_*.py}", "HERE/!README.md", "HERE/src/!(test).py", "x@(y/*", "x+(y/*",
+    "a\\\\b/*", "\\[draft\\]*.svg", "{{a,b},c}/*", "{a,b", "a}/*", "[!a]*.py", "[^a]*", "*[{]*", "[a",
+    "a]", "*/../*", "src/**.py", "[ab]{**/a,b}", "a//b/*", "a/./b*", "{/etc,src}/*", "{~/x,src}/*", " *.py", "*.py\u200b", "a\nb",
+    "HERE/!{a/b}", "~/!{a/b}", "~/!{a}/b", "~/{!a,b}", "{" + ",".join("ab" * 40) + "}", "a/" * 70 + "*"])
+def test_a_form_that_is_not_read_is_refused_with_the_reason(world, monkeypatch, asked, pattern):
+    """Whatever it might list, and wherever: guessing at these is how five
+    reviews got past. Mutation: drop any one raise in glob_reach.parse."""
     proj = world.home / "Projects" / "proj"
     (proj / "src").mkdir(parents=True)
     args = {"pattern": pattern.replace("HERE", str(proj)), "path": str(proj)}
+    for who in (lambda: voice(world, monkeypatch, "trusted"), lambda: app(world, monkeypatch)):
+        who()
+        d, why = hook.decide("Glob", args, SID)
+        assert d == "deny" and "cannot be told" in why, (d, why)
+    assert asked == []
+
+
+def test_a_check_out_of_time_is_a_refusal(world, monkeypatch, asked):
+    """Mutation: drop the raise in _in_time, or _start_clock from decide()."""
     voice(world, monkeypatch, "trusted")
-    assert hook.decide("Glob", args, SID)[0] == "allow"
+    call = ("Glob", {"pattern": "*.py", "path": str(world.home / "work")}, SID)
+    assert hook.decide(*call)[0] == "allow"
+    monkeypatch.setattr(hook, "PLACES_BUDGET_S", 0.0)
+    d, why = hook.decide(*call)
+    assert d == "deny" and "too long to check" in why
+    # And after a card, by when the hook began.
+    monkeypatch.setattr(hook, "PLACES_BUDGET_S", 10.0)
     app(world, monkeypatch)
-    assert hook.decide("Glob", args, SID)[0] == "allow"
+    hook.decide(*call)
+    assert hook._no_longer(*call[:2]) == ""
+    monkeypatch.setattr(hook, "_HOOK_STARTED", hook.time.monotonic() - hook.PLACES_LATEST_S)
+    assert "too long to check" in hook._no_longer(*call[:2])
+
+
+def test_a_folder_is_looked_for_every_way_it_may_be_opened(tmp_path):
+    """Past a link two dots are two places, and an accent may be composed on
+    the way. Mutation: drop any of the three from places()."""
+    import glob_reach
+    assert glob_reach.places("/a/l/../cafe\u0301") == [
+        "/a/l/../cafe\u0301", "/a/cafe\u0301", "/a/caf\u00e9"]
+
+
+def test_the_most_a_listing_can_ask_for_is_answered_in_time(world, monkeypatch, asked):
+    """Every bound at once, really run: 64 patterns of 60 folders that are all
+    there, over a store with thousands of files, from two folders to run in."""
+    import time
+    deep = world.home / "work"
+    os.makedirs(deep / ("a/" * 60))
+    (world.home / "l").symlink_to(deep)
+    for n in range(6000):
+        (world.data / "app-index" / f"{n}").write_text("")
+    voice(world, monkeypatch, "trusted")
+    monkeypatch.setattr(hook, "PLACES_BUDGET_S", 3.0)
+    for path in (deep, f"{world.home}/l/a/..", world.home):
+        for end in ("{" + ",".join(f"q{n}" for n in range(64)) + "}", "**/**/**/q*z", "*?" * 400 + "zz", "*0" * 400 + "z"):
+            began = time.monotonic()
+            hook.decide("Glob", {"path": str(path), "pattern": ("" if end[0] == "*" else "a/" * 60) + end}, SID, str(world.home))
+            assert time.monotonic() - began < 8
 
 
 @needs_rg
@@ -415,17 +485,31 @@ def test_ordinary_work_is_not_touched(world, monkeypatch, asked):
     assert asked == []
 
 
-def test_a_search_that_cannot_be_listed_is_refused(world, monkeypatch, asked):
+def test_a_store_that_cannot_be_looked_through_counts_as_reached(world, monkeypatch, asked):
+    """And no program is asked: one missing, killed or wrong changes nothing."""
+    import glob_reach
     app(world, monkeypatch)
-    real = hook.subprocess.run
+    call = ("Glob", {"pattern": "**/*.qqq", "path": str(world.data)}, SID)
+    assert hook.decide(*call)[0] == "allow"
+    monkeypatch.setattr(glob_reach, "ENTRIES_MAX", 0)
+    assert hook.decide(*call)[0] == "deny"
 
-    def slow(argv, *a, **k):
-        if argv[0] == "rg":
-            raise hook.subprocess.TimeoutExpired(argv, 1)
-        return real(argv, *a, **k)
-    monkeypatch.setattr(hook.subprocess, "run", slow)
-    assert hook.decide("Grep", {"pattern": "x", "path": str(world.tmp), "glob": "*.py"},
-                       SID)[0] == "deny"
+
+@pytest.mark.parametrize("tool,args", [
+    ("Glob", {"pattern": "copy.md"}), ("Glob", {"pattern": "*"}), ("Grep", {"pattern": "x"}),
+    ("Read", {"file_path": "copy.md"}), ("Grep", {"pattern": "x", "path": "copy.md"})])
+def test_another_name_for_a_file_in_the_trash_is_refused(world, monkeypatch, asked, tool, args):
+    """Mutation: drop either check of a second name in trash_check."""
+    note = world.data / "agents" / ".trash" / "old" / "note.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("x")
+    monkeypatch.setattr(hook, "AGENTS_DIR", world.data / "agents")
+    monkeypatch.chdir(world.home / "work")
+    os.link(note, "copy.md")
+    voice(world, monkeypatch, "trusted")
+    d, why = hook.decide(tool, args, SID)
+    assert d == "deny" and "another name" in why, (d, why)
+    assert hook.decide("Glob", {"pattern": "*.py"}, SID)[0] == "allow"
 
 
 PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-agent < r",
