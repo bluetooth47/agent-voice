@@ -269,6 +269,17 @@ def _own_init_marks(monkeypatch):
 
 
 @pytest.fixture
+def searches_judged(monkeypatch):
+    """The checks of a Glob or a Grep that stood before both tools were refused
+    by name to every agent (permission_hook.SEARCH_REFUSED), as if neither
+    were: they are kept behind it, for a tool that is ever let back in."""
+    from adapters.claude_code import ClaudeCode
+    monkeypatch.setattr(_hook, "SEARCH_REFUSED", frozenset())
+    monkeypatch.setattr(ClaudeCode, "APP_BUILTINS", {
+        **ClaudeCode.APP_BUILTINS, "read": ("Read", "Glob", "Grep", "NotebookRead")})
+
+
+@pytest.fixture
 def real_init_check(monkeypatch):
     """The hook's own init check, not _app_init_checked's stand-in."""
     monkeypatch.setattr(_hook, "_init_verdict", _REAL_INIT_VERDICT)

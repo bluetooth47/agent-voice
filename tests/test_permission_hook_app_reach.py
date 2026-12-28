@@ -34,6 +34,10 @@ import permission_hook as hook
 from test_app_support_claude_crew_out import REC, probe
 from test_app_support_claude_turns import no_card, run_hook, world  # noqa: F401
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 CREW_NOTE = ("this command could pass work between agents as if you had, "
              "stepping round the Crew map")
 SHELL = {"tool": "shell", "what": "Runs commands."}

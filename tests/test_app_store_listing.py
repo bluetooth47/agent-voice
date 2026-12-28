@@ -20,6 +20,10 @@ import permission_hook as hook
 import pytest
 from app2help import FIX, approve, fp, make, write
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 N = int(os.environ.get("AGENTVOICE_LISTINGS", "400"))
 SEED = int(os.environ.get("AGENTVOICE_SEED", "20261227"))
 WILD = "*?[{"

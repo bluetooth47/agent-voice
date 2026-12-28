@@ -821,6 +821,13 @@ else
   mkdir -p "$APP/ui"
   cp "$ROOT/ui/TourSteps.js" "$ROOT/ui/SettingsIndex.js" "$APP/ui/"
   cp "$ROOT/manifest.json" "$APP/"
+  # What the Guide's search reads (guide_search.GUIDE_FILES), beside the
+  # daemon for the same reason. A tree without them still installs: a guide
+  # that is not there is left out of the search.
+  mkdir -p "$APP/docs/app-agents"
+  for f in README.md docs/app-agents/recipe.md; do
+    if [[ -f "$ROOT/$f" ]]; then cp "$ROOT/$f" "$APP/$f"; fi
+  done
   cp "$ROOT/install.sh" "$ROOT/requirements.txt" \
      "$ROOT/requirements-openwakeword.txt" "$ROOT/requirements-sherpa.txt" \
      "$ROOT/models.lock" "$APP/"

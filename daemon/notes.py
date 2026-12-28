@@ -249,13 +249,30 @@ def _valid_writers(who) -> bool:
             and len(set(who)) == len(who))
 
 
+#: A stamp no larger than this, so `name@made` fits what a settings page may hold.
+MADE_MAX = 10 ** 16
+
+
+def _made(meta: dict) -> int:
+    """The stamp of a note made now: microseconds, and never one this record
+    holds. `name@made` is one note, not one name: deleted and made again it is
+    another, so a tick for the first (the rule notes.write) is not one for it."""
+    return max([time.time_ns() // 1000] + [e.get("made", 0) + 1 for e in meta.values()])
+
+
+def note_id(name: str, e: dict | None) -> str:
+    """`name@made`; 0 for a note from before there were stamps."""
+    return f"{name}@{(e or {}).get('made', 0)}"
+
+
 def _valid_entry(e, shared: bool = False) -> bool:
     def whole(v):
         return isinstance(v, int) and not isinstance(v, bool) and v >= 0
     at = e.get("at") if isinstance(e, dict) else None
     return (isinstance(e, dict)
-            and set(e) - {"writers"} == (_ENTRY | {"readers", "readers_at"} if shared else _ENTRY)
+            and set(e) - {"writers", "made"} == (_ENTRY | {"readers", "readers_at"} if shared else _ENTRY)
             and _valid_writers(e.get("writers", []))
+            and whole(e.get("made", 0)) and e.get("made", 0) < MADE_MAX
             and whole(e["rev"])
             and isinstance(e["author"], str) and bool(NAME.fullmatch(e["author"]))
             and isinstance(at, (int, float)) and not isinstance(at, bool)
@@ -417,7 +434,7 @@ def _seen(meta: dict, name: str, data: bytes | None, path: Path, floor: int = 0)
     h = _hash(data)
     if e is None:
         meta[name] = {"rev": floor + 1, "author": YOU, "at": _mtime(path), "hash": h,
-                      "tainted": shared, "locked": False}
+                      "tainted": shared, "locked": False, "made": _made(meta)}
         if shared:
             stamp = _stamp({n: x for n, x in meta.items() if n != name})
             meta[name].update(readers=[], readers_at=stamp)
@@ -426,8 +443,11 @@ def _seen(meta: dict, name: str, data: bytes | None, path: Path, floor: int = 0)
         rev = e["rev"]
         if e["hash"] == "":
             rev = max(rev, floor)
+            e["made"] = _made(meta)         # made again: another note
             if shared:
                 e.update(readers=[], readers_at=_stamp(meta), tainted=True)
+        elif any(x["hash"] == h for n, x in meta.items() if n != name):
+            e["made"] = _made(meta)         # another note, put in its place by hand
         e.update(rev=rev + 1, author=YOU, at=_mtime(path), hash=h)
         return True
     return False
@@ -653,6 +673,53 @@ def _locked_within(wait_s: float):
         yield
     finally:
         lock.__exit__(None, None, None)
+
+
+def _tick_refusal(view: _Home, name: str, reader: str, ticks) -> str:
+    """Why an agent that may change only the notes ticked for it may not change
+    this communal one; "" when it may, or when no note has the name. One it
+    does not read is answered as any other agent's would be."""
+    at = view.at(name)
+    if not at:
+        return ""
+    if not _may(view, name, reader):
+        return TAKEN
+    if note_id(name, view.entry(at[0], name)) in ticks:
+        return ""
+    return f"the person has not ticked the note {name} for you to change"
+
+
+def tick_refusal(name: str, reader: str, ticks) -> str:
+    """_tick_refusal, before anybody is asked about the write. The write itself
+    checks again, inside the lock. Cannot tell: refused."""
+    try:
+        with _locked_within(HOOK_WAIT_S):
+            return _tick_refusal(_Home(agentfs.COMMUNAL), name, reader, ticks)
+    except (OSError, AgentFsError):
+        return "whether you may change that note can't be told now"
+
+
+def _ticks(reader, caller) -> tuple["frozenset | None", list[str]]:
+    """(the notes this agent may change, None for any; who reads one it makes),
+    from its rules, its asker's and its own settings as they are now. Read here
+    and not taken from the call. Raises NotesError when they cannot be told."""
+    import apprules
+    import appsettings
+    from runtime import Config
+    cfg = Config()
+    spec = cfg.agent_by_id(reader)
+    if not isinstance(spec, dict) or spec.get("kind") != "app" or spec.get("format") != 2:
+        return None, []
+    sets, why = apprules.sets_for(cfg, spec, caller)
+    if why:
+        raise NotesError(f"you can't write it now: {why}", "denied")
+    ticks = apprules.ticked(sets)
+    if ticks is None:
+        return None, []
+    part = appsettings.does_part(spec.get("page"), "notes.place")
+    also = spec["settings"]["values"].get(part["key"]) if part else agentfs.COMMUNAL
+    return ticks, sorted({reader} | ({also} if also != agentfs.COMMUNAL and valid_reader(also)
+                                     and _has_place(also) else set()))
 
 
 def write_refusal(home: str, name: str, *, reader) -> str:
@@ -1022,7 +1089,8 @@ def _place_of(view: _Home, name: str, readers, version: str | None) -> str:
 
 
 def _write(target: str, name: str, produce, *, reader, author: str, allowed, base, kind: str,
-           check_base: bool, size: int = 0, readers=None, was=None, version: str | None = None) -> dict:
+           check_base: bool, size: int = 0, readers=None, was=None, version: str | None = None,
+           caller=None) -> dict:
     """The one write path, under the lock. `produce(old_text, entry, folder)`
     gives the new text and whether it is tainted (old_text is None when there
     is no note; entry is its record, or None).
@@ -1032,7 +1100,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
     `size`: how long the text is, where that is known before the note is.
     `check_base`: a replacing write must name the rev it was based on.
     `readers`: who reads a note the person makes (EVERY or a list). `was`:
-    who the person was shown reads it; refused when that is not so now."""
+    who the person was shown reads it; refused when that is not so now.
+    `caller`: the caller word an application agent's process was started with.
+    One that may change only ticked notes (`notes.write`) makes a new note in
+    the shared folder, for itself and whoever its settings page adds."""
     if not isinstance(author, str) or not NAME.fullmatch(author):
         raise NotesError(f"not a name for who wrote it: {author!r}")
     if allowed is not None and author == YOU:
@@ -1085,6 +1156,21 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         why = _reader_refusal(view, name, reader)
         if why:
             raise refuse(why, "not-reader")
+        if reader is not PERSON and target == agentfs.COMMUNAL:
+            try:
+                ticks, its = _ticks(reader, caller)
+            except NotesError as err:
+                raise refuse(str(err), "denied") from None
+            except Exception:           # noqa: BLE001 -- a check that fails denies
+                raise refuse("what you may change here can't be told now", "denied") from None
+            if ticks is not None:
+                why = _tick_refusal(view, name, reader, ticks)
+                if why:
+                    raise refuse(why, "denied")
+                if not view.at(name):
+                    if any((view.entry(t, name) or {}).get("locked") for t in _PAIR):
+                        raise refuse(TAKEN, "not-reader")   # the person's lock outlives the note
+                    readers = its
         if name in view.blocked:
             raise NotesError(f"an unfinished change holds {name}; it is finished on the next try "
                              "(`agentvoice notes history` says what is in the way)")
@@ -1156,6 +1242,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
         entry = {"rev": rev + 1, "author": author, "at": time.time(), "hash": _hash(data),
                  "tainted": bool(tainted),
                  "locked": bool((e and e["locked"]) or (gone and gone["locked"]))}
+        if not exists:
+            entry["made"] = _made(meta)
+        elif "made" in e:
+            entry["made"] = e["made"]
         if e and "writers" in e:            # the new text may be the old one, edited
             entry["writers"] = e["writers"]
         if place == SHARED:
@@ -1223,18 +1313,19 @@ def count(view: _Home) -> int:
 
 
 def write(target: str, name: str, text: str, base: int | None = None, *, reader,
-          author: str = YOU, tainted: bool = False, allowed=None, readers=None, was=None) -> dict:
+          author: str = YOU, tainted: bool = False, allowed=None, readers=None, was=None,
+          caller=None) -> dict:
     """Replace (or create) a note. Replacing needs the rev it was read at.
     Its taint is the writer's: the text is all theirs now. A note an agent
     makes in `communal` is every agent's; the person may give `readers`."""
     size = len(_clean(text))            # its own faults before any note is looked at
     return _write(target, name, lambda _old, _e, _d: (text, tainted), reader=reader, size=size,
                   author=author, allowed=allowed, base=base, kind="note_write", check_base=True,
-                  readers=readers, was=was)
+                  readers=readers, was=was, caller=caller)
 
 
 def append(target: str, name: str, text: str, *, reader, author: str = YOU,
-           tainted: bool = False, allowed=None) -> dict:
+           tainted: bool = False, allowed=None, caller=None) -> dict:
     """Add `text` on a line of its own at the end of a note, making the note
     when there is none. Needs no rev, so two agents can both add to one.
     A tainted note stays tainted."""
@@ -1246,7 +1337,7 @@ def append(target: str, name: str, text: str, *, reader, author: str = YOU,
         joined = add if not old else old.rstrip("\n") + "\n" + add
         return joined, bool(tainted) or bool(e and e["tainted"] and old is not None)
     return _write(target, name, produce, reader=reader, author=author, allowed=allowed,
-                  base=None, kind="note_append", check_base=False, size=len(add))
+                  base=None, kind="note_append", check_base=False, size=len(add), caller=caller)
 
 
 def _person_only(reader) -> None:

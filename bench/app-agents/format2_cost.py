@@ -6,10 +6,11 @@ agents v2 contract, section 12: at most 2 and 1.5 times).
     python3 bench/app-agents/format2_cost.py OLD_CHECKOUT [ROUNDS]
 
 OLD_CHECKOUT is a worktree from before format 2, with twenty format 1 agents;
-this checkout runs twenty of format 2. Everything is in a scratch folder. The
-rules themselves are not built here, so the judge is stood in for by one that
-allows, and Claude Code by a table that holds them all: both are what the hook
-does around the judge, not what the judge will cost.
+this checkout runs twenty of format 2, each held to a "never touch" folder of
+its own and one on the shared list. Everything is in a scratch folder. Stood in
+for: the daemon's two answers, that the turn was checked and which of its files
+this is. Also printed: a Trusted voice agent's read with the shared list empty
+and with one place on it, against the same old code.
 """
 from __future__ import annotations
 
@@ -32,10 +33,11 @@ import runtime, tooldetect, appagents, paths
 from pathlib import Path
 tooldetect.tool_key()
 root = paths.CONFIG_DIR / "app-agents"
-def shell(entries):
+def shell(entries, **more):
     paths.SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
     paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [
-        {"id": runtime.PLUGIN_ID, "appAgentApprovals": entries}]}}}))
+        {"id": runtime.PLUGIN_ID, "appAgentApprovals": entries, **more,
+         "voiceAgents": [{"name": "theo", "id": "theo", "agent": "claude", "level": "trusted"}]}]}}}))
 shell([])
 view = runtime.Config().app_view()
 assert len(view.listing.valid()) == n, [a.problems for a in view.listing.agents if a.problems][:2]
@@ -50,18 +52,21 @@ for a in view.listing.agents:
         assert got["ok"], got
         e["rules"] = []
     entries.append(e)
-shell(entries)
+shell(entries, **({"neverTouch": ["~/secret"]} if fmt == 2 else {}))
+for a in view.listing.agents if fmt == 2 else ():
+    import appsettings
+    got = appsettings.change(a.id, json.dumps({"op": "set", "fingerprint": a.fingerprint,
+        "rev": appsettings.read(a.id, a.page, a.parts["settings"]).rev,
+        "values": {"neverTouch": ["~/Documents/taxes"]}}).encode(), "page")
+    assert got["ok"], got
 print(view.listing.agents[0].fingerprint)
 """
 HOOK = r"""
 import sys, runpy, os
 sys.path.insert(0, sys.argv.pop(1))
-if sys.argv.pop(1) == "2":
-    import apprules
-    apprules.judge = lambda *a: ""
-    from adapters.base import Adapter
-    Adapter.RULE_SUPPORT = {k: "enforced" for k in Adapter.RULE_SUPPORT}
+sys.argv.pop(1)
 import permission_hook as h
+h._file_number = lambda path: [1]
 sys.modules["permission_hook"] = h
 h._init_verdict = lambda: ("", "")
 raise SystemExit(h.main())
@@ -88,6 +93,7 @@ def world(tmp: Path, code: Path, fmt: int):
                           "job": f"Does job number {i} and no other."}
                          if name == "manifest.json" else {"agent": to.name})
                 (to / name).write_text(json.dumps(m))
+    (tmp / "home/Documents/a.txt").write_text("x")
     out = subprocess.run([sys.executable, "-B", "-c", SETUP, str(code / "daemon"), str(fmt), str(N)],
                          env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
@@ -122,7 +128,15 @@ def main() -> int:
                 got.setdefault(("hook", f), []).append(ms(
                     [*py, "-c", HOOK, str(code / "daemon"), str(f), "claude", "agent-00", "=person",
                      fp], env, read))
-        for what, limit in (("list", 2.0), ("hook", 1.5)):
+                voice = [*py, "-c", HOOK, str(code / "daemon"), str(f), "claude", "theo"]
+                got.setdefault(("voice, a place listed", f), []).append(ms(voice, env, read))
+                shell = Path(env["XDG_CONFIG_HOME"]) / "omarchy/shell.json"
+                kept = shell.read_text()
+                shell.write_text(kept.replace('"neverTouch": ["~/secret"]', '"neverTouch": []'))
+                got.setdefault(("voice, none listed", f), []).append(ms(voice, env, read))
+                shell.write_text(kept)
+        for what, limit in (("list", 2.0), ("hook", 1.5), ("voice, none listed", 1.5),
+                            ("voice, a place listed", 1.5)):
             a, b = (statistics.median(got[what, f]) for f in (1, 2))
             print(f"{what}: before {a:.0f} ms, now {b:.0f} ms, {b / a:.2f} times (limit {limit})")
     return 0

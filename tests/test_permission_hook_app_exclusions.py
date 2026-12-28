@@ -46,6 +46,10 @@ import permission_hook as hook
 import runtime
 import tooldetect
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
@@ -417,11 +421,14 @@ def test_the_check_comes_straight_after_the_gate():
     at = calls[0].lineno
     early = [n for n in ast.walk(fn) if isinstance(n, ast.Return) and n.lineno < at]
     # The only returns above it are the gate's own refusal, the agents'
-    # trash's (G1, 2026-12-21: a denial for every agent), the private stores'
+    # trash's (G1, 2026-12-21: a denial for every agent), a search tool's by
+    # name, a file that is not there or not to be told, the private stores'
     # (a denial too) and the name check's.
     assert sorted(ast.unparse(r) for r in early) == [
-        "return ('deny', gate.refusal)", "return _not_given_denial(why)",
-        "return _store_denial(store_why)", "return _trash_denial(trash_why)"]
+        "return ('deny', ODD_PATH)", "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return _hidden_denial()",
+        "return _hidden_denial() if hides else _store_denial(store_why)",
+        "return _hidden_denial() if hides else _trash_denial(trash_why)",
+        "return _not_given_denial(why)"]
 
 
 # --- fails closed --------------------------------------------------------------------

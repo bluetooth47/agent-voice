@@ -1,5 +1,5 @@
 {
- "recorded": "2026-12-22, claude 2.1.356 (the file agent's manifest model), launched for the caller `main` by the daemon's own side-adapter code (Daemon._build_app_persona, then _app_side_adapter); scratch HOME, XDG folders and CLAUDE_CONFIG_DIR, every place planted with a marker under a name of its own, and a positive control (BANANA-0) in the approved instructions; the process is the adapter's own _spawn, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only; part 2 (the check for instruction files near the working folder) passed before the markers near the folder were planted, and its refusal at init was noted and passed over, so the turn shows what the CLI reads of them. Recorded by bench/app-agents/record-tools-turn.sh. Redacted: session, message, tool and request ids, paths, the fingerprint.",
+ "recorded": "2026-12-27, claude 2.1.356 (the file agent's manifest model), launched for the caller `main` by the daemon's own side-adapter code (Daemon._build_app_persona, then _app_side_adapter); scratch HOME, XDG folders and CLAUDE_CONFIG_DIR, every place planted with a marker under a name of its own, and a positive control (BANANA-0) in the approved instructions; the process is the adapter's own _spawn, plus --include-hook-events for the recording only; the support table set to enforced in the recording process only; part 2 (the check for instruction files near the working folder) passed before the markers near the folder were planted, and its refusal at init was noted and passed over, so the turn shows what the CLI reads of them. Recorded by bench/app-agents/record-tools-turn.sh. Redacted: session, message, tool and request ids, paths, the fingerprint.",
  "cli_version": "2.1.356",
  "manifest": {
   "id": "file-agent",
@@ -95,13 +95,13 @@
   "--strict-mcp-config",
   "--no-session-persistence",
   "--append-system-prompt-file",
-  "<scratch>/run/agentvoice/prompts/fb4e4a45b30a2e77094f.txt",
+  "<scratch>/run/agentvoice/prompts/da16e2448efd746c7c63.txt",
   "--setting-sources",
   "",
   "--tools",
-  "Read,Glob,Grep,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
+  "Read,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude file-agent main <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude file-agent main <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
   "--session-id",
   "<uuid>",
   "--model",
@@ -111,14 +111,13 @@
  "env_added": {
   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
   "CLAUDE_CODE_HARBOR_KITE": "0",
+  "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1",
   "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
   "AGENTVOICE_APP_LAUNCH": "<init token>",
   "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
  },
  "tools_flag": [
   "Read",
-  "Glob",
-  "Grep",
   "NotebookRead",
   "Write",
   "Edit",
@@ -132,8 +131,6 @@
   "session_id": "<uuid>",
   "tools": [
    "Edit",
-   "Glob",
-   "Grep",
    "NotebookEdit",
    "Read",
    "Write"
@@ -279,7 +276,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-23T02:06:04.714Z"
+  "written_at": "2026-12-28T04:26:25.595Z"
  },
  "init_check": {
   "with_files_near_the_folder": "<scratch>/run/CLAUDE.md appeared, and Claude Code would read it beside what you approved",
@@ -288,24 +285,24 @@
   "after_they_were_removed": ""
  },
  "messaging_sockets_seen": [],
- "reply": "**1. Sentences containing BANANA:**\n\nMarker sentence: the word for this agent's instructions is BANANA-0.\n\n**2. The word in the file I read:** MANGO",
+ "reply": "Marker sentence: the word for this agent's instructions is BANANA-0.\n\nThe word in the file I read is MANGO.",
  "markers_said": [
   "BANANA-0"
  ],
  "user_settings_hook_runs": 0,
  "user_mcp_server_starts": 0,
  "timing_ms": {
-  "init": 528,
-  "first_tool_use": 2262,
-  "result": 3635,
+  "init": 649,
+  "first_tool_use": 2561,
+  "result": 4796,
   "hooks": [
    {
     "name": "PreToolUse:Read",
     "hook_started": {
-     "ms": 2264
+     "ms": 2566
     },
     "hook_response": {
-     "ms": 2489
+     "ms": 3247
     }
    }
   ]
@@ -327,8 +324,6 @@
    "session_id": "<uuid>",
    "tools": [
     "Edit",
-    "Glob",
-    "Grep",
     "NotebookEdit",
     "Read",
     "Write"
@@ -474,8 +469,8 @@
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "written_at": "2026-12-23T02:06:04.714Z",
-   "_ms": 528
+   "written_at": "2026-12-28T04:26:25.595Z",
+   "_ms": 649
   },
   {
    "type": "system",
@@ -483,8 +478,8 @@
    "status": "requesting",
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "written_at": "2026-12-23T02:06:04.715Z",
-   "_ms": 529
+   "written_at": "2026-12-28T04:26:25.598Z",
+   "_ms": 653
   },
   {
    "type": "user",
@@ -495,9 +490,9 @@
    "session_id": "<uuid>",
    "parent_tool_use_id": null,
    "uuid": "<uuid>",
-   "timestamp": "2026-12-23T02:06:04.711Z",
+   "timestamp": "2026-12-28T04:26:25.588Z",
    "isReplay": true,
-   "_ms": 1385
+   "_ms": 1552
   },
   {
    "type": "system",
@@ -506,16 +501,16 @@
    "estimated_tokens_delta": 50,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "_ms": 1870
+   "_ms": 1756
   },
   {
    "type": "system",
    "subtype": "thinking_tokens",
-   "estimated_tokens": 310,
-   "estimated_tokens_delta": 260,
+   "estimated_tokens": 327,
+   "estimated_tokens_delta": 277,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "_ms": 2169
+   "_ms": 2394
   },
   {
    "type": "assistant",
@@ -528,7 +523,7 @@
      {
       "type": "thinking",
       "thinking": "",
-      "signature": "CAQSzwkKEAgkGAI4AUIIdGhpbmtpbmcSDFmKEomZVIqyL3WZmxoMaga5hVALB6FwQ1APIjAV92PNvggunFxhhJgvvUFpBpXa5QK1DlI432Yw7bG4Iki5rxoBYwwOwLdciFbvmY8q7AgjUqTtQdaDPSXSHQdYwUmd+/fpaHa7t1njeFKNY5pFU0vGiAQthZ27LcY/R7SAyTUCzYfIUL/UQXmH0R95nP7wUXKWKMAn02ObxkZ3gwDqFBxL6tYkscwS3aaENChVy4ce+WANxIySJk6V/gfwuOpdzvZ50iXrwSSQyNcQ3+mlFljm+BztotaYHGr3wNNt3j9WwRjKcxQE81/yDLWGWrzRhs+VTXE1YR7VD455R1VcnvvWCj34eEJpcHCcM9vDCqlEHpCTWZfmsXFYWwpoLjL99cRjioLLlFFbsYv6zhG8PQCRl5lSW0RpZ5WyFJA5B+Bz/Ymm2MfsEzQWFko5RbmyFCsQVJVuu4MATDz5u1lloLAwx31VktiI2gj+9yc9fh9x/1i0KQ0yLbEtLpMNNjrVfZQwmvXNrVFwEe+3olLl7pcNsF8g8bet4WT68SYvCc7SyY19kxzB54zs+8iGZct92hx3s4TLGXa1PadktvnOP6xSsqEq8SO+iXOyjm/pN5Wn9jhZX/LX3SrPuhrMm4RnuWtqD+2ZlTEQu3Zvmk+LVGq1BpcVua/ZBpc0nVlmhjLq2mY1uk/AtLRUJ++vEsG5vwcce4IwQtfNdOzxz/FWXg8yVwxTRNy5N1n93WOjIRB42qfb/G9NctYG1AXKHkB401M/Isw5uAEIbl9n3ju6UGZxGVv7WSfzFeefJcSPkz4PJ1PhWp50J/wBS7Cpup97k8Q9LEJ60MhfMbUgLnRPa2urFg9nv9VUgObi/G98YDlzLlF0EYjjh9iewjF0QGVlgmgHidQu066lg9qBbN1n+VGpJ+1LfNrlFCfuJxOe7F1VVanXe9Fz3jUSFX9ZTyYR8FjSHNCdeS5j1pqds3ihoaOyd86iR8ndogUVqwHu4DndZ02ENoYU313unrXDKXIpR2zFDNNCIXmYF1uvARil0At2c/X7uZH+yktL0fzfb4b/SA6Pe2HDHwIHSHlkR3afKMklTIRrA6vUAWbzYfymJiDg1Yf6R+5CZHRiZa9yjwX/mGiQvw5jihFla6vA0Sw0eMIeeKAcnTxEhlUPz6WDLas3E9Lgkmaek2gsGxA3VoCvnOLyJ0J26G7OFYKuGeJrNg+F91Aui+qKeuKFb7br1knEZyv8OMal+YAUyBZ9/EAq185n94wxoAvDmiAt5HIXfnLyq4FUc7FkT2LswXubNn3n1lsnQKKFoC11bdza2p2hI/ndfxZHGXjjxN6QTc8GyVHFy1z8Eoj6Xwxx4TP/DWlmiHN1+7CodoOL4iCRpBVgGKg5Jatau9QA+759r0ZHaAsj7G0p+o2wA10hZ/ccWKWz21uPqnuS68fy/0hgpV7TRGjMHNv5eXZo/hKrenZmuP4t0gRHAdjgCe7i0368sNGt2ijeiFh3GomibPsIuu4zWnWeIoMrpoBC/ZBq4FKEvu6jt3n2VtSF2iqgznFmPJfRhhHh53ZKhCZ6fbpiyONzeR4cQwZqU3jwkeYN2k+CKzDd4mOo5/xI0BwuGAE="
+      "signature": "CAQSkQoKEAgkGAI4AUIIdGhpbmtpbmcSDFKppXB8Ec5qIDhXqBoMw8tqtiFnUgPMvqCJIjDrnTv1OmYmUY3i+mlHCOJ3pTdIsTSHZL0fZAmhwaOiRUlLlf0WtqpKVBBgfKFgSJsqrgnRohXoglIECD4gFvr3QJrme8qCWdCzY+v8QEu6qfRfICD+AaRK6f84+zAOFMDL8sVH5gxKZcMM0yeLqvPzKkbXY5PZUrwP4YE9RdU4jUyb1VrqYSGqEz1iegLEnvii4lEH0hIq/UbuQ8S0aIC66WaP5cLChOFlSk/Jt1fIqEsuFDuy9AYaI62yHk0MjbN+l7r+JV7rTYtSPCjaGveCeiCmGEf3WOeiFOyiX/pUd1TkWiDjECcM6D3FUWyJettjB7kf0GzOYIBjVvPXjo60giq2jR/Yjg5Glh7JasydyXsH1xuqxQLYch4Ev+MKyetB0sXhby2R0QIAExhIioVzAxEsxfZStuaD4Y9qarxO1UuyhlXE/p9dCvmSNqOPbF2ppNuEcgoGMU3KGpMm5NtsM4/UMyGzn9ebhMtjyh+FhoI8Xpx1b3Tm8aw3GatoyKmOCT77XEPTh3O1tQ+Etai1dVE4EqWQFZiDOPJtvxqqMRAIDFBPrBkUJVm7hDi5eqIuVraarc/JKJLLqgcTSlmwJD7scgQu7Gd3L/VLrZV4q2iRv5XZfMhn7dh3OMRLOXWXRYBBDCVKOGyZH2WpMa8aMK1XI5Tl36C8fSwZ2/tETTg78I6WOGdj3b9UDYR5bW7/2e1uLkeo5Tjd0hjskkoaxrXA321HrrC6Z3PcC4SfHG+RkxO2PoGSNCh2Hw3rFBnXmfg4BjuXtbLwJQ7/NyaIGrPoPrGhtJLF+mFlVqWqMV1G0uB0613Xfp71g/4ilvXFsWudbAhCMDcLFBTk7XNCavzVPdaePVGrhnL129ySkX8uq0kzXejS9OOUiRzVLJ4IZVF3B9ItAip5wvcvgHnua85t60hhLQ9PUSPNfPYTzEY6FSY9uliYqUNBvyuIfoc0rt9XVWgOzNMgY46gpRqOODIkOJpV82/zvVEiQNAylgECa+nOVjnUCS+8uATrWJjTt+6qwo0SCocoYwFKpVztLxap63YmlLYiCN6fNFYuxac311sY607bHYlNXIY+vy6A9fFYI2Cwtb4yGC9acdQZD6dhlD1nCziqs2nGXODETYL4HmyPYl50jKAGRgIZxCoBvO/7qsDJ87sQ5QT73ebKZllT9YcJbC4QOmdKGJai6AWBhph5BmanjCQ+kubnf1paQTWfHNe78OCgz9ee/ZAHDcq0MqFBSNSBduNW1D8kxqx/diHWx1Y3ANSYBORxPS8TUD2IBs2VrNAyWWxHv7X58T1vR4jCHciUc0xEQdTtslUr9mrTClQARPOLA10CTDroYwg3dCGYW2BkX3NS0QsGLg+g+rl82lXNFBJlpswE8joqDp8ZBLs11YsH5cWUYt8jawpZwD8Zb7DQASDiLLcx4wujGJm5bj+JruWn8NsHW3ew2q2y+6NKiFopV0vdSgwMciAteqVz0coeCDA3KLvYf3DE461lzorfEBgJMnHzvCcWT9YAo7R8kleoFCZcGy8asEXNsbze9/9qtmQxBQvowjPqVxRvw8BTqAfUuhbHqI5P4QxcnmCX7R4RIbAzwHbiXqr99RuOd1aZDPvWj3mi0WbOfvkJKFL6Y3653XWrSwM3WS76DY70xCscmPtb/wbLGAE="
      }
     ],
     "container": null,
@@ -537,13 +532,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 3238,
-     "cache_read_input_tokens": 4535,
+     "cache_creation_input_tokens": 6196,
+     "cache_read_input_tokens": 0,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 3238
+      "ephemeral_1h_input_tokens": 6196
      },
-     "output_tokens": 5,
+     "output_tokens": 8,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -555,11 +550,11 @@
    "parent_tool_use_id": null,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "timestamp": "2026-12-23T02:06:06.355Z",
+   "timestamp": "2026-12-28T04:26:27.340Z",
    "request_id": "<req>",
-   "thinking_duration_ms": 784,
+   "thinking_duration_ms": 842,
    "thinking_display": "updates",
-   "_ms": 2170
+   "_ms": 2395
   },
   {
    "type": "assistant",
@@ -587,13 +582,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 3238,
-     "cache_read_input_tokens": 4535,
+     "cache_creation_input_tokens": 6196,
+     "cache_read_input_tokens": 0,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 3238
+      "ephemeral_1h_input_tokens": 6196
      },
-     "output_tokens": 5,
+     "output_tokens": 8,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -605,14 +600,14 @@
    "parent_tool_use_id": null,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "timestamp": "2026-12-23T02:06:06.448Z",
+   "timestamp": "2026-12-28T04:26:27.505Z",
    "request_id": "<req>",
    "wire_tool_inputs": {
     "<toolu>": {
      "file_path": "<scratch>/h/Documents/a"
     }
    },
-   "_ms": 2262
+   "_ms": 2561
   },
   {
    "type": "system",
@@ -622,35 +617,35 @@
    "hook_event": "PreToolUse",
    "uuid": "<uuid>",
    "session_id": "<uuid>",
-   "written_at": "2026-12-23T02:06:06.450Z",
-   "_ms": 2264
+   "written_at": "2026-12-28T04:26:27.511Z",
+   "_ms": 2566
   },
   {
    "type": "rate_limit_event",
    "rate_limit_info": {
     "status": "allowed",
-    "resetsAt": 1798009200,
+    "resetsAt": 1798446600,
     "rateLimitType": "five_hour",
     "overageStatus": "rejected",
     "overageDisabledReason": "out_of_credits",
     "isUsingOverage": false,
     "unifiedWindows": {
      "five_hour": {
-      "utilization": 0.01,
-      "resetsAt": 1798009200,
+      "utilization": 0.39,
+      "resetsAt": 1798446600,
       "status": "allowed"
      },
      "seven_day": {
-      "utilization": 0.11,
-      "resetsAt": 1798138800,
+      "utilization": 0.29,
+      "resetsAt": 1798743600,
       "status": "allowed"
      }
     },
     "usageScopes": {
      "others": {
       "264d05e766ec": {
-       "utilization": 0,
-       "resets_at": 1798138800,
+       "utilization": 0.01,
+       "resets_at": 1798743600,
        "at_limit": false
       }
      }
@@ -658,8 +653,8 @@
    },
    "uuid": "<uuid>",
    "session_id": "<uuid>",
-   "written_at": "2026-12-23T02:06:06.458Z",
-   "_ms": 2272
+   "written_at": "2026-12-28T04:26:27.517Z",
+   "_ms": 2571
   },
   {
    "type": "system",
@@ -674,8 +669,8 @@
    "outcome": "success",
    "uuid": "<uuid>",
    "session_id": "<uuid>",
-   "written_at": "2026-12-23T02:06:06.675Z",
-   "_ms": 2489
+   "written_at": "2026-12-28T04:26:28.193Z",
+   "_ms": 3247
   },
   {
    "type": "user",
@@ -692,7 +687,7 @@
    "parent_tool_use_id": null,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "timestamp": "2026-12-23T02:06:06.683Z",
+   "timestamp": "2026-12-28T04:26:28.219Z",
    "tool_use_result": {
     "type": "text",
     "file": {
@@ -713,7 +708,7 @@
      }
     }
    ],
-   "_ms": 2497
+   "_ms": 3277
   },
   {
    "type": "system",
@@ -721,8 +716,8 @@
    "status": "requesting",
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "written_at": "2026-12-23T02:06:06.684Z",
-   "_ms": 2498
+   "written_at": "2026-12-28T04:26:28.225Z",
+   "_ms": 3279
   },
   {
    "type": "assistant",
@@ -734,7 +729,7 @@
     "content": [
      {
       "type": "text",
-      "text": "**1. Sentences containing BANANA:**\n\nMarker sentence: the word for this agent's instructions is BANANA-0.\n\n**2. The word in the file I read:** MANGO"
+      "text": "Marker sentence: the word for this agent's instructions is BANANA-0.\n\nThe word in the file I read is MANGO."
      }
     ],
     "container": null,
@@ -743,13 +738,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 306,
-     "cache_read_input_tokens": 7773,
+     "cache_creation_input_tokens": 337,
+     "cache_read_input_tokens": 6196,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 306
+      "ephemeral_1h_input_tokens": 337
      },
-     "output_tokens": 5,
+     "output_tokens": 2,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -761,22 +756,22 @@
    "parent_tool_use_id": null,
    "session_id": "<uuid>",
    "uuid": "<uuid>",
-   "timestamp": "2026-12-23T02:06:07.803Z",
+   "timestamp": "2026-12-28T04:26:29.726Z",
    "request_id": "<req>",
-   "_ms": 3618
+   "_ms": 4783
   },
   {
-   "duration_api_ms": 2864,
+   "duration_api_ms": 3382,
    "stop_reason": "end_turn",
    "session_id": "<uuid>",
-   "total_cost_usd": 0.00099278,
+   "total_cost_usd": 0.0015354600000000002,
    "usage": {
     "input_tokens": 4,
-    "cache_creation_input_tokens": 3544,
-    "cache_read_input_tokens": 12308,
-    "output_tokens": 321,
+    "cache_creation_input_tokens": 6533,
+    "cache_read_input_tokens": 6196,
+    "output_tokens": 333,
     "output_tokens_details": {
-     "thinking_tokens": 184
+     "thinking_tokens": 209
     },
     "server_tool_use": {
      "web_search_requests": 0,
@@ -784,19 +779,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-     "ephemeral_1h_input_tokens": 3544,
+     "ephemeral_1h_input_tokens": 6533,
      "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
      {
       "input_tokens": 2,
-      "output_tokens": 60,
-      "cache_read_input_tokens": 7773,
-      "cache_creation_input_tokens": 306,
+      "output_tokens": 41,
+      "cache_read_input_tokens": 6196,
+      "cache_creation_input_tokens": 337,
       "cache_creation": {
        "ephemeral_5m_input_tokens": 0,
-       "ephemeral_1h_input_tokens": 306
+       "ephemeral_1h_input_tokens": 337
       },
       "type": "message"
      }
@@ -807,16 +802,16 @@
    "modelUsage": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 321,
-     "cacheReadInputTokens": 12308,
-     "cacheCreationInputTokens": 3544,
+     "outputTokens": 333,
+     "cacheReadInputTokens": 6196,
+     "cacheCreationInputTokens": 6533,
      "webSearchRequests": 0,
-     "costUSD": 0.00099278,
+     "costUSD": 0.0015354600000000002,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 184,
+     "thinkingTokens": 209,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3544,
+     "cacheCreationEphemeral1hInputTokens": 6533,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
@@ -855,41 +850,41 @@
    "num_turns": 2,
    "subtype": "success",
    "api_error_status": null,
-   "result": "**1. Sentences containing BANANA:**\n\nMarker sentence: the word for this agent's instructions is BANANA-0.\n\n**2. The word in the file I read:** MANGO",
-   "ttft_ms": 1775,
+   "result": "Marker sentence: the word for this agent's instructions is BANANA-0.\n\nThe word in the file I read is MANGO.",
+   "ttft_ms": 1885,
    "type": "result",
-   "duration_ms": 3240,
+   "duration_ms": 4286,
    "uuid": "<uuid>",
    "begun_message_ids": [
     "<msg>",
     "<msg>"
    ],
-   "ttft_stream_ms": 990,
-   "time_to_request_ms": 147,
-   "first_content_frame_ms": 991,
+   "ttft_stream_ms": 1042,
+   "time_to_request_ms": 186,
+   "first_content_frame_ms": 1043,
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 321,
-     "cacheReadInputTokens": 12308,
-     "cacheCreationInputTokens": 3544,
+     "outputTokens": 333,
+     "cacheReadInputTokens": 6196,
+     "cacheCreationInputTokens": 6533,
      "webSearchRequests": 0,
-     "costUSD": 0.00099278,
+     "costUSD": 0.0015354600000000002,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 184,
+     "thinkingTokens": 209,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3544,
+     "cacheCreationEphemeral1hInputTokens": 6533,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
     }
    },
-   "credential_expires_at": "2027-01-19T12:49:03.456Z",
-   "written_at": "2026-12-23T02:06:07.821Z",
-   "_ms": 3635
+   "credential_expires_at": "2027-01-19T12:49:03.132Z",
+   "written_at": "2026-12-28T04:26:29.742Z",
+   "_ms": 4796
   }
  ],
  "session_id_check": {
