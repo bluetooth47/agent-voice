@@ -56,10 +56,11 @@ def saved(a: dict) -> dict:
 def good(a: dict, rev: int, values: dict) -> None:
     a["choices"] = {"state": "ok", "why": "", "rev": rev, "values": values, "misfit": []}
     if a["backend"]["focused"] or not a["backend"]["ok"]:
-        a["ready"] = {"ok": a["backend"]["ok"] and not a["settings"]["rules"], "why": a["ready"]["why"]}
         return
     for r in a["settings"]["rules"]:
         r.update(held="enforced", why="")
+    if a["state"] != "approved":
+        return
     a["held"].update(state="enforced", why="")
     a["ready"] = {"ok": True, "why": ""}
 
@@ -125,9 +126,10 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
         return {"ok": True, "rev": 0, "said": f"Stopped watching {it['label']}.",
                 "undo": {"op": "restore", **again, "item": it["id"], "rev": it["rev"] + 1}}
     if op == "restore":
-        it = a.get("_stopped", {}).pop(req["item"], None)
+        it = a.get("_stopped", {}).get(req["item"])
         if it is None or it["rev"] != req["rev"]:
             return old
+        del a["_stopped"][req["item"]]
         next(iter(a["items"].values()))["list"].append({**it, "rev": it["rev"] + 1})
         return {"ok": True, "rev": it["rev"] + 1, "undo": None, "said": f"Watching {it['label']} again."}
     return {"ok": True, "rev": 0, "undo": None, "said": "Rebuilding the index." if op == "do" else "Done."}

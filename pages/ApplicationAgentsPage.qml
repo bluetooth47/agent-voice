@@ -124,7 +124,8 @@ Column {
     if (!r.granted || typeof r.granted !== "object") return false
     var asked = r.asks && typeof r.asks.level === "string" ? r.asks.level : "ask"
     if (e.fingerprint !== r.approvedFingerprint) return false
-    if (r.granted.level !== page.grantedLevel(e, asked)) return false
+    // On a program that only ever gives Ask, that is what it was granted.
+    if (r.granted.level !== (page.focusedOnly(r) ? "ask" : page.grantedLevel(e, asked))) return false
     if (r.granted.listen !== (e.listen !== false)) return false
     if (typeof e.model === "string" && e.model !== "" && r.granted.model !== e.model) return false
     return true
@@ -133,6 +134,9 @@ Column {
     return page.attempts.filter(function(at) {
       if (page.listingSerial < at.serial + 2 || page.reloads <= at.reload) return true
       var e = page.entryOf(at.id)
+      // With no folder there is no row to agree with, and liveList leaves its
+      // entry out of every write anyway.
+      if (page.rowOf(at.id) === null) return false
       if (!page.shownApproved(at.id)) return e !== null
       return e === null || !page.entryMatches(e, page.rowOf(at.id))
     }).map(function(at) { return at.id })
@@ -174,13 +178,21 @@ Column {
   // not approved, and any other write would leave its entry out (liveList).
   property var settling: null      // { id, fingerprint, serial }
   // The store still has a change of this key to send, or to see come back.
-  function unsent(key) { var p = page.s.store.pending; return !!p && p[key] !== undefined }
+  // `pending` alone is not enough: a value changed and changed back is dropped
+  // from it while the write is still queued.
+  function unsent(key) {
+    var t = page.s.store
+    return (!!t.pending && t.pending[key] !== undefined) || (!!t.inFlight && t.inFlight.key === key)
+           || (t.queue || []).some(function(q) { return q.key === key })
+  }
   function settleApproval() {
     var w = page.settling
     if (w === null) return
+    // Counted from when the store had nothing left to send.
+    if (page.unsent("appAgentApprovals")) { w.serial = page.listingSerial; return }
     var r = page.rowOf(w.id)
     if ((r !== null && r.state === "approved" && r.approvedFingerprint === w.fingerprint)
-        || (!page.unsent("appAgentApprovals") && page.listingSerial >= w.serial + 3)) page.settling = null
+        || page.listingSerial >= w.serial + 3) page.settling = null
   }
 
   function plain(v) { return typeof v === "string" ? v : "" }
@@ -287,18 +299,20 @@ Column {
     // settings are there.
     page.change(a.id, { op: "start", fingerprint: a.fingerprint },
                 { entry: JSON.parse(JSON.stringify(entry)), before: JSON.stringify(entryOf(a.id)),
-                  state: a.state, approvedFingerprint: plain(a.approvedFingerprint) })
+                  state: a.state, approvedFingerprint: plain(a.approvedFingerprint),
+                  granted: JSON.stringify(a.granted || null) })
   }
   // Its settings were made; the entry waits for a listing begun after that.
   property var finishing: null     // { id, approval }
   // "" when the frozen approval was written, else why not. Everything that
   // held at the click is asked again: the row still shows the same files and the
-  // same earlier approval (revoked elsewhere, it would not), and nobody saved
+  // same earlier approval and what it granted (changed or revoked elsewhere, it
+  // would not), and nobody saved
   // another entry for it meanwhile.
   function finishApproval(id, frozen) {
     var r = page.rowOf(id)
     if (r === null || r.fingerprint !== frozen.entry.fingerprint || r.state !== frozen.state
-        || plain(r.approvedFingerprint) !== frozen.approvedFingerprint)
+        || plain(r.approvedFingerprint) !== frozen.approvedFingerprint || JSON.stringify(r.granted || null) !== frozen.granted)
       return "It changed while you were approving it, so nothing was approved. Look at it again."
     if (JSON.stringify(entryOf(id)) !== frozen.before)
       return "Its saved approval changed while you were approving it, so nothing was approved. Look at it again."
@@ -392,8 +406,10 @@ Column {
     var text = lister.out
     lister.out = ""
     lister.busy = false
+    var again = page.readAgain
+    page.readAgain = false
     page.listingEnded(text)
-    if (page.readAgain) { page.readAgain = false; page.refresh() }
+    if (again && !lister.busy) page.refresh()
   }
   function listingEnded(text) {
     if (lister.code === 2 && page.askPage) { page.askPage = false; page.refresh(); return }
@@ -419,7 +435,8 @@ Column {
   Timer { id: soon; interval: 400; onTriggered: page.refresh() }
   Connections {
     target: page.s.store
-    function onFailed(key) { if (key === "appAgentApprovals") page.settling = null }
+    // An earlier write failing says nothing of the approval queued behind it.
+    function onFailed(key) { if (key === "appAgentApprovals" && !page.unsent(key)) page.settling = null }
     function onSaved(key) { if (key === "appAgentApprovals" || key === "crewLinks") soon.restart() }
     function onCfgChanged() { page.reloads = page.reloads + 1 }
   }
@@ -443,6 +460,10 @@ Column {
     if (!validId(id) || page.job !== null || revoker.running) return
     page.say(id, "")
     page.job = { id: id, remove: thenRemove }
+    page.jobStarted = false
+    // What was asked about it, or could be undone, was under this approval.
+    if (page.asking !== null && page.asking.id === id) page.asking = null
+    if (page.done !== null && page.done.id === id) page.done = null
     revoker.said = ""
     revoker.errText = ""
     revoker.launched = false
@@ -453,12 +474,16 @@ Column {
   // revoke, it would put the approval back. The store settles or gives up in
   // seconds, and no new write starts while there is a job.
   function startRevoke() {
-    if (page.job === null || revoker.running || page.unsent("appAgentApprovals") || page.unsent("crewLinks")) return
+    if (page.job === null || page.jobStarted || page.unsent("appAgentApprovals") || page.unsent("crewLinks")) return
+    page.jobStarted = true
     revoker.running = true
   }
-  Connections {
-    target: page.s.store
-    function onPendingChanged() { Qt.callLater(page.startRevoke) }
+  property bool jobStarted: false
+  Timer {
+    interval: 200
+    repeat: true
+    running: page.job !== null && !page.jobStarted
+    onTriggered: page.startRevoke()
   }
   function revokeDone(code) {
     var j = page.job
@@ -817,11 +842,16 @@ Column {
   // `approval` is what Approve froze, for a `start` that ends in writing it.
   function change(id, request, approval) {
     if (!validId(id)) return
+    var row = page.rowOf(id)
     var no = page.changeRefusal()
+    // Asked about, or undone, after it changed or lost its approval.
+    if (no === "" && (row === null || row.fingerprint !== request.fingerprint)) no = "It changed since this was asked, so nothing was done. Look again."
+    if (no === "" && row.state !== "approved" && request.op !== "start" && request.op !== "reset") no = "It is not approved now, so nothing was changed."
     if (no !== "") { refuseChange(id, no, "off"); return }
     page.asking = null
     page.done = null
-    page.trouble = null
+    // Another agent's refusal stays until it is seen there.
+    if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.heard = null
     page.changing = { id: id, request: request, approval: approval || null }
     changer.job = page.changing
@@ -842,7 +872,7 @@ Column {
     page.changesDone = page.changesDone + 1
     var d = null
     try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
-    if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string") {
+    if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string" && d.undo !== undefined) {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
       else page.showSaved(j.id, d.said, d.undo)
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
@@ -860,7 +890,7 @@ Column {
   }
   function showSaved(id, said, undo) {
     var ok = undo && typeof undo === "object" && typeof undo.op === "string"
-    page.trouble = null
+    if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.done = { id: id, said: plain(said) || "Saved.", undo: ok ? undo : null }
   }
   // What each loosened setting was and would be, worded from its own settings
@@ -1047,7 +1077,7 @@ Column {
     readonly property int count: page.rows.length
     readonly property int across: Math.max(1, Math.min(Math.max(count, 1), Math.floor((cardsWidth + gap) / (Style.space(narrow ? 150 : 200) + gap))))
     readonly property real cell: (cardsWidth - gap * (across - 1)) / across
-    readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(78)))
+    readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(86)))
     readonly property int room: across * maxRows
     property bool all: false
     readonly property var shown: {
@@ -1253,10 +1283,14 @@ Column {
       active: visible
       id: accessLoader
       onForIdChanged: Qt.callLater(renew)
-      function renew() { active = false; active = Qt.binding(function() { return accessLoader.visible }) }
+      // The one being replaced stays with the agent it was built for, so a pick
+      // still on its way from it never lands on another.
+      property string madeFor: ""
+      Component.onCompleted: madeFor = forId
+      function renew() { active = false; madeFor = forId; active = Qt.binding(function() { return accessLoader.visible }) }
       // Inside a component `page: page` would be the new object's own, empty.
       readonly property var owner: page
-      sourceComponent: AppAccess { page: accessLoader.owner; a: agentBox.a }
+      sourceComponent: AppAccess { page: accessLoader.owner; a: accessLoader.owner.rowOf(accessLoader.madeFor) || agentBox.a }
     }
     AppApproval { page: page; a: agentBox.a; width: parent.width; visible: agentBox.approved && page.accessOpen }
 
@@ -1382,7 +1416,9 @@ Column {
       ActionButton {
         id: wakeButton
         objectName: "wakeCheckButton"
-        text: page.wakeRunning ? "Checking the wake phrases…" : "Check the wake phrases"
+        width: Math.min(implicitWidth, parent.width)
+        text: page.wakeRunning ? "Checking…" : parent.width < Style.space(170) ? "Check phrases" : "Check the wake phrases"
+        accessibleName: page.wakeRunning ? "Checking the wake phrases" : "Check the wake phrases"
         bordered: true
         enabled: !page.wakeRunning
         opacity: enabled ? 1 : 0.5
@@ -1513,6 +1549,7 @@ Column {
         }
         DangerButton {
           id: obutton
+          questionLines: 8
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           text: "Revoke"
