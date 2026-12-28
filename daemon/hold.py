@@ -501,8 +501,13 @@ class _Now:
         return raw
 
 
-def _grant(entry: dict, now: dict | None) -> dict:
-    kept = {k: v for k, v in entry.items() if k not in FREE}
+def _grant(entry: dict, now: dict | None, ask_anyway=None) -> dict:
+    """What a yes to this entry records. Never its "Let my agents ask it
+    anyway": that is a yes of its own, to a warning only its own switch shows.
+    `ask_anyway` is the one there was already."""
+    kept = {k: v for k, v in entry.items() if k not in FREE + ("askAnyway",)}
+    if ask_anyway is not None:
+        kept["askAnyway"] = ask_anyway
     kept["level"] = LEVELS[_rank(entry.get("level"))]
     return json.loads(_canon({"entry": kept, "powers": now or {}}))
 
@@ -515,7 +520,11 @@ def _held_now(now: _Now, record: dict | None) -> dict:
         may = now.powers(agent_id)
         got = judge(agent_id, entry, may)
         if got.changes:
-            out[f"app:{agent_id}"] = (got.digest, ("agents", agent_id), _grant(entry, may), got)
+            had = ((record or {"agents": {}})["agents"].get(agent_id) or {"entry": {}})["entry"]
+            same = _canon(entry.get("askAnyway")) == _canon(had.get("askAnyway"))
+            stays = not any(r["what"] in ("files", "program", "rule") for r in got.changes)
+            out[f"app:{agent_id}"] = (got.digest, ("agents", agent_id), _grant(
+                entry, may, had.get("askAnyway") if same and stays else None), got)
     never = now.never_touch()
     gone = shared(never)[1] if never is not None else []
     if gone:
@@ -673,7 +682,7 @@ def _approvals_changed(was, will, record: dict) -> tuple[dict, str]:
             # Its level or its switch alone. With the rest of it held, that
             # is not what was looked at, so it goes on waiting.
             if grant is not None and _canon(_base(grant["entry"])) == _canon(_base(b)):
-                kept = _grant(b, grant["powers"])
+                kept = _grant(b, grant["powers"], b.get("askAnyway"))   # its own switch
                 for field in APART:             # only what was changed
                     if _canon(a.get(field)) == _canon(b.get(field)):
                         _set_or_drop(kept["entry"], field, grant["entry"].get(field))
@@ -768,7 +777,12 @@ def saved(agent_id, now: dict) -> str:
         with _locked():
             record = _recorded()
             if record and agent_id in record["agents"]:
-                record["agents"][agent_id]["powers"] = json.loads(_canon(now))
+                grant = record["agents"][agent_id]
+                if _canon(grant["powers"]) != _canon(now):
+                    # That yes was to these rules' values: off, also when they
+                    # are changed back.
+                    grant["entry"].pop("askAnyway", None)
+                grant["powers"] = json.loads(_canon(now))
                 _save(record)
             else:
                 with _guard:
@@ -885,8 +899,11 @@ class _Follower:
                    if isinstance(e, dict) and e.get("id") == agent_id]
             if slot in waits or len(raw) > 1:
                 continue
-            _slot_set(record, slot, _lowered(record["agents"][agent_id], raw[0] if raw else None,
-                                             now.powers(agent_id)))
+            got = _lowered(record["agents"][agent_id], raw[0] if raw else None,
+                           now.powers(agent_id))
+            if got is not None and "askAnyway" in got["entry"] and not self.asked(agent_id, raw[0], now):
+                del got["entry"]["askAnyway"]
+            _slot_set(record, slot, got)
         never = now.never_touch()
         if never is not None and ("never", "") not in waits:
             record["never"] = [*never, *_gone(record["never"], never)]
@@ -902,6 +919,17 @@ class _Follower:
             del grants[item]
         record["grants"] = grants
         return record, waits
+
+    @staticmethod
+    def asked(agent_id, entry: dict, now: _Now) -> bool:
+        """Whether "Let my agents ask it anyway" is on now. Once off, for
+        whatever reason, only a new yes turns it on."""
+        import appsettings
+        agent = now.view.listing.get(agent_id)
+        if agent is None:
+            return False
+        choices = appsettings.read(agent_id, agent.page, (agent.parts or {}).get("settings", ""))
+        return appagents.ask_anyway(agent, entry, choices)[0]
 
     @staticmethod
     def arrived(record: dict, now: _Now) -> set:

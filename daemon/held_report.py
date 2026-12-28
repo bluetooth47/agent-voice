@@ -175,18 +175,21 @@ def changes(cfg, now=None) -> list[dict]:
                     or f"Rule: {said['label']}"
                 out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
                             "stops": not more.ok, "kind": "app", "label": label,
+                            # Its own switch, with the warning, is the one yes to it.
+                            "confirm": r["what"] != "ask-anyway",
                             "was": said["was"] or "none", "now": said["now"] or "changed"})
         elif slot[0] == "never":
             for path in more:
                 out.append({"id": item, "digest": digest, "who": held_settings.ALL,
                             "name": names[held_settings.ALL], "app": False, "stops": False,
+                            "confirm": True,
                             **_words("never", "Never touch", plain(path), "taken off the list")})
         else:
             who = held_settings.who(item)
             grants = now.values
             saved = held_settings.items(grants).get(item)
             out.append({"id": item, "digest": digest, "who": who, "name": names.get(who) or who,
-                        "app": False, "stops": False, **_item(item, saved, more[1], names)})
+                        "app": False, "stops": False, "confirm": True, **_item(item, saved, more[1], names)})
     rank = {k: i for i, k in enumerate(_ORDER)}
     first: dict = {}
     for r in out:

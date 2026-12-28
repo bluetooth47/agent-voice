@@ -243,6 +243,35 @@ def test_a_raised_level_alone_leaves_the_agent_running_at_the_old_one(world):
     assert confirm()["ok"] and spec("file-agent")["level"] == "edits"
 
 
+YES = {"digest": "a" * 32, "at": "2026-12-27T10:00:00.000Z"}
+
+
+def test_a_forged_yes_to_agents_asking_it_is_never_confirmed_from_the_list(world):
+    """Its own switch shows the warning; the list does not. Not the first time
+    either, when everything is confirmed at once."""
+    h.put(world, "file-agent")
+    forge_choices(world, "file-agent")
+    h.approve(world, "file-agent", askAnyway=YES)
+    assert confirm()["ok"] and launch(world, "file-agent").why == ""
+    got = hold.judge("file-agent", world.values["appAgentApprovals"][0], {})
+    assert not got.ask_anyway and "askAnyway" not in hold.recorded_entry("file-agent")
+    left = waiting()
+    assert [(r["label"], r["confirm"]) for r in left] == [("Your agents may ask it", False)]
+    assert confirm()["ok"] and waiting() == left, "asked again, it is still off"
+    write = undo()["write"]["appAgentApprovals"]
+    assert "askAnyway" not in write[0]
+
+
+def test_the_switch_itself_confirms_it_and_a_changed_rule_takes_it_back(world):
+    e = approve(world, "file-agent")
+    save(world, appAgentApprovals=[{**e, "askAnyway": YES}])
+    assert waiting() == [] and hold.recorded_entry("file-agent")["askAnyway"] == YES
+    assert h.ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/Documents"]})["ok"]
+    assert "askAnyway" not in hold.recorded_entry("file-agent")
+    assert h.ask(world, "file-agent", "set", rev=2, confirm=True, values={"neverTouch": []})["ok"]
+    assert [r["label"] for r in waiting()] == ["Your agents may ask it"], "changed back: still off"
+
+
 def test_an_ordinary_start_does_not_bless_a_forged_file(world):
     approve(world, "file-agent")
     assert h.ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/Documents"]})["ok"]
