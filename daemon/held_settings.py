@@ -243,6 +243,26 @@ def count(item: str, now, was):
     raise ValueError(item[:20])
 
 
+def chosen(item: str, had, shown, now):
+    """The item after the person's change: `had` (what it counted for), with
+    only what differs between what the page showed them and what it saves.
+    So a value beside the one they changed never comes along."""
+    kind = item.split(":", 1)[0]
+    if shown is None or now is None or had is None and kind != "link":
+        return now
+    if kind == "level" and isinstance(now, list):
+        return [n if n != s else h for h, s, n in zip(had, shown, now)]
+    if kind == "link":
+        had = had or {"allow": [], "askFirst": True}
+        import crew_links
+        allow = [a for a in crew_links.ABILITIES
+                 if (a in now["allow"] if (a in now["allow"]) != (a in shown["allow"])
+                     else a in had["allow"])]
+        ask = now if now["askFirst"] != shown["askFirst"] else had
+        return {"allow": allow, "askFirst": ask["askFirst"]}
+    return now
+
+
 def _link(now, was):
     if now is None:
         return None, False
@@ -272,6 +292,16 @@ def _alive(item: str, now: dict, here: set) -> bool:
     """Whether an item is about anybody still: what is recorded of an agent
     that is gone holds nothing. A quarantine stays: links may still name it."""
     return item in now or item.startswith("quarantine:") or who(item) in here
+
+
+def made(was: dict, now: dict) -> set[str]:
+    """The agents a save adds: ids that are new while every agent there was
+    is still there. One that takes another's place in the list, or was there
+    under an id that can be read two ways, was not made here."""
+    if _unsure(was) or _unsure(now):
+        return set()
+    before, after = ({i for i, _ in _entries(v)} for v in (was, now))
+    return after - before if before <= after else set()
 
 
 def there(values: dict) -> set[str]:

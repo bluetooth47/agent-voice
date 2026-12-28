@@ -167,8 +167,8 @@ def _limits(got: dict) -> str:
     """An agent's limits in a line: what is not said here, it has none of."""
     say = _FIELD_VALUE
     out = [f"notes {say['notesWrite'].get(got['notesWrite'], OFF)}",
-           f"searches {say['chatSearch'].get(got['chatSearch'], 'no')} chats"
-           if got["chatSearch"] != "off" else "searches no chats",
+           {"own": "searches its own chats", "all": "searches every saved chat"
+            }.get(got["chatSearch"], "searches no chats"),
            {"off": "gives no work", "ask": "asks you before giving work",
             "announce": "says so before giving work",
             "allow": "gives work without asking"}.get(got["collaboration"], "gives no work"),

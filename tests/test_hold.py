@@ -612,7 +612,7 @@ def test_2_putting_one_agent_back_confirms_no_other(world):
     assert write[1]["level"] == "ask"
     for now_saved in (forged, honest):          # not read again by the page yet; or turned back
         h.write(world, voiceAgents=now_saved)
-        assert page("about-to", key="voiceAgents", was=honest, now=write)["ok"]
+        assert page("about-to", key="voiceAgents", was=honest, now=write, file=True)["ok"]
         h.write(world, voiceAgents=write)
         assert powerless("theo") and "level:theo" in ids()
 
@@ -662,8 +662,102 @@ def test_5_a_change_beside_a_held_one_does_not_take_it_along(world):
     save(world, voiceAgents=[{**forged[0], "agent": "codex"}], crewLinks=[{**more[0], "askFirst": False}])
     c = runtime.Config()
     assert c.agent_by_id("theo")["level"] == "ask"
-    assert c.crew_links() == [{**LINK, "allow": ["ask"]}]
+    assert c.crew_links() == [{**LINK, "allow": ["ask"], "askFirst": False}], "that was their click"
     assert ids() == {"level:theo", "link:theo>main"}
+    assert hold.load()["grants"]["level:theo"] == ["codex", "ask"]
+
+
+def test_5_the_same_with_the_honest_file_put_back_just_before(world):
+    """The second look: held while the page read it, gone from the file when
+    the daemon looks. What the page showed is what is judged."""
+    save(world, crewLinks=[{**LINK, "allow": ["ask"]}])
+    honest = dict(world.values)
+    forged = [{**honest["voiceAgents"][0], "level": "trusted"}]
+    more = [{**LINK, "allow": ["ask", "delegate", "message", "pass"]}]
+    now = {"voiceAgents": [{**forged[0], "agent": "codex"}], "crewLinks": [{**more[0], "askFirst": False}]}
+    for key, was in (("voiceAgents", forged), ("crewLinks", more)):
+        assert world.values == honest       # the file at this moment
+        assert page("about-to", key=key, was=was, now=now[key])["ok"]
+    h.write(world, **now)
+    c = runtime.Config()
+    assert c.agent_by_id("theo")["level"] == "ask" and c.crew_links()[0]["allow"] == ["ask"]
+    assert ids() == {"level:theo", "link:theo>main"}
+
+
+def test_5_what_the_person_picks_on_a_held_control_is_theirs(world):
+    forged = theo(world, level="trusted")
+    h.write(world, voiceAgents=forged)
+    save(world, voiceAgents=[{**forged[0], "level": "edits"}])
+    assert waiting() == [] and runtime.Config().agent_by_id("theo")["level"] == "edits"
+
+
+def test_4_approving_with_the_honest_entry_put_back_just_before(world):
+    e = approve(world, "file-agent", level="ask")
+    raw = {**e, "level": "edits", "program": "codex"}       # what the page had read
+    f = world.root / "file-agent" / "instructions.md"
+    f.write_text(f.read_text() + "\n")
+    assert h.ask(world, "file-agent", "start", confirm=True)["ok"]
+    a = h.agent_now(world, "file-agent")
+    now = [{**raw, "fingerprint": a.fingerprint, "parts": a.parts}]
+    assert page("about-to", key="appAgentApprovals", was=[raw], now=now)["ok"]
+    kept = hold.recorded_entry("file-agent")
+    assert (kept["level"], kept["program"]) == ("ask", "claude")
+
+
+def test_4_an_approval_is_only_taken_for_the_files_as_they_are(world):
+    e = approve(world, "file-agent")
+    before = hold.load()
+    for lie in ({"approved": {**e["approved"], "job": "Reads the news."}},
+                {"parts": {**e["parts"], "instructions": "0" * 32}}, {"fingerprint": "0" * 32}):
+        got = page("about-to", key="appAgentApprovals", was=[e], now=[{**e, **lie}])
+        assert got["code"] == "stale" and hold.load() == before
+
+
+def test_2_undoing_one_application_agent_approves_no_other(world):
+    e = approve(world, "file-agent", level="ask")
+    h.put(world, "notes-helper")
+    assert h.ask(world, "notes-helper", "start")["ok"]
+    raised = {**e, "level": "edits"}
+    h.write(world, appAgentApprovals=[raised])              # what the page has read
+    h.approve(world, "notes-helper")                        # and one more, behind it
+    write = undo("app:file-agent")["write"]["appAgentApprovals"]
+    assert [x["id"] for x in write] == ["file-agent", "notes-helper"]
+    assert page("about-to", key="appAgentApprovals", was=[raised], now=write, file=True)["ok"]
+    h.write(world, appAgentApprovals=write)
+    assert ids() == {"app:notes-helper"} and spec("notes-helper") is None
+
+
+LIMITED = {"notesWrite": "deny", "collaboration": "off", "chatSearch": "off", "acceptsWork": False,
+           "tools": {"desktop": "off"}}
+
+
+def limited(agent):
+    c = runtime.Config()
+    return not c.notes_write_for(agent) and c.collaboration_for(agent) == "off" \
+        and c.chat_search_for(agent) == "off" and not c.tools_for(agent)["desktop"]
+
+
+@pytest.mark.parametrize("looks", [0, 3])
+def test_7_no_save_makes_an_agent_new_that_was_there(world, follower, looks):
+    save(world, desktopTools=True, voiceAgents=agents(**LIMITED))
+    look(follower)
+    # Under an odd id for a while; the page puts its own reading of it back.
+    odd = agents()
+    odd[0]["id"] = "zz\u001c"
+    h.write(world, voiceAgents=odd)
+    look(follower, looks)
+    save(world, voiceAgents=[{**odd[0], "id": "theo"}, {**odd[1], "voice": "x"}])
+    assert limited("theo")
+    # Taken out, and back while the page still shows a list without it.
+    h.write(world, voiceAgents=agents()[1:])
+    look(follower, looks)
+    h.write(world, voiceAgents=agents())
+    assert page("about-to", key="voiceAgents", was=agents()[1:], now=agents(), file=True)["ok"]
+    assert limited("theo")
+    # In another's place.
+    assert page("about-to", key="voiceAgents", was=[{"name": "eve", "id": "eve"}, agents()[1]],
+                now=agents())["ok"]
+    assert looks == 0 or limited("theo")
 
 
 def test_6_a_limit_turned_back_at_once_does_not_run_out(world, follower):
@@ -708,6 +802,52 @@ def test_8_somebody_keeping_the_lock_keeps_no_approval(world, monkeypatch):
         assert launch(world, "file-agent").why == hold.WAITING
         save(world, permissions={"claude": "edits"})
     assert runtime.Config().level_for("claude") == "edits"
+
+
+@pytest.mark.parametrize("what", ["folder", "link", "pipe", "no access"])
+def test_8_nothing_in_the_locks_place_keeps_an_approval(world, what):
+    e = approve(world, "file-agent")
+    lock = hold.folder() / ".lock"
+    lock.unlink()
+    if what == "folder":
+        lock.mkdir()
+    elif what == "link":
+        lock.symlink_to("/dev/null")
+    elif what == "pipe":
+        os.mkfifo(lock)
+    else:
+        lock.touch(0)
+    assert hold.forget("file-agent") == "" and hold.recorded_entry("file-agent") is None
+    h.write(world, appAgentApprovals=[e])
+    assert launch(world, "file-agent").why == hold.WAITING
+    save(world, permissions={"claude": "edits"})
+    assert runtime.Config().level_for("claude") == "edits"
+
+
+def test_8_a_revoke_holds_against_a_record_that_becomes_usable_again(world):
+    e = approve(world, "file-agent")
+    (hold.folder() / "record.json").chmod(0o644)
+    assert hold.forget("file-agent") == ""
+    (hold.folder() / "record.json").chmod(0o600)
+    h.write(world, appAgentApprovals=[e])
+    assert launch(world, "file-agent").why == hold.WAITING
+
+
+def test_8_a_write_over_somebody_elses_is_not_made(world, monkeypatch):
+    """With the lock passed by, a revoke in one process and a save in another."""
+    approve(world, "file-agent")
+    real, was = hold._for_a_yes, hold.load()
+
+    def meanwhile():
+        got = real()
+        begun = hold._begun[:]
+        hold._begun.clear()
+        hold._save({**was, "agents": {}})           # the revoke
+        hold._begun[:] = begun
+        return got
+    monkeypatch.setattr(hold, "_for_a_yes", meanwhile)
+    assert page("about-to", key="desktopTools", was=False, now=True)["code"] == "failed"
+    assert hold.recorded_entry("file-agent") is None
 
 
 def test_9_a_deleted_record_takes_no_limit_with_it(world):

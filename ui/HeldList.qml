@@ -103,7 +103,7 @@ Rectangle {
     try { d = JSON.parse(String(asker.out).trim().split("\n").pop()) } catch (e) { d = null }
     if (d && d.ok === true) {
       var write = d.write && typeof d.write === "object" ? d.write : {}
-      for (var key in write) if (s.store.guarded.indexOf(key) >= 0) s.put(key, write[key])
+      for (var key in write) if (s.store.guarded.indexOf(key) >= 0) s.putFromFile(key, write[key])
       done = plain(d.said)
     } else {
       trouble = d && plain(d.why) !== "" ? d.why : "No clear answer came back. What is waiting is read again now."
