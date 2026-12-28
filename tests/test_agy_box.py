@@ -597,6 +597,22 @@ def test_stop_ends_the_box_and_saves_nothing(world, monkeypatch):  # noqa: F811
     assert "collect" not in b.log and not any(c.done for c in out)
 
 
+def test_an_askers_turn_goes_on_with_its_own_chat_whatever_it_is_handed(world, monkeypatch):  # noqa: F811
+    """Mutation: use the session id handed to send()."""
+    for own in ("theirs", ""):
+        a, _ = launch(world, monkeypatch)
+        b = FakeBox()
+        b.chat, b.chat_id = object(), own
+        monkeypatch.setattr(box, "prepare", lambda *_, **__: b)
+        monkeypatch.setattr("adapters.antigravity.Drain", Said)
+        monkeypatch.setattr("adapters.antigravity.stop_tree", lambda *a: None)
+        proc = AcpProc((TURN / "web-agent-turn.ndjson").read_text().splitlines(keepends=True))
+        monkeypatch.setattr("adapters.antigravity.subprocess.Popen", lambda argv, **k: proc)
+        list(a.send("hello", "somebody else's"))
+        loads = [m["params"]["sessionId"] for m in proc.sent() if m["method"] == "session/load"]
+        assert loads == ([own] if own else [])
+
+
 def test_what_changed_during_the_turn_holds_when_it_saves(world, monkeypatch):  # noqa: F811
     """Revoked, or the list damaged, while it worked: nothing is saved.
     Mutation: drop the second app_refusal(), or judge_again."""
