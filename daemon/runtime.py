@@ -1887,7 +1887,7 @@ class Config:
         return {"why": "", "rev": got.rev, "values": got.values, "rules": got.rules,
                 "told": appsettings.told(agent.page, got)}
 
-    def caller_refusal(self, word: str | None) -> str:
+    def caller_refusal(self, word: str | None, target: str = "") -> str:
         """Why `word` is not a caller an application agent may be launched
         for ("" when it is: G1 item 9): the person (PERSON_CALLER), the main
         agent, or a voice agent agent_by_id finds now. An application agent
@@ -1900,11 +1900,12 @@ class Config:
         import callerword
         who = callerword.parse(word)
         if who is not None and who[1]:
-            # An application agent asking for someone (section 7 of the app
-            # agents v2 contract): judged by the one function, which refuses
-            # until it is built.
+            # An application agent asking `target` for someone (section 7 of
+            # the app agents v2 contract): judged by the one function. With no
+            # target it can't be, and is refused.
             import crew_links
-            return crew_links.asks_refusal(None, who, self)[0] or ""
+            return crew_links.asks_refusal(self.crew(), crew_links.Ask(*who, target),
+                                           self)[0].rstrip(".")
         if not isinstance(word, str) or not _AGENT_ID.fullmatch(word):
             return "the caller is not the person or an agent id"
         if word in APP_RESERVED_IDS:
@@ -2920,7 +2921,7 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     why = kernel_refusal()
     if why:
         return AppLaunch(why, code=OLD_KERNEL_CODE)
-    why = cfg.caller_refusal(caller)
+    why = cfg.caller_refusal(caller, agent_id)
     if why:
         return AppLaunch(why)
     if not isinstance(fingerprint, str) or not _BARE_FP.fullmatch(fingerprint):

@@ -7466,7 +7466,7 @@ class Daemon:
         if word == PERSON_CALLER:
             return None
         try:
-            if self.cfg.caller_refusal(word):
+            if self.cfg.caller_refusal(word, p.id):
                 return None
         except Exception:               # noqa: BLE001 -- unreadable: no side turn
             return None

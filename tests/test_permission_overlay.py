@@ -215,7 +215,8 @@ class TestReviewPass2Overlay:
     def test_after_an_answer_the_next_waiting_card_is_shown(self):
         body = SETTINGS[SETTINGS.index("function permitReplied("):]
         body = body[:body.index("\n  }")]
-        assert body.count("nextCard(cid)") == 2          # after a deny, after an allow
+        # After a deny, an allow, and a yes to a change drawn on its agent's page.
+        assert body.count("nextCard(cid)") == 3
         nxt = SETTINGS[SETTINGS.index("function nextCard("):]
         nxt = nxt[:nxt.index("\n  }")]
         assert 'vState === "locked"' in nxt and "answerFor !== after" in nxt
@@ -229,6 +230,9 @@ class TestReviewPass2Overlay:
         assert 'vState !== "locked"' in nxt
 
     def test_the_countdown_shows_the_time_left(self):
-        reply = SETTINGS[SETTINGS.index("function probeReplied("):]
+        for who in ("function probeReplied(", "function heldReplied("):
+            reply = SETTINGS[SETTINGS.index(who):]
+            assert "takeCard(d)" in reply[:reply.index("\n  }")]
+        reply = SETTINGS[SETTINGS.index("function takeCard("):]
         reply = reply[:reply.index("\n  }")]
         assert "request.asked_at" in reply and "Date.now() / 1000" in reply
