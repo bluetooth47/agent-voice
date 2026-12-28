@@ -174,11 +174,12 @@ Column {
     stacked: true
     label: "Never touch"
     hint: "Files and folders for no agent. Agents on Claude Code are refused them whatever their level; " +
-          "agents on other programs and other tool servers are only told. An agent that can run commands, as one " +
-          "at “Trust everything” can, runs them as you: it can reach these on purpose, and what is checked " +
-          "there only stops accidents."
+          "agents on other programs and other tool servers are only told. This does not stop a determined agent " +
+          "at “Trust everything”, or any other that can run commands: a command can read a file directly, " +
+          "so what is checked there only stops accidents."
     help: "A folder means everything in it, wherever a link to it is. It holds from an agent's next action, " +
           "but an agent keeps what it has read already. A shell command that names a listed place is refused. " +
+          "A file or folder whose name is not ordinary text is refused too, as it could be taken for another. " +
           "An application agent can have a list of its own as well, on its page."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily

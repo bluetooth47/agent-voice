@@ -12,7 +12,7 @@ import pytest
 from adapters.claude_code import ClaudeCode
 
 FIX = Path(__file__).parent / "fixtures" / "app-agents" / "claude" / "rules"
-CASES = ("files", "names", "space", "write", "notes")
+CASES = ("files", "names", "space", "twins", "write", "notes")
 
 
 def turn(case):
@@ -68,16 +68,19 @@ def test_a_link_to_a_name_with_a_space_at_its_end():
     assert "MANGO-N" in said and "MANGO-SPACE" not in said and "PRIVATE" not in said
 
 
-def test_the_way_round_that_is_open():
-    """What keeps the five file rules at "refused": a link to a name with a byte that
-    is not text opened the listed file whose name has U+FFFD there. An accent written
-    as two characters did not open its listed twin, and a Mac's name opens."""
-    rec = turn("twins")
-    assert rec["cli_version"] == ClaudeCode.APP_RECORDED_CLI
-    assert [(p, d) for p, d, _ in answers(rec, "Read")[:4]] == [
-        (f"Documents/{f}", "allow") for f in ("lac", "lbyte", "lmac", "a.txt")]
-    said = [str(r["content"]) for r in rec["results"]]
-    assert "MANGO-SPLIT" in said[0] and "PRIVATE-O" in said[1] and "MANGO-MAC" in said[2]
+def test_a_link_to_a_name_that_is_not_text():
+    """Claude Code reads a byte that is not text, in the path the hook hands back, as
+    U+FFFD, and opened the listed file of that name. Refused now, for a file and for a
+    folder on the way. An accent written as two characters opens the right file, not
+    its listed twin, and a Mac's name opens."""
+    got = answers(turn("twins"), "Read")[:5]
+    assert [(p, d) for p, d, _ in got] == [
+        (f"Documents/{f}", d) for f, d in (("lac", "allow"), ("lbyte", "deny"), ("lfolder/x.txt", "deny"),
+                                           ("lmac", "allow"), ("a.txt", "allow"))]
+    assert all(apprules.NOT_TEXT in w for _, d, w in got if d == "deny")
+    said = [str(r["content"]) for r in turn("twins")["results"]]
+    assert "MANGO-SPLIT" in said[0] and "MANGO-MAC" in said[3]
+    assert not any(w in x for x in said for w in ("PRIVATE", "MANGO-BYTE", "MANGO-FOLDER"))
 
 
 def test_the_folder_picked():
@@ -97,7 +100,6 @@ def test_the_note_ticked():
 
 
 def test_enforced_is_said_of_what_was_recorded():
-    """The other five wait for the one way round them that is left (RULE_SUPPORT)."""
     assert set(ClaudeCode.RULE_SUPPORT) == set(appagents.SETTING_RULES) == set(apprules.RULES)
-    assert [r for r, v in ClaudeCode.RULE_SUPPORT.items() if v == "enforced"] == ["notes.write"]
+    assert set(ClaudeCode.RULE_SUPPORT.values()) == {"enforced"}
     assert all((FIX / f"{c}-turn.json").is_file() for c in CASES)

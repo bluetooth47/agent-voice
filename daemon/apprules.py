@@ -12,6 +12,10 @@ it is called (a bind mount); and a file with a second name by whether that
 name could be in a listed place. A "never" also counts another case or another
 composition of accents as the same name; an "only" does not.
 
+**A name that is not ordinary text is refused**, the file's or a folder's on the
+way to it: a byte that is not text is read by Claude Code as U+FFFD, and so as
+another file (`is_text`).
+
 **Nothing here predicts what a search returns.** No agent on Claude Code has a
 search tool of its program's (permission_hook.SEARCH_REFUSED): Agent Voice looks
 for an application agent and asks here about each result.
@@ -34,6 +38,8 @@ BUDGET_S = 5.0
 LISTED = "that place is on your “Never touch” list"
 OUTSIDE = "that place is outside the ones you let it look in"
 SLOW = "it takes too long to check"
+NOT_TEXT = ("the name of that file, or of a folder on the way to it, has a character that is not "
+            "ordinary text, so it could be taken for another file")
 NAMES_ONLY = "it may look at names only, never inside a file"
 
 #: The tools that show part of a file as they change it. Not Write, which
@@ -69,6 +75,13 @@ def _said(e: Refused) -> str:
 
 
 # --- which rules --------------------------------------------------------------------
+
+def is_text(path: str) -> bool:
+    """Whether a path is ordinary text all through, so that every program reads
+    it as the same one: no byte that is not text (Python keeps one as a lone
+    surrogate) and no U+FFFD, which is what others make of such a byte."""
+    return "\ufffd" not in path and not any("\ud800" <= c <= "\udfff" for c in path)
+
 
 def restricts(rules) -> bool:
     """Whether a set of rules could refuse anything. Unsure is yes."""
@@ -341,11 +354,15 @@ class Judge:
 
     def _path(self, path) -> _Place:
         self._in_time()
+        if not is_text(path) or not is_text(self.cwd) and not path.startswith(("/", "~")):
+            raise Refused(NOT_TEXT)         # as asked: the same words, whatever is there
         place = _Place(path, self.cwd, self.cache, self.until)
         if self.never and self._in_never(place):
             raise Unseen(LISTED)
         if any(not self._in_only(place, allowed) for allowed in self.only):
             raise Unseen(OUTSIDE)
+        if not is_text(place.end):          # and where it leads, once it is known not to be private
+            raise Refused(NOT_TEXT)
         return place
 
     def names(self, pattern: str, bases) -> bool:
@@ -443,7 +460,13 @@ class Judge:
         if isinstance(found, exclusions.Verdict):
             raise Unseen("what is beside it can't be looked at")
         for one in found:
-            self._path(one)
+            try:
+                self._path(one)
+            except Unseen:
+                raise
+            except Refused as e:
+                # Said of the file beside it, not of the one asked for.
+                raise e if str(e) == SLOW else Unseen("what is beside it can't be opened safely") from None
 
     def _note(self) -> None:
         ticks = ticked(self.sets)

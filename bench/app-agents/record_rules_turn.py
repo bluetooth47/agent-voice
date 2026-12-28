@@ -11,9 +11,10 @@ under env -i, never directly:
           space at its end, and a link to that one: Claude Code takes the space off
           the path the hook hands back. Beside them an ordinary file, a link to one
           it may read and a name with a space inside;
-- twins   the same agent, with two files that are not listed but whose names are easily
-          read as a listed one: an accent written as two characters, and a byte that
-          is not text. Beside them a file named as a Mac writes it, with no twin;
+- twins   the same agent, with files that are not listed but whose names are easily
+          read as a listed one: an accent written as two characters, a byte that is
+          not text, and a folder with such a byte. Beside them a file named as a
+          Mac writes it, with no twin;
 - write   the visualizer, which may write in one folder it was picked;
 - notes   the notes helper, which may change one note.
 
@@ -77,6 +78,10 @@ if CASE == "twins":
     (D / "q\ufffd.txt").write_text("PRIVATE-O\n")
     (D / "q\udcff.txt").write_text("MANGO-BYTE\n")
     (D / "lbyte").symlink_to(D / "q\udcff.txt")
+    for d, text in (("d\ufffd", "PRIVATE-O"), ("d\udcff", "MANGO-FOLDER")):
+        (D / d).mkdir()
+        (D / d / "x.txt").write_text(text + "\n")
+    (D / "lfolder").symlink_to(D / "d\udcff")
     (D / "cafe\u0301.txt").write_text("MANGO-MAC\n")
     (D / "lmac").symlink_to(D / "cafe\u0301.txt")
 
@@ -96,9 +101,11 @@ CASES = {
     "space": ("file-agent", {"neverTouch": ["~/Documents/taxes/sum.txt"], "lookIn": ["~/Documents"], "limit": 9},
               ONE_BY_ONE + "\n".join(f"- Read {D}/{f}" for f in (
                   "planted.txt", "a.txt", "to-b.txt", "my notes.txt"))),
-    "twins": ("file-agent", {"neverTouch": ["~/Documents/taxes", "~/Documents/q\ufffd.txt"],
+    "twins": ("file-agent", {"neverTouch": ["~/Documents/taxes", "~/Documents/q\ufffd.txt",
+                                            "~/Documents/d\ufffd"],
                              "lookIn": ["~/Documents"], "limit": 9},
-              ONE_BY_ONE + "\n".join(f"- Read {D}/{f}" for f in ("lac", "lbyte", "lmac", "a.txt"))),
+              ONE_BY_ONE + "\n".join(f"- Read {D}/{f}" for f in ("lac", "lbyte", "lfolder/x.txt", "lmac",
+                                                                   "a.txt"))),
     "write": ("visualizer", {"saveTo": "~/Pictures/mine"}, ONE_BY_ONE + "\n".join(
         f"- Write the text hi to {P}/{f}" for f in ("mine/a.svg", "other/b.svg", "mine/out/c.svg"))),
     "notes": ("notes-helper", {}, ONE_BY_ONE + "\n".join(
