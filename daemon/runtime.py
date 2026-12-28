@@ -4355,7 +4355,8 @@ def _bar_set(key: str, value) -> str:
 BAR_SET_MAX = 120 * 1024
 
 APP_USAGE = ("usage: agentvoice app list [--json [--page]] | show ID [--json] | check PATH [--json] "
-             "| change ID < request | revoke ID | remove ID | wake-check [--json]")
+             "| change ID < request | confirm < request | held --json [--page] | revoke ID "
+             "| remove ID | wake-check [--json]")
 
 
 def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
@@ -4380,6 +4381,11 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
         # asks this for the fingerprint it will approve.
         import tooldetect
         tooldetect.tool_key()
+    if verb == "held" and as_json and rest in ([], ["--page"]):
+        import held_report
+        print(json.dumps(held_report.top(cfg or Config(), bool(rest)), ensure_ascii=False),
+              file=out)
+        return 0
     if verb == "list" and not rest:
         report = (cfg or Config()).app_report(page)
         if as_json:

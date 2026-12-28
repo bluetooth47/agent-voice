@@ -523,6 +523,14 @@ case "${1:-status}" in
       [[ $# -eq 3 ]] || { echo "usage: agentvoice app change ID   (one JSON request on stdin)" >&2; exit 2; }
       exec "$PY" -I -B "$REPO/daemon/cards.py" change "$3"
     fi
+    #   agentvoice app confirm < request      from Agent Voice's own pages only,
+    #     checked the same way: what the person confirms, takes back, or is
+    #     about to save (hold.py).
+    if [[ ${2:-} == confirm ]]; then
+      [[ $# -eq 2 ]] || { echo "usage: agentvoice app confirm   (one JSON request on stdin)" >&2; exit 2; }
+      exec "$PY" -I -B "$REPO/daemon/cards.py" confirm
+    fi
+    #   agentvoice app held --json [--page]   what waits to be confirmed
     exec "$PY" "$REPO/daemon/runtime.py" "$@"
     ;;
   tools)
