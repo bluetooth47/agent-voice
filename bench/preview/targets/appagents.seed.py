@@ -124,6 +124,19 @@ def entry_of(a: dict, **over) -> dict:
     return e
 
 
+if os.environ.get("PREVIEW_APPS"):
+    # The agents are a saved report's (preview.sh, app_stub.py): only the
+    # approvals that report describes are written, and its links.
+    subprocess.run([sys.executable, str(repo / "bench" / "preview" / "app_stub.py"), os.environ["PREVIEW_APPS"],
+                    str(tmp / "apps.json"), str(shell), "list"], check=True, stdout=subprocess.DEVNULL)
+    rows = json.loads((tmp / "apps.json").read_text())["agents"]
+    write_setting("appAgentApprovals", [
+        {"id": a["id"], "fingerprint": a["approvedFingerprint"], "parts": a["parts"], "approved": a["approved"], "detected": {},
+         "level": a["granted"]["level"], "listen": True, "program": "", "model": "", "effort": "", "rules": a["approvedRules"],
+         "alsoLoads": (a["alsoLoads"] or {}).get("digest", ""), "at": "2026-12-18T09:30:00Z"}
+        for a in rows if a["state"] in ("approved", "changed")])
+    raise SystemExit(0)
+
 found = listing()
 ids = ["file-agent", "web-agent"] + [i for i in found if i.startswith(("helper-", "entity-"))]
 approvals = [entry_of(found[i]) for i in ids]

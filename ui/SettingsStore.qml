@@ -138,8 +138,11 @@ Item {
     view = Object.assign({}, cfg, pending)
   }
 
+  // A write has stopped and its result is about to be read: the next one would
+  // write its own over it, and a value that was saved would be dropped as failed.
+  property bool ending: false
   function pump() {
-    if (writer.running || queue.length === 0) return
+    if (writer.running || ending || queue.length === 0) return
     var q = queue.slice()
     inFlight = q.shift()
     queue = q
@@ -189,7 +192,9 @@ Item {
       if (running || !store.inFlight) return
       var done = store.inFlight
       store.inFlight = null
+      store.ending = true
       Qt.callLater(function() {
+        store.ending = false
         if (writer.code !== 0) {
           var msg = "Could not save " + done.key + ": "
                     + (writer.code === -1 ? "omarchy could not be run"

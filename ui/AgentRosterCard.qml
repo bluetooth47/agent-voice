@@ -22,6 +22,10 @@ Rectangle {
   property string name: ""
   property string wake: ""
   property string status: ""
+  // One dim line under the name, for what the agent is for.
+  property string line: ""
+  // Something of the page's own under the pills.
+  property Component footer: null
   // "idle", "active" or "busy", as StatusCard.
   property string tone: "idle"
   // [{ text, tone, tooltip }]
@@ -74,7 +78,7 @@ Rectangle {
   activeFocusOnTab: true
   Accessible.role: Accessible.PageTab
   Accessible.name: name + (main ? ", main agent" : "") + (chosen ? ", open" : "")
-  Accessible.description: slim ? details : problem !== "" ? problem : warning !== "" ? warning : status
+  Accessible.description: slim ? details : (line !== "" ? line + ". " : "") + (problem !== "" ? problem : warning !== "" ? warning : status)
   Accessible.focusable: true
   Accessible.selected: chosen
   Accessible.onPressAction: card.picked()
@@ -275,9 +279,19 @@ Rectangle {
       }
     }
 
+    Text {
+      width: parent.width
+      visible: !card.slim && card.line !== ""
+      text: card.line
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: card.dim
+      font.family: card.fontFamily
+      font.pixelSize: Style.font.caption
+    }
     Flow {
       width: parent.width
-      visible: !card.compact && !card.slim
+      visible: !card.compact && !card.slim && (card.chips || []).length > 0
       spacing: Style.space(4)
       Repeater {
         model: card.chips
@@ -295,6 +309,12 @@ Rectangle {
           fontFamily: card.fontFamily
         }
       }
+    }
+
+    Loader {
+      width: parent.width
+      visible: !card.slim && item !== null && (item as Item).height > 0
+      sourceComponent: card.footer
     }
 
     // One line each: the whole of it is under the roster while the agent is

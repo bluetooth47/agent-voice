@@ -36,6 +36,8 @@ FocusScope {
   property string cancelText: "Cancel"
   property string tooltipText: ""
   property int armMs: 6000
+  // How many lines the question may take before its end is only in a tooltip.
+  property int questionLines: 2
   property bool busy: false
   // The widest the armed strip may be. A long name wraps the question (two
   // lines at most, then elided, the whole of it in a tooltip) and moves
@@ -143,7 +145,7 @@ FocusScope {
       // The question often holds a name somebody typed.
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      maximumLineCount: 2
+      maximumLineCount: danger.questionLines
       elide: Text.ElideRight
       color: danger.urgent
       font.family: danger.fontFamily

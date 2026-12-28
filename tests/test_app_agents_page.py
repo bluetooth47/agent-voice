@@ -22,6 +22,10 @@ from test_runtime_app_agents import (KEY, approve, cfg, put, run_app, world, wri
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "pages" / "ApplicationAgentsPage.qml"
 SRC = PAGE.read_text()
+# The page's own pieces: what an agent's card is drawn with.
+PIECES = sorted((ROOT / "ui").glob("App*.qml"))
+UI = {p.name: p.read_text() for p in PIECES}
+APPROVAL = UI["AppApproval.qml"]
 
 FINGERPRINT_A = "a" * 32
 FINGERPRINT_B = "b" * 32
@@ -97,21 +101,25 @@ def test_the_page_writes_the_store_in_one_place_and_every_change_goes_through_it
     # else in the page calls it.
     callers = {s.handler_of(m.start()).replace("function ", "")
                for m in re.finditer(r"(?<!function )\bwriteApprovals\(", s.nocomment)}
-    assert callers == {"approve", "setEntry"}, callers
+    assert callers == {"approve", "finishApproval", "setEntry", "leave"}, callers
+    for p in PIECES:
+        assert "writeApprovals" not in p.read_text() and ".put(" not in p.read_text(), p.name
 
 
 def test_approving_is_done_only_by_the_approve_button():
-    s = scan(PAGE)
-    calls = [m.start() for m in re.finditer(r"\bpage\.approve\(", s.nocomment)]
-    assert len(calls) == 1 and s.handler_of(calls[0]) == "onClicked"
-    assert "enabled: card.refusal === \"\"" in SRC
+    calls = [(p.name, scan(p).handler_of(m.start())) for p in [PAGE, *PIECES]
+             for m in re.finditer(r"\bpage\.approve\(", scan(p).nocomment)]
+    assert calls == [("AppApproval.qml", "onClicked")]
+    assert "enabled: card.refusal === \"\"" in APPROVAL
 
 
 # --- what Approve writes ----------------------------------------------------------------------------
 
 APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry", "alsoLoadsOf", "acceptAlsoLoads", "nowText", "withEntry",
-               "approveRefusal", "setEntry", "setListen", "setLevel", "setChoice", "approve", "byteLength", "listBytes", "capRefusal",
-               "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals")
+               "approveRefusal", "needsStart", "finishApproval", "isList", "list", "setEntry", "setListen", "setLevel", "setChoice", "approve", "byteLength", "listBytes", "capRefusal",
+               "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
+               "unsent", "sending", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
+               "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -122,13 +130,14 @@ def _granted_row(e: dict, state="approved", **over) -> dict:
     return row
 
 
-def approve_js(body: str, approvals=(), report_rows=None, cap=None, attempts=(), serial=10, job=None, poll_why="", reloads=10) -> object:
+def approve_js(body: str, approvals=(), report_rows=None, cap=None, attempts=(), serial=10, job=None, poll_why="", reloads=10,
+               service=True) -> object:
     """`report_rows` None: the listing shows every saved approval as approved
     (a settled page). A list: exactly those rows are what the latest good
     listing shows."""
     rows = report_rows if report_rows is not None else [_granted_row(e) for e in approvals]
     return run_js(f"""
-var puts = [];
+var puts = [], changes = [], soon = {{ restart: function() {{}} }};
 var page = {{
   capBytes: {cap if cap is not None else page_const("capBytes")},
   hardBytes: {page_const("hardBytes")},
@@ -137,7 +146,8 @@ var page = {{
   job: {json.dumps(job)}, writeNote: "",
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
-  s: {{ put: function(k, v) {{ puts.push([k, v]); }} }}
+  changing: null, finishing: null, settling: null, edits: [], editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
+  s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
 }};
 page.reportOk = page.pollWhy === "";
 page.entryOf = function(id) {{ for (var i = 0; i < page.approvals.length; i++) if (page.approvals[i].id === id) return page.approvals[i]; return null; }};
@@ -146,7 +156,7 @@ function validId(v) {{ return /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 var entryOf = page.entryOf;
 {json.dumps(list(APPROVE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
 {body}
-console.log(JSON.stringify({{ puts: puts, result: typeof result === "undefined" ? null : result, note: page.writeNote }}));
+console.log(JSON.stringify({{ puts: puts, changes: changes, result: typeof result === "undefined" ? null : result, note: page.writeNote, warning: page.s.folders.appWarning }}));
 """)
 
 
@@ -246,9 +256,12 @@ var page = {{ levels: ["ask", "edits", "trusted"] }};
 {fns("levelsUpTo", "grantedLevel")}
 page.levelsUpTo = levelsUpTo;
 console.log(JSON.stringify([levelsUpTo("ask"), levelsUpTo("edits"), levelsUpTo("trusted"), levelsUpTo("root"),
-  grantedLevel({{level: "trusted"}}, "edits"), grantedLevel({{level: "ask"}}, "edits"), grantedLevel(null, "edits")]));
+  grantedLevel({{level: "trusted"}}, "edits"), grantedLevel({{level: "ask"}}, "edits"), grantedLevel(null, "edits"),
+  grantedLevel({{id: "a", level: "root"}}, "trusted"), grantedLevel({{id: "a"}}, "trusted"), grantedLevel({{}}, "trusted")]));
 """)
-    assert got == [["ask"], ["ask", "edits"], ["ask", "edits", "trusted"], ["ask"], "edits", "ask", "edits"]
+    assert got == [["ask"], ["ask", "edits"], ["ask", "edits", "trusted"], ["ask"], "edits", "ask", "edits",
+                   "ask", "ask", "trusted"], "a saved level that is not one is Ask, as the daemon reads it"
+    assert runtime._granted_level({"level": "root"}, "trusted") == "ask"
     # And setLevel never writes a higher one.
     old = {"id": "web-agent", "fingerprint": "c" * 32, "level": "ask", "listen": True, "at": "t"}
     up = approve_js("setLevel('web-agent', 'edits', 'trusted');", approvals=[old])
@@ -360,22 +373,23 @@ def test_every_write_that_grows_the_list_past_the_cap_is_refused_and_shrinking_o
 
 # --- revoke and remove ----------------------------------------------------------------------------------
 
-REVOKE_FNS = ("validId", "say", "revokeAgent", "removeAgent", "runRevoke", "revokeDone")
+REVOKE_FNS = ("validId", "say", "revokeAgent", "removeAgent", "runRevoke", "startRevoke", "revokeDone", "unsent", "sending")
 
 
 def revoke_js(body: str) -> dict:
     return run_js(f"""
 var Qt = {{ callLater: function(f) {{ f(); }} }};
-var refreshes = 0;
+var refreshes = 0, reloads = 0;
 var revoker = {{ running: false, launched: false, command: null, said: "", errText: "" }};
-var page = {{ job: null, notes: {{}}, s: {{ folders: {{ appWarning: "" }} }}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
+var page = {{ job: null, jobStarted: false, changing: null, finishing: null, asking: null, done: null, notes: {{}}, s: {{ folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{ reloads++; }} }} }}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
   say: function(id, t) {{ var n = Object.assign({{}}, page.notes); n[id] = t; page.notes = n; }},
   refresh: function() {{ refreshes++; }}, revokeDone: revokeDone }};
 {fns(*REVOKE_FNS)}
+page.startRevoke = startRevoke; page.unsent = unsent; page.sending = sending;
 function validId(v) {{ return typeof v === "string" && /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 function say(id, t) {{ page.say(id, t); }}
 {body}
-console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, warning: page.s.folders.appWarning, attempts: page.attempts }}));
+console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, warning: page.s.folders.appWarning, attempts: page.attempts, running: revoker.running, reloads: reloads }}));
 """)
 
 
@@ -398,7 +412,9 @@ def test_the_page_runs_no_shell_and_moves_no_folder_itself():
 @needs_node
 def test_a_failed_revoke_or_remove_says_so_and_still_guards_the_writes():
     failed = revoke_js("removeAgent('web-agent'); revoker.launched = true; revoker.errText = 'no'; revokeDone(1);")
-    assert "Not removed" in failed["notes"]["web-agent"]
+    # Kept at the top, not on a card that goes with the page: part may be done.
+    assert failed["warning"] == "Not removed (web-agent): no." and failed["notes"]["web-agent"] == ""
+    assert failed["reloads"] == 1, "the settings are read again, or the guard would never let go"
     assert failed["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}], "guarded after a failure too"
     worked = revoke_js("removeAgent('web-agent'); revoker.launched = true; revokeDone(0);")
     assert worked["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}] and worked["job"] is None
@@ -415,7 +431,7 @@ def test_what_was_not_done_after_a_revoke_is_said_and_kept():
                     "revoker.errText = 'still on a list'; revokeDone(1);")
     assert got["warning"] == "Not removed: revoked web-agent: x. still on a list"
     # Kept in the overlay: this page is gone when another is shown.
-    assert 'words: page.s.folders.appWarning' in SRC and '.split("\\n").pop().replace(/^agentvoice: /' not in SRC
+    assert 'words: page.s.folders.appWarning' in SRC
 
 
 @needs_node
@@ -483,11 +499,11 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   rows: [{{ id: "agent-a", state: "approved", approvedFingerprint: "x" }}, {{ id: "agent-b", state: "approved", approvedFingerprint: "y" }}],
   approvals: [{{ id: "agent-a" }}, {{ id: "agent-b", listen: true }}], pollWhy: "", reportOk: true, writeNote: "",
   say: function() {{}}, refresh: function() {{}} }};
-var puts = []; page.s = {{ put: function(k, v) {{ puts.push(v); }} }};
+var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -528,7 +544,7 @@ def test_a_list_over_120_kib_is_never_written_even_to_shrink_it():
 
 def test_revoke_and_remove_are_danger_buttons_that_say_the_links_go_with_it():
     for name in ("revoke", "remove"):
-        m = re.search(r"DangerButton \{\s*objectName: \"" + name + r":\" \+ card\.aid(.*?)onConfirmed", SRC, re.S)
+        m = re.search(r"DangerButton \{\s*id: \w+\s*questionLines: 8\s*objectName: \"" + name + r":\" \+ card\.aid(.*?)onConfirmed", APPROVAL, re.S)
         assert m, name
         assert "Crew map links go with it" in m.group(1), name
 
@@ -578,14 +594,19 @@ console.log(JSON.stringify([one.length, gone.length]));
 # --- the text ----------------------------------------------------------------------------------------------
 
 def test_every_text_the_page_draws_is_plain_text():
-    s = scan(PAGE)
     bad = []
-    for m in re.finditer(r"\bText \{", s.clean):
-        brace = s.clean.index("{", m.start())
-        body = s.src[brace:s.closes[brace] + 1]
-        if "textFormat: Text.PlainText" not in body:
-            bad.append(s.lineno(m.start()))
-    assert bad == [] and "Text.RichText" not in SRC and "Text.MarkdownText" not in SRC and "Text.StyledText" not in SRC
+    for p in [PAGE, *PIECES]:
+        s = scan(p)
+        for m in re.finditer(r"\bText \{", s.clean):
+            brace = s.clean.index("{", m.start())
+            body = s.src[brace:s.closes[brace] + 1]
+            if "textFormat: Text.PlainText" not in body:
+                bad.append((p.name, s.lineno(m.start())))
+        for rich in ("RichText", "MarkdownText", "StyledText", "AutoText"):
+            assert rich not in s.src, (p.name, rich)
+        # AppText says plain once for all of them, and nothing may say otherwise.
+        assert s.src.count("textFormat:") == len(re.findall(r"textFormat: Text\.PlainText", s.src)), p.name
+    assert bad == []
 
 
 def test_the_page_keeps_the_object_name_the_index_registers():
@@ -640,7 +661,7 @@ def test_nothing_is_approvable_while_the_last_poll_failed_and_the_card_says_why(
     got = approve_js("var result = approveRefusal(" + json.dumps(_agent()) + "); approve(" + json.dumps(_agent()) + ");",
                      poll_why="agentvoice gave no answer")
     assert got["puts"] == [] and "agentvoice gave no answer" in got["result"]
-    assert "enabled: card.refusal === \"\"" in SRC and "readonly property bool reportOk: report !== null && report.readable === true && pollWhy === \"\"" in SRC
+    assert "enabled: card.refusal === \"\"" in APPROVAL and "readonly property bool reportOk: report !== null && report.readable === true && pollWhy === \"\"" in SRC
 
 
 # --- the measured wake check on the tab ------------------------------------------------------------------------
@@ -724,10 +745,10 @@ console.log(JSON.stringify(["ask", "edits", "trusted", "<b>Example</b>", "", "RO
 """)
     assert got == ["ask first", "edits", "trusted", "unknown", "unknown", "unknown"]
     # The hint and the dropdown labels are built from the label, never from the raw asked level.
-    hint = re.search(r'label: "Permission it gets"\s*hint: ([^\n]*)', SRC).group(1)
+    hint = re.search(r'label: "Permission it gets"\s*hint: ([^\n]*)', UI["AppAccess.qml"]).group(1)
     assert "card.askedLevelLabel" in hint and "card.askedLevel " not in hint and "asks.level" not in hint
-    assert "askedLevelLabel: page.levelLabel(card.askedLevel)" in SRC
-    assert "label: page.levelLabel(l)" in SRC
+    assert "askedLevelLabel: page.levelLabel(card.askedLevel)" in UI["AppAccess.qml"]
+    assert "label: card.page.levelLabel(l)" in UI["AppAccess.qml"]
 
 
 def test_the_wake_result_says_what_was_counted_and_the_rule_for_naming_a_phrase():
@@ -829,13 +850,568 @@ def test_accept_writes_the_digest_into_an_approved_entry_and_nothing_else():
         assert approve_js("acceptAlsoLoads(" + json.dumps(no) + ");", approvals=[old])["puts"] == []
 
 
-def test_the_card_draws_the_sentence_as_plain_text_with_accept_on_a_button():
-    block = SRC[SRC.index("// --- what Claude Code also reads"):SRC.index("// --- approve ---")]
+def test_the_sentence_is_drawn_whole_with_accept_on_a_button():
     # Drawn whole: Approve and Accept save the digest of the full sentence, so
-    # no part of it may be cut off the card (Codex on 291ceb5).
-    assert 'text: card.also !== null ? card.also.sentence : ""' in block
-    assert "slice(" not in block and "elide" not in block and "maximumLineCount" not in block
-    assert block.count("wrapMode: Text.WordWrap") == 2
-    assert block.count("textFormat: Text.PlainText") == 2
-    assert "onClicked: page.acceptAlsoLoads(card.a)" in block and "ActionButton" in block
-    assert "Approving also accepts these." in block
+    # no part of it may be cut off (Codex on 291ceb5).
+    also = UI["AppAlso.qml"]
+    waiting = APPROVAL[APPROVAL.index("// --- what Claude Code also reads"):APPROVAL.index("AppLinks {")]
+    for block in (also, waiting):
+        assert 'text: card.also !== null ? card.also.sentence : ""' in block
+        assert "slice(" not in block and "elide" not in block and "maximumLineCount" not in block
+    assert "wrapMode: Text.Wrap" in UI["AppText.qml"] and "elide" not in UI["AppText.qml"]
+    assert "onClicked: card.page.acceptAlsoLoads(card.a)" in also and "ActionButton" in also
+    assert "Approving also accepts these." in waiting
+
+
+# --- a version 2 agent: its settings first, then the approval -----------------------------------
+
+V2 = json.loads((ROOT / "tests/fixtures/app-agents/v2/report.json").read_text())
+FAILURES = json.loads((ROOT / "tests/fixtures/app-agents/v2/report-failures.json").read_text())["cases"]
+CHANGE = json.loads((ROOT / "tests/fixtures/app-agents/v2/change.json").read_text())["cases"]
+
+
+def _v2(agent_id: str) -> dict:
+    return next(dict(a) for a in V2["agents"] if a["id"] == agent_id)
+
+
+@needs_node
+def test_a_version_2_agent_is_not_approved_until_its_settings_are_made():
+    a = _v2("web-agent")
+    got = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])
+    assert got["puts"] == []
+    (sent,) = got["changes"]
+    assert sent["request"] == {"op": "start", "fingerprint": a["fingerprint"]}
+    assert sent["approval"]["entry"]["fingerprint"] == a["fingerprint"] and sent["approval"]["before"] == "null"
+    # The entry is a version 2 one: it names its rules, even when it has none.
+    assert sent["approval"]["entry"]["rules"] == []
+    file_agent = FAILURES["changed"]["agents"][0]
+    rules = approve_js("var result = approvalEntry(" + json.dumps(file_agent) + ", null, 't').rules;")["result"]
+    assert rules == file_agent["approvedRules"]
+    # A version 1 entry has no such key: that is how the daemon tells them apart.
+    assert "rules" not in approve_js("approve(" + json.dumps(_agent()) + ");")["puts"][0][1][0]
+
+
+@needs_node
+def test_an_agent_that_goes_back_to_version_1_and_drops_its_rules_still_asks_the_daemon():
+    a = _agent(state="changed", format=1, approvedRules=[{"key": "k", "rule": "paths.never", "label": "Never touch"}])
+    got = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])
+    assert got["puts"] == [] and got["changes"][0]["request"]["op"] == "start"
+
+
+@needs_node
+@pytest.mark.parametrize("now, why", [
+    ({}, ""),
+    ({"fingerprint": "d" * 32}, "It changed while"),
+    ({"state": "refused"}, "It changed while"),
+    ({"state": "approved"}, "It changed while"),
+    ({"approvedFingerprint": "b" * 32}, "It changed while"),
+    ({"granted": {"level": "ask", "listen": False}}, "It changed while"),
+    (None, "It changed while"),
+])
+def test_the_frozen_approval_is_written_only_while_the_row_is_still_the_one_approved(now, why):
+    a = _v2("web-agent")
+    rows = [] if now is None else [{**a, **now}]
+    frozen = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])["changes"][0]["approval"]
+    got = approve_js("var result = finishApproval('web-agent', " + json.dumps(frozen) + ");", report_rows=rows)
+    if why == "":
+        assert got["result"] == "" and got["puts"][0][1] == [frozen["entry"]]
+    else:
+        assert got["result"].startswith(why) and got["puts"] == []
+
+
+@needs_node
+def test_the_frozen_approval_gives_way_to_an_entry_saved_meanwhile_and_to_every_other_refusal():
+    a = _v2("web-agent")
+    frozen = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])["changes"][0]["approval"]
+    call = "var result = finishApproval('web-agent', " + json.dumps(frozen) + ");"
+    other = {"id": "web-agent", "fingerprint": "e" * 32, "level": "ask", "listen": False}
+    got = approve_js(call, approvals=[other], report_rows=[a])
+    assert got["puts"] == [] and "saved approval changed" in got["result"]
+    for blocked in ({"job": {"id": "x"}}, {"poll_why": "no answer"}):
+        got = approve_js(call, report_rows=[a], **blocked)
+        assert got["puts"] == [] and got["result"] != "", blocked
+
+
+@needs_node
+def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_says_so():
+    a = _v2("web-agent")
+    got = approve_js("var result = approveRefusal(" + json.dumps(a) + "); approve(" + json.dumps(a) + ");",
+                     report_rows=[a], service=False)
+    assert got["changes"] == [] and got["puts"] == [] and "Turn Agent Voice on" in got["result"]
+    # A version 1 one still can, as it always could.
+    assert len(approve_js("approve(" + json.dumps(_agent()) + ");", service=False)["puts"]) == 1
+
+
+# --- changing its settings ------------------------------------------------------------------------
+
+CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
+              "changeReplied", "showSaved", "confirmAsked", "undoDone")
+
+
+def change_js(body: str, rows=None, service=True, **page) -> dict:
+    return run_js(f"""
+var Qt = {{ callLater: function(f) {{}} }};
+var confirmBox = {{ visible: false, takeFocus: null }}, changeLimit = {{ restart: function() {{}}, stop: function() {{}} }};
+var runs = [], refreshes = 0;
+var changer = {{ command: null, line: "", out: "", get running() {{ return false }}, set running(v) {{ if (v) runs.push([changer.command, changer.line]); }} }};
+var page = {{ changing: null, finishing: null, asking: null, done: null, trouble: null, settled: 0, changesDone: 0, offWords: "Turn it on.", heard: null,
+  reportOk: true, job: null, pendingRevokes: function() {{ return []; }},
+  rows: {json.dumps(rows if rows is not None else V2["agents"])}, s: {{ serviceActive: {json.dumps(service)} }},
+  rowOf: function(id) {{ return page.rows.filter(function(r) {{ return r.id === id }})[0] || null }},
+  refresh: function() {{ refreshes++ }} }};
+{fns(*CHANGE_FNS)}
+{json.dumps(list(CHANGE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
+Object.assign(page, {json.dumps(page)});
+function reply(text, code) {{ changeReplied(text, code, page.changing); }}
+{body}
+console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, trouble: page.trouble, settled: page.settled,
+  changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
+""")
+
+
+def _reply(name: str) -> str:
+    return "reply(" + json.dumps(json.dumps(CHANGE[name]["out"])) + f", {CHANGE[name]['exit']});"
+
+
+def _send(name: str, approval="null") -> str:
+    return f"change({json.dumps(CHANGE[name]['id'])}, {json.dumps(CHANGE[name]['in'])}, {approval});"
+
+
+@needs_node
+@pytest.mark.parametrize("name", sorted(CHANGE))
+def test_every_answer_in_the_contract_is_told_to_the_person(name):
+    got = change_js(_send(name) + _reply(name))
+    (argv, line), = got["runs"]
+    assert argv == ["agentvoice", "app", "change", CHANGE[name]["id"]] and json.loads(line) == CHANGE[name]["in"]
+    assert line.endswith("\n") and line.count("\n") == 1
+    out = CHANGE[name]["out"]
+    assert got["changing"] is None and got["refreshes"] == 1 and got["changes"] == 1
+    if out["ok"]:
+        assert got["done"]["said"] == (out["said"] or "Saved.") and got["done"]["undo"] == out["undo"]
+        assert got["trouble"] is None and got["asking"] is None
+    elif out["code"] == "loosens":
+        assert got["asking"]["why"] == out["why"] and got["asking"]["confirm"] == out["confirm"] and got["done"] is None
+        assert got["settled"] == 1
+    else:
+        assert got["trouble"]["why"] == out["why"] and got["done"] is None and got["settled"] == 1
+
+
+@needs_node
+def test_a_loosening_goes_through_only_with_the_token_and_its_words_are_whole():
+    long = "This throws it all away. " * 30 + "Its list of watches can't be read either, so those watches will stop."
+    out = {**CHANGE["reset"]["out"], "why": long, "loosens": [
+        {"key": "neverTouch", "label": "Never touch", "was": ["~/a", "~/b"], "now": []},
+        {"key": "folderMap", "label": "Keep your folder map current", "was": False, "now": None},
+        {"key": "limit", "label": "Files", "was": None, "now": 5}]}
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(out)) + ", 1); confirmAsked();")
+    assert json.loads(got["runs"][1][1]) == {**CHANGE["set"]["in"], "confirm": "c" * 32}
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(out)) + ", 1);")
+    assert got["asking"]["why"] == long and len(got["runs"]) == 1
+    assert [(r["was"], r["now"]) for r in got["asking"]["rows"]] == [
+        ("~/a\n~/b", "None"), ("Off", "gone, it no longer has this setting"), ("not known", "5")]
+    confirm = UI["AppConfirm.qml"]
+    assert "slice(" not in confirm and "elide" not in confirm and "maximumLineCount" not in confirm
+    # A token that is not one is a refusal, not a question.
+    bad = {**out, "confirm": "yes"}
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(bad)) + ", 1);")
+    assert got["asking"] is None and got["trouble"] is not None
+
+
+@needs_node
+def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
+    good = json.dumps(CHANGE["set"]["out"])
+    for reply, code in (("", 1), ("not json", 0), ("[]", 0), ('{"ok": "true"}', 0), ('{"ok": true}', 0),
+                        ('{"ok": true, "rev": "8", "said": "Saved.", "undo": null}', 0), ('{"ok": true, "rev": 8, "said": "Saved."}', 0),
+                        ('{"ok": true, "rev": 8, "said": "", "undo": "invalid"}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": {"op": "invalid"}}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": []}', 0), (good, 1), (good, -1)):
+        got = change_js(_send("set") + f"reply({json.dumps(reply)}, {code});")
+        assert got["done"] is None and "not known" in got["trouble"]["why"] and got["settled"] == 1, reply
+    got = change_js(_send("set") + _send("stop"))
+    assert len(got["runs"]) == 1 and got["settled"] == 1 and "Still saving" in got["trouble"]["why"]
+    got = change_js(_send("set"), service=False)
+    assert got["runs"] == [] and got["trouble"]["code"] == "off"
+    for held in ({"reportOk": False}, {"job": {"id": "x"}}, {"finishing": {"id": "x"}}):
+        got = change_js(_send("set"), **held)
+        assert got["runs"] == [] and got["trouble"]["why"] != "" and got["settled"] == 1, held
+        # A question left open, and an Undo, are held by the same guard.
+        got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
+                                                       "state": "approved", "approval": None}) + "; confirmAsked();", **held)
+        assert got["runs"] == [], held
+        got = change_js("page.done = " + json.dumps({"id": "file-agent", "undo": CHANGE["set"]["out"]["undo"]}) + "; undoDone();", **held)
+        assert got["runs"] == [], held
+    # Under an approval that has gone, or for files that changed since.
+    for now in ({"state": "unapproved"}, {"fingerprint": "e" * 32}):
+        got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
+                                                       "state": "approved", "approval": None}) + "; confirmAsked();", rows=[{**_v2("file-agent"), **now}])
+        assert got["runs"] == [] and got["trouble"] is not None, now
+    # An answer to a change given up on is not the next one's.
+    late = change_js(_send("set") + "var old = page.changing; reply('', -1);" + _send("set")
+                     + f"changeReplied({json.dumps(good)}, 0, old);")
+    assert late["done"] is None and late["changing"] is not None
+    for bad in ("--all", "../x", "", "a b"):
+        assert change_js(f"change({json.dumps(bad)}, {{}}, null);")["runs"] == []
+
+
+@needs_node
+def test_the_approval_is_finished_only_by_a_start_that_worked():
+    frozen = json.dumps({"entry": {}, "before": "null"})
+    assert change_js(_send("start", frozen) + _reply("start"))["finished"] == ["web-agent"]
+    # And while it waits for its listing nothing else is sent.
+    assert len(change_js(_send("start", frozen) + _reply("start") + _send("set"))["runs"]) == 1
+    asked = change_js(_send("start", frozen) + _reply("reset"))
+    assert asked["finished"] == [] and asked["asking"]["approval"] is not None
+    assert change_js(_send("start", frozen) + _reply("stale"))["finished"] == []
+    done = change_js(_send("start", frozen) + _reply("reset") + "confirmAsked();" + _reply("start"))
+    assert done["finished"] == ["web-agent"]
+
+
+def test_the_second_question_is_answered_only_on_its_own_card():
+    """`confirm` is sent by confirmAsked() and by nothing else, and only the
+    confirm card's own button reaches that."""
+    s = scan(PAGE)
+    assert [s.handler_of(m.start()) for m in re.finditer(r"confirm: q\.confirm", s.nocomment)] == ["function confirmAsked"]
+    calls = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bconfirmAsked\(", s.nocomment)]
+    assert calls == ["onConfirmed"]
+    undos = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bundoDone\(", s.nocomment)]
+    assert undos == ["onActed"]
+    c = scan(ROOT / "ui" / "AppConfirm.qml")
+    emits = [c.handler_of(m.start()) for m in re.finditer(r"ask\.confirmed\(\)", c.nocomment)]
+    assert emits == ["onClicked"]
+
+
+# --- what the page says about it -------------------------------------------------------------------
+
+STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
+             "itemList", "cardState", "ruleOf", "valueWords", "partWords", "misfitWhy")
+
+
+def state_js(expr: str, rows) -> list:
+    return run_js(f"""
+var page = {{ settled: 0 }};
+{fns(*STATE_FNS)}
+{json.dumps(list(STATE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
+console.log(JSON.stringify({json.dumps(rows)}.map(function(a) {{ return {expr}; }})));
+""")
+
+
+@needs_node
+def test_enforced_is_said_only_when_the_report_says_so():
+    every = V2["agents"] + [a for c in FAILURES.values() for a in c["agents"]]
+    assert state_js("heldOf(a).state", every) == [a["held"]["state"] for a in every]
+    odd = [{**V2["agents"][0], "held": {"state": s}} for s in ("Enforced", "", None, "yes", True)]
+    assert state_js("heldOf(a).state", odd) == ["no"] * 5
+    # From an Agent Voice with no `held`: its support table, every rule of it.
+    old = {k: v for k, v in _v2("old-agent").items() if k not in ("held", "format")}
+    holes = {**old, "backend": {**old["backend"], "person": {**old["backend"]["person"], "tools": "refused: x"}}}
+    empty = {**old, "backend": {**old["backend"], "person": {"tools": "enforced"}}}
+    silent = {**old, "format": 2}
+    focused = {**old, "backend": {**old["backend"], "focused": True}}
+    waiting = {**old, "state": "unapproved"}
+    assert state_js("heldOf(a).state", [old, holes, empty, focused, waiting, silent]) == ["enforced", "no", "no", "told", "no", "no"]
+    for name, text in UI.items():
+        if '"Its rules are enforced"' in text:
+            assert name == "AppHeld.qml"
+
+
+@needs_node
+def test_a_card_says_when_it_waits_or_cannot_start():
+    rows = V2["agents"] + [FAILURES[k]["agents"][0] for k in ("refused", "changed", "misfit", "missing")]
+    words = dict(zip([a["id"] + a["state"] + a["choices"]["state"] for a in rows],
+                     state_js("[cardState(a).word, cardState(a).problem !== '']", rows)))
+    assert words == {"file-agentapprovedok": ["ready", False], "notes-helperapprovedunreadable": ["can't start", True],
+                     "old-agentapprovednone": ["ready", False], "visualizerapprovedok": ["can't start", True],
+                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
+                     "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
+                     "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
+
+
+@needs_node
+def test_a_value_that_could_not_be_read_is_never_shown_as_the_default():
+    expr = "partWords(a, a.settings.page.sections[0].parts[0], false)"
+    assert state_js(expr, [_v2("notes-helper")]) == ["Not known: its saved choices can't be used."]
+    assert state_js(expr, [_v2("file-agent")]) == ["~/Documents/taxes"]
+    assert state_js(expr, [_v2("web-agent")]) == ["At first: None"]
+
+
+@needs_node
+def test_one_listing_failing_for_want_of_page_falls_back_and_a_stale_one_is_read_again():
+    got = run_js(f"""
+var lister = {{ out: "", code: 0, since: 0, busy: true }}, took = [], again = 0, wrote = [];
+var page = {{ readAgain: false, attempts: [], pendingRevokes: function() {{ return [] }}, watchDisagreement: function() {{}}, settleApproval: function() {{}}, askPage: true, changing: null, finishing: null, changesDone: 0, refuseChange: function() {{}}, finishApproval: function(id) {{ wrote.push([id, took.length]); return "" }}, refresh: function() {{ again++ }}, takeListing: function(t) {{ took.push(t) }} }};
+{fns("listed", "listingEnded")}
+page.listingEnded = listingEnded;
+var out = [];
+function go(o) {{ Object.assign(lister, {{ out: "x", code: 0, since: page.changesDone }}, o); listed(); out.push([took.length, again, page.askPage]); }}
+go({{}});
+go({{ code: 2, out: "" }});
+go({{ code: 2, out: "" }});
+page.finishing = {{ id: "web-agent", approval: {{}} }};
+page.changesDone = 1; go({{ since: 0 }});
+page.changing = {{}}; go({{}});
+var early = wrote.length;
+page.changing = null; go({{}}); go({{}});
+console.log(JSON.stringify([out, early, wrote]));
+""")
+    got, early, wrote = got
+    # An approval waits for a listing begun after its settings were made, and is written once.
+    assert early == 0 and wrote == [["web-agent", 3]]
+    # taken; asked again without --page; a second failure is a failure; one begun before a change ended
+    # is read again; one that ended during a change waits for its answer.
+    assert got == [[1, 0, True], [1, 1, False], [2, 1, False], [2, 2, False], [2, 2, False],
+                   [3, 2, False], [4, 2, False]]
+
+
+@needs_node
+def test_a_new_listing_never_starts_over_the_answer_of_the_last_one():
+    """The answer is taken a moment after the process stops. A refresh in
+    between (a change ended) waits, or the old answer would be read as begun
+    after that change and an approval written from it."""
+    got = run_js(f"""
+var lister = {{ out: "", code: 0, since: 0, busy: false, starts: 0, set running(v) {{ if (v) lister.starts++; }} }}, took = [];
+var page = {{ readAgain: false, askPage: true, changing: null, finishing: null, changesDone: 0,
+  settleApproval: function() {{}}, takeListing: function(t) {{ took.push(t); }} }};
+{fns("refresh", "listed", "listingEnded")}
+page.refresh = refresh; page.listingEnded = listingEnded;
+refresh();                                   // an old poll
+lister.out = "old"; page.changesDone = 1;    // it stopped; a change ended before its answer was taken
+refresh();
+var since = lister.since;
+listed();
+console.log(JSON.stringify({{ starts: lister.starts, since: since, took: took, now: lister.since }}));
+""")
+    assert got == {"starts": 2, "since": 0, "took": [], "now": 1}
+
+
+@needs_node
+def test_a_revoke_waits_for_an_approvals_write_still_on_its_way():
+    """Sent after the revoke, a queued list written before it would put the
+    approval back."""
+    for key in ("appAgentApprovals", "crewLinks"):
+        got = revoke_js(f"page.s.store.pending = {{ {key}: [] }}; revokeAgent('web-agent');")
+        assert got["job"] == {"id": "web-agent", "remove": False} and got["running"] is False, key
+        got = revoke_js(f"page.s.store.pending = {{ {key}: [] }}; revokeAgent('web-agent'); page.s.store.pending = {{}}; startRevoke();")
+        assert got["running"] is True
+    # Changed and changed back, the store forgets the value and still sends the write.
+    for where in ("queue: [{ key: 'appAgentApprovals' }]", "inFlight: { key: 'crewLinks' }"):
+        got = revoke_js(f"Object.assign(page.s.store, {{ {where} }}); revokeAgent('web-agent');")
+        assert got["running"] is False, where
+    # Started once: not again between its end and its answer being read.
+    got = revoke_js("revokeAgent('web-agent'); revoker.running = false; startRevoke();")
+    assert got["running"] is False
+    assert "running: page.job !== null && !page.jobStarted" in SRC
+    # Nothing but a confirmed revoke makes a job, and without one nothing starts.
+    s = scan(PAGE)
+    jobs = [s.handler_of(m.start()) for m in re.finditer(r"page\.job = (?!null)", s.nocomment)]
+    assert jobs == ["function runRevoke"]
+    assert revoke_js("startRevoke();")["running"] is False
+    # And no list is written while it waits: writeRefusal reads the same job.
+    assert approve_js("setListen('agent-b', false);", approvals=[dict(_entry(2, 1), id="agent-b")], job={"id": "x"})["puts"] == []
+
+
+@needs_node
+def test_nothing_else_is_written_until_an_approval_just_given_is_shown():
+    a, B = _agent(), dict(_entry(2, 1), id="agent-b")
+    rows = [a, _granted_row(B)]
+    got = approve_js("approve(" + json.dumps(a) + "); setListen('agent-b', false); approve(" + json.dumps(a) + ");"
+                     " var result = [approveRefusal(" + json.dumps(a) + "), page.edits.length];",
+                     approvals=[B], report_rows=rows)
+    assert len(got["puts"]) == 1 and "Saving the approval of web-agent" in got["result"][0] and got["result"][1] == 1
+    shown = [_granted_row({"id": "web-agent", "fingerprint": FINGERPRINT_A}), _granted_row(B)]
+    after = "approve(" + json.dumps(a) + "); page.rows = " + json.dumps(shown) + "; settleApproval(); setListen('agent-b', false);"
+    assert len(approve_js(after, approvals=[B], report_rows=rows)["puts"]) == 2
+    # One that never took lets go after three listings, once the store has nothing to send.
+    never = "approve(" + json.dumps(a) + "); page.listingSerial += 3; settleApproval(); var result = page.settling === null;"
+    assert approve_js(never, approvals=[B], report_rows=rows)["result"] is True
+    assert approve_js(never.replace("; page.listing", "; page.s.store.pending = { appAgentApprovals: [] }; page.listing"), approvals=[B], report_rows=rows)["result"] is False
+    # Listings read before the store sent it do not count.
+    late = ("approve(" + json.dumps(a) + "); page.s.store.queue = [{ key: 'appAgentApprovals' }]; page.listingSerial += 3; settleApproval();"
+            " page.s.store.queue = []; settleApproval(); var result = page.settling !== null;")
+    assert approve_js(late, approvals=[B], report_rows=rows)["result"] is True
+    assert 'if (key === "appAgentApprovals" && !page.unsent(key)) page.settling = null' in SRC
+
+
+@needs_node
+def test_a_revoke_that_failed_lets_go_of_a_focused_agent_and_of_one_with_no_folder():
+    attempt = [{"id": "agent-a", "serial": 10, "reload": 5}]
+    A, B = dict(_entry(1, 1), id="agent-a", level="trusted"), dict(_entry(2, 1), id="agent-b")
+    row = _granted_row(A, backend={"focused": True})
+    row["granted"]["level"] = "ask"
+    for rows in ([row, _granted_row(B)], [_granted_row(B)]):
+        got = approve_js("setListen('agent-b', false);", approvals=[A, B], attempts=attempt, serial=12, reloads=6, report_rows=rows)
+        assert len(got["puts"]) == 1, rows
+    assert [e["id"] for e in got["puts"][0][1]] == ["agent-b"], "and the one with no folder is not written back"
+
+
+@needs_node
+def test_a_version_2_agent_that_loses_its_settings_file_or_goes_back_to_version_1_asks_first():
+    a = _agent(state="changed", format=1, approvedRules=[], approved={"manifest": 2, "settings": "settings.json"})
+    got = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])
+    assert got["puts"] == [] and got["changes"][0]["request"]["op"] == "start"
+
+
+@needs_node
+def test_a_revoke_elsewhere_while_it_is_approved_is_not_written_over():
+    a = FAILURES["changed"]["agents"][0]
+    old = {"id": "file-agent", "fingerprint": "a" * 32, "level": "edits", "listen": True}
+    frozen = approve_js("approve(" + json.dumps(a) + ");", approvals=[old], report_rows=[a])["changes"][0]["approval"]
+    call = "var result = finishApproval('file-agent', " + json.dumps(frozen) + ");"
+    assert approve_js(call, approvals=[old], report_rows=[a])["result"] == ""
+    gone = {**a, "state": "unapproved", "approvedFingerprint": ""}
+    got = approve_js(call, approvals=[old], report_rows=[gone])          # the store has not reloaded yet
+    assert got["puts"] == [] and got["result"].startswith("It changed while")
+
+
+@needs_node
+def test_rules_are_told_apart_whatever_their_labels_say():
+    got = run_js(f"""
+var page = {{}};
+{fns("fmtRules", "ruleSense", "list", "isList", "valueWords", "plain")}
+page.ruleSense = ruleSense;
+var part = {{ rule: "files.contents", options: [{{ id: "names", label: "Safe" }}, {{ id: "inside", label: "Safe" }}] }};
+console.log(JSON.stringify([fmtRules([{{ rule: "paths.never", label: "Folders" }}]), fmtRules([{{ rule: "paths.only", label: "Folders" }}]),
+  valueWords({{}}, part, "names"), valueWords({{}}, part, "inside"), fmtRules([])]));
+""")
+    assert got[0] != got[1] and got[2] != got[3] and got[4] == "none"
+
+
+def test_an_armed_question_is_dropped_when_another_agent_is_shown():
+    assert re.search(r"onAidChanged: \{ revoke\.disarm\(\); remove\.disarm\(\)", APPROVAL)
+
+
+def test_a_failed_listing_calls_no_approval_orphaned():
+    assert "return page.reportOk && !page.rows.some" in SRC
+
+
+@needs_node
+def test_one_list_is_written_at_a_time_and_a_choice_made_meanwhile_waits_its_turn():
+    A, B = dict(_entry(1, 1), id="agent-a", level="ask"), dict(_entry(2, 1), id="agent-b")
+    rows = [_granted_row(A, asks={"level": "edits"}), _granted_row(B)]
+    body = """
+setLevel('agent-a', 'edits', 'edits');
+page.s.store.pending = { appAgentApprovals: puts[0][1] }; page.approvals = puts[0][1];
+setLevel('agent-a', 'edits', 'ask'); setListen('agent-b', false); nextEdit();
+var during = puts.length, shown = [shownEntry('agent-a').level, shownEntry('agent-b').listen];
+page.s.store.pending = {}; nextEdit();
+var behind = puts.length;                                        // the listing still shows Ask
+page.rows[0].granted.level = 'edits'; nextEdit();
+page.approvals = puts[1][1]; page.rows[0].granted.level = 'ask'; nextEdit();
+var result = { during: during, shown: shown, behind: behind, left: page.edits.length };"""
+    got = approve_js(body, approvals=[A, B], report_rows=rows)
+    assert got["result"] == {"during": 1, "shown": ["ask", False], "behind": 1, "left": 0}
+    assert [[(e["level"], e["listen"]) for e in p[1]] for p in got["puts"]] == [
+        [("edits", True), ("ask", True)], [("ask", True), ("ask", True)], [("ask", True), ("ask", False)]]
+
+
+@needs_node
+def test_a_permission_lowered_elsewhere_is_not_written_back_with_another_agents_approval():
+    a, B = _agent(), dict(_entry(2, 1), id="agent-b", level="edits")
+    lowered = _granted_row(dict(B, level="ask", listen=False), asks={"level": "edits"})
+    got = approve_js("approve(" + json.dumps(a) + ");", approvals=[B], report_rows=[a, lowered])
+    assert got["puts"] == []
+    # Nor is an approval the store has and the listing has not reached yet left out.
+    fresh = {"id": "web-agent", "fingerprint": FINGERPRINT_A, "level": "edits", "listen": True}
+    got = approve_js("setListen('agent-b', false);", approvals=[B, fresh], report_rows=[a, _granted_row(B)])
+    assert got["puts"] == []
+
+
+@needs_node
+def test_a_choice_that_cannot_be_saved_in_time_is_dropped_and_said():
+    A = dict(_entry(1, 1), id="agent-a")
+    for how in ("page.edits[0].at = 0;", "page.edits[0].at = 0; page.job = { id: 'x' };",
+                "page.edits[0].at = 0; page.reportOk = false; page.pollWhy = 'x';", "page.approvals[0].fingerprint = 'other';",
+                "page.approvals = [];"):
+        got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; setListen('agent-a', false);" + how
+                         + " nextEdit(); var result = page.edits.length;", approvals=[A])
+        assert got["puts"] == [] and got["result"] == 0 and got["warning"].startswith("Not saved"), how
+
+
+@needs_node
+def test_a_question_does_not_outlive_the_state_it_was_asked_of():
+    ask = _send("reset") + _reply("reset")
+    assert len(change_js(ask + "confirmAsked();")["runs"]) == 2
+    revoked = "page.rowOf('notes-helper').state = 'unapproved'; confirmAsked();"
+    got = change_js(ask + revoked)
+    assert len(got["runs"]) == 1 and got["asking"] is None and got["trouble"] is not None
+    # A revoke asked for before the question arrived: it is never put.
+    got = change_js(_send("reset") + "page.job = { id: 'notes-helper' };" + _reply("reset"))
+    assert got["asking"] is None and "revoke" in got["trouble"]["why"]
+    waits = revoke_js("page.changing = {}; revokeAgent('web-agent');")
+    assert waits["running"] is False and waits["job"] is not None
+
+
+def test_the_store_reads_one_writes_result_before_it_starts_the_next():
+    store = (ROOT / "ui" / "SettingsStore.qml").read_text()
+    assert "if (writer.running || ending || queue.length === 0) return" in store
+    end = store[store.index("store.inFlight = null"):store.index("store.reload()\n        store.pump()")]
+    assert end.index("store.ending = true") < end.index("Qt.callLater") < end.index("store.ending = false")
+
+
+@needs_node
+def test_every_choice_that_is_dropped_is_named_and_one_agents_trouble_drops_no_other():
+    A, B = dict(_entry(1, 1), id="agent-a"), dict(_entry(2, 1), id="agent-b")
+    start = "page.s.store.pending = { appAgentApprovals: [] }; setListen('agent-a', false); setListen('agent-b', false);"
+    late = approve_js(start + "page.edits.forEach(function(x) { x.at = 0 }); nextEdit();", approvals=[A, B])
+    assert "agent-a and agent-b" in late["warning"]
+    # A given again for other files: its choice goes, and B's is still saved.
+    one = approve_js(start + "page.approvals[0].fingerprint = 'f2'; page.rows[0].approvedFingerprint = 'f2'; page.s.store.pending = {}; nextEdit();",
+                     approvals=[A, B])
+    assert "agent-a." in one["warning"] and one["note"] == "", "kept, though the next write went well"
+    assert [e["listen"] for e in one["puts"][0][1]] == [True, False]
+
+
+@needs_node
+def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
+    A = dict(_entry(1, 1), id="agent-a", level="edits")
+    rows = [_granted_row(dict(A, level="ask"), asks={"level": "edits"})]           # Edits is on its way, the listing behind
+    got = approve_js("page.s.store.queue = [{ key: 'appAgentApprovals' }]; setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)
+    assert [e["level"] for e in got["puts"][-1][1]] == ["ask"] and got["warning"] == ""
+    for state, words in (("page.job = { id: 'agent-a', remove: false }; page.jobStarted = false;", "was not revoked"),
+                         ("page.job = { id: 'agent-a', remove: true }; page.jobStarted = true;", "look whether"),
+                         ("page.finishing = { id: 'agent-a' };", "was not approved")):
+        assert words in approve_js(state + " leave();", approvals=[A])["warning"], state
+    assert "Component.onDestruction: page.leave()" in SRC
+    # An approval still being saved goes with the list, and the next page holds it.
+    a, B = _agent(), dict(_entry(2, 1), id="agent-b")
+    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.queue = [{ key: 'appAgentApprovals' }];"
+                     " setListen('agent-b', false); leave(); var result = page.s.appSettling.id;", approvals=[B], report_rows=[a, _granted_row(B)])
+    assert got["result"] == "web-agent" and [(e["id"], e["listen"]) for e in got["puts"][-1][1]] == [("agent-b", False), ("web-agent", True)]
+    # Written already and not listed yet: it may have been revoked since, so nothing is sent.
+    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; setListen('agent-b', false); leave();",
+                     approvals=[B], report_rows=[a, _granted_row(B)])
+    assert len(got["puts"]) == 1 and "Not saved" in got["warning"]
+    # Nor when the write went out and only its being read back is awaited.
+    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.pending = { appAgentApprovals: puts[0][1] };"
+                     " setListen('agent-b', false); leave();", approvals=[B], report_rows=[a, _granted_row(B)])
+    assert len(got["puts"]) == 1 and "Not saved" in got["warning"]
+    # A choice for files that were replaced is said, not moved to the new ones.
+    got = approve_js("page.s.store.queue = [{ key: 'appAgentApprovals' }]; setLevel('agent-a', 'edits', 'edits'); page.approvals[0].fingerprint = 'f2';"
+                     " setListen('agent-a', false); leave();", approvals=[dict(A, level="ask")], report_rows=rows)
+    assert [(e["level"], e["listen"]) for e in got["puts"][-1][1]] == [("ask", False)] and "Not saved" in got["warning"]
+
+
+@needs_node
+def test_a_lasting_difference_does_not_stop_every_write_and_a_change_of_program_counts_as_one():
+    bad, B = dict(_entry(1, 1), id="agent-a", model="bad model"), dict(_entry(2, 1), id="agent-b")
+    rows = [_granted_row(bad, granted={"level": "ask", "listen": True, "model": ""}), _granted_row(B)]
+    body = "watchDisagreement(); setListen('agent-b', false); var first = puts.length;" + \
+           "page.listingSerial += 3; watchDisagreement(); nextEdit(); var unread = puts.length;" + \
+           "page.reloads += 2; nextEdit(); var result = [first, unread, puts.length];"
+    assert approve_js(body, approvals=[bad, B], report_rows=rows)["result"] == [0, 0, 1]
+    # Another difference on the same agent starts the wait again.
+    fresh = body.replace("page.reloads += 2;", "page.reloads += 2; page.rows[0].granted = { level: 'ask', listen: false, model: '' };")
+    assert approve_js(fresh, approvals=[bad, B], report_rows=rows)["result"] == [0, 0, 0]
+    # Switched elsewhere from Claude at Edits to a focused program: not the same grant.
+    A = dict(_entry(1, 1), id="agent-a", level="edits", program="claude")
+    moved = _granted_row(A, asks={"level": "edits"}, backend={"focused": True}, granted={"level": "ask", "listen": True, "model": "", "program": "agy"})
+    a = _agent()
+    assert approve_js("approve(" + json.dumps(a) + ");", approvals=[A], report_rows=[a, moved])["puts"] == []
+
+
+@needs_node
+def test_a_failed_revoke_of_an_agent_with_a_value_the_daemon_does_not_take_lets_go_in_the_end():
+    A, B = dict(_entry(1, 1), id="agent-a", effort="odd"), dict(_entry(2, 1), id="agent-b")
+    row = _granted_row(A, granted={"level": "ask", "listen": True, "model": "", "effort": ""})
+    ask = "var result = pendingRevokes();"
+    attempt = [{"id": "agent-a", "serial": 10, "reload": 5}]
+    for serial, reloads, held in ((12, 7, True), (15, 6, True), (15, 7, False)):
+        got = approve_js(ask, approvals=[A, B], attempts=attempt, serial=serial, reloads=reloads, report_rows=[row, _granted_row(B)])
+        assert (got["result"] == ["agent-a"]) is held, (serial, reloads)

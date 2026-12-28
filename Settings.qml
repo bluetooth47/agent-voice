@@ -78,6 +78,11 @@ Item {
   // the page and coming back finds them where they were. The tab is "setup",
   // "personality", "tools", "notes" or "advanced", or "all" for the All
   // view, which remembers the tab it was opened from.
+  // The application agent chosen on their page, by id; "" is the first.
+  property string appAgent: ""
+  // Its page's, between two showings of it: an approval written and not yet
+  // seen in a listing.
+  property var appSettling: null
   property string detailsAgent: "main"
   property string detailsTab: "setup"
   property string detailsLastTab: "setup"
@@ -1248,7 +1253,7 @@ Item {
   // page). Never from a text box, which may leave a key it cannot use, nor
   // during the tour, which holds the page it describes.
   function pageKey(e) {
-    if (page !== "agents" || tourActive || (e.modifiers & (Qt.AltModifier | Qt.MetaModifier))) return false
+    if ((page !== "agents" && page !== "appagents") || tourActive || (e.modifiers & (Qt.AltModifier | Qt.MetaModifier))) return false
     var at = card.Window.activeFocusItem
     if (at && "cursorPosition" in at) return false
     return pageItem && typeof pageItem.key === "function" ? pageItem.key(e.key) : false
@@ -1292,6 +1297,7 @@ Item {
       focusAgent = ""
     } else {
       if (page === "communal" && /^(rules|who|preview|tools|skills|notes|chats)$/.test(String(tab || ""))) communalTab = tab
+      if (page === "appagents" && agent) appAgent = agent
       focusAgent = ""
       focusAgent = agent || ""
     }
