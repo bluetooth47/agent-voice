@@ -580,6 +580,9 @@ if [[ -x $PY ]] && "$PY" -c "import pytest" 2>/dev/null; then
   else
     say "tests" "FAIL"
     echo "$out" | tail -20 | sed 's/^/    /'
+    # The last lines only name the tests. A red that will not repeat needs the
+    # whole of it: AGENTVOICE_TEST_LOG names a file outside the tree for that.
+    [[ -z ${AGENTVOICE_TEST_LOG:-} ]] || printf '%s\n' "$out" >"$AGENTVOICE_TEST_LOG"
     fail=1
   fi
 elif [[ -n ${AGENTVOICE_STRICT:-}${CI:-}${AGENTVOICE_NO_SKIPS:-} ]]; then
