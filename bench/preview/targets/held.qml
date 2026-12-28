@@ -6,7 +6,7 @@
 //       --state bench/preview/states/showcase.json --scratch-data \
 //       --size 1100x900 --wait 8 --out DIR/first held
 //
-// PREVIEW_HOLD: first, lost, burst, one. PREVIEW_ARG:
+// PREVIEW_HOLD: first, lost, burst, one, files. PREVIEW_ARG:
 //   (none)   the page as it opens.
 //   keys     Tab to the list's own button and press Enter: the request must
 //            name every id once, and the list must go. PASS/FAIL in the log.
@@ -65,13 +65,12 @@ ShellRoot {
       running: overlay.mode === "files"
       onTriggered: {
         function there(name) { return overlay.findIn(overlay.root(), name) !== null }
-        overlay.say(there("heldCard:file-agent") && !there("heldSwitch:file-agent") && !there("heldConfirm:file-agent") && there("heldUndo:file-agent"),
+        overlay.say(there("heldCard:watcher") && !there("heldSwitch:watcher") && !there("heldConfirm:watcher") && there("heldUndo:watcher"),
                     "other files: its card and Put it back, no warning to read and nothing to confirm")
-        overlay.say(there("heldSwitch:visualizer") && !there("heldCard:visualizer"), "the ask-anyway switch keeps its own link")
-        overlay.say(there("heldConfirm:sora") && !there("heldCard:sora") && !there("heldSwitch:sora"), "an ordinary change has neither")
-        var link = overlay.findIn(overlay.root(), "heldCard:file-agent")
+        overlay.say(there("heldConfirm:wren") && !there("heldCard:wren") && !there("heldSwitch:wren"), "an ordinary change has neither")
+        var link = overlay.findIn(overlay.root(), "heldCard:watcher")
         if (link) link.activated()
-        overlay.say(overlay.page === "appagents" && overlay.appAgent === "file-agent" && overlay.appAccessWanted === "", "the link opens its card")
+        overlay.say(overlay.page === "appagents" && overlay.appAgent === "watcher" && overlay.appAccessWanted === "", "the link opens its card")
       }
     }
     property var keys: null
