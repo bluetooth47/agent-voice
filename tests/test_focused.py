@@ -1,4 +1,5 @@
-"""Focused application agents on Antigravity: told their job, not held to it.
+"""Focused application agents on Antigravity: held to their folders by a
+closed box (tests/test_agy_box.py), told the rest.
 
 What has to hold:
 
@@ -67,6 +68,48 @@ def test_the_brief_names_private_paths_and_an_unreadable_list_opens_nothing(tmp_
     assert "open no file at all" in text
 
 
+class FakeBox:
+    """A box as the adapter uses one, noting what is done with it."""
+    argv, chat, chat_id = ["the-box"], None, ""
+
+    def __init__(self, saved=(), not_saved=(), made=(), ends=True):
+        self.log, self.got, self.ends = [], (list(saved), list(not_saved), list(made)), ends
+
+    def began_chat(self, chat_id):
+        pass
+
+    def stop(self):
+        self.log.append("stop")
+
+    def ended(self):
+        return self.ends
+
+    def judge_again(self, spec, sets):
+        self.log.append("judged again")
+
+    def collect(self):
+        self.log.append("collect")
+        return self.got
+
+    def close(self):
+        self.log.append("close")
+
+    def close_later(self):
+        self.log.append("later")
+
+
+def boxed(monkeypatch, **kw):
+    """Every box from now on is a FakeBox; the list of them."""
+    import agy_sandbox
+    made = []
+
+    def prepare(spec, agent, sets, **asker):
+        made.append(FakeBox(**kw))
+        return made[-1]
+    monkeypatch.setattr(agy_sandbox, "prepare", prepare)
+    return made
+
+
 # --- the recorded turns -----------------------------------------------------------------
 
 def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
@@ -83,9 +126,9 @@ def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
     monkeypatch.setattr("adapters.antigravity.Drain", lambda stream: None)
     text = (TURN / f"{name}-turn.ndjson").read_text()
-    text = text.replace("/person/", f"{world.home}/").replace("/scratch/claude", str(world.claude))
+    text = text.replace("/person/", f"{world.home}/").replace("/scratch/claude", "/run/agentvoice")
     proc = AcpProc(text.splitlines(keepends=True))
-    argvs, posted = [], []
+    argvs, posted, boxes = [], [], boxed(monkeypatch)
     monkeypatch.setattr("adapters.antigravity.subprocess.Popen",
                         lambda argv, **k: argvs.append(argv) or proc)
 
@@ -100,7 +143,8 @@ def replay(monkeypatch, world, name, allow=True, **values):  # noqa: F811
                       fingerprint=s["fingerprint"])
     a.app_changes = tuple(s["changes"])
     chunks = list(a.send("the request"))
-    assert argvs == [["agy", "acp"]], "nothing of the turn in argv"
+    assert argvs == [["the-box"]], "in its box, and nothing of the turn in argv"
+    assert boxes[0].log[-1] == "close" and boxes[0].log.count("collect") == 1
     assert not [c.error for c in chunks if c.error] and chunks[-1].done
     prompt = next(m for m in proc.sent() if m.get("method") == "session/prompt")
     return chunks, prompt["params"]["prompt"][0]["text"], posted, focused.read(name)
@@ -131,10 +175,10 @@ def test_the_visualizers_turn(monkeypatch, world):  # noqa: F811
     chunks, prompt, posted, log = replay(monkeypatch, world, "visualizer")
     svg = f"{world.home}/Pictures/agent-visuals/2026-12-22-blue-circle.svg"
     assert [c["summary"] for c in posted] == [svg], "its write came up as a card"
-    assert f'{world.claude}/skills/sample-design/SKILL.md' in prompt
+    assert "/run/agentvoice/skills/sample-design/SKILL.md" in prompt, "where it is in the box"
     assert prompt.count("agent-visuals/**") == 1, "the brief in place of where_line"
     assert [(x["tool"], x["what"], x["how"], x["outside"]) for x in log] == [
-        ("read", f"{world.claude}/skills/sample-design/SKILL.md", "done", ""),
+        ("read", "/run/agentvoice/skills/sample-design/SKILL.md", "done", ""),
         ("edit", svg, "done", "")]
 
 
@@ -161,6 +205,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
     folder = put(world, model={"program": "agy"})
     approve(world)
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
+    boxed(monkeypatch)
     started = []
 
     def popen(argv, **k):
@@ -173,7 +218,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
         return adapters.load("agy", level=level, cwd=str(world.tmp), named="web-agent",
                              caller=caller, fingerprint=s["fingerprint"])
     list(launch().send("hello"))
-    assert started == [["agy", "acp"]], "the launch is good before the change"
+    assert started == [["the-box"]], "the launch is good before the change"
     started.clear()
     a = launch(caller="main" if change == "caller" else "=person",
                level="trusted" if change == "trusted" else "ask")

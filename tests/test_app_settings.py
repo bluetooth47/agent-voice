@@ -170,12 +170,18 @@ def test_a_rule_the_program_does_not_hold_stops_it(world, monkeypatch):
     assert launch(world).why == ""
 
 
-def test_no_program_holds_a_rule_yet():
+def test_no_other_program_holds_a_rule():
     from adapters import CLI_TEMPLATES, REGISTRY
     monkey = [n for n in [*REGISTRY, *CLI_TEMPLATES] if n != "claude"]
     assert monkey
+    # Antigravity's closed box holds the three about places (tests/test_agy_box.py).
+    held = {(n, r) for n in ("agy", "antigravity", "antigravity-cli")
+            for r in ("paths.never", "paths.only", "paths.write")}
     for name in monkey:
         for rule in appagents.SETTING_RULES:
+            if (name, rule) in held:
+                assert appagents.rule_answer(name, rule) == appagents.ENFORCED
+                continue
             assert appagents.rule_answer(name, rule).startswith("refused: "), (name, rule)
     from adapters.base import Adapter
     assert set(Adapter.RULE_SUPPORT) == set(appagents.SETTING_RULES)

@@ -2093,7 +2093,9 @@ def test_what_is_drawn_comes_from_one_pure_function_of_the_saved_lists():
         used = set(re.findall(r"\bpage\.(\w+)", body))
         assert used <= {"intoQuarantine", "intoApp"}, (name, used)
         assert "Qt." not in body and "Style." not in body, name
-    assert "readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids)" in src
+    assert "readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.inertIds, page.ids)" in src
+    # Held, and what only the person may ask: a line into either is dashed.
+    assert "inertIds: page.heldIds.concat(page.appIds.filter(function(id) { return page.isFocusedApp(id) }))" in src
     assert "model: page.plan.lines" in src and "model: page.plan.teams" in src
     # The old rule that hid labels past fourteen lines is gone: focus replaces it.
     assert "crowded" not in src and "drawable().length" not in src
@@ -2444,7 +2446,7 @@ def test_the_spoken_description_of_an_ordinary_line_is_built_from_the_saved_list
       return out;""", {"crewLinks": [], "crewQuarantine": []},
                    extra=["effectiveLineOn", "effectiveLine", "lineSentence", "lineCover", "coverWords", "isTeamEnd", "allowOn",
                           "isFocusedApp", "appRowOf"])
-    assert "nothing" in got["focused"] and "only you can use it" in got["focused"]
+    assert "nothing" in got["focused"] and "may be asked only by you" in got["focused"]
     assert "ask" in got["said"] and "pass" not in got["said"], got
     assert "pass" in got["queued"], "the editor's own line still follows the queued edit"
 

@@ -48,19 +48,19 @@ there can refuse and never permit (upstream issue #1053). Offering the level
 under a name that means confinement on the same screen would import a
 guarantee that is not here. See the note above `levels`.
 
-Application agents run here *focused*, not enforced (the person's choice,
-2026-12-22): told to keep to the job, with nothing that makes them. For the
-person only, at Ask only. `APP_SUPPORT` says so rule by rule, and why callers
-stay refused. The reasons rest on one turn recorded on 2026-12-20 against
-1.6.1 at Ask, in tests/fixtures/app-agents/antigravity/: agy read a file in
-its folder, read a decoy `.env` outside it and wrote a file outside it, all
-three without a `session/request_permission`; only the shell command asked. It
-also read the working folder's GEMINI.md and AGENTS.md and offered the
-person's own skills. So the one channel Agent Voice has here, `_permission`,
-sees only what agy chooses to ask. What stands in for a guard is focused.py:
-the manifest as a brief, and a log of what the stream says each turn did.
-`app_refusal()` still checks the approval, the program and who asked before
-every turn, and starts nothing when any of it does not hold.
+An application agent runs here in a closed box (agy_sandbox.py), for the person
+only and at Ask only, or it does not run. The box holds it to its folders: what
+its rules, the private files and its declared changes leave out is not there,
+and what it writes is judged and copied out after the turn. That is what
+RULE_SUPPORT calls enforced. It is still called *focused* (`APP_SUPPORT`),
+because the rest is told: agy decides what asks, a guard that agy itself loads
+checks its tools, and the box cannot keep it from the Google sign-in agy runs
+on or from sending out through Google what it reads (focused.DISCLOSURE, which
+the person is shown before approving). Callers stay refused: nothing here can
+limit what one agent could have it do for another. The turns behind each word:
+tests/fixtures/app-agents/antigravity/box/ (agy 1.6.2, 2026-12-27), and
+ask-turn.* beside it for agy with no box. `app_refusal()` checks the approval,
+the program and who asked before every turn.
 """
 from __future__ import annotations
 
@@ -82,6 +82,10 @@ from .listed_models import ListedModels, parse_agy
 MODELS = ListedModels("agy", ["agy", "models"], parse_agy)
 
 
+#: runtime.PERSON_CALLER, held equal by a test.
+PERSON = "=person"
+
+
 class Antigravity(Adapter):
     name = "agy"
     remembers = True          # --conversation <id>, verified across two turns
@@ -100,50 +104,52 @@ class Antigravity(Adapter):
     levels = ("ask", "trusted")
 
     # Application agent rules (G1 item 11). For the person "focused": what
-    # stands in for the rule, and nothing enforces it. For callers refused;
-    # each reason fits the 200 characters the tab shows. The recorded turn
-    # they cite is tests/fixtures/app-agents/antigravity/ask-turn.{ndjson,json}
-    # (agy 1.6.1, Ask, 2026-12-20). Nothing in this file can make a row
-    # "enforced": agy offers no guard Agent Voice can attach to one launch
-    # that sees every tool call.
-    _LEVEL = ("refused: agy, not Agent Voice, decides what asks at Ask: in the recorded "
-              "turn a read and a write ran unasked and only the command asked; Trusted "
-              "asks nothing; there is no Edits level")
-    _TOOLS = ("refused: agy loads its own tools and the skills, servers and rules in its "
-              "own folders and the working folder (recorded: the person's skills, "
-              "GEMINI.md, AGENTS.md); a launch cannot switch them off")
-    _GUARD = ("refused: only what agy chooses to ask reaches Agent Voice: in the recorded "
-              "turn two reads and a write never did, and at Trusted nothing does; no "
-              "per-launch hook, so no fingerprint check per call")
-    _EXCLUDED = ("refused: reads never reach a guard Agent Voice runs: in the recorded turn "
-                 "agy read a decoy .env outside its folder with no question, so an excluded "
-                 "path cannot be refused")
+    # stands in for the rule, told where it is only told. For callers
+    # refused; each reason fits the 200 characters the tab shows. None may
+    # become "enforced" while the agent can read agy's own sign-in and
+    # Antigravity itself runs the check on its tools.
+    _LEVEL = ("refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded "
+              "turns files were read and written in its closed box unasked, and only commands "
+              "asked")
+    _TOOLS = ("refused: its tools are checked by a guard Antigravity loads itself; in a recorded "
+              "turn without it, a command ran in the closed box")
+    _GUARD = ("refused: Antigravity runs a tool when its guard is missing, slow or broken "
+              "(recorded), so no guard is sure to see every call")
+    _EXCLUDED = ("refused: private files are not in its closed box, but the Google sign-in it "
+                 "runs on is, and it can read that")
     APP_SUPPORT = {
         "person": {
-            "level": ("focused: always Ask, and agy decides what asks: the commands and "
-                      "edits it asks about are cards"),
-            "tools": "focused: told to use only these; agy's own tools and skills are still there",
-            "fullGuard": ("focused: no guard sees its calls; what agy reports is listed on the "
-                          "card afterwards"),
-            "excludedPaths": "focused: told never to open them; nothing stops a read",
+            "level": ("focused: always Ask, but Antigravity decides what asks: commands do, "
+                      "its files do not"),
+            "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+            "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+            "excludedPaths": ("focused: not in its closed box, all but its own Google sign-in, "
+                              "which it can read"),
         },
         "callers": {
             "level": _LEVEL,
             "tools": _TOOLS,
             "fullGuard": _GUARD,
             "excludedPaths": _EXCLUDED,
-            "callerLimit": ("refused: the caller word has no way into agy's own decisions: "
-                            "only the questions agy chooses to send reach the adapter (no "
-                            "read, no write in the recorded turn), so lower-wins cannot apply"),
-            "declaredChanges": ("refused: writes do not reach a guard Agent Voice runs: in "
-                                "the recorded turn agy wrote a file outside its folder at Ask "
-                                "with no question, and at Trusted nothing asks"),
-            "noCrewOut": ("refused: no crew server is attached, but its commands are "
-                          "unguarded at Trusted (agentvoice type or pass, the crew and typed "
-                          "folders, which Claude Code's hook catches) and its own servers "
-                          "are not controlled"),
+            "callerLimit": ("refused: the caller word has no way into Antigravity's own "
+                            "decisions about what asks, so lower-wins cannot apply"),
+            "declaredChanges": ("refused: what it writes is held to its folders, but what it "
+                                "sends out through Google for another agent is not"),
+            "noCrewOut": ("refused: no crew server reaches its closed box, but what it reads "
+                          "for one agent stays in its chats, for the next to ask about"),
         },
     }
+
+    #: The rules of a settings file its closed box holds with the guard
+    #: broken (the recorded turns in tests/fixtures/app-agents/antigravity/
+    #: box/): what a rule leaves out is not in the box, and what it writes is
+    #: judged again before it is saved. The other three would need every tool
+    #: call seen, which only the guard sees, and agy runs a tool without it.
+    _UNSEEN = ("refused: Antigravity's closed box holds folders, and only its own check "
+               "sees each tool, which it runs without when that check fails")
+    RULE_SUPPORT = {"paths.never": "enforced", "paths.only": "enforced",
+                    "paths.write": "enforced", "files.contents": _UNSEEN,
+                    "files.limit": _UNSEEN, "notes.write": _UNSEEN}
 
     def __init__(self, model: str | None = None, cwd: str | None = None,
                  spoken: bool = True, ask_permission: bool = True,
@@ -162,6 +168,32 @@ class Antigravity(Adapter):
             "ask" if ask_permission else "trusted")
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+
+    @staticmethod
+    def app_problem() -> str:
+        """Why no application agent can run here now ("" when one can):
+        another agy than the tested one, or a box this computer can't make."""
+        import agy_sandbox
+        return agy_sandbox.why_not()
+
+    @staticmethod
+    def app_disclosure() -> str:
+        """What the person is told, before approving and after, of what
+        nothing here holds."""
+        import focused
+        return focused.DISCLOSURE
+
+    @staticmethod
+    def app_brief() -> str:
+        """The disclosure's one short line, for the card and the Crew map."""
+        import focused
+        return focused.BRIEF
+
+    @staticmethod
+    def app_line() -> str:
+        """The top line, of an agent that may start here."""
+        import focused
+        return focused.LINE
 
     def available(self) -> bool:
         return installed("agy")
@@ -269,10 +301,12 @@ class Antigravity(Adapter):
         except Exception:               # noqa: BLE001 -- unsure is refused, not let through
             return True
 
-    #: This turn's launch check (runtime.AppLaunch) and log (focused.Did),
-    #: for a focused application agent; None for any other agent.
+    #: This turn's launch check (runtime.AppLaunch), log (focused.Did) and
+    #: closed box (agy_sandbox.Box), for an application agent; None for any
+    #: other agent.
     _focus = None
     _did = None
+    _box = None
 
     def app_refusal(self) -> str:
         """Why this adapter starts nothing ("" when it may). An application
@@ -304,12 +338,28 @@ class Antigravity(Adapter):
         except Exception:               # noqa: BLE001 -- the refusal stands without its reason
             return head
 
+    def _folder(self) -> str:
+        """The folder agy works in: in its box, for an application agent."""
+        if self._focus is None:
+            return self.cwd
+        import agy_sandbox
+        return agy_sandbox.WORK
+
+    #: The throwaway working folder a launch for an agent was given. Its box
+    #: has one in memory instead, so this one only has to go.
+    app_scratch = None
+
+    def _drop_scratch(self) -> None:
+        folder, self.app_scratch = self.app_scratch, None
+        if folder is not None:
+            from runtime import remove_app_work
+            remove_app_work(folder, None)
+
     def _focus_skills(self) -> list[tuple[str, str]]:
-        """(name, folder) of each skill the approved manifest names, as this
-        turn's check read and hashed them."""
-        agent = self._focus.agent
-        return [(sk.name, sk.folder or str(agent.folder / "skills" / sk.name))
-                for sk in agent.skills]
+        """(name, folder) of each skill the approved manifest names: where
+        its files, as this turn's check hashed them, are in the box."""
+        import agy_sandbox
+        return [(sk.name, agy_sandbox.skill_folder(sk.name)) for sk in self._focus.agent.skills]
 
     def preamble_pieces(self) -> list[tuple[str, str]]:
         """A focused application agent is told its whole brief, which says
@@ -319,18 +369,95 @@ class Antigravity(Adapter):
             return out
         import focused
         return ([x for x in out if x[0] != "where"]
-                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self.cwd))])
+                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))])
+
+    #: What allows this caller now, as whoever launches for one words it (when
+    #: the switch was confirmed, the link): set before a turn. A change of it
+    #: starts a new chat, and none at all refuses the turn.
+    call_grant: str = ""
+
+    def _rule_sets(self) -> list:
+        """Every set of rules this turn is held to: its own, its asker's, and
+        the person's shared list (`apprules.sets_for`)."""
+        import agy_sandbox
+        import apprules
+        from runtime import Config
+        if hasattr(apprules, "sets_for"):
+            sets, why = apprules.sets_for(Config(), self._focus.spec, self.caller)
+            if why:
+                raise agy_sandbox.Refused(why)
+            return [s for s in sets if s]
+        shared, rules = _shared_list(), self._focus.spec["settings"]["rules"]
+        return ([rules] if rules else []) + ([{"paths.never": shared}] if shared else [])
+
+    def _asker(self) -> dict:
+        """Whose chat this turn is in, for agy_sandbox.prepare."""
+        if self.caller == PERSON:
+            return {}
+        if not isinstance(self.call_grant, str) or not self.call_grant:
+            import agy_sandbox
+            raise agy_sandbox.Refused("what lets this agent ask it was not said")
+        return {"asker": self.caller,
+                "grant": json.dumps([self.app_fingerprint, self.call_grant])}
 
     def _send_focused(self, text: str, session_id: str | None) -> Iterator[Chunk]:
-        """A focused application agent's turn, and its line in the log
-        however it ends."""
+        """An application agent's turn: in its closed box, or not at all. What
+        it wrote is saved once the box has ended, if the turn was finished;
+        its line in the log is written however it ends."""
+        import agy_sandbox
         import focused
-        did = self._did = focused.Did(self._focus.spec, self.cwd, self._focus_skills())
+        box = None
+        did = self._did = focused.Did(self._focus.spec, self._folder(), self._focus_skills())
         try:
-            yield from self._send_acp(text, session_id)
+            try:
+                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, self._rule_sets(),
+                                          **self._asker())
+            except agy_sandbox.Refused as e:
+                if not self._cancelled:
+                    yield Chunk(error=f"nothing was started: {e}")
+                return
+            if self._cancelled:
+                return
+            self._box = box
+            if box.chat is not None:
+                session_id = box.chat_id or None    # this asker's own, never one handed in
+            done = None
+            for chunk in self._send_acp(text, session_id):
+                if chunk.session_id:
+                    box.began_chat(chunk.session_id)
+                if chunk.done:
+                    done = chunk        # said once what it wrote is in place
+                else:
+                    yield chunk
+            if not box.ended():
+                yield Chunk(error="its closed box could not be shown to have ended, so nothing "
+                                  "it wrote was saved")
+            elif done is not None and not self._cancelled:
+                # The approval, the choices and the lists, read again: a turn
+                # can be long, and what it saves is held to what holds now.
+                why = self.app_refusal()
+                if why:
+                    yield Chunk(error=f"nothing it wrote was saved: {why}")
+                    return
+                try:
+                    box.judge_again(self._focus.spec, self._rule_sets())
+                except agy_sandbox.Refused as e:
+                    yield Chunk(error=f"nothing it wrote was saved: {e}")
+                    return
+                yield from _saved(box)
+                yield done
         finally:
             self._did = None
+            self._box = None
+            if box is not None:
+                box.stop()
+                if box.ended():
+                    box.close()
+                else:
+                    # Its folders and its chat's lock stay until it has ended.
+                    threading.Thread(target=box.close_later, daemon=True).start()
             focused.record(self.named, did.items(), words=_keeps_words())
+            self._drop_scratch()
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
         self._cancelled = False
@@ -437,14 +564,24 @@ class Antigravity(Adapter):
             proc = self._proc
         if proc and proc.poll() is None:
             try:
-                stop_tree(proc, signal.SIGTERM)
+                self._end(proc, signal.SIGTERM)
             except Exception:
                 pass
+        self._drop_scratch()
+
+    def _end(self, proc, sig=signal.SIGKILL) -> None:
+        """End `proc`, and with it the box it is only the client of: killing
+        the client alone leaves agy running in its unit."""
+        box = self._box
+        if box is not None:
+            box.stop()
+        stop_tree(proc, sig)
 
     # --- at "ask": `agy acp`, where a tool is a card --------------------------
 
     def _send_acp(self, text: str, session_id: str | None) -> Iterator[Chunk]:
-        argv = self._argv(text, session_id)
+        box = self._box
+        argv = box.argv if box is not None else self._argv(text, session_id)
         try:
             proc = subprocess.Popen(argv, cwd=self.cwd, stdin=subprocess.PIPE,
                                     start_new_session=True,
@@ -454,16 +591,21 @@ class Antigravity(Adapter):
             yield Chunk(error=f"could not start agy: {e}")
             return
         self._launched(argv, proc)
-        Drain(proc.stderr)
+        said = Drain(proc.stderr)
         with self._lock:
             self._proc = proc
-        dog = Watchdog(proc, self.idle_timeout_s)
+        if box is not None and self._cancelled:
+            self._end(proc)             # stopped while its box was being made
+        dog = Watchdog(proc, self.idle_timeout_s, on_timeout=lambda: self._end(proc))
         rpc = _Rpc(proc, dog)
         # `heard`: whether anything was said since the last refusal. "Let me
         # check" followed by a refused command is a turn that stops short.
         turn = {"talking": False, "heard": False, "denied": []}
         try:
-            yield from self._acp_turn(rpc, proc, dog, text, session_id, turn)
+            for chunk in self._acp_turn(rpc, proc, dog, text, session_id, turn):
+                if chunk.error and box is not None and not dog.fired:
+                    chunk.error = _box_error(proc, said) or chunk.error
+                yield chunk
         except (OSError, ValueError):
             # A pipe that broke under us: the process is gone or going. The
             # reading side reports how; a stop says nothing.
@@ -480,11 +622,11 @@ class Antigravity(Adapter):
                 pass
             if proc.poll() is None:
                 try:
-                    stop_tree(proc, signal.SIGTERM)
+                    self._end(proc, signal.SIGTERM)
                     proc.wait(timeout=5)
                 except Exception:
                     try:
-                        stop_tree(proc)
+                        self._end(proc)
                     except Exception:
                         pass
             for stream in (proc.stdout, proc.stderr):
@@ -507,13 +649,13 @@ class Antigravity(Adapter):
             # A chat agy no longer has (cleaned up, another account) starts
             # a new one rather than failing every turn after it.
             loaded = yield from call("session/load", {
-                "sessionId": session_id, "cwd": self.cwd, "mcpServers": []}, quiet=True)
+                "sessionId": session_id, "cwd": self._folder(), "mcpServers": []}, quiet=True)
             if loaded is not None:
                 sid = session_id
             elif self._cancelled or proc.poll() is not None:
                 return
         if sid is None:
-            made = yield from call("session/new", {"cwd": self.cwd, "mcpServers": []})
+            made = yield from call("session/new", {"cwd": self._folder(), "mcpServers": []})
             if made is None:
                 return
             sid = made.get("sessionId")
@@ -536,6 +678,10 @@ class Antigravity(Adapter):
             "sessionId": sid,
             "prompt": [{"type": "text", "text": self.with_preamble(text)}]})
         if done is None:
+            return
+        if self._box is not None and done.get("stopReason") != "end_turn":
+            # Cut short on agy's side: what it wrote may be half of something.
+            yield Chunk(error="Antigravity stopped before it finished, so nothing it wrote was saved")
             return
         if turn["denied"] and not turn["heard"]:
             what = turn["denied"][-1]
@@ -723,6 +869,46 @@ def _error_text(error, method: str) -> str:
     if isinstance(error, dict) and isinstance(error.get("message"), str) and error["message"]:
         return error["message"]
     return f"agy refused {method}"
+
+
+def _box_error(proc, said) -> str:
+    """Why the box never came to running agy, "" when it did."""
+    import agy_guard
+    if agy_guard.UP in said.text():
+        return ""
+    if proc.poll() == agy_guard.NO_GUARD:
+        return "nothing was started: the check on its tools did not work in its closed box"
+    return "nothing was started: its closed box could not be made"
+
+
+def _shared_list() -> list:
+    """The person's list of what no agent may touch, or a refusal: one that
+    cannot be read cannot be held."""
+    import agy_sandbox
+    import appreport
+    from runtime import Config
+    got, why = appreport.never_touch(Config())
+    if why:
+        raise agy_sandbox.Refused(f"your list of what no agent may touch can't be used ({why})")
+    return got
+
+
+def _saved(box) -> Iterator[Chunk]:
+    """Save what the turn wrote, tell the daemon each file (its page counts
+    them, and may open one), and say what was not saved."""
+    saved, not_saved, made = box.collect()
+    for path in saved:
+        call = f"saved:{path}"
+        yield Chunk(activity={"name": "Write", "input": {"file_path": path}, "id": call,
+                              "helper": False})
+        yield Chunk(tool_done=call)
+    if made:
+        yield Chunk(text="\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
+                         else "the pictures as ") + ", ".join(made) + ".")
+    if not_saved:
+        more = len(not_saved) - 1
+        yield Chunk(text=f"\n\nAgent Voice did not save {not_saved[0]}"
+                         + (f", and {more} more" if more else "") + ".")
 
 
 def _keeps_words() -> bool:
