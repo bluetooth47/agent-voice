@@ -107,7 +107,7 @@ def test_another_version_fails_naming_both_and_what_to_check_again(box):
     assert done.returncode == 1
     line = done.stdout.strip()
     assert line.startswith("FAIL: ") and "2.1.999" in line and RECORDED in line
-    for what in ("grep_globs", "TRANSCRIPT_NAMES", "init turn", "APP_RECORDED_CLI"):
+    for what in ("SEARCH_REFUSED", "TRUSTED_MATCHER", "mentions/record.py", "grep_globs", "TRANSCRIPT_NAMES", "init turn", "APP_RECORDED_CLI"):
         assert what in line, what
     block = run_block(env, "2.1.999 (Claude Code)")
     assert "fail=1" in block.stdout and "FAIL" in block.stdout

@@ -41,7 +41,10 @@ VERSION = re.compile(r"^\s*(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,24})?)(?=\s|$)")
 TIMEOUT_S = 30
 
 #: What a change of version means checking again.
-RECHECK = ("permission_hook.grep_globs (Grep's glob split and ./ anchoring), "
+RECHECK = ("its tool list, for a search or listing tool under a new name (every one belongs in "
+           "permission_hook.SEARCH_REFUSED and TRUSTED_MATCHER: no agent is given one), "
+           "tests/fixtures/mentions/record.py (which paths in a prompt it reads by itself), "
+           "permission_hook.grep_globs (Grep's glob split and ./ anchoring), "
            "permission_hook.TRANSCRIPT_NAMES (where it keeps transcripts) and the recorded init "
            "turn (tests/fixtures/app-agents/claude/tools/file-agent-turn.json and "
            "caller-turn.json), then record them again and move ClaudeCode.APP_RECORDED_CLI")

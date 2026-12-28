@@ -402,6 +402,8 @@ def _move_locked(frm: str, name: str, to: str, action: str, *, undo_of: str = ""
                                "a folder can", "too-many", "too-many")
     before = dmeta.get(name)
     entry = _plain(e)
+    if action != "move" or notes.home_of(frm) != notes.home_of(to):
+        entry["made"] = notes._made(dmeta)      # another note, in another place
     for left in (before, gone):
         if left is not None:
             entry["rev"] = max(entry["rev"], left["rev"])
@@ -712,6 +714,10 @@ def _combine_locked(home: str, into: str, names: list[str], shown: dict) -> dict
              "hash": notes._hash(new), "tainted": any(p["tainted"] for p in parts),
              "locked": any(p["locked"] for p in parts) or gone["locked"]
              or bool(before and before["locked"])}
+    if not into_exists:
+        entry["made"] = notes._made(meta)
+    elif "made" in before:
+        entry["made"] = before["made"]
     # Who wrote the parts, by name only: a part's old versions may hold what
     # this note's readers were never given, so they stay with the part.
     wrote, sure = set(), True

@@ -402,7 +402,7 @@ def _app(world, **attrs):
 
 def _init(**over):
     msg = {"type": "system", "subtype": "init", "claude_code_version": ClaudeCode.APP_RECORDED_CLI,
-           "tools": ["Read", "Glob", "Grep"], "mcp_servers": [], "plugins": [],
+           "tools": ["Read"], "mcp_servers": [], "plugins": [],
            "agents": ["general-purpose"], "skills": [], "output_style": "default",
            "slash_commands": sorted(ClaudeCode.APP_RECORDED_COMMANDS),
            "additional_directories": []}

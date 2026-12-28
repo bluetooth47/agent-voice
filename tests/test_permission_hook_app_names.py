@@ -37,6 +37,10 @@ import runtime
 import tooldetect
 from adapters.claude_code import ClaudeCode
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
@@ -347,9 +351,10 @@ def test_the_name_check_comes_first_after_the_gate():
     # The agents' trash (G1, 2026-12-21) is refused for every agent between
     # the two, and so are what the person chose and the index: denials, never
     # an allow or a question.
-    assert [ast.unparse(r) for r in early] == ["return ('deny', gate.refusal)",
-                                               "return _trash_denial(trash_why)",
-                                               "return _store_denial(store_why)"]
+    assert [ast.unparse(r) for r in early] == [
+        "return ('deny', SEARCH_SAID)", "return ('deny', ODD_PATH)", "return ('deny', gate.refusal)",
+        "return _hidden_denial() if hides else _trash_denial(trash_why)",
+        "return _hidden_denial() if hides else _store_denial(store_why)"]
 
 
 # --- who is not judged by name -----------------------------------------------------------------

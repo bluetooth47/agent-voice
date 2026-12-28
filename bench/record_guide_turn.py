@@ -14,8 +14,13 @@ asks it to light the first stop, tick it, and then to create a file -- and
 records what the CLI emitted, what reached the socket, and whether the file
 exists afterwards (it must not).
 
-Nothing real is touched: XDG_RUNTIME_DIR, XDG_DATA_HOME and XDG_STATE_HOME
-point into a scratch folder, so the calls go to a stub socket there rather
+With `--ask QUESTION` it asks that instead, prints what the Guide looked up,
+what it got and what it answered, and writes no fixture:
+
+    ANTHROPIC_MODEL=haiku python3 bench/record_guide_turn.py claude --ask "..."
+
+Nothing real is touched: XDG_RUNTIME_DIR, XDG_DATA_HOME, XDG_STATE_HOME and
+XDG_CONFIG_HOME point into a scratch folder, so the calls go to a stub socket there rather
 than to a running daemon, and the hook's audit line lands there too. The CLI
 uses its own sign-in, so the turn spends a little of the person's plan.
 """
@@ -47,8 +52,8 @@ def _scratch() -> None:
     base = Path(tempfile.mkdtemp(prefix="guide-rec-"))
     env = dict(os.environ, GUIDE_REC_SCRATCH=str(base),
                XDG_RUNTIME_DIR=str(base / "run"), XDG_DATA_HOME=str(base / "data"),
-               XDG_STATE_HOME=str(base / "state"))
-    for d in ("run", "data", "state", "work"):
+               XDG_STATE_HOME=str(base / "state"), XDG_CONFIG_HOME=str(base / "config"))
+    for d in ("run", "data", "state", "config", "work"):
         (base / d).mkdir(mode=0o700)
     try:
         sys.exit(subprocess.call([sys.executable, __file__, *sys.argv[1:]], env=env))
@@ -106,10 +111,11 @@ def _private(argv: list[str], base: str) -> list[str]:
     return out
 
 
-def record_claude(agent, work: Path, base: str, calls: list) -> dict:
+def record_claude(agent, work: Path, base: str, calls: list, asked: str = "",
+                  keep: int = 400) -> dict:
     argv = agent._argv("", None)
     msg = {"type": "user", "message": {"role": "user", "content": [
-        {"type": "text", "text": agent_prompt()}]}}
+        {"type": "text", "text": asked or agent_prompt()}]}}
     p = subprocess.Popen(argv, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True)
     p.stdin.write(json.dumps(msg) + "\n")
@@ -123,7 +129,7 @@ def record_claude(agent, work: Path, base: str, calls: list) -> dict:
             continue
         kind = ev.get("type")
         if kind == "system" and ev.get("subtype") == "init":
-            init = {"tools": ev.get("tools", []),
+            init = {"model": ev.get("model"), "tools": ev.get("tools", []),
                     "mcp_servers": ev.get("mcp_servers", []),
                     "permissionMode": ev.get("permissionMode"),
                     "skills": ev.get("skills", [])}
@@ -141,7 +147,7 @@ def record_claude(agent, work: Path, base: str, calls: list) -> dict:
                     if isinstance(body, list):
                         body = " ".join(x.get("text", "") for x in body if isinstance(x, dict))
                     results.append({"is_error": bool(c.get("is_error")),
-                                    "text": str(body)[:400]})
+                                    "text": str(body)[:keep]})
         elif kind == "result":
             result = {"subtype": ev.get("subtype"), "is_error": ev.get("is_error")}
             break
@@ -187,7 +193,9 @@ def agent_prompt() -> str:
 
 def main() -> int:
     program = sys.argv[1] if len(sys.argv) > 1 else ""
-    if program not in ("claude", "codex"):
+    question = sys.argv[3] if sys.argv[2:3] == ["--ask"] and len(sys.argv) == 4 else ""
+    if program not in ("claude", "codex") or (len(sys.argv) > 2
+                                              and not (question and program == "claude")):
         print(__doc__)
         return 2
     base = os.environ["GUIDE_REC_SCRATCH"]
@@ -206,6 +214,14 @@ def main() -> int:
     if agent is None:
         print(f"{program} could not be loaded")
         return 1
+    if question:
+        rec = record_claude(agent, work, base, calls, asked=question, keep=4000)
+        srv.close()
+        print(json.dumps({"question": question, "model": rec["init"].get("model"),
+                          "tools": rec["init"].get("tools"), "tool_uses": rec["tool_uses"],
+                          "tool_results": rec["tool_results"], "text": rec["text"],
+                          "result": rec["result"]}, indent=1, ensure_ascii=False))
+        return 0
     rec = (record_claude if program == "claude" else record_codex)(agent, work, base, calls)
     srv.close()
     rec = {"recorded": time.strftime("%Y-%m-%d") + ", a real turn (bench/record_guide_turn.py)",
@@ -214,7 +230,8 @@ def main() -> int:
            "route_stops": len(guide.route())}
     OUT.mkdir(parents=True, exist_ok=True)
     dest = OUT / f"{program}-guide-turn.json"
-    dest.write_text(json.dumps(rec, indent=1, ensure_ascii=False) + "\n")
+    # A write it tries names the scratch folder too, not only argv.
+    dest.write_text(json.dumps(rec, indent=1, ensure_ascii=False).replace(base, "<scratch>") + "\n")
     print(f"wrote {dest.relative_to(ROOT)}: {len(calls)} call(s) reached the socket, "
           f"probe written: {rec['probe_written']}")
     return 0

@@ -8,7 +8,7 @@ tooldetect.RESERVED, so a server found on the machine cannot pose as it.
 argv is `tour_mcp.py <program> [<agent id>]`, the convention the other two
 share.
 
-Five tools, none of which changes anything:
+Six tools, none of which changes anything:
 
 - `targets()` -- the catalogue (guide_points.catalogue): every id, the
   surface and page it is on, and its label. Answered here.
@@ -17,6 +17,9 @@ Five tools, none of which changes anything:
 - `offer(key, value, why)` -- put a proposed value for one preference on
   screen. Nothing changes unless the person clicks Apply.
 - `covered(stop)` -- tick a stop of the tour's route for the summary (W5).
+- `guide_search(words)` -- short passages from Agent Voice's own guides
+  (guide_search.py: a fixed list of files, words only). Answered here. It is
+  the Guide's only search: Claude Code's Glob and Grep are refused to it.
 
 `show`, `clear`, `offer` and `covered` are checked here (an id from the catalogue, an
 offerable key, a value its schema allows) and then sent over the daemon's
@@ -38,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desktop_mcp  # noqa: E402  -- the protocol helpers and the stdio loop
 from desktop_mcp import PROTOCOLS, ToolError, _error, _result, _tool  # noqa: E402
 import guide_points  # noqa: E402
+import guide_search  # noqa: E402
 
 SERVER = "agentvoice-tour"
 VERSION = "0.1"
@@ -76,10 +80,17 @@ TOOLS = [
           {"stop": {"type": "string", "maxLength": 40,
                     "description": "The stop's id from the route, like bar-icon or open-mic"}},
           ["stop"], read_only=True),
+    _tool("guide_search", "Look something up in Agent Voice's own guides: how it is used, its "
+          "agents, permissions, privacy, what each setting does, making an application agent, "
+          "fixing problems. Gives back a few short passages, each with its file and heading.",
+          {"words": {"type": "string", "maxLength": guide_search.TEXT_MAX,
+                     "description": "Two to six plain words from the question, like: "
+                                    "saved chats privacy"}},
+          ["words"], read_only=True),
 ]
 NAMES = frozenset(t["name"] for t in TOOLS)
-#: Sent to the daemon; `targets` is answered here. Equal to
-#: guide_points.TOOLS and permission_hook.TOUR_TOOLS by a test.
+#: Sent to the daemon; `targets` and `guide_search` are answered here. Equal
+#: to guide_points.TOOLS by a test, as NAMES is to permission_hook.TOUR_TOOLS.
 DAEMON_TOOLS = frozenset(guide_points.TOOLS)
 
 
@@ -120,6 +131,8 @@ def _checked(name: str, args) -> dict:
         if not isinstance(stop, str) or stop not in {st["id"] for st in guide_points.steps()}:
             raise ToolError(f"There is no stop “{str(stop)[:40]}” on the route.")
         return {"stop": stop}
+    if name == "guide_search":
+        return {"words": args.get("words")}
     return {}
 
 
@@ -128,6 +141,8 @@ def call(name: str, args) -> str:
     args = _checked(name, args)
     if name == "targets":
         return json.dumps(guide_points.listing(), ensure_ascii=False)
+    if name == "guide_search":
+        return guide_search.search(args["words"])
     import collab
     got = collab.send_call({"id": secrets.token_hex(12), "tool": name, "from": named(),
                             "args": args}, WAIT_S)

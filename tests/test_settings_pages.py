@@ -208,6 +208,9 @@ DEFAULTS_ONLY = {"agentEfforts", "agentModels", "mainTools", "permissions",
                  # and their listening and model choices, a list written on
                  # the Application Agents page.
                  "appAgentApprovals",
+                 # Places no agent may touch: a list written on Communal →
+                 # Rules & defaults.
+                 "neverTouch",
                  # Crew map teams (G1 item 21): named agent groups, a list
                  # written on the Crew map page.
                  "crewTeams"}
@@ -489,7 +492,8 @@ def test_app_agents_and_teams_settings_have_all_three_places():
     import runtime
     manifest = json.loads((ROOT / "manifest.json").read_text())["barWidget"]
     for key, page in (("appAgentApprovals", "ApplicationAgentsPage.qml"),
-                      ("crewTeams", "CrewMapPage.qml")):
+                      ("crewTeams", "CrewMapPage.qml"),
+                      ("neverTouch", "CommunalPage.qml")):
         assert manifest["defaults"][key] == []
         assert runtime.DEFAULTS[key] == []
         assert _key_writers(key) == [page]

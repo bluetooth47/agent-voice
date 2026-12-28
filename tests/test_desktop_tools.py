@@ -687,9 +687,8 @@ def test_the_question_is_marked_to_be_said(monkeypatch, card_desk):
     import cardhelp
     monkeypatch.setattr(hook, "TIMEOUT", 0.2)
     seen = {}
-    t = cardhelp.peek(card_desk, seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook._ask(B + "computer", click("Sends the email"), note="n", announce=True)
-    t.join()
     assert seen["announce"] is True
     assert seen["summary"] == "Sends the email"
     assert seen["sessionWide"] is False

@@ -552,10 +552,197 @@ def raw_order(quarantine_raw) -> list[str]:
 
 # --- one application agent asking another (the app agents v2 contract, section 7) ----------
 
+#: How strict each collaboration level is; one that is not here is "ask".
+STRICTNESS = {"allow": 0, "announce": 1, "ask": 2, "off": 3}
+
+
+class Ask:
+    """One application agent's question to another, as the daemon keeps it from
+    its own launch and turn records: never from what the asking agent sent.
+
+    `asker` and `target` are application agents; `origin` is who the asker
+    works for, "=person" or an agent's id. The rest is known only where the
+    call was made, and left out by the target's hook, which has the caller word
+    alone: `asker_fp` and `target_fp`, what each was approved as then; `level`,
+    the origin's level it was let through at; `running()`, whether the turn
+    that asked is still the one under way."""
+    __slots__ = ("asker", "origin", "target", "asker_fp", "target_fp", "level", "running")
+
+    def __init__(self, asker: str, origin: str, target: str, asker_fp: str = "",
+                 target_fp: str = "", level: str = "", running=None) -> None:
+        self.asker, self.origin, self.target = asker, origin, target
+        self.asker_fp, self.target_fp = asker_fp, target_fp
+        self.level, self.running = level, running
+
+    @property
+    def word(self) -> str:
+        """The caller word the target is started under."""
+        return f"{self.asker}+{self.origin}"
+
+
+def ask_level(crew, origin: str, target: str, view) -> str:
+    """The level `origin` would ask `target` at by itself: its collaboration
+    level, or "ask" when its link asks first. The person's is "allow": what
+    they start needs no card from themselves."""
+    import callerword
+    if origin == callerword.PERSON:
+        return "allow"
+    level = view.collaboration_for(origin)
+    if level not in STRICTNESS:
+        return "ask"
+    return "ask" if level != "off" and crew.asks_first(origin, target) else level
+
+
+#: What a caller is told of an agent whose program is told its rules and whose
+#: own switch, "Let my agents ask it anyway", is not on.
+NOT_ANYWAY = "The person has not let agents ask it on Antigravity."
+#: Whether that switch opens anything at all. Off: a review got from one
+#: asker's chat on Antigravity to another's, so until that is closed no agent
+#: asks one there, whatever its switch says, and what chats there are go. It is
+#: the person's to decide when this opens; no setting does it.
+ANYWAY_OPEN = False
+NOT_YET = "No agent can ask it while it runs on Antigravity; only the person can."
+
+
+def anyway(view, target: str) -> tuple[bool, str, str]:
+    """(needs, at, why) of `target`'s own switch, read now: whether it needs one
+    to be asked by an agent at all (it runs focused), when the person confirmed
+    it, and why it may not be asked ("" when it may). Only ever one more
+    condition: the link, quarantine and the rest are judged as for any other.
+    What can't be told is off."""
+    import appagents
+    needs = True
+    try:
+        spec = view.agent_by_id(target)
+        if not isinstance(spec, dict) or spec.get("kind") != "app":
+            return False, "", ""        # no switch: refused, or not, for what it is
+        needs = appagents.is_focused(spec["agent"])
+        if not needs:
+            return False, "", ""
+        if ANYWAY_OPEN is not True:
+            return True, "", NOT_YET
+        import appsettings
+        seen = view.app_view()
+        agent = seen.listing.get(target)
+        on, _digest, _why, at = appagents.ask_anyway(
+            agent, seen.entries[target],
+            appsettings.read(target, agent.page, (agent.parts or {}).get("settings", "")))
+        if on is True and isinstance(at, str) and at:
+            return True, at, ""
+    except Exception:                   # noqa: BLE001 -- off
+        pass
+    return needs, "", NOT_ANYWAY
+
+
 def asks_refusal(crew, call, view) -> tuple[str, str]:
     """(why, code) an application agent's question to another may not go on,
-    ("", "") when it may. Judged at the call, before it starts, on the sweep,
-    before the answer goes back, and by the target's hook at every tool.
+    ("", "") when it may. The one judge, at the call and after its card, just
+    before it starts, on the sweep, before the answer goes back, and by the
+    target's launch and its hook at every tool. `view` is the settings read for
+    this check (runtime.Config). Never raises: what cannot be told is refused."""
+    try:
+        return _asks_refusal(crew, call, view)
+    except Exception as e:              # noqa: BLE001 -- a guard closes
+        return (f"Whether one application agent may ask another could not be checked "
+                f"({type(e).__name__}), so nothing goes on."), "unreadable"
 
-    **A stub: it refuses everything** until the `asks` box builds it."""
-    return "one application agent cannot ask another yet", "not-built"
+
+def _asks_refusal(crew, call, view):
+    import hmac
+
+    import appagents
+    import appsettings
+    import callerword
+    if crew is None or crew.ok is not True:
+        return ("The crew settings can't be read, so no application agent may ask another until "
+                "they are fixed on the Crew map."), "crew-unreadable"
+    if callerword.parse(call.word) != (call.asker, call.origin) or not valid_id(call.target):
+        return "Who is asking whom can't be told, so nothing goes on.", "unknown"
+    if not isinstance(call.asker_fp, str) or not isinstance(call.target_fp, str) \
+            or call.level not in ("", "allow", "announce", "ask"):
+        return "What was asked, and how, can't be told, so nothing goes on.", "unknown"
+    if call.target in (call.asker, call.origin):
+        return "That would go round in a circle, so nothing goes on.", "cycle"
+    person = call.origin == callerword.PERSON
+    for one in (call.asker, call.target) + (() if person else (call.origin,)):
+        if crew.is_quarantined(one):
+            return f"{one} is quarantined, so nothing goes on.", "quarantined"
+    specs = []
+    for who, fp in ((call.asker, call.asker_fp), (call.target, call.target_fp)):
+        spec = view.agent_by_id(who)
+        if not isinstance(spec, dict) or spec.get("kind") != "app":
+            return f"{who} is not approved now, so nothing goes on.", "not-approved"
+        if fp and not hmac.compare_digest(fp, spec["fingerprint"]):
+            return (f"{spec['label']}'s files or its approval changed after this was asked, so it "
+                    f"did not go on."), "changed"
+        if spec["settings"]["why"] != "":
+            return f"The choices you made for {spec['label']} can't be used now.", "choices"
+        why = appagents.rules_refusal(spec["agent"], spec["settings"]["rules"])
+        if why:
+            return f"{spec['label']} can't be held to its rules: {why}.", "rule-not-held"
+        specs.append(spec)
+    asker, target = specs
+    A, T = asker["label"], target["label"]
+    if call.target not in asker["asks"]:
+        return f"{A} is not approved to ask {T}.", "no-link"
+    if asker["page"] is not None:
+        part = appsettings.does_part(asker["page"], "asks.allow")
+        if part is not None and asker["settings"]["values"].get(part["key"]) is not True:
+            return f"“{part['label']}” is off for {A}, so it asks nobody.", "off"
+    needs, _at, why = anyway(view, call.target)
+    if why:
+        return why, "focused"
+    from runtime import app_needs
+    # With its switch on, its program is judged as for the person, who let them.
+    why = appagents.program_refusal(app_needs(target), target["agent"],
+                                    "person" if needs else "callers", target["level"])
+    if why:
+        return f"{T} can't be asked by another agent: {why}.", "rule-not-held"
+    why = _carried_refusal(asker["settings"]["rules"], target)
+    if why:
+        return f"{T} could go round a rule {A} is held to: {why}.", "rule-not-held"
+    if not person:
+        why = view.caller_refusal(call.origin)
+        if why:
+            return f"Who {A} works for can't be used: {why}.", "unknown"
+        if not any(crew.allows(call.origin, call.asker, a) for a in INTO_APP):
+            return f"The Crew map no longer links {call.origin} to {A}.", "no-link"
+        if not crew.allows(call.origin, call.target, "ask"):
+            return (f"The Crew map has no link that lets {call.origin} ask {T}, so {A} can't ask "
+                    f"it for {call.origin} either."), "no-link"
+        now = ask_level(crew, call.origin, call.target, view)
+        if now == "off":
+            return (f"Collaboration is off for {call.origin}, so {A} can't ask {T} for it."), "off"
+        if call.level and STRICTNESS[now] > STRICTNESS[call.level]:
+            return (f"{call.origin}'s collaboration setting changed after this was asked (or its "
+                    f"link now asks you first), so it did not go on."), "changed"
+    if call.running is not None and call.running() is not True:
+        return "The turn that asked is over, so nothing goes on.", "stopped"
+    return "", ""
+
+
+def _carried_refusal(rules: dict, target: dict) -> str:
+    """Why `target` could do for its asker what a rule of the asker's
+    refuses; "" when it is held to every one of them, or can't touch what they
+    are about. An empty "never" list and "names or inside" restrict nothing."""
+    import appagents
+    import appsettings
+    tools = list(target.get("appTools") or ())
+    for rule, value in rules.items():
+        if rule == "paths.never" and value == [] or rule == "files.contents" and value == "inside":
+            continue
+        if rule == "notes.write":
+            if target.get("notes") != "write":
+                continue
+            if "shell" in tools:
+                return "it can run commands that write notes"
+        else:
+            other = [t for t in tools if t not in appsettings.FILE_RULE_TOOLS]
+            if other:
+                return f"it has the tool {str(other[0])[:40]}, which no file rule covers"
+            if not set(tools) - {"web"}:
+                continue                # it opens no file
+        why = appagents.rules_refusal(target["agent"], [rule])
+        if why:
+            return why
+    return ""
