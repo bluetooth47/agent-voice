@@ -872,10 +872,31 @@ def told(ask, monkeypatch):
     monkeypatch.setattr(Antigravity, "RULE_SUPPORT", {r: "enforced" for r in w2.RULES},
                         raising=False)
     monkeypatch.setattr(appagents, "_focused_refusal", lambda *a: "")
+    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True)
     ask.switch = Switch(monkeypatch)
     w2.approve(ask.world, TARGET, program="agy")
     monkeypatch.setattr(collab, "CHATS_SWEEP_S", 0.0)
     return ask
+
+
+def test_as_shipped_the_switch_opens_nothing(told, monkeypatch):
+    """The person's decision while one asker could reach another's chat: on or
+    not, no agent asks one there, over a link or ask_app, and its kept chats go.
+    Mutation: ship ANYWAY_OPEN True."""
+    import inspect
+    assert "\nANYWAY_OPEN = False\n" in inspect.getsource(crew_links)
+    d = told
+    d.switch.kept = {TARGET: {"sora"}}
+    for shut in (False, None, 1, "yes"):
+        monkeypatch.setattr(crew_links, "ANYWAY_OPEN", shut)
+        d.collab._rate.clear()
+        for origin in ("=person", "sora"):
+            with Asking(d, origin) as a:
+                assert a() == (False, crew_links.NOT_YET)
+        assert _tool(d, to=TARGET, question=Q) == {"ok": False, "text": crew_links.NOT_YET}
+    d.collab.sweep()
+    assert _until(lambda: d.switch.kept[TARGET] == set())
+    assert d.built == []
 
 
 def _off(d):

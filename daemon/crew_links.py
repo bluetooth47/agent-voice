@@ -596,6 +596,12 @@ def ask_level(crew, origin: str, target: str, view) -> str:
 #: What a caller is told of an agent whose program is told its rules and whose
 #: own switch, "Let my agents ask it anyway", is not on.
 NOT_ANYWAY = "The person has not let agents ask it on Antigravity."
+#: Whether that switch opens anything at all. Off: a review got from one
+#: asker's chat on Antigravity to another's, so until that is closed no agent
+#: asks one there, whatever its switch says, and what chats there are go. Turned
+#: on by the person's decision, never by a setting.
+ANYWAY_OPEN = False
+NOT_YET = "No agent can ask it while it runs on Antigravity; only the person can."
 
 
 def anyway(view, target: str) -> tuple[bool, str, str]:
@@ -613,6 +619,8 @@ def anyway(view, target: str) -> tuple[bool, str, str]:
         needs = appagents.is_focused(spec["agent"])
         if not needs:
             return False, "", ""
+        if ANYWAY_OPEN is not True:
+            return True, "", NOT_YET
         import appsettings
         seen = view.app_view()
         agent = seen.listing.get(target)
