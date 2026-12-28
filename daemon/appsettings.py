@@ -1413,6 +1413,18 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         if row["was"] == row["now"] and not any(row.get(k) for k in ("added", "removed", "order")):
             return no("bad-value", f"{row['label']}: what would change can't be shown on a card. "
                                    "It can be changed on its page.")
+        if parts[row["key"]]["part"] in ("path-list", "folder"):
+            now, was = (v if isinstance(v, list) else [v] for v in
+                        (values[row["key"]], had.get(row["key"])))
+            new = [p for p in now if p not in was]
+            if any(p != " ".join(p.split()) for p in new):
+                return no("bad-value", f"{row['label']}: a path with a space at an end, or two in "
+                                       "a row, reads as another on a card. It can be added on its "
+                                       "page.")
+            # A name that only looks like the one meant is not there.
+            row["missing"] = [p for p in new if not os.path.lexists(os.path.expanduser(p))]
+            if not row["missing"]:
+                del row["missing"]
     if len(json.dumps([rows, label], ensure_ascii=False)) > PROPOSAL_TEXT_MAX:
         return no("too-big", "That is too much to show on one card. It can be changed on its page.")
     if any(appagents._first_ignorable(t) is not None or not t.isprintable() for t in _strings(rows)):

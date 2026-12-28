@@ -115,6 +115,8 @@ Rectangle {
             required property var modelData
             required property int index
             readonly property var parts: card.lines(modelData)
+            // Paths that lead nowhere: a name that only looks like the one meant.
+            readonly property var gone: { var out = []; for (var i = 0; modelData.missing && i < modelData.missing.length; i++) out.push(String(modelData.missing[i])); return out }
             // Side by side while there is room for both, else one above the other.
             readonly property bool wide: list.width > Style.space(420)
             width: list.width
@@ -126,6 +128,7 @@ Rectangle {
               + (parts.length > 0 ? parts.map(function(p) { return p.verb + " " + p.value }).join(", ")
                                   : "now " + modelData.was + ", then " + modelData.now)
               + (modelData.loosens === true ? ". This lets it do more." : "")
+              + (gone.length > 0 ? ". Not there now: " + gone.join(", ") : "")
               + (modelData.off ? ". Has no effect while " + modelData.off + " is off." : "")
 
             Rectangle {
@@ -146,6 +149,7 @@ Rectangle {
                 spacing: Style.space(2)
                 AppText { s: card.s; text: String(row.modelData.label) }
                 AppText { s: card.s; font.bold: true; text: row.modelData.loosens === true ? "⚠ lets it do more" : "" }
+                AppText { s: card.s; font.bold: true; text: row.gone.length > 0 ? "⚠ Not there now: " + row.gone.join(", ") : "" }
                 AppText { s: card.s; tone: "dim"; text: row.modelData.off ? "Has no effect while “" + row.modelData.off + "” is off" : "" }
               }
               Column {

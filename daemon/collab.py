@@ -1994,9 +1994,8 @@ class Runtime:
             # Read again at the start: a caller switched off, or a target
             # that stopped taking work, while it waited, stops it here. The
             # level is the one the link makes it (askFirst counts as ask).
-            crew = self._crew()
             if not why:
-                why, code = self._task_refusal(crew, task)
+                crew, why, code = self._judged(task)
                 if why:
                     # Said in the caller's voice to the person, not to the
                     # agent the tool result is for.
@@ -2810,7 +2809,11 @@ class Runtime:
             start = [p for p in pairs if p in self._chats_owed and p not in self._chats_going]
             self._chats_going.update(start)
         for pair in start:
-            threading.Thread(target=self._forget_chat, args=pair, daemon=True).start()
+            try:
+                threading.Thread(target=self._forget_chat, args=pair, daemon=True).start()
+            except Exception:           # noqa: BLE001 -- no thread: owed, tried at the next look
+                with self._lock:
+                    self._chats_going.discard(pair)
 
     def _forget_chat(self, target: str, word: str) -> None:
         try:
@@ -3651,7 +3654,7 @@ class Runtime:
             if not why:
                 # After any approval: the agent asked is still the one that
                 # was approved (G1 item 10), its files hashed again.
-                why, code = self._fp_refusal(task, crew)
+                why, code = self._fp_refusal(task, crew, cfg)
             if not why and (target in crew.quarantined) != task.into_quarantine:
                 why, code = (f"{task.to_label}'s quarantine changed while this waited, so "
                              f"nothing was sent."), "changed"
@@ -4281,11 +4284,10 @@ class Runtime:
             # not the agent the task was asked of.
             why, code = (f"{T} is no longer an application agent approved here, so it did not "
                          f"start."), "changed"
-        crew = self._crew()
         if not why:
             # The third check: the link, the quarantine, the level the link
             # makes it and the approval (its files hashed again), as now.
-            why, code = self._task_refusal(crew, task)
+            crew, why, code = self._judged(task)
             if why:
                 why = self._said_refusal(task, code, why)
                 self._crew_said(crew)
@@ -4612,7 +4614,7 @@ class Runtime:
             # Once more, now that a stop finds the throwaway itself.
             if getattr(d, "locked", False):
                 return "", "cancelled", "The screen locked, so it was stopped.", "locked"
-            why, code = self._task_refusal(self._crew(), task)
+            _crew, why, code = self._judged(task)
             if why:
                 return "", "cancelled", why, code
             warm = getattr(target, "agent", None)

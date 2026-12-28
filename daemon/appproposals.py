@@ -50,9 +50,9 @@ def due(spec: dict, word: str) -> bool:
     return word == callerword.PERSON and spec["page"] is not None
 
 
-def _take(call, all_of_them: bool = False) -> bool | None:
-    """Use up one of this turn's cards and mark one as up, or use up every one
-    left. False when there is none, None when one is up already."""
+def _take(call) -> bool | None:
+    """Use up one of this turn's cards and mark one as up. False when there is
+    none left, None when one is up already."""
     with _lock:
         got = _turns.get(call.agent)
         same = got is not None and got[0] is call.launch
@@ -60,9 +60,6 @@ def _take(call, all_of_them: bool = False) -> bool | None:
             return False                # a later turn has its own by now
         if not same or got[1] != call.turn:
             got = _turns[call.agent] = [call.launch, call.turn, A_TURN]
-        if all_of_them:
-            got[2] = 0
-            return True
         if call.agent in _up:
             return None
         if got[2] <= 0:
@@ -70,6 +67,16 @@ def _take(call, all_of_them: bool = False) -> bool | None:
         got[2] -= 1
         _up.add(call.agent)
         return True
+
+
+def _down(call, last: bool) -> None:
+    """The card is gone; `last`: and with it the turn's others. In one step, so
+    nothing waiting for this one gets in between."""
+    with _lock:
+        _up.discard(call.agent)
+        got = _turns.get(call.agent)
+        if last and got is not None and got[0] is call.launch and got[1] == call.turn:
+            got[2] = 0
 
 
 def heard(persona) -> str:
@@ -118,26 +125,24 @@ def handle(call, args: dict) -> tuple[bool, str]:
     fields = {"said": said, "changes": got["rows"], "loosens": got["loosens"]}
     if "item" in got["request"]:
         fields.update(item=got["request"]["item"], itemLabel=got["itemLabel"])
-    rest = None
+    rest, last = None, True
     try:
         rest = daemon.keep_alive(agent, running)
         answer = desk.post(
             {"tool": "change its settings", "who": call.agent, "label": got["name"],
              "caller": call.caller}, CARD_S, stop=lambda: not running(),
             change=cards.Change(fields, write))
+        last = answer is None or "saved" not in answer      # a no, or nobody
     finally:
         if rest is not None:
             rest()
-        with _lock:
-            _up.discard(call.agent)
+        _down(call, last)
     if answer is None:
-        _take(call, all_of_them=True)
         return False, "Nobody answered on screen, so nothing was changed. Don't propose it again."
     if answer.get("allow") is True and answer.get("saved", {}).get("ok") is True:
         return True, f"The person said yes. {answer['saved']['said']}"
     if "saved" in answer:
         return False, f"The person said yes, but nothing was changed: {answer['reason']}"
-    _take(call, all_of_them=True)
     return False, "The person did not say yes, so nothing was changed. Don't propose it again."
 
 

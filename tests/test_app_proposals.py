@@ -169,6 +169,7 @@ def test_a_list_says_what_comes_and_what_goes(talk):
     by_hand(d, neverTouch=["~/a", "~/b"])
     with Talking(d) as t:
         (row,) = t.card({"neverTouch": ["~/a, ~/b"]})["changes"]
+        assert row["missing"] == ["~/a, ~/b"]
         assert row["was"] == row["now"] == "~/a, ~/b", "alike in words"
         assert row["added"] == ["~/a, ~/b"] and row["removed"] == ["~/a", "~/b"]
         assert row["loosens"] is True
@@ -196,6 +197,23 @@ def _watched(tmp_path, *names):
         (tmp_path / n).write_text("x")
         out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "you")[0])
     return out
+
+
+def test_a_path_that_only_looks_like_the_one_meant(talk):
+    """Spaces no eye sees are refused; a name with one odd letter is not there,
+    and the card says so. Mutation: drop either from _proposal."""
+    d = talk
+    (d.world.home / "Documents" / "taxes").mkdir()
+    fp = w2.fp(d.world, FILE)
+    for bad in ("~/Documents/taxes ", "~/Documents/ta  xes"):
+        for values in ({"neverTouch": [bad]}, {"lookIn": ["~", bad]}):
+            got = appsettings.propose(FILE, fp, values)
+            assert got["ok"] is False and "request" not in got, values
+    (row,) = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/taxes"]})["rows"]
+    assert "missing" not in row
+    look = "~/Documents/t\u0430xes"
+    (row,) = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/taxes", look]})["rows"]
+    assert row["missing"] == [look]
 
 
 def test_two_watches_of_the_same_name_are_told_apart(talk, tmp_path, monkeypatch):
@@ -406,6 +424,23 @@ def test_a_card_withdrawn_costs_the_next_turn_nothing(talk):
         assert t.done()[0] is False
         for n in (5, 6, 7):
             assert t.answer(t.card({"answers": n}))[0][0] and t.done()[0]
+
+
+def test_nothing_gets_in_between_a_no_and_the_end_of_the_turns_cards(talk, monkeypatch):
+    """Freed and used up in one step. Mutation: two steps in _down."""
+    with Talking(talk) as t:
+        card = t.card({"answers": 5})
+
+        class Seen(set):
+            def discard(self, who):
+                super().discard(who)
+                seen.append(appproposals._lock.locked())
+        seen = []
+        monkeypatch.setattr(appproposals, "_up", Seen(appproposals._up))
+        t.answer(card, "deny")
+        t.done()
+        assert seen == [True] and "asked enough" in t({"answers": 6})[1]
+        assert appproposals._turns[FILE][2] == 0
 
 
 def test_a_second_call_refused_costs_no_card(talk):

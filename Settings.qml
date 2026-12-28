@@ -2352,6 +2352,9 @@ Item {
   // `request` too, so one set of functions answers every card.
   property var proposal: null
   property string heldCard: ""
+  // A card was summoned while an answer was on its way, and is still to be shown.
+  property bool cardWaits: false
+  function showWaiting(cid) { if (cardWaits) { cardWaits = false; nextCard(cid) } }
   // A card summoned while the application agents' page is open is looked up
   // before anything moves: a change the agent shown there proposes is drawn on
   // its page, anything else opens the prompt as ever. Asked first of all in
@@ -2363,7 +2366,7 @@ Item {
     if (p.mode !== "permission" || !p.id || p.known === true) return false
     // A yes to the one on the page is on its way: what came of it is said
     // first, and the next card comes then (nextCard).
-    if (proposal !== null && answered && !answerFailed) return true
+    if (proposal !== null && answered && !answerFailed) { cardWaits = true; return true }
     holdCard(String(p.id))
     return true
   }
@@ -2378,6 +2381,8 @@ Item {
     // Answered or withdrawn meanwhile; or the screen locked while it was looked
     // up, which is a no: nothing is ever drawn over the lock.
     if (d.id === undefined || vState === "locked") return
+    // A yes to the one on the page went out while this was looked up.
+    if (proposal !== null && answered && !answerFailed) { cardWaits = true; return }
     var here = opened && mode === "settings" && page === "appagents" && pageItem && pageItem.agent
     if (!here || d.kind !== "change" || d.who !== pageItem.agent.id || !Array.isArray(d.changes)) {
       open(JSON.stringify({ mode: "permission", id: heldCard, known: true }))
@@ -2448,12 +2453,14 @@ Item {
         ? (request.kind === "change" ? "Nothing was changed. " + String(d.text || "")
            : "Not allowed: " + String(d.text || "refused") + ". The agent was told no.")
         : "No answer came back from Agent Voice, so whether this was allowed is not known."
+    showWaiting(cid)
   }
 
   function permitNeverRan(cid) {
     if (cid !== answerFor || answerVerdict === "deny") return
     answerFailed = true
     answerNote = "Not sent: the agentvoice command could not be run. The question times out as a no."
+    showWaiting(cid)
   }
 
   Component {
@@ -2487,6 +2494,7 @@ Item {
   // is still the one on screen -- a newer summons already has the overlay.
   function nextCard(after) {
     if (vState === "locked" || answerFor !== after) return
+    cardWaits = false
     probeSeq += 1
     var probe = probeProc.createObject(root, { seq: probeSeq, after: after,
                                                command: ["agentvoice", "pending"] })
@@ -2502,7 +2510,7 @@ Item {
       // A look for the next question: open it, unless the overlay has since
       // been put to another use or nothing else is waiting.
       if (d.id && d.id !== after && vState !== "locked" && answerFor === after &&
-          (!opened || mode === "permission" || page === "appagents"))
+          (!opened || mode !== "setup"))
         open(JSON.stringify({ mode: "permission", id: String(d.id) }))
       return
     }

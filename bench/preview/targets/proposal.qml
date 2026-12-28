@@ -60,7 +60,7 @@ ShellRoot {
         c.said = "Stop looking in my pictures, and you can look in my old client's folder again."
         c.changes = [{ key: "lookIn", label: "Look in", was: "", now: "", loosens: false, added: [], removed: ["~/Pictures"] },
                      { key: "neverTouch", label: "Never touch", was: "", now: "", loosens: true,
-                       added: ["~/Documents/taxes, 2026"], removed: ["~/Projects/old-client"] }]
+                       added: ["~/Documents/taxes, 2026"], missing: ["~/Documents/taxes, 2026"], removed: ["~/Projects/old-client"] }]
       }
       if (which === "odd") {
         c.said = "Put green first, and start quiet hours at ten."

@@ -1081,6 +1081,23 @@ def test_one_agents_chats_that_cannot_be_read_hold_up_no_others(told, monkeypatc
     assert _until(lambda: d.switch.kept[TARGET] == set())
 
 
+def test_no_thread_for_it_strands_no_chat(told, monkeypatch):
+    d = told
+    d.switch.kept = {TARGET: set(KEPT)}
+    _off(d)
+    real = threading.Thread
+
+    class NoThread(real):
+        def start(self):
+            raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(collab.threading, "Thread", NoThread)
+    d.collab.sweep()
+    assert d.collab._chats_going == set() and d.collab._chats_owed == {(TARGET, w) for w in KEPT}
+    monkeypatch.setattr(collab.threading, "Thread", real)
+    d.collab.sweep()
+    assert _until(lambda: d.switch.kept[TARGET] == set())
+
+
 def test_the_switch_is_no_setting(told):
     for values in ({"askAnyway": True}, {"askAnyway": "t1"}):
         assert appsettings.propose(TARGET, w2.fp(told.world, TARGET), values)["ok"] is False
