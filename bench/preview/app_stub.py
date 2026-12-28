@@ -12,7 +12,8 @@ Visualizer with the switch that lets other agents ask it).
 A stand-in, not the engine: it saves values, asks a second time when a rule is
 loosened, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
-PREVIEW_HOLD=CASE draws the list of what waits from hold.json (first, lost,
+PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `marks`, one of
+nearly every kind on the agents of configs/crew3.json; first, lost,
 burst, one); `confirm` then empties it or, for an undo, hands back a value to
 write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
 "off" and "silent" are how a page's own save is answered when it is announced.
@@ -255,11 +256,30 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
     return {"ok": True, "rev": 0, "undo": None, "said": "Rebuilding the index." if op == "do" else "Done."}
 
 
+def marks(got: dict) -> dict:
+    """One of nearly every kind, on the agents of configs/crew3.json: for the
+    marks on the Agents pages and the Crew map."""
+    rows = [("level:sora", "Permission level", "Ask first on Claude Code", "Trusted on Claude Code"),
+            ("field:sora:projectDir", "Project folder", "none", "/"), ("field:sora:extraArgs", "Extra launch flags", "none", "--verbose"),
+            ("field:sora:notesWrite", "Writes notes", "read only", "on"), ("field:sora:collaboration", "Hands work on", "ask first", "quietly"),
+            ("field:sora:chatSearch", "Chat search", "off", "every chat"), ("tool:sora:desktop", "Desktop tools", "off", "on"),
+            ("link:sora>hazel", "Link to Hazel", "none", "ask"), ("link:main>sora", "Link to Sora", "ask", "ask, give work"),
+            ("quarantine:hazel", "Quarantine", "held apart", "let out")]
+    out = []
+    for item, label, was, now in rows:
+        kind, rest = item.split(":", 1)
+        who = rest.split(":")[0].split(">")[0]
+        out.append({"id": item, "digest": "d" * 32, "who": who, "name": {"main": "Theo"}.get(who, who.title()), "app": False, "stops": False,
+                    "confirm": True, "kind": rest.split(":")[1] if kind == "field" else kind, "label": label, "was": was, "now": now,
+                    "to": rest.split(">")[1] if kind == "link" else "", "toName": rest.split(">")[1].title() if kind == "link" else ""})
+    return {**got, "changes": out}
+
+
 def waiting(state: str) -> dict:
     """The list of the case, less what was confirmed or undone since."""
     case = os.environ.get("PREVIEW_HOLD") or "none"
     here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
-    got = json.loads(here.read_text())[case]
+    got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else json.loads(here.read_text())[case]
     gone = Path(state + ".held")
     done = json.loads(gone.read_text()) if gone.exists() else []
     got["changes"] = [r for r in got["changes"] if r["id"] not in done]

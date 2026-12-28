@@ -26,6 +26,7 @@ Column {
   property bool active: false
 
   width: parent ? parent.width : 0
+  spacing: Style.space(10)
 
   // --- the agent, as this tab reads it -------------------------------------------
   readonly property bool isMain: a.isMain
@@ -160,7 +161,7 @@ Column {
     id: waiting
     s: page.s
     who: page.a.agentId
-    kinds: ["level", "projectDir", "endpointUrl", "endpointIsAgent"]
+    kinds: ["level", "enabled", "projectDir", "endpointUrl", "endpointIsAgent"]
   }
 
   CardGrid {

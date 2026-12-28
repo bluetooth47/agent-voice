@@ -251,7 +251,7 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed, so the page's JavaScript cannot be run")
 
 PAGE_FUNCTIONS = ["validId", "isAppLike", "applicationLine", "parseLinks", "parseQuarantine", "isQuarantined", "linkOf",
-                  "effectiveOf", "allowOn", "reachOf", "reachedBy", "everyoneLinks", "copyLinks", "withLink",
+                  "effectiveOf", "allowOn", "countingLink", "reachOf", "reachedBy", "everyoneLinks", "copyLinks", "withLink",
                   "withAbility", "abilityTweaked", "withAskFirst", "askFirstTweaked", "withoutLink", "quarantineLoses",
                   "linksQuarantining", "trimmed", "withReverse", "parseLayout"]
 
@@ -275,6 +275,7 @@ def page_js(calls: str, links_raw, quarantine_raw, apps=(), held=()) -> object:
     fns = "\n".join(function_source(PAGE, n) for n in PAGE_FUNCTIONS)
     script = f"""
 var page = {{ abilities: ["ask", "delegate", "message", "pass"], intoQuarantine: ["ask", "delegate"],
+              heldLinks: {{}}, heldApart: [], abilityWords: {{}},
               intoApp: {json.dumps(page_const("intoApp"))}, linksMax: {json.dumps(page_const("linksMax"))},
               appIds: {json.dumps(sorted(apps))}, heldIds: {json.dumps(sorted(held))} }};
 {fns}
@@ -2437,14 +2438,14 @@ def test_the_spoken_description_of_an_ordinary_line_is_built_from_the_saved_list
       Object.defineProperty(page, "quarantine", { get: function() { return [] } });
       page.savedLinks = [{ from: "main", to: "sora", allow: ["ask"], askFirst: false }]; page.savedQuarantine = [];
       levelOf = function() { return "announce" }; trustOf = function() { return "" }; isOff = function() { return false };
-      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.appRows = [];
+      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.appRows = []; page.heldLinks = {}; page.heldApart = [];
       var out = { said: lineSentence({ from: "main", to: "sora", two: false, links: [], allow: ["ask"] }),
                   queued: effectiveLine("main", "sora") };
       page.appRows = [{ id: "sora", state: "approved", backend: { focused: true } }];
       out.focused = effectiveLine("main", "sora");
       return out;""", {"crewLinks": [], "crewQuarantine": []},
                    extra=["effectiveLineOn", "effectiveLine", "lineSentence", "lineCover", "coverWords", "isTeamEnd", "allowOn",
-                          "isFocusedApp", "appRowOf"])
+                          "isFocusedApp", "appRowOf", "countingLink"])
     assert "nothing" in got["focused"] and "only you can use it" in got["focused"]
     assert "ask" in got["said"] and "pass" not in got["said"], got
     assert "pass" in got["queued"], "the editor's own line still follows the queued edit"
