@@ -32,10 +32,12 @@ def page(op, **fields):
     return hold.request(json.dumps({"op": op, **fields}).encode(), "page")
 
 
-def save(w, **values):
-    """A change made on a page: announced, then written."""
+def save(w, approve=(), **values):
+    """A change made on a page: announced, then written. `approve`: the
+    application agents whose Approve was pressed for it."""
     for key, now in values.items():
-        got = page("about-to", key=key, was=w.values.get(key), now=now)
+        more = {"approve": list(approve)} if approve else {}
+        got = page("about-to", key=key, was=w.values.get(key), now=now, **more)
         assert got["ok"], got
         h.write(w, **{key: now})
 
@@ -76,8 +78,8 @@ def approve(w, agent, **over):
     got = h.ask(w, agent, "start", confirm=True)
     assert got["ok"], got
     e = entry(w, agent, **over)
-    save(w, appAgentApprovals=[x for x in w.values.get("appAgentApprovals", [])
-                               if x["id"] != agent] + [e])
+    save(w, approve=[agent], appAgentApprovals=[x for x in w.values.get("appAgentApprovals", [])
+                                                if x["id"] != agent] + [e])
     return e
 
 

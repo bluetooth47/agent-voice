@@ -29,6 +29,10 @@ import Quickshell.Io
 // `was` is taken when the change is made, never when its turn comes: the file
 // may have been read again in between, with somebody else's change in it.
 //
+// Approving an application agent is not read out of what differs: it is said.
+// The Approve button passes the agent's id as `approve`, and that alone makes
+// an approval (hold._approvals_changed). No other write may pass it.
+//
 // Usage:
 //   SettingsStore { id: store; defaults: manifest.barWidget.defaults }
 //   Toggle { checked: store.get("hud", true); onClicked: store.set("hud", !checked) }
@@ -105,7 +109,9 @@ Item {
 
   // `fromFile`: what is written came out of a file (an agent put back from the
   // trash), which is not the person's own choosing: what gives more waits.
-  function set(key, value, fromFile) {
+  // `approve`: the ids of the application agents whose Approve button made
+  // this write, and nothing else ever.
+  function set(key, value, fromFile, approve) {
     if (unread !== "" && value !== null && typeof value === "object") {
       var why = "Could not save " + key + ": " + unread + "."
       error = why
@@ -126,14 +132,26 @@ Item {
     var q = queue.slice()
     for (var i = 0; i < q.length; i++) {
       if (q[i].key === key) {
-        q[i] = { key: key, value: value, was: q[i].was, file: q[i].file || fromFile === true }
+        q[i] = { key: key, value: value, was: q[i].was, file: q[i].file || fromFile === true,
+                 approve: approved(q[i].approve, approve) }
         queue = q
         return
       }
     }
-    q.push({ key: key, value: value, was: was, file: fromFile === true })
+    q.push({ key: key, value: value, was: was, file: fromFile === true, approve: approved([], approve) })
     queue = q
     pump()
+  }
+
+  // The ids of two writes joined into one, each once.
+  function approved(a, b) {
+    var out = []
+    ;[a, b].forEach(function(list) {
+      (Array.isArray(list) ? list : []).forEach(function(id) {
+        if (typeof id === "string" && out.indexOf(id) < 0) out.push(id)
+      })
+    })
+    return out
   }
 
   // A change while the file is being read is read after it.
@@ -182,6 +200,13 @@ Item {
     announcer.job = inFlight
     var say = { op: "about-to", key: inFlight.key, was: inFlight.was, now: inFlight.value }
     if (inFlight.file) say.file = true
+    // Out of a file nothing is approved: the two are never said together. An
+    // agent whose entry a later, joined write left out is not named either.
+    else if (inFlight.key === "appAgentApprovals" && inFlight.approve.length > 0) {
+      var there = (Array.isArray(inFlight.value) ? inFlight.value : []).map(function(e) { return e ? e.id : null })
+      var ids = inFlight.approve.filter(function(id) { return there.indexOf(id) >= 0 })
+      if (ids.length > 0) say.approve = ids
+    }
     announcer.line = JSON.stringify(say) + "\n"
     announcer.running = true
     announceLimit.restart()

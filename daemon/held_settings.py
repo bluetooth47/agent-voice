@@ -260,6 +260,22 @@ def chosen(item: str, had, shown, now):
                      else a in had["allow"])]
         ask = now if now["askFirst"] != shown["askFirst"] else had
         return {"allow": allow, "askFirst": ask["askFirst"]}
+    if kind == "field" and isinstance(now, list) and isinstance(shown, list) \
+            and isinstance(had, list) and shown != had:
+        # Launch flags, while some of what is saved waits: each flag taken out
+        # goes, each one put in comes, and one that was only standing beside
+        # them stays as it was confirmed. The order may then not be what is
+        # saved; it waits in the list, at what was confirmed.
+        out, gone = list(had), list(shown)
+        for flag in now:
+            if flag in gone:
+                gone.remove(flag)
+            else:
+                out.append(flag)
+        for flag in gone:
+            if flag in out:
+                out.remove(flag)
+        return out
     return now
 
 

@@ -287,7 +287,7 @@ def test_an_ordinary_start_does_not_bless_a_forged_file(world):
     assert h.ask(world, "file-agent", "set", rev=99, values={"answers": 4})["code"] == "not-approved"
     got = h.ask(world, "file-agent", "start")
     assert got["code"] == "loosens" and got["loosens"][0]["was"] == ["~/Documents"]
-    assert not page("about-to", key="appAgentApprovals", was=[],
+    assert not page("about-to", key="appAgentApprovals", was=[], approve=["file-agent"],
                     now=world.values["appAgentApprovals"])["ok"], "nor an Approve"
     assert launch(world, "file-agent").why == hold.WAITING
 
@@ -393,7 +393,8 @@ def test_one_that_never_arrives_goes_back(world, follower):
 def test_an_approval_whose_write_never_came_leaves_the_old_one_standing(world, follower):
     e = approve(world, "file-agent")
     look(follower, 1)
-    assert page("about-to", key="appAgentApprovals", was=[e], now=[{**e, "at": "2027-01-01T00:00:00Z"}])["ok"]
+    assert page("about-to", key="appAgentApprovals", was=[e], approve=["file-agent"],
+                now=[{**e, "at": "2027-01-01T00:00:00Z"}])["ok"]
     assert launch(world, "file-agent").why == hold.WAITING
     hold._arriving["appAgentApprovals"]["until"] = time.monotonic() - 1
     look(follower)
@@ -770,8 +771,12 @@ def test_4_an_approval_is_only_taken_for_the_files_as_they_are(world):
     before = hold.load()
     for lie in ({"approved": {**e["approved"], "job": "Reads the news."}},
                 {"parts": {**e["parts"], "instructions": "0" * 32}}, {"fingerprint": "0" * 32}):
-        got = page("about-to", key="appAgentApprovals", was=[e], now=[{**e, **lie}])
+        got = page("about-to", key="appAgentApprovals", was=[e], now=[{**e, **lie}],
+                   approve=["file-agent"])
         assert got["code"] == "stale" and hold.load() == before
+        # Without Approve pressed it is no approval at all: nothing is recorded.
+        assert page("about-to", key="appAgentApprovals", was=[e], now=[{**e, **lie}])["ok"]
+        assert hold.load() == before
 
 
 def test_2_undoing_one_application_agent_approves_no_other(world):
@@ -894,20 +899,34 @@ def test_8_a_revoke_holds_against_a_record_that_becomes_usable_again(world):
     assert launch(world, "file-agent").why == hold.WAITING
 
 
+def h_top():
+    return held_report.top(runtime.Config(), True)
+
+
 def test_8_a_write_over_somebody_elses_is_not_made(world, monkeypatch):
     """With the lock passed by, a revoke in one process and a save in another."""
     approve(world, "file-agent")
     real, was = hold._for_a_yes, hold.load()
 
+    times = [1]
+
     def meanwhile():
         got = real()
-        begun = hold._begun[:]
-        hold._begun.clear()
-        hold._save({**was, "agents": {}})           # the revoke
-        hold._begun[:] = begun
+        if times[0]:
+            times[0] -= 1
+            begun = hold._begun[:]
+            hold._begun.clear()
+            hold._save({**was, "agents": {}})           # the revoke
+            hold._begun[:] = begun
         return got
     monkeypatch.setattr(hold, "_for_a_yes", meanwhile)
-    assert page("about-to", key="desktopTools", was=False, now=True)["code"] == "failed"
+    # Not written over the revoke: read again, and made on top of it.
+    assert page("about-to", key="desktopTools", was=False, now=True)["ok"]
+    assert hold.load()["agents"] == {} and hold.load()["grants"]["tool:*:desktop"] == "on"
+    # Somebody writing it every time: it is set aside, and nothing counts.
+    times[0] = 99
+    assert page("about-to", key="browserTools", was=False, now=True)["ok"]
+    assert hold.load() is None and h_top()["state"] == "lost"
     assert hold.recorded_entry("file-agent") is None
 
 

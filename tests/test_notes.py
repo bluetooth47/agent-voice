@@ -1133,9 +1133,10 @@ def test_the_card_shows_the_words_about_to_be_written(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
     import cardhelp
     import cards
-    t = cardhelp.peek(cards.LOCAL_DESK, seen, verdict=None)
+    # Recorded in the asking thread as the card goes up (reports/gate-test.md):
+    # a second thread could be given the processor after its 0.2 s had run out.
+    cardhelp.answer_when_up(cards.LOCAL_DESK, None, seen=seen)
     hook.decide(P + "notes_append", {"scope": "communal", "name": "n", "text": "Buy milk."})
-    t.join(3)
     assert seen.get("summary") == "Buy milk."
     assert "“n” in the communal notes" in seen.get("note", "")
 

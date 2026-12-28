@@ -1407,11 +1407,18 @@ class Config:
                                       or not getattr(self, "_shell_known", False)):
             return [], "the settings can't be read"
         raw = self._values.get("neverTouch", [])
-        if raw == [] and isinstance(raw, list):
-            return [], ""                   # nearly always, and nothing more to load
         import apprules
-        if apprules.plain_places(raw):
-            return list(raw), ""
+        if isinstance(raw, list) and (raw == [] or apprules.plain_places(raw)):
+            # An entry that went from it without the person's yes on a page
+            # still counts (hold.py, "hold and show").
+            import hold
+            try:
+                got = hold.shared(list(raw))[0]
+            except Exception:  # noqa: BLE001 -- closed: whoever is held to it refuses
+                got = None
+            if got is None:
+                return [], "it can't be checked against what you confirmed"
+            return got, ""
         import appsettings
         if not isinstance(raw, list):
             return [], "neverTouch is not a list"
