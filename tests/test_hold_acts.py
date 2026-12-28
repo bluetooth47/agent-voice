@@ -104,7 +104,7 @@ def test_an_approve_of_what_is_saved_already_is_still_an_approval_of_the_files(w
 
 
 @pytest.mark.parametrize("bad", [
-    {"approve": []}, {"approve": "file-agent"}, {"approve": ["file-agent", "file-agent"]},
+    {"approve": "file-agent"}, {"approve": ["file-agent", "file-agent"]},
     {"approve": ["nobody-here"]}, {"approve": ["File Agent"]}, {"approve": [5]},
     {"approve": ["file-agent"], "file": True}, {"approve": ["file-agent"], "key": "voiceAgents"}])
 def test_an_approve_that_is_not_plainly_one_is_refused_whole(world, bad):
@@ -117,6 +117,18 @@ def test_an_approve_that_is_not_plainly_one_is_refused_whole(world, bad):
         req.update(was=world.values["voiceAgents"], now=world.values["voiceAgents"])
     assert page("about-to", **req)["code"] == "bad-value"
     assert hold.load() == before
+
+
+def test_the_frozen_requests_are_read(world):
+    """FIX/confirm.json: the shapes the pages are built on. None is refused as
+    unreadable; what each does is for the tests above."""
+    fix = json.loads((h.V2 / "confirm.json").read_text())
+    assert any("approve" in r for r in fix["requests"])
+    for req in fix["requests"]:
+        got = hold.request(json.dumps(req).encode(), "page")
+        assert got["ok"] or got["code"] in ("stale",), (req, got)
+    assert page("about-to", key="mainTools", was={}, now={}, approve=[], file=False)["ok"]
+    assert page("about-to", key="appAgentApprovals", was=[], now=[], approve=[])["ok"]
 
 
 def test_approve_while_agent_voice_is_off_records_nothing(world):
@@ -139,6 +151,21 @@ def test_a_choice_on_an_approved_card_is_that_choice_alone(world):
     after = hold.load()["agents"][AGENT]
     assert after["entry"] == {**grant["entry"], "program": "codex"} and after["powers"] == grant["powers"]
     assert launch(world, AGENT).why == hold.WAITING, "the pin is not theirs, so it still waits"
+
+
+def test_a_program_picked_takes_the_yes_to_asking_anyway_with_it(world):
+    """That yes was for the other program. The page drops it too; this holds
+    when a page does not."""
+    e = approve(world, AGENT)
+    record = hold.load()
+    record["agents"][AGENT]["entry"]["askAnyway"] = {"digest": "c" * 32, "at": "t"}
+    hold._save(record)
+    yes = {**e, "askAnyway": {"digest": "c" * 32, "at": "t"}}
+    h.write(world, appAgentApprovals=[yes])
+    assert announce(world, [{**yes, "level": "ask"}])["ok"]
+    assert "askAnyway" in hold.load()["agents"][AGENT]["entry"], "a level alone leaves it"
+    assert announce(world, [{**yes, "level": "ask", "program": "codex"}])["ok"]
+    assert "askAnyway" not in hold.load()["agents"][AGENT]["entry"]
 
 
 # --- launch flags, one by one --------------------------------------------------------------------
@@ -227,6 +254,20 @@ def test_a_limit_saves_when_the_record_cannot_be_written(world, monkeypatch):
     assert got == {"ok": True, "said": ""}, "the page writes: nothing counts now, so it is no looser"
     assert hold.load() is None
     assert runtime.Config().agent_by_id("theo")["level"] == "ask", "and the old level is not there to come back to"
+
+
+def test_a_raise_saved_as_the_record_is_set_aside_waits_like_everything_else(world, monkeypatch):
+    """The page is answered `ok` then, so that a limit saves. That `ok` is no
+    yes: with the record gone nothing counts, the raise included."""
+    save(world, voiceAgents=[{**THEO, "level": "edits"}])
+    with monkeypatch.context() as m:
+        m.setattr(hold, "_save", lambda record: (_ for _ in ()).throw(OSError(28, "full")))
+        save(world, voiceAgents=[{**THEO, "level": "trusted"}], desktopTools=True)
+    assert hold.load() is None
+    c = runtime.Config()
+    assert c.agent_by_id("theo")["level"] == "ask" and not c.tools_for("theo")["desktop"]
+    top = held_report.top(c, True)
+    assert top["state"] == "lost" and {"level:theo", "tool:*:desktop"} <= {r["id"] for r in top["changes"]}
 
 
 def test_the_poll_sets_aside_a_record_it_cannot_lower(world, monkeypatch):

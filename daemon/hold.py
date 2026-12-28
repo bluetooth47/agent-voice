@@ -540,7 +540,7 @@ _SHAPES = {"confirm": {"op", "grants"}, "undo": {"op", "grants"},
 #: What an announcement may say beside its shape. `approve`: the application
 #: agents whose Approve the person pressed for this very write.
 _ALSO = {"file": lambda v: type(v) is bool,
-         "approve": lambda v: isinstance(v, list) and 0 < len(v) <= 64 and len(set(map(str, v))) == len(v)
+         "approve": lambda v: isinstance(v, list) and len(v) <= 64 and len(set(map(str, v))) == len(v)
          and all(isinstance(i, str) and _ID.fullmatch(i) for i in v)}
 
 
@@ -558,7 +558,7 @@ def request(raw, actor) -> dict:
         op = raw.get("op") if isinstance(raw, dict) else None
         if not isinstance(op, str) or op not in _SHAPES or set(raw) - set(_ALSO) != _SHAPES[op] \
                 or any(k in raw and (op != "about-to" or not ok(raw[k])) for k, ok in _ALSO.items()) \
-                or ("approve" in raw and (raw.get("file") is True or raw["key"] != "appAgentApprovals")):
+                or (raw.get("approve") and (raw.get("file") is True or raw["key"] != "appAgentApprovals")):
             raise ValueError
         return {"confirm": _confirm, "undo": _undo, "about-to": _about_to}[op](raw)
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
