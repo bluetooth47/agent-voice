@@ -184,6 +184,40 @@ def test_another_name_for_a_private_file_is_that_file(world, monkeypatch, asked,
     assert hook.decide("Read", {"file_path": "copy"}, SID)[0] == want
 
 
+def test_a_store_is_looked_through_whole_or_said_not_to_be(world, monkeypatch):
+    """One entry that goes away meanwhile is passed over, not the rest of its
+    folder; one that cannot be looked at is not "nothing there"."""
+    import os
+    folder = world.data / "app-index"
+    os.link(folder / "index.db", world.home / "work" / "copy")
+    whole = hook._linked(folder)
+    assert len(whole) == 1
+
+    class Entry:
+        def __init__(self, error):
+            self.error, self.path, self.name = error, "x", "x"
+
+        def is_dir(self, follow_symlinks=True):
+            return False
+
+        def stat(self, follow_symlinks=True):
+            raise self.error
+    real = os.scandir
+
+    def scan(error):
+        class It:
+            def __enter__(self):
+                return iter([Entry(error), *list(real(str(folder)))])
+
+            def __exit__(self, *a):
+                return False
+        return lambda p: It()
+    monkeypatch.setattr(hook.os, "scandir", scan(FileNotFoundError()))
+    assert hook._linked(folder) == whole
+    monkeypatch.setattr(hook.os, "scandir", scan(PermissionError()))
+    assert hook._linked(folder) is None
+
+
 def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monkeypatch, asked):
     import os
     monkeypatch.setattr(hook, "_linked", lambda d: None)
@@ -196,7 +230,9 @@ def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monke
 
 
 @pytest.mark.parametrize("cmd", ["git grep appsettings docs", "cat daemon/appsettings.py",
-                                 "ls $ROOT/prompts/x", "grep -rn apptools ."])
+                                 "ls $ROOT/prompts/x", "grep -rn apptools .",
+                                 "git grep -e python -e appsettings docs",
+                                 "git grep appsettings docs && python3 --version"])
 def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
     """Mutation: _page_only by the bare name."""
     app(world, monkeypatch)
@@ -257,7 +293,9 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "python3 -m apprules", "python3 -c 'from daemon import apptools'",
              "python3 -c 'from daemon.appactivity import read'",
              "python3 -c 'import appsettings as a; a.root()'",
-             "python3 -c 'import json, appsettings, os'")
+             "python3 -c 'import json, appsettings, os'",
+             "env X=1 python3 -m apprules", "python3 - <<'E'\nimport appsettings\nE",
+             "echo 'import appsettings' | python3")
 
 
 @pytest.mark.parametrize("cmd", PAGE_ONLY)

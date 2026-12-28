@@ -36,8 +36,10 @@ MODULES = ("appindex", "appwatch", "app_open")
 POLL_S = 1.0
 NOT_BUILT = "This Agent Voice can't do that yet"
 
-#: Held while modules are imported, so nobody sees half of what one registers.
+#: Held while modules are imported.
 LOADING = threading.RLock()
+#: What the module being read has registered so far, None when none is.
+_staged: list | None = None
 _services: list = []
 _loaded = False
 _queue: "queue.SimpleQueue | None" = None
@@ -48,43 +50,54 @@ def _say(what: str) -> None:
     print(f"agentvoice: application agent services: {what}", file=sys.stderr, flush=True)
 
 
+def _loading() -> bool:
+    """Take LOADING, or say no after a while: a module that waits, as it is
+    read, for a thread that also wants what is being read would wait for ever."""
+    return LOADING.acquire(timeout=5.0)
+
+
 def load_modules(names, say=_say) -> None:
     """Import each module by name. One that is not there is passed over; one
     that fails to import is said and left out. For apptools too."""
     import apptools
+    global _staged
     for name in names:
-        kept, tools = list(_services), dict(apptools._tools)
+        # What it registers is kept to one side until all of it was read, so
+        # nobody is handed half of a module, or one that broke.
+        _staged, apptools._staged = [], {}
         try:
             importlib.import_module(name)
-            continue
+            _services.extend(_staged)
+            apptools._tools.update(apptools._staged)
         except ModuleNotFoundError as e:
             if e.name != name:
                 say(f"{name} left out ({type(e).__name__})")
         except Exception as e:  # noqa: BLE001
             say(f"{name} left out ({type(e).__name__})")
-        # Left out is left out whole: nothing it registered before it broke.
-        _services[:] = kept
-        apptools._tools.clear()
-        apptools._tools.update(tools)
+        finally:
+            _staged = apptools._staged = None
 
 
 def register(service) -> None:
-    if service not in _services:
-        _services.append(service)
+    into = _services if _staged is None else _staged
+    if service not in _services and service not in into:
+        into.append(service)
 
 
 def _load() -> None:
     global _loaded
-    with LOADING:
+    if _loaded or not _loading():
+        return
+    try:
         if not _loaded:
+            _loaded = True          # first: a module may ask for this as it is read
             load_modules(MODULES)
-            _loaded = True
+    finally:
+        LOADING.release()
 
 
 def _all() -> list:
-    """The services there are, never half of what a module being read adds."""
-    with LOADING:
-        return list(_services)
+    return list(_services)
 
 
 def _call(service, name: str, *args):

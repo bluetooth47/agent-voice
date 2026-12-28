@@ -758,7 +758,9 @@ def test_an_off_switch_is_remembered_while_it_can_do_nothing(world):
     ({"approved": {"manifest": 2, "settings": "settings.json"}}, True),
     ({"approved": {"manifest": 1}, "rules": [{"key": "a"}]}, True),
     ({"approved": {"manifest": 1}, "parts": {}}, False),
-    ({"approved": {"manifest": 2}, "rules": [], "parts": {"settings": ""}}, False),
+    ({"approved": {"manifest": 2}, "rules": [], "parts": {"settings": ""}}, True),
+    ({"approved": {"manifest": 1}, "parts": {"settings": None}}, True),
+    ({"approved": {"manifest": 1}, "parts": None}, True),
     ({"approved": {"manifest": 1}}, True),             # its parts hold a settings file
     ({"approved": {"manifest": 1, "settings": "x.json"}, "parts": {}}, True),
     ({"approved": {"manifest": 2}, "rules": None, "parts": {}}, True),
@@ -871,8 +873,9 @@ def test_an_off_switch_is_remembered_whatever_the_page_does_meanwhile(world, bet
     put(world, "notes-helper", asks=["file-agent"])
     got = ask(world, "notes-helper", "start")
     assert got["code"] == "loosens"
-    assert {"key": "off:asks.allow", "label": "Asking other agents", "was": False,
-            "now": None} in got["loosens"]
+    assert ("Asking other agents", False, None) in [
+        (x["label"], x["was"], x["now"]) for x in got["loosens"]]
+    assert not any(":" in x["key"] for x in got["loosens"])
     assert ask(world, "notes-helper", "start", confirm=True)["ok"]
     approve(world, "notes-helper")
     assert ask(world, "notes-helper", "start")["ok"], "asked again about what was answered"
@@ -890,9 +893,11 @@ def test_too_big_saves_neither_file(world, monkeypatch):
     monkeypatch.setattr(appsettings, "BYTES_MAX", path(world, "watcher", "watches.json")
                         .stat().st_size)
     before = {p.name: p.read_bytes() for p in path(world, "watcher").parent.iterdir()}
-    for op in ("start", "reset"):
-        assert ask(world, "watcher", op, confirm=True)["code"] == "too-big"
-        assert {p.name: p.read_bytes() for p in path(world, "watcher").parent.iterdir()} == before
+    assert ask(world, "watcher", "start")["code"] == "too-big"
+    assert {p.name: p.read_bytes() for p in path(world, "watcher").parent.iterdir()} == before
+    # A reset leaves a list it can read as it is, however full.
+    assert ask(world, "watcher", "reset", confirm=True)["ok"]
+    assert path(world, "watcher", "watches.json").read_bytes() == before["watches.json"]
 
 
 def test_a_start_that_is_refused_changes_no_watch(world, watcher):
@@ -953,6 +958,77 @@ def test_everything_that_refuses_is_asked_again_after_a_yes():
         return {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call)
                 and isinstance(n.func, ast.Name)
                 and (n.func.id.endswith(("_refusal", "_check")) or n.func.id in (
-                    "undeclared", "_page_only"))}
+                    "undeclared", "_page_only", "_init_verdict"))}
     want = called(hook.decide) - {"guide_refusal"}      # the Guide's own, no application agent
     assert want <= called(hook._no_longer), want - called(hook._no_longer)
+
+
+@pytest.mark.parametrize("agent,key", [("file-agent", "folderMap"), ("notes-helper", "useFiles")])
+def test_going_back_to_the_old_files_brings_no_switch_back_on(world, agent, key):
+    """A start for files without a page, never approved, and then the approved
+    files again: the approval holds, so its choices have to be as they were
+    left, or settled. Mutation: keep the old page's name in the file."""
+    folder = ready(world, agent) and world.root / agent
+    assert ask(world, agent, "set", rev=1, values={key: False})["ok"]
+    was = (folder / "manifest.json").read_text()
+    for gone in ({"changes": None, "asks": None}, {}):
+        put(world, agent, settings=None, **gone)
+        assert ask(world, agent, "start", confirm=True)["ok"]
+        (folder / "manifest.json").write_text(was)
+        got = choices(world, agent)
+        assert got.state == "old" and got.values == {}
+        again = ask(world, agent, "start")
+        if again.get("code") != "loosens":
+            assert choices(world, agent).values[key] is False
+        else:
+            assert key in {x["key"] for x in again["loosens"]}
+    assert ask(world, agent, "start", confirm=True)["ok"]
+
+
+def test_a_readable_list_of_watches_is_left_alone_by_reset(world, watcher):
+    """Mutation: raise their revs there too."""
+    before = path(world, "watcher", "watches.json").read_bytes()
+    assert ask(world, "watcher", "reset", confirm=True)["ok"]
+    assert path(world, "watcher", "watches.json").read_bytes() == before
+
+
+def test_choices_left_with_no_agent_can_be_removed(world, monkeypatch):
+    import io
+    import shutil
+    ready(world, "file-agent")
+    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+
+    def setter(key, value):
+        write(world, **{key: value})
+        return ""
+
+    def remove():
+        return runtime.cli_app(["remove", "file-agent"], None, io.StringIO(), io.StringIO(),
+                               setter=setter)
+    # Its folder deleted by hand, its approval still there.
+    shutil.rmtree(world.root / "file-agent")
+    assert remove() == 0 and not path(world).parent.exists()
+    # Nothing but the choices.
+    path(world).parent.mkdir(parents=True)
+    path(world).write_text("x")
+    assert remove() == 0 and not path(world).parent.exists()
+    assert remove() == 1
+
+
+def test_a_yes_does_not_outlive_the_turns_check(world, monkeypatch):
+    """Mutation: _no_longer without _init_verdict."""
+    import apprules
+    monkeypatch.setattr(hook, "tool_name_refusal", lambda *a: "")
+    monkeypatch.setattr(hook, "exclusion_refusal", lambda *a: "")
+    monkeypatch.setattr(apprules, "judge", lambda *a: "")
+    put(world, "file-agent", level="ask")
+    ask(world, "file-agent", "start")
+    approve(world, "file-agent")
+    assert mid_turn(world, monkeypatch) == ""
+
+    def card(*a, **k):
+        monkeypatch.setattr(hook, "_init_verdict", lambda: ("not checked", "x"))
+        return {"allow": True}
+    monkeypatch.setattr(hook, "ask_card", card)
+    assert hook.decide("Write", {"file_path": str(world.home / "Documents" / "INDEX.md"),
+                                 "content": "x"}) == ("deny", "not checked")

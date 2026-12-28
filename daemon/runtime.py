@@ -4846,24 +4846,34 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
         root_fd, agent_fd, trash_fd, why = _trash_target(agent_id)
         if why:
             return refuse(why)
+        import appsettings
+        if root_fd is None and not appsettings.entries_for(cfg, agent_id) \
+                and os.path.lexists(appsettings.root() / agent_id):
+            # Only its choices are left, of a Remove that could not finish or a
+            # folder deleted by hand.
+            left = appsettings.trash(agent_id)
+            if left:
+                return refuse(left)
+            print(f"{agent_id} was gone; what you had chosen for it is now in the trash too",
+                  file=out)
+            return 0
         try:
             opened = os.fstat(agent_fd) if agent_fd is not None else None
             code = _revoke_locked(agent_id, out, err, cfg, setter, lambda w: (
                 print(f"agentvoice: nothing was revoked or removed: {w}", file=err) or 1))
             if code != 0:
                 return code
-            if root_fd is None:
-                print(f"{agent_id} had no folder to move", file=out)
-                return 0
             # What the person chose for it first: if that cannot be moved, the
             # manifest stays, so this can be run again, and no later agent of
             # the id starts from what is left.
-            import appsettings
             left = appsettings.trash(agent_id)
             if left:
                 print(f"agentvoice: {agent_id} was revoked, but not removed: {left}; run "
                       f"`agentvoice app remove {agent_id}` again", file=err)
                 return 1
+            if root_fd is None:
+                print(f"{agent_id} had no folder to move", file=out)
+                return 0
             name = ""
             for _ in range(20):
                 # Right before the move: the name still leads to the folder opened.

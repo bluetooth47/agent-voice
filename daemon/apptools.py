@@ -35,6 +35,8 @@ TEXT_MAX = 64 * 1024
 LINES_A_TURN = 30
 
 _tools: dict[str, tuple] = {}
+#: What the module being read has registered so far (appservices.load_modules).
+_staged: dict[str, tuple] | None = None
 _loaded = False
 
 
@@ -42,23 +44,28 @@ def register(name, due, schema, handle) -> None:
     """Raises on a name that is not in NAMES, one given twice, or a schema
     this cannot hold arguments to."""
     import appagents
-    if name not in NAMES or name in _tools:
+    into = _tools if _staged is None else _staged
+    if name not in NAMES or name in _tools or name in into:
         raise ValueError(f"not a tool to register: {str(name)[:40]}")
     if not isinstance(schema, dict) or not isinstance(schema.get("description"), str) \
             or not isinstance(schema.get("inputSchema"), dict) \
             or schema["inputSchema"].get("additionalProperties") is not False \
             or appagents._unknown_keywords(schema["inputSchema"]):
         raise ValueError(f"{name}: its arguments cannot be checked")
-    _tools[name] = (due, schema, handle)
+    into[name] = (due, schema, handle)
 
 
 def _load() -> None:
     global _loaded
     import appservices
-    with appservices.LOADING:
+    if _loaded or not appservices._loading():
+        return
+    try:
         if not _loaded:
-            appservices.load_modules(MODULES)
             _loaded = True
+            appservices.load_modules(MODULES)
+    finally:
+        appservices.LOADING.release()
 
 
 def _floor(name: str, spec: dict, word: str) -> bool:

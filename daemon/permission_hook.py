@@ -1625,10 +1625,7 @@ STORE_SAID = {"app-agents": "what you chose for your application agents",
               "prompts": "what your agents are told, with what you chose for them"}
 #: The modules behind the settings page, named by any agent.
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
-#: Python run by a command, or a script of its own: then a module named in it
-#: may be imported. Read or searched for, it is a word.
-_PYTHON_RUN = re.compile(r"(?:^|[\s;&|(/=])(?:i|b)?(?:python|pypy)[\d.]*(?![\w-])"
-                         r"|(?:^|[;&|(]\s*)\S*/app_mcp\.py")
+_PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
 _PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"change(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
 _STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts)(?=/|$)")
@@ -1672,14 +1669,17 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
                     seen += 1
                     if seen > 4096:
                         return None
-                    if e.is_dir(follow_symlinks=False):
-                        todo.append(e.path)
-                        continue
-                    st = e.stat(follow_symlinks=False)
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            todo.append(e.path)
+                            continue
+                        st = e.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue            # gone since: only this one
                     if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
                         out.add((st.st_dev, st.st_ino))
         except FileNotFoundError:
-            continue                        # not there, or gone since
+            continue                        # no such folder
         except OSError:
             return None
     return out
@@ -1694,31 +1694,36 @@ def _linked_search(tool_name: str, tool_input: dict, cwd) -> str:
               if held is None or held]
     if not linked:
         return ""
-    end = time.monotonic() + SEARCH_BUDGET_S
+    # The bounded listing of the excluded-paths check, which needs this very
+    # module's lists: handed it, as exclusion_refusal does.
+    if __name__ == "__main__":
+        sys.modules.setdefault("permission_hook", sys.modules[__name__])
+    import exclusions
+    end, seen = time.monotonic() + SEARCH_BUDGET_S, 0
     for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
-        argv = ["rg", "--files", "--hidden", "--no-ignore", "--no-config", "--no-messages", "-0"]
+        extra = ["--no-ignore", "--no-messages"]
         for piece in globs or ():
-            argv += ["-g", piece]
-        argv += ["-t", kind] if kind else []
+            extra += ["-g", piece]
+        extra += ["-t", kind] if kind else []
         root = os.path.realpath(base)
         if globs is None or not os.path.isdir(root):
             files = [root]                  # that one path; a folder is no file
         else:
-            try:
-                got = subprocess.run(argv, cwd=root, capture_output=True,
-                                     timeout=max(0.05, end - time.monotonic()))
-            except (OSError, ValueError, subprocess.SubprocessError):
-                raise _Unjudged("what it would search cannot be listed") from None
-            if got.returncode not in (0, 1):
-                raise _Unjudged("what it would search cannot be listed")
-            files = [os.path.join(root, os.fsdecode(f)) for f in got.stdout.split(b"\0") if f]
-        for i, f in enumerate(files):
-            if i > SEARCH_FILE_CAP or time.monotonic() > end:
+            files = exclusions._rg_files(root, extra, end)
+            if not isinstance(files, list):
+                raise _Unjudged("what it would search cannot be listed, or is too much to check")
+        seen += len(files)
+        if seen > SEARCH_FILE_CAP:
+            raise _Unjudged("it searches too much to check")
+        for f in files:
+            if time.monotonic() > end:
                 raise _Unjudged("it searches too much to check")
             try:
                 name = _is_second(os.stat(f), linked)
-            except OSError:
+            except FileNotFoundError:
                 continue
+            except OSError:
+                raise _Unjudged("a file it would search cannot be looked at") from None
             if name:
                 return name
     return ""
@@ -1813,11 +1818,41 @@ def _page_only(tool_name, tool_input) -> str:
     """For an application agent: the settings page's own command, or one of
     the modules behind it, named in a shell command. "" for anything else."""
     for cmd in _shell_commands(tool_name, tool_input) or ():
-        for f in _command_forms(cmd):
-            m = _PAGE_VERBS.search(f) or (_PYTHON_RUN.search(f) and _STORE_MODULES.search(f))
-            if m:
-                return f"this command names what only you run ({m.group(0)[:60]})"
+        m = next(filter(None, map(_PAGE_VERBS.search, _command_forms(cmd))), None) \
+            or _runs_store_module(cmd)
+        if m:
+            return f"this command names what only you run ({m.group(0)[:60]})"
     return ""
+
+
+def _runs_store_module(cmd: str):
+    """The module behind the settings page that Python is run with in this
+    command, or None: named in the words of a command that runs Python, or
+    anywhere in it when one reads its program from its input. Read or searched
+    for (`git grep appsettings`), a module's name is a word."""
+    try:
+        commands = [c.words for c in shell_reader.read(cmd) if c.words]
+    except (shell_reader.Unread, RecursionError):
+        return _STORE_MODULES.search(cmd)       # not read: any mention
+    for words in commands:
+        if shell_reader._base(words[0]) in shell_reader.TEXT:
+            continue
+        at = next((i for i, w in enumerate(words) if _PYTHON_WORD.fullmatch(w)), None)
+        if at is None:
+            if words[0].endswith(".py") and _STORE_MODULES.search(words[0]):
+                return _STORE_MODULES.search(words[0])
+            continue
+        rest = words[at + 1:]
+        m = next(filter(None, map(_STORE_MODULES.search, rest)), None)
+        if m:
+            return m
+        if set(rest) & {"--version", "-V", "--help", "-h"}:
+            continue
+        if "-" in rest or all(w.startswith("-") for w in rest):
+            m = _STORE_MODULES.search(cmd)
+            if m:
+                return m
+    return None
 
 
 def _store_denial(why: str) -> tuple[str, str]:
@@ -4613,7 +4648,7 @@ def _no_longer(tool_name, tool_input) -> str:
     if gate.refusal:
         return gate.refusal
     cwd = _CWD_SEEN
-    return (trash_check(tool_name, tool_input, cwd)[0]
+    return (_init_verdict()[0] or trash_check(tool_name, tool_input, cwd)[0]
             or private_store_check(tool_name, tool_input, cwd)[1]
             or _page_only(tool_name, tool_input)
             or tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)

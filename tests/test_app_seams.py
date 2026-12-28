@@ -127,7 +127,7 @@ def test_a_missing_module_is_passed_over_and_a_broken_one_is_said(tmp_path, monk
 
 
 def test_nobody_sees_half_of_a_module_being_read(tmp_path, monkeypatch):
-    """Mutation: act over _services without the lock."""
+    """Mutation: register straight into _services."""
     reading, go = threading.Event(), threading.Event()
     half = types.ModuleType("half_gate")
     half.reading, half.go = reading, go
@@ -145,6 +145,20 @@ def test_nobody_sees_half_of_a_module_being_read(tmp_path, monkeypatch):
     threading.Timer(0.2, go.set).start()
     assert appservices.act("index.rebuild", "x", "") == (False, appservices.NOT_BUILT)
     t.join(5)
+
+
+def test_a_module_that_waits_for_a_thread_as_it_is_read_is_not_a_deadlock(tmp_path, monkeypatch):
+    (tmp_path / "waits_module.py").write_text(
+        "import threading, appservices\n"
+        "t = threading.Thread(target=appservices.act, args=('index.rebuild', 'x', ''))\n"
+        "t.start(); t.join()\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(appservices, "MODULES", ("waits_module",))
+    monkeypatch.setattr(appservices, "_loaded", False)
+    t = threading.Thread(target=appservices._load, daemon=True)
+    t.start()
+    t.join(4)
+    assert not t.is_alive()
 
 
 def test_a_service_that_hangs_does_not_keep_the_daemon_up(monkeypatch):
