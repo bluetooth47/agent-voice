@@ -222,6 +222,8 @@ RATE_PER_MIN = 6
 QUESTION_TIMEOUT_S = 120.0
 #: How often a side turn's watcher looks for a stop or the deadline (Runtime._ask).
 ASK_WATCH_TICK_S = 0.1
+#: How often the chats kept for askers are looked over.
+CHATS_SWEEP_S = 1.0
 #: E4b2b: once a delegated task's background work has ended, how long its
 #: throwaway is given to hand over what its CLI said about the finish (the
 #: adapter passes it on a thread of its own, just after it stops counting
@@ -397,6 +399,10 @@ class Task:
     # daemon's own records have it. Set only by ask_app. Every place a task's
     # link is judged judges this instead (_link_refusal).
     ask: crew_links.Ask | None = field(default=None, repr=False)
+    # When the person let agents ask a target that is told its rules, as read
+    # when this was asked for; "" for any other. Another time by then is
+    # another permission, and the work does not go on (_anyway_refusal).
+    let_at: str = field(default="", repr=False)
 
     @property
     def word(self) -> str:
@@ -1574,6 +1580,12 @@ class Runtime:
         self.side: dict[str, tuple] = {}
         #: When each agent made its recent acting calls, for RATE_PER_MIN.
         self._rate: dict[str, deque] = {}
+        #: The chats agents on Antigravity keep for those who ask them: which
+        #: are still to be deleted, and being so now ((target, caller word)).
+        self._chat_store = None
+        self._chats_next = 0.0
+        self._chats_owed: set = set()
+        self._chats_going: set = set()
         #: Application agents' own tool calls being answered at once.
         self._app_calls = threading.BoundedSemaphore(16)
         #: Held from the last check to the task going on the board, so two
@@ -2709,11 +2721,14 @@ class Runtime:
         (_fp_refusal, G1 item 10). ("", "") when they do. `cfg` is the
         reading to take the fingerprint from (the sweep's watched one);
         read fresh when not given."""
+        cfg = cfg if cfg is not None else self._cfg()
         if task.ask is not None:
-            return crew_links.asks_refusal(crew, task.ask, cfg if cfg is not None else self._cfg())
+            why, code = crew_links.asks_refusal(crew, task.ask, cfg)
+            return self._anyway_refusal(task, crew, cfg, why, code)
         ability = crew_links.KIND_ABILITY.get(task.kind, task.kind)
         why, code = crew_links.refusal(crew, task.frm, task.to, ability,
                                        task.to_label or task.to)
+        why, code = self._anyway_refusal(task, crew, cfg, why, code)
         if not why and (task.to in crew.quarantined) != task.into_quarantine:
             moved = "quarantined" if task.to in crew.quarantined else "released from quarantine"
             why, code = (f"{task.to_label} was {moved} after this was asked for, so it did not "
@@ -2721,6 +2736,97 @@ class Runtime:
         if not why:
             why, code = self._fp_refusal(task, crew, cfg)
         return why, code
+
+    def _anyway_refusal(self, task: Task, crew, cfg, why: str = "",
+                        code: str = "") -> tuple[str, str]:
+        """`why`, `code` as found so far for work on `task.to`, with its own
+        switch judged on top: off or stale, it is refused, and told so where a
+        link is there and would have done; turned off and on again since this was
+        asked, it is another permission."""
+        if not (task.app or task.fp or crew.is_application(task.to)):
+            return why, code
+        needs, at, off = crew_links.anyway(cfg, task.to)
+        if off and (not why or (crew.ok and crew.link(task.frm, task.to) is not None
+                                and task.frm not in crew.quarantined
+                                and code == "no-link")):
+            return off, "focused"
+        if why or at == task.let_at:
+            return why, code
+        return (f"Whether agents may ask {task.to_label or task.to} changed after this was asked "
+                f"for, so it did not go ahead."), "changed"
+
+    # The chats an agent on Antigravity keeps, one for each caller word. They are
+    # the adapter's (agy_sandbox); when one must go is said here.
+
+    def _chats_of(self):
+        """agy_sandbox, or None where this Agent Voice has none."""
+        if self._chat_store is None:
+            try:
+                import agy_sandbox
+                self._chat_store = agy_sandbox
+            except ImportError:
+                self._chat_store = False
+        return self._chat_store or None
+
+    def _chat_gone(self, crew, cfg, target: str, word: str) -> bool:
+        """Whether the right the chat `word` has with `target` was begun under is
+        gone: the target or its switch, or the asker's link."""
+        who = callerword.parse(word)
+        needs, at, off = crew_links.anyway(cfg, target)
+        if who is None or not needs or off:
+            return True
+        if not who[1]:
+            return not crew.abilities(who[0], target)
+        _why, code = crew_links.asks_refusal(crew, crew_links.Ask(*who, target), cfg)
+        return code in ("no-link", "off", "not-approved", "focused", "unknown", "quarantined",
+                        "cycle")
+
+    def _sweep_chats(self, crew, cfg) -> None:
+        """Have every chat whose right is gone deleted, off this thread (ending
+        its box can take a while) and again until it is. Settings that can't be
+        read delete nothing: nobody is let in on them either."""
+        now = time.monotonic()
+        store = self._chats_of()
+        if store is None or now < self._chats_next or not crew.ok or cfg is None \
+                or not cfg.settings_readable():
+            return
+        self._chats_next = now + CHATS_SWEEP_S
+        try:
+            targets = [n for n in os.listdir(paths.APP_AGENTS_DIR) if _AGENT.fullmatch(n)]
+        except OSError:
+            return
+        pairs = [(target, word) for target in targets for word in store.chats(target)]
+        with self._lock:
+            self._chats_owed &= set(pairs) | self._chats_going      # the rest are gone
+        for pair in pairs:
+            if pair not in self._chats_going \
+                    and (pair in self._chats_owed or self._chat_gone(crew, cfg, *pair)):
+                self._chats_owed.add(pair)
+                self._chats_going.add(pair)
+                threading.Thread(target=self._forget_chat, args=pair, daemon=True).start()
+
+    def _forget_chat(self, target: str, word: str) -> None:
+        try:
+            why = self._chats_of().forget(target, word)
+        except Exception as e:          # noqa: BLE001 -- still owed
+            why = type(e).__name__
+        with self._lock:
+            self._chats_going.discard((target, word))
+            if why == "":
+                self._chats_owed.discard((target, word))
+        print(f"  {target}: its chat for {word} "
+              + ("was deleted" if why == "" else "could not be deleted; trying again"), flush=True)
+
+    def _chat_ready(self, task: Task, side) -> bool:
+        """Hand `side` what its chat with this caller is begun under, read now.
+        False, and nothing may be sent, when an earlier one is still to go."""
+        needs, at, off = crew_links.anyway(self._cfg(), task.to)
+        if not needs:
+            return True
+        if off or at != task.let_at or (task.to, task.word) in self._chats_owed:
+            return False
+        side.call_grant = at
+        return True
 
     def _task_refusal(self, crew, task: Task, cfg=None) -> tuple[str, str]:
         """Everything the crew settings and the caller's level now say about
@@ -2838,6 +2944,7 @@ class Runtime:
                 self._withdraw(t, why, code)
                 withdrawn.add(t.to)
             self._let_go_lapsed(cfg, withdrawn)
+            self._sweep_chats(crew, cfg)
         finally:
             # M4a: a message drawn on its recipient's card whose link went,
             # or whose sender or recipient was quarantined, or whose settings
@@ -3474,6 +3581,7 @@ class Runtime:
             # same reading as the crew; compared at every later point.
             task.fp = self._fp_now(target, cfg)
             task.app = True
+            task.let_at = crew_links.anyway(cfg, target)[1]
             if kind == "delegate":
                 # E4b2b: on a throwaway of its own with a fresh session, the
                 # task and its summary alone, never the chat; its result
@@ -3502,6 +3610,7 @@ class Runtime:
                     task.wait_for = me
         task.host = self.host(target) if target else ""
         why, code = self._guard(p, kind, target, crew)
+        why, code = self._anyway_refusal(task, crew, cfg, why, code)
         if not why:
             # An application agent not approved now (no fingerprint) asks
             # nobody anything.
@@ -3520,8 +3629,9 @@ class Runtime:
             # off, the caller stopped or its setting tightened -- or its link
             # deleted, gained "ask first", or either side quarantined (the
             # second check, phase M8).
-            crew = self._crew()
+            crew, cfg = self._crew(), self._cfg()
             why, code = self._guard(p, kind, target, crew)
+            why, code = self._anyway_refusal(task, crew, cfg, why, code)
             if not why:
                 # After any approval: the agent asked is still the one that
                 # was approved (G1 item 10), its files hashed again.
@@ -3710,6 +3820,7 @@ class Runtime:
         crew = self._crew(cfg)
         # What the target is approved as now, from the reading it is judged by.
         ask.target_fp = task.fp = self._fp_now(to, cfg)
+        task.let_at = crew_links.anyway(cfg, to)[1]
         why, code = self._ask_guard(task, crew, cfg)
         if why:
             self._crew_said(crew)
@@ -3739,7 +3850,7 @@ class Runtime:
         """Why this question may not be asked now: the one judge, then what any
         question an agent asks is held to."""
         T = task.to_label
-        why, code = crew_links.asks_refusal(crew, task.ask, cfg)
+        why, code = self._link_refusal(crew, task, cfg)
         if why:
             return why, code
         if not task.fp:
@@ -3896,7 +4007,8 @@ class Runtime:
             side = self._side_for(maker, target, task, app)
         except Exception:
             side = None
-        if side is not None and app and not self._side_is_for(side, task):
+        if side is not None and app and not (self._side_is_for(side, task)
+                                             and self._chat_ready(task, side)):
             # Started under any other caller word or approval than this
             # question's: never asked (G1 items 9, 10, 15).
             try:
@@ -4463,7 +4575,8 @@ class Runtime:
                         if is_app(target) else None)
             except Exception as e:      # noqa: BLE001
                 side, raised = None, e
-            if side is not None and not self._side_is_for(side, task):
+            if side is not None and not (self._side_is_for(side, task)
+                                         and self._chat_ready(task, side)):
                 # Started under any other caller word or approval: never sent.
                 self._drop_side(side)
                 side = None
@@ -5084,7 +5197,8 @@ class Runtime:
                 return {}
             return {s["id"]: s for s in cfg.app_agents()
                     if isinstance(s, dict) and s.get("kind") == "app"
-                    and s["id"] in crew.apps and reach.get(s["id"])}
+                    and s["id"] in crew.apps and reach.get(s["id"])
+                    and not crew_links.anyway(cfg, s["id"])[2]}
         except Exception:               # noqa: BLE001 -- a guard closes
             return {}
 

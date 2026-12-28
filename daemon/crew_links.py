@@ -593,6 +593,39 @@ def ask_level(crew, origin: str, target: str, view) -> str:
     return "ask" if level != "off" and crew.asks_first(origin, target) else level
 
 
+#: What a caller is told of an agent whose program is told its rules and whose
+#: own switch, "Let my agents ask it anyway", is not on.
+NOT_ANYWAY = "The person has not let agents ask it on Antigravity."
+
+
+def anyway(view, target: str) -> tuple[bool, str, str]:
+    """(needs, at, why) of `target`'s own switch, read now: whether it needs one
+    to be asked by an agent at all (it runs focused), when the person confirmed
+    it, and why it may not be asked ("" when it may). Only ever one more
+    condition: the link, quarantine and the rest are judged as for any other.
+    What can't be told is off."""
+    import appagents
+    needs = True
+    try:
+        spec = view.agent_by_id(target)
+        if not isinstance(spec, dict) or spec.get("kind") != "app":
+            return False, "", ""        # no switch: refused, or not, for what it is
+        needs = appagents.is_focused(spec["agent"])
+        if not needs:
+            return False, "", ""
+        import appsettings
+        seen = view.app_view()
+        agent = seen.listing.get(target)
+        on, _digest, _why, at = appagents.ask_anyway(
+            agent, seen.entries[target],
+            appsettings.read(target, agent.page, (agent.parts or {}).get("settings", "")))
+        if on is True and isinstance(at, str) and at:
+            return True, at, ""
+    except Exception:                   # noqa: BLE001 -- off
+        pass
+    return needs, "", NOT_ANYWAY
+
+
 def asks_refusal(crew, call, view) -> tuple[str, str]:
     """(why, code) an application agent's question to another may not go on,
     ("", "") when it may. The one judge, at the call and after its card, just
@@ -645,11 +678,13 @@ def _asks_refusal(crew, call, view):
         part = appsettings.does_part(asker["page"], "asks.allow")
         if part is not None and asker["settings"]["values"].get(part["key"]) is not True:
             return f"“{part['label']}” is off for {A}, so it asks nobody.", "off"
-    if appagents.is_focused(target["agent"]):
-        return f"{T} is told its rules, not held to them, so only you can ask it.", "focused"
+    needs, _at, why = anyway(view, call.target)
+    if why:
+        return why, "focused"
     from runtime import app_needs
-    why = appagents.program_refusal(app_needs(target), target["agent"], "callers",
-                                    target["level"])
+    # With its switch on, its program is judged as for the person, who let them.
+    why = appagents.program_refusal(app_needs(target), target["agent"],
+                                    "person" if needs else "callers", target["level"])
     if why:
         return f"{T} can't be asked by another agent: {why}.", "rule-not-held"
     why = _carried_refusal(asker["settings"]["rules"], target)

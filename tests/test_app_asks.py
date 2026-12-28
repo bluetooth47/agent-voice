@@ -734,3 +734,197 @@ def test_the_daemons_own_throwaway_is_built_for_the_chain(ask):
     assert build(p, caller=ASKER) is None and build(p, caller=f"{TARGET}+sora") is None
     _asks_off(d)
     assert build(p, caller=f"{ASKER}+sora") is None
+
+
+# --- "Let my agents ask it anyway": a target that is told its rules (Antigravity) ------------------------
+#
+# The switch is format's (appagents.ask_anyway) and the chats are agy's
+# (agy_sandbox); both are stood in for here, with the shapes the contract gives.
+
+class Switch:
+    """The person's switch for the target, and the chats kept for its askers."""
+
+    def __init__(self, monkeypatch):
+        self.on, self.at, self.kept, self.stuck, self.forgot = True, "t1", {}, False, []
+        monkeypatch.setattr(appagents, "ask_anyway", self.ask_anyway, raising=False)
+        monkeypatch.setitem(sys.modules, "agy_sandbox", self)
+
+    def ask_anyway(self, agent, entry, choices):
+        assert agent.id == entry["id"] == TARGET and choices.state == "ok"
+        return self.on, "d" * 32, "" if self.on is True else "off", self.at if self.on else ""
+
+    def chats(self, target):
+        return sorted(self.kept.get(target, ()))
+
+    def forget(self, target, word):
+        self.forgot.append((target, word))
+        if self.stuck:
+            return "its box did not end"
+        self.kept.get(target, set()).discard(word)
+        return ""
+
+
+@pytest.fixture
+def told(ask, monkeypatch):
+    """File agent on Antigravity, its rules held there but its program focused."""
+    from adapters.antigravity import Antigravity
+    monkeypatch.setattr(Antigravity, "RULE_SUPPORT", {r: "enforced" for r in w2.RULES},
+                        raising=False)
+    monkeypatch.setattr(appagents, "_focused_refusal", lambda *a: "")
+    ask.switch = Switch(monkeypatch)
+    w2.approve(ask.world, TARGET, program="agy")
+    monkeypatch.setattr(collab, "CHATS_SWEEP_S", 0.0)
+    return ask
+
+
+def _off(d):
+    d.switch.on = False
+
+
+def _again(d):
+    d.switch.at = "t2"
+
+
+@pytest.mark.parametrize("origin", ["=person", "sora"])
+def test_with_its_switch_on_it_may_be_asked_and_is_told_which_permission(told, origin):
+    d = told
+    with Asking(d, origin) as a:
+        ok, text = a()
+    assert ok, text
+    assert d.built[0].caller == f"{ASKER}+{origin}" and d.built[0].call_grant == "t1"
+
+
+@pytest.mark.parametrize("bad", [False, None, 1, "yes", "raises", "missing", "no time", "three"])
+def test_a_switch_that_is_not_plainly_on_is_off(told, monkeypatch, bad):
+    d = told
+    if bad == "raises":
+        monkeypatch.setattr(appagents, "ask_anyway", lambda *a: 1 / 0)
+    elif bad == "missing":
+        monkeypatch.delattr(appagents, "ask_anyway")
+    elif bad == "no time":
+        d.switch.at = ""
+    elif bad == "three":
+        monkeypatch.setattr(appagents, "ask_anyway", lambda *a: (True, "d", ""))
+    else:
+        d.switch.on = bad
+    with Asking(d) as a:
+        assert a() == (False, crew_links.NOT_ANYWAY)
+    assert d.built == []
+
+
+@pytest.mark.parametrize("change", [_off, _again], ids=["off", "off and on again"])
+@pytest.mark.parametrize("point", ["start", "sweep", "delivery"])
+def test_the_switch_is_judged_at_every_point(told, change, point):
+    """Mutation: drop _anyway_refusal from _link_refusal."""
+    d = told
+    d.gate = threading.Event()
+    with Asking(d) as a:
+        if point == "start":
+            d.collab.side[TARGET] = (None, None)
+            a.begin()
+            assert _until(lambda: any(t.ask for t in d.collab.board.open()))
+            time.sleep(0.05)
+            change(d)
+            del d.collab.side[TARGET]
+        else:
+            a.begin()
+            assert running(d)
+            change(d)
+            if point == "sweep":
+                d.collab.sweep()
+                assert last(d).state == "cancelled" and d.built[0].cancelled
+        d.gate.set()
+        ok, text = a.done()
+    assert ok is False and "Pictures" not in text
+    assert sent(d) == [] if point == "start" else True
+
+
+def test_and_after_a_card(told, monkeypatch):
+    d = told
+    STRICTER["origin's link now asks first"](d)
+
+    def card(fields, timeout=None, on_posted=None, stop=None):
+        _again(d)
+        return {"allow": True}
+    monkeypatch.setattr(hook, "ask_card", card)
+    with Asking(d, "sora") as a:
+        assert a()[0] is False
+    assert d.built == []
+
+
+def _tool(d, tool="ask_agent", **args):
+    """Sora, a voice agent, over the Crew map."""
+    from test_collab import FakeProc as Proc
+    p = d.collab.persona("sora")
+    with in_turn(d, "sora"):
+        p.agent._proc = Proc(os.getppid())
+        got = collab.send_call({"id": "b" * 16, "tool": tool, "from": "sora", "args": args}, 10.0,
+                               d.collab.root)
+    assert got is not None
+    return got
+
+
+def test_a_voice_agents_link_needs_the_switch_too(told):
+    d = told
+    want = {"to": TARGET, "question": Q}
+    got = _tool(d, **want)
+    assert got["ok"], got
+    assert d.built[0].caller == "sora" and d.built[0].call_grant == "t1"
+    assert TARGET in _tool(d, "list_agents")["text"]
+    _off(d)
+    assert _tool(d, **want) == {"ok": False, "text": crew_links.NOT_ANYWAY}
+    assert _tool(d, "delegate", to=TARGET, task="x") == {"ok": False,
+                                                          "text": crew_links.NOT_ANYWAY}
+    assert f'"{TARGET}"' not in _tool(d, "list_agents")["text"]
+    assert len(d.built) == 1
+    # The switch comes on top: on, and with no link, it is still no.
+    d.switch.on = True
+    _values(d, crewLinks=[link("sora", ASKER)])
+    assert _tool(d, **want)["ok"] is False and len(d.built) == 1
+
+
+KEPT = ("sora", f"{ASKER}+=person", f"{ASKER}+sora")
+
+
+@pytest.mark.parametrize("what,gone", [
+    (lambda d: None, ()),
+    (_off, KEPT),
+    (lambda d: _unapprove(d, TARGET), KEPT),
+    (lambda d: _values(d, crewLinks=[link("sora", ASKER)]), ("sora", f"{ASKER}+sora")),
+    (lambda d: _values(d, crewLinks=[link("sora", TARGET)]), (f"{ASKER}+sora",)),
+    (lambda d: _reapprove(d, ASKER, asks=["watcher"]), KEPT[1:]),
+    (_asks_off, KEPT[1:]),
+    (lambda d: w2.approve(d.world, TARGET, program="claude"), KEPT),
+    (lambda d: _values(d, crewLinks="nonsense"), ()),
+    (lambda d: d.world.shell.write_text("{"), ())],
+    ids=["nothing", "off", "revoked", "its link", "the asker's link", "asks", "asks.allow",
+         "another program", "links unreadable", "settings unreadable"])
+def test_a_chat_goes_with_the_right_it_was_begun_under(told, what, gone):
+    d = told
+    d.switch.kept = {TARGET: set(KEPT)}
+    what(d)
+    d.collab.sweep()
+    assert _until(lambda: not d.collab._chats_going)
+    assert set(KEPT) - d.switch.kept[TARGET] == set(gone)
+
+
+def test_no_call_while_an_old_chat_is_still_to_go(told):
+    """Its box would not end: refused until it has. Mutation: drop _chat_ready."""
+    d = told
+    word = f"{ASKER}+=person"
+    d.switch.kept, d.switch.stuck = {TARGET: {word}}, True
+    _off(d)
+    d.collab.sweep()
+    assert _until(lambda: d.switch.forgot and not d.collab._chats_going)
+    d.switch.on = True
+    with Asking(d) as a:
+        assert a()[0] is False and sent(d) == []
+        d.switch.stuck = False
+        d.collab.sweep()
+        assert _until(lambda: d.switch.kept[TARGET] == set() and not d.collab._chats_going)
+        assert a()[0] is True
+
+
+def test_the_switch_is_no_setting(told):
+    for values in ({"askAnyway": True}, {"askAnyway": "t1"}):
+        assert appsettings.propose(TARGET, w2.fp(told.world, TARGET), values)["ok"] is False
