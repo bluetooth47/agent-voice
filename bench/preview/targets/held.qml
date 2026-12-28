@@ -13,6 +13,8 @@
 //   store    a guarded setting saved twice quickly, and one that is not: what
 //            was announced and written is in <out>.confirms and <out>.writes.
 //            With PREVIEW_HOLDANSWER, how a refusal, "off" and silence end.
+//   files    PREVIEW_HOLD=files: which links stand beside an approval of other
+//            files, and that its own opens its card. PASS/FAIL in the log.
 //   crew     the Crew map, with its line that leads to the list.
 import QtQuick
 import QtTest
@@ -56,6 +58,20 @@ ShellRoot {
         }
         if (overlay.stored === 14) console.warn("PREVIEW   busy " + overlay.store.busy + ", mainTools "
           + JSON.stringify(overlay.store.cfg.mainTools) + ", hud " + overlay.store.cfg.hud + ", said: " + overlay.failure)
+      }
+    }
+    Timer {
+      interval: 5000
+      running: overlay.mode === "files"
+      onTriggered: {
+        function there(name) { return overlay.findIn(overlay.root(), name) !== null }
+        overlay.say(there("heldCard:file-agent") && !there("heldSwitch:file-agent") && !there("heldConfirm:file-agent") && there("heldUndo:file-agent"),
+                    "other files: its card and Put it back, no warning to read and nothing to confirm")
+        overlay.say(there("heldSwitch:visualizer") && !there("heldCard:visualizer"), "the ask-anyway switch keeps its own link")
+        overlay.say(there("heldConfirm:sora") && !there("heldCard:sora") && !there("heldSwitch:sora"), "an ordinary change has neither")
+        var link = overlay.findIn(overlay.root(), "heldCard:file-agent")
+        if (link) link.activated()
+        overlay.say(overlay.page === "appagents" && overlay.appAgent === "file-agent" && overlay.appAccessWanted === "", "the link opens its card")
       }
     }
     property var keys: null

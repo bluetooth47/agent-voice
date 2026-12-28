@@ -97,3 +97,20 @@ def test_every_page_with_a_setting_that_can_be_held_has_the_line():
     assert {"level", "link", "quarantine", "tool", "skill", "never", "communal"} <= named
     assert "HeldLine { s: page.s; overall: true }" in (ROOT / "pages" / "OverviewPage.qml").read_text()
     assert fields - named == set(), fields - named
+
+
+@needs_node
+def test_an_approval_of_other_files_leads_to_its_card_and_not_to_a_warning():
+    """held_report's `files` row cannot be confirmed either, but it has no
+    warning to read: only the card can approve the files there are now."""
+    text = (ROOT / "ui" / "HeldList.qml").read_text()
+
+    def shown(name, row):
+        rule = re.search(rf'objectName: "{name}:" \+ group\.g\.who\n\s*(?://.*\n\s*)?visible: (.*)', text).group(1)
+        return run_js(f"var group = {{ g: {{ rows: [{json.dumps(row)}] }} }};\nconsole.log(JSON.stringify({rule}));")
+    other = {"id": "app:x", "kind": "files", "confirm": False}
+    anyway = {"id": "app:x", "kind": "app", "confirm": False}
+    level = {"id": "level:x", "kind": "level", "confirm": True}
+    assert [shown("heldSwitch", r) for r in (other, anyway, level)] == [False, True, False]
+    assert [shown("heldCard", r) for r in (other, anyway, level)] == [True, False, False]
+    assert shown("heldUndo", other) is True

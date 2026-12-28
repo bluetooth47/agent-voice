@@ -15,7 +15,7 @@ loosened, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
 PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `new`, or `marks`,
 one of nearly every kind on the agents of configs/crew3.json; first, lost,
-burst, one); `confirm` then empties it or, for an undo, hands back a value to
+burst, one; `files`, an approval of other files); `confirm` then empties it or, for an undo, hands back a value to
 write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
 "off" and "silent" are how a page's own save is answered when it is announced.
 PREVIEW_APPCHANGE makes every change answer with that code (stale, locked...),
@@ -278,11 +278,25 @@ def marks(got: dict) -> dict:
     return {**got, "changes": out}
 
 
+def files(got: dict) -> dict:
+    """One approved for other files than there are now, beside one whose
+    ask-anyway switch waits and an ordinary level."""
+    row = {"digest": "0" * 64, "app": False, "stops": False, "confirm": True, "to": "", "toName": ""}
+    got["changes"] = [
+        {**row, "id": "app:file-agent", "kind": "files", "who": "file-agent", "name": "File agent", "label": "Approval", "was": "",
+         "now": "It is saved as approved for other files than the ones there now. Approve it again on its card, or put it back.", "app": True, "stops": True, "confirm": False},
+        {**row, "id": "app:visualizer", "kind": "app", "who": "visualizer", "name": "Visualizer",
+         "label": "Let my agents ask it anyway", "was": "off", "now": "on", "app": True, "confirm": False},
+        {**row, "id": "level:sora", "kind": "level", "who": "sora", "name": "Sora", "label": "Permission level", "was": "Ask first", "now": "Trusted"}]
+    return got
+
+
 def waiting(state: str) -> dict:
     """The list of the case, less what was confirmed or undone since."""
     case = os.environ.get("PREVIEW_HOLD") or "none"
     here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
-    got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else \
+    made = {"marks": marks, "files": files}
+    got = made[case](json.loads(here.read_text())["burst"]) if case in made else \
         json.loads(here.read_text())[case]
     gone = Path(state + ".held")
     done = json.loads(gone.read_text()) if gone.exists() else []

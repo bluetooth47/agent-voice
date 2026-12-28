@@ -217,12 +217,22 @@ Rectangle {
             // Confirmed by its own switch, beside the whole warning.
             TextLink {
               objectName: "heldSwitch:" + group.g.who
-              visible: group.g.rows.some(function(r) { return r.confirm !== true })
+              visible: group.g.rows.some(function(r) { return r.confirm !== true && r.kind !== "files" })
               text: "Read its warning first"
               accessibleName: "Open the switch that lets your agents ask " + group.g.name + ", and its warning"
               foreground: box.s.foreground
               accent: box.s.accent
               onActivated: box.s.goTo("appagents", group.g.who, "access")
+            }
+            // Approved for other files than there are now: only its card can.
+            TextLink {
+              objectName: "heldCard:" + group.g.who
+              visible: group.g.rows.some(function(r) { return r.kind === "files" })
+              text: "Open its card"
+              accessibleName: "Open the card of " + group.g.name + ", where it is approved"
+              foreground: box.s.foreground
+              accent: box.s.accent
+              onActivated: box.s.goTo("appagents", group.g.who, "")
             }
             TextLink {
               objectName: "heldUndo:" + group.g.who
