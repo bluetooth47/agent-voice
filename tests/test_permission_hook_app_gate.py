@@ -37,6 +37,7 @@ import pytest
 
 import appagents
 import cardhelp
+import cards
 import permission_hook as hook
 import runtime
 import tooldetect
@@ -45,6 +46,8 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 AT = "2026-12-19T10:00:00Z"
+#: How long a real card waits; `world` shortens it for the tests of silence.
+CARD_TIME = hook.TIMEOUT
 PLUGIN = runtime.PLUGIN_ID
 SID = "97c52faa-f737-43a3-83db-1ef0a1d86245"
 NOTES_LIST = "mcp__agentvoice-crew__notes_list"
@@ -446,17 +449,26 @@ def test_a_revoked_agent_is_denied(world, monkeypatch):
 def test_an_ask_caller_through_a_trusted_agent_gets_a_card(world, monkeypatch, card_desk):
     app(world, monkeypatch, caller="theo", level="trusted")
     theo(world, level="ask")
+    # Nothing here waits for a card to run out, so it has the time a real one
+    # has. With this file's 0.3 s a busy machine could end it before its
+    # answer: a denial that failed the allow below, or passed for the decline.
+    monkeypatch.setattr(hook, "TIMEOUT", CARD_TIME)
     # Its declared change (E2b refuses an undeclared one before any card).
     target = {"file_path": str(world.home / "Documents" / "INDEX.md"), "content": "y"}
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
-    decision, _ = hook.decide("Write", target, SID)
-    t.join(5)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
+    decision, reason = hook.decide("Write", target, SID)
     assert decision == "deny", "a declined card stops it"
+    assert seen.get("answered") == (True, "denied")
+    assert reason == cards.DENIED["reason"], "stopped by the decline, not by silence"
     assert seen.get("tool") == "Write"
     assert seen.get("sessionWide") is False, "no chat grant is offered to a called session"
-    cardhelp.answer_after(card_desk, 0.0, "allow")
-    assert hook.decide("Write", target, SID)[0] == "allow"
+    seen = {}
+    cardhelp.answer_when_up(card_desk, "allow", seen=seen)
+    decision, reason = hook.decide("Write", target, SID)
+    assert decision == "allow", reason
+    assert seen.get("answered") == (True, "allowed")
+    assert len(card_desk.summoned) == 2, "the second write asked again"
 
 
 def test_the_same_write_for_the_person_is_silent(world, monkeypatch, asked):
@@ -644,7 +656,8 @@ def test_every_question_the_servers_put_goes_through_the_gate(world, monkeypatch
     crew_mcp.guarded("notes_list", {"scope": "mine"})
     monkeypatch.setattr(sys, "argv", ["desktop_mcp.py", "claude", "file-agent", "=person", fp])
     desktop_mcp.guarded("list_windows", {})
-    cardhelp.answer_after(card_desk, 0.0, "allow")
+    monkeypatch.setattr(hook, "TIMEOUT", CARD_TIME)
+    cardhelp.answer_when_up(card_desk, "allow")
     assert desktop_mcp.ask_at_the_desktop("screenshot", {"scale": 1}) is True
 
 
