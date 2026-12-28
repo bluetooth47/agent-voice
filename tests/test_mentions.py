@@ -102,6 +102,9 @@ def test_an_application_agent_and_a_turn_with_no_tools_start_with_it_off(monkeyp
     namer = ClaudeCode()
     namer.no_tools = True
     assert namer._popen_env()[SWITCH] == "1"
+    side = ClaudeCode(named="sora")
+    side.ephemeral = True               # another agent's question, and no more
+    assert side._popen_env()[SWITCH] == "1"
     assert "@/x" in chat_names.prompt({"exchanges": [{"transcript": "@/x", "reply": "y"}]})
 
 

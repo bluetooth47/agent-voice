@@ -2254,7 +2254,8 @@ class ClaudeCode(Adapter):
         env = super()._popen_env()
         # `@/path` in a prompt is read with no tool call and no hook
         # (mentions.py): off where no words are the person's own to keep.
-        if self.no_tools:
+        # An ephemeral turn (a question another agent asked) holds none either.
+        if self.no_tools or getattr(self, "ephemeral", False):
             env = {**(env if env is not None else os.environ), **mentions.OFF}
         if self._app_words() is None:
             return env

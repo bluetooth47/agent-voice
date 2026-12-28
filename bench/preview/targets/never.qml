@@ -1,10 +1,10 @@
 // Communal → Rules & defaults, the shared "never touch" list (the app agents
 // v2 contract, section 4), driven by synthetic events through the real page:
 //
-//   headless.sh --state STATE --scratch-data --wait 45 --out /tmp/nv never
+//   headless.sh --config bench/preview/configs/transfer3.json --scratch-data --wait 45 --out /tmp/nv never
 //   grep PREVIEW /tmp/nv.log; cat /tmp/nv.writes
 //
-// Adds a place by typing it and Enter, refuses three that are not places,
+// Adds a place, refuses three that are not places,
 // and takes one off: the first click only asks. --arg broken starts with a
 // list that cannot be used, and clears it.
 import QtQuick
