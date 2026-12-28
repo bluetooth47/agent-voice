@@ -330,6 +330,8 @@ ShellRoot {
         } else if (overlay.cstep === 12) {
           // Left with the second of two choices still waiting its turn.
           if (pg.waitWhy() !== "" || pg.pendingRevokes().length > 0) { overlay.cstep-- } else {
+            var here = pg.savedNow()
+            overlay.check(here !== null && here.some(function(e) { return e.id === "memo-agent" }), "the page can read the saved approvals at once")
             pg.setLevel("memo-agent", "edits", "edits")
             pg.setLevel("memo-agent", "edits", "ask")
             overlay.goTo("overview", "", "")

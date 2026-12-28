@@ -1374,14 +1374,26 @@ def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
     got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.queue = [{ key: 'appAgentApprovals' }];"
                      " setListen('agent-b', false); leave(); var result = page.s.appSettling.id;", approvals=[B], report_rows=[a, _granted_row(B)])
     assert got["result"] == "web-agent" and [(e["id"], e["listen"]) for e in got["puts"][-1][1]] == [("agent-b", False), ("web-agent", True)]
-    # Written already and not listed yet: it may have been revoked since, so nothing is sent.
-    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; setListen('agent-b', false); leave();",
-                     approvals=[B], report_rows=[a, _granted_row(B)])
-    assert len(got["puts"]) == 1 and "Not saved" in got["warning"]
-    # Nor when the write went out and only its being read back is awaited.
-    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.pending = { appAgentApprovals: puts[0][1] };"
-                     " setListen('agent-b', false); leave();", approvals=[B], report_rows=[a, _granted_row(B)])
-    assert len(got["puts"]) == 1 and "Not saved" in got["warning"]
+    # Written already, not read back or not listed yet: built on the file as it is now.
+    # Revoked elsewhere since, Web stays gone; still there, it stays; File's change is saved either way.
+    for pending in ("{}", "{ appAgentApprovals: puts[0][1] }"):
+        for file, ids in (("[puts[0][1][0]]", ["agent-b"]), ("puts[0][1]", ["agent-b", "web-agent"])):
+            got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.pending = " + pending + ";"
+                             " page.savedNow = function() { return " + file + "; }; setListen('agent-b', false); leave();",
+                             approvals=[B], report_rows=[a, _granted_row(B)])
+            last = got["puts"][-1][1]
+            assert [e["id"] for e in last] == ids and last[0]["listen"] is False and got["warning"] == "", (pending, file)
+    # Raised, written, lowered at once, left: the lower one is what is saved.
+    got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; page.savedNow = function() { return page.approvals; };"
+                     " setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)
+    assert [e["level"] for e in got["puts"][-1][1]] == ["ask"] and got["warning"] == ""
+    # A file that cannot be read, or an agent revoked while a write is queued: nothing is guessed, and it is said.
+    got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; page.savedNow = function() { return null; };"
+                     " setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)
+    assert got["puts"] == [] and "could not be read" in got["warning"]
+    got = approve_js("page.s.store.queue = [{ key: 'appAgentApprovals' }]; setListen('agent-a', false); page.rows[0].state = 'unapproved';"
+                     " leave();", approvals=[A], report_rows=rows)
+    assert got["puts"] == [] and "Not saved" in got["warning"]
     # A choice for files that were replaced is said, not moved to the new ones.
     got = approve_js("page.s.store.queue = [{ key: 'appAgentApprovals' }]; setLevel('agent-a', 'edits', 'edits'); page.approvals[0].fingerprint = 'f2';"
                      " setListen('agent-a', false); leave();", approvals=[dict(A, level="ask")], report_rows=rows)
@@ -1415,3 +1427,20 @@ def test_a_failed_revoke_of_an_agent_with_a_value_the_daemon_does_not_take_lets_
     for serial, reloads, held in ((12, 7, True), (15, 6, True), (15, 7, False)):
         got = approve_js(ask, approvals=[A, B], attempts=attempt, serial=serial, reloads=reloads, report_rows=[row, _granted_row(B)])
         assert (got["result"] == ["agent-a"]) is held, (serial, reloads)
+
+
+@needs_node
+@pytest.mark.parametrize("text, expected", [
+    ('{"bar": {"layout": {"left": [], "right": [{"id": "other"}, {"id": "av", "appAgentApprovals": [{"id": "x"}]}]}}}', [{"id": "x"}]),
+    ('{"bar": {"layout": {"right": [{"id": "av"}]}}}', []),
+    ('{"bar": {"layout": {"right": [{"id": "av", "appAgentApprovals": "x"}]}}}', None),
+    ('{"bar": {"layout": {"right": []}}}', None), ("", None), ("{", None), ("null", None)])
+def test_what_is_saved_now_is_read_from_the_file_or_not_known(text, expected):
+    got = run_js(f"""
+var settingsFile = {{ reload: function() {{}}, waitForJob: function() {{}}, text: function() {{ return {json.dumps(text)}; }} }};
+var page = {{ s: {{ store: {{ widgetId: "av" }} }} }};
+{fns("savedNow", "list", "isList")}
+page.list = list;
+console.log(JSON.stringify({{ got: savedNow() }}));
+""")
+    assert got == {"got": expected}

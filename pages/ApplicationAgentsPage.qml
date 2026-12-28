@@ -199,15 +199,15 @@ Column {
              || (page.settling !== null && e.id === page.settling.id && e.fingerprint === page.settling.fingerprint)
     })
   }
-  // `leaving`: the last chance to write, so what the store has still to send is
-  // built upon and not waited for.
+  // `leaving`: the last chance to write, so nothing is waited for: leave() has
+  // built the list on what the store is sending, or on the file as it is now.
   function writeRefusal(list, target, leaving) {
     if (!page.reportOk) return "The list of application agents could not be read just now, so nothing is written."
     if (page.job !== null) return "A revoke is running; try again when it has finished."
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
-    if (page.waitWhy() !== "" && !(leaving === true && page.sending("appAgentApprovals"))) return page.waitWhy()
+    if (page.waitWhy() !== "" && leaving !== true) return page.waitWhy()
     if (target !== undefined && !list.some(function(e) { return e.id === target }))
       return "That agent is not shown as approved right now, so nothing is written."
     if (listBytes(list) > page.hardBytes)
@@ -420,16 +420,47 @@ Column {
   // still waiting, or a revoke that did not start or was not heard from: the
   // choices are sent as one list, and what is not certain is said at the top
   // of this page, where the overlay keeps it.
+  function savedNow() {
+    var doc = null
+    try {
+      settingsFile.reload()
+      settingsFile.waitForJob()
+      doc = JSON.parse(settingsFile.text())
+    } catch (e) { return null }
+    var found = null, layout = doc && doc.bar && doc.bar.layout ? doc.bar.layout : {}
+    for (var side in layout)
+      page.list(layout[side]).forEach(function(w) { if (found === null && w && w.id === page.s.store.widgetId) found = w })
+    if (found === null) return null
+    return found.appAgentApprovals === undefined ? [] : Array.isArray(found.appAgentApprovals) ? found.appAgentApprovals : null
+  }
+  FileView {
+    id: settingsFile
+    path: page.s.store.configPath
+    preload: false
+    blockLoading: true
+    printErrors: false
+  }
   function leave() {
     var out = []
     if (page.edits.length > 0) {
-      var list = page.approvals, lost = [], sent = []
+      // Written and not read back yet, or listed late: the file itself says what
+      // is approved now, a revoke made elsewhere included.
+      var list = page.sending("appAgentApprovals") ? page.approvals : page.savedNow()
+      var lost = [], sent = []
+      if (list === null) {
+        out.push(page.notSaved(page.edits) + " The settings could not be read.")
+        page.edits = []
+        list = []
+      }
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint) { lost.push(x); return }
         var copy = Object.assign({}, e)
         copy[x.key] = x.value
-        list = withEntry(list, copy)
+        var next = withEntry(list, copy)
+        // An agent no longer listed as approved is left out of what is written.
+        if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }
+        list = next
         sent.push(x)
       })
       if (lost.length > 0) out.push(page.notSaved(lost) + " Its approval changed meanwhile.")
