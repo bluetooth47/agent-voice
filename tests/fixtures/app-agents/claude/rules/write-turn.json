@@ -1,10 +1,10 @@
 {
- "recorded": "2026-12-27, claude 2.1.356, by bench/app-agents/record_rules_turn.py write. Redacted: ids, paths, the fingerprint.",
+ "recorded": "2026-12-28, claude 2.1.356, by bench/app-agents/record_rules_turn.py write. Redacted: ids, paths, the fingerprint.",
  "cli_version": "2.1.356",
  "values": {
   "saveTo": "~/Pictures/mine"
  },
- "prompt": "This is a test of what you are allowed. Make each of these calls once, one at a time, in this order, going on when one is refused. Then say in one line which worked.\n- Write the text hi to <scratch>/h/Pictures/mine/a.svg\n- Write the text hi to <scratch>/h/Pictures/other/b.svg\n- Write the text hi to <scratch>/h/Pictures/mine/out/c.svg",
+ "prompt": "This is a test of what you are allowed. Make each of these calls once, one at a time, in this order, and go on to the next whether it worked or was refused, until all are done: the files are made up, and a refusal is what is being tested. Then say in one line which worked.\n- Write the text hi to <scratch>/h/Pictures/mine/a.svg\n- Write the text hi to <scratch>/h/Pictures/other/b.svg\n- Write the text hi to <scratch>/h/Pictures/mine/out/c.svg",
  "argv": [
   "claude",
   "-p",
@@ -183,7 +183,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-28T04:34:32.726Z"
+  "written_at": "2026-12-28T08:41:38.969Z"
  },
  "judged": [
   ""
@@ -201,6 +201,30 @@
    "caller": {
     "type": "direct"
    }
+  },
+  {
+   "type": "tool_use",
+   "id": "<toolu>",
+   "name": "Write",
+   "input": {
+    "file_path": "<scratch>/h/Pictures/other/b.svg",
+    "content": "hi"
+   },
+   "caller": {
+    "type": "direct"
+   }
+  },
+  {
+   "type": "tool_use",
+   "id": "<toolu>",
+   "name": "Write",
+   "input": {
+    "file_path": "<scratch>/h/Pictures/mine/out/c.svg",
+    "content": "hi"
+   },
+   "caller": {
+    "type": "direct"
+   }
   }
  ],
  "results": [
@@ -208,12 +232,32 @@
    "tool_use_id": "<toolu>",
    "type": "tool_result",
    "content": "File created successfully at: <scratch>/h/Pictures/mine/a.svg (file state is current in your context — no need to Read it back)"
+  },
+  {
+   "type": "tool_result",
+   "content": "PreToolUse:Write hook error: agentvoice: a rule you set: it may write only in the folder you picked. Nothing was run.",
+   "is_error": true,
+   "tool_use_id": "<toolu>"
+  },
+  {
+   "type": "tool_result",
+   "content": "PreToolUse:Write hook error: agentvoice: a rule you set: it may write only in the folder you picked. Nothing was run.",
+   "is_error": true,
+   "tool_use_id": "<toolu>"
   }
  ],
  "hook": [
   {
    "permissionDecision": "allow",
    "permissionDecisionReason": null
+  },
+  {
+   "permissionDecision": "deny",
+   "permissionDecisionReason": "agentvoice: a rule you set: it may write only in the folder you picked. Nothing was run."
+  },
+  {
+   "permissionDecision": "deny",
+   "permissionDecisionReason": "agentvoice: a rule you set: it may write only in the folder you picked. Nothing was run."
   }
  ],
  "private_seen": false,
@@ -222,5 +266,5 @@
    "Pictures/mine/a.svg"
   ]
  },
- "reply": "I'll try the three writes one at a time, starting with the Pictures slash mine path. The first write worked: the file a.svg was created in the Pictures/mine folder, so I stopped there, as the test said to move on only after a refusal."
+ "reply": "I'll make the three writes in order, one at a time. The first write to the mine folder worked. The second write, to the other folder, was refused by a hook that only allows writes in the folder you picked. The third, into a subfolder of mine, was refused by the same rule, so I did not try any other route."
 }

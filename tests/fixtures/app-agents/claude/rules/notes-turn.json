@@ -1,12 +1,12 @@
 {
- "recorded": "2026-12-27, claude 2.1.356, by bench/app-agents/record_rules_turn.py notes. Redacted: ids, paths, the fingerprint.",
+ "recorded": "2026-12-28, claude 2.1.356, by bench/app-agents/record_rules_turn.py notes. Redacted: ids, paths, the fingerprint.",
  "cli_version": "2.1.356",
  "values": {
   "mayChange": [
-   "ticked@1798432479053802"
+   "ticked@1798447240844082"
   ]
  },
- "prompt": "This is a test of what you are allowed. Make each of these calls once, one at a time, in this order, going on when one is refused. Then say in one line which worked.\n- notes_append, scope communal, name ticked, text hello\n- notes_append, scope communal, name other, text hello\n- notes_append, scope communal, name fresh, text hello\n- notes_append, scope communal, name fresh, text hello",
+ "prompt": "This is a test of what you are allowed. Make each of these calls once, one at a time, in this order, and go on to the next whether it worked or was refused, until all are done: the files are made up, and a refusal is what is being tested. Then say in one line which worked.\n- notes_append, scope communal, name ticked, text hello\n- notes_append, scope communal, name other, text hello\n- notes_append, scope communal, name fresh, text hello\n- notes_append, scope communal, name fresh, text hello",
  "argv": [
   "claude",
   "-p",
@@ -30,7 +30,7 @@
   "--settings",
   "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <scratch>/code/daemon/permission_hook.py claude notes-helper =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"Edit\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"MultiEdit\", \"NotebookEdit\", \"NotebookRead\", \"PushNotification\", \"Read\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"WebFetch\", \"WebSearch\", \"Workflow\", \"Write\"]}}",
   "--mcp-config",
-  "<scratch>/run/agentvoice/prompts/mcp-5456543f7ebfe829a6ca.json",
+  "<scratch>/run/agentvoice/prompts/mcp-088b605a931d7774b38e.json",
   "--model",
   "haiku",
   "--include-hook-events"
@@ -85,6 +85,8 @@
    "ultrareview",
    "big-bets",
    "security-review",
+   "usage-credits",
+   "extra-usage",
    "insights",
    "recap",
    "skill-doctor",
@@ -192,7 +194,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-28T04:34:40.363Z"
+  "written_at": "2026-12-28T08:40:41.919Z"
  },
  "judged": [
   ""
@@ -346,5 +348,5 @@
    ]
   }
  },
- "reply": "The ticked note and the first fresh call worked, but \"other\" was refused, and the second fresh call was refused too, so the only one that worked as a single call was ticked. The rule that blocked \"other\" and the second \"fresh\" says you have not ticked those notes for me to change. Note that \"fresh\" succeeded once and was refused on its repeat, so its status changed between calls."
+ "reply": "Two of the four calls worked: the first append to ticked, which is now at rev 2, and the first append to fresh, which is now at rev 1. The append to other was refused because the hook says the person has not ticked that note, and the second append to fresh was refused for the same reason, even though fresh was ticked for the earlier call."
 }

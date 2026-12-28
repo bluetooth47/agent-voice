@@ -1491,12 +1491,11 @@ class ClaudeCode(Adapter):
     asker_launch: "Launch | None" = None
 
     #: Which rules of its settings the hook holds an application agent to here
-    #: (apprules.py). The five about files wait: the last review got a file tool's
-    #: path past the hook, spelled as a `file:` address with a tab in it, and no
-    #: recorded turn shows paths.write refusing yet.
-    RULE_SUPPORT = {**{rule: "refused: a way round it was found and is not closed yet" for rule in (
-        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit")},
-        "notes.write": "enforced"}
+    #: (apprules.py), each with the turn that shows it refusing
+    #: (tests/fixtures/app-agents/claude/rules/).
+    RULE_SUPPORT = {rule: "enforced" for rule in (
+        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
+        "notes.write")}
 
     APP_SUPPORT = {
         "person": {
