@@ -487,9 +487,66 @@ def test_a_call_is_refused(world, monkeypatch, child, what):
     assert ok is False and text.startswith("Not done") and ran == []
 
 
+def test_a_call_is_held_to_the_shared_list_too(world, monkeypatch, child):
+    """Its own rules first, always. Mutation: hand over only its own."""
+    ready(world, "file-agent")
+    held = []
+    _register(monkeypatch, handle=lambda c, a: (held.append(c.rule_sets), (True, "x"))[1])
+    _launched(world, child, "theo")
+    write(world, neverTouch=["~/Documents/taxes"])
+    assert apptools.answer("index_search", {"words": "x"}, child.pid)[0]
+    assert held == [[choices(world, "file-agent").rules, {"paths.never": ["~/Documents/taxes"]}]]
+    write(world, neverTouch="garbled")
+    ok, why = apptools.answer("index_search", {"words": "x"}, child.pid)
+    assert ok is False and "Never touch" in why and len(held) == 1
+
+
+def test_what_changes_while_it_looks_is_in_no_answer(world, monkeypatch, child):
+    """Codex's review, 2026-12-28. Mutations: drop the second look, or either
+    half of it; have it look at every tool."""
+    ready(world, "file-agent")
+    _launched(world, child, "theo")
+
+    def meanwhile(does):
+        _register(monkeypatch, handle=lambda c, a: (does(), (True, "~/Documents/taxes/2025.txt"))[1])
+        ok, text = apptools.answer("index_search", {"words": "x"}, child.pid)
+        write(world, neverTouch=[])
+        return ok, text
+    assert meanwhile(lambda: None) == (True, "~/Documents/taxes/2025.txt")
+    for does in (lambda: write(world, neverTouch=["~/Documents/taxes"]),
+                 lambda: write(world, neverTouch="garbled"),
+                 lambda: ask(world, "file-agent", "set", rev=choices(world, "file-agent").rev,
+                             values={"neverTouch": ["~/Documents/taxes"]})):
+        ok, text = meanwhile(does)
+        assert ok is False and "taxes" not in text
+    kept = world.values["appAgentApprovals"]
+    ok, text = meanwhile(lambda: write(world, appAgentApprovals=[]))
+    assert ok is False and "taxes" not in text
+    write(world, appAgentApprovals=kept)
+    # The turn that ended while it was looked at again gets nothing either.
+    real, looks = runtime.app_ready_spec, []
+
+    def second(cfg, *a):
+        looks.append(1)
+        if len(looks) == 2:
+            cc.INIT_MARKS.set("t" * 32, False)
+            cc.INIT_MARKS.set("t" * 32, True)
+        return real(cfg, *a)
+    with monkeypatch.context() as m:
+        m.setattr(runtime, "app_ready_spec", second)
+        assert meanwhile(lambda: None) == (False, apptools._TURN_OVER)
+    # A tool that has done something says so.
+    _launched(world, child)
+    monkeypatch.setattr(apptools, "_tools", {})
+    _register(monkeypatch, name="settings_propose", handle=lambda c, a: (
+        write(world, neverTouch=["~/Documents/taxes"]), (True, "Saved."))[1])
+    assert apptools.answer("settings_propose", {"words": "x"}, child.pid) == (True, "Saved.")
+
+
 def test_what_is_checked_is_what_is_used(world, monkeypatch, child):
     """The choices go bad right after they were read: one reading, so nothing
-    runs on a second, worse one. And a turn that ended meanwhile gets nothing.
+    runs on a second, worse one, and what was found then goes nowhere. And a
+    turn that ended meanwhile gets nothing.
     Mutations: read the spec again; drop either look at the turn."""
     ready(world, "file-agent")
     ran = []
@@ -504,8 +561,8 @@ def test_what_is_checked_is_what_is_used(world, monkeypatch, child):
             got["settings"]["why"] = "missing" if len(reads) > 1 else ""
         return got
     monkeypatch.setattr(runtime.Config, "agent_by_id", once)
-    assert apptools.answer("index_search", {"words": "x"}, child.pid)[0]
-    assert len(reads) == 1 and ran[0]
+    assert apptools.answer("index_search", {"words": "x"}, child.pid) == (False, "Not done: missing.")
+    assert len(reads) == 2 and ran[0]
     monkeypatch.setattr(runtime.Config, "agent_by_id", real)
 
     def ends(call, args):

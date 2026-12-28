@@ -21,23 +21,13 @@ from pathlib import Path
 import appagents
 import appsettings
 
-NEVER_MAX = 64
-
 
 # --- the shared "never touch" list -----------------------------------------------------
 
 def never_touch(cfg) -> tuple[list[str], str]:
     """(`neverTouch` from the settings, why it cannot be used). A list that
     cannot be read whole is no list: whoever holds an agent to it refuses."""
-    if not cfg.settings_readable():
-        return [], "the settings can't be read"
-    raw = cfg._values.get("neverTouch", [])
-    if not isinstance(raw, list):
-        return [], "neverTouch is not a list"
-    if len(raw) > NEVER_MAX:
-        return [], f"neverTouch holds more than {NEVER_MAX} places"
-    why = appsettings.misfit({"part": "path-list", "key": "neverTouch"}, raw)
-    return ([], f"neverTouch: {why}") if why else (list(raw), "")
+    return cfg.never_touch()
 
 
 def shared(cfg, page: bool) -> dict:

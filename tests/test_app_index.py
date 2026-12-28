@@ -1313,3 +1313,51 @@ def test_one_folder_that_kills_the_helper_is_left_out_and_search_stays_on(world)
     idx = world.built(lambda root, where: [sys.executable, str(helper), str(root)])
     ok, text = search(world, idx, "zqkvhealthy")
     assert ok and "a.txt" in text and "could not be listed" in text
+
+
+# --- through the daemon's own answer, with the real tools ------------------------------------
+
+def test_a_listed_place_is_in_no_answer_a_call_gets(world, monkeypatch):
+    """apptools.answer to the index and back, with the real judge: by a word, a
+    name, a link, a folder over it, and put on the list after it was indexed.
+    Mutation: leave the shared list out in both apptools and appindex._sets."""
+    from types import SimpleNamespace
+
+    import apptools
+    world.file("Documents/listed/zqkvsecretplan.txt", "zqkvinside words")
+    world.file("Documents/open/plan.txt", "zqkvinside words")
+    os.symlink(world.home / "Documents/listed", world.home / "Documents/open/way")
+    idx = world.built()
+    monkeypatch.setattr(apptools, "_load", lambda: None)
+    for name, handle in (("index_search", idx.search), ("folder_list", idx.folder_list)):
+        due, schema, _ = apptools._tools[name]
+        monkeypatch.setitem(apptools._tools, name, (due, schema, handle))
+    launch = SimpleNamespace(agent="file-agent", caller="=person", program="claude", turn=1,
+                             fingerprint=h.fp(world.w, "file-agent"), take_lines=lambda n: n,
+                             lines_left=30)
+    marks = SimpleNamespace(launch_for=lambda pid: launch)
+
+    def call(tool, **args):
+        return apptools.answer(tool, args, 1, marks)
+    assert "zqkvsecretplan" in call("index_search", words="zqkvinside")[1]
+    assert "listed/" in call("folder_list", path="~/Documents")[1]
+    h.write(world.w, neverTouch=["~/Documents/listed"])       # nothing indexed again
+    ok, text = call("index_search", words="zqkvinside")
+    assert ok and "open/plan.txt" in text and "listed" not in text and "secret" not in text
+    ok, text = call("folder_list", path="~/Documents")
+    assert ok and "open/" in text and "listed" not in text
+    gone = call("folder_list", path="~/Documents/nothing-there")
+    for tool, args in (("index_search", {"words": "zqkvsecretplan"}),
+                       ("index_search", {"words": "zqkvinside", "inside": "~/Documents/listed"}),
+                       ("folder_list", {"path": "~/Documents/listed"}),
+                       ("folder_list", {"path": "~/Documents/open/way"}),
+                       ("folder_list", {"path": "~/Documents/open/../listed"}),
+                       ("folder_list", {"path": str(world.home / "Documents/listed/")})):
+        _, text = call(tool, **args)
+        assert ".txt" not in text, (tool, args, text)
+        if tool == "folder_list":
+            assert text.replace(args["path"], "") == gone[1].replace("~/Documents/nothing-there", "")
+    h.write(world.w, neverTouch="garbled")
+    for tool, args in (("index_search", {"words": "zqkvinside"}), ("folder_list", {"path": "~/Documents"})):
+        ok, text = call(tool, **args)
+        assert ok is False and "plan" not in text and "listed" not in text

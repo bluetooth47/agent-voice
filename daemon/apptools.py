@@ -149,17 +149,6 @@ class Call:
         return self.launch.take_lines(n)
 
 
-def _rule_sets(cfg, spec: dict, who: tuple) -> tuple[list, str]:
-    """Its own rules, and all of the application agent's that asked it."""
-    sets, asker = [spec["settings"]["rules"]], who[0]
-    if who[1]:
-        other = cfg.agent_by_id(asker)
-        if not isinstance(other, dict) or other.get("kind") != "app" or other["settings"]["why"]:
-            return [], "whoever asked it can't be checked now"
-        sets.append(other["settings"]["rules"])
-    return [s for s in sets if s], ""
-
-
 def answer(tool, args, pid: int, marks=None) -> tuple[bool, str]:
     """The daemon's side of one call from process `pid` (the kernel's word)."""
     try:
@@ -168,9 +157,28 @@ def answer(tool, args, pid: int, marks=None) -> tuple[bool, str]:
         return False, f"Not done: it could not be checked or carried out ({type(e).__name__})."
 
 
+#: What only reads, and may name files. Their answer is looked at once more before
+#: it goes out: a place put on a list while they were at work is not in it. The
+#: others have done something by then, and saying "not done" would be untrue.
+READS = ("index_search", "folder_list", "watch_list")
+
+
+def _held_to(launch) -> tuple[dict | None, list, str]:
+    """(the agent as approved now, every set of rules it is held to, why it may
+    not go on), all from one reading of the settings."""
+    import apprules
+    from runtime import Config, app_ready_spec
+    cfg = Config()
+    why = cfg.caller_refusal(launch.caller, launch.agent)
+    spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint, launch.program)
+    if why or spec is None:
+        return None, [], why or not_ready
+    sets, why = apprules.sets_for(cfg, spec, launch.caller)
+    return (None, [], why) if why else (spec, sets, "")
+
+
 def _answer(tool, args, pid, marks):
     import appagents
-    from runtime import Config, app_ready_spec
     if marks is None:
         from adapters.claude_code import INIT_MARKS as marks
     launch = marks.launch_for(pid)
@@ -180,16 +188,11 @@ def _answer(tool, args, pid, marks):
     who = callerword.parse(launch.caller)
     if who is None:
         return False, "Not done: who this agent is working for can't be told."
-    cfg = Config()
-    why = cfg.caller_refusal(launch.caller, launch.agent)
-    spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint, launch.program)
-    if why or spec is None:
-        return False, f"Not done: {why or not_ready}."
+    spec, sets, why = _held_to(launch)
+    if spec is None:
+        return False, f"Not done: {why}."
     if tool not in due(spec, launch.caller):
         return False, "Not done: you were not given that tool."
-    sets, why = _rule_sets(cfg, spec, who)
-    if why:
-        return False, f"Not done: {why}."
     if not isinstance(args, dict):
         return False, "Not done: the arguments must be an object."
     _due, schema, handle = _tools[tool]
@@ -202,6 +205,12 @@ def _answer(tool, args, pid, marks):
                  args)
     if not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str)):
         return False, "Not done: it gave no answer."
+    if tool in READS:
+        _, now, why = _held_to(launch)
+        if why:
+            return False, f"Not done: {why}."
+        if now != sets:
+            return False, "Not done: what it may look at changed meanwhile. Ask again."
     if marks.launch_for(pid) is not launch or launch.turn != turn:
         # What it found is for the turn that asked, and that is over.
         return False, _TURN_OVER

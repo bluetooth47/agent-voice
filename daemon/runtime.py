@@ -4250,6 +4250,9 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
         start_why = ""
         if spec is not None and also is not None and not also["accepted"]:
             start_why = also_loads_refusal(spec, view.home)
+        if spec is not None and not start_why:
+            import apprules
+            start_why = apprules.shell_refusal(cfg, spec)
         words = m or agent.told
         approved_copy = entry.get("approved") if isinstance(entry, dict) else None
         # What Approve writes into the entry exactly as shown (G1 item 2): the
