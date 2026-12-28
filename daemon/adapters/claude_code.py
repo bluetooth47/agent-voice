@@ -1492,7 +1492,7 @@ class ClaudeCode(Adapter):
 
     #: Which rules of its settings the hook holds an application agent to here
     #: (apprules.py), each with the turn that shows it.
-    RULE_SUPPORT = {rule: "refused: no recorded turn shows it yet" for rule in (
+    RULE_SUPPORT = {rule: "enforced" for rule in (
         "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
         "notes.write")}
 

@@ -37,6 +37,10 @@ import runtime
 from test_permission_hook_app_changes import (  # noqa: F401  (fixtures)
     approve, argv, asked, theo, visualizer, world, write)
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 LEVELS = ("ask", "edits", "trusted")
 STAMP = "2026-12-21T101500"
 WHO = ("main", "theo", "app-person", "app-caller")
@@ -386,12 +390,12 @@ def test_the_trash_check_comes_straight_after_the_gate():
     returns = sorted((n for n in ast.walk(fn) if isinstance(n, ast.Return)),
                      key=lambda n: n.lineno)
     early = [ast.unparse(r) for r in returns if r.lineno < calls[0].lineno]
-    assert early == ["return ('deny', gate.refusal)"]
-    denials = [r for r in returns if ast.unparse(r) == "return _trash_denial(trash_why)"]
+    assert early == ["return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)"]
+    denials = [r for r in returns if "_trash_denial(trash_why)" in ast.unparse(r)]
     assert len(denials) == 2
     between = [ast.unparse(r) for r in returns
                if denials[0].lineno < r.lineno < denials[1].lineno]
-    assert between and all(r.startswith(("return _not_given_denial(", "return _excluded_denial(",
+    assert between and all(r.startswith(("return _hidden_denial()", "return _not_given_denial(", "return _excluded_denial(",
                                          "return _reach_denial(", "return _ruled_denial(",
                                          "return _store_denial(", "return ('deny',"))
                            for r in between), between

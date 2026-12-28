@@ -107,8 +107,11 @@ def test_a_good_agent_says_enforced_and_ready(world, monkeypatch):
 def test_enforced_is_never_said_of_what_is_not_held(world, monkeypatch):
     """Mutations: leave out of _rules the approval, the program's answer, its
     version, or the choices."""
+    from adapters.base import Adapter
+    from adapters.claude_code import ClaudeCode
+    monkeypatch.setattr(ClaudeCode, "RULE_SUPPORT", Adapter.RULE_SUPPORT)
     ready(world, "file-agent")
-    r = row("file-agent")                       # nothing holds a rule yet
+    r = row("file-agent")                       # nothing holds a rule
     assert r["held"]["state"] == "no" and not r["ready"]["ok"] and not r["backend"]["ok"]
     assert r["ready"]["why"] == "Claude Code cannot hold paths.never yet"
     hold_everything(monkeypatch)
@@ -350,5 +353,7 @@ def test_the_notes_there_really_are(world, monkeypatch):
     monkeypatch.setattr("paths.COMMUNAL_DIR", world.data / "communal")
     monkeypatch.setattr("paths.AGENTS_DIR", world.data / "agents")
     notes.write("communal", "shopping-list", "milk", None, reader=notes.PERSON)
+    made = notes._load_meta(notes.notes_dir("communal"))["shopping-list"]["made"]
+    assert made > 0
     assert appreport.note_source() == [
-        {"id": "shopping-list@0", "label": "shopping-list", "note": "changed today"}]
+        {"id": "shopping-list@%d" % made, "label": "shopping-list", "note": "changed today"}]

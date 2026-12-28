@@ -33,6 +33,10 @@ from app2help import (V2, approve, ask, choices, fp, hold_everything, make, put,
                       write)
 from test_cards import _fake_shell, _verifier, decoy  # noqa: F401
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 SCHEMA = {"description": "x", "inputSchema": {
     "type": "object", "additionalProperties": False, "required": ["words"],
     "properties": {"words": {"type": "string", "maxLength": 20}}}}
@@ -50,26 +54,7 @@ def world(tmp_path, monkeypatch):
     return w
 
 
-# --- the stubs refuse ------------------------------------------------------------------------
-
-def test_the_rules_stub_refuses_every_kind(world, monkeypatch):
-    for kind in apprules.KINDS:
-        assert apprules.judge([{"paths.never": []}], kind, [], None)
-        assert apprules.judge([], kind, [], None)
-    # And through the hook: an agent with a rule reads nothing even on a
-    # program that says it holds them all.
-    ready(world, "file-agent")
-    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", "=person",
-                                      fp(world, "file-agent")])
-    for tool, args in (("Read", {"file_path": str(world.home / "Documents" / "a")}),
-                       ("Glob", {"pattern": "*", "path": str(world.home / "Documents")}),
-                       ("Write", {"file_path": str(world.home / "Documents" / "INDEX.md"),
-                                  "content": "x"})):
-        got = hook.decide(tool, args)
-        assert got[0] == "deny", got
-        # Without ripgrep the private paths' check says no to a listing first.
-        assert got[1].startswith(hook.RULED) or tool == "Glob" and not shutil.which("rg"), got
-
+# --- a seam that breaks refuses ------------------------------------------------------------------------
 
 def test_a_judge_that_breaks_or_says_nothing_refuses(world, monkeypatch):
     ready(world, "file-agent")
@@ -83,9 +68,8 @@ def test_a_judge_that_breaks_or_says_nothing_refuses(world, monkeypatch):
         monkeypatch.setattr(apprules, "judge", judge)
         assert hook.decide(*read)[0] == "deny"
     monkeypatch.setattr(apprules, "judge", lambda *a: "")
+    (world.home / "Documents" / "a").write_text("x")
     assert hook.decide(*read)[0] == "allow"
-    ctx = hook._RuleCtx({}, "/", "Read", {})
-    assert ctx.opened("/x") is False, "nothing counts files yet, so none is within a limit"
 
 
 def test_an_application_agent_asking_for_someone_is_refused_everywhere(world, monkeypatch):

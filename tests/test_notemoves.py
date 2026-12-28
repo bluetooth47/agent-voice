@@ -188,7 +188,9 @@ def test_a_move_keeps_rev_history_author_taint_and_lock():
     assert after["text"] == before["text"]
     assert {k: after[k] for k in ("rev", "author", "tainted", "locked")} == \
         {"rev": 4, "author": "theo", "tainted": True, "locked": True}
-    assert meta("sora")["garden"] == m
+    # Another note, by its stamp: a tick for the first is not one for it.
+    there = meta("sora")["garden"]
+    assert there.pop("made") > m.pop("made") and there == m
     assert history_names("sora", "garden") == vers
     # Gone from the source, its history with it; a tombstone keeps the rev.
     assert not (ndir("theo") / "garden.md").exists()

@@ -21,7 +21,6 @@ import pytest
 import runtime
 from adapters import claude_code as cc
 from app2help import approve, ask, choices, fp, hold_everything, make, put, ready, write
-from test_apprules import needs_rg
 from test_hpc_init_hook import here, launched, marks  # noqa: F401 -- fixtures
 
 HIDDEN = ("deny", f"{apprules.HIDDEN}. Nothing was opened.")
@@ -83,8 +82,8 @@ def asked(monkeypatch):
 
 # --- finding files: only through Agent Voice --------------------------------------------
 
-def test_an_agent_of_format_2_is_handed_no_search_tool(world, monkeypatch):
-    """Mutation: the SEARCH_BUILTINS line out of ClaudeCode._app_builtins."""
+def test_an_application_agent_is_handed_no_search_tool(world):
+    """Mutation: Glob back in ClaudeCode.APP_BUILTINS."""
     ready(world, "file-agent")
     a = cc.ClaudeCode(named="file-agent")
     a.caller, a.app_fingerprint = "=person", fp(world, "file-agent")
@@ -92,10 +91,6 @@ def test_an_agent_of_format_2_is_handed_no_search_tool(world, monkeypatch):
     argv = a._argv("", None)
     given = argv[argv.index("--tools") + 1].split(",")
     assert "Read" in given and "Edit" in given and not {"Glob", "Grep"} & set(given)
-    a.app_format = 1
-    assert {"Glob", "Grep"} <= set(a._app_builtins())
-    a.app_format = 0
-    assert not {"Glob", "Grep"} & set(a._app_builtins()), "not known: not given"
 
 
 @pytest.mark.parametrize("caller", ["=person", "theo"])
@@ -372,10 +367,6 @@ CALLS = [("Read", {"file_path": "~/Documents/taxes/sum.txt"}),
          ("Monitor", {"command": "tail -f Documents/taxes/sum.txt"}),
          ("Artifact", {"file_path": "~/Documents/taxes/sum.txt"}),
          ("SomethingNew", {"where": ["~/Documents/taxes/sum.txt"]})]
-SEARCHES = [("Grep", {"pattern": "x", "path": "~/Documents"}), ("Grep", {"pattern": "x"}),
-            ("Glob", {"pattern": "**/*.txt"}), ("Glob", {"pattern": "~/Documents/taxes/*"}),
-            ("Grep", {"pattern": "x", "path": "~/Documents", "glob": "#x"}),
-            ("Glob", {"pattern": "#x"})]
 
 
 def expand(w, args):
@@ -397,23 +388,13 @@ def test_a_voice_agent_is_refused_a_listed_place_at_every_level(world, monkeypat
     assert got[0] == "deny" and got[1].startswith(hook.RULED) and not asked, got
 
 
-@needs_rg
-@pytest.mark.parametrize("level", LEVELS)
-@pytest.mark.parametrize("tool,args", SEARCHES)
-def test_and_a_search_that_would_reach_it(world, monkeypatch, asked, tool, args, level):
-    voice(world, monkeypatch, level)
-    write(world, neverTouch=["~/Documents/taxes"])
-    assert hook.decide(tool, args, "s", str(world.home))[0] == "deny" and not asked
-
-
 def test_beside_a_listed_place_nothing_changes(world, monkeypatch, asked):
     voice(world, monkeypatch)
     everyday = [("Read", {"file_path": str(world.docs / "plain" / "a.txt")}),
                 ("Read", {"file_path": str(world.docs / "nothing")}), ("TodoWrite", {"todos": []}),
                 ("Bash", {"command": "ls ~/Documents/plain | grep a && echo 'done: taxes paid'"}),
                 ("Bash", {"command": "git commit -m 'x' && make -j4"}), ("WebFetch", {"url": "https://x.org"}),
-                ("Write", {"file_path": str(world.docs / "plain" / "new"), "content": "taxes"}),
-                ("Grep", {"pattern": "taxes", "path": str(world.docs / "plain")})]
+                ("Write", {"file_path": str(world.docs / "plain" / "new"), "content": "taxes"})]
     before = [hook.decide(t, a, "s") for t, a in everyday]
     write(world, neverTouch=["~/Documents/taxes"])
     assert [hook.decide(t, a, "s") for t, a in everyday] == before
@@ -440,8 +421,6 @@ def test_a_list_that_cannot_be_read_stops_every_file_tool_of_every_agent(world, 
     ready(world, "file-agent")
     write(world, neverTouch=bad)
     calls = [("Read", {"file_path": str(world.docs / "plain" / "a.txt")}),
-             ("Grep", {"pattern": "x", "path": str(world.docs / "plain")}),
-             ("Glob", {"pattern": "*", "path": str(world.docs / "plain")}),
              ("Write", {"file_path": str(world.docs / "plain" / "x"), "content": "x"})]
     voice(world, monkeypatch)
     for tool, args in calls:
@@ -597,7 +576,7 @@ def test_a_note_changed_or_given_readers_is_still_the_one_ticked(helper):
     agentfs.paths.private_dir(agentfs.paths.AGENTS_DIR)
     import appreport
     before = {i["label"]: i["id"] for i in appreport.notes_now()}
-    notes.set_readers("communal", "list", "list", ["main"], actor=notes.PERSON, confirmed=True)
+    notes.set_readers("communal", "list", "set", ["main"], actor=notes.PERSON, confirmed=True)
     assert {i["label"]: i["id"] for i in appreport.notes_now()} == before
     with pytest.raises(notes.NotesError, match="taken"):
         helper.add("list")          # it reads it no longer
@@ -710,3 +689,84 @@ def test_the_setting_has_its_places():
     assert manifest["defaults"]["neverTouch"] == [] == runtime.DEFAULTS["neverTouch"]
     assert _key_writers("neverTouch") == ["CommunalPage.qml"]
     assert appsettings and approve
+
+
+# --- no search tool for anybody -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("who", ["main", "theo", "guide", "app 1", "app 2", "app 2 for theo", "broken"])
+@pytest.mark.parametrize("tool", ["Glob", "Grep"])
+def test_glob_and_grep_are_refused_to_every_agent_before_anything_else(world, monkeypatch, asked, tool, who):
+    """Mutation: the SEARCH_REFUSED lines out of decide()."""
+    voice(world, monkeypatch, "trusted")
+    if who == "main":
+        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
+    elif who == "guide":
+        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "guide"])
+    elif who.startswith("app 2"):
+        ready(world, "file-agent")
+        run_as(world, monkeypatch, "file-agent", "theo" if "theo" in who else "=person")
+    elif who == "app 1":
+        import shutil as sh
+        from app2help import FIX
+        sh.copytree(FIX / "v1" / "file-agent", world.root / "file-agent")
+        approve(world, "file-agent", rules=False)
+        run_as(world, monkeypatch, "file-agent")
+    elif who == "broken":
+        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "x", "?", "?"])
+    import glob_reach
+    for name in ("glob_starts", "grep_starts", "reached", "returned"):
+        monkeypatch.setattr(glob_reach, name, lambda *a: pytest.fail("reached the listing check"))
+    for args in ({"pattern": "#x", "path": str(world.data)}, {"pattern": "x", "glob": "#x"}, {}):
+        assert hook.decide(tool, args, "s", str(world.home)) == ("deny", hook.SEARCH_SAID)
+    assert not asked
+
+
+def test_and_no_launch_offers_them():
+    import guide
+    assert not {"Glob", "Grep"} & {t for ts in cc.ClaudeCode.APP_BUILTINS.values() for t in ts}
+    assert not {"Glob", "Grep"} & set(guide.CLAUDE_TOOLS)
+    assert hook.SEARCH_REFUSED <= set(hook.TRUSTED_MATCHER.split("|")), "asked of the hook at Trusted too"
+    assert hook.SEARCH_REFUSED == hook.SEARCHES
+
+
+# --- a search in a shell that starts above the private files ----------------------------------------------
+
+@pytest.fixture
+def broad(world, monkeypatch, asked):
+    """The data folder where it really is under home, and a project beside it."""
+    data = world.home / ".local" / "share" / "agentvoice"
+    (data / "app-index").mkdir(parents=True)
+    (data / "app-index" / "index.db").write_text("x")
+    for d in ("src", ".git"):
+        (world.home / "Projects" / "p" / d).mkdir(parents=True)
+    monkeypatch.setattr(hook, "_stores", lambda: [data / "app-index"])
+    monkeypatch.setattr(hook, "_tool_key", lambda: data / "tool-key")
+    voice(world, monkeypatch)
+
+    def run(command, cwd=None):
+        monkeypatch.chdir(cwd or world.home)
+        return hook.decide("Bash", {"command": command}, "s", str(cwd or world.home))[0]
+    return run
+
+
+@pytest.mark.parametrize("command", [
+    "rg DECOY ~/.local/share", "cd ~/.local/share && rg DECOY", "find ~ -name '*.pdf'", "find . -type f",
+    "grep -r x ~", "grep -rn x .", "egrep -Ri x ~/.local", "rg --hidden x", "rg -uu x ~", "ls -laR", "tree -a",
+    "sudo find / -name x", "fd -H x ~", "find ~/.local/share/agentvoice -type f", "x=1; ls && find ~"])
+def test_a_broad_search_from_above_is_asked_about_at_trusted(broad, asked, command):
+    """Mutation: _broad_search out of decide()."""
+    assert broad(command) == "asked"
+
+
+@pytest.mark.parametrize("command", [
+    "rg x", "rg --hidden x", "grep -rn x .", "find . -name '*.py'", "ls -laR", "tree -a", "fd -H x", "find src",
+    "grep -r x src", "git grep x", "rg x src | head", "find ../p -type f", "ag x"])
+def test_and_never_inside_a_project(broad, asked, command):
+    assert broad(command, hook.Path.home() / "Projects" / "p") == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    "rg x", "ls -la", "ls -R", "tree", "tree -a -L 2", "find . -maxdepth 2", "find ~/Projects -name x",
+    "grep x notes.txt", "fd x", "du -sh ~"])
+def test_nor_for_what_does_not_get_there_from_home(broad, asked, command):
+    assert broad(command) == "allow"

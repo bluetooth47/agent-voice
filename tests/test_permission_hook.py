@@ -17,6 +17,10 @@ import pytest
 import cardhelp
 import permission_hook as hook
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 
 

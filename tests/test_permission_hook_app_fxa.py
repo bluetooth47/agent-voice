@@ -36,6 +36,10 @@ import permission_hook as hook
 from test_permission_hook_app_changes import (  # noqa: F401  (fixtures)
     _later_layers_aside, argv, asked, theo, visualizer, world)
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 LEVELS = ("ask", "edits", "trusted")
 OUT = "out of reach"
 

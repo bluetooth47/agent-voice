@@ -3290,6 +3290,71 @@ def shared_refusal(tool_name, tool_input, cwd=None) -> str:
         return f"the shared “Never touch” list could not be checked ({type(e).__name__})"
 
 
+#: Programs that go through a folder and everything under it, with how each is
+#: told to look in hidden folders (None: it always does) and how deep to go.
+#: grep and ls only with a flag for it.
+_BROAD = {"find": (None, ("-maxdepth",)), "grep": (None, ()),
+          "rg": (("--hidden", "-.", "-uu", "-uuu"), ("-d", "--max-depth", "--maxdepth")),
+          "fd": (("--hidden", "-H", "-u", "-uu"), ("-d", "--max-depth")),
+          "tree": (("-a",), ("-L",)), "ls": (("-a", "-A", "--all", "--almost-all"), ()),
+          "ag": (("--hidden", "-u"), ("--depth",)), "ack": (None, ())}
+_BROAD_NAMES = {"egrep": "grep", "fgrep": "grep", "zgrep": "grep", "fdfind": "fd", "ripgrep": "rg"}
+
+
+def _has_flag(words, flags) -> bool:
+    """Whether one of `flags` is among a command's words, one-letter ones also
+    among several written together (`-laR`)."""
+    return any(w == f or len(f) == 2 and re.fullmatch(r"-[A-Za-z.]+", w) and f[1] in w[1:]
+               for w in words for f in flags)
+
+
+def _broad_search(tool_name, tool_input, cwd=None) -> str:
+    """Why this shell command would go through Agent Voice's private files by
+    accident: a search or a listing of everything under a folder that holds
+    them, which names none of them. "" when it would not, or none is seen.
+
+    To stop accidents, no more (the person's decision, 2026-12-27): the plain
+    programs with a plain folder, or the one it runs in. Not seen: a folder in a
+    variable or a pattern, a script, another program, `cp -r` and `tar`."""
+    try:
+        for cmd in _shell_commands(tool_name, tool_input) or ():
+            here = _here(cwd)
+            for c in shell_reader.read(cmd):
+                words = _carried(c.words) or c.words
+                if not words:
+                    continue
+                if words[0] in ("cd", "pushd"):
+                    to = next((w for w in words[1:] if not w.startswith("-")), "~")
+                    here = [os.path.join(h, os.path.expanduser(to)) for h in here]
+                    continue
+                name = os.path.basename(words[0])
+                name = _BROAD_NAMES.get(name, name)
+                if name not in _BROAD \
+                        or name == "grep" and not _has_flag(words, ("-r", "-R", "--recursive")) \
+                        or name == "ls" and not _has_flag(words, ("-R", "--recursive")):
+                    continue
+                hidden, depths = _BROAD[name]
+                deep = next((int(words[i + 1]) for i, w in enumerate(words[:-1])
+                             if w in depths and words[i + 1].isdigit()), None)
+                named = [p for w in words[1:] if not w.startswith("-") and shell_reader.HOLE not in w
+                         for h in here for p in [os.path.join(h, os.path.expanduser(w))]
+                         if os.path.exists(p)]
+                for folder in named or here:
+                    for private in (*_stores(), _trash(), _tool_key()):
+                        real, at = os.path.realpath(private), os.path.realpath(folder)
+                        if not os.path.lexists(real) or not _in_folder(real, Path(at)):
+                            continue
+                        way = os.path.relpath(real, at).split("/")
+                        if (deep is None or len(way) <= deep) and (
+                                hidden is None or _has_flag(words, hidden)
+                                or not any(x.startswith(".") and x != "." for x in way)):
+                            return (f"this goes through everything under {at[:200]}, and Agent Voice's "
+                                    "private files are in there")
+        return ""
+    except Exception:  # noqa: BLE001 -- a help against accidents, not a guard
+        return ""
+
+
 def _listed_command(cmd: str, cwd, never: list[str]) -> str:
     """Why this shell command names a listed place, "" when none is seen to: a
     reading of its words, as every check of a command here is. One that hides
@@ -3297,7 +3362,6 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
     if not never:
         return ""
     import apprules
-    import shell_reader
     judge = apprules.Judge([{"paths.never": never}], apprules.Ctx({"id": ""}, "/", ""))
     words: dict[str, None] = {}
     try:
@@ -4671,7 +4735,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     why = browser_consequence(tool_name, tool_input)
     if why:
         return _ask(tool_name, tool_input, note=why, announce=True)
-    why = orders_write(tool_name, tool_input)
+    why = orders_write(tool_name, tool_input) or _broad_search(tool_name, tool_input, cwd)
     if why:
         return _ask(tool_name, tool_input, note=why, session="")
     # The fingerprint key, read: asked at every level, like a write to the

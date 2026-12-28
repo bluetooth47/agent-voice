@@ -4,8 +4,6 @@ test_app_rules_held.py."""
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 import unicodedata
 
 import apprules
@@ -15,7 +13,6 @@ import pytest
 
 NEVER = [{"paths.never": ["~/taxes", "~/diary.md"]}]
 ONLY = [{"paths.only": ["~/work"]}]
-needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="what a search reaches is ripgrep's to list")
 
 
 @pytest.fixture
@@ -172,7 +169,6 @@ def test_names_only_opens_nothing_and_still_lists(home):
     assert judge(home, sets, "read", "a.txt") == apprules.NAMES_ONLY
     assert judge(home, sets, "write", "a.txt", tool="Edit") == apprules.NAMES_ONLY
     assert judge(home, sets, "search", "a.txt", tool="mcp__agentvoice-app__index_search")
-    assert judge(home, sets, "search", tool="Grep", given={"pattern": "x"})
     assert judge(home, sets, "list", "a.txt", tool="mcp__agentvoice-app__index_search") == ""
     assert judge(home, sets, "write", "a.txt", tool="Write") == ""
     assert judge(home, [{"files.contents": "inside"}], "read", "a.txt") == ""
@@ -187,7 +183,6 @@ def test_a_file_past_the_limit_is_refused_and_none_uncounted(home):
         return len(set(seen)) <= 2
     for f, ok in (("a.txt", True), ("a.txt", True), ("sub/b.txt", True), ("../other/c.txt", False)):
         assert (judge(home, sets, "read", f, opened=opened) == "") is ok, f
-    assert judge(home, sets, "search", tool="Grep", given={"pattern": "x"})
     assert judge(home, sets, "search", "a.txt", tool="mcp__agentvoice-app__index_search") == ""
     for broken in (None, lambda p: 1, lambda p: None, lambda p: 1 / 0):
         assert judge(home, sets, "read", "a.txt", opened=broken)
@@ -283,109 +278,13 @@ def test_a_listed_folder_not_wholly_seen_holds_any_second_name(home, monkeypatch
     assert judge(home, NEVER, "read", "c.txt")
 
 
-# --- the searches of voice agents and format 1, by exclusions' own listing ------------------
+# --- searches ------------------------------------------------------------------------------
 
-def search(home, tool, sets=NEVER, cwd=None, **given):
-    return apprules.judge(sets, "list" if tool == "Glob" else "search", [],
-                          ctx(home, tool, given, cwd=cwd))
-
-
-@needs_rg
-def test_a_search_from_above_or_through_a_link_is_refused(home):
-    """Mutation: Judge._searches returning at once."""
-    (home / "work" / "link").symlink_to(home / "taxes")
-    (home / "up").symlink_to(home)
-    for given in ({"path": str(home)}, {"path": "~"}, {"path": ".."}, {"path": str(home / "up")},
-                  {"path": str(home / "taxes")}, {"path": str(home / "work" / "link")},
-                  {"path": str(home / "taxes" / "2025" / "sum.txt")},
-                  {"path": str(home), "glob": "#x"}, {"path": str(home), "glob": "*.txt"}):
-        assert search(home, "Grep", pattern="x", **given), given
-    for given in ({"path": str(home), "pattern": "**/*"}, {"pattern": f"{home}/**"},
-                  {"pattern": "~/taxes/*"}, {"path": str(home), "pattern": "#x"},
-                  {"pattern": f"{home}/#x"}, {"pattern": f"{home}/{{taxes,x}}/**"},
-                  {"path": str(home), "pattern": "taxes/2025/*"}, {"pattern": "../taxes/*"},
-                  {"path": str(home), "pattern": "!x"}, {"pattern": "link/**/*"},
-                  {"pattern": f"{home}/taxes/2025/sum.txt"}, {"pattern": "~/!{a/b}"},
-                  {"path": f"{home}/work/link/..", "pattern": "**/*.txt"}):
-        assert search(home, "Glob", **given), given
-
-
-@needs_rg
-def test_a_search_beside_a_listed_place_is_free_and_needs_no_listing(home, monkeypatch):
-    def listed(*a):
-        raise AssertionError("listed")
-    monkeypatch.setattr(exclusions, "_listing", listed)
-    for given in ({"path": str(home / "work")}, {}, {"path": str(home / "other"), "glob": "*.py"}):
-        assert search(home, "Grep", pattern="x", **given) == "", given
-    assert search(home, "Glob", pattern="**/*.txt") == ""
-
-
-@needs_rg
-def test_a_listed_file_under_a_second_name_is_found_by_a_search(home):
-    os.link(home / "taxes" / "2025" / "sum.txt", home / "work" / "sub" / "copy.txt")
-    assert search(home, "Grep", pattern="x")
-    assert search(home, "Glob", pattern="**/*.txt")
-    assert search(home, "Grep", pattern="x", path=str(home / "other")) == ""
-
-
-@needs_rg
-def test_a_search_too_big_to_check_is_refused(home, monkeypatch):
-    monkeypatch.setattr(exclusions, "FILE_CAP", 1)
-    assert search(home, "Grep", sets=[{"paths.only": ["~"]}], pattern="x", path=str(home))
-
-
-def test_a_search_without_ripgrep_is_refused(home, monkeypatch):
-    monkeypatch.setenv("PATH", "")
-    assert search(home, "Grep", pattern="x", path=str(home))
-
-
-@pytest.mark.parametrize("given", [{"path": 7}, {"glob": ["x"]}, {"type": 1}])
-def test_a_search_that_is_not_plain_is_refused(home, given):
-    assert search(home, "Grep", pattern="x", **given)
-    assert search(home, "Glob", **{"pattern": "*", **given})
-
-
-@needs_rg
-def test_random_searches_return_nothing_listed(home):
-    """What a search let through really lists, by the two ways its folder and
-    pattern may be split, held to the list. Mutation: exclusions.reach listing
-    only the first of its folders."""
-    import random
-    rng = random.Random(7)
-    (home / "work" / "link").symlink_to(home / "taxes")
-    (home / "other" / "x@(y").symlink_to(home / "taxes")
-    (home / "other" / "a\\b").symlink_to(home / "taxes")
-    bits = ["taxes", "work", "other", "2025", "link", "x@(y", "a\\b", "*", "**", "#x", "!x", "..", ".",
-            "{taxes,work}", "[t]axes", "?axes", "sum.txt", "*.txt", "", "!{a", "b}", "{a/b,taxes}"]
-    let = 0
-    for _ in range(400):
-        path = rng.choice([home, home / "work", home / "other", f"{home}/work/link/..",
-                           f"{home}/other/x@(y/..", home / "work" / "sub"])
-        pattern = "/".join(rng.choice(bits) for _ in range(rng.randint(1, 3)))
-        if rng.random() < .4:
-            pattern = f"{home}/{pattern}"
-        if not pattern or search(home, "Glob", path=str(path), pattern=pattern):
-            continue
-        let += 1
-        for root, glob in splits(str(path), pattern):
-            got = subprocess.run(["rg", "--files", "--hidden", "--no-ignore", "--no-config",
-                                  "--glob", glob], cwd=root, capture_output=True, text=True).stdout
-            for f in got.splitlines():
-                real = os.path.realpath(os.path.join(root, f))
-                assert not real.startswith(str(home / "taxes")), (str(path), pattern, root, glob, f)
-    assert let > 40
-
-
-def splits(path, pattern):
-    """(folder, glob) as Claude Code splits an absolute pattern: before the
-    first name with a wildcard; the folder tidied as it tidies one."""
-    root = os.path.normpath(path)
-    if pattern.startswith("/"):
-        names = pattern.split("/")
-        n = next((i for i, s in enumerate(names) if any(c in s for c in "*?[{")), len(names) - 1)
-        root, pattern = os.path.normpath("/".join(names[:n]) or "/"), "/".join(names[n:])
-    if os.path.isdir(root) and pattern:
-        yield root, pattern
+@pytest.mark.parametrize("tool", ["Glob", "Grep"])
+def test_a_programs_own_search_is_never_let_through(home, tool):
+    """Refused by name before it gets here; nothing here predicts one either."""
+    for sets in (NEVER, ONLY, [{"files.limit": 5}]):
+        assert apprules.judge(sets, "search", [str(home / "work")], ctx(home, tool, {"pattern": "x"}))
 
 
 def test_a_checker_answers_as_judge_path_does(home):

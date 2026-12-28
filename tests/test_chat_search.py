@@ -46,6 +46,10 @@ import permission_hook
 from chats import ChatStore
 from collab import Task
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 
 #: The rare word every chat below holds, and the words only one chat holds.
