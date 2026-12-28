@@ -72,10 +72,14 @@ def test_no_box_no_agent(world, monkeypatch, broken):  # noqa: F811
     Mutation: in _send_focused, go on to _send_acp after Refused."""
     a, started = launch(world, monkeypatch)
 
+    tried = []
+
     def cannot(*_, **__):
+        tried.append(1)
         raise broken
     monkeypatch.setattr(box, "_prepare", cannot)
     refused(a)
+    assert tried, "refused for the box, and nothing before it"
     assert started == []
 
 
@@ -359,6 +363,8 @@ def test_a_picture_it_made_is_saved_from_agys_own_folder(home, tmp_path, monkeyp
     os.utime(brain / "chat/old.jpg", (1, 1))
     began = time.time() - 1
     (brain / "chat/red square_1.jpg").write_bytes(jpg)
+    for i in range(20):
+        (brain / f"chat/{i}.txt").write_text("notes of its own")
     (brain / "chat/notes.jpg").write_text("not a picture at all")
     (brain / "chat/link.jpg").symlink_to(brain / "chat/old.jpg")
     s.pictures(brain, save, began)
@@ -642,10 +648,37 @@ def test_the_watchdog_ends_the_box(world, monkeypatch):  # noqa: F811
     turn(world, monkeypatch, during=fire)
 
 
+@pytest.mark.parametrize("reason", ["cancelled", "max_tokens", "refusal", None])
+def test_a_turn_agy_cut_short_saves_nothing(world, monkeypatch, reason):  # noqa: F811
+    """Mutation: take any answer to session/prompt for a finished turn."""
+    real = AcpProc
+
+    def cut(lines):
+        new = '"stopReason": ' + json.dumps(reason)
+        out = [x.replace('"stopReason": "end_turn"', new) for x in lines]
+        assert out != lines
+        return real(out)
+    monkeypatch.setattr(sys.modules[__name__], "AcpProc", cut)
+    out, b = turn(world, monkeypatch)
+    assert "stopped before it finished" in out[-1].error
+    assert "collect" not in b.log and not any(c.done for c in out)
+
+
+def test_a_box_not_seen_to_end_is_closed_when_it_has(world, monkeypatch):  # noqa: F811
+    """Else its chat's lock would refuse every later call of that asker."""
+    waits = [False, False, True]
+    b = box.Box("u", [], Path("/nowhere/a"), Path("/nowhere/b"), [], None, None, None, None, None, "", "")
+    said = []
+    b.stop, b.close = lambda: said.append("stop"), lambda: said.append("close")
+    b.ended = lambda wait_s=0: waits.pop(0)
+    b.close_later()
+    assert said == ["stop", "stop", "close"]
+
+
 def test_a_box_not_seen_to_end_saves_nothing(world, monkeypatch):  # noqa: F811
     out, b = turn(world, monkeypatch, ends=False)
     assert "could not be shown to have ended" in out[-1].error
-    assert "collect" not in b.log and "close" not in b.log
+    assert "collect" not in b.log and "close" not in b.log and b.log[-1] == "later"
 
 
 @pytest.mark.parametrize("code,said", [(agy_guard.NO_GUARD, "check on its tools"),
@@ -740,6 +773,15 @@ def test_the_disclosure_says_what_is_not_held():
     assert ag.Antigravity.app_brief() == focused.BRIEF and "Google sign-in" in focused.BRIEF
     assert ag.Antigravity.app_line() == focused.LINE == "Held to its folders only"
     assert ag.Antigravity.app_disclosure() == text
+
+
+def test_the_report_asks_by_these_names(monkeypatch):
+    """appreport takes each by name, and reads a missing app_problem as no
+    problem at all."""
+    monkeypatch.setattr(box, "why_not", lambda: "no box here")
+    assert ag.Antigravity.app_problem() == "no box here"
+    for name in ("app_line", "app_brief", "app_disclosure"):
+        assert isinstance(getattr(ag.Antigravity, name)(), str), name
 
 
 def record(name):

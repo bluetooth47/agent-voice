@@ -548,6 +548,12 @@ class Box:
             if held is not None:
                 os.close(held)
 
+    def close_later(self) -> None:
+        """`close`, once it is seen to have ended, however long that takes."""
+        while not self.ended(30):
+            self.stop()
+        self.close()
+
     def close(self) -> None:
         _remove(self.room)
         _remove(self.stage)
@@ -596,26 +602,24 @@ class _Saver:
                 dirs.clear()
             for n in names:
                 at = os.path.join(top, n)
-                st = os.lstat(at)
-                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 \
-                        and st.st_mtime >= began and 0 < st.st_size <= PICTURE_MAX:
-                    found.append((st.st_mtime, at))
-        for _, at in sorted(found)[:10]:
-            try:
-                with _open_plain(at) as f:
-                    head = f.read(12)
-            except OSError:
-                continue
-            ext = next((x for m, x in _PICTURES.items() if head.startswith(m)), "")
-            if not ext or (ext == ".webp" and head[8:12] != b"WEBP"):
-                continue
+                try:
+                    with _open_plain(at) as f:
+                        st, head = os.fstat(f.fileno()), f.read(12)
+                except OSError:
+                    continue
+                ext = next((x for m, x in _PICTURES.items() if head.startswith(m)), "")
+                if ext and (ext != ".webp" or head[8:12] == b"WEBP") \
+                        and st.st_mtime >= began and st.st_size <= PICTURE_MAX:
+                    found.append((st.st_mtime, at, ext))
+        for _, at, ext in sorted(found):
             stem = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(os.path.basename(at))[0])[:60]
             stem = f"{time.strftime('%Y-%m-%d')}-{stem.strip('-') or 'picture'}"
-            for n in range(1, 100):
-                to = os.path.join(folder, stem + (f"-{n}" if n > 1 else "") + ext)
-                if not os.path.lexists(to):
-                    self.one(at, to)
-                    break
+            to = next((p for p in (os.path.join(folder, stem + (f"-{n}" if n > 1 else "") + ext)
+                                   for n in range(1, 100)) if not os.path.lexists(p)), "")
+            if to:
+                self.one(at, to)
+            else:
+                self._no(os.path.join(folder, stem + ext), "too many have that name")
 
     def _no(self, path: str, why: str) -> None:
         self.not_saved.append(f"{path}: {why}")

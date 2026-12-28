@@ -94,6 +94,9 @@ class FakeBox:
     def close(self):
         self.log.append("close")
 
+    def close_later(self):
+        self.log.append("later")
+
 
 def boxed(monkeypatch, **kw):
     """Every box from now on is a FakeBox; the list of them."""

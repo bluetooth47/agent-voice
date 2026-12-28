@@ -453,6 +453,9 @@ class Antigravity(Adapter):
                 box.stop()
                 if box.ended():
                     box.close()
+                else:
+                    # Its folders and its chat's lock stay until it has ended.
+                    threading.Thread(target=box.close_later, daemon=True).start()
             focused.record(self.named, did.items(), words=_keeps_words())
             self._drop_scratch()
 
@@ -675,6 +678,10 @@ class Antigravity(Adapter):
             "sessionId": sid,
             "prompt": [{"type": "text", "text": self.with_preamble(text)}]})
         if done is None:
+            return
+        if self._box is not None and done.get("stopReason") != "end_turn":
+            # Cut short on agy's side: what it wrote may be half of something.
+            yield Chunk(error="Antigravity stopped before it finished, so nothing it wrote was saved")
             return
         if turn["denied"] and not turn["heard"]:
             what = turn["denied"][-1]
