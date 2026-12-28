@@ -8410,6 +8410,7 @@ class Daemon:
         agents may be another agent's; the microphone's own state is kept
         apart in `_mic_shown`, and each agent's activity is its own.
         """
+        import hold
         mic = self._mic_shown[0] if self.crew_mode else str(payload.get("state", "off"))
         hearing = mic in ("capture", "transcribing", "followup")
         who = str(payload.get("who", "") or "")
@@ -8444,6 +8445,7 @@ class Daemon:
             "for": self.collab.working_for(main) if main.busy else "",
             "hearing": hearing and who in ("", main.id),
             "problem": "" if program else (payload.get("posture") or ""),
+            "waits": hold.seen_waiting("main"),
         }]
         unheard = dict(getattr(self.pipe, "unheard", {}) or {})
         agents = getattr(self.cfg, "agents", None)
@@ -8465,6 +8467,7 @@ class Daemon:
                 "for": self.collab.working_for(p) if p is not None and p.busy else "",
                 "hearing": hearing and who == spec["id"],
                 "problem": unheard.get(name, "") or (p.problem if p is not None else ""),
+                "waits": hold.seen_waiting(spec["id"]),
             })
         return out
 

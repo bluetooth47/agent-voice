@@ -1212,6 +1212,12 @@ Column {
     fontFamily: page.s.fontFamily
   }
 
+  // What waits for the person comes before everything else here.
+  HeldList {
+    s: page.s
+    held: page.report !== null && page.report.hold ? page.report.hold : null
+    onSettled: { page.s.store.reload(); soon.restart() }
+  }
   KeptNotice {
     objectName: "revokeWarning"
     words: page.s.folders.appWarning

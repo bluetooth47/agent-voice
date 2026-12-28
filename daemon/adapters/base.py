@@ -571,7 +571,7 @@ class Adapter(ABC):
         """preamble(), piece by piece, as (key, text): the one builder, so
         Communal → Preview (phase M15) shows exactly what is sent, and the
         preamble is these texts joined by blank lines. Keys: style, rules,
-        defaults, name, personality, instructions, skills, skill_text, clis,
+        defaults, name, waiting, personality, instructions, skills, skill_text, clis,
         notes, roster, where."""
         p = self.parts or {}
         out = [("style", SPOKEN_STYLE)] if self.spoken else []
@@ -583,6 +583,8 @@ class Adapter(ABC):
         # told everybody's name but its own.
         if p.get("name"):
             out.append(("name", name_line(p["name"])))
+        if p.get("waiting"):
+            out.append(("waiting", p["waiting"]))
         mine = (p.get("personality") or "").strip()
         if mine:
             out.append(("personality", personality_head(p.get("name") or "") + mine))

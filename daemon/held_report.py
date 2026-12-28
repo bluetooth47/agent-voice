@@ -118,7 +118,8 @@ def _item(item: str, saved, was, names: dict) -> dict:
                       f"{_LEVEL[level]} on {said}")
     if kind == "link":
         to = rest.split(">", 1)[1]
-        return _words("link", f"Link to {names.get(to) or to} ({to})", _link(was), _link(saved))
+        return {**_words("link", f"Link to {names.get(to) or to}", _link(was), _link(saved)),
+                "to": to, "toName": names.get(to) or to}
     if kind == "quarantine":
         return _words("quarantine", "Quarantine", "held apart", "let out")
     if kind == "communal":
@@ -154,7 +155,8 @@ def _link(link) -> str:
 
 
 def _words(kind: str, label: str, was: str, now: str) -> dict:
-    return {"kind": kind, "label": label, "was": was, "now": now}
+    # `to`, `toName`: whom a link reaches, so a page can gather links into one line.
+    return {"kind": kind, "label": label, "was": was, "now": now, "to": "", "toName": ""}
 
 
 def changes(cfg, now=None) -> list[dict]:
@@ -177,7 +179,8 @@ def changes(cfg, now=None) -> list[dict]:
                             "stops": not more.ok, "kind": "app", "label": label,
                             # Its own switch, with the warning, is the one yes to it.
                             "confirm": r["what"] != "ask-anyway",
-                            "was": said["was"] or "none", "now": said["now"] or "changed"})
+                            "was": said["was"] or "none", "now": said["now"] or "changed",
+                            "to": "", "toName": ""})
         elif slot[0] == "never":
             for path in more:
                 out.append({"id": item, "digest": digest, "who": held_settings.ALL,

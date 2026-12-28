@@ -395,6 +395,32 @@ def shared(entries) -> tuple[list | None, list]:
     return list(entries) + gone, gone
 
 
+TOLD = ("Some of what you may do is not switched on yet. It was changed outside Agent Voice's own "
+        "pages, or it is from before Agent Voice kept a record of what the person allowed, so it "
+        "waits for them to confirm it on the Application Agents page. Until then you work at the "
+        "permission level, and with the links and tools, they last confirmed. If something you need "
+        "is refused or missing, say that this is why and that nothing is lost. Don't try to change "
+        "it yourself. Never say a change to Agent Voice's settings is done before they have "
+        "confirmed it: it is saved, and waiting for them on that page.")
+
+
+def waits(agent_id) -> bool:
+    """Whether anything of this voice agent's, or of every agent's, is held."""
+    try:
+        from runtime import Config
+        record = _recorded()
+        got = held_settings.held(Config().saved_values(), record["grants"] if record else {})
+        return any(held_settings.who(i) in (agent_id or held_settings.MAIN, held_settings.ALL)
+                   for i in got)
+    except Exception:  # noqa: BLE001 -- only words; what counts is judged elsewhere
+        return False
+
+
+def note(agent_id) -> str:
+    """What the agent is told while something of its own waits, "" otherwise."""
+    return TOLD if waits(agent_id) else ""
+
+
 # --- what the daemon remembers until a write arrives -----------------------------------
 
 _guard = threading.Lock()
@@ -844,6 +870,19 @@ def _tighter(slot, before, after) -> bool:
         or _canon(_base(before["entry"])) != _canon(_base(after["entry"]))
 
 
+def open_list() -> None:
+    """Open the settings where the list is. Fixed words only."""
+    import subprocess
+
+    import announce
+    try:
+        announce._run(["omarchy-shell", "shell", "summon", "duaneoca.agentvoice",
+                       '{"page": "appagents"}'], stdin=subprocess.DEVNULL,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        announce.show(NOTICE)
+
+
 class _Follower:
     """The poll (appservices): lowers the record, and says once that something
     is held. Nothing depends on it to be held."""
@@ -855,6 +894,8 @@ class _Follower:
         self.last = None                # the record the last look would leave
         self.seen: set = set()          # digests the last look found held
         self.told: set = set()
+        self.opened = False
+        self.who: frozenset = frozenset()   # whose changes wait, as last looked
 
     def start(self, daemon) -> None:
         self.daemon = daemon
@@ -952,10 +993,21 @@ class _Follower:
         return waits
 
     def notice(self, now: _Now, record, waits: set) -> None:
-        held = {d for d, slot, _, _ in _held_now(now, record).values() if slot not in waits}
+        got = _held_now(now, record)
+        self.who = frozenset(i[4:] if i.startswith("app:") else held_settings.ALL if i == NEVER
+                             else held_settings.who(i) for i in got)
+        held = {d for d, slot, _, _ in got.values() if slot not in waits}
         new = (held & self.seen) - self.told        # there twice, so no change under way
         self.seen = held
         self.told &= held
+        if new and record is None and not self.opened and self.daemon is not None \
+                and getattr(self.daemon, "locked", True) is False:
+            # Nothing is confirmed at all: after an upgrade, or with the record
+            # gone. The list itself opens, once for each start.
+            self.opened = True
+            self.told |= held
+            open_list()
+            return
         # Not over a lock screen: it is said once the screen is unlocked. One
         # for everything found at once.
         if not new or self.daemon is None or getattr(self.daemon, "locked", True) is not False:
@@ -966,6 +1018,13 @@ class _Follower:
 
 
 FOLLOWER = _Follower()
+
+
+def seen_waiting(agent_id) -> bool:
+    """In the daemon: whether the last look found something of this agent's, or
+    of every agent's, held. For the status, which is published many times a
+    second and must read no file."""
+    return agent_id in FOLLOWER.who or held_settings.ALL in FOLLOWER.who
 
 
 def lower() -> None:

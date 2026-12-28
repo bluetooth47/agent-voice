@@ -362,6 +362,7 @@ def _confirmed_as_saved(request, monkeypatch):
     monkeypatch.setattr(hold, "counting", lambda values: dict(values))
     monkeypatch.setattr(hold, "judge", judge)
     monkeypatch.setattr(hold, "unconfirmed", lambda *a: [])
+    monkeypatch.setattr(hold, "waits", lambda agent_id: False)
 
 
 @pytest.fixture(autouse=True)

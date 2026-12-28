@@ -1,0 +1,257 @@
+import QtQuick
+import Quickshell.Io
+import qs.Commons
+import qs.Ui
+
+// The one list of what waits for the person ("hold and show", daemon/hold.py):
+// approvals, levels, links, switches and rules nobody confirmed on these pages.
+// Also the first list there is, after an upgrade or when the record of what
+// they confirmed is gone (`held.state` first, lost): then it says so, and that
+// nothing is lost.
+//
+// One group for each agent, the riskiest line first (the report's order), with
+// its links and its switches gathered into a line each: a list nobody can take
+// in protects nothing. Every word is the daemon's. An id stands beside a name,
+// so an entry made to look like a familiar agent shows what it is.
+//
+// What the person confirms is what is drawn: each id goes with the digest its
+// row carried, and one that changed meanwhile is refused as a whole.
+//
+//   HeldList { s: page.s; held: page.report.hold; onSettled: page.refresh() }
+Rectangle {
+  id: box
+
+  required property var s
+  // The report's `hold`: { state, why, limit, changes }.
+  property var held: null
+  signal settled()
+
+  readonly property var rows: held && Array.isArray(held.changes) ? held.changes : []
+  readonly property bool first: held !== null && (held.state === "first" || held.state === "lost")
+  readonly property var groups: grouped(rows)
+  property string trouble: ""
+  property string done: ""
+  readonly property bool busy: asker.running
+
+  function plain(v) { return typeof v === "string" ? v : "" }
+
+  // [{ who, name, stops, trusted, lines: [{ label, was, now }], ids }]
+  function grouped(list) {
+    var out = [], at = {}
+    list.forEach(function(r) {
+      if (!r || typeof r !== "object") return
+      if (at[r.who] === undefined) { at[r.who] = out.length; out.push({ who: r.who, name: plain(r.name) || r.who, stops: false, trusted: false, app: r.app === true, rows: [] }) }
+      var g = out[at[r.who]]
+      g.rows.push(r)
+      g.stops = g.stops || r.stops === true
+      g.trusted = g.trusted || plain(r.now).indexOf("Trusted") === 0
+    })
+    out.forEach(function(g) { g.lines = linesOf(g.rows) })
+    return out
+  }
+  // Links that allow the same, and switches that moved the same way, on one line.
+  function linesOf(list) {
+    var out = [], seen = {}
+    list.forEach(function(r) {
+      var key = r.kind === "link" || r.kind === "tool" || r.kind === "skill" ? r.kind + "|" + r.was + "|" + r.now : ""
+      var what = r.kind === "link" ? plain(r.toName) : plain(r.label)
+      if (key !== "" && seen[key] !== undefined) { seen[key].many.push(what); return }
+      var line = { kind: r.kind, label: plain(r.label), was: plain(r.was), now: plain(r.now), many: key !== "" ? [what] : [] }
+      if (key !== "") seen[key] = line
+      out.push(line)
+    })
+    return out
+  }
+  function lineLabel(l) {
+    return l.kind === "link" ? (l.many.length === 1 ? "Link to" : "Links to " + l.many.length + " agents")
+           : l.kind === "tool" ? (l.many.length === 1 ? "Tool" : l.many.length + " tools")
+           : l.kind === "skill" ? (l.many.length === 1 ? "Skill" : l.many.length + " skills") : l.label
+  }
+  function lineText(l) {
+    // With nothing recorded there is no "before" to show.
+    var moved = box.first || l.was === "" ? l.now : l.was + " → " + l.now
+    return l.many.length > 0 ? l.many.join(", ") + ": " + moved : moved
+  }
+  // Each id once, those the list can confirm (`confirm`: "Let my agents ask it
+  // anyway" is confirmed by its own switch, beside its warning).
+  function grantsOf(list, confirming) {
+    var out = [], seen = {}
+    list.forEach(function(r) {
+      if (seen[r.id] === true || (confirming && !list.some(function(o) { return o.id === r.id && o.confirm === true }))) return
+      seen[r.id] = true
+      out.push({ id: r.id, digest: r.digest })
+    })
+    return out
+  }
+
+  function send(op, list) {
+    var grants = grantsOf(list, op === "confirm")
+    if (asker.running || grants.length === 0) return
+    trouble = ""
+    done = ""
+    asker.line = JSON.stringify({ op: op, grants: grants }) + "\n"
+    asker.out = ""
+    asker.running = true
+    limit.restart()
+  }
+  function answered() {
+    limit.stop()
+    var d = null
+    try { d = JSON.parse(String(asker.out).trim().split("\n").pop()) } catch (e) { d = null }
+    if (d && d.ok === true) {
+      var write = d.write && typeof d.write === "object" ? d.write : {}
+      for (var key in write) if (s.store.guarded.indexOf(key) >= 0) s.put(key, write[key])
+      done = plain(d.said)
+    } else {
+      trouble = d && plain(d.why) !== "" ? d.why : "No clear answer came back. What is waiting is read again now."
+    }
+    settled()
+  }
+  Timer { id: limit; interval: 15000; onTriggered: asker.running = false }
+  Process {
+    id: asker
+    property string line: ""
+    property string out: ""
+    command: ["agentvoice", "app", "confirm"]
+    // Held open while the daemon checks it is this shell's own.
+    stdinEnabled: true
+    onStarted: { write(asker.line); asker.line = "" }
+    onRunningChanged: if (!running) Qt.callLater(box.answered)
+    stdout: StdioCollector { onStreamFinished: asker.out = String(text) }
+  }
+
+  objectName: "heldList"
+  width: parent ? parent.width : 0
+  visible: rows.length > 0 || trouble !== "" || (held !== null && held.state === "lost" && plain(held.why) !== "")
+  height: visible ? inside.implicitHeight + Style.space(24) : 0
+  radius: Style.cornerRadius
+  color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.06)
+  border.width: 1
+  border.color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.55)
+
+  Column {
+    id: inside
+    x: Style.space(14)
+    y: Style.space(12)
+    width: parent.width - x * 2
+    spacing: Style.space(10)
+
+    AppText {
+      s: box.s
+      font.pixelSize: Style.font.body
+      font.bold: true
+      text: box.first ? "Is this what you allow your agents?"
+            : box.groups.length === 1 ? "A change to " + box.groups[0].name + " is waiting for you"
+            : "Changes to " + box.groups.length + " agents are waiting for you"
+      Accessible.role: Accessible.Heading
+      Accessible.name: text
+    }
+    AppText {
+      s: box.s
+      text: !box.held ? "" : box.held.state === "first"
+            ? "Agent Voice now keeps its own record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Nothing is lost."
+            : box.held.state === "lost"
+            ? "Agent Voice lost its record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Your settings are still there."
+            : "These were not made on Agent Voice's own pages, so they don't count yet."
+    }
+    AppText { s: box.s; tone: "dim"; text: box.held && box.held.state === "lost" ? box.plain(box.held.why) : "" }
+
+    Grid {
+      id: grid
+      width: parent.width
+      readonly property int across: Math.max(1, Math.min(box.groups.length, Math.floor((width + columnSpacing) / (Style.space(300) + columnSpacing))))
+      columns: across
+      columnSpacing: Style.space(20)
+      rowSpacing: Style.space(14)
+      Repeater {
+        id: groupList
+        model: box.groups.length
+        delegate: Column {
+          id: group
+          required property int index
+          readonly property var g: box.groups[index] || ({ who: "", name: "", rows: [], lines: [] })
+          objectName: "held:" + g.who
+          width: (grid.width - grid.columnSpacing * (grid.across - 1)) / grid.across
+          spacing: Style.space(3)
+          Flow {
+            width: parent.width
+            spacing: Style.space(6)
+            AppText { s: box.s; width: Math.min(implicitWidth, group.width); font.bold: true; text: group.g.name }
+            AppText { s: box.s; tone: "dim"; width: Math.min(implicitWidth, group.width); text: group.g.who === "*" || group.g.who === group.g.name ? "" : group.g.who }
+            Pill {
+              text: group.g.stops ? "Not started" : group.g.trusted ? "Trusted" : ""
+              tone: "alert"
+              foreground: box.s.foreground
+              accent: box.s.accent
+              urgent: box.s.urgent
+              fontFamily: box.s.fontFamily
+            }
+          }
+          Repeater {
+            model: group.g.lines.length
+            delegate: AppText {
+              required property int index
+              readonly property var l: group.g.lines[index] || ({ kind: "", label: "", was: "", now: "", many: [] })
+              s: box.s
+              text: box.lineLabel(l) + ": " + box.lineText(l)
+            }
+          }
+          Flow {
+            width: parent.width
+            spacing: Style.space(14)
+            visible: box.groups.length > 1 || !box.first
+            TextLink {
+              objectName: "heldConfirm:" + group.g.who
+              visible: box.groups.length > 1 && box.grantsOf(group.g.rows, true).length > 0
+              text: "Confirm only this"
+              accessibleName: "Confirm only what is listed for " + group.g.name
+              enabled: !box.busy && box.s.serviceActive
+              foreground: box.s.foreground
+              accent: box.s.accent
+              onActivated: box.send("confirm", group.g.rows)
+            }
+            TextLink {
+              objectName: "heldUndo:" + group.g.who
+              text: box.first ? "Take these away" : "Put it back"
+              accessibleName: text + ": " + group.g.name
+              enabled: !box.busy && box.s.serviceActive
+              foreground: box.s.foreground
+              accent: box.s.accent
+              onActivated: box.send("undo", group.g.rows)
+            }
+          }
+        }
+      }
+    }
+
+    AppText { s: box.s; tone: "alert"; text: box.trouble; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+    Flow {
+      width: parent.width
+      spacing: Style.space(12)
+      visible: box.rows.length > 0
+      ActionButton {
+        id: all
+        objectName: "heldConfirmAll"
+        visible: box.grantsOf(box.rows, true).length > 0
+        text: box.busy ? "Saving…" : box.groups.length === 1 ? "Confirm" : "Confirm all " + box.groups.length
+        accessibleName: "Confirm everything in this list"
+        enabled: !box.busy && box.s.serviceActive
+        opacity: enabled ? 1 : 0.5
+        bordered: true
+        selected: true
+        foreground: box.s.foreground
+        accent: box.s.accent
+        fontFamily: box.s.fontFamily
+        onClicked: box.send("confirm", box.rows)
+      }
+      AppText {
+        s: box.s
+        width: Math.min(implicitWidth, parent.width)
+        height: Math.max(implicitHeight, all.visible ? all.height : 0)
+        verticalAlignment: Text.AlignVCenter
+        text: box.s.serviceActive ? "" : "Turn Agent Voice on first: only it can save this."
+      }
+    }
+    AppText { s: box.s; tone: "dim"; text: box.held ? box.plain(box.held.limit) : "" }
+  }
+}
