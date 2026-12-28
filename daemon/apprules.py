@@ -131,12 +131,21 @@ def shell_refusal(cfg, spec) -> str:
 
 # --- one value --------------------------------------------------------------------------
 
-def _paths(rule, value) -> bool:
-    import appsettings
-    if not isinstance(value, list) or len(value) > NEVER_MAX:
+#: A place written plainly, in letters that hide nothing: what a settings page
+#: takes (appsettings.path_problem), without loading it.
+_PLAIN = re.compile(r"~|~?(?:/(?!\.{1,2}(?:/|$))[^/\x00-\x1f\x7f]+)+")
+
+
+def plain_places(value) -> bool:
+    """Whether this is a list of places as a settings page would save it."""
+    if not isinstance(value, list) or len(value) > NEVER_MAX \
+            or not all(isinstance(p, str) and len(p) <= 512 and _PLAIN.fullmatch(p) for p in value) \
+            or len(set(value)) != len(value):
         return False
-    return all(isinstance(p, str) and (p == "~" or p.startswith(("~/", "/"))) and "\0" not in p
-               and not appsettings.path_problem(p) for p in value)
+    if all(p.isascii() for p in value):
+        return True
+    import appsettings
+    return not any(map(appsettings.path_problem, value))
 
 
 def _checked(rules) -> dict:
@@ -145,8 +154,8 @@ def _checked(rules) -> dict:
     for rule, v in rules.items():
         if rule not in RULES:
             raise Refused(f"the rule {str(rule)[:40]} is not one this Agent Voice knows")
-        ok = {"paths.never": lambda: _paths(rule, v), "paths.only": lambda: _paths(rule, v),
-              "paths.write": lambda: _paths(rule, [v]),
+        ok = {"paths.never": lambda: plain_places(v), "paths.only": lambda: plain_places(v),
+              "paths.write": lambda: plain_places([v]),
               "files.contents": lambda: isinstance(v, str) and v in ("names", "inside"),
               "files.limit": lambda: type(v) is int and v >= 1,
               "notes.write": lambda: isinstance(v, list) and all(

@@ -50,12 +50,15 @@ for a in view.listing.agents:
         import appsettings
         got = appsettings.change(a.id, json.dumps({"op": "start", "fingerprint": a.fingerprint}).encode(), "page")
         assert got["ok"], got
-        got = appsettings.change(a.id, json.dumps({"op": "set", "fingerprint": a.fingerprint,
-            "rev": got["rev"], "values": {"neverTouch": ["~/Documents/taxes"]}}).encode(), "page")
-        assert got["ok"], got
         e["rules"] = []
     entries.append(e)
 shell(entries, **({"neverTouch": ["~/secret"]} if fmt == 2 else {}))
+for a in view.listing.agents if fmt == 2 else ():
+    import appsettings
+    got = appsettings.change(a.id, json.dumps({"op": "set", "fingerprint": a.fingerprint,
+        "rev": appsettings.read(a.id, a.page, a.parts["settings"]).rev,
+        "values": {"neverTouch": ["~/Documents/taxes"]}}).encode(), "page")
+    assert got["ok"], got
 print(view.listing.agents[0].fingerprint)
 """
 HOOK = r"""

@@ -1394,13 +1394,15 @@ class Config:
         if raw == [] and isinstance(raw, list):
             return [], ""                   # nearly always, and nothing more to load
         import apprules
+        if apprules.plain_places(raw):
+            return list(raw), ""
         import appsettings
         if not isinstance(raw, list):
             return [], "neverTouch is not a list"
         if len(raw) > apprules.NEVER_MAX:
             return [], f"neverTouch holds more than {apprules.NEVER_MAX} places"
         why = appsettings.misfit({"part": "path-list", "key": "neverTouch"}, raw)
-        return ([], f"neverTouch: {why}") if why else (list(raw), "")
+        return [], f"neverTouch: {why or 'it holds something that is not a place'}"
 
     def notes_write_for(self, agent_id: str | None) -> bool:
         """Whether this agent may write notes through the notes tools (merged

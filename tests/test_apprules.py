@@ -316,3 +316,14 @@ def test_a_checkers_paths_each_have_their_own_time(home, monkeypatch):
     assert not check("work/a.txt").allowed
     monkeypatch.setattr(exclusions, "PATH_BUDGET_S", 2.0)
     assert check("work/a.txt").allowed
+
+
+def test_a_plain_place_is_what_a_settings_page_would_take():
+    """apprules reads a list without loading the settings page's checker: the two agree."""
+    import appsettings
+    part = {"part": "path-list", "key": "x"}
+    for p in ("~", "~/a", "/a/b c", "~/.ssh", "~/a..b", "~/...", "/", "a", "", "~a", "~/", "~/a/", "~//a", "~/./a",
+              "~/a/..", "/..", "~/a\n", "~/a\x7f", "~/é", "~/a\u200b", "/" + "x" * 511, "/" + "x" * 512, 7, None):
+        assert apprules.plain_places([p]) is (appsettings.misfit(part, [p]) == ""), ascii(p)
+    for v in ([], ["~/a", "~/a"], ["~/a"] * 1 + ["~/b"], [f"~/{i}" for i in range(65)], "~/a", None, ("~/a",)):
+        assert apprules.plain_places(v) is (appsettings.misfit(part, v) == ""), v
