@@ -1400,6 +1400,25 @@ def _path(path, ignore_file, cwd) -> Verdict:
     return _judge_one(m, path, here)
 
 
+def checker(ignore_file: str | os.PathLike | None = None, cwd: str | os.PathLike | None = None):
+    """judge_path for many paths: a function of one path that gives its
+    Verdict. The lists, and the links it meets, are read once, as this is
+    called; make a new one for each answer or batch. Each path has a
+    deadline of its own, and what cannot be judged is refused."""
+    try:
+        here = _cwd(cwd)
+        m = _matcher_or_refusal(ignore_file, time.monotonic() + PATH_BUDGET_S)
+    except (OSError, _Unusable):
+        m = _refuse("input", "Refused: the working folder cannot be found.")
+    if isinstance(m, Verdict):
+        return lambda path: m
+
+    def one(path) -> Verdict:
+        m.deadline = time.monotonic() + PATH_BUDGET_S
+        return _guarded(_judge_one, m, path, here)
+    return one
+
+
 # --- listing through ripgrep --------------------------------------------------
 
 def _too_large(root: str) -> Verdict:
@@ -1930,5 +1949,5 @@ __all__ = ["ALLOWED", "BUDGET_S", "CONTENT_SEARCH", "EDIT_TOOLS", "FILE_CAP", "F
            "AGENT_VOICE", "HARD_LINK", "HOMES", "IGNORE_FILE", "JUDGED_TOOLS", "LISTING",
            "NOTES_TOOLS", "PATH_BUDGET_S", "READ_TOOLS", "REGISTRY", "REGISTRY_MAX",
            "RULES", "SIGN_INS", "Verdict",
-           "WEB_TOOLS", "builtin_rules", "glob_flags", "glob_roots", "judge",
+           "WEB_TOOLS", "builtin_rules", "checker", "glob_flags", "glob_roots", "judge",
            "judge_content_search", "judge_glob", "judge_path"]

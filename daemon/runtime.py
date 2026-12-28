@@ -556,8 +556,9 @@ DEFAULTS = {
     # Agents page; defaults-only in the manifest, no TOML alias.
     "appAgentApprovals": [],
     # Places no agent may touch (the app agents v2 contract, section 4): up to
-    # 64 paths. What holds agents to it, and its control on the Communal
-    # page, come with the rules.
+    # 64 paths, set on Communal. The permission hook holds Claude Code's
+    # agents to it (apprules.py); every agent is told it. A list Omarchy cannot
+    # draw a control for, so defaults-only in the manifest; no TOML alias.
     "neverTouch": [],
     # Crew map teams (G1 item 21): [{"name": "...", "members": [...]}], at most
     # 16 teams, name 1 to 40 plain characters, members valid ids. Grants
@@ -741,9 +742,15 @@ class Config:
         # it: settings_readable() tells "read, all defaults" from "unread".
         self._entry_found = False
         self._ambiguous = False
+        #: Whether the file was read, or is not there: with no entry in it the
+        #: person has set nothing, which is not the same as not knowing.
+        self._shell_known = False
         self._twice = set()
         try:
             data = json.loads(SHELL_JSON.read_text(), object_pairs_hook=self._pairs)
+        except FileNotFoundError:
+            self._shell_known = True
+            return {}
         except Exception:
             return {}
         bar = data.get("bar") or {}
@@ -757,7 +764,9 @@ class Config:
                     # makes it say two things: a guard reading it closes.
                     self._ambiguous = (any(id(o) in self._twice for o in (data, bar, layout))
                                        or self._has_twice(entry))
+                    self._shell_known = True
                     return {k: v for k, v in entry.items() if k != "id"}
+        self._shell_known = True
         return {}
 
     def _has_twice(self, node) -> bool:
@@ -1373,6 +1382,25 @@ class Config:
         except OSError:
             return False
         return not present or getattr(self, "_entry_found", False)
+
+    def never_touch(self) -> tuple[list, str]:
+        """(the shared "never touch" list, why it cannot be used). It is kept
+        in shell.json alone, so only that file has to be readable. A list that
+        cannot be read whole is no list: whoever is held to it refuses."""
+        if self.source != "test" and (getattr(self, "_ambiguous", False)
+                                      or not getattr(self, "_shell_known", False)):
+            return [], "the settings can't be read"
+        raw = self._values.get("neverTouch", [])
+        if raw == [] and isinstance(raw, list):
+            return [], ""                   # nearly always, and nothing more to load
+        import apprules
+        import appsettings
+        if not isinstance(raw, list):
+            return [], "neverTouch is not a list"
+        if len(raw) > apprules.NEVER_MAX:
+            return [], f"neverTouch holds more than {apprules.NEVER_MAX} places"
+        why = appsettings.misfit({"part": "path-list", "key": "neverTouch"}, raw)
+        return ([], f"neverTouch: {why}") if why else (list(raw), "")
 
     def notes_write_for(self, agent_id: str | None) -> bool:
         """Whether this agent may write notes through the notes tools (merged
@@ -2945,7 +2973,9 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     if why:
         # The person's choices cannot be used: never on the defaults instead.
         return AppLaunch(why, code="choices")
-    why = appagents.rules_refusal(adapter, spec["settings"]["rules"])
+    import apprules
+    why = appagents.rules_refusal(adapter, spec["settings"]["rules"]) \
+        or apprules.shell_refusal(cfg, spec)
     if why:
         return AppLaunch(why, code="rule-not-held")
     if program == "claude":
@@ -2984,8 +3014,10 @@ def app_ready_spec(cfg, agent_id, fingerprint, program) -> tuple[dict | None, st
         return None, "its files are not the ones it was started with"
     if spec["agent"] != program:
         return None, "it is set to run on another program now"
+    import apprules
     why = spec["settings"]["why"] or appagents.rules_refusal(spec["agent"],
-                                                             spec["settings"]["rules"])
+                                                             spec["settings"]["rules"]) \
+        or apprules.shell_refusal(cfg, spec)
     return (None, why) if why else (spec, "")
 
 

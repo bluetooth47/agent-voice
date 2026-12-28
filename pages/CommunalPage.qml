@@ -165,6 +165,116 @@ Column {
     }
   }
 
+  // The shared "never touch" list (the app agents v2 contract, section 4). What
+  // holds agents to it is the permission hook (daemon/apprules.py), which reads
+  // it at every call. Written here alone.
+  SettingRow {
+    objectName: "communalNever"
+    width: parent.width
+    stacked: true
+    label: "Never touch"
+    hint: "Files and folders for no agent. Agents on Claude Code are refused them whatever their level; " +
+          "agents on other programs, tool servers, and shell commands that hide what they open are only told."
+    help: "A folder means everything in it, wherever a link to it is. It holds from an agent's next action, " +
+          "but an agent keeps what it has read already. A search too big to check against the list is refused. " +
+          "An application agent can have a list of its own as well, on its page."
+    foreground: page.s.foreground
+    fontFamily: page.s.fontFamily
+    Column {
+      width: parent.width
+      spacing: Style.space(6)
+      Text {
+        objectName: "neverProblem"
+        width: parent.width
+        visible: page.neverProblem !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: "This list can't be used (" + page.neverProblem + "), so agents on Claude Code can open, search and " +
+              "change no file until it is mended or cleared."
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      DangerButton {
+        objectName: "neverClear"
+        visible: page.neverProblem !== ""
+        text: "Clear the list"
+        question: "Really clear it? Every place on it opens up again."
+        confirmText: "Clear"
+        maxWidth: parent.width
+        foreground: page.s.foreground
+        urgent: page.s.urgent
+        fontFamily: page.s.fontFamily
+        onConfirmed: { page.neverNote = ""; page.s.put("neverTouch", []) }
+      }
+      Repeater {
+        model: page.neverProblem === "" ? page.neverRaw : []
+        delegate: Flow {
+          id: neverItem
+          required property var modelData
+          width: parent.width
+          spacing: Style.space(8)
+          Text {
+            width: Math.min(implicitWidth, parent.width)
+            wrapMode: Text.WrapAnywhere
+            textFormat: Text.PlainText
+            text: String(neverItem.modelData)
+            color: page.s.foreground
+            font.family: "monospace"
+            font.pixelSize: Style.font.caption
+          }
+          DangerButton {
+            objectName: "neverRemove"
+            text: "Remove"
+            tooltipText: "Let agents reach " + String(neverItem.modelData) + " again"
+            question: "Really let agents reach " + String(neverItem.modelData) + " again?"
+            confirmText: "Remove"
+            maxWidth: neverItem.width
+            foreground: page.s.foreground
+            urgent: page.s.urgent
+            fontFamily: page.s.fontFamily
+            onConfirmed: page.removeNever(String(neverItem.modelData))
+          }
+        }
+      }
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+        visible: page.neverProblem === ""
+        TextField {
+          id: neverField
+          objectName: "neverField"
+          width: Math.min(parent.width, Style.space(320))
+          placeholderText: "e.g. ~/Documents/taxes"
+          foreground: page.s.foreground
+          font.family: page.s.fontFamily
+          Accessible.name: "A file or folder no agent may touch"
+          onAccepted: if (page.addNever(text)) text = ""
+        }
+        ActionButton {
+          objectName: "neverAdd"
+          text: "Add"
+          bordered: true
+          focusable: true
+          foreground: page.s.foreground
+          fontFamily: page.s.fontFamily
+          onClicked: if (page.addNever(neverField.text)) neverField.text = ""
+        }
+      }
+      Text {
+        objectName: "neverNote"
+        width: parent.width
+        visible: page.neverNote !== ""
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: page.neverNote
+        color: page.s.urgent
+        font.family: page.s.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
   Process { id: opener }
 
   SettingRow {
@@ -250,6 +360,49 @@ Column {
       }
     }
   }
+  }
+
+  // --- Never touch -----------------------------------------------------------------------
+  readonly property var neverRaw: s.setting("neverTouch", [])
+  property string neverNote: ""
+  // Why one entry is not a place: what runtime.Config.never_touch refuses,
+  // since one bad entry stops every file tool.
+  function placeProblem(p) {
+    if (typeof p !== "string" || !/^(~|~\/.+|\/.*)$/.test(p)) return "a place starts with ~/ or /"
+    if (p.length > 512) return "it is too long"
+    if (/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(p))
+      return "it holds a character that can't be seen"
+    if (p === "/") return "that is everything on this computer"
+    if (p !== "~" && p.split("/").slice(1).some(function(x) { return x === "" || x === "." || x === ".." }))
+      return "write it plainly, with no .., // or / at the end"
+    return ""
+  }
+  readonly property string neverProblem: {
+    var raw = page.neverRaw
+    if (!Array.isArray(raw)) return "it is not a list"
+    if (raw.length > 64) return "it holds more than 64 places"
+    for (var i = 0; i < raw.length; i++) {
+      var why = page.placeProblem(raw[i])
+      if (why !== "") return "“" + String(raw[i]).slice(0, 60) + "”: " + why
+      if (raw.indexOf(raw[i]) !== i) return "it names a place twice"
+    }
+    return ""
+  }
+  function addNever(text) {
+    var p = String(text).trim()
+    if (p.length > 1) p = p.replace(/\/+$/, "")
+    if (p === "") { page.neverNote = "Type the file or folder first."; return false }
+    var why = page.placeProblem(p)
+    if (why === "" && page.neverRaw.indexOf(p) >= 0) why = "it is on the list already"
+    if (why === "" && page.neverRaw.length >= 64) why = "the list holds 64 places at most"
+    page.neverNote = why === "" ? "" : "Not added: " + why + "."
+    if (why !== "") return false
+    page.s.put("neverTouch", page.neverRaw.concat([p]))
+    return true
+  }
+  function removeNever(p) {
+    page.neverNote = ""
+    page.s.put("neverTouch", page.neverRaw.filter(function(x) { return x !== p }))
   }
 
   // --- Who gets it (M15) -----------------------------------------------------------------

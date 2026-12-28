@@ -3293,6 +3293,7 @@ class Daemon:
             crew = self.cfg.crew()
         except Exception:
             crew = None
+        never = self.cfg.never_touch()[0]
         for p in [main, *self.crew.values()]:
             agent = p.agent
             if agent is None or p.busy or not hasattr(agent, "preamble"):
@@ -3304,7 +3305,8 @@ class Daemon:
                 # An application agent is told only what its approved files
                 # say: no communal rules, no folder, and no roster, since it
                 # reaches nobody (G1 item 22 rows 4 and 31).
-                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False)
+                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False,
+                                          never=never)
             else:
                 reach = crew.reach(fid) if crew is not None else {}
                 mine = [a for a in live if a["id"] == fid or a["id"] in reach]
@@ -3316,7 +3318,7 @@ class Daemon:
                     index = (getattr(agent, "parts", None) or {}).get("notes") or {}
                 want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
                                           self.skills_off_for(p), self.takes_communal(p),
-                                          index)
+                                          index, never=never)
             if getattr(agent, "parts", None) == want:
                 continue
             try:
