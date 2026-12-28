@@ -45,6 +45,10 @@ import permission_hook as hook
 import runtime
 import tooldetect
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32

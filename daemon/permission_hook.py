@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -155,9 +156,13 @@ APP_TOOLS = {"index_search", "folder_list", "watch_add", "watch_list", "watch_st
 #: light a control or put a proposed value on screen and change nothing --
 #: a setting changes only on the person's own click -- and the daemon judges
 #: each (only the Guide's own turn, never over a card or a lock), so they
-#: are allowed at every level, Read-only included.
+#: are allowed at every level, Read-only included. `guide_search` reads a
+#: fixed list of Agent Voice's own guides (guide_search.py). For the Guide
+#: only: nobody else is handed the server, and decide() refuses its names to
+#: any other id.
 TOUR_PREFIX = "mcp__agentvoice-tour__"
-TOUR_TOOLS = {"targets", "show", "clear", "offer", "covered"}
+TOUR_TOOLS = {"targets", "show", "clear", "offer", "covered", "guide_search"}
+TOUR_DENIED = "Only the guide has this tool. Nothing was run."
 
 #: The Guide (walkthrough plan W5): a temporary agent that explains and
 #: points. Held to reading by refusal, never by a question: a card it raised
@@ -457,7 +462,8 @@ CREW_WORDS = ("agentvoice pass", "collab.py pass", "agentvoice chats share", "ag
 #: one (the daemon takes it from the settings page alone), however it is run.
 ORDERS_WORDS = ("agentvoice app revoke", "runtime.py app revoke",
                 "agentvoice app remove", "runtime.py app remove",
-                "agentvoice app change", "runtime.py app change", "cards.py change")
+                "agentvoice app change", "runtime.py app change", "cards.py change",
+                "cards.py confirm")
 
 #: Command text that copies a skill into an agent's folder or the communal
 #: one (phase M11): only the person assigns a skill (master plan, 7.3), so
@@ -713,10 +719,13 @@ def _command_forms(cmd: str) -> list[str]:
 #: what it runs underneath, `omarchy-shell shell setBarWidget
 #: duaneoca.agentvoice ...` (E2a review).
 _BAR_WRITE = re.compile(r"(?:\bbar set\b|setBarWidget).*duaneoca\.agentvoice")
+#: hold.py by a path into Agent Voice: its name alone is anybody's script.
+_HOLD = r"agent-?voice\S*/hold(?:\.py)?(?![\w.-])"
 #: The verbs that change which application agents are approved, as the CLI,
 #: as runtime.py, and as the module (`python3 -m runtime app revoke`).
 _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                           r"(?:revoke|remove|change)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
+                           r"(?:revoke|remove|change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|"
+                           + _HOLD)
 
 
 #: The modules behind the application agents' settings (_runs_store_module).
@@ -1516,20 +1525,22 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
               "app-index": "the index of your files",
-              "prompts": "what your agents are told, with what you chose for them"}
+              "prompts": "what your agents are told, with what you chose for them",
+              "confirmed": "Agent Voice's record of what you confirmed"}
 #: The modules behind the settings page, named by any agent.
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
-_PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                         r"change(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
-_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts)(?=/|$)")
+_PAGE_VERBS = re.compile(r"cards\.py (?:change|confirm)(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
+                         r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|" + _HOLD)
+_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
 
 
 def _stores() -> list[Path]:
     """The most guarded first: a call that reaches two is judged by that one. The two folders, and the one the programs' own prompts are handed over
     in (adapters/base.prompt_file): an application agent's ends with what the
-    person chose for it."""
-    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, RUNTIME_DIR / "prompts"]
+    person chose for it. And the record of what the person confirmed."""
+    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "confirmed",
+            RUNTIME_DIR / "prompts"]
 
 
 def _second_name(form: str, folders=None) -> list[str]:
@@ -1649,8 +1660,8 @@ def _store_words(cmd: str, cwd) -> set[str]:
             places = _shell_expand(folder, bases) if folder else bases
         except _Unjudged:
             # A folder of that name, somewhere this cannot tell: taken for the
-            # store, but for `prompts`, which is a word any project uses.
-            if name != "prompts":
+            # store, but for two words any project uses.
+            if name not in ("prompts", "confirmed"):
                 out.add(name)
             continue
         if any(d.name == name and _in_folder(os.path.join(got, name), d)
@@ -2051,6 +2062,10 @@ def _app_gate_unguarded() -> AppGate | None:
         why = appagents.rules_refusal(program, settings["rules"])
         if why:
             return _closed(why)
+    import apprules
+    why = apprules.shell_refusal(cfg, spec)
+    if why:
+        return _closed(why)
     own = spec.get("level") if spec.get("level") in LEVELS else "ask"
     if caller == PERSON_CALLER:
         return AppGate(spec=spec, caller=caller, level=own,
@@ -2288,10 +2303,11 @@ def _pidfd_pid(fd: int) -> int:
     return -1
 
 
-def _ask_once(token: str, sock: str, cli: int, launcher: int) -> str:
+def _ask_once(token: str, sock: str, cli: int, launcher: int, file: str = "") -> str:
     """One question to the launcher: "yes", "no", or "" when it could not be
     asked or believed (no socket, a listener that is not `launcher` alive,
-    another account, a reply that is neither)."""
+    another account, a reply that is neither). With `file` (a digest) that
+    file is counted as opened, and the answer is its number, or two."""
     import socket
     import struct
     conn = pidfd = None
@@ -2305,9 +2321,9 @@ def _ask_once(token: str, sock: str, cli: int, launcher: int) -> str:
         if uid != os.getuid() or pidfd is None or launcher <= 0 \
                 or _pidfd_pid(pidfd) != launcher:
             return ""
-        conn.sendall(token.encode("ascii") + b"\n")
+        conn.sendall(f"{token} {file}".strip().encode("ascii") + b"\n")
         reply = b""
-        while len(reply) <= len(INIT_YES) and not reply.endswith(b"\n"):
+        while len(reply) <= 16 and not reply.endswith(b"\n"):
             chunk = conn.recv(16)
             if not chunk:
                 break
@@ -2316,6 +2332,9 @@ def _ask_once(token: str, sock: str, cli: int, launcher: int) -> str:
         # answer as before it.
         if _pidfd_pid(pidfd) != launcher or _parent(cli) != launcher:
             return ""
+        if file:
+            return reply.decode("ascii").strip() if _NUMBERS.fullmatch(reply) else \
+                "no" if reply == INIT_NO else ""
         return "yes" if reply == INIT_YES else "no" if reply == INIT_NO else ""
     except Exception:  # noqa: BLE001 -- a mark that cannot be read is no mark
         return ""
@@ -2327,6 +2346,33 @@ def _ask_once(token: str, sock: str, cli: int, launcher: int) -> str:
                     close()
                 except OSError:
                     pass
+
+
+#: Which of the turn's files one is, and which of its asker's.
+_NUMBERS = re.compile(rb"[1-9][0-9]{0,3}(?: [1-9][0-9]{0,3})?\n")
+
+
+def _file_number(path: str) -> list[int]:
+    """Count `path` (a real path) as opened in this turn, by the daemon that
+    launched this agent: [which file of the turn it is] and, for one asked by
+    an application agent, which of that one's. [] when nobody can say."""
+    import hashlib
+    found = _launch()
+    if found is None or not _FP_WORD.fullmatch(found[0]) or not pidfd_supported():
+        return []
+    token, sock, cli, launcher = found
+    sock = sock or str(init_socket())
+    if not sock.startswith("/") or "\0" in sock or len(sock) > 107:
+        return []
+    file = hashlib.sha256(os.fsencode(path)).hexdigest()
+    deadline = time.monotonic() + INIT_WAIT_S
+    while True:
+        said = _ask_once(token, sock, cli, launcher, file)
+        if said not in ("", "no"):
+            return [int(n) for n in said.split()]
+        if said == "no" or time.monotonic() >= deadline:
+            return []
+        time.sleep(INIT_POLL_S)             # as many are asking as it reads at once
 
 
 def _init_verdict() -> tuple[str, str]:
@@ -3068,12 +3114,7 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         if not isinstance(ignore, str) or "\0" in ignore or (
                 ignore and not ignore.startswith("/")):
             return "this application agent's ignore file is not a plain absolute path"
-        # The matcher reads the secrets floor from this module (`import
-        # permission_hook`). Run as the hook, this module is __main__, and
-        # that import would run the whole file a second time (~10 ms a call):
-        # it is handed this one instead, the same lists.
-        if __name__ == "__main__":
-            sys.modules.setdefault("permission_hook", sys.modules[__name__])
+        _as_the_module()
         import exclusions
         if not isinstance(tool_name, str) or tool_name not in exclusions.JUDGED_TOOLS:
             shown = str(tool_name)[:80]
@@ -3113,11 +3154,13 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         return f"the excluded-paths check failed ({type(e).__name__}), so nothing was read"
 
 
-# --- the rules of its settings (the app agents v2 contract, section 4) -----------------
+# --- the rules the person set (the app agents v2 contract, section 4) -----------------
 #
-# Judged after excluded paths and before anything that can allow, for every
-# application agent with a rule. apprules.judge is the only judge; until the
-# rules box builds it, it refuses.
+# apprules.judge is the only judge. For an application agent, straight after
+# excluded paths and before anything that can allow: its own rules, those of
+# the application agent that asked it, and the shared "never touch" list. For
+# a voice agent, before anything can allow or ask: the shared list alone, and
+# with an empty one nothing is loaded and nothing changes.
 
 RULED = "a rule you set"
 #: What each tool does, in the judge's words. One that is not here touches no
@@ -3125,45 +3168,329 @@ RULED = "a rule you set"
 _RULE_KINDS = {"Read": "read", "NotebookRead": "read", "Glob": "list", "Grep": "search",
                **{t: "write" for t in PATH_SCOPED},
                **{CREW_PREFIX + t: "note" for t in CREW_WRITES},
-               APP_PREFIX + "index_search": "search", APP_PREFIX + "folder_list": "list",
+               APP_PREFIX + "index_search": "list", APP_PREFIX + "folder_list": "list",
                APP_PREFIX + "watch_add": "watch"}
+#: Agent Voice's own, which judge each thing they find in the daemon: here
+#: only that the rules can be read.
+_LOOKS_ITSELF = {APP_PREFIX + "index_search", APP_PREFIX + "folder_list"}
+#: The file tools that say something of a file that is there, or of its
+#: neighbours when it is not.
+_OPENERS = {"Read", "NotebookRead", "Edit", "MultiEdit", "NotebookEdit"}
 
 
-class _RuleCtx:
-    """What the judge is handed beside the paths."""
-    __slots__ = ("spec", "cwd", "tool", "tool_input")
+def _as_the_module() -> None:
+    """exclusions and apprules read this module by its name. Run as the hook it
+    is __main__, and importing it again would run the whole file a second time
+    (~10 ms a call): they are handed this one."""
+    if __name__ == "__main__":
+        sys.modules.setdefault("permission_hook", sys.modules[__name__])
 
-    def __init__(self, spec, cwd, tool, tool_input) -> None:
-        self.spec, self.cwd, self.tool, self.tool_input = spec, cwd, tool, tool_input
 
-    def opened(self, path) -> bool:
-        """Count this file against the turn's limit; True while within it.
-        Nothing counts them yet, so none is within it."""
-        return False
+def _hides(tool_name, gate) -> bool:
+    """Whether a refusal of this call must not tell a private file from one
+    that is not there: a file tool of an agent that finds files only through
+    Agent Voice (every one not of format 1)."""
+    return (gate is not None and isinstance(gate.spec, dict) and tool_name in _OPENERS
+            and gate.spec.get("format") != 1)
+
+
+def _hidden_denial() -> tuple[str, str]:
+    import apprules
+    return "deny", f"{apprules.HIDDEN}. Nothing was opened."
+
+
+def _openable(tool_name, tool_input, cwd) -> bool:
+    """Whether the file an opener names is a plain one that is there."""
+    import apprules
+    _as_the_module()
+    target = tool_input.get("notebook_path" if tool_name.startswith("Notebook") else "file_path") \
+        if isinstance(tool_input, dict) else None
+    return isinstance(target, str) and all(apprules.openable(target, f) for f in _here(cwd))
 
 
 def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why a rule the person set refuses this call; "" when none does. The
     switch over its file changes (`changes.allow`) is held here too."""
+    global _OPENS
+    _OPENS = ""
     try:
-        settings = gate.spec["settings"]
-        if tool_name in PATH_SCOPED and gate.spec.get("page") is not None:
+        import apprules
+        _as_the_module()
+        spec = gate.spec
+        settings = spec["settings"]
+        if tool_name in PATH_SCOPED and spec.get("page") is not None:
             import appsettings
-            part = appsettings.does_part(gate.spec["page"], "changes.allow")
+            part = appsettings.does_part(spec["page"], "changes.allow")
             if part is not None and settings["values"].get(part["key"]) is not True:
                 return f"“{part['label']}” is off, so it changes no file"
-        rules = settings["rules"]
         kind = _RULE_KINDS.get(tool_name)
-        if not rules or kind is None:
+        commands = _shell_commands(tool_name, tool_input) if kind is None else None
+        if kind is None and not commands:
             return ""
-        import apprules
-        paths = _places(tool_name, tool_input)
-        why = apprules.judge([rules], kind, paths, _RuleCtx(gate.spec, cwd, tool_name, tool_input))
-        return why if isinstance(why, str) else "the rule gave no answer"
+        sets, why = apprules.sets_for(gate.cfg, spec, gate.caller)
+        if why:
+            return why
+        for cmd in commands or ():
+            why = _listed_command(cmd, cwd, [p for s in sets for p in s.get("paths.never", ())])
+            if why:
+                return why
+        if commands or not any(map(apprules.restricts, sets)):
+            return ""
+        places = _ruled_places(tool_name, tool_input, kind)
+
+        def opened(path, free=()) -> bool:
+            # Its own number first, its asker's second, as the sets are.
+            got = _file_number(path)
+            asked = [i for i, s in enumerate(sets) if "files.limit" in s and i not in free]
+            return bool(asked) and all(i < len(got) and got[i] <= sets[i]["files.limit"]
+                                       for i in asked)
+        ends = set()
+        for folder in _here(cwd):
+            ctx = apprules.Ctx(spec, folder, tool_name, tool_input, opened, suggests=True)
+            why = apprules.judge(sets, kind, places, ctx)
+            if not isinstance(why, str):
+                return "the rule gave no answer"
+            if why:
+                return why
+            ends.update(ctx.ends)
+        if tool_name in _FILE_TOOLS and ends:
+            if len(ends) != 1:
+                return "it names more than one file"
+            _OPENS = ends.pop()
+        return ""
     except _Unjudged as e:
         return f"{e}, so its rules cannot be applied"
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
         return f"its rules could not be checked ({type(e).__name__})"
+
+
+def _ruled_places(tool_name, tool_input, kind) -> list[str]:
+    """What the rules judge of a call by a tool known here: for a file tool the
+    file it names, not its other words (a page range, a cell's id)."""
+    if tool_name in _LOOKS_ITSELF:
+        return []
+    places = _places(tool_name, tool_input)     # raises on one that is not text
+    if kind not in ("read", "write"):
+        return places
+    out: list[str] = []
+
+    def walk(value, key) -> None:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, k)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v, key)
+        elif key in PLACE_KEYS and value:
+            out.append(_tilde(value))
+    walk(tool_input, None)
+    return out
+
+
+def _named_places(tool_input) -> list[str]:
+    """For a tool of Claude Code's that is not known here: what it names that
+    could only be a place, by its key or by how it starts."""
+    out = []
+    for key, v in tool_input.items() if isinstance(tool_input, dict) else ():
+        for one in v if isinstance(v, (list, tuple)) else (v,):
+            if isinstance(one, str) and 0 < len(one) <= _PLACE_MAX and "\n" not in one and (
+                    key in PLACE_KEYS or re.search("file|path", str(key), re.IGNORECASE)
+                    or one.startswith(("/", "~/", "file:"))):
+                out += dict.fromkeys((one, _file_url_path(one) or one))
+    return out
+
+
+def shared_refusal(tool_name, tool_input, cwd=None) -> str:
+    """Why the shared "never touch" list refuses a voice agent this call; ""
+    when it does not. An empty list changes nothing."""
+    try:
+        kind = _RULE_KINDS.get(tool_name)
+        if kind == "note" or not isinstance(tool_input, dict):
+            return ""                       # refused later as unreadable
+        commands = _shell_commands(tool_name, tool_input) if kind is None else None
+        others = [] if kind or commands or tool_name in NO_EFFECT \
+            or str(tool_name).startswith("mcp__") else _named_places(tool_input)
+        if not (kind or commands or others):
+            return ""
+        from runtime import Config
+        never, why = Config().never_touch()
+        if why:
+            return f"the shared “Never touch” list can't be used ({why})" if kind else ""
+        if not never:
+            return ""
+        import apprules
+        _as_the_module()
+        for cmd in commands or ():
+            why = _listed_command(cmd, cwd, never)
+            if why:
+                return why
+        if commands:
+            return ""
+        places = _ruled_places(tool_name, tool_input, kind) if kind else others
+        for folder in _here(cwd):
+            why = apprules.judge([{"paths.never": never}], kind or "read", places,
+                                 apprules.Ctx({"id": ""}, folder, tool_name, tool_input,
+                                              suggests=True))
+            if why:
+                return why
+        return ""
+    except _Unjudged as e:
+        return f"{e}, so the shared “Never touch” list cannot be applied"
+    except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
+        return f"the shared “Never touch” list could not be checked ({type(e).__name__})"
+
+
+#: Programs that go through a folder and everything under it, with how each is
+#: told to look in hidden folders (None: it always does) and how deep to go.
+#: grep and ls only with a flag for it.
+_BROAD = {"find": (None, ("-maxdepth",)), "grep": (None, ()),
+          "rg": (("--hidden", "-.", "-uu", "-uuu"), ("-d", "--max-depth", "--maxdepth")),
+          "fd": (("--hidden", "-H", "-u", "-uu"), ("-d", "--max-depth")),
+          "tree": (("-a",), ("-L",)), "ls": (("-a", "-A", "--all", "--almost-all"), ()),
+          "ag": (("--hidden", "-u"), ("--depth",)), "ack": (None, ())}
+#: Those whose first plain word is a pattern.
+_PATTERN_FIRST = ("grep", "rg", "fd", "ag", "ack")
+_BROAD_NAMES = {"egrep": "grep", "fgrep": "grep", "zgrep": "grep", "fdfind": "fd", "ripgrep": "rg"}
+
+
+def _has_flag(words, flags) -> bool:
+    """Whether one of `flags` is among a command's words, one-letter ones also
+    among several written together (`-laR`)."""
+    return any(w == f or len(f) == 2 and re.fullmatch(r"-[A-Za-z.]+", w) and f[1] in w[1:]
+               for w in words for f in flags)
+
+
+def _after_pattern(args: list[str]) -> list[str]:
+    """The arguments of a grep or its like without the one it looks for: the
+    first plain word, unless a flag gives that."""
+    if any(w.startswith(("-e", "-f", "--regexp", "--file")) for w in args):
+        return args
+    first = next((i for i, w in enumerate(args) if not w.startswith("-")
+                  and args[i - 1:i] not in (["--search-path"], ["--base-directory"])), None)
+    return args if first is None else args[:first] + args[first + 1:]
+
+
+def _broad_search(tool_name, tool_input, cwd=None) -> str:
+    """Why this shell command would go through Agent Voice's private files by
+    accident: a search or a listing of everything under a folder that holds
+    them, which names none of them. "" when it would not, or none is seen.
+
+    To stop accidents, no more (the person's decision, 2026-12-27): the plain
+    programs with a plain folder, or the one it runs in. Not seen: a folder in a
+    variable or a pattern, a script, another program, `cp -r` and `tar`."""
+    try:
+        for cmd in _shell_commands(tool_name, tool_input) or ():
+            here = _here(cwd)
+            for c in shell_reader.read(cmd):
+                words = _carried(c.words) or c.words
+                if not words:
+                    continue
+                if words[0] in ("cd", "pushd"):
+                    to = next((w for w in words[1:] if not w.startswith("-")), "~")
+                    here = [os.path.join(h, os.path.expanduser(to)) for h in here]
+                    continue
+                name = os.path.basename(words[0])
+                name = _BROAD_NAMES.get(name, name)
+                if name not in _BROAD \
+                        or name == "grep" and not _has_flag(words, ("-r", "-R", "--recursive")) \
+                        or name == "ls" and not _has_flag(words, ("-R", "--recursive")):
+                    continue
+                hidden, depths = _BROAD[name]
+                deep = next((int(words[i + 1]) for i, w in enumerate(words[:-1])
+                             if w in depths and words[i + 1].isdigit()), None)
+                args = _after_pattern(words[1:]) if name in _PATTERN_FIRST else words[1:]
+                named = [p for w in args if not w.startswith("-") and shell_reader.HOLE not in w
+                         for h in here for p in [os.path.join(h, os.path.expanduser(w))]
+                         if os.path.exists(p)]
+                for folder in named or here:
+                    for private in (*_stores(), _trash(), _tool_key()):
+                        real, at = os.path.realpath(private), os.path.realpath(folder)
+                        if not os.path.lexists(real) or not _in_folder(real, Path(at)):
+                            continue
+                        way = os.path.relpath(real, at).split("/")
+                        if (deep is None or len(way) <= deep) and (
+                                hidden is None or _has_flag(words, hidden)
+                                or not any(x.startswith(".") and x != "." for x in way)):
+                            return (f"this goes through everything under {at[:200]}, and Agent Voice's "
+                                    "private files are in there")
+        return ""
+    except Exception:  # noqa: BLE001 -- a help against accidents, not a guard
+        return ""
+
+
+#: What runs the text it is given as an argument, or on its input.
+_RUNS_CODE = re.compile(r"(?:ba|da|z|k|fi|a)?sh|eval|source|xargs|ssh|su|awk|(?:python|pypy|node|deno|bun|perl|ruby|"
+                        r"lua|php)[\d.]*")
+
+
+def _listed_command(cmd: str, cwd, never: list[str]) -> str:
+    """Why this shell command names a listed place, "" when none is seen to: a
+    reading of its words, as every check of a command here is. One that hides
+    what it opens gets past it, and the Communal page says so."""
+    if not never:
+        return ""
+    import apprules
+    judge = apprules.Judge([{"paths.never": never}], apprules.Ctx({"id": ""}, "/", ""))
+    words, wild = {}, True
+    bare = _norm_slashes(_command_forms(cmd)[2])
+    try:
+        read = shell_reader.read(cmd)
+        wild = any(shell_reader.HOLE in w for c in read for w in (*c.words, *c.targets))
+        for c in read:
+            args = _carried(c.words) or c.words
+            name = shell_reader._base(args[0]) if args else ""
+            if _BROAD_NAMES.get(name, name) in _PATTERN_FIRST:
+                args = [args[0], *_after_pattern(args[1:])]
+            for w in (*args, *c.targets):
+                if shell_reader.HOLE in w:
+                    # What comes after is not known; the folder before it is.
+                    w = w[:w.index(shell_reader.HOLE)].rpartition("/")[0]
+                words[w] = None
+                if len(w.split()) == 1:     # docker's -v ./x:/y, curl's -F f=@x;type=y
+                    words.update(dict.fromkeys(re.split("[:;,]", w)))
+            # A command or code handed to what runs it: every word of it.
+            if _RUNS_CODE.fullmatch(name):
+                for text in (*args[1:], *c.texts):
+                    words.update(dict.fromkeys(re.split(r"[\s\"'`()\[\]{},;|&<>=]+", text)))
+                    words.update(dict.fromkeys(re.split(r"[\"'`()\n]", text)))
+        # Its plain words are all there by now; what is left is what holds a slash.
+        words.update(dict.fromkeys(w for chunk in bare.split() for w in _SHELL_BREAKS.split(chunk)
+                                   if "/" in w or w.startswith("~") or wild and _GLOB_CHARS.search(w)))
+    except (shell_reader.Unread, RecursionError):
+        words.update(dict.fromkeys(w for chunk in bare.split() for w in _SHELL_BREAKS.split(chunk)))
+    bases = list(_here(cwd))
+    for m in _CD.finditer(bare):
+        try:
+            bases = list(dict.fromkeys(bases + [os.path.normpath(t) for t in
+                                                _shell_expand(m.group(1), bases)]))
+        except _Unjudged:
+            continue
+        if len(bases) > _EXPAND_MOST:
+            return "its `cd`s name too many folders to check"
+    for word in words:
+        # --file=~/x, curl's @x and its file://
+        for one in dict.fromkeys(w for x in (word, word.partition("=")[2])
+                                 for w in (x, x.lstrip("@"), _file_url_path(x) or "")):
+            if one == "*" and not wild:
+                continue                    # quoted: a sum, or a pattern
+            if not one or one.startswith("-") or len(one) > _PLACE_MAX or "\0" in one:
+                continue
+            try:
+                alternatives = _braces(one)
+            except _Unjudged:
+                alternatives = [one]
+            for alt in alternatives:
+                if judge.names(re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", alt), bases):
+                    return f"{apprules.LISTED} ({one[:120]})"
+                try:
+                    places = _shell_expand(alt, bases)
+                except _Unjudged:
+                    continue
+                for at in places:
+                    why = judge("list", [at])
+                    if why in (apprules.LISTED, apprules.SLOW):
+                        return f"{why} ({one[:120]})"
+    return ""
 
 
 def _ruled_denial(why: str) -> tuple[str, str]:
@@ -3504,7 +3831,8 @@ def _file_url_path(value: str) -> str | None:
 
 def _places(tool_name: str, tool_input: dict) -> list[str]:
     """Every text argument of this call that could name a place (see
-    PLACE_ARGS), a `file:` URL as the path a browser would open. Refused
+    PLACE_ARGS), a `file:` URL as the path a browser would open too, but for a
+    file tool, which opens none. Refused
     (HPA), never skipped: a place argument -- one of the tool's PLACE_ARGS
     or PLACE_KEYS, at any depth -- that is present but not plain text; a
     place-shaped argument (those, a `url`, `paths`) longer than _PLACE_MAX
@@ -3512,6 +3840,8 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
     argument is judged as a place too, as written (no `~name` expanded),
     and is skipped when longer than _PLACE_MAX: a command, a prompt, the
     text a browser types (round 1)."""
+    # A file tool takes a plain path, as it stands (_odd_path refuses any other).
+    addresses = tool_name not in _FILE_TOOLS
     texts = set(TEXT_ARGS.get(tool_name, ()))
     named = PLACE_ARGS.get(tool_name, ())
     searched = set(named) if tool_name in SEARCHES else set()
@@ -3538,10 +3868,10 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
                 if key in shaped:
                     raise _Unjudged(_TOO_LONG)
                 return
-            url = _file_url_path(value)
+            url = _file_url_path(value) if addresses else None
             if url is not None:
-                value = url
-            elif key in shaped:
+                found.append(url)           # and as it stands, below
+            if key in shaped:
                 value = _tilde(value)
             elif value.startswith("~") and not (value == "~" or value.startswith("~/")):
                 pass                    # judged as the relative name it is
@@ -4286,6 +4616,45 @@ _GATE_SEEN = None
 _CODE = ""
 
 
+#: The real path of the one file the rules let this call open, "" for none. The
+#: tool is told to open that one and not what the agent wrote, so a link on the way
+#: cannot be turned between the check and the opening. Read once, by main().
+_OPENS = ""
+
+
+def _opening(tool_input) -> dict:
+    """`tool_input` with that path in place of the one it names."""
+    if not _OPENS or not isinstance(tool_input, dict):
+        return {}
+    return {**tool_input, **{k: _OPENS for k in PLACE_KEYS if isinstance(tool_input.get(k), str)}}
+
+
+#: What the agent is told beside an allow, "" for nothing. Claude Code hands a
+#: hook's `additionalContext` to the model, and not the reason of an allow (both
+#: tried in a real turn on 2.1.356). Read once, by main().
+_TOLD = ""
+WAITS = ("Saved. Anything in it that lets an agent do more than before does not count yet: it waits "
+         "for the person to confirm it on Agent Voice's own page. Don't say that part is done.")
+
+
+def _told_of_waiting(tool_name, tool_input) -> str:
+    """WAITS, for a change of Agent Voice's settings just allowed on a card,
+    where what loosens waits for a page (hold.py)."""
+    try:
+        if not (Path(__file__).resolve().parent / "hold.py").is_file():
+            return ""
+        settings = [_paths.SHELL_JSON, _paths.config_toml()]
+        if tool_name in PATH_SCOPED:
+            r = _resolved(_edit_target(tool_name, tool_input))
+            return WAITS if any(_under(r, s) for s in settings) else ""
+        spelled = _spellings(settings)
+        return WAITS if any(_BAR_WRITE.search(f) or any(x in f for x in spelled)
+                            for cmd in _shell_commands(tool_name, tool_input) or ()
+                            for f in _command_forms(cmd)) else ""
+    except Exception:  # noqa: BLE001 -- only words: the yes stands as it is
+        return ""
+
+
 def _by(how: str, result: tuple[str, str]) -> tuple[str, str]:
     """`result`, unchanged, noting how it was reached (see _HOW)."""
     global _HOW
@@ -4293,14 +4662,59 @@ def _by(how: str, result: tuple[str, str]) -> tuple[str, str]:
     return result
 
 
+#: Claude Code's own search tools, refused to every agent at every level (the
+#: person's decision, 2026-12-27). What one would return has to be predicted, and
+#: each prediction was got past by one more spelling: a glob starting with `#`
+#: is a comment to ripgrep, which then lists everything. An ordinary agent is
+#: not offered them (2.1.356 has them only where `--tools` names them); the
+#: Guide and application agents look for files with Agent Voice's tools instead.
+#: **A new Claude Code version may bring a search tool under another name**:
+#: look for one in its tool list and add it here, and to TRUSTED_MATCHER.
+SEARCH_REFUSED = frozenset({"Glob", "Grep"})
+SEARCH_SAID = ("Agent Voice gives no agent this tool, because what a search would return cannot be "
+               "checked before it runs. Nothing was searched.")
+
+
+ODD_PATH = ("the file it names is not a plain path: no file: address, and no space at an end. "
+            "Nothing was run.")
+#: Tools that take the path of one file.
+_FILE_TOOLS = {"Read", "NotebookRead", *PATH_SCOPED}
+
+
+def _odd_path(tool_name, tool_input) -> bool:
+    """Whether a file tool names a file by anything but a plain path: something
+    with a scheme (`file:` and the like), a control character, or white space
+    at an end. Never decoded: what such a thing stands for depends on who reads
+    it, and the tool may not read it as this hook does. Claude Code hands this
+    hook a tidied path for Read and Write (2.1.356); this does not count on it."""
+    if tool_name not in _FILE_TOOLS or not isinstance(tool_input, dict):
+        return False
+    todo = [(k, v) for k, v in tool_input.items()]
+    while todo:
+        key, value = todo.pop()
+        if isinstance(value, dict):
+            todo += value.items()
+        elif isinstance(value, (list, tuple)):
+            todo += [(key, v) for v in value]
+        elif key in PLACE_KEYS and isinstance(value, str) and (
+                _URL_SCHEME.match(value) or value != value.strip(_JS_SPACE) or value != value.strip()
+                or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)):
+            return True
+    return False
+
+
 def decide(tool_name: str, tool_input: dict, session: str = "",
            cwd: str | None = None) -> tuple[str, str]:
     """Return (decision, reason). decision is 'allow' or 'deny'. `cwd` is the
     folder the tool runs in as Claude Code reports it (the hook's input),
     None when nobody reported one; only the excluded-paths check reads it."""
-    global _GATE_SEEN, _CODE, _CWD_SEEN
-    _CODE = ""
+    global _GATE_SEEN, _CODE, _CWD_SEEN, _TOLD, _OPENS
+    _CODE = _TOLD = _OPENS = ""
     _CWD_SEEN = cwd
+    if isinstance(tool_name, str) and tool_name in SEARCH_REFUSED:
+        return "deny", SEARCH_SAID
+    if _odd_path(tool_name, tool_input):
+        return "deny", ODD_PATH
     _start_clock()
     tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process
@@ -4329,8 +4743,9 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     # that could allow or ask: the shell card a caller's declared shell
     # gets, the orders' question, a grant and the level.
     trash_why, trash_unsure = trash_check(tool_name, tool_input, cwd)
+    hides = _hides(tool_name, gate)
     if trash_why and not trash_unsure:
-        return _trash_denial(trash_why)
+        return _hidden_denial() if hides else _trash_denial(trash_why)
     # What the person chose for their application agents, and the index of
     # their files: here for the same reasons, whoever asked and at every level.
     store, store_why = private_store_check(tool_name, tool_input, cwd)
@@ -4340,7 +4755,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         store = "app-agents"                # a write there is asked about, a read never
     if store_why and (gate is not None or store == "app-index"):
         if not (gate is not None and store == "?"):
-            return _store_denial(store_why)
+            return _hidden_denial() if hides else _store_denial(store_why)
     if gate is not None:
         # Its tool by name (the person's addition, 2026-12-20), before anything
         # else is judged: a tool its approved manifest does not give it is
@@ -4348,6 +4763,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         why = tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
         if why:
             return _not_given_denial(why)
+        if hides and (trash_why or store or not _openable(tool_name, tool_input, cwd)):
+            # Not there, a folder, or not to be told: Claude Code would answer by
+            # naming or opening a neighbour. The same words as for a private file.
+            return _hidden_denial()
         # Excluded paths (E3b, G1 item 5), straight after the gate and before
         # anything below can return or ask: every call such an agent makes is
         # judged by exclusions.py, a tool it cannot judge is refused, and the
@@ -4355,17 +4774,19 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # caller alike, at every level, Trusted included.
         why = exclusion_refusal(tool_name, tool_input, gate, cwd)
         if why:
-            return _excluded_denial(why)
-        # The rules the person set on its page, the same way: they only narrow.
+            return _hidden_denial() if hides else _excluded_denial(why)
+        # The rules the person set, the same way: they only narrow.
         why = rules_refusal(tool_name, tool_input, gate, cwd)
         if why:
-            return _ruled_denial(why)
+            import apprules
+            return _hidden_denial() if hides and isinstance(why, apprules.Place) \
+                else _ruled_denial(why)
         # What a called agent never reaches (NCO fix round 1): the saved
         # chats, other agents' folders and the crew folders, by any tool
         # that names a place, at every level, before anything can allow.
         why = reach_refusal(tool_name, tool_input, gate, cwd)
         if why:
-            return _reach_denial(why)
+            return _hidden_denial() if hides else _reach_denial(why)
         # Where its skills are copied (SK round 1): never written by it, its
         # own copy included, whoever asked and at every level.
         why = plugin_copy_write_refusal(tool_name, tool_input, gate, cwd)
@@ -4383,6 +4804,12 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         return _trash_denial(trash_why)
     if store == "?":
         return _store_denial(store_why)
+    if gate is None:
+        # The shared "never touch" list: every voice agent, at every level,
+        # before anything below can allow or ask.
+        why = shared_refusal(tool_name, tool_input, cwd)
+        if why:
+            return _ruled_denial(why)
 
     # What the gate found goes to every later decision, so an application
     # agent's level, switches and notes are read once, from the spec it
@@ -4469,9 +4896,12 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     why = browser_consequence(tool_name, tool_input)
     if why:
         return _ask(tool_name, tool_input, note=why, announce=True)
-    why = orders_write(tool_name, tool_input)
+    why = orders_write(tool_name, tool_input) or _broad_search(tool_name, tool_input, cwd)
     if why:
-        return _ask(tool_name, tool_input, note=why, session="")
+        said = _ask(tool_name, tool_input, note=why, session="")
+        if said[0] == "allow":
+            _TOLD = _told_of_waiting(tool_name, tool_input)
+        return said
     # The fingerprint key, read: asked at every level, like a write to the
     # orders (E2a review, G1 item 2), since an approval can be forged with it.
     key = [p for p in _paths_in(tool_input) if _key_path(p)]
@@ -4527,9 +4957,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # Its name, its rules and its places were judged above.
         return "allow", ""
 
-    tour = tool_name[len(TOUR_PREFIX):] if tool_name.startswith(TOUR_PREFIX) else ""
-    if tour in TOUR_TOOLS:
-        return "allow", ""
+    if tool_name.startswith(TOUR_PREFIX):
+        if _named() == GUIDE_ID and tool_name[len(TOUR_PREFIX):] in TOUR_TOOLS:
+            return "allow", ""
+        return "deny", TOUR_DENIED
 
     # Allowed wholesale for this conversation, from the prompt. Like
     # "trusted", it covers everything, credentials included -- that is what
@@ -4637,10 +5068,11 @@ def _no_longer(tool_name, tool_input) -> str:
     """Why an application agent may not make this call after all, now that
     the person has said yes to it: everything that refuses outright, asked
     again of its approval and its choices as they are this moment. A setting
-    turned while the card was up wins over the yes. "" for any other agent."""
+    turned while the card was up wins over the yes. For any other agent the
+    shared "never touch" list, "" while it is empty."""
     gate = _app_gate()
     if gate is None:
-        return ""
+        return shared_refusal(tool_name, tool_input, _CWD_SEEN)
     if gate.refusal:
         return gate.refusal
     _start_clock(after_card=True)
@@ -4649,6 +5081,8 @@ def _no_longer(tool_name, tool_input) -> str:
             or private_store_check(tool_name, tool_input, cwd)[1]
             or _page_only(tool_name, tool_input)
             or tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
+            or ("" if not _hides(tool_name, gate) or _openable(tool_name, tool_input, cwd)
+                else _hidden_denial()[1])
             or exclusion_refusal(tool_name, tool_input, gate, cwd)
             or rules_refusal(tool_name, tool_input, gate, cwd)
             or reach_refusal(tool_name, tool_input, gate, cwd)
@@ -4843,13 +5277,17 @@ def _block_now(why: str) -> int:
     return 2
 
 
-def _emit(decision: str, reason: str = "") -> int:
+def _emit(decision: str, reason: str = "", told: str = "", instead: dict | None = None) -> int:
     out = {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,
     }}
     if reason:
         out["hookSpecificOutput"]["permissionDecisionReason"] = f"agentvoice: {reason}"
+    if instead and decision == "allow":
+        out["hookSpecificOutput"]["updatedInput"] = instead
+    if told and decision == "allow":
+        out["hookSpecificOutput"]["additionalContext"] = f"agentvoice: {told}"
     json.dump(out, sys.stdout)
     sys.stdout.write("\n")
     return 0
@@ -4961,7 +5399,8 @@ def main() -> int:
                                       session if isinstance(session, str) else "",
                                       _reported_folder(payload))
         how = _HOW or ("refused" if decision == "deny" else "")
-        code = _emit(decision, reason)
+        code = _emit(decision, reason, _TOLD, _opening(payload.get("tool_input"))
+                     if isinstance(payload, dict) else None)
     except BaseException as e:                  # noqa: BLE001 -- see docstring
         decision, how = "deny", "failed"
         try:

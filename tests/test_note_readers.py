@@ -32,6 +32,10 @@ import runtime
 import transfer
 from desktop_mcp import ToolError
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 ROOT = Path(__file__).resolve().parent.parent
 ME = notes.PERSON
 P = "mcp__agentvoice-crew__"

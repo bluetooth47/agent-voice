@@ -74,6 +74,7 @@ from speech_text import (  # noqa: E402
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
 import collab  # noqa: E402
+import mentions  # noqa: E402
 import guide  # noqa: E402
 import guide_points  # noqa: E402
 
@@ -3292,6 +3293,7 @@ class Daemon:
             crew = self.cfg.crew()
         except Exception:
             crew = None
+        never = self.cfg.never_touch()[0]
         for p in [main, *self.crew.values()]:
             agent = p.agent
             if agent is None or p.busy or not hasattr(agent, "preamble"):
@@ -3303,7 +3305,8 @@ class Daemon:
                 # An application agent is told only what its approved files
                 # say: no communal rules, no folder, and no roster, since it
                 # reaches nobody (G1 item 22 rows 4 and 31).
-                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False)
+                want = agentfs.parts_from({}, fid, p.label or p.name, [], frozenset(), False,
+                                          never=never)
             else:
                 reach = crew.reach(fid) if crew is not None else {}
                 mine = [a for a in live if a["id"] == fid or a["id"] in reach]
@@ -3315,7 +3318,7 @@ class Daemon:
                     index = (getattr(agent, "parts", None) or {}).get("notes") or {}
                 want = agentfs.parts_from(texts, fid, p.label or p.name, mine,
                                           self.skills_off_for(p), self.takes_communal(p),
-                                          index)
+                                          index, never=never)
             if getattr(agent, "parts", None) == want:
                 continue
             try:
@@ -5846,7 +5849,7 @@ class Daemon:
         new_conversation = not self.session_id
         # A continued chat its backend cannot resume: the chat goes ahead of
         # this one request, then the session it starts carries it.
-        prompt = persona.replay + text if persona.replay else text
+        prompt = mentions.noted(persona.replay) + text if persona.replay else text
         # collab: messages other agents left it, and the results of tasks it
         # delegated, ahead of everything else, as information (Phase 16).
         # A replay or a task block says whose words follow it; with neither,

@@ -97,8 +97,9 @@ def test_targets_hands_back_the_catalogue():
 
 # --- the server ------------------------------------------------------------------------
 
-def test_five_tools_and_the_lists_agree():
-    assert {t["name"] for t in tour_mcp.TOOLS} == {"targets", "show", "clear", "offer", "covered"}
+def test_six_tools_and_the_lists_agree():
+    assert {t["name"] for t in tour_mcp.TOOLS} == {"targets", "show", "clear", "offer", "covered",
+                                                   "guide_search"}
     assert permission_hook.TOUR_TOOLS == {t["name"] for t in tour_mcp.TOOLS}
     assert permission_hook.TOUR_PREFIX == f"mcp__{tour_mcp.SERVER}__"
     assert set(tour_mcp.DAEMON_TOOLS) == set(guide_points.TOOLS) == set(collab.GUIDE_TOOLS)
@@ -112,7 +113,7 @@ def test_it_speaks_mcp():
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert r["result"]["serverInfo"]["name"] == "agentvoice-tour"
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-    assert len(r["result"]["tools"]) == 5
+    assert len(r["result"]["tools"]) == 6
     r = tour_mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                          "params": {"name": "show", "arguments": {"target": "setting:nope"}}})
     assert r["result"]["isError"] is True
@@ -166,7 +167,8 @@ def test_a_silent_daemon_is_an_error_never_a_yes(monkeypatch):
 def test_the_server_has_no_writing_path():
     """It offers, it never acts: no setting written, no process started, no
     file opened. What reaches the screen goes over the daemon's socket."""
-    for path in (ROOT / "daemon" / "tour_mcp.py", ROOT / "daemon" / "guide_points.py"):
+    for path in (ROOT / "daemon" / "tour_mcp.py", ROOT / "daemon" / "guide_points.py",
+                 ROOT / "daemon" / "guide_search.py"):
         tree = ast.parse(path.read_text())
         names = set()
         for node in ast.walk(tree):
@@ -458,6 +460,7 @@ def test_the_hook_lets_the_guides_tools_through_at_every_level(monkeypatch, leve
     monkeypatch.setattr(permission_hook, "_settings", lambda: (level, None))
     monkeypatch.setattr(permission_hook, "_ask", lambda *a, **k: ("deny", "asked"))
     monkeypatch.setattr(permission_hook, "granted", lambda s: False)
+    monkeypatch.setattr(permission_hook, "_named", lambda: "guide")
     for tool in tour_mcp.NAMES:
         assert permission_hook.decide(permission_hook.TOUR_PREFIX + tool, {}) == ("allow", "")
     if level == "trusted":
@@ -465,6 +468,21 @@ def test_the_hook_lets_the_guides_tools_through_at_every_level(monkeypatch, leve
     for tool in ("mcp__agentvoice-tour2__show", "mcp__evil__show", "show",
                  "mcp__agentvoice-tour__write", "mcp__agentvoice-tour_show"):
         assert permission_hook.decide(tool, {})[0] == "deny", tool
+
+
+@pytest.mark.parametrize("level", ["ask", "edits", "trusted"])
+@pytest.mark.parametrize("granted", [False, True])
+def test_the_hook_refuses_them_to_every_other_agent(monkeypatch, level, granted):
+    """Nobody else is handed the server; a call by its name from another id
+    is refused outright, whatever the level or the chat was granted."""
+    monkeypatch.setattr(permission_hook, "_settings", lambda: (level, None))
+    monkeypatch.setattr(permission_hook, "_ask", lambda *a, **k: ("allow", "asked"))
+    monkeypatch.setattr(permission_hook, "granted", lambda s: granted)
+    for who in ("", "sora", "guide2"):
+        monkeypatch.setattr(permission_hook, "_named", lambda who=who: who)
+        for tool in tour_mcp.NAMES:
+            assert permission_hook.decide(permission_hook.TOUR_PREFIX + tool, {}) \
+                == ("deny", permission_hook.TOUR_DENIED), (who, tool)
 
 
 def test_a_server_found_on_the_machine_cannot_take_its_name():

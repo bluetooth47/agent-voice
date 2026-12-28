@@ -13,6 +13,10 @@ import pytest
 import shell_reader
 from app2help import FIX, approve, fp, hold_everything, make, ready, write
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 SID = "97c52faa-f737-43a3-83db-1ef0a1d86245"
 LEVELS = ("ask", "edits", "trusted")
 #: Without ripgrep a search above a private folder is refused, whatever it

@@ -3,8 +3,8 @@
 A temporary agent called Guide, started from a click on its consent card.
 It runs on the main agent's program and holds the open microphone for as
 long as it runs. It walks the tour's own stops (ui/TourSteps.js, so the two
-cannot drift apart), answers questions on the way, and points with the tools
-in tour_mcp.py. This module is the part with no daemon in it:
+cannot drift apart), answers questions on the way (looked up with
+`guide_search`), and points with the tools in tour_mcp.py. This module is the part with no daemon in it:
 
 - `route()`: the stops in tour order, each with what to light and what the
   tour's card says there;
@@ -14,7 +14,7 @@ in tour_mcp.py. This module is the part with no daemon in it:
 
 What holds the Guide to reading and pointing lives elsewhere and is not
 repeated here: the hook refuses everything but reads, its two skills and the
-point-at tools for the id "guide" (permission_hook.guide_refusal), no
+own server's tools for the id "guide" (permission_hook.guide_refusal), no
 configured agent may have that id (runtime.RESERVED_IDS), and the daemon
 hands it no other server, no CLI and no skill of anyone's own
 (guide.equip, called from wake_listen.Daemon.apply_extras).
@@ -113,8 +113,10 @@ def refusal(program: str, installed: bool, endpoint: bool = False) -> str:
 
 #: Claude Code's own tools the Guide has: reading, and loading its skills.
 #: Everything else of Claude's is absent from its process, and the hook
-#: refuses what is left over (permission_hook.guide_refusal).
-CLAUDE_TOOLS = ("Read", "Glob", "Grep", "Skill")
+#: refuses what is left over (permission_hook.guide_refusal). Not Glob or Grep,
+#: which no agent has (permission_hook.SEARCH_REFUSED): it looks things up with
+#: guide_search, on its own server (tour_mcp.py).
+CLAUDE_TOOLS = ("Read", "Skill")
 
 
 def equip(agent, program: str) -> None:
