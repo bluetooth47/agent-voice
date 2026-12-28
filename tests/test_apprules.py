@@ -213,6 +213,15 @@ def test_the_file_it_keeps_itself_is_free_of_its_own_limits_only(home):
     assert judge(home, [mine], "read", "sub/b.txt", **kw)
     assert judge(home, [{**mine, "paths.never": ["~/work/a.txt"]}], "read", "a.txt", **kw)
     assert judge(home, [{}, mine], "read", "a.txt", **kw), "not of whoever asked it"
+    # Its own names-only does not come back because its asker counts files.
+    seen = []
+
+    def count(p, free=()):
+        seen.append((p, free))
+        return True
+    kw["opened"] = count
+    assert judge(home, [mine, {"files.limit": 5}], "read", "a.txt", **kw) == ""
+    assert seen == [(str(home / "work" / "a.txt"), (0,))]
     (home / "work" / "a.txt").unlink()
     (home / "work" / "a.txt").symlink_to(home / "diary.md")
     assert judge(home, [mine], "read", "a.txt", **kw), "a link put in its place"

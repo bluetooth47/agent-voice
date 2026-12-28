@@ -367,13 +367,14 @@ Column {
   // --- Never touch -----------------------------------------------------------------------
   readonly property var neverRaw: s.setting("neverTouch", [])
   property string neverNote: ""
+  // What appagents.invisible refuses, character for character (test_never_page.py).
+  readonly property var unseen: /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud804[\udcbd\udccd]|\ud80d[\udc30-\udc3f]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/
   // Why one entry is not a place: what runtime.Config.never_touch refuses,
   // since one bad entry stops every file tool.
   function placeProblem(p) {
     if (typeof p !== "string" || !/^(~|~\/.+|\/.*)$/.test(p)) return "a place starts with ~/ or /"
     if (p.length > 512) return "it is too long"
-    if (/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/.test(p))
-      return "it holds a character that can't be seen"
+    if (page.unseen.test(p)) return "it holds a character that can't be seen"
     if (p === "/") return "that is everything on this computer"
     if (p !== "~" && p.split("/").slice(1).some(function(x) { return x === "" || x === "." || x === ".." }))
       return "write it plainly, with no .., // or / at the end"

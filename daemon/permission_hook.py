@@ -717,15 +717,18 @@ def _command_forms(cmd: str) -> list[str]:
 #: what it runs underneath, `omarchy-shell shell setBarWidget
 #: duaneoca.agentvoice ...` (E2a review).
 _BAR_WRITE = re.compile(r"(?:\bbar set\b|setBarWidget).*duaneoca\.agentvoice")
+#: hold.py by a path into Agent Voice: its name alone is anybody's script.
+_HOLD = r"agent-?voice\S*/hold(?:\.py)?(?![\w.-])"
 #: The verbs that change which application agents are approved, as the CLI,
 #: as runtime.py, and as the module (`python3 -m runtime app revoke`).
 _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                           r"(?:revoke|remove|change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
+                           r"(?:revoke|remove|change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|"
+                           + _HOLD)
 
 
 #: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
-                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|hold|held_settings|held_report")
+                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|held_settings|held_report")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:
@@ -1525,7 +1528,7 @@ STORE_SAID = {"app-agents": "what you chose for your application agents",
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
 _PAGE_VERBS = re.compile(r"cards\.py (?:change|confirm)(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                         r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
+                         r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|" + _HOLD)
 _STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
 
 
@@ -3219,12 +3222,12 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
                 return why
         if commands or not any(map(apprules.restricts, sets)):
             return ""
-        places = [] if tool_name in _LOOKS_ITSELF else _places(tool_name, tool_input)
+        places = _ruled_places(tool_name, tool_input, kind)
 
-        def opened(path) -> bool:
+        def opened(path, free=()) -> bool:
             # Its own number first, its asker's second, as the sets are.
             got = _file_number(path)
-            asked = [i for i, s in enumerate(sets) if "files.limit" in s]
+            asked = [i for i, s in enumerate(sets) if "files.limit" in s and i not in free]
             return bool(asked) and all(i < len(got) and got[i] <= sets[i]["files.limit"]
                                        for i in asked)
         for folder in _here(cwd):
@@ -3239,6 +3242,30 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         return f"{e}, so its rules cannot be applied"
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
         return f"its rules could not be checked ({type(e).__name__})"
+
+
+def _ruled_places(tool_name, tool_input, kind) -> list[str]:
+    """What the rules judge of a call by a tool known here: for a file tool the
+    file it names, not its other words (a page range, a cell's id)."""
+    if tool_name in _LOOKS_ITSELF:
+        return []
+    places = _places(tool_name, tool_input)     # raises on one that is not text
+    if kind not in ("read", "write"):
+        return places
+    out: list[str] = []
+
+    def walk(value, key) -> None:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, k)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v, key)
+        elif key in PLACE_KEYS and value:
+            url = _file_url_path(value)
+            out.append(_tilde(value) if url is None else url)
+    walk(tool_input, None)
+    return out
 
 
 def _named_places(tool_input) -> list[str]:
@@ -3280,7 +3307,7 @@ def shared_refusal(tool_name, tool_input, cwd=None) -> str:
                 return why
         if commands:
             return ""
-        places = _places(tool_name, tool_input) if kind else others
+        places = _ruled_places(tool_name, tool_input, kind) if kind else others
         for folder in _here(cwd):
             why = apprules.judge([{"paths.never": never}], kind or "read", places,
                                  apprules.Ctx({"id": ""}, folder, tool_name, tool_input))
@@ -3301,6 +3328,8 @@ _BROAD = {"find": (None, ("-maxdepth",)), "grep": (None, ()),
           "fd": (("--hidden", "-H", "-u", "-uu"), ("-d", "--max-depth")),
           "tree": (("-a",), ("-L",)), "ls": (("-a", "-A", "--all", "--almost-all"), ()),
           "ag": (("--hidden", "-u"), ("--depth",)), "ack": (None, ())}
+#: Those whose first plain word is a pattern.
+_PATTERN_FIRST = ("grep", "rg", "fd", "ag", "ack")
 _BROAD_NAMES = {"egrep": "grep", "fgrep": "grep", "zgrep": "grep", "fdfind": "fd", "ripgrep": "rg"}
 
 
@@ -3339,7 +3368,13 @@ def _broad_search(tool_name, tool_input, cwd=None) -> str:
                 hidden, depths = _BROAD[name]
                 deep = next((int(words[i + 1]) for i, w in enumerate(words[:-1])
                              if w in depths and words[i + 1].isdigit()), None)
-                named = [p for w in words[1:] if not w.startswith("-") and shell_reader.HOLE not in w
+                args = words[1:]
+                if name in _PATTERN_FIRST and not any(w.startswith(("-e", "-f", "--regexp", "--file"))
+                                                      for w in args):
+                    # Its first plain word is what it looks for, not a place.
+                    first = next((i for i, w in enumerate(args) if not w.startswith("-")), None)
+                    args = args if first is None else args[:first] + args[first + 1:]
+                named = [p for w in args if not w.startswith("-") and shell_reader.HOLE not in w
                          for h in here for p in [os.path.join(h, os.path.expanduser(w))]
                          if os.path.exists(p)]
                 for folder in named or here:

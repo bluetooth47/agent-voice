@@ -751,7 +751,7 @@ def broad(world, monkeypatch, asked):
 
 @pytest.mark.parametrize("command", [
     "rg DECOY ~/.local/share", "cd ~/.local/share && rg DECOY", "find ~ -name '*.pdf'", "find . -type f",
-    "grep -r x ~", "grep -rn x .", "egrep -Ri x ~/.local", "rg --hidden x", "rg -uu x ~", "ls -laR", "tree -a",
+    "grep -r x ~", "grep -rn x .", "grep -r -e x ~", "grep -r --include=*.py x /", "egrep -Ri x ~/.local", "rg --hidden x", "rg -uu x ~", "ls -laR", "tree -a",
     "sudo find / -name x", "fd -H x ~", "find ~/.local/share/agentvoice -type f", "x=1; ls && find ~"])
 def test_a_broad_search_from_above_is_asked_about_at_trusted(broad, asked, command):
     """Mutation: _broad_search out of decide()."""
@@ -760,7 +760,7 @@ def test_a_broad_search_from_above_is_asked_about_at_trusted(broad, asked, comma
 
 @pytest.mark.parametrize("command", [
     "rg x", "rg --hidden x", "grep -rn x .", "find . -name '*.py'", "ls -laR", "tree -a", "fd -H x", "find src",
-    "grep -r x src", "git grep x", "rg x src | head", "find ../p -type f", "ag x"])
+    "grep -r x src", "grep -r / src", "rg --hidden '/' src", "grep -rn '~' .", "git grep x", "rg x src | head", "find ../p -type f", "ag x"])
 def test_and_never_inside_a_project(broad, asked, command):
     assert broad(command, hook.Path.home() / "Projects" / "p") == "allow"
 
@@ -779,7 +779,8 @@ def test_nor_for_what_does_not_get_there_from_home(broad, asked, command):
     ("Write", {"file_path": "{d}/record.json", "content": "{}"}),
     ("Bash", {"command": "cat {d}/record.json"}), ("Bash", {"command": "cd {data} && cat confirmed/record.json"}),
     ("Bash", {"command": "agentvoice app confirm < x"}), ("Bash", {"command": "agentvoice app held --json"}),
-    ("Bash", {"command": "python3 -m hold"}), ("Bash", {"command": "python3 cards.py confirm"}),
+    
+    ("Bash", {"command": "python3 cards.py confirm"}),
     ("Bash", {"command": "python3 -c 'import held_settings'"}), ("Bash", {"command": "python3 {repo}/daemon/hold.py"})])
 def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, args):
     """Mutation: DATA/confirmed out of _stores, or the two verbs out of theirs."""
@@ -793,6 +794,28 @@ def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, ar
     assert hook.decide(tool, args, "s")[0] == "asked"
     chosen(world, monkeypatch)
     assert hook.decide(tool, args, "s")[0] == "deny"
+
+
+def test_a_script_of_that_name_elsewhere_is_nobodys_business(world, monkeypatch, asked):
+    voice(world, monkeypatch)
+    monkeypatch.chdir(world.home / "Projects")
+    for c in ("python3 hold.py", "python3 -m hold"):
+        assert hook.decide("Bash", {"command": c}, "s", str(world.home / "Projects"))[0] == "allow", c
+
+
+def test_a_page_range_or_a_cell_is_not_a_file(world, monkeypatch):
+    """Mutation: _ruled_places handing back every word."""
+    chosen(world, monkeypatch, lookIn=["~/Documents"])
+    seen = []
+    monkeypatch.setattr(hook, "_file_number", lambda p: seen.append(p) or [len(set(seen))])
+    f = str(world.docs / "plain" / "a.txt")
+    assert hook.decide("Read", {"file_path": f, "pages": "1-2"}, "s")[0] == "allow"
+    nb = world.docs / "n.ipynb"
+    nb.write_text("{}")
+    hook.decide("NotebookEdit", {"notebook_path": str(nb), "cell_id": "cell-1", "cell_type": "code",
+                                 "edit_mode": "replace", "new_source": "x"}, "s")
+    assert set(seen) == {f, str(nb)}
+    assert hook.decide("Read", {"file_path": f, "path": str(world.home / "Projects")}, "s")[0] == "deny"
 
 
 @pytest.mark.parametrize("tool,args,told", [

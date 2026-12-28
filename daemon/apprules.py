@@ -362,13 +362,13 @@ class Judge:
     def _opens(self, place: _Place) -> None:
         """`files.contents` and `files.limit`, for one file about to be shown.
         The file it keeps itself is free of its own two, not of its asker's."""
-        asks = [i for i, r in enumerate(self.sets)
-                if r.get("files.contents") == "names" or "files.limit" in r]
-        if not asks or asks == [0] and self._keeps(place):
+        if not any(r.get("files.contents") == "names" or "files.limit" in r for r in self.sets):
             return
-        if any(r.get("files.contents") == "names" for r in self.sets):
+        free = (0,) if self._keeps(place) else ()
+        others = [r for i, r in enumerate(self.sets) if i not in free]
+        if any(r.get("files.contents") == "names" for r in others):
             raise Refused(NAMES_ONLY)
-        if self.ctx.opened(place.end) is not True:
+        if any("files.limit" in r for r in others) and self.ctx.opened(place.end, free) is not True:
             raise Refused("it has opened as many files as you let it for one question, or they "
                           "can't be counted now; it should say what it has and ask you to narrow "
                           "it down")
@@ -484,8 +484,11 @@ class Ctx:
         self.spec, self.cwd, self.tool = spec, cwd, tool
         self.tool_input, self._opened = tool_input, opened
 
-    def opened(self, path) -> bool:
-        return self._opened is not None and self._opened(path) is True
+    def opened(self, path, free=()) -> bool:
+        """`free`: the sets whose own limit this file does not count against."""
+        if self._opened is None:
+            return False
+        return (self._opened(path, free) if free else self._opened(path)) is True
 
 
 def judge(rule_sets, kind, paths, ctx) -> str:
