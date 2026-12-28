@@ -1446,6 +1446,9 @@ def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
            # does in `start`: here an agent asks for it, not the person.
            "loosens": "rule" in part and looser(part["rule"], was, now)
            or part.get("does") in _GATE_SAID and now is True}
+    if part.get("does") == "notes.place" and now != "communal":
+        # Another agent will read what this one writes: named in the second question.
+        row["loosens"], row["reader"] = True, _reader(ctx, now)
     if part["part"] in _LISTS:
         # One by one: a name with a comma in it reads as two in `was` and `now`.
         def said(one):
@@ -1459,6 +1462,13 @@ def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
         if [v for v in was if v in now] + new != list(now):
             row["order"] = [said(v) for v in now]   # not only longer or shorter
     return row
+
+
+def _reader(ctx: _Ctx, agent_id: str) -> str:
+    """The agent that will read new notes, by name; its id when it has none."""
+    if agent_id == "main":
+        return ctx.cfg.main_label()
+    return (ctx.cfg.agent_by_id(agent_id) or {}).get("label") or agent_id
 
 
 def _which(item: dict, live: list) -> str:

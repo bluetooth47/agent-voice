@@ -41,7 +41,14 @@ Rectangle {
   // nothing to say yes to.
   readonly property bool readable: rows.length > 0
   property bool sure: false
+  readonly property string mouseOnly: "Saying yes takes the mouse, so that no stray key can do it."
   onRequestChanged: sure = false
+
+  // Who else will read the notes it makes, when that is what changes.
+  readonly property string reader: {
+    for (var i = 0; i < rows.length; i++) if (rows[i].reader) return String(rows[i].reader)
+    return ""
+  }
 
   readonly property string title: !readable ? who + " wants to change its settings"
     : who + " wants to change " + (one ? "a setting" : (["", "", "two", "three", "four", "five", "six", "seven", "eight", "nine"][rows.length] || rows.length) + " settings")
@@ -195,7 +202,7 @@ Rectangle {
       s: card.s
       font.bold: true
       text: !card.shown ? ""
-            : card.sure ? "⚠ Really let " + card.who + " do more than it can now?"
+            : card.sure ? "⚠ Really let " + card.who + " do more than it can now?" + (card.reader !== "" ? " " + card.reader + " will be able to read every new note it makes." : "")
             : !card.s.mayAllow && !card.s.answered ? "It can't be changed from here: " + String(card.request.why || "this card was not handed to the Agent Voice panel") + "."
             : card.s.answerFailed ? card.s.answerNote : ""
     }
@@ -220,6 +227,7 @@ Rectangle {
         objectName: "proposalNo"
         text: "Don't"
         accessibleName: "Don't change " + card.who + "'s settings"
+        Accessible.description: card.readable ? card.mouseOnly : ""
         fontFamily: card.s.fontFamily
         bordered: true
         foreground: card.s.foreground
@@ -246,7 +254,7 @@ Rectangle {
       s: card.s
       tone: "dim"
       text: !card.shown ? "" : card.s.answered ? (card.s.answerFailed ? "" : "Saving…")
-            : "Doing nothing changes nothing." + (card.framed ? " This goes away in " + card.s.secondsLeft + " seconds." : "")
+            : (card.readable ? card.mouseOnly + " " : "") + "Doing nothing changes nothing." + (card.framed ? " This goes away in " + card.s.secondsLeft + " seconds." : "")
     }
   }
 }

@@ -186,6 +186,28 @@ def test_a_note_and_a_place_are_named_as_the_page_names_them(talk, monkeypatch):
         note, place = t.card({"mayChange": ["crew-demo@17"], "newNotes": "sora"})["changes"]
     assert note["added"] == ["crew-demo"] and note["removed"] == [] and note["loosens"] is True
     assert (place["was"], place["now"]) == ("Communal", "Sora’s notes")
+    assert place["loosens"] is True and place["reader"] == "Sora"
+
+
+def test_who_reads_new_notes_is_asked_twice_and_by_name(talk):
+    """The person's word: letting it do more always asks a second time. Back to
+    Communal lets nobody new in, and asks once. Mutation: drop notes.place from
+    _change_row."""
+    d = talk
+    fp = w2.fp(d.world, NOTES)
+    before = file_of(d, NOTES)
+    with Talking(d, NOTES) as t:
+        card = t.card({"newNotes": "sora"})
+        assert card["loosens"] is True and card["changes"][0]["reader"] == "Sora"
+        assert t.answer(card, "allow")[0][0] is False and file_of(d, NOTES) == before
+        t.done()
+    with Talking(d, NOTES) as t:
+        assert t.answer(t.card({"newNotes": "sora"}), "allow-loosen")[0][0] is True and t.done()[0]
+    for other, name in (("main", "Theo"), ("hazel", "Hazel")):
+        (row,) = appsettings.propose(NOTES, fp, {"newNotes": other})["rows"]
+        assert row["loosens"] is True and row["reader"] == name
+    (row,) = appsettings.propose(NOTES, fp, {"newNotes": "communal"})["rows"]
+    assert row["loosens"] is False and "reader" not in row
 
 
 # --- no two changes read alike (Codex's round) ---------------------------------------------------
