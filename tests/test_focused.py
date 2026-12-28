@@ -70,7 +70,7 @@ def test_the_brief_names_private_paths_and_an_unreadable_list_opens_nothing(tmp_
 
 class FakeBox:
     """A box as the adapter uses one, noting what is done with it."""
-    argv, chat, chat_id = ["the-box"], None, ""
+    argv, chat, chat_id, place = ["the-box"], None, "", None
 
     def __init__(self, saved=(), not_saved=(), made=(), ends=True):
         self.log, self.got, self.ends = [], (list(saved), list(not_saved), list(made)), ends
@@ -91,20 +91,27 @@ class FakeBox:
         self.log.append("collect")
         return self.got
 
-    def close(self):
-        self.log.append("close")
+    def launched(self):
+        pass
 
-    def close_later(self):
-        self.log.append("later")
+    def release(self):
+        self.stop()
+        self.log.append("close" if self.ends else "later")
+        if self.place is not None:
+            self.place.release()
 
 
 def boxed(monkeypatch, **kw):
     """Every box from now on is a FakeBox; the list of them."""
     import agy_sandbox
+    import paths
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", paths.DATA_DIR / "app-agents")
     made = []
 
-    def prepare(spec, agent, sets, **asker):
+    def prepare(spec, agent, sets, place, grant):
+        assert place.fd is not None, "it has the agent's one place"
         made.append(FakeBox(**kw))
+        made[-1].place = place
         return made[-1]
     monkeypatch.setattr(agy_sandbox, "prepare", prepare)
     return made

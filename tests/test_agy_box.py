@@ -28,6 +28,7 @@ import agy_guard
 import agy_sandbox as box
 import apprules
 import focused
+import paths
 import runtime
 from test_antigravity import AcpProc
 from test_app_running import approve, put, world, write  # noqa: F401
@@ -48,6 +49,7 @@ def launch(world, monkeypatch, **values):  # noqa: F811
         approve(world)
     write(world, **values)
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", paths.DATA_DIR / "app-agents")
     started = []
 
     def popen(argv, **k):
@@ -634,7 +636,7 @@ def test_an_askers_turn_goes_on_with_its_own_chat_whatever_it_is_handed(world, m
         a, _ = launch(world, monkeypatch)
         b = FakeBox()
         b.chat, b.chat_id = object(), own
-        monkeypatch.setattr(box, "prepare", lambda *_, **__: b)
+        monkeypatch.setattr(box, "prepare", lambda *a: setattr(b, "place", a[3]) or b)
         monkeypatch.setattr("adapters.antigravity.Drain", Said)
         monkeypatch.setattr("adapters.antigravity.stop_tree", lambda *a: None)
         proc = AcpProc((TURN / "web-agent-turn.ndjson").read_text().splitlines(keepends=True))
@@ -689,15 +691,136 @@ def test_a_turn_agy_cut_short_saves_nothing(world, monkeypatch, reason):  # noqa
     assert "collect" not in b.log and not any(c.done for c in out)
 
 
-def test_a_box_not_seen_to_end_is_closed_when_it_has(world, monkeypatch):  # noqa: F811
-    """Else its chat's lock would refuse every later call of that asker."""
-    waits = [False, False, True]
-    b = box.Box("u", [], Path("/nowhere/a"), Path("/nowhere/b"), [], None, None, None, None, None, "", "")
-    said = []
-    b.stop, b.close = lambda: said.append("stop"), lambda: said.append("close")
-    b.ended = lambda wait_s=0: waits.pop(0)
-    b.close_later()
-    assert said == ["stop", "stop", "close"]
+def a_box(tmp_path, monkeypatch, asker="theo"):
+    """A Box with nothing in it, holding the place of `drawer`."""
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", tmp_path / "app-agents")
+    place = box.Place("drawer", asker)
+    assert place.take()
+    b = box.Box("u", [], tmp_path / "a", tmp_path / "b", [], None, None, None, None, None, "", "",
+                place)
+    b.said = []
+    b.stop = lambda: b.said.append("stop")
+    return b
+
+
+def free(asker="sora") -> bool:
+    other = box.Place("drawer", asker)
+    got = other.take()
+    other.release()
+    return got
+
+
+def test_a_box_slow_to_end_keeps_its_place_until_it_has(tmp_path, monkeypatch):
+    """Mutation: close it without having seen it end."""
+    b = a_box(tmp_path, monkeypatch)
+    over = [False]
+    b.ended = lambda wait_s=0: over[0]
+    b.release()
+    assert "stop" in b.said and not free()
+    t = threading.Thread(target=b._watch, args=(0.01, 0.01))
+    t.start()
+    time.sleep(0.1)
+    assert not free() and len(b.said) > 2, "and it is stopped again meanwhile"
+    over[0] = True
+    t.join(5)
+    assert not t.is_alive() and free()
+
+
+def test_a_turn_nobody_reads_on_gives_its_place_back(tmp_path, monkeypatch):
+    """The box has ended (the watchdog, its time limit) and whoever reads the
+    turn hangs. What it wrote is not saved after that. Mutation: wait for
+    release() in _watch."""
+    b = a_box(tmp_path, monkeypatch)
+    monkeypatch.setattr(box, "GRACE_S", 0.2)
+    b.ended = lambda wait_s=0: True
+    t = threading.Thread(target=b._watch, args=(0.01, 0.01))
+    t.start()
+    time.sleep(0.05)
+    assert not free(), "its reader has a moment to save"
+    t.join(5)
+    assert free()
+    assert "too late" in b.collect()[1][0]
+    b.release()
+    assert free(), "and closing it twice does nothing to the next one"
+
+
+def test_one_place_and_the_person_goes_first(tmp_path, monkeypatch):
+    """Mutations: take no lock; drop the `clear` lock from take()."""
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", tmp_path / "app-agents")
+    theo, sora, me = box.Place("drawer", "theo"), box.Place("drawer", "sora"), box.Place("drawer")
+    assert theo.take() and theo.take() and not sora.take()
+    assert box.Place("other", "sora").take(), "each agent has its own"
+    assert not me.take() and not sora.take()
+    theo.release()
+    assert not sora.take(), "the person is waiting"
+    assert me.take() and not sora.take()
+    me.release()
+    assert sora.take()
+    assert not me.take()
+    me.release()            # stopped while waiting: it holds nobody up
+    sora.release()
+    assert theo.take()
+
+
+def test_no_box_without_the_place(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", tmp_path / "app-agents")
+    monkeypatch.setattr(box, "check", lambda: pytest.fail("it went on"))
+    mine = box.Place("drawer")
+    with pytest.raises(box.Refused, match="another of its boxes"):
+        box.prepare(spec(), None, [], mine)
+    assert mine.take()
+    with pytest.raises(box.Refused, match="another of its boxes"):
+        box.prepare(spec(id="other"), None, [], mine)
+
+
+def busy(world, monkeypatch, then=None, **values):  # noqa: F811
+    """A turn while another holds the place; `then(adapter, the other's
+    place)` once it has said so. (every chunk, the boxes made)."""
+    a, _ = launch(world, monkeypatch, **values)
+    boxes = boxed(monkeypatch)
+    monkeypatch.setattr("adapters.antigravity.Drain", Said)
+    monkeypatch.setattr("adapters.antigravity.stop_tree", lambda *a: None)
+    proc = AcpProc((TURN / "web-agent-turn.ndjson").read_text().splitlines(keepends=True))
+    monkeypatch.setattr("adapters.antigravity.subprocess.Popen", lambda argv, **k: proc)
+    other = box.Place("web-agent", "theo")
+    assert other.take()
+    out = []
+    for c in a.send("hello"):
+        out.append(c)
+        if len(out) == 1:
+            assert boxes == [], "nothing is made while it waits"
+            then(a, other)
+    other.release()
+    last = box.Place("web-agent", "sora")
+    assert last.take(), "and the place is free afterwards"
+    last.release()
+    return out, boxes
+
+
+def test_a_turn_that_waits_says_so_and_goes_on(world, monkeypatch):  # noqa: F811
+    out, boxes = busy(world, monkeypatch, lambda a, other: other.release())
+    assert "is busy with someone else's request" in out[0].text and "Web" in out[0].text
+    assert out[-1].done and len(boxes) == 1
+
+
+def test_a_wait_ends_at_a_stop_at_its_limit_and_at_a_revoke(world, monkeypatch):  # noqa: F811
+    """Mutation for the last: drop the second app_refusal() after the wait."""
+    out, boxes = busy(world, monkeypatch, lambda a, other: a.cancel())
+    assert len(out) == 1 and boxes == []
+    with monkeypatch.context() as m:
+        m.setitem(box.WAIT_S, "person", 0.2)
+        out, boxes = busy(world, monkeypatch, lambda a, other: None)
+    assert "still busy" in out[-1].error and boxes == []
+
+    def revoke(a, other):
+        write(world, appAgentApprovals=[])
+        other.release()
+    out, boxes = busy(world, monkeypatch, revoke)
+    assert "not approved" in out[-1].error and boxes == []
+
+
+def test_the_person_outwaits_any_turn_of_an_agents():
+    assert box.WAIT_S["person"] > box.ASKED_MAX_S + box.GRACE_S
 
 
 def test_a_box_not_seen_to_end_saves_nothing(world, monkeypatch):  # noqa: F811
@@ -722,7 +845,8 @@ def test_stopped_while_the_box_is_made_starts_nothing(world, monkeypatch):  # no
     a, started = launch(world, monkeypatch)
     b = FakeBox()
 
-    def prepare(*_, **__):
+    def prepare(*given):
+        b.place = given[3]
         a.cancel()
         return b
     monkeypatch.setattr(box, "prepare", prepare)
@@ -752,7 +876,7 @@ def test_a_chat_goes_with_what_the_caller_sets(world, monkeypatch):  # noqa: F81
     from callerword import PERSON
     assert ag.PERSON == PERSON
     a, _ = launch(world, monkeypatch)
-    assert a._asker() == {}
+    assert a._asker() == {"asker": "", "grant": ""}
     a.caller, a.call_grant = "theo", "confirmed at noon"
     first = a._asker()
     assert first["asker"] == "theo" and first == a._asker()
