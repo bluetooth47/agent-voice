@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "pages" / "ApplicationAgentsPage.qml"
 SRC = PAGE.read_text()
 # The page's own pieces: what an agent's card is drawn with.
-PIECES = sorted((ROOT / "ui").glob("App*.qml"))
+PIECES = sorted((ROOT / "ui").glob("App*.qml")) + sorted((ROOT / "ui" / "parts").glob("*.qml"))
 UI = {p.name: p.read_text() for p in PIECES}
 APPROVAL = UI["AppApproval.qml"]
 
@@ -1081,7 +1081,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 # --- what the page says about it -------------------------------------------------------------------
 
 STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
-             "itemList", "cardState", "ruleOf", "valueWords", "partWords", "misfitWhy")
+             "itemList", "cardState", "valueWords", "personOnly", "heldLine")
 
 
 def state_js(expr: str, rows) -> list:
@@ -1113,6 +1113,25 @@ def test_enforced_is_said_only_when_the_report_says_so():
 
 
 @needs_node
+def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_the_switch_is_on():
+    a = {**_v2("visualizer")}
+    assert a["backend"]["focused"]
+    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
+    assert state_js("personOnly(a)", rows) == [True] * 5 + [False]
+    assert state_js("personOnly(a)", [{**_v2("file-agent"), "askAnyway": None}]) == [False]
+    assert state_js("heldLine(a)", [a, {**a, "held": {**a["held"], "line": "Held to its folders only"}}, {**a, "held": None}]) == [
+        "", "Held to its folders only", ""]
+
+
+def test_what_a_program_cannot_be_held_to_is_whole_beside_approve_and_at_the_top():
+    assert "AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; full: true;" in APPROVAL
+    assert "agent: hero.a; full: true;" in UI["AppHero.qml"]
+    assert "full" not in SRC[SRC.index("AppHeldLine {"):].split("}")[0]
+    # Approving never carries the switch over from the entry before it.
+    assert "askAnyway" not in function_source(PAGE, "approvalEntry")
+
+
+@needs_node
 def test_a_card_says_when_it_waits_or_cannot_start():
     rows = V2["agents"] + [FAILURES[k]["agents"][0] for k in ("refused", "changed", "misfit", "missing")]
     words = dict(zip([a["id"] + a["state"] + a["choices"]["state"] for a in rows],
@@ -1122,14 +1141,6 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
                      "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
-
-
-@needs_node
-def test_a_value_that_could_not_be_read_is_never_shown_as_the_default():
-    expr = "partWords(a, a.settings.page.sections[0].parts[0], false)"
-    assert state_js(expr, [_v2("notes-helper")]) == ["Not known: its saved choices can't be used."]
-    assert state_js(expr, [_v2("file-agent")]) == ["~/Documents/taxes"]
-    assert state_js(expr, [_v2("web-agent")]) == ["At first: None"]
 
 
 @needs_node

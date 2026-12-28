@@ -90,7 +90,7 @@ Card {
       s: card.s
       tone: card.backend !== null && card.backend.ok ? "dim" : "alert"
       text: card.backend === null ? "" : card.backend.ok && card.focusedOnly
-            ? "Runs on " + card.backend.program + ", for you only and always at Ask. No other agent can use it there."
+            ? "Runs on " + card.backend.program + (card.page.personOnly(card.a) ? ", for you only and always at Ask. No other agent can use it there." : ", always at Ask.")
             : card.backend.ok
             ? "Runs on " + card.backend.program + ", which can enforce everything it asks for."
             : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
@@ -151,7 +151,7 @@ Card {
   }
 
   // --- approve --------------------------------------------------------------------------
-  AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; width: parent.width; height: implicitHeight }
+  AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; full: true; width: parent.width; height: implicitHeight }
   Flow {
     width: parent.width
     spacing: Style.space(8)

@@ -881,6 +881,11 @@ Column {
 
   // --- what the report says, whichever Agent Voice wrote it ---------------------------------------
   function focusedOnly(a) { return !!a && !!a.backend && a.backend.focused === true }
+  // Focused, and the person has not let the other agents ask it there: only
+  // then does a link to it count for nothing. Agent Voice's word, read as off.
+  function personOnly(a) { return focusedOnly(a) && !(a.askAnyway && typeof a.askAnyway === "object" && a.askAnyway.on === true) }
+  // Agent Voice's own words for the top line, in place of "Focused".
+  function heldLine(a) { return a && a.held && typeof a.held === "object" ? plain(a.held.line) : "" }
   // An Agent Voice from before `held` says it only by its support table, so
   // "enforced" then needs every rule in it to say so.
   function heldOf(a) {
@@ -921,14 +926,6 @@ Column {
     var n = itemList(a).filter(function(i) { return !/^(stopped|finished)/i.test(plain(i.state)) }).length
     return n > 0 ? { word: n + " running", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
   }
-  function ruleOf(a, key) {
-    var r = a.settings ? list(a.settings.rules).filter(function(x) { return x && x.key === key }) : []
-    return r.length > 0 ? r[0] : null
-  }
-  function misfitWhy(a, key) {
-    var m = a.choices ? list(a.choices.misfit).filter(function(x) { return x && x.key === key }) : []
-    return m.length > 0 ? "Choose this again: " + plain(m[0].why).slice(0, 200) : ""
-  }
   function names(ids) {
     return ids.length < 2 ? ids.join("") : ids.slice(0, -1).join(", ") + " and " + ids[ids.length - 1]
   }
@@ -942,10 +939,10 @@ Column {
     var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + model : "")
     if (a.state !== "approved") return runs === "" ? "" : "Will run on " + runs + "."
     var from = list(a.links).map(function(l) { return page.who(l.from) })
-    if (from.length > 0 && !focusedOnly(a) && !readyOf(a).ok)
+    if (from.length > 0 && !personOnly(a) && !readyOf(a).ok)
       return (runs === "" ? "" : "Runs on " + runs + ". ") + "Linked to " + names(from) + ", for when it can start."
     return (runs === "" ? "" : "Runs on " + runs + ". ") +
-           (focusedOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
+           (personOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
   }
   // The number of milliseconds since the epoch, read again with each report.
   readonly property real now: page.settled >= 0 ? Date.now() : 0
@@ -969,28 +966,7 @@ Column {
     var how = ({ stopped: "stopped", failed: "failed", refused: "refused" })[e.how]
     return (how ? [how] : []).concat(list(e.facts).map(String)).join(" · ").slice(0, 400)
   }
-  // One setting's value in words, for AppSettingsPlain.
-  function partWords(a, p, perItem) {
-    if (!p) return ""
-    if (p.part === "status") {
-      var st = a.status && a.status[p.key]
-      return st ? plain(st.problem) || plain(st.text) : ""
-    }
-    if (p.part === "info") return plain(p.help)
-    if (p.part === "button" || p.part === "picture") return ""
-    if (p.part === "job-list") {
-      var by = a.items && a.items[p.key]
-      if (by && by.state === "unreadable") return "The list can't be read: " + plain(by.why)
-      var its = by ? list(by.list) : []
-      return its.length === 0 ? plain(p.empty) || "Nothing yet." : its.map(function(i) { return plain(i.label) + ": " + plain(i.state) }).join("\n")
-    }
-    var known = !perItem && a.choices && a.choices.values ? a.choices.values[p.key] : undefined
-    var word = valueWords(a, p, known !== undefined ? known : p["default"])
-    if (word === "") return ""
-    // A value that could not be read is never shown as the default.
-    if (perItem || (known === undefined && a.state !== "approved")) return "At first: " + word
-    return known === undefined ? "Not known: its saved choices can't be used." : word
-  }
+  // A value in words, for the second question.
   function valueWords(a, p, v) {
     if (v === undefined || v === null) return ""
     if (typeof v === "boolean") return v ? "On" : "Off"
@@ -1329,7 +1305,7 @@ Column {
               visible: height > 0
               AppHeldLine { id: heldSlot; s: page.s; agent: tile.a; width: parent.width; height: implicitHeight }
               Pill {
-                text: heldSlot.implicitHeight === 0 && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
+                text: heldSlot.implicitHeight === 0 && page.heldLine(tile.a) === "" && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
                 width: Math.min(implicitWidth, parent.width)
                 tone: "busy"
                 textColor: tile.chosen ? page.s.foreground : toneColor
@@ -1431,7 +1407,8 @@ Column {
       objectName: "appTrouble"
       s: page.s
       tone: "alert"
-      words: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      // Said beside the setting it is about, where there is one.
+      words: page.trouble !== null && page.trouble.id === agentBox.a.id && !sections.saysTrouble ? page.trouble.why : ""
     }
     AppNotice { objectName: "revokeSaid"; s: page.s; words: page.notes[agentBox.a.id] || "" }
     AppConfirm {
@@ -1515,6 +1492,8 @@ Column {
                  && page.changing === null && page.finishing === null && page.s.serviceActive
       item: page.item
       settled: page.settled
+      trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      done: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
         if (item !== "") r.item = item
@@ -1529,7 +1508,6 @@ Column {
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
     }
-    AppSettingsPlain { page: page; a: agentBox.a; visible: !!agentBox.a.settings && sections.implicitHeight === 0 }
 
     AppLast { page: page; a: agentBox.a; width: parent.width }
     AppDid { page: page; a: agentBox.a; width: parent.width }
