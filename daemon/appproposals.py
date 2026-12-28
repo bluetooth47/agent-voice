@@ -42,6 +42,8 @@ _lock = threading.Lock()
 #: {agent: [launch, turn, left]}. A launch is held, so its place in memory is
 #: never another's.
 _turns: dict[str, list] = {}
+#: The agents with a card up now: one each, so none hides another's.
+_up: set[str] = set()
 
 
 def due(spec: dict, word: str) -> bool:
@@ -106,6 +108,10 @@ def handle(call, args: dict) -> tuple[bool, str]:
     fields = {"said": said, "changes": got["rows"], "loosens": got["loosens"]}
     if "item" in got["request"]:
         fields.update(item=got["request"]["item"], itemLabel=got["itemLabel"])
+    with _lock:
+        if call.agent in _up:
+            return False, "Not proposed: the person has not answered your last one yet."
+        _up.add(call.agent)
     rest = daemon.keep_alive(agent, running)
     try:
         answer = desk.post(
@@ -114,6 +120,8 @@ def handle(call, args: dict) -> tuple[bool, str]:
             change=cards.Change(fields, write))
     finally:
         rest()
+        with _lock:
+            _up.discard(call.agent)
     if answer is None:
         _take(call, all_of_them=True)
         return False, "Nobody answered on screen, so nothing was changed. Don't propose it again."

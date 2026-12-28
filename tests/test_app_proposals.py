@@ -331,6 +331,16 @@ def test_a_no_is_the_turns_last_and_three_are_the_most(talk):
     assert saved(d).values["answers"] == 7
 
 
+def test_one_card_at_a_time(talk):
+    with Talking(talk) as t:
+        card = t.card({"answers": 5})
+        ok, text = t({"answers": 6})
+        assert ok is False and "not answered your last one" in text
+        assert len(cards.LOCAL_DESK.pending()) == 1
+        assert t.answer(card)[0][0] and t.done()[0]
+        assert t.answer(t.card({"answers": 6}))[0][0]
+
+
 @pytest.mark.parametrize("agent,values", [
     (FILE, {"limit": 9}), (FILE, {"lookIn": ["~", "/srv"]}), (FILE, {"folderMap": True}),
     (NOTES, {"useFiles": True}), (FILE, {"answers": 5, "depth": "inside"})])
