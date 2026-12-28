@@ -27,7 +27,7 @@ import callerword
 SERVER = "agentvoice-app"
 #: Every tool there will be, and nothing else. Each passes the permission hook
 #: with no card, so a name is added here on purpose or not at all.
-NAMES = ("index_search", "watch_add", "watch_list", "watch_stop", "ask_app", "settings_propose")
+NAMES = ("index_search", "folder_list", "watch_add", "watch_list", "watch_stop", "ask_app", "settings_propose")
 #: Imported by name; they register as they are read.
 MODULES = ("appindex", "appwatch", "appasks", "appproposals")
 TEXT_MAX = 64 * 1024
@@ -73,7 +73,7 @@ def _floor(name: str, spec: dict, word: str) -> bool:
     tools = spec.get("appTools")
     if who is None or not isinstance(tools, list) or name not in NAMES:
         return False
-    if name == "index_search":
+    if name in ("index_search", "folder_list"):
         return "index" in tools
     if name.startswith("watch_"):
         return "watch" in tools and isinstance(spec.get("watches"), dict)
@@ -105,7 +105,7 @@ def listed(spec, word) -> list[dict]:
     """As the server lists them."""
     return [{"name": n, "description": _tools[n][1]["description"],
              "inputSchema": _tools[n][1]["inputSchema"],
-             "annotations": {"readOnlyHint": n in ("index_search", "watch_list")}}
+             "annotations": {"readOnlyHint": n in ("index_search", "folder_list", "watch_list")}}
             for n in due(spec, word)]
 
 
