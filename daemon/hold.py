@@ -114,7 +114,7 @@ def load() -> dict | None:
     except FileNotFoundError:
         return None
     except OSError as e:
-        raise Unreadable(type(e).__name__) from None
+        raise Unreadable("its folder can't be opened") from e
     try:
         st = os.fstat(fd)
         if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
@@ -131,7 +131,7 @@ def load() -> dict | None:
     except Unreadable:
         raise
     except Exception as e:  # noqa: BLE001 -- whatever stopped it, it was not read
-        raise Unreadable(type(e).__name__) from None
+        raise Unreadable("it is damaged, or not one Agent Voice wrote") from e
     finally:
         os.close(fd)
     if not _good(got):
