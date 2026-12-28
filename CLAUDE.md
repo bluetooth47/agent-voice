@@ -368,9 +368,14 @@ everyone" (which leaves them out) can. A link into one carries only ask
 and delegate, none out of one counts, and it counts only while the agent's
 approval holds now (`Crew` is told the approved ids and the waiting ones;
 a link into a waiting one counts for nothing until it is approved again).
-On Antigravity one runs *focused*, told its rules and not held to them
-(`focused.py`), so there it answers the person only, at Ask only, and a link
-into it counts for nothing: a "focused" answer is never accepted for callers.
+On Antigravity one runs in a closed box (`agy_sandbox.py`) or not at all: held
+to its folders, told the rest (`focused.py`; `DISCLOSURE` is what the person is
+told of it, and none of that is ever called enforced), always at Ask. The unit
+the box is in outlives our child, so anything that ends a turn goes through
+`Box.stop`, never `stop_tree` alone. A link into it counts for nothing until the
+person turns on "Let my agents ask it anyway" for that agent; then each caller
+word has its own chat (`_Chat`), and a new way to hand it work sets
+`call_grant` and calls `agy_sandbox.forget` when the permission goes.
 The person talking, typing or pressing Talk needs no link, so nothing an
 agent runs may pass for the person: the typed folder, `agentvoice type`
 and `agentvoice talk-to` are behind the crew guard, and a new way to reach
