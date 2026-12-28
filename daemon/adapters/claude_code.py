@@ -1491,11 +1491,14 @@ class ClaudeCode(Adapter):
     asker_launch: "Launch | None" = None
 
     #: Which rules of its settings the hook holds an application agent to here
-    #: (apprules.py), each with the turn that shows it refusing
-    #: (tests/fixtures/app-agents/claude/rules/).
-    RULE_SUPPORT = {rule: "enforced" for rule in (
-        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
-        "notes.write")}
+    #: (apprules.py). Each has a recorded turn that shows it refusing
+    #: (tests/fixtures/app-agents/claude/rules/). The five about files wait for the
+    #: person: Claude Code reads a byte that is not text, in the path the hook hands
+    #: back (permission_hook._opening), as U+FFFD, so a link to `q` + byte FF beside a listed
+    #: `q` + U+FFFD opens the listed one (twins-turn.json).
+    RULE_SUPPORT = {**{rule: "refused: a way round it was found and is not closed yet" for rule in (
+        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit")},
+        "notes.write": "enforced"}
 
     APP_SUPPORT = {
         "person": {

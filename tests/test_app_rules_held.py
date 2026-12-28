@@ -496,6 +496,15 @@ def test_a_path_handed_back_is_a_plain_one(world, monkeypatch, end):
     assert read(world.docs / "link") == HIDDEN
 
 
+@pytest.mark.xfail(strict=True, reason="open: Claude Code reads a byte that is not text, in the path it is handed "
+                                      "back, as U+FFFD (twins-turn.json); waits for the person (PLAN/reports/rules.md)")
+def test_a_path_handed_back_is_text(world, monkeypatch):
+    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes/q\ufffd.txt"], lookIn=["~/Documents"])
+    (world.docs / "taxes" / "q\udcff.txt").write_text("x")
+    (world.docs / "link").symlink_to(world.docs / "taxes" / "q\udcff.txt")
+    assert read(world.docs / "link")[0] == "deny"
+
+
 def test_a_settings_file_that_is_a_link_to_nothing_is_not_an_empty_list(world, monkeypatch):
     voice(world, monkeypatch)
     world.shell.unlink()
