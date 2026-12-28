@@ -23,6 +23,9 @@ V1_ROW = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerp
           "links", "backend", "did", "alsoLoads"}
 
 
+REAL_VERSION = appreport.claude_version
+
+
 @pytest.fixture(autouse=True)
 def world(tmp_path, monkeypatch):
     w = make(tmp_path, monkeypatch)
@@ -579,3 +582,56 @@ def test_the_switch_is_no_setting(world, monkeypatch):
     approve(world, "visualizer", program="agy")
     got = ask(world, "visualizer", "set", rev=1, values={"askAnyway": True})
     assert got["ok"] is False and row("visualizer")["askAnyway"]["on"] is False
+
+
+# --- which Claude Code there is --------------------------------------------------------------
+
+@pytest.fixture
+def claude(tmp_path, monkeypatch):
+    """A `claude` on PATH that is a script, as Omarchy's account switch is: it
+    says what the file `says` holds and counts how often it ran."""
+    import types
+
+    import paths
+    (tmp_path / "bin").mkdir()
+    exe, says, ran = tmp_path / "bin" / "claude", tmp_path / "says", tmp_path / "ran"
+    exe.write_text(f"#!/bin/sh\necho x >> {ran}\ncat {says}\n")
+    exe.chmod(0o755)
+    says.write_text("2.1.356 (Claude Code)\n")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:/usr/bin:/bin")
+    monkeypatch.setattr(paths, "RUNTIME_DIR", tmp_path / "versions")
+    clock = [1000.0]
+    monkeypatch.setattr(appreport.time, "time", lambda: clock[0])
+    return types.SimpleNamespace(exe=exe, says=says, clock=clock,
+                                 runs=lambda: len(ran.read_text().split()) if ran.exists() else 0)
+
+
+def test_an_update_behind_a_wrapper_is_seen(claude):
+    """Mutation: keep a script's answer as a program's is kept."""
+    assert REAL_VERSION() == REAL_VERSION() == "2.1.356" and claude.runs() == 1
+    claude.says.write_text("2.1.400 (Claude Code)\n")
+    claude.clock[0] += appreport.VERSION_KEEP_S - 1
+    assert REAL_VERSION() == "2.1.356" and claude.runs() == 1
+    claude.clock[0] += 1
+    assert REAL_VERSION() == "2.1.400" and claude.runs() == 2
+    claude.clock[0] -= 500                      # a clock set back keeps nothing
+    assert REAL_VERSION() == "2.1.400" and claude.runs() == 3
+
+
+def test_one_that_gives_no_answer_is_not_asked_every_time(claude, monkeypatch):
+    """Mutation: do not keep the empty answer."""
+    claude.says.write_text("who knows\n")
+    assert REAL_VERSION() == REAL_VERSION() == "" and claude.runs() == 1
+    claude.says.write_text("2.1.356 (Claude Code)\n")
+    claude.clock[0] += appreport.VERSION_KEEP_S
+    assert REAL_VERSION() == "2.1.356"
+    claude.exe.write_text("#!/bin/sh\nexec sleep 20\n")
+    monkeypatch.setattr(appreport, "VERSION_WAIT_S", 0.2)
+    assert REAL_VERSION() == ""
+
+
+def test_the_first_use_installer_is_never_run(claude, tmp_path):
+    """Mutation: drop the question whether it is installed."""
+    ran = tmp_path / "installed"
+    claude.exe.write_text(f'#!/bin/bash\ntouch {ran} || mise use -g "claude" || exit 1\n')
+    assert REAL_VERSION() == "" and not ran.exists()

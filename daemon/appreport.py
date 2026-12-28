@@ -164,12 +164,22 @@ def picture_source(folder) -> list[dict]:
 
 # --- the program's version ----------------------------------------------------------------
 
+#: How long an answer is kept that the file it came from does not settle: a
+#: script stays the same when what it starts is updated, and a program that
+#: did not answer may do so later.
+VERSION_KEEP_S = 60
+VERSION_WAIT_S = 5
+
+
 def claude_version() -> str:
     """The version of the `claude` that would run, "" when it can't be told.
-    Its own installer keeps each version as a file of that name; any other
-    install is asked once for each binary."""
+    Its own installer keeps each version as a file of that name; a program is
+    asked once, and a script (Omarchy's account switch is one) or one that
+    gave no answer again after VERSION_KEEP_S. Omarchy's first-use installer is
+    never run: that would install Claude Code."""
+    from adapters.base import installed
     exe = shutil.which("claude")
-    if not exe:
+    if not exe or not installed("claude"):
         return ""
     real = os.path.realpath(exe)
     if re.fullmatch(r"\d+\.\d+\.\d+", os.path.basename(real)):
@@ -177,25 +187,38 @@ def claude_version() -> str:
     from paths import RUNTIME_DIR
     try:
         st = os.stat(real)
+        with open(real, "rb") as f:
+            script = f.read(2) == b"#!"
         mark = [real, st.st_ino, st.st_size, st.st_mtime_ns]
         keep = Path(RUNTIME_DIR) / "claude-version.json"
         try:
             got = json.loads(keep.read_text())
-            if got["mark"] == mark:
+            if got["mark"] == mark and isinstance(got["version"], str) and (
+                    (got["version"] and not script)
+                    or 0 <= time.time() - got["at"] < VERSION_KEEP_S):
                 return got["version"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=10, check=True).stdout.decode("utf-8", "replace")
-        m = re.match(r"(\d+\.\d+\.\d+)\b", said)
-        version = m.group(1) if m else ""
+        version = _asked_version(exe)
         keep.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = keep.with_name(f".claude-version.{os.getpid()}")
-        tmp.write_text(json.dumps({"mark": mark, "version": version}))
+        tmp.write_text(json.dumps({"mark": mark, "version": version, "at": time.time()}))
         os.replace(tmp, keep)
         return version
+    except OSError:
+        return ""
+
+
+def _asked_version(exe: str) -> str:
+    try:
+        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=VERSION_WAIT_S, check=True, env={
+                                  **os.environ, "DISABLE_AUTOUPDATER": "1",
+                                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     except (OSError, subprocess.SubprocessError):
         return ""
+    m = re.match(r"(\d+\.\d+\.\d+)\b", said.stdout.decode("utf-8", "replace"))
+    return m.group(1) if m else ""
 
 
 def _of_adapter(program: str, name: str, failed: str) -> str:
