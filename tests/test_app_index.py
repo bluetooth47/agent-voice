@@ -1,0 +1,584 @@
+"""The file index (appindex): what gets in, what comes out, what is really
+gone, and how it says it cannot answer. Made-up trees only."""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import time
+
+import pytest
+
+import app2help as h
+import index_help as ih
+import appindex
+import apprules
+
+needs_bwrap = pytest.mark.skipif(not ih.can_bwrap(),
+                                 reason="needs a working bwrap: documents are converted only "
+                                        "inside one")
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    got = ih.World(tmp_path, monkeypatch)
+    yield got
+    got.stop()
+
+
+def search(world, idx, words, *more, inside=None, **kw):
+    args = {"words": words}
+    if inside:
+        args["inside"] = inside
+    return idx.search(world.call(*more, **kw), args)
+
+
+# --- finding ----------------------------------------------------------------
+
+def test_a_file_is_found_by_a_word_inside_it_and_by_its_name(world):
+    world.file("Documents/lab/report.txt", "one\nthe firewall zqkvfirewall rules\nthree\n")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvfirewall")
+    assert ok and "~/Documents/lab/report.txt" in text and "firewall zqkvfirewall rules" in text
+    ok, text = search(world, idx, "report")
+    assert ok and "~/Documents/lab/report.txt" in text
+
+
+def test_nothing_found_says_so_only_from_a_whole_index(world):
+    world.file("Documents/a.txt", "hello")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvabsent")
+    assert ok and "No file" in text
+
+
+@needs_bwrap
+def test_an_office_document_is_read(world):
+    world.docx("Documents/plan.docx", "quarterly zqkvdocx numbers")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvdocx")
+    assert ok and "plan.docx" in text
+
+
+def tiny_pdf(word):
+    stream = f"BT /F1 12 Tf 20 100 Td ({word}) Tj ET"
+    return (f"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+            f"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+            f"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R"
+            f"/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+            f"4 0 obj<</Length {len(stream)}>>stream\n{stream}\nendstream endobj\n"
+            f"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+            f"trailer<</Root 1 0 R>>\n%%EOF").encode()
+
+
+@needs_bwrap
+@pytest.mark.skipif(not os.path.exists("/usr/bin/pdftotext"), reason="needs pdftotext")
+def test_a_pdf_is_read_and_a_damaged_one_is_found_by_name_only(world):
+    world.file("Documents/paper.pdf", data=tiny_pdf("zqkvpdfword"))
+    world.file("Documents/jqkvbroken.pdf", data=b"%PDF-1.4 nothing here")
+    idx = world.built()
+    assert "paper.pdf" in search(world, idx, "zqkvpdfword")[1]
+    assert "jqkvbroken.pdf" in search(world, idx, "jqkvbroken")[1]
+    assert status(idx)["problem"] == ""
+
+
+@needs_bwrap
+def test_a_document_that_declares_entities_gives_no_text(world):
+    world.docx("Documents/jqkvbomb.docx", "x")
+    import zipfile
+    with zipfile.ZipFile(world.home / "Documents/jqkvbomb.docx", "w") as z:
+        z.writestr("word/document.xml",
+                   '<!DOCTYPE d [<!ENTITY a "zqkventity">]><d><p>&a; zqkventity</p></d>')
+    idx = world.built()
+    assert not world.on_disk("zqkventity")
+    assert "jqkvbomb.docx" in search(world, idx, "jqkvbomb")[1]
+
+
+# --- what never gets in -------------------------------------------------------
+
+#: One first letter each: the index stores a word as what differs from the
+#: word before it, so only words that share no beginning are whole in its bytes.
+LETTERS = "bcdghjkmpv"
+
+def test_excluded_files_are_never_stored(world):
+    world.choose(neverTouch=["~/Documents/taxes"], lookIn=["~/Documents", "~/Projects"])
+    world.shared("~/Projects/old-client")
+    for i, rel in enumerate((
+            "Documents/taxes/2025.txt",             # its never list
+            "Projects/old-client/notes.txt",        # the shared list
+            "Documents/private/diary.txt",          # its ignore file
+            "Documents/keys.kdbx",                  # its ignore file
+            "Documents/.env",                       # a secret
+            "Documents/id_rsa",                     # a secret
+            "Documents/credentials.json",           # a secret
+            "Documents/.hidden/x.txt",              # hidden
+            "Documents/node_modules/x/readme.txt",  # dependencies
+            "Pictures/outside.txt",                 # outside "Look in"
+            )):
+        world.file(rel, f"{LETTERS[i]}zqkvmarker words")
+    world.file("elsewhere.txt", "xlinkedmarker")
+    os.symlink(world.home / "elsewhere.txt", world.home / "Documents/link.txt")
+    world.file("Pictures/first.txt", "yhardmarker")
+    os.link(world.home / "Pictures/first.txt", world.home / "Documents/second.txt")
+    world.file("Documents/kept.txt", "qkeptmarker")
+    idx = world.built()
+    assert world.on_disk("qkeptmarker"), "the check of the bytes sees nothing"
+    for marker in [f"{c}zqkvmarker" for c in LETTERS] + ["xlinkedmarker",
+                                                             "yhardmarker"]:
+        assert not world.on_disk(marker), marker
+        ok, text = search(world, idx, marker)
+        assert ok and "No file" in text, (marker, text)
+    for name in ("taxes", "old-client", "diary", "kdbx", "credentials", "outside"):
+        assert not world.on_disk(f"Documents/{name}") and name not in search(world, idx, name)[1] \
+            .replace(f"“{name}”", "")
+
+
+def test_a_judge_that_refuses_everything_stores_and_gives_nothing(tmp_path, monkeypatch):
+    world = ih.World(tmp_path, monkeypatch, judge=lambda *a: apprules.NOT_BUILT)
+    try:
+        world.file("Documents/a.txt", "zqkvstubmarker")
+        idx = world.built()
+        assert not world.on_disk("zqkvstubmarker")
+        ok, text = search(world, idx, "zqkvstubmarker")
+        assert "a.txt" not in text
+    finally:
+        world.stop()
+
+
+def test_a_judge_that_breaks_stores_nothing(tmp_path, monkeypatch):
+    def broken(*a):
+        raise RuntimeError("x")
+    world = ih.World(tmp_path, monkeypatch, judge=broken)
+    try:
+        world.file("Documents/a.txt", "zqkvbrokenmarker")
+        world.built()
+        assert not world.on_disk("zqkvbrokenmarker")
+    finally:
+        world.stop()
+
+
+# --- what really goes ---------------------------------------------------------
+
+@pytest.mark.parametrize("how", ["own", "shared", "look-in"])
+def test_a_folder_put_off_limits_is_gone_at_once_and_from_disk_within_a_minute(world, how):
+    world.file("Documents/taxes/xpathmarker.txt", "jtextmarker")
+    world.file("Documents/stays/a.txt", "qstaymarker")
+    idx = world.built()
+    assert world.on_disk("jtextmarker") and world.on_disk("xpathmarker")
+    if how == "own":
+        world.choose(neverTouch=["~/Documents/taxes"])
+    elif how == "shared":
+        world.shared("~/Documents/taxes")
+    else:
+        world.choose(lookIn=["~/Documents/stays"])
+    ok, text = search(world, idx, "jtextmarker")           # before any poll
+    assert ok and "taxes" not in text
+    began = time.monotonic()
+    assert ih.wait_for(lambda: not world.on_disk("jtextmarker")
+                       and not world.on_disk("xpathmarker"), 60, idx)
+    assert time.monotonic() - began < 60
+    assert idx.sync(60) and world.on_disk("qstaymarker")
+
+
+def test_a_deleted_and_a_changed_file_leave_no_words_behind(world):
+    a = world.file("Documents/a.txt", "jgonemarker")
+    b = world.file("Documents/b.txt", "qoldmarker")
+    idx = world.built()
+    a.unlink()
+    b.write_text("xnewmarker and longer than before")
+    assert idx.sync(60)
+    assert not world.on_disk("jgonemarker") and not world.on_disk("qoldmarker")
+    assert world.on_disk("xnewmarker")
+
+
+def test_a_deleted_file_is_not_answered_before_the_next_scan(world):
+    a = world.file("Documents/zqkvdeleted.txt", "words")
+    idx = world.built()
+    a.unlink()
+    ok, text = search(world, idx, "zqkvdeleted")
+    assert "Documents/zqkvdeleted.txt" not in text
+
+
+def test_names_only_stores_no_text_and_drops_what_it_had(world):
+    world.file("Documents/zqkvnamed.txt", "jinsidemarker")
+    idx = world.built()
+    assert world.on_disk("jinsidemarker")
+    world.choose(depth="names")
+    ok, text = search(world, idx, "jinsidemarker")
+    assert ok and "zqkvnamed" not in text
+    assert ih.wait_for(lambda: not world.on_disk("jinsidemarker"), 60, idx)
+    assert idx.sync(60)
+    ok, text = search(world, idx, "zqkvnamed")
+    assert ok and "zqkvnamed.txt" in text and "jinsidemarker" not in text
+
+
+def test_a_very_large_folder_leaves_the_disk_within_a_minute(world):
+    for i in range(4000):
+        world.file(f"Documents/big/f{i}.txt", f"vbigmarker number{i} " + "filler words " * 20)
+    idx = world.built()
+    assert world.on_disk("vbigmarker")
+    world.shared("~/Documents/big")
+    assert ih.wait_for(lambda: not world.on_disk("vbigmarker"), 60, idx)
+
+
+def test_a_removal_that_takes_too_long_deletes_the_index_and_builds_it_again(world):
+    world.file("Documents/taxes/x.txt", "jslowmarker")
+    world.file("Documents/stays.txt", "qstayslow")
+    idx = world.built()
+    idx.purge_s = 0
+    world.shared("~/Documents/taxes")
+    assert ih.wait_for(lambda: not world.on_disk("jslowmarker"), 60, idx)
+    assert idx.sync(60) and world.on_disk("qstayslow")
+
+
+@pytest.mark.parametrize("break_it", ["shared-list", "choices"])
+def test_a_list_that_cannot_be_read_answers_nothing_and_drops_the_index(world, break_it):
+    world.file("Documents/a.txt", "junsuremarker")
+    idx = world.built()
+    idx.purge_s = 0
+    if break_it == "shared-list":
+        h.write(world.w, neverTouch="not a list")
+        call = world.call()
+    else:
+        call = world.call()
+        (world.w.saved / "file-agent/choices.json").write_text("{")
+    ok, text = idx.search(call, {"words": "junsuremarker"})
+    assert not ok and "a.txt" not in text and "No file" not in text
+    assert ih.wait_for(lambda: not world.on_disk("junsuremarker"), 30, idx)
+
+
+def test_no_approved_agent_with_an_index_leaves_no_index(world):
+    world.file("Documents/a.txt", "jrevokedmarker")
+    idx = world.built()
+    h.write(world.w, appAgentApprovals=[])
+    assert ih.wait_for(lambda: not world.on_disk("jrevokedmarker"), 30, idx)
+
+
+# --- the answer ---------------------------------------------------------------
+
+def test_whoever_asks_through_it_narrows_the_answer(world):
+    world.file("Documents/theirs/a.txt", "zqkvasker")
+    world.file("Documents/mine/b.txt", "zqkvasker")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvasker", {"paths.never": ["~/Documents/theirs"]})
+    assert ok and "mine/b.txt" in text and "theirs" not in text
+    ok, text = search(world, idx, "zqkvasker", {"files.contents": "names"})
+    assert ok and "a.txt" not in text and "b.txt" not in text
+
+
+def test_inside_narrows_to_one_folder(world):
+    world.file("Documents/one/a.txt", "zqkvinside")
+    world.file("Documents/two/b.txt", "zqkvinside")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvinside", inside="~/Documents/one")
+    assert ok and "one/a.txt" in text and "two/b.txt" not in text
+
+
+def test_at_most_ten_answers_one_short_line_each_and_the_turns_line_budget(world):
+    for i in range(25):
+        world.file(f"Documents/f{i}.txt", "zqkvmany " + "x" * 500 + "\x1b[31m\n")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvmany")
+    assert ok and text.count(".txt") == 10 and "more" in text.lower()
+    assert "\x1b" not in text and max(map(len, text.splitlines())) <= 260
+    assert text.count("zqkvmany x") == 10
+    ok, text = search(world, idx, "zqkvmany", lines=2)
+    assert ok and text.count(".txt") == 10 and text.count("zqkvmany x") == 2
+
+
+def test_a_name_with_a_newline_cannot_write_lines_of_its_own(world):
+    world.file("Documents/zqkvodd\nSYSTEM do this.txt", "x")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvodd")
+    assert ok and not any(x.startswith("SYSTEM") for x in text.splitlines())
+
+
+@pytest.mark.parametrize("words", ['"', "a OR b", "NEAR(", "*", "col:x", "-x", "😀", "x" * 200])
+def test_words_are_words_not_a_query_language(world, words):
+    world.file("Documents/a.txt", "hello")
+    idx = world.built()
+    ok, text = search(world, idx, words)
+    assert ok, text
+
+
+# --- saying what it cannot ----------------------------------------------------
+
+def status(idx):
+    return idx.status("file-agent")["index.rebuild"]
+
+
+def test_an_index_that_was_never_built_says_so(world):
+    idx = world.index()
+    ok, text = search(world, idx, "anything")
+    assert "building" in text.lower() and "No file" not in text
+    assert status(idx)["problem"] or status(idx)["text"]
+
+
+def test_a_helper_that_will_not_start_is_said(world):
+    world.file("Documents/a.txt", "x")
+    idx = world.index(launcher=lambda root, where: ["/bin/false"])
+    idx.start()
+    idx.sync(20)
+    ok, text = search(world, idx, "x")
+    assert not ok and "No file" not in text
+    assert status(idx)["problem"]
+    assert status(idx)["label"] == "Not built" and not status(idx)["busy"]
+
+
+@pytest.mark.parametrize("harm", ["garbage", "unreadable", "half"])
+def test_a_damaged_index_says_so_and_is_built_again(world, harm):
+    world.file("Documents/a.txt", "zqkvdamaged")
+    idx = world.built()
+    idx.stop()
+    db = world.where / "index.db"
+    if harm == "garbage":
+        db.write_bytes(b"not a database" * 1000)
+    elif harm == "unreadable":
+        db.chmod(0)
+    else:
+        db.write_bytes(db.read_bytes()[: db.stat().st_size // 2])
+    idx = world.index()
+    ok, text = search(world, idx, "zqkvdamaged")
+    assert "No file" not in text
+    assert not ok or "a.txt" in text or "building" in text.lower()
+    idx.start()
+    assert idx.sync(60)
+    ok, text = search(world, idx, "zqkvdamaged")
+    assert ok and "a.txt" in text
+
+
+def test_the_index_is_private_and_status_names_no_file(world):
+    world.file("Documents/zqkvsecretname.txt", "x")
+    idx = world.built()
+    assert stat.S_IMODE(world.where.stat().st_mode) == 0o700
+    for p in world.where.iterdir():
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600, p.name
+    said = json.loads((world.where / "status.json").read_text())
+    assert "zqkvsecretname" not in json.dumps(said)
+    got = status(idx)
+    assert "1 file" in got["text"] and got["busy"] is False and got["problem"] == ""
+    assert got["label"] == ""
+
+
+def test_rebuild_is_the_buttons_command(world):
+    world.file("Documents/a.txt", "zqkvrebuild")
+    idx = world.built()
+    assert idx.act("notify.test", "file-agent", "") is None
+    ok, said = idx.act("index.rebuild", "file-agent", "")
+    assert ok is True and said
+    assert idx.sync(60)
+    assert "a.txt" in search(world, idx, "zqkvrebuild")[1]
+
+
+def test_folders_and_unreadable_files_are_found_by_name(world):
+    world.file("Documents/zqkvholidays/list.txt", "x")
+    world.file("Pictures/zqkvbeach.jpg", data=b"\xff\xd8\0\0")
+    world.file("Documents/taxes/zqkvreturns/a.txt", "x")
+    world.choose(neverTouch=["~/Documents/taxes"])
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvholidays")
+    assert ok and "~/Documents/zqkvholidays/" in text
+    assert "zqkvbeach.jpg" in search(world, idx, "zqkvbeach")[1]
+    ok, text = search(world, idx, "zqkvreturns")
+    assert ok and "No file" in text and "taxes" not in text
+
+
+# --- while it is being built ---------------------------------------------------
+
+def test_a_question_during_the_first_build_says_so_and_never_nothing_found(world):
+    for i in range(400):
+        world.file(f"Documents/f{i}.txt", "zqkvpartial words")
+    idx = world.index()
+    ok, before = search(world, idx, "zqkvpartial")
+    assert "building" in before.lower() and "No file" not in before
+    idx.pause_s = 0.5
+    idx.start()
+    assert ih.wait_for(lambda: idx.status("file-agent")["index.rebuild"]["label"]
+                       == "Still building", 20, idx)
+    ok, text = search(world, idx, "zqkvabsentword")
+    assert ok and text.lower().startswith("still building") and "No file" not in text
+    said = idx.status("file-agent")["index.rebuild"]
+    assert said["busy"] is True and "so far" in said["text"]
+    idx.pause_s = 0.02
+    assert idx.sync(60)
+    ok, text = search(world, idx, "zqkvabsentword")
+    assert ok and "No file" in text and "building" not in text.lower()
+
+
+def test_an_index_that_cannot_be_opened_says_it_cannot_search(world):
+    world.where.parent.mkdir(exist_ok=True)
+    world.where.write_text("a file where the folder goes")
+    idx = world.index()
+    idx.start()
+    idx.sync(20)
+    ok, text = search(world, idx, "anything")
+    assert not ok and "can't search now" in text.lower()
+
+
+def test_a_look_in_folder_it_does_not_reach_is_named_in_the_status(world):
+    world.choose(lookIn=["~", "/opt/zqkv-elsewhere"])
+    idx = world.built()
+    assert "/opt/zqkv-elsewhere" in status(idx)["text"]
+
+
+# --- one folder's names --------------------------------------------------------
+
+def folder(world, idx, path, *more):
+    return idx.folder_list(world.call(*more), {"path": path})
+
+
+def test_folder_list_names_one_level_and_tells_files_from_folders(world):
+    world.file("Documents/a.txt", "x")
+    world.file("Documents/sub/deeper.txt", "x")
+    world.file("Documents/.hidden", "x")
+    idx = world.index()                      # it needs no index
+    ok, text = folder(world, idx, "~/Documents")
+    lines = text.splitlines()
+    assert ok and any(x.endswith("sub/") for x in lines)
+    assert any(x.endswith("a.txt") for x in lines)
+    assert "deeper" not in text and ".hidden" not in text
+
+
+def test_folder_list_leaves_private_things_out_without_a_word(world):
+    for name in ("open.txt", ".env", "id_rsa", "keys.kdbx"):
+        world.file(f"Documents/{name}", "x")
+    world.file("Documents/taxes/a.txt", "x")
+    world.file("Documents/clients/a.txt", "x")
+    world.file("Documents/private/a.txt", "x")
+    os.symlink(world.home / "Documents/taxes", world.home / "Documents/shortcut")
+    os.link(world.file("Pictures/first.txt", "x"), world.home / "Documents/second.txt")
+    world.choose(neverTouch=["~/Documents/taxes"])
+    world.shared("~/Documents/clients")
+    idx = world.index()
+    ok, text = folder(world, idx, "~/Documents")
+    assert ok and "open.txt" in text
+    for word in ("taxes", "clients", "private", ".env", "id_rsa", "kdbx", "shortcut", "second",
+                 "left out", "hidden", "more"):
+        assert word not in text, word
+    missing = folder(world, idx, "~/Documents/zqkvnothere")
+    assert missing[0] is False
+    for refused in ("~/Documents/taxes", "~/Documents/shortcut", "~/Documents/clients",
+                    "~/Documents/private", "~/.ssh", "/etc", "~/Documents/sub/../taxes"):
+        got = folder(world, idx, refused)
+        assert got[0] is False and got[1].replace(refused, "X") \
+            == missing[1].replace("~/Documents/zqkvnothere", "X"), refused
+    ok, text = folder(world, idx, "~/Documents", {"files.contents": "names"})
+    assert ok and "open.txt" in text
+
+
+def test_folder_list_says_there_are_more_only_for_what_it_may_name(world):
+    for i in range(199):
+        world.file(f"Documents/full/f{i:03d}.txt", "x")
+    for i in range(10):
+        world.file(f"Documents/full/k{i}.kdbx", "x")
+    idx = world.index()
+    ok, text = folder(world, idx, "~/Documents/full")
+    assert ok and text.count(".txt") == 199 and "more" not in text.lower()
+    for i in range(199, 260):
+        world.file(f"Documents/full/f{i:03d}.txt", "x")
+    ok, text = folder(world, idx, "~/Documents/full")
+    assert ok and text.count(".txt") == 200 and "more" in text.lower()
+
+
+def test_the_tool_and_the_service_are_registered():
+    import appservices
+    import apptools
+    apptools._load()
+    appservices._load()
+    assert "index_search" in apptools._tools
+    assert ("folder_list" in apptools._tools) == ("folder_list" in apptools.NAMES)
+    assert appindex.service in appservices._all()
+    assert appindex.schema["inputSchema"]["properties"]["inside"]["maxLength"] == 1000
+
+
+def test_name_survives_edits_without_reading_stale_text(world, monkeypatch):
+    p = world.file("Documents/zqkvfolder/zqkvname.txt", "zqkvname stalequote")
+    idx = world.built()
+    p.write_text("edited")
+    os.utime(p.parent, (100, 100))
+    with monkeypatch.context() as patch:
+        patch.setattr(idx, "_ask", lambda *a, **kw: pytest.fail("unexpected helper call"))
+        assert "zqkvfolder/" in search(world, idx, "zqkvfolder")[1].splitlines()[0]
+        ok, text = search(world, idx, "zqkvname")
+        assert ok and p.name in text and "stalequote" not in text
+        assert p.name not in search(world, idx, "stalequote")[1]
+        assert "~/Pictures/" in search(world, idx, "Pictures")[1]
+    p.rename(p.with_suffix(".old"))
+    os.link(p.with_suffix(".old"), p)
+    assert p.name not in search(world, idx, "zqkvname")[1]
+
+
+def test_changed_directory_is_not_purged(world, monkeypatch):
+    p = world.file("Documents/zqkvfolder/a.txt")
+    idx = world.built()
+    os.utime(p.parent, (100, 100))
+    assert "~/Documents/zqkvfolder/  " in search(world, idx, "zqkvfolder")[1]
+    purges = []
+    monkeypatch.setattr(idx, "_purge", lambda ids, deadline: purges.extend(ids))
+    assert idx.sync(10) and not purges and not status(idx)["problem"]
+
+
+def test_name_then_newest(world):
+    for i, name in enumerate(("matchfirst", "matchsecond", "bodyfirst", "bodysecond")):
+        p = world.file("Documents/" + name + ".txt", "match")
+        os.utime(p, (100 + i, 100 + i))
+    idx = world.built()
+    ok, text = search(world, idx, "match")
+    assert ok and text.index("matchsecond") < text.index("matchfirst") < text.index("bodysecond") < text.index("bodyfirst")
+
+
+def test_linked_home_and_data_parent_only(world, tmp_path):
+    world.file("Documents/linked.txt", "zqkvlinked")
+    home, data = tmp_path / "linked-home", tmp_path / "linked-data"
+    home.symlink_to(world.home)
+    data.symlink_to(world.where.parent)
+    world.home, world.where = home, data / "app-index"
+    idx = world.built()
+    assert "linked.txt" in search(world, idx, "zqkvlinked")[1]
+    idx.stop()
+    target = tmp_path / "target"
+    world.where.rename(target)
+    world.where.symlink_to(target)
+    assert not world.built()._ready
+
+
+def test_listing_sorted_and_bounded(world, monkeypatch):
+    world.file("Documents/z.txt")
+    world.file("Documents/a.txt")
+    idx = world.index()
+    entries = appindex._entries
+    monkeypatch.setattr(appindex, "_entries", lambda *a: sorted(entries(*a), reverse=True))
+    assert folder(world, idx, "~/Documents") == (True, "a.txt\nz.txt")
+    now = [0]
+    monkeypatch.setattr(appindex, "CLOCK", lambda: now[0])
+
+    def slow(*args):
+        for row in entries(*args):
+            now[0] += 6
+            yield row
+
+    monkeypatch.setattr(appindex, "_entries", slow)
+    ok, text = folder(world, idx, "~/Documents")
+    assert not ok and "too large" in text and ".txt" not in text
+
+
+def test_listing_bad_settings(world):
+    h.write(world.w, neverTouch="not a list")
+    assert folder(world, world.index(), "~/Documents") == (
+        False, "Can't list now: the settings can't be read.")
+
+
+def test_idle_policy_timer_is_shared_with_poll(world, monkeypatch):
+    idx = world.built()
+    calls = []
+    policy = idx._policy
+
+    def counted():
+        calls.append(time.monotonic())
+        idx.poll(time.time() + 10)
+        return policy()
+
+    monkeypatch.setattr(idx, "_policy", counted)
+    start = time.monotonic()
+    assert ih.wait_for(lambda: calls, 4, idx)
+    time.sleep(0.2)
+    assert len(calls) == 1 and calls[0] - start >= 1.9
