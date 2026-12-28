@@ -74,6 +74,7 @@ from speech_text import (  # noqa: E402
 from chats import RETENTIONS, ChatStore, replay_context  # noqa: E402
 import chats as chat_schema  # noqa: E402
 import collab  # noqa: E402
+import mentions  # noqa: E402
 import guide  # noqa: E402
 import guide_points  # noqa: E402
 
@@ -5842,7 +5843,7 @@ class Daemon:
         new_conversation = not self.session_id
         # A continued chat its backend cannot resume: the chat goes ahead of
         # this one request, then the session it starts carries it.
-        prompt = persona.replay + text if persona.replay else text
+        prompt = mentions.noted(persona.replay) + text if persona.replay else text
         # collab: messages other agents left it, and the results of tasks it
         # delegated, ahead of everything else, as information (Phase 16).
         # A replay or a task block says whose words follow it; with neither,
