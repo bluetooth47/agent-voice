@@ -297,7 +297,9 @@ class Judge:
         if not _is_dir(entry.st):
             return False                    # nothing there, or that one file (_above)
         held = self._second_names(entry)
-        return held is None or (st.st_dev, st.st_ino) in held
+        if held is None:
+            raise Unseen("it has a second name, and whether that is a place you listed can't be told")
+        return (st.st_dev, st.st_ino) in held
 
     def _in_only(self, place: _Place, allowed: list) -> bool:
         """Every spelling inside a place it may look in, or a folder of its own."""

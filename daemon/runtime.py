@@ -749,7 +749,7 @@ class Config:
         try:
             data = json.loads(SHELL_JSON.read_text(), object_pairs_hook=self._pairs)
         except FileNotFoundError:
-            self._shell_known = True
+            self._shell_known = not SHELL_JSON.is_symlink()     # a link to nothing is not nothing
             return {}
         except Exception:
             return {}

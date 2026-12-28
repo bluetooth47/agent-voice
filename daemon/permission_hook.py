@@ -3275,7 +3275,7 @@ def _named_places(tool_input) -> list[str]:
     for key, v in tool_input.items() if isinstance(tool_input, dict) else ():
         for one in v if isinstance(v, (list, tuple)) else (v,):
             if isinstance(one, str) and 0 < len(one) <= _PLACE_MAX and "\n" not in one and (
-                    key in PLACE_KEYS or key == "filePath"
+                    key in PLACE_KEYS or re.search("file|path", str(key), re.IGNORECASE)
                     or one.startswith(("/", "~/", "file:"))):
                 out.append(_file_url_path(one) or one)
     return out
@@ -3340,6 +3340,15 @@ def _has_flag(words, flags) -> bool:
                for w in words for f in flags)
 
 
+def _after_pattern(args: list[str]) -> list[str]:
+    """The arguments of a grep or its like without the one it looks for: the
+    first plain word, unless a flag gives that."""
+    if any(w.startswith(("-e", "-f", "--regexp", "--file")) for w in args):
+        return args
+    first = next((i for i, w in enumerate(args) if not w.startswith("-")), None)
+    return args if first is None else args[:first] + args[first + 1:]
+
+
 def _broad_search(tool_name, tool_input, cwd=None) -> str:
     """Why this shell command would go through Agent Voice's private files by
     accident: a search or a listing of everything under a folder that holds
@@ -3368,12 +3377,7 @@ def _broad_search(tool_name, tool_input, cwd=None) -> str:
                 hidden, depths = _BROAD[name]
                 deep = next((int(words[i + 1]) for i, w in enumerate(words[:-1])
                              if w in depths and words[i + 1].isdigit()), None)
-                args = words[1:]
-                if name in _PATTERN_FIRST and not any(w.startswith(("-e", "-f", "--regexp", "--file"))
-                                                      for w in args):
-                    # Its first plain word is what it looks for, not a place.
-                    first = next((i for i, w in enumerate(args) if not w.startswith("-")), None)
-                    args = args if first is None else args[:first] + args[first + 1:]
+                args = _after_pattern(words[1:]) if name in _PATTERN_FIRST else words[1:]
                 named = [p for w in args if not w.startswith("-") and shell_reader.HOLE not in w
                          for h in here for p in [os.path.join(h, os.path.expanduser(w))]
                          if os.path.exists(p)]
@@ -3401,16 +3405,28 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
         return ""
     import apprules
     judge = apprules.Judge([{"paths.never": never}], apprules.Ctx({"id": ""}, "/", ""))
-    words: dict[str, None] = {}
-    try:
-        for c in shell_reader.read(cmd):
-            words.update(dict.fromkeys(w for w in (*c.words, *c.targets)
-                                       if shell_reader.HOLE not in w))
-    except (shell_reader.Unread, RecursionError):
-        pass                                # as its bare words, then
+    words, wild = {}, True
     bare = _norm_slashes(_command_forms(cmd)[2])
-    for chunk in bare.split():
-        words.update(dict.fromkeys(w for w in _SHELL_BREAKS.split(chunk) if w))
+    try:
+        read = shell_reader.read(cmd)
+        wild = any(shell_reader.HOLE in w for c in read for w in (*c.words, *c.targets))
+        for c in read:
+            args = _carried(c.words) or c.words
+            name = shell_reader._base(args[0]) if args else ""
+            if _BROAD_NAMES.get(name, name) in _PATTERN_FIRST:
+                args = [args[0], *_after_pattern(args[1:])]
+            for w in (*args, *c.targets):
+                if shell_reader.HOLE in w:
+                    # What comes after is not known; the folder before it is.
+                    w = w[:w.index(shell_reader.HOLE)].rpartition("/")[0]
+                words[w] = None
+                if len(w.split()) > 1:      # a command, or code, handed on
+                    words.update(dict.fromkeys(re.split(r"[\"'`()\n]", w)))
+        # Its plain words are all there by now; what is left is what holds a slash.
+        words.update(dict.fromkeys(w for chunk in bare.split() for w in _SHELL_BREAKS.split(chunk)
+                                   if "/" in w or w.startswith("~") or wild and _GLOB_CHARS.search(w)))
+    except (shell_reader.Unread, RecursionError):
+        words.update(dict.fromkeys(w for chunk in bare.split() for w in _SHELL_BREAKS.split(chunk)))
     bases = list(_here(cwd))
     for m in _CD.finditer(bare):
         try:
@@ -3421,7 +3437,11 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
         if len(bases) > _EXPAND_MOST:
             return "its `cd`s name too many folders to check"
     for word in words:
-        for one in dict.fromkeys((word, word.partition("=")[2])):      # --file=~/x
+        # --file=~/x, curl's @x and its file://
+        for one in dict.fromkeys(w for x in (word, word.partition("=")[2])
+                                 for w in (x, x.lstrip("@"), _file_url_path(x) or "")):
+            if one == "*" and not wild:
+                continue                    # quoted: a sum, or a pattern
             if not one or one.startswith("-") or len(one) > _PLACE_MAX or "\0" in one:
                 continue
             try:
@@ -4608,6 +4628,24 @@ SEARCH_SAID = ("Agent Voice gives no agent this tool, because what a search woul
                "checked before it runs. Nothing was searched.")
 
 
+ODD_PATH = ("the file it names is not a plain path: no file: address, and no space at an end. "
+            "Nothing was run.")
+#: Tools that take the path of one file.
+_FILE_TOOLS = {"Read", "NotebookRead", *PATH_SCOPED}
+
+
+def _odd_path(tool_name, tool_input) -> bool:
+    """Whether a file tool names its file in a way this hook could read as
+    another file than the tool does: a `file:` address, which a file tool takes
+    for a name in the folder it runs in, or white space at an end, which some
+    take off and some may not. No agent has a use for either."""
+    if tool_name not in _FILE_TOOLS or not isinstance(tool_input, dict):
+        return False
+    return any(isinstance(v, str) and (v != v.strip(_JS_SPACE) or v != v.strip()
+                                       or v.lstrip("./").casefold().startswith("file:"))
+               for k, v in tool_input.items() if k in PLACE_KEYS)
+
+
 def decide(tool_name: str, tool_input: dict, session: str = "",
            cwd: str | None = None) -> tuple[str, str]:
     """Return (decision, reason). decision is 'allow' or 'deny'. `cwd` is the
@@ -4618,6 +4656,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     _CWD_SEEN = cwd
     if isinstance(tool_name, str) and tool_name in SEARCH_REFUSED:
         return "deny", SEARCH_SAID
+    if _odd_path(tool_name, tool_input):
+        return "deny", ODD_PATH
     _start_clock()
     tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process

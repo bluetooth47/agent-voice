@@ -425,7 +425,7 @@ def test_the_check_comes_straight_after_the_gate():
     # name, a file that is not there or not to be told, the private stores'
     # (a denial too) and the name check's.
     assert sorted(ast.unparse(r) for r in early) == [
-        "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return _hidden_denial()",
+        "return ('deny', ODD_PATH)", "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return _hidden_denial()",
         "return _hidden_denial() if hides else _store_denial(store_why)",
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
         "return _not_given_denial(why)"]

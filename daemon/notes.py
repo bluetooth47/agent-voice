@@ -446,6 +446,8 @@ def _seen(meta: dict, name: str, data: bytes | None, path: Path, floor: int = 0)
             e["made"] = _made(meta)         # made again: another note
             if shared:
                 e.update(readers=[], readers_at=_stamp(meta), tainted=True)
+        elif any(x["hash"] == h for n, x in meta.items() if n != name):
+            e["made"] = _made(meta)         # another note, put in its place by hand
         e.update(rev=rev + 1, author=YOU, at=_mtime(path), hash=h)
         return True
     return False
