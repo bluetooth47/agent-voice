@@ -15,6 +15,9 @@
 //   quick    two changes one after the other, while the first is still being
 //            saved (PREVIEW_APPCHANGE_DELAY=1), a loosening answered with
 //            Cancel, and a watch's settings kept to that watch (FILE#five).
+//   anyway   "Let my agents ask it anyway" (FILE#anyway, PREVIEW_AGENT=visualizer):
+//            the whole warning, Cancel, a yes, and off again. "anyway:ask"
+//            stops at the warning, for a picture.
 import QtQuick
 import QtTest
 import Quickshell
@@ -253,6 +256,45 @@ ShellRoot {
         overlay.q++
         overlay.waitFor = next
       }
+    }
+
+    // --- anyway ----------------------------------------------------------------------
+    property int w: 0
+    function saved() { return overlay.store.cfg.appAgentApprovals.filter(function(e) { return e.id === "visualizer" })[0] }
+    Timer {
+      interval: 1500
+      repeat: true
+      running: overlay.arg[0] === "anyway" && overlay.store.loaded && !overlay.done
+      onTriggered: {
+        var pg = overlay.page(), sw = overlay.named("askAnyway:visualizer"), box = overlay.named("askAnywayConfirm")
+        if (!pg || pg.report === null) return
+        if (overlay.w === 0) { pg.accessOpen = true }
+        else if (overlay.w === 1) {
+          overlay.check(sw !== null && sw.checked === false && box === null, "the switch is in Access, off, and nothing is asked")
+          overlay.flip()
+        } else if (overlay.w === 2) {
+          overlay.check(box !== null && overlay.findIn(box, function(i) { return i.objectName === "appConfirmWhole" }).text === pg.agent.held.disclosure, "the whole warning shows")
+          overlay.check(overlay.focused().objectName === "appConfirmCancel" && !overlay.saved().askAnyway, "Cancel has the keyboard and nothing is saved")
+          if (overlay.arg[1] === "ask") { overlay.reveal(sw); overlay.finishAll(); return }
+          overlay.key(Qt.Key_Return)
+        } else if (overlay.w === 3) {
+          overlay.check(box === null && !overlay.saved().askAnyway, "Cancel saves nothing")
+          overlay.flip()
+        } else if (overlay.w === 4) {
+          overlay.click(overlay.findIn(box, function(i) { return i.objectName === "appConfirmGo" }))
+        } else if (overlay.w === 6) {
+          overlay.check(overlay.saved().askAnyway && overlay.saved().askAnyway.digest === pg.agent.askAnyway.digest && sw.checked, "a yes is saved and the switch is on: " + JSON.stringify(overlay.saved().askAnyway))
+          overlay.flip()
+        } else if (overlay.w === 8) {
+          overlay.check(!("askAnyway" in overlay.saved()) && !sw.checked, "off again at once, and the key is gone")
+          overlay.finishAll()
+        }
+        overlay.w++
+      }
+    }
+    function flip() {
+      var sw = overlay.findIn(overlay.named("askAnyway:visualizer"), function(i) { return i.activeFocusOnTab === true })
+      overlay.reveal(sw); sw.forceActiveFocus(); overlay.key(Qt.Key_Space)
     }
 
     // Any other: scrolled down by tenths ("at:5"), for pictures.

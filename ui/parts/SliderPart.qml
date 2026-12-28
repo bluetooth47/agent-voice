@@ -100,8 +100,13 @@ Column {
     accent: part.slot.s.accent
     accessibleName: part.slot.label
     valueText: shown.text + (part.slot.spoken !== "" ? ". " + part.slot.spoken : "")
-    onDraggingChanged: if (dragging) part.began = part.slot.begin()
-    onHoldingChanged: if (holding && part.began === null) part.began = part.slot.begin()
+    // From the press of a drag, or the first of a run of keys.
+    property bool dragged: false
+    onDraggingChanged: {
+      if (dragging) { part.began = part.slot.begin(); dragged = true }
+      else Qt.callLater(function() { slider.dragged = false })
+    }
+    onHoldingChanged: if (holding && !dragged) part.began = part.slot.begin()
     onCommitted: function(v) { var b = part.began; part.began = null; part.slot.commit(v, b) }
     onTypeWanted: part.type()
   }

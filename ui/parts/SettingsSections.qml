@@ -155,7 +155,7 @@ Column {
 
   // `forAgent` is the one the control was built for: a choice still on its way
   // from it never lands on another.
-  function put(forAgent, id, def, value, began) {
+  function choose(forAgent, id, def, value, began) {
     if (forAgent !== agentId || !live || Values.same(value, shown(id, def))) return
     note = null
     var p = Object.assign({}, picks)

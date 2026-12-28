@@ -28,6 +28,8 @@ Column {
   CompactSelector {
     objectName: "menu:" + part.slot.key
     width: Math.min(implicitWidth, parent.width)
+    // As tall as the buttons beside it, so it reads as one.
+    height: Math.max(implicitHeight, Style.space(26))
     enabled: part.slot.live
     opacity: part.slot.strength
     options: part.entries

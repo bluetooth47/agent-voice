@@ -3,7 +3,8 @@ draws application agents from a file (PREVIEW_APPS) and not from folders: the
 contract's own examples in tests/fixtures/app-agents/v2, or a case of
 report-failures.json (FILE#CASE), or FILE#twenty, FILE#one, FILE#five (the five
 agents as the approved mock-up has them, all well) and FILE#parts (one agent with
-every part there is, and a part and a value nobody knows).
+every part there is, and a part and a value nobody knows) and FILE#anyway (the five,
+Visualizer with the switch that lets other agents ask it).
 
     app_stub.py FILE STATE SHELL_JSON list
     app_stub.py FILE STATE SHELL_JSON change ID     (one JSON line on stdin)
@@ -29,6 +30,8 @@ def load(source: str) -> dict:
     doc = json.loads(Path(path).read_text())
     if "cases" in doc:
         return doc["cases"][case]
+    if case == "anyway":
+        return anyway(doc)
     if case == "five":
         return five(doc)
     if case == "parts":
@@ -121,6 +124,25 @@ def every_part(doc: dict) -> dict:
                              "busy": True, "problem": ""}}
     a["limits"] = ["Here it opens files you point it at. It doesn't look round folders."]
     doc["agents"] = [a]
+    return doc
+
+
+WARNING = """Antigravity can't be held to everything the way Claude Code is. Agent Voice puts it in a closed box where it sees only its own folders and the ones you gave it, and that holds.
+
+What does not hold: it can read your Google sign-in while it runs, and it can send what it reads out through Google. It chooses by itself what it asks you about.
+
+An agent you link to it can make it do these things too."""
+
+
+def anyway(doc: dict) -> dict:
+    """The five agents, Visualizer on Antigravity as the person's own: the
+    switch that lets other agents ask it is there, and off. SAMPLE words."""
+    doc = five(doc)
+    a = next(x for x in doc["agents"] if x["id"] == "visualizer")
+    a["backend"].update(focused=True)
+    a["held"].update(line="Held to its folders only", brief="It can read your Google sign-in, and what it reads could be sent out through Google.",
+                     disclosure=WARNING)
+    a["askAnyway"] = {"on": False, "digest": "d" * 32, "why": ""}
     return doc
 
 
@@ -246,6 +268,8 @@ def main() -> int:
     held = approvals(shell)
     for a in doc["agents"]:
         e = held.get(a["id"])
+        if a.get("askAnyway") and e:
+            a["askAnyway"]["on"] = (e.get("askAnyway") or {}).get("digest") == a["askAnyway"]["digest"]
         if a["granted"] and e:                   # as the daemon would read the saved entry
             a["granted"].update(level="ask" if a["backend"]["focused"] else e["level"], listen=e.get("listen") is True)
             if e.get("model"):

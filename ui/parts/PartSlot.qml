@@ -42,7 +42,7 @@ Column {
                                     : settable && value === undefined ? "lost" : !fits && misfit === "" ? "odd" : ""
 
   function begin() { return board.begin(item, def) }
-  function commit(value, began) { board.put(forAgent, item, def, value, began) }
+  function commit(value, began) { board.choose(forAgent, item, def, value, began) }
   function act() { board.act(item, def) }
   // Whether it is a rule and held: the report's word, never the file's.
   readonly property bool held: row.rule !== null && row.rule.held === "enforced"

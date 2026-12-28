@@ -128,7 +128,7 @@ def test_a_picture_is_a_named_file_and_never_a_drawing():
 
 # --- between the click and the answer --------------------------------------------------------------
 
-FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "put", "next", "act", "stop", "drop", "settle")
+FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "drop", "settle")
 
 
 def board_js(body: str, agent: str = "file-agent"):
@@ -158,7 +158,7 @@ function save() {{
 @needs_node
 def test_a_pick_shows_at_once_and_stays_when_it_is_saved():
     assert board_js("""
-      put(agentId, "", LIMIT, 3, null);
+      choose(agentId, "", LIMIT, 3, null);
       var a = [shown("", LIMIT), savedValue("", "limit"), sent.length];
       done = "Saved."; save(); settle();
       console.log(JSON.stringify([a, shown("", LIMIT), Object.keys(picks).length, note.bad, sent]));
@@ -168,13 +168,13 @@ def test_a_pick_shows_at_once_and_stays_when_it_is_saved():
 @needs_node
 def test_a_refused_or_asked_about_pick_goes_back_and_drops_what_waited():
     assert board_js("""
-      put(agentId, "", LIMIT, 9, null); put(agentId, "", ANSWERS, 1, null);
+      choose(agentId, "", LIMIT, 9, null); choose(agentId, "", ANSWERS, 1, null);
       var waited = queue.length; trouble = "It changed."; settle();
       console.log(JSON.stringify([waited, shown("", LIMIT), shown("", ANSWERS), note, sent.length, queue.length]));
     """) == [1, 5, 5, {"item": "", "key": "limit", "bad": True, "why": "It changed."}, 1, 0]
     # A second question is no refusal: the old value stands and nothing is said here.
     assert board_js("""
-      put(agentId, "", LIMIT, 9, null); settle();
+      choose(agentId, "", LIMIT, 9, null); settle();
       console.log(JSON.stringify([shown("", LIMIT), note]));
     """) == [5, None]
 
@@ -186,7 +186,7 @@ def test_a_report_on_its_own_never_says_saved():
     """) == [None, {}, []]
     # The same value saved by somebody else at the same rev is no answer either.
     assert board_js("""
-      put(agentId, "", LIMIT, 3, null); done = "Saved."; agent.choices.values.limit = 3; settle();
+      choose(agentId, "", LIMIT, 3, null); done = "Saved."; agent.choices.values.limit = 3; settle();
       console.log(JSON.stringify([note]));
     """) == [None]
 
@@ -194,7 +194,7 @@ def test_a_report_on_its_own_never_says_saved():
 @needs_node
 def test_one_change_is_out_at_a_time_and_the_next_goes_with_the_new_rev():
     assert board_js("""
-      put(agentId, "", LIMIT, 3, null); put(agentId, "", ANSWERS, 1, null); put(agentId, "", LIMIT, 4, null);
+      choose(agentId, "", LIMIT, 3, null); choose(agentId, "", ANSWERS, 1, null); choose(agentId, "", LIMIT, 4, null);
       var n = sent.length, held = [shown("", LIMIT), shown("", ANSWERS)];
       save(); settle(); var mid = shown("", LIMIT); save(); settle(); save(); settle();
       console.log(JSON.stringify([n, held, mid, sent, shown("", LIMIT), Object.keys(picks).length]));
@@ -208,9 +208,9 @@ def test_a_choice_begun_on_another_value_goes_with_the_rev_it_was_begun_on():
     reason to."""
     assert board_js("""
       var b = begin("", LIMIT);
-      agent.choices.values.limit = 8; agent.choices.rev = 9; put(agentId, "", LIMIT, 3, b); settle();
+      agent.choices.values.limit = 8; agent.choices.rev = 9; choose(agentId, "", LIMIT, 3, b); settle();
       agent.choices.values.answers = 2; agent.choices.rev = 12;
-      var c = { value: 8, rev: 9 }; put(agentId, "", LIMIT, 3, c);
+      var c = { value: 8, rev: 9 }; choose(agentId, "", LIMIT, 3, c);
       console.log(JSON.stringify(sent.map(function(s) { return s[2] })));
     """) == [7, 12]
 
@@ -218,12 +218,12 @@ def test_a_choice_begun_on_another_value_goes_with_the_rev_it_was_begun_on():
 @needs_node
 def test_nothing_is_sent_from_another_agent_an_ended_watch_or_while_off():
     assert board_js("""
-      put("web-agent", "", LIMIT, 3, null); live = false; put(agentId, "", LIMIT, 3, null); live = true;
-      put(agentId, "", LIMIT, 5, null); canAct = false; act("", { key: "index", does: "index.rebuild" });
+      choose("web-agent", "", LIMIT, 3, null); live = false; choose(agentId, "", LIMIT, 3, null); live = true;
+      choose(agentId, "", LIMIT, 5, null); canAct = false; act("", { key: "index", does: "index.rebuild" });
       console.log(JSON.stringify([sent, picks]));
     """) == [[], {}]
     assert board_js("""
-      put(agentId, "gone", { key: "phone" }, false, null);
+      choose(agentId, "gone", { key: "phone" }, false, null);
       console.log(JSON.stringify([sent, picks, queue]));
     """, "watcher") == [[], {}, []]
 
@@ -232,7 +232,7 @@ def test_nothing_is_sent_from_another_agent_an_ended_watch_or_while_off():
 def test_a_watchs_choice_carries_its_own_rev_and_leaves_the_others():
     assert board_js("""
       var P = { key: "quietOn" };
-      put(agentId, "w1a2b3c4d", P, true, null);
+      choose(agentId, "w1a2b3c4d", P, true, null);
       console.log(JSON.stringify([sent, shown("w1a2b3c4d", P), shown("w5e6f7a8b", P)]));
     """, "watcher") == [[[{"quietOn": True}, "w1a2b3c4d", 3]], True, False]
 

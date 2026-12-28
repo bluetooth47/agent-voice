@@ -317,6 +317,49 @@ Column {
     if (also === null || also.accepted || !validId(a.id) || a.state !== "approved") return
     setEntry(a.id, "alsoLoads", also.digest)
   }
+  // "Let my agents ask it anyway", for an agent on a program that can only be
+  // told: { on, digest, why }, or null when there is no such switch. Agent
+  // Voice works the digest out again at every reading; the page only keeps it.
+  function askAnywayOf(a) {
+    var v = a ? a.askAnyway : null
+    if (!v || typeof v !== "object") return null
+    return { on: v.on === true, digest: typeof v.digest === "string" && /^[0-9a-f]{32}$/.test(v.digest) ? v.digest : "", why: plain(v.why) }
+  }
+  // The question, frozen as it is drawn: whose, for which files, and the whole
+  // of what it can't be held to. `why` when it can't be asked.
+  function askAnywayQuestion(a) {
+    var v = askAnywayOf(a), text = a && a.held && typeof a.held === "object" ? plain(a.held.disclosure) : ""
+    if (v === null || v.on) return null
+    var why = a.state !== "approved" ? "Approve it first."
+              : v.digest === "" || text === "" ? "Agent Voice did not say what it can't be held to, so this stays off." : ""
+    return { id: a.id, fingerprint: a.fingerprint, digest: v.digest, text: text, why: why }
+  }
+  function sameQuestion(q) {
+    var r = q ? page.rowOf(q.id) : null, now = r ? page.askAnywayQuestion(r) : null
+    return page.reportOk && now !== null && now.why === "" && JSON.stringify(now) === JSON.stringify(q)
+  }
+  // "" when the yes was taken, else why not. `at` to the millisecond: off and
+  // on again within a second are two times.
+  function allowAskAnyway(q) {
+    if (!page.sameQuestion(q)) return "It changed since this was asked, so nothing was done. Look again."
+    setEntry(q.id, "askAnyway", { digest: q.digest, at: new Date().toISOString() })
+    return ""
+  }
+  // Off needs no question: the key goes.
+  function stopAskAnyway(a) { if (validId(a.id)) setEntry(a.id, "askAnyway", undefined) }
+  function withValue(entry, key, value) {
+    var copy = Object.assign({}, entry)
+    if (value === undefined) delete copy[key]
+    else copy[key] = value
+    return copy
+  }
+  // A yes to that question is for what was drawn then, and is not written once
+  // Agent Voice would ask it of something else.
+  function outdated(x) {
+    if (x.key !== "askAnyway" || x.value === undefined) return false
+    var v = page.askAnywayOf(page.rowOf(x.id))
+    return v === null || v.digest !== x.value.digest
+  }
   function nowText() { return new Date().toISOString().replace(/\.\d+Z$/, "Z") }
   function withEntry(list, entry) {
     var out = [], placed = false
@@ -404,7 +447,7 @@ Column {
   function nextEdit() {
     // Chosen for an approval that has gone or been given again since: a choice
     // made for one set of files is not one for another.
-    var lost = page.edits.filter(function(x) { var e = page.entryOf(x.id); return e === null || e.fingerprint !== x.fingerprint })
+    var lost = page.edits.filter(function(x) { var e = page.entryOf(x.id); return e === null || e.fingerprint !== x.fingerprint || page.outdated(x) })
     if (lost.length > 0) page.dropEdits(lost, "Its approval changed meanwhile.")
     if (page.edits.length === 0) return
     var x = page.edits[0]
@@ -463,9 +506,8 @@ Column {
       }
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
-        if (!e || e.fingerprint !== x.fingerprint) { lost.push(x); return }
-        var copy = Object.assign({}, e)
-        copy[x.key] = x.value
+        if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
+        var copy = page.withValue(e, x.key, x.value)
         var next = withEntry(list, copy)
         // An agent no longer listed as approved is left out of what is written.
         if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }
@@ -504,9 +546,7 @@ Column {
       page.edits = page.edits.filter(function(x) { return x.id !== id || x.key !== key }).concat([{ id: id, key: key, value: value, fingerprint: e.fingerprint, at: Date.now() }])
       return
     }
-    var copy = Object.assign({}, e)
-    copy[key] = value
-    writeApprovals(withEntry(page.approvals, copy), undefined, id)
+    writeApprovals(withEntry(page.approvals, page.withValue(e, key, value)), undefined, id)
   }
   function setListen(id, on) { setEntry(id, "listen", on === true) }
   // The level the person grants: what it asks, or lower.
