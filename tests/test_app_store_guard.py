@@ -14,6 +14,10 @@ from app2help import FIX, approve, fp, hold_everything, make, ready, write
 
 SID = "97c52faa-f737-43a3-83db-1ef0a1d86245"
 LEVELS = ("ask", "edits", "trusted")
+#: Without ripgrep a search above a private folder is refused, whatever it
+#: would reach: these say what is still allowed, or which folder it was.
+needs_rg = pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep: the listing is "
+                              "ripgrep's, and without it every such search is refused")
 
 
 @pytest.fixture(autouse=True)
@@ -113,6 +117,8 @@ def test_an_application_agent_is_refused_every_way(world, monkeypatch, asked, st
 def test_a_voice_agent_is_asked_about_the_choices_every_time(world, monkeypatch, asked, way, level):
     voice(world, monkeypatch, level)
     monkeypatch.setattr(hook, "granted", lambda s: True)        # "allow all in this chat"
+    if way in ("search-above", "list-above", "list-absolute") and shutil.which("rg") is None:
+        pytest.skip("needs ripgrep to tell which of the two it reaches")
     tool, args = calls(world, "app-agents")[way]
     if way in ("search-above", "list-absolute"):
         # These reach the index too, which is the harder no.
@@ -165,6 +171,7 @@ def test_the_prompts_that_carry_the_choices_are_guarded_the_same(world, monkeypa
     assert open(base.prompt_file("told this")).read() == "told this"
 
 
+@needs_rg
 @pytest.mark.parametrize("store", ["app-agents", "app-index"])
 def test_another_name_for_a_private_file_is_that_file(world, monkeypatch, asked, store):
     """Mutation: _second_name answering ""; _linked answering nothing."""
@@ -240,6 +247,7 @@ def test_a_call_that_reaches_both_is_judged_by_the_index(world, monkeypatch, ask
     assert asked == []
 
 
+@needs_rg
 def test_one_search_is_listed_once(world, monkeypatch, asked):
     """Told of another folder to run in, an absolute search is still one."""
     import exclusions
@@ -254,6 +262,7 @@ def test_one_search_is_listed_once(world, monkeypatch, asked):
     assert len(asks) == 1
 
 
+@needs_rg
 def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monkeypatch, asked):
     import os
     monkeypatch.setattr(hook, "_linked", lambda d: None)
@@ -352,6 +361,7 @@ def test_a_pattern_is_read_as_the_search_reads_it(world, monkeypatch, asked, sto
         assert hook.decide("Glob", args, SID)[0] == "deny", args
 
 
+@needs_rg
 def test_the_agents_trash_is_read_the_same(world, monkeypatch, asked):
     """The check these grew out of had the same holes."""
     trash = world.data / "agents" / ".trash" / "old"
@@ -380,6 +390,7 @@ def test_an_ordinary_listing_stays_free(world, monkeypatch, asked, pattern):
     assert hook.decide("Glob", args, SID)[0] == "allow"
 
 
+@needs_rg
 def test_a_folder_of_its_parents_name_that_is_there_is_that_folder(world, monkeypatch, asked):
     voice(world, monkeypatch, "trusted")
     args = {"path": str(world.tmp), "pattern": f"{world.tmp.name}/**"}
@@ -388,6 +399,7 @@ def test_a_folder_of_its_parents_name_that_is_there_is_that_folder(world, monkey
     assert hook.decide("Glob", args, SID)[0] == "allow"
 
 
+@needs_rg
 def test_ordinary_work_is_not_touched(world, monkeypatch, asked):
     voice(world, monkeypatch, "trusted")
     (world.home / "work" / "app-agents").mkdir()

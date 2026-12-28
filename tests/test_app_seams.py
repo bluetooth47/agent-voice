@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -65,7 +66,9 @@ def test_the_rules_stub_refuses_every_kind(world, monkeypatch):
                        ("Write", {"file_path": str(world.home / "Documents" / "INDEX.md"),
                                   "content": "x"})):
         got = hook.decide(tool, args)
-        assert got[0] == "deny" and got[1].startswith(hook.RULED), got
+        assert got[0] == "deny", got
+        # Without ripgrep the private paths' check says no to a listing first.
+        assert got[1].startswith(hook.RULED) or tool == "Glob" and not shutil.which("rg"), got
 
 
 def test_a_judge_that_breaks_or_says_nothing_refuses(world, monkeypatch):
