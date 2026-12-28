@@ -525,7 +525,7 @@ def _decision(why, path):
 
 class _Policy:
     def __init__(self, root, call=None, args=None, tool="index_search"):
-        self.retry = set()
+        self.retry = None
         self.omitted = set()
         cfg = runtime.Config()
         shared, why = appreport.never_touch(cfg)
@@ -584,6 +584,12 @@ class _Policy:
                 return False
         return True
 
+    def deferred(self, path):
+        # Keep saved rows beneath a first-time uncertainty until the retry.
+        if not self.omitted:
+            return False
+        return any(p in self.omitted and p not in self.retry for p in (path, *path.parents))
+
     def allows(self, path, kind="list", walk=False):
         if self.omitted and (path in self.omitted or any(p in self.omitted for p in path.parents)):
             return False
@@ -619,7 +625,7 @@ class _Policy:
             self.checked = path
             return bool(self.checks)
         except _Unchecked:
-            if path not in self.retry:
+            if self.retry is None:
                 raise
             self.omitted.add(path)
             return False
@@ -637,7 +643,7 @@ def _below(root, p):
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path BLOB UNIQUE, mtime_ns INTEGER, ctime_ns INTEGER,
- size INTEGER, inode INTEGER, status TEXT);
+ size INTEGER, inode INTEGER, status TEXT, tries INTEGER DEFAULT 0, last_try REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL);
 CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words, content='', contentless_delete=1,
@@ -669,6 +675,11 @@ def _connection(where, create=False):
             if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
                 raise OSError
             db.executescript(_SCHEMA)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(files)")}
+            if "tries" not in columns:
+                db.execute("ALTER TABLE files ADD COLUMN tries INTEGER DEFAULT 0")
+            if "last_try" not in columns:
+                db.execute("ALTER TABLE files ADD COLUMN last_try REAL DEFAULT 0")
             if any(row[1] == "seconds" for row in db.execute("PRAGMA table_info(meta)")):
                 db.execute("ALTER TABLE meta DROP COLUMN seconds")
             if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
@@ -705,6 +716,13 @@ UNREAD = "Some folders could not be listed."
 BATCH = 200
 
 
+def _skip_warning(n):
+    if not n:
+        return ""
+    return ("1 file skipped: it could not be read." if n == 1 else
+            f"{n:,} files skipped: they could not be read.")
+
+
 def _looking(n):
     return f"Looking for files: {n:,} found so far. It can miss files until this is done."
 
@@ -718,6 +736,10 @@ class _Changed(Exception):
 
 
 class _BadPolicy(Exception):
+    pass
+
+
+class _ListingFailed(Exception):
     pass
 
 
@@ -823,37 +845,44 @@ class Index:
             start = end
             yield from replies
 
-    def _scan_replies(self, requests):
-        """Keep validated replies and isolate the unanswered suffix."""
-        received = 0
-        try:
-            for reply in self._ask_many(requests):
-                received += 1
-                yield reply
-            return
-        except _Unavailable as exc:
-            if exc.replies is None or self._quit.is_set():
-                raise
-            for reply in exc.replies:
-                received += 1
-                yield reply
+    def _fresh_request(self, req):
+        with self._pipe:
+            self._close_helper()
+            return self._exchange([req])[0]
 
-        answered = bool(received)
-        for attempt, req in enumerate(requests[received:], 1):
+    def _probe_failure(self):
+        """Only a working replacement can distinguish a suspect file from an outage."""
+        if self._quit.is_set() or self._fresh_request(dict(op="list", dir="", start=0))["error"]:
+            raise _Unavailable
+
+    def _scan_replies(self, requests):
+        received = 0
+        while received < len(requests):
             try:
-                reply = self._ask(**req)
-                answered = True
+                for reply in self._ask_many(requests[received:]):
+                    received += 1
+                    yield reply
+                return
             except _Unavailable as exc:
-                if exc.replies is None or self._quit.is_set():
+                self._probe_failure()
+                if requests[received]["op"] == "list":
+                    raise _ListingFailed from exc
+                if exc.replies is None:
                     raise
-                if req["op"] == "list":
-                    if not req["dir"]:
-                        raise
-                    reply = dict(dir=req["dir"], entries=[], more=False, error="unavailable")
-                else:
-                    if attempt >= 3 and not answered:
-                        raise
-                    reply = dict(status="skipped", text="")
+                for reply in exc.replies:
+                    received += 1
+                    yield reply
+
+            # Only the first unanswered request is suspect. Start the rest
+            # as a normal batch so each gets its own chance at isolation.
+            try:
+                reply = self._fresh_request(requests[received])
+            except _Unavailable as exc:
+                self._probe_failure()
+                if exc.replies is None:
+                    raise
+                reply = dict(status="skipped", text="")
+            received += 1
             yield reply
 
     def _exchange(self, requests, until=None):
@@ -981,7 +1010,7 @@ class Index:
     def _warning(self):
         return " ".join(filter(None, (UNREAD if self._unread else "",
                                       UNCHECKED if self._unchecked else "",
-                                      self._problem)))
+                                      _skip_warning(self._skipped), self._problem)))
 
     def _report(self):
         if self.where.resolve() != self.where:
@@ -1017,8 +1046,7 @@ class Index:
             else:
                 text = data["progress"]
             if skipped := data.get("skipped"):
-                text += (" 1 file skipped: it could not be read." if skipped == 1 else
-                         f" {skipped:,} files skipped: they could not be read.")
+                text += " " + _skip_warning(skipped)
             if data["missed"]:
                 text += " Cannot reach " + ", ".join(map(_escape, data["missed"])) + "."
         except Exception:
@@ -1115,7 +1143,7 @@ class Index:
             except _Changed:
                 self._whole = False
             except _Unchecked as exc:
-                self._retry.add(exc.args[0])
+                self._retry.update(exc.args[0])
                 self._whole = False
                 self._problem = "Some files could not be checked. Trying again."
                 self._next = 0
@@ -1127,6 +1155,10 @@ class Index:
                 if CLOCK()-self._bad_since >= self.purge_s:
                     with contextlib.suppress(OSError):
                         self._drop()
+            except _ListingFailed:
+                self._problem = UNREAD
+                self._whole = self._checking = False
+                self._next = time.time()+30
             except _Unavailable:
                 if not self._quit.is_set():
                     self._problem = "The file search helper or its sandbox failed."
@@ -1148,6 +1180,7 @@ class Index:
         self._ready = False
 
     def _resume(self):
+        self._skipped = self._db.execute("SELECT count(*) FROM files WHERE status='skipped'").fetchone()[0]
         row = self._db.execute("SELECT key,updated FROM meta WHERE id=1").fetchone()
         if row:
             try:
@@ -1231,7 +1264,7 @@ class Index:
                 refused = not policy.allows(absolute) or (
                     status not in ("folder", "names_only", "restricted", "skipped")
                     and not policy.allows(absolute, "search"))
-            if refused:
+            if refused and not policy.deferred(absolute):
                 ids.append(rowid)
                 del old[path]
         if ids:
@@ -1251,6 +1284,9 @@ class Index:
             # A partial walk may commit new rows. Record their rules first,
             # even if the helper subsequently fails or the process exits.
             self._remember(policy)
+        due = {row[0] for row in db.execute(
+            "SELECT rowid FROM files WHERE status='skipped' AND tries < 3 AND last_try <= ?",
+            (time.time() - 86400,))}
         pending, fresh, todo = [], [], []
         if not self._whole:
             self._done = self._total = 0
@@ -1261,8 +1297,9 @@ class Index:
                 policy = self._batch(policy)
                 with db:
                     for path, stamp, status in rows[i:i+BATCH]:
-                        rowid = db.execute("INSERT INTO files VALUES(?,?,?,?,?,?)",
-                                           (os.fsencode(path), *stamp, status)).lastrowid
+                        rowid = db.execute(
+                            "INSERT INTO files(path,mtime_ns,ctime_ns,size,inode,status) VALUES(?,?,?,?,?,?)",
+                            (os.fsencode(path), *stamp, status)).lastrowid
                         db.execute("INSERT INTO names(rowid,name) VALUES(?,?)",
                                    (rowid, os.fsencode(path).decode("utf8", "replace")))
                         if status == "pending":
@@ -1336,6 +1373,8 @@ class Index:
                                 status == "restricted" and prev[2] == "skipped" or
                                 status == "pending" and prev[2] not in (
                                     "folder", "pending", "no_sandbox", "restricted", "changed", "gone")):
+                            if status == "pending" and prev[0] in due:
+                                todo.append((path, stamp, prev[0]))
                             del old[path]
                         elif prev:
                             pending.append((path, stamp, status))
@@ -1352,12 +1391,12 @@ class Index:
         self._missed = sorted(p for p in policy.look if not _below(self.root, p)
                               or _relative(self.root, p) not in visited)
         if old:
-            self._purge([row[0] for row in old.values()], CLOCK()+self.purge_s)
+            self._purge([row[0] for path, row in old.items()
+                         if not policy.deferred(policy.root / path)], CLOCK()+self.purge_s)
         store(pending)
         self._total = db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
         self._done = self._total-len(todo)
         self._report()
-        read_ok = False
         for i in range(0, len(todo), BATCH):
             policy = self._batch(policy)
             part = todo[i:i+BATCH]
@@ -1365,7 +1404,6 @@ class Index:
             omitted_ids = []
             with db:
                 for (path, stamp, rowid), reply in zip(part, self._scan_replies(requests)):
-                    read_ok |= reply["status"] != "skipped"
                     policy = self._batch(policy)
                     absolute = policy.root / path
                     if not policy.allows(absolute, "search"):
@@ -1374,15 +1412,13 @@ class Index:
                         continue
                     if reply["text"]:
                         db.execute("INSERT INTO body(rowid,words) VALUES(?,?)", (rowid, reply["text"]))
-                    db.execute("UPDATE files SET status=? WHERE rowid=?", (reply["status"], rowid))
+                    if reply["status"] == "skipped":
+                        db.execute("UPDATE files SET status='skipped', tries=tries+1, last_try=? "
+                                   "WHERE rowid=?", (time.time(), rowid))
+                    else:
+                        db.execute("UPDATE files SET status=?, tries=0, last_try=0 WHERE rowid=?",
+                                   (reply["status"], rowid))
                     self._done += 1
-                if not read_ok:
-                    # With just one suspect there is no good neighbour to
-                    # prove the read protocol works. Probe the root with an
-                    # impossible stamp: no file contents are opened.
-                    if len(todo) > 1 or self._ask(op="read", path="", folder=True,
-                                                  stamp=[-1]*4)["status"] != "changed":
-                        raise _Unavailable
                 self._batch(policy)
             if omitted_ids:
                 self._purge(omitted_ids, CLOCK() + self.purge_s)
@@ -1392,6 +1428,8 @@ class Index:
         self._batch(policy)
         self._checking = False
         self._skipped = db.execute("SELECT count(*) FROM files WHERE status='skipped'").fetchone()[0]
+        if uncertain := policy.omitted - policy.retry:
+            raise _Unchecked(uncertain)
         self._retry = policy.omitted
         self._unchecked = bool(policy.omitted)
         self._unread = bool(unread)
@@ -1460,7 +1498,7 @@ class Index:
         if self._empty:
             return False, self._progress()
         if self._problem and not self._whole and not self._checking:
-            return False, "Can't search now: " + self._problem
+            return False, "Can't search now: " + self._warning()
         prefix = [] if self._whole else [self._progress()]
         if not self._ready:
             return (True, prefix[0]) if prefix else (False, "Can't search now: the index is closed.")
@@ -1571,7 +1609,7 @@ def _matches(db, words):
           SELECT rowid AS id, 1 AS b, 0 AS n FROM body WHERE body MATCH ?
           UNION ALL SELECT rowid, 0, 1 FROM names WHERE """ + " AND ".join(terms) + """
         )
-        SELECT files.*, max(b), max(n) FROM hits JOIN files ON files.rowid=id
+        SELECT path, mtime_ns, ctime_ns, size, inode, status, max(b), max(n) FROM hits JOIN files ON files.rowid=id
         GROUP BY id ORDER BY max(n) DESC, mtime_ns DESC, id
     """, params)
 

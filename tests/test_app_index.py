@@ -1101,30 +1101,24 @@ a._helper(a.Path(sys.argv[1]))
         world.file("Documents/bad/child.txt")
         world.file("Documents/zzz.txt", "qlastmarker")
     idx = world.index(launch)
-    idx.reply_s = 1
+    idx.reply_s = 1 if failure in ("hang", "stop") else 5
     idx.start()
     if failure == "stop":
         assert ih.wait_for(lambda: log.exists() and "bad.txt" in log.read_text(), 5)
         idx.stop()
         assert world.built()._whole and world.on_disk("qbadmarker")
         return
-    assert idx.sync(10)
+    assert idx.sync(60)
     if failure == "all":
-        import sqlite3
-        assert not search(world, idx, "bad")[0]
-        idx.stop()
-        db = sqlite3.connect(world.where / "index.db")
-        try:
-            assert not db.execute("SELECT 1 FROM files WHERE status='skipped'").fetchone()
-        finally:
-            db.close()
+        assert idx._whole and idx._skipped == 4
+        return
+    if failure == "list":
+        assert log.read_text().splitlines()[-1] == ""  # root probe
+        assert not idx._whole and "could not be listed" in status(idx)["problem"]
         return
     if failure != "alone":
         assert "zzz.txt" in search(world, idx, "qlastmarker")[1]
         assert log.read_text().splitlines().count("Documents/aaa.txt") == 1
-    if failure == "list":
-        assert "could not be listed" in status(idx)["problem"]
-        return
     assert "1 file skipped" in status(idx)["text"]
     assert "bad.txt" in search(world, idx, "bad")[1] and not world.on_disk("qbadmarker")
     idx.stop()
@@ -1165,3 +1159,133 @@ def test_repeated_uncertainty_after_read_purges_pending_name(world, monkeypatch)
     assert not idx._whole and not world.on_disk("qlatebody")
     assert idx.sync(10) and idx._whole and not world.on_disk("qlatename")
     assert "qlatename" not in search(world, idx, "qlatename")[1]
+
+
+def failing_reads(idx, monkeypatch, failures):
+    """Fail at the second file (or the first if alone), then follow the script."""
+    exchange = idx._exchange
+    events = []
+
+    def intercept(requests, until=None):
+        req = requests[0]
+        if req["op"] == "read" and events and len(requests) == 1:
+            events.append(("isolated", req["path"], idx.helper_pid))
+        if req["op"] == "read" and failures:
+            offset = int(len(requests) > 1)
+            replies = exchange(requests[:offset]) if offset else []
+            events.append(("read", requests[offset]["path"], len(requests)))
+            failures.pop(0)
+            idx._close_helper()
+            raise appindex._Unavailable(replies)
+        if events and req["op"] == "list" and not req["dir"]:
+            events.append(("probe", idx.helper_pid))
+            if failures and failures[0] == "probe":
+                failures.pop(0)
+                raise appindex._Unavailable([])
+        return exchange(requests, until)
+
+    monkeypatch.setattr(idx, "_exchange", intercept)
+    return events
+
+
+@pytest.mark.parametrize("script", ["read probe", "read read probe", "read", "read read"])
+def test_probe_after_each_failure(world, monkeypatch, script):
+    for i in range(30):
+        world.file(f"Documents/{i:02}.txt", f"qprobe{i:02}")
+    idx = world.index()
+    events = failing_reads(idx, monkeypatch, script.split())
+    idx.start()
+    assert idx.sync(10)
+    expected = [("read", "Documents/01.txt", 30), ("probe", None)]
+    if script != "read probe":
+        expected.append(("isolated", "Documents/01.txt", None))
+    if script.startswith("read read"):
+        expected += [("read", "Documents/01.txt", 1), ("probe", None)]
+    assert events == expected
+    if script.endswith("probe"):
+        import contextlib
+        import sqlite3
+        assert not idx._whole and not idx._skipped
+        with contextlib.closing(sqlite3.connect(world.where / "index.db")) as db:
+            assert not db.execute("SELECT 1 FROM files WHERE status='skipped'").fetchone()
+        assert idx.sync(10)
+    assert idx._whole and idx._skipped == int(script == "read read")
+    assert "29.txt" in search(world, idx, "qprobe29")[1]
+    assert ("01.txt" in search(world, idx, "qprobe01")[1]) == (script != "read read")
+
+
+def test_two_bad_files_alone(world, monkeypatch):
+    for name in ("a", "b"):
+        world.file(f"Documents/{name}.txt")
+    idx = world.index()
+    exchange = idx._exchange
+
+    def fail(requests, until=None):
+        if requests[0]["op"] == "read":
+            idx._close_helper()
+            raise appindex._Unavailable([])
+        return exchange(requests, until)
+
+    monkeypatch.setattr(idx, "_exchange", fail)
+    idx.start()
+    assert idx.sync(10) and idx._whole and idx._skipped == 2
+    assert "2 files skipped" in search(world, idx, "absent")[1]
+
+
+def test_skipped_warning_on_restart(world, monkeypatch):
+    world.file("Documents/a.txt")
+    idx = world.index()
+    failing_reads(idx, monkeypatch, ["read", "read"])
+    idx.start()
+    assert idx.sync(10)
+    assert "1 file skipped" in search(world, idx, "absent")[1]
+    idx.stop()
+    again = world.index()
+    scan = again._scan
+    warnings = []
+
+    def before_walk(policy):
+        warnings.append(search(world, again, "absent")[1])
+        scan(policy)
+
+    monkeypatch.setattr(again, "_scan", before_walk)
+    again.start()
+    assert again.sync(10) and "1 file skipped" in warnings[0]
+    assert "1 file skipped" in search(world, again, "absent")[1]
+
+
+def test_daily_retry_limit(world, monkeypatch):
+    world.file("Documents/a.txt")
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    for expected, advance in [(2, 0), (0, 86399), (2, 1), (2, 86400), (0, 86400)]:
+        now += advance
+        idx = world.index()
+        events = failing_reads(idx, monkeypatch, ["read", "read"])
+        idx.start()
+        assert idx.sync(10) and idx._skipped == 1
+        idx.stop()
+        assert sum(e[0] == "read" for e in events) == expected
+
+
+def test_uncertain_paths_share_one_retry(world, monkeypatch):
+    bad = {str(world.file(f"Documents/{n}.txt")) for n in range(8)}
+    world.file("Documents/good.txt", "qstillgood")
+    original = appindex._checker
+    seen = []
+
+    def checker(*args):
+        check = original(*args)
+
+        def decide(path):
+            if path in bad:
+                seen.append(path)
+                return appindex.exclusions.Verdict(False, "error")
+            return check(path)
+        return decide
+
+    monkeypatch.setattr(appindex, "_checker", checker)
+    idx = world.built()
+    assert not idx._whole and set(seen) == bad
+    assert idx.sync(10) and idx._whole and idx._unchecked
+    assert "good.txt" in search(world, idx, "qstillgood")[1]

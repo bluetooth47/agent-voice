@@ -103,7 +103,8 @@ def test_nothing_is_stored_from_a_helper_that_lies(world, tmp_path, mode):
     ok, text = idx.search(world.call(), {"words": "zqkvliemarker"})
     assert "Documents/" not in text and ".env" not in text
     if not mode.startswith("list-"):
-        assert not ok and idx.status("file-agent")["index.rebuild"]["problem"]
+        assert ok and "1 file skipped" in text
+        assert "1 file skipped" in idx.status("file-agent")["index.rebuild"]["problem"]
 
 
 # --- the real helper, asked directly ------------------------------------------
