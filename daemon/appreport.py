@@ -118,6 +118,14 @@ _PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\
 PICTURE_MAX = 10 * 1024 * 1024
 
 
+def _saved_at(mtime: float) -> str:
+    """When the file was saved, so that one drawn over the same name reads
+    as another: never how long ago, which changes by itself."""
+    then = time.localtime(mtime)
+    today = then[:3] == time.localtime()[:3]
+    return time.strftime("saved %H:%M:%S" if today else "saved %Y-%m-%d %H:%M:%S", then)
+
+
 def picture_source(folder) -> list[dict]:
     """The newest picture directly in the save folder: a plain file with one
     name, really a PNG, JPEG or WebP, at most 10 MiB. Never an SVG, which can
@@ -137,7 +145,7 @@ def picture_source(folder) -> list[dict]:
                     st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
                     if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= PICTURE_MAX:
                         found.append((st.st_mtime, e.name))
-        for _, name in sorted(found, reverse=True)[:8]:
+        for mtime, name in sorted(found, reverse=True)[:8]:
             f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
             try:
                 head = os.read(f, 12)
@@ -145,7 +153,8 @@ def picture_source(folder) -> list[dict]:
                 os.close(f)
             ext = os.path.splitext(name)[1].lower()
             if head.startswith(_PICTURES[ext]) and (ext != ".webp" or head[8:12] == b"WEBP"):
-                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name)}]
+                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name),
+                         "note": _saved_at(mtime)}]
     except OSError:
         pass
     finally:

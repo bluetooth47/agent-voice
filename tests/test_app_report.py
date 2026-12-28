@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 
 import appreport
@@ -430,8 +431,14 @@ def test_the_newest_picture_and_nothing_that_only_looks_like_one(world):
     os.truncate(folder / "big.png", appreport.PICTURE_MAX + 1)
     os.utime(folder / "big.png", (3000, 3000))
     (folder / "link.png").symlink_to(world.home / "x.png")
+    import time
+    at = time.strftime("saved %Y-%m-%d %H:%M:%S", time.localtime(1001))
     assert appreport.picture_source("~/Pictures/p") == [
-        {"id": str(folder / "new.png"), "label": "new.png"}]
+        {"id": str(folder / "new.png"), "label": "new.png", "note": at}]
+    # Drawn over the same name: another note, though nothing else moved.
+    os.utime(folder / "new.png", (1002, 1002))
+    assert appreport.picture_source("~/Pictures/p")[0]["note"] not in ("", at)
+    assert re.fullmatch(r"saved \d\d:\d\d:\d\d", appreport._saved_at(time.time()))
     assert appreport.picture_source("~/none") == [] and appreport.picture_source(None) == []
 
 
