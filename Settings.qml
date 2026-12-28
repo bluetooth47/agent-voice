@@ -1688,13 +1688,7 @@ Item {
     }
     return { items: shown, note: note }
   }
-  onOpenedChanged: if (!opened) {
-    tourEnd()
-    guideHide()
-    // Closing the page is a no to what waited on it, as closing a prompt is.
-    if (proposal !== null && !answered) answer("deny")
-    proposal = null
-  }
+  onOpenedChanged: if (!opened) { tourEnd(); guideHide() }
   // A page reached some other way (Ctrl+PgDn from a lit control, a lit
   // sidebar entry clicked, a summons naming a page) is the person leaving
   // the tour: it ends there, rather than describing a page no longer shown.
@@ -2407,6 +2401,15 @@ Item {
       var y = box.mapToItem(formScroll.contentItem, 0, 0).y
       if (y < formScroll.contentY || y + box.height > formScroll.contentY + formScroll.height)
         formScroll.contentY = Math.max(0, Math.min(y - Style.space(12), formScroll.contentHeight - formScroll.height))
+    }
+  }
+  // Closing the page is a no to what waited on it, as closing a prompt is.
+  Connections {
+    target: root
+    function onOpenedChanged() {
+      if (root.opened) return
+      if (root.proposal !== null && !root.answered) root.answer("deny")
+      root.proposal = null
     }
   }
   // What came of a yes to it: said on the page, with its Undo.
