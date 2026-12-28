@@ -80,6 +80,8 @@ Item {
   // view, which remembers the tab it was opened from.
   // The application agent chosen on their page, by id; "" is the first.
   property string appAgent: ""
+  // The one whose Access the page has still to open.
+  property string appAccessWanted: ""
   // Its page's, between two showings of it: an approval written and not yet
   // seen in a listing.
   property var appSettling: null
@@ -192,6 +194,9 @@ Item {
   function put(key, value) { store.set(key, value) }
   // What comes out of a file and not from the person's own click (the trash).
   function putFromFile(key, value) { store.set(key, value, true) }
+  // The Approve button of the application agent `id`, and nothing else ever:
+  // this is what makes it an approval (ui/SettingsStore.qml).
+  function putApproval(list, id) { store.set("appAgentApprovals", list, false, [id]) }
   function changed(key) { return !store.isDefault(key) }
   function resetKey(key) { store.reset(key) }
   // The main agent's settings that are kept by program, in three maps
@@ -1305,7 +1310,11 @@ Item {
       focusAgent = ""
     } else {
       if (page === "communal" && /^(rules|who|preview|tools|skills|notes|chats)$/.test(String(tab || ""))) communalTab = tab
-      if (page === "appagents" && agent) appAgent = agent
+      if (page === "appagents" && agent) {
+        appAgent = agent
+        // "access": with its Access open, for a switch that is only there.
+        if (tab === "access") appAccessWanted = agent
+      }
       focusAgent = ""
       focusAgent = agent || ""
     }

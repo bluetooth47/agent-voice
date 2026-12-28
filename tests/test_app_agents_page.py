@@ -50,6 +50,7 @@ def py_size(value) -> int:
 
 WRITE_FORM = re.compile(
     r"""(?:\b(?:put|setter|_bar_set|bar_set|set_setting|write\w*)\s*\(\s*["']appAgentApprovals["']"""
+    r"""|\bset\(\s*["']appAgentApprovals["']"""
     r"""|writes\.append\(\(\s*["']appAgentApprovals["']"""
     r"""|["']set["'][^\n]*["']appAgentApprovals["']"""
     r"""|bar\s+set\s+\S+\s+appAgentApprovals)""")
@@ -59,6 +60,7 @@ WRITE_FORM = re.compile(
 # revoke (which only removes an entry, under its lock), and the preview seed
 # that fills a scratch copy.
 WRITERS = {("pages/ApplicationAgentsPage.qml", "writeApprovals"),
+           ("Settings.qml", "putApproval"),         # the same write, said to be an approval
            ("daemon/runtime.py", "_revoke_locked"),
            ("bench/preview/targets/appagents.seed.py", "entry_of")}   # its module-level code, after entry_of
 
@@ -106,6 +108,36 @@ def test_the_page_writes_the_store_in_one_place_and_every_change_goes_through_it
         assert "writeApprovals" not in p.read_text() and ".put(" not in p.read_text(), p.name
 
 
+def test_only_an_approve_is_said_to_be_one():
+    """The daemon takes a write for an approval only when it is said to be
+    (ui/SettingsStore.qml `approve`): one call, in writeApprovals, and only for
+    the id both Approve paths hand it."""
+    s = scan(PAGE)
+    said = [m.start() for m in re.finditer(r"putApproval\(", s.nocomment)]
+    assert [s.handler_of(p) for p in said] == ["function writeApprovals"]
+    body = function_source(PAGE, "writeApprovals")
+    assert body.index("if (keepId !== undefined) {") < body.index("putApproval(live, keepId)") < body.index('} else page.s.put("appAgentApprovals", live)')
+    keeps = re.findall(r"writeApprovals\(withEntry\(page\.approvals, [\w.]+\), (\S+), \S+\)", s.nocomment)
+    assert keeps == ["a.id", "id"]
+    elsewhere = {str(p.relative_to(ROOT)): len(re.findall(r"putApproval\(|, false, \[", p.read_text()))
+                 for p in [*ROOT.glob("*.qml"), *(ROOT / "pages").glob("*.qml"), *(ROOT / "ui").rglob("*.qml")]}
+    assert {k: n for k, n in elsewhere.items() if n} == {"pages/ApplicationAgentsPage.qml": 1, "Settings.qml": 2}
+
+
+@needs_node
+def test_an_approve_carries_the_agents_id_and_a_choice_carries_none():
+    a = _agent()
+    assert approve_js("approve(page.rows[0]);", [], [a])["approved"] == [a["id"]]
+    e = _entry(1, 1)
+    row = _granted_row(e, asks={"level": "edits"})
+    for act in ("setLevel(page.approvals[0].id, 'edits', 'edits')", "setListen(page.approvals[0].id, false)",
+                "setChoice(page.approvals[0].id, 'program', 'codex')",
+                "page.savedNow = function() { return page.approvals; }; page.edits = [{ id: page.approvals[0].id, key: 'listen', value: false,"
+                " fingerprint: page.approvals[0].fingerprint, at: 0 }]; leave()"):
+        got = approve_js(act + ";", [{**e, "level": "ask"}], [{**row, "granted": {**row["granted"], "level": "ask"}}])
+        assert len(got["puts"]) == 1 and got["approved"] == [], act
+
+
 def test_approving_is_done_only_by_the_approve_button():
     calls = [(p.name, scan(p).handler_of(m.start())) for p in [PAGE, *PIECES]
              for m in re.finditer(r"\bpage\.approve\(", scan(p).nocomment)]
@@ -120,7 +152,7 @@ APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry"
                "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
                "unsent", "sending", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
                "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement",
-               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated")
+               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated", "holdState", "waitsFor", "counted", "changeable", "holdOver", "nameOf")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -138,7 +170,7 @@ def approve_js(body: str, approvals=(), report_rows=None, cap=None, attempts=(),
     listing shows."""
     rows = report_rows if report_rows is not None else [_granted_row(e) for e in approvals]
     return run_js(f"""
-var puts = [], changes = [], soon = {{ restart: function() {{}} }};
+var puts = [], approvedIds = [], changes = [], soon = {{ restart: function() {{}} }};
 var page = {{
   capBytes: {cap if cap is not None else page_const("capBytes")},
   hardBytes: {page_const("hardBytes")},
@@ -148,7 +180,8 @@ var page = {{
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
   changing: null, finishing: null, settling: null, edits: [], agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
-  s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
+  s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }},
+        putApproval: function(v, id) {{ puts.push(["appAgentApprovals", v]); approvedIds.push(id); }} }}
 }};
 page.reportOk = page.pollWhy === "";
 page.entryOf = function(id) {{ for (var i = 0; i < page.approvals.length; i++) if (page.approvals[i].id === id) return page.approvals[i]; return null; }};
@@ -157,7 +190,7 @@ function validId(v) {{ return /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 var entryOf = page.entryOf;
 {json.dumps(list(APPROVE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
 {body}
-console.log(JSON.stringify({{ puts: puts, changes: changes, result: typeof result === "undefined" ? null : result, note: page.writeNote, warning: page.s.folders.appWarning }}));
+console.log(JSON.stringify({{ puts: puts, approved: approvedIds, changes: changes, result: typeof result === "undefined" ? null : result, note: page.writeNote, warning: page.s.folders.appWarning }}));
 """)
 
 
@@ -502,9 +535,9 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   say: function() {{}}, refresh: function() {{}} }};
 var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated", "holdState", "waitsFor", "counted", "changeable")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","holdState","waitsFor","counted","changeable","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -946,7 +979,7 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 # --- changing its settings ------------------------------------------------------------------------
 
 CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
-              "changeReplied", "showSaved", "confirmAsked", "undoDone")
+              "changeReplied", "showSaved", "confirmAsked", "undoDone", "nameOf")
 
 
 def change_js(body: str, rows=None, service=True, **page) -> dict:
@@ -956,7 +989,7 @@ var confirmBox = {{ visible: false, takeFocus: null }}, changeLimit = {{ restart
 var runs = [], refreshes = 0;
 var changer = {{ command: null, line: "", out: "", get running() {{ return false }}, set running(v) {{ if (v) runs.push([changer.command, changer.line]); }} }};
 var page = {{ changing: null, finishing: null, asking: null, done: null, trouble: null, settled: 0, changesDone: 0, offWords: "Turn it on.", heard: null,
-  reportOk: true, job: null, pendingRevokes: function() {{ return []; }},
+  reportOk: true, job: null, pendingRevokes: function() {{ return []; }}, kept: [], keepWords: function(t) {{ page.kept.push(t) }},
   rows: {json.dumps(rows if rows is not None else V2["agents"])}, s: {{ serviceActive: {json.dumps(service)} }},
   rowOf: function(id) {{ return page.rows.filter(function(r) {{ return r.id === id }})[0] || null }},
   refresh: function() {{ refreshes++ }} }};
@@ -966,7 +999,7 @@ Object.assign(page, {json.dumps(page)});
 function reply(text, code) {{ changeReplied(text, code, page.changing); }}
 {body}
 console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, trouble: page.trouble, settled: page.settled,
-  changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
+  kept: page.kept, changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
 """)
 
 
@@ -995,6 +1028,14 @@ def test_every_answer_in_the_contract_is_told_to_the_person(name):
         assert got["settled"] == 1
     else:
         assert got["trouble"]["why"] == out["why"] and got["done"] is None and got["settled"] == 1
+
+
+@needs_node
+def test_an_answer_for_an_agent_that_is_not_shown_any_more_is_said_at_the_top():
+    for name, words in (("stale", "Not saved for File agent: It changed since"), ("set-loosens", "Not saved yet for File agent: it asks you")):
+        away = change_js(_send(name) + _reply(name), chosen="watcher")["kept"]
+        assert len(away) == 1 and away[0].startswith(words), away
+        assert change_js(_send(name) + _reply(name), chosen=CHANGE[name]["id"])["kept"] == []
 
 
 @needs_node
@@ -1082,7 +1123,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 # --- what the page says about it -------------------------------------------------------------------
 
 STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
-             "itemList", "cardState", "valueWords", "personOnly", "heldLine")
+             "itemList", "cardState", "valueWords", "personOnly", "heldLine", "holdState")
 
 
 def state_js(expr: str, rows) -> list:
@@ -1117,8 +1158,11 @@ def test_enforced_is_said_only_when_the_report_says_so():
 def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_the_switch_is_on():
     a = {**_v2("visualizer")}
     assert a["backend"]["focused"]
-    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
+    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"open": True, "on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
     assert state_js("personOnly(a)", rows) == [True] * 5 + [False]
+    # Shut, or a report that does not say: whatever is saved, nobody else may.
+    shut = [{**a, "askAnyway": {"on": True, "digest": "d" * 32, "why": "", **o}} for o in ({}, {"open": False}, {"open": 1})]
+    assert state_js("personOnly(a)", shut) == [True] * 3
     assert state_js("personOnly(a)", [{**_v2("file-agent"), "askAnyway": None}]) == [False]
     assert state_js("heldLine(a)", [a, {**a, "held": {**a["held"], "line": "Held to its folders only"}}, {**a, "held": None}]) == [
         "", "Held to its folders only", ""]
@@ -1287,12 +1331,95 @@ console.log(JSON.stringify([fmtRules([{{ rule: "paths.never", label: "Folders" }
     assert got[0] != got[1] and got[2] != got[3] and got[4] == "none"
 
 
+# --- what nobody confirmed here waits, and is not carried on -------------------------------------------------
+
+def _waiting(state="part", saved="edits", counts="ask", **over):
+    e = dict(_entry(1, 1), id="file-agent", level=saved)
+    row = _granted_row(e, fingerprint=e["fingerprint"], hold={"state": state, "digest": "d" * 32, "level": saved, "rules": [],
+                                                              "changes": [{"what": "level", "label": "Permission level", "was": "Ask first", "now": "Edits"}]})
+    row["asks"]["level"] = "edits"
+    row["granted"].update(level=counts, program="claude", effort="")
+    e["program"] = "claude"
+    return e, {**row, **over}
+
+
+@needs_node
+def test_a_level_nobody_confirmed_is_not_carried_on_by_a_small_change_nor_by_approve():
+    e, row = _waiting()
+    got = approve_js("setListen('file-agent', false);", [e], [row])
+    assert [(x["level"], x["listen"]) for x in got["puts"][0][1]] == [("ask", False)]
+    # Nor by leaving the page with a choice still waiting its turn.
+    got = approve_js("page.finishing = null; page.savedNow = function() { return page.approvals; };"
+                     "page.edits = [{ id: 'file-agent', key: 'listen', value: false, fingerprint: page.approvals[0].fingerprint, at: 0 }]; leave();",
+                     [e], [row])
+    assert [(x["level"], x["listen"]) for x in got["puts"][0][1]] == [("ask", False)]
+    # What the person picks here is theirs.
+    got = approve_js("setLevel('file-agent', 'edits', 'edits');", [e], [row])
+    assert got["puts"][0][1][0]["level"] == "edits"
+    # Approve: the level that counts, not the one that stands in the file.
+    a = {**row, "state": "changed", "fingerprint": "b" * 32, "manifest": {**MANIFEST, "id": "file-agent"}, "parts": PARTS, "detected": {}}
+    got = approve_js("var result = approvalEntry(page.rows[0], counted('file-agent'), 'now').level;", [e], [a])
+    assert got["result"] == "ask"
+
+
+@needs_node
+def test_a_program_or_a_switch_nobody_confirmed_is_not_carried_on():
+    e, row = _waiting()
+    row["granted"]["program"], e["askAnyway"] = "agy", {"digest": "d" * 32, "at": "x"}
+    got = approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]
+    assert got["program"] == "agy" and "askAnyway" not in got
+    # An Agent Voice from before `hold` counts all that is saved.
+    e, row = _waiting()
+    del row["hold"]
+    row["granted"]["level"] = "edits"
+    assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == "edits"
+
+
+@needs_node
+def test_two_choices_for_one_agent_are_both_sent_when_the_page_is_left():
+    e, row = _waiting()
+    f = e["fingerprint"]
+    e["id"] = row["id"] = "constructor"         # a name every plain object answers to
+    for edits, want in (([["level", "edits"], ["listen", False]], {"level": "edits", "listen": False}),
+                        ([["listen", False], ["model", "sonnet"]], {"level": "ask", "listen": False, "model": "sonnet"})):
+        queued = [{"id": e["id"], "key": k, "value": v, "fingerprint": f, "at": 0} for k, v in edits]
+        got = approve_js(f"page.savedNow = function() {{ return page.approvals; }}; page.edits = {json.dumps(queued)}; leave();", [e], [row])
+        assert {k: got["puts"][0][1][0][k] for k in want} == want and got["warning"] == ""
+
+
+@needs_node
+def test_an_approval_nobody_confirmed_keeps_no_level_on_a_program_that_only_gives_ask():
+    e, row = _waiting("held", backend={"focused": True, "program": "claude"})
+    for what, level in (("approval", "ask"), ("level", "ask"), ("files", "edits")):
+        row["hold"]["changes"] = [{"what": what, "label": "", "was": None, "now": "Edits"}]
+        assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == level, what
+
+
+@needs_node
+def test_before_the_first_list_is_confirmed_a_small_change_throws_no_level_away_and_approve_still_starts_low():
+    e, row = _waiting("held")
+    for state, level in (("first", "edits"), ("lost", "edits"), ("ok", "ask"), ("new", "ask")):
+        got = approve_js(f"page.report = {{ hold: {{ state: '{state}' }} }}; setListen('file-agent', false);"
+                         "var result = counted('file-agent').level;", [e], [row])
+        assert (got["puts"][0][1][0]["level"], got["result"]) == (level, "ask"), state
+
+
+@needs_node
+def test_what_agent_voice_holds_back_is_no_reason_to_wait():
+    """Saved and counted differ until the person answers; the page must not
+    refuse every write meanwhile. Without the hold they are a list out of date."""
+    e, row = _waiting()
+    assert approve_js("var result = waitWhy();", [e], [row])["result"] == ""
+    del row["hold"]
+    assert "Waiting for the saved approval" in approve_js("var result = waitWhy();", [e], [row])["result"]
+
+
 # --- "Let my agents ask it anyway" ---------------------------------------------------------------------
 
 def _anyway(on=False, digest="d" * 32, text="It can read your Google sign-in.", **over):
     e = dict(_entry(1, 1), id="visualizer", level="ask")
     row = _granted_row(e, fingerprint=e["fingerprint"], backend={"focused": True, "program": "agy"},
-                       held={"state": "told", "disclosure": text}, askAnyway={"on": on, "digest": digest, "why": ""})
+                       held={"state": "told", "disclosure": text}, askAnyway={"open": True, "on": on, "digest": digest, "why": ""})
     return e, {**row, **over}
 
 
@@ -1359,6 +1486,18 @@ def test_another_program_or_level_takes_the_switch_with_it_and_nothing_else_does
                       ("setLevel('visualizer', 'edits', 'ask')", True)):
         got = approve_js(f"page.efforts = ['high']; {act};", [e], [row])
         assert ("askAnyway" in got["puts"][0][1][0]) is kept, act
+
+
+@needs_node
+def test_while_it_is_shut_the_switch_cannot_be_asked_for_nor_left_on_the_page_as_on():
+    for shut in ({}, {"open": False}, {"open": "true"}):
+        e, row = _anyway(on=True)
+        row["askAnyway"] = {"on": True, "digest": "d" * 32, "why": "", **shut}
+        got = approve_js("var q = askAnywayQuestion(page.rows[0]); var result = [askAnywayOf(page.rows[0]).on, q.why, allowAskAnyway(q) !== ''];", [e], [row])
+        assert got["result"] == [False, "Not available yet.", True] and got["puts"] == [], shut
+    ui = UI["AppAskAnyway.qml"]
+    assert 'disabledReason: anyway.now !== null && !anyway.now.open ? "Not available yet." : ""' in ui
+    assert "ANYWAY_OPEN" not in SRC and "ANYWAY_OPEN" not in ui
 
 
 def test_the_switch_is_turned_on_only_by_the_confirm_that_shows_the_whole_warning():

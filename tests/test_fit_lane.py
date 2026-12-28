@@ -117,6 +117,7 @@ def test_a_card_asked_for_is_brought_into_the_row_clear_of_the_chosen_one():
 @needs_node
 def test_a_crew_box_says_why_an_agent_starts_nothing():
     got = run_js(f"""
+var page = {{ countsAs: function(id, field, saved) {{ return saved }} }};
 var off = {{ nova: true }}, hands = {{ nova: "cannot", echo: "cannot", atlas: "cannot", theo: "announce", none: "cannot" }};
 function isOff(id) {{ return !!off[id] }}
 function handsOn(a) {{ return hands[a.agentId] }}

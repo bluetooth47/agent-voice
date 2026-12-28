@@ -17,17 +17,37 @@ AppNotice {
   // every agent ("*") is always shown.
   property string who: ""
 
+  // On the Overview it speaks of everything, not of what stands on that page.
+  property bool overall: false
+
   property var held: null
   readonly property var mine: (held && Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
-    return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0)
-           && (line.who === "" || r.who === line.who || r.who === "*")
+    // An agent nobody confirmed (`agent`) waits with all that is set for it.
+    return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0 || r.kind === "agent")
+           && (line.who === "" || r.who === line.who || r.who === "*"
+               // Left out of what every agent gets: one agent's, and set on Communal.
+               || (line.who === "*" && r.kind === "communal"))
   })
+
+  // What a control for one of `ids` ("level:sora", "level:main:codex",
+  // "tool:main:desktop") really is until it is confirmed; "" when it counts.
+  function waits(ids) {
+    var hits = (held !== null && Array.isArray(held.changes) ? held.changes : []).filter(function(r) { return r && ids.indexOf(r.id) >= 0 })
+    return hits.length === 0 ? "" : "⚠  This doesn't count yet. Until you confirm it: "
+           + hits.map(function(r) { return String(r.was || "none") }).join("; ") + "."
+  }
+  // That before a control's own hint. `means`: the hint tells what the choice
+  // shown does, which it does only once confirmed.
+  function first(ids, hint, means) {
+    var w = waits(ids)
+    return w === "" ? hint : hint === "" ? w : w + "\n" + (means === true ? "Once you do: " : "") + hint
+  }
 
   objectName: "heldLine"
   words: held === null || mine.length === 0 ? ""
-         : held.state === "first" || held.state === "lost"
-         ? "What is shown here doesn't count until you have confirmed what your agents may do."
-         : "Some of this was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
+         : ["first", "lost", "new"].indexOf(held.state) >= 0
+         ? (overall ? "Your agents are held back until you confirm what they may do." : "What is shown here doesn't count until you have confirmed what your agents may do.")
+         : (overall ? "Something your agents may do" : "Some of this") + " was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
   action: "Look at it"
   onActed: s.goTo("appagents", "", "")
 

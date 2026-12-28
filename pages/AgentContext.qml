@@ -225,6 +225,10 @@ QtObject {
   }
 
   // Its settings as pills, for a roster card and the All view.
+  // A HeldLine, on a page that has one: a level nobody confirmed is not shown
+  // as if it counted.
+  property var held: null
+  readonly property string levelWaits: held !== null ? held.waits([isMain ? "level:main:" + s.mainKey : "level:" + agentId]) : ""
   readonly property var chips: {
     var out = []
     var runs = endpoint ? "Endpoint" : (s.programLabel(program) || "no agent")
@@ -239,9 +243,9 @@ QtObject {
                           (!isMain && voice === "" ? "; the voice follows the main agent" : "") +
                           (!isMain && speed === 0 ? "; the speed follows the main agent" : "") })
     if (!endpoint)
-      out.push({ text: s.levelLabel(level, levels).toLowerCase(),
-                 tone: level === "trusted" ? "alert" : level === "edits" ? "busy" : "idle",
-                 tooltip: "Permission: " + s.levelLabel(level, levels) + (posture !== "" ? " (in force: " + posture + ")" : "") })
+      out.push({ text: s.levelLabel(level, levels).toLowerCase() + (levelWaits !== "" ? ", not confirmed" : ""),
+                 tone: levelWaits !== "" ? "idle" : level === "trusted" ? "alert" : level === "edits" ? "busy" : "idle",
+                 tooltip: levelWaits !== "" ? levelWaits : "Permission: " + s.levelLabel(level, levels) + (posture !== "" ? " (in force: " + posture + ")" : "") })
     return out
   }
 }

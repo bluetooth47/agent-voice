@@ -585,6 +585,13 @@ Column {
       font.pixelSize: Style.font.caption
     }
 
+    HeldLine {
+      id: waiting
+      s: page.s
+      who: page.a.agentId
+      kinds: ["extraArgs"]
+    }
+
     // Two across when there is room for two, as the mock-up lays them out.
     CardGrid {
       width: parent.width
@@ -702,12 +709,12 @@ Column {
             stacked: true
             visible: !page.reserved && !page.endpointAgent
             label: "Extra flags"
-            hint: page.flagsOffered
+            hint: waiting.first(["field:" + page.a.agentId + ":extraArgs"], page.flagsOffered
                   ? "Added to the end of its command line, every turn, after Agent Voice's own. A flag that " +
                     "changes its permissions, settings, hooks, MCP servers, plugins, tools, folders, prompt, " +
                     "session or output is refused, here and again when it starts."
                   : "Passed to Claude Code and Codex only: no list of what must be refused has been written " +
-                    "for " + (page.s.programLabel(page.program) || "its program") + ", so it is passed none."
+                    "for " + (page.s.programLabel(page.program) || "its program") + ", so it is passed none.")
             help: "Every account on this computer can read a command line, through /proc, for as long as " +
                   "the program runs. A key or a password never belongs in a flag: set it as an environment " +
                   "variable below, which is kept in a file only you can read."

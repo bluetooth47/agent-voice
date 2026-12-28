@@ -6,13 +6,15 @@
 //       --state bench/preview/states/showcase.json --scratch-data \
 //       --size 1100x900 --wait 8 --out DIR/first held
 //
-// PREVIEW_HOLD: first, lost, burst, one. PREVIEW_ARG:
+// PREVIEW_HOLD: first, lost, burst, one, files. PREVIEW_ARG:
 //   (none)   the page as it opens.
 //   keys     Tab to the list's own button and press Enter: the request must
 //            name every id once, and the list must go. PASS/FAIL in the log.
 //   store    a guarded setting saved twice quickly, and one that is not: what
 //            was announced and written is in <out>.confirms and <out>.writes.
 //            With PREVIEW_HOLDANSWER, how a refusal, "off" and silence end.
+//   files    PREVIEW_HOLD=files: which links stand beside an approval of other
+//            files, and that its own opens its card. PASS/FAIL in the log.
 //   crew     the Crew map, with its line that leads to the list.
 import QtQuick
 import QtTest
@@ -56,6 +58,19 @@ ShellRoot {
         }
         if (overlay.stored === 14) console.warn("PREVIEW   busy " + overlay.store.busy + ", mainTools "
           + JSON.stringify(overlay.store.cfg.mainTools) + ", hud " + overlay.store.cfg.hud + ", said: " + overlay.failure)
+      }
+    }
+    Timer {
+      interval: 5000
+      running: overlay.mode === "files"
+      onTriggered: {
+        function there(name) { return overlay.findIn(overlay.root(), name) !== null }
+        overlay.say(there("heldCard:watcher") && !there("heldSwitch:watcher") && !there("heldConfirm:watcher") && there("heldUndo:watcher"),
+                    "other files: its card and Put it back, no warning to read and nothing to confirm")
+        overlay.say(there("heldConfirm:wren") && !there("heldCard:wren") && !there("heldSwitch:wren"), "an ordinary change has neither")
+        var link = overlay.findIn(overlay.root(), "heldCard:watcher")
+        if (link) link.activated()
+        overlay.say(overlay.page === "appagents" && overlay.appAgent === "watcher" && overlay.appAccessWanted === "", "the link opens its card")
       }
     }
     property var keys: null

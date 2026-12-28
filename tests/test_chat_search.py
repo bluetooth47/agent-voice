@@ -991,8 +991,11 @@ class TestPage:
         page = (ROOT / "pages" / "CrewMapPage.qml").read_text()
         assert 'onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }' in page
         # writeAgent's two cases, the field it saves, and the handler above:
-        # a fifth would be a second way to write it.
-        assert page.count('"chatSearch"') == 4
+        # another would be a second way to write it. The two more only read: the
+        # line of what waits to be confirmed, and what counts of it until then.
+        assert 'page.countsAs(a.agentId, "chatSearch", a.chatSearch)' in page
+        assert 'kinds: ["link", "quarantine", "collaboration", "chatSearch", "acceptsWork"]' in page
+        assert page.count('"chatSearch"') == 6
         assert 'objectName: "agent-collab"' in page
 
     def test_the_catalog_says_it(self, cfg_factory):
