@@ -136,13 +136,15 @@ def board_js(body: str, agent: str = "file-agent"):
     fns = "\n".join(function_source(BOARD, n) for n in FNS)
     return run_js(f"""
 var Values = (function() {{ {VALUES}
-  return {{ same: same }} }})();
+  return {{ same: same, plain: plain }} }})();
 var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
 var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", sent = [];
 var patience = {{ restart: function() {{}}, stop: function() {{}} }}, praise = patience;
 // As the frame does: what it said last is gone once a change goes out.
 function changed(v, item, rev) {{ sent.push([v, item, rev]); done = ""; trouble = "" }}
+var losses = [];
+function lost(id, labels) {{ losses.push([id, labels]) }}
 function acted(does, item) {{ sent.push([does, item]) }}
 function stopped(item, rev) {{ sent.push(["stop", item, rev]) }}
 {fns}
@@ -305,6 +307,17 @@ def test_a_value_that_could_not_be_read_is_never_shown_as_the_default():
     assert board_js(ask, "notes-helper") == [True]
     # Before it is approved nothing is saved, and the start values are said to be that.
     assert board_js('starting = true; console.log(JSON.stringify(shown("", { key: "depth", "default": "quick" })))', "web-agent") == "quick"
+
+
+@needs_node
+def test_a_choice_that_comes_after_another_agent_was_picked_is_said_and_not_sent():
+    assert board_js("""
+      choose("web-agent", "", { key: "depth", label: "How far it goes" }, "thorough", null);
+      console.log(JSON.stringify([losses, sent, picks]));
+    """) == [[["web-agent", ["How far it goes"]]], [], {}]
+    src = BOARD.read_text()
+    handler = src[src.index("onAgentIdChanged: {"):]
+    assert handler.index("queue.map(") < handler.index("drop()") < handler.index("lost(before, waiting)")
 
 
 # --- what the files may do --------------------------------------------------------------------------

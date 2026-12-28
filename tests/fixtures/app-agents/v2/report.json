@@ -12,6 +12,7 @@
     "state": "ok",
     "why": ""
   },
+  "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
   "agents": [
     {
       "id": "file-agent",
@@ -363,6 +364,7 @@
         "misfit": []
       },
       "askAnyway": null,
+      "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
       "items": null,
       "limits": [],
       "status": {
@@ -646,6 +648,7 @@
         "misfit": []
       },
       "askAnyway": null,
+      "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
       "items": null,
       "limits": [],
       "status": {},
@@ -837,6 +840,7 @@
         "misfit": []
       },
       "askAnyway": null,
+      "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "trusted", "rules": [], "changes": []},
       "items": null,
       "limits": [],
       "status": {},
@@ -1148,6 +1152,7 @@
         "why": "",
         "open": false
       },
+      "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
       "items": null,
       "limits": [],
       "status": {},
@@ -1505,6 +1510,7 @@
         "misfit": []
       },
       "askAnyway": null,
+      "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
       "items": {
         "watches": {
           "state": "ok",
@@ -1842,6 +1848,7 @@
         "why": "",
         "open": false
       },
+      "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
       "items": null,
       "limits": [],
       "status": {},

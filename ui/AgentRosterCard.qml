@@ -34,6 +34,8 @@ Rectangle {
   property string warning: ""
   property bool main: false
   property bool chosen: false
+  // Switched on outside these pages, and not confirmed: what it is until then.
+  property string waits: ""
   property bool on: true
   // The main agent cannot be switched off, so it has no switch.
   property bool switchable: false
@@ -269,7 +271,7 @@ Rectangle {
           HoverHandler { id: switchHover }
           Tip {
             id: switchTip
-            tipText: card.on
+            tipText: card.waits !== "" ? card.waits : card.on
                      ? "Off keeps every setting here, but its wake phrase stops waking it and it leaves the popup and the Agents panel. A turn it is running is stopped."
                      : "Switched off: saying “" + card.wake + "” does nothing. Every setting is kept."
             shown: switchHover.hovered

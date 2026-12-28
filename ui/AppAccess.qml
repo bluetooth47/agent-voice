@@ -26,7 +26,8 @@ Card {
   readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
   readonly property string program: hasEntry ? page.plain(entry.program) : ""
   readonly property string level: focusedOnly ? "ask" : hasEntry ? page.grantedLevel(entry, askedLevel) : askedLevel
-  readonly property string stillReach: page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
+  readonly property string stillReach: page.holdState(a) === "held" ? "Nothing reaches it until you confirm what was changed."
+                                       : page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
 
   title: "Access"
   subtitle: "The same four for every application agent."
@@ -44,7 +45,7 @@ Card {
       objectName: "appmodel:" + card.aid
       stacked: true
       label: "Runs on"
-      hint: "Empty uses the manifest's suggestion. Changing it needs no new approval."
+      hint: [card.page.heldWas(card.a, "program"), "Empty uses the manifest's suggestion. Changing it needs no new approval."].filter(Boolean).join("\n")
       foreground: card.s.foreground
       accent: card.s.accent
       fontFamily: card.s.fontFamily
@@ -85,7 +86,7 @@ Card {
       objectName: "applevel:" + card.aid
       stacked: true
       label: "Permission it gets"
-      hint: "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + (card.backend ? card.backend.program : "it") + " it always gets ask first." : ". You can give it that or less; it never gets more.")
+      hint: [card.page.heldWas(card.a, "level"), "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + (card.backend ? card.backend.program : "it") + " it always gets ask first." : ". You can give it that or less; it never gets more.")].filter(Boolean).join("\n")
       disabledReason: card.approved ? "" : "Approve the changes first."
       foreground: card.s.foreground
       accent: card.s.accent

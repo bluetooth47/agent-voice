@@ -352,7 +352,7 @@ def test_the_name_check_comes_first_after_the_gate():
     # the two, and so are what the person chose and the index: denials, never
     # an allow or a question.
     assert [ast.unparse(r) for r in early] == [
-        "return ('deny', SEARCH_SAID)", "return ('deny', ODD_PATH)", "return ('deny', gate.refusal)",
+        "return ('deny', SEARCH_SAID)", "return ('deny', odd)", "return ('deny', gate.refusal)",
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
         "return _hidden_denial() if hides else _store_denial(store_why)"]
 

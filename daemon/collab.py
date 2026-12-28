@@ -5669,8 +5669,8 @@ def cli_crew(args: list[str], stdin, out, err, cfg=None) -> int:
                 return x
             return json.dumps(norm(v), sort_keys=True, separators=(",", ":"))
         if (not isinstance(seen, dict) or set(seen) != {"crewLinks", "crewQuarantine"}
-                or canon(seen["crewLinks"]) != canon(cfg["crewLinks"])
-                or canon(seen["crewQuarantine"]) != canon(cfg["crewQuarantine"])):
+                or canon(seen["crewLinks"]) != canon(cfg.saved("crewLinks"))
+                or canon(seen["crewQuarantine"]) != canon(cfg.saved("crewQuarantine"))):
             return refuse("the crew links changed outside Settings while this was being "
                           "saved, so it was not; what is shown now is what is saved")
     # Application agents, approved and waiting, read now (E1b). runtime.Config
@@ -5678,8 +5678,8 @@ def cli_crew(args: list[str], stdin, out, err, cfg=None) -> int:
     apps, held = cfg.app_ids() if callable(getattr(cfg, "app_ids", None)) else ((), ())
     known = ["main"] + [spec["id"] for spec in cfg.all_agents()] + sorted(apps)
     got, why = crew_links.check_write(asked["crewLinks"], asked["crewQuarantine"], known,
-                                      saved_links=cfg["crewLinks"],
-                                      saved_quarantine=cfg["crewQuarantine"],
+                                      saved_links=cfg.saved("crewLinks"),
+                                      saved_quarantine=cfg.saved("crewQuarantine"),
                                       apps=apps, held=held)
     if got is None:
         return refuse(why)

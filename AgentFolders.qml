@@ -89,6 +89,9 @@ Item {
     return out
   }
   function saveAgents(list) { s.put("voiceAgents", list) }
+  // With an entry out of the trash, which anything can have edited: what it
+  // may do past a new agent waits to be confirmed (daemon/hold.py).
+  function saveFromTrash(list) { s.putFromFile("voiceAgents", list) }
 
   // A folder is an orphan when no entry in the settings, switched off or
   // not, is known by its id.
@@ -491,7 +494,7 @@ Item {
                       label: s.agentLabel(entry) || "the agent" }
       show(s.agentId(entry), what.from)
       af.awaitingSave = true
-      saveAgents(back)
+      saveFromTrash(back)
     } else if (what.verb === "orphan") {
       af.note = /^[a-z0-9][a-z0-9-]{0,47}-[0-9]{19}$/.test(out) ? ""
               : "The folder " + what.id + " was not moved to the trash (" + why + ")."
@@ -568,7 +571,7 @@ Item {
       af.rollback = { verb: "unreset", id: what.id, entry: back2, label: s.agentLabel(back2) || "the agent" }
       show(what.id, what.from)
       af.awaitingSave = true
-      saveAgents(list2)
+      saveFromTrash(list2)
     } else if (what.verb === "export") {
       if (out !== "" && err === "") {
         af.note = ""

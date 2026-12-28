@@ -463,6 +463,14 @@ class Scratch:
             folder.mkdir(parents=True, exist_ok=True)
             for name, text in files.items():
                 self._write(folder / name, text)
+        self._confirm()
+
+    def _confirm(self) -> None:
+        """What is in the made-up settings counts as confirmed (hold.py)."""
+        done = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("confirmed.py"))],
+                              env=self.env(), capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            raise BenchError(f"the scratch settings could not be confirmed: {done.stderr[-400:]}")
 
     def claude_path(self) -> str:
         return self.claude_binary or real_claude()

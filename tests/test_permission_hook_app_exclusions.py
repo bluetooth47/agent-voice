@@ -425,7 +425,7 @@ def test_the_check_comes_straight_after_the_gate():
     # name, a file that is not there or not to be told, the private stores'
     # (a denial too) and the name check's.
     assert sorted(ast.unparse(r) for r in early) == [
-        "return ('deny', ODD_PATH)", "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return _hidden_denial()",
+        "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return ('deny', odd)", "return _hidden_denial()",
         "return _hidden_denial() if hides else _store_denial(store_why)",
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
         "return _not_given_denial(why)"]
@@ -645,6 +645,11 @@ entry["appAgentApprovals"] = [{"id": a.id, "fingerprint": a.fingerprint, "parts"
     "approved": a.manifest, "level": "trusted", "listen": True, "program": "", "model": "",
     "effort": "", "at": "2026-12-20T10:00:00Z"}]
 paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [entry]}}}))
+if "unconfirmed" not in sys.argv:
+    # The hook is a process of its own, so what is saved has to be confirmed.
+    sys.path.insert(0, sys.argv[1] + "/tests")
+    import holdhelp
+    assert holdhelp.confirm()["ok"]
 print(a.fingerprint)
 """
 
@@ -703,6 +708,12 @@ def test_the_real_hook_refuses_an_excluded_read_and_allows_a_plain_one(tmp_path,
         assert out["permissionDecisionReason"].startswith("agentvoice: excluded: ")
         assert "(rule env-files, pattern .env*)" in out["permissionDecisionReason"]
         assert hook_says("notes.txt")["permissionDecision"] == "allow"
+        # The approval becomes held while it runs (hold.py): the next tool of
+        # the very same process is refused.
+        (Path(env["XDG_DATA_HOME"]) / "agentvoice" / "confirmed" / "record.json").unlink()
+        out = hook_says("notes.txt")
+        assert out["permissionDecision"] == "deny"
+        assert "Waiting for you to confirm" in out["permissionDecisionReason"]
     finally:
         marks.close()
         shutil.rmtree(short, ignore_errors=True)

@@ -251,7 +251,7 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed, so the page's JavaScript cannot be run")
 
 PAGE_FUNCTIONS = ["validId", "isAppLike", "applicationLine", "parseLinks", "parseQuarantine", "isQuarantined", "linkOf",
-                  "effectiveOf", "allowOn", "reachOf", "reachedBy", "everyoneLinks", "copyLinks", "withLink",
+                  "effectiveOf", "allowOn", "countingLink", "reachOf", "reachedBy", "everyoneLinks", "copyLinks", "withLink",
                   "withAbility", "abilityTweaked", "withAskFirst", "askFirstTweaked", "withoutLink", "quarantineLoses",
                   "linksQuarantining", "trimmed", "withReverse", "parseLayout"]
 
@@ -275,6 +275,7 @@ def page_js(calls: str, links_raw, quarantine_raw, apps=(), held=()) -> object:
     fns = "\n".join(function_source(PAGE, n) for n in PAGE_FUNCTIONS)
     script = f"""
 var page = {{ abilities: ["ask", "delegate", "message", "pass"], intoQuarantine: ["ask", "delegate"],
+              heldLinks: {{}}, heldApart: [], abilityWords: {{}},
               intoApp: {json.dumps(page_const("intoApp"))}, linksMax: {json.dumps(page_const("linksMax"))},
               appIds: {json.dumps(sorted(apps))}, heldIds: {json.dumps(sorted(held))} }};
 {fns}
@@ -514,6 +515,9 @@ class _Cfg:
         return self._agents
 
     def __getitem__(self, key):
+        return self._vals[key]
+
+    def saved(self, key):               # Config.saved: what stands in the file
         return self._vals[key]
 
 
@@ -2093,7 +2097,8 @@ def test_what_is_drawn_comes_from_one_pure_function_of_the_saved_lists():
         used = set(re.findall(r"\bpage\.(\w+)", body))
         assert used <= {"intoQuarantine", "intoApp"}, (name, used)
         assert "Qt." not in body and "Style." not in body, name
-    assert "readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.inertIds, page.ids)" in src
+    assert "readonly property var plan: drawPlan(page.countingLinks, page.countingQuarantine, page.teams, page.appIds, page.inertIds, page.ids)" in src
+    assert "countingLinks: page.savedLinks.map(countingLink)" in src and "countingQuarantine: page.savedQuarantine.concat(page.heldApart)" in src
     # Held, and what only the person may ask: a line into either is dashed.
     assert "inertIds: page.heldIds.concat(page.appIds.filter(function(id) { return page.isFocusedApp(id) }))" in src
     assert "model: page.plan.lines" in src and "model: page.plan.teams" in src
@@ -2438,17 +2443,21 @@ def test_the_spoken_description_of_an_ordinary_line_is_built_from_the_saved_list
       Object.defineProperty(page, "quarantine", { get: function() { return [] } });
       page.savedLinks = [{ from: "main", to: "sora", allow: ["ask"], askFirst: false }]; page.savedQuarantine = [];
       levelOf = function() { return "announce" }; trustOf = function() { return "" }; isOff = function() { return false };
-      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.appRows = [];
+      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.canOpen = canOpen; page.appRows = []; page.heldLinks = {}; page.heldApart = [];
+      page.countsAs = function(id, field, saved) { return saved }; contextOf = function() { return page.takes === false ? { acceptsWork: false } : null };
       var out = { said: lineSentence({ from: "main", to: "sora", two: false, links: [], allow: ["ask"] }),
                   queued: effectiveLine("main", "sora") };
+      page.appRows = [{ id: "sora", state: "approved", backend: { focused: true } }];
+      page.takes = false; page.appRows = []; out.asksOnly = effectiveLine("main", "sora"); page.takes = true;
       page.appRows = [{ id: "sora", state: "approved", backend: { focused: true } }];
       out.focused = effectiveLine("main", "sora");
       return out;""", {"crewLinks": [], "crewQuarantine": []},
                    extra=["effectiveLineOn", "effectiveLine", "lineSentence", "lineCover", "coverWords", "isTeamEnd", "allowOn",
-                          "isFocusedApp", "appRowOf"])
+                          "isFocusedApp", "appRowOf", "canOpen", "countingLink"])
     assert "nothing" in got["focused"] and "may be asked only by you" in got["focused"]
     assert "ask" in got["said"] and "pass" not in got["said"], got
     assert "pass" in got["queued"], "the editor's own line still follows the queued edit"
+    assert "pass" not in got["asksOnly"] and "sora takes questions only" in got["asksOnly"].lower(), got
 
 
 @needs_node

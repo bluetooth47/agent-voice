@@ -45,6 +45,8 @@ Column {
   signal stopped(string item, int rev)
   signal added(string words)
   signal itemPicked(string item)
+  // Chosen for an agent that is not shown any more, and never sent.
+  signal lost(string id, var labels)
 
   spacing: Style.space(12)
 
@@ -178,13 +180,15 @@ Column {
   // `forAgent` is the one the control was built for: a choice still on its way
   // from it never lands on another.
   function choose(forAgent, id, def, value, began) {
-    if (forAgent !== agentId || !live || Values.same(value, shown(id, def))) return
+    // A key pressed on a slider just before another agent was picked.
+    if (forAgent !== agentId) { lost(forAgent, [Values.plain(def.label) || def.key]); return }
+    if (!live || Values.same(value, shown(id, def))) return
     note = null
     var p = Object.assign({}, picks)
     p[id + "\n" + def.key] = { value: value }
     var from = began || begin(id, def)
     picks = p
-    queue = queue.filter(function(q) { return q.item !== id || q.key !== def.key }).concat([{ item: id, key: def.key, value: value, began: from }])
+    queue = queue.filter(function(q) { return q.item !== id || q.key !== def.key }).concat([{ item: id, key: def.key, label: Values.plain(def.label) || def.key, value: value, began: from }])
     next()
   }
   function next() {
@@ -239,7 +243,16 @@ Column {
   Timer { id: praise; interval: 6000; onTriggered: if (sections.note !== null && !sections.note.bad) sections.note = null }
   // No answer at all, and no report either: longer than the frame waits.
   Timer { id: patience; interval: 25000; onTriggered: sections.drop() }
-  onAgentIdChanged: { drop(); note = null; steps = ({}) }
+  // The one before: what of its was still waiting its turn is not sent.
+  property string was: ""
+  onAgentIdChanged: {
+    var waiting = queue.map(function(q) { return q.label }), before = was
+    was = agentId
+    drop()
+    note = null
+    steps = ({})
+    if (before !== "" && waiting.length > 0) lost(before, waiting)
+  }
 
   // --- drawn ---------------------------------------------------------------------------------
   AppText {

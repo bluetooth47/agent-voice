@@ -252,6 +252,20 @@ def _app_init_checked(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_hook_run_yet(monkeypatch):
+    """The hook is one process per tool call, and main() notes when it began:
+    what is asked must be answered, and the checks after a card done, inside
+    Claude Code's 60 s. A test that runs main() here left that time behind,
+    so in a long run any later test on the same worker was a hook that began
+    minutes ago: no time to ask, "it takes too long to check", a denial. It
+    failed tests of an allow, and passed tests of a denial for the wrong
+    reason, by which tests its worker had run and how long before. Each test
+    starts with no hook run begun; one about the time sets its own."""
+    monkeypatch.setattr(_hook, "_HOOK_STARTED", None)
+    monkeypatch.setattr(_hook, "_places_until", None)
+
+
+@pytest.fixture(autouse=True)
 def _own_init_marks(monkeypatch):
     """HPC: each test gets init marks of its own, closed after it. The
     daemon's are one module-global InitMarks, and the first real
@@ -349,6 +363,31 @@ def _no_model_list_refresh(monkeypatch, tmp_path_factory):
     cache = tmp_path_factory.mktemp("cache")
     monkeypatch.setattr(listed_models, "cache_dir", lambda: cache)
     monkeypatch.setattr(listed_models.ListedModels, "_spawn", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
+def _confirmed_as_saved(request, monkeypatch):
+    """Hold and show (hold.py): what the person did not confirm on a page does
+    not count, so a test that writes a level, a link or an approval into its
+    settings would have none. Here everything saved is as if they had. Whether
+    it holds is what the modules that say HOLD_IS_REAL are for
+    (tests/test_hold.py and its neighbours); in a process a test starts, it is
+    always real."""
+    if getattr(request.module, "HOLD_IS_REAL", False):
+        return
+    import hold
+
+    def judge(agent_id, entry, now):
+        if not isinstance(entry, dict) or entry.get("id") != agent_id:
+            return hold.Judged(why="you have not approved it")
+        level = entry.get("level")
+        return hold.Judged(True, "", level if level in hold.LEVELS else "ask",
+                           entry.get("askAnyway") is not None)
+
+    monkeypatch.setattr(hold, "counting", lambda values: dict(values))
+    monkeypatch.setattr(hold, "judge", judge)
+    monkeypatch.setattr(hold, "unconfirmed", lambda *a: [])
+    monkeypatch.setattr(hold, "waits", lambda agent_id: False)
 
 
 @pytest.fixture(autouse=True)

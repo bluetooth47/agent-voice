@@ -498,6 +498,15 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
         # that folder is the person's own.
         printf 'agentvoice %s\n' "\$*" >> '$out.writes'
         echo "\${2}d \${3:-}: its approval removed, 0 links removed"; exit 0 ;;
+      confirm)
+        # What the pages announce and confirm: kept in <out>.confirms, taken at
+        # its word. Nothing real is asked.
+        IFS= read -r line || true
+        printf '%s\n' "\$line" >> '$out.confirms'
+        printf '%s\n' "\$line" | python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' confirm
+        exit \$? ;;
+      held)
+        python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' held; exit \$? ;;
       change)
         # An agent's own settings: only ever a file's (PREVIEW_APPS below), with
         # what the page sent kept in <out>.changes. Nothing real is changed.

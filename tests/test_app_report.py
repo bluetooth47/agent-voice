@@ -284,6 +284,19 @@ def test_the_shared_list(world):
         assert got["state"] == "unreadable" and got["neverTouch"] == [] and got["why"], bad
 
 
+def test_a_shell_and_a_shared_list_is_not_ready_as_the_launch_has_it(world):
+    """Mutation: leave apprules.shell_refusal out of the report."""
+    put(world, "web-agent", tools=["web", "shell"],
+        changes=[{"tool": "shell", "what": "Runs things."}])
+    ready(world, "web-agent")
+    assert row("web-agent")["ready"] == {"ok": True, "why": ""}
+    for never in (["~/Documents/taxes"], "garbled"):
+        write(world, neverTouch=never)
+        r = row("web-agent")
+        assert r["ready"]["ok"] is False and "run commands" in r["ready"]["why"]
+        assert r["held"]["state"] == "no"
+
+
 def test_without_page_nothing_only_the_person_sees_comes_out(world, monkeypatch):
     """Mutation: drop any one `self.page` from the row."""
     everyone(world, monkeypatch)
@@ -578,14 +591,14 @@ def test_the_switch_covers_the_program_the_level_and_the_agent(monkeypatch):
     monkeypatch.setattr(runtime, "_granted_level", lambda e, asked: "edits")
     a = appagents.AppAgent("drawer", None, manifest={}, fingerprint="f" * 32, approved=True)
     good = appsettings.Choices("ok", rules={"paths.write": "~/x"})
-    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
+    assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
         True, "a" * 32, "", AT)
     assert seen == [["ask-anyway", 1, "drawer", "f" * 32, "agy", "edits", {"paths.write": "~/x"}, BOX_SAID]]
     for state in ("missing", "unreadable", "old", "misfit"):
-        assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
+        assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
             False, "", appagents.ASK_ANYWAY_OFF, "")
     a.approved = False
-    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good)[0] is False
+    assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, good)[0] is False
     for args in ((None, None, None), (a, 7, good), (a, {}, None)):
         assert appagents.ask_anyway(*args)[0] is False
 

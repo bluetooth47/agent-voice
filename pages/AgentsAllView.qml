@@ -24,6 +24,7 @@ Column {
   spacing: Style.space(12)
 
   Process { id: opener }
+  HeldLine { id: waiting; s: page.s; visible: false; height: 0 }
   function openFolder(path) {
     opener.command = ["xdg-open", path]
     opener.running = true
@@ -111,6 +112,7 @@ Column {
             s: page.s
             agentId: row.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[row.at] || {})
             at: row.at
+            held: waiting
           }
           Row {
             width: parent.width

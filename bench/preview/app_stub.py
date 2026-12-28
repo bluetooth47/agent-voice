@@ -4,7 +4,8 @@ contract's own examples in tests/fixtures/app-agents/v2, or a case of
 report-failures.json (FILE#CASE), or FILE#twenty, FILE#one, FILE#five (the five
 agents as the approved mock-up has them, all well) and FILE#parts (one agent with
 every part there is, and a part and a value nobody knows) and FILE#anyway (the five,
-Visualizer with the switch that lets other agents ask it).
+Visualizer with the switch that lets other agents ask it; PREVIEW_ANYWAY=shut as
+long as that is not available).
 
     app_stub.py FILE STATE SHELL_JSON list
     app_stub.py FILE STATE SHELL_JSON change ID     (one JSON line on stdin)
@@ -12,6 +13,11 @@ Visualizer with the switch that lets other agents ask it).
 A stand-in, not the engine: it saves values, asks a second time when a rule is
 loosened, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
+PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `new`, or `marks`,
+one of nearly every kind on the agents of configs/crew3.json; first, lost,
+burst, one, files); `confirm` then empties it or, for an undo, hands back a value to
+write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
+"off" and "silent" are how a page's own save is answered when it is announced.
 PREVIEW_APPCHANGE makes every change answer with that code (stale, locked...),
 "silent" with nothing, and "moved" gives the agent other files while its
 `start` runs."""
@@ -142,7 +148,7 @@ def anyway(doc: dict) -> dict:
     a["backend"].update(focused=True)
     a["held"].update(line="Held to its folders only", brief="It can read your Google sign-in, and what it reads could be sent out through Google.",
                      disclosure=WARNING)
-    a["askAnyway"] = {"on": False, "digest": "d" * 32, "why": ""}
+    a["askAnyway"] = {"open": os.environ.get("PREVIEW_ANYWAY") != "shut", "on": False, "digest": "d" * 32, "why": ""}
     return doc
 
 
@@ -251,8 +257,66 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
     return {"ok": True, "rev": 0, "undo": None, "said": "Rebuilding the index." if op == "do" else "Done."}
 
 
+def marks(got: dict) -> dict:
+    """One of nearly every kind, on the agents of configs/crew3.json: for the
+    marks on the Agents pages and the Crew map."""
+    rows = [("level:sora", "Permission level", "Ask first on Claude Code", "Trusted on Claude Code"),
+            ("field:sora:projectDir", "Project folder", "none", "/"), ("field:sora:extraArgs", "Extra launch flags", "none", "--verbose"),
+            ("field:sora:notesWrite", "Writes notes", "off", "on"), ("field:sora:collaboration", "Hands work on", "asks you first", "without asking"),
+            ("field:sora:chatSearch", "Chat search", "its own", "every saved chat"), ("tool:sora:desktop", "Desktop tools", "off", "on"),
+            ("link:sora>hazel", "Link to Hazel", "none", "ask"), ("link:main>sora", "Link to Sora", "ask", "ask, give work"),
+            ("quarantine:hazel", "Quarantine", "held apart", "let out")]
+    out = []
+    for item, label, was, now in rows:
+        kind, rest = item.split(":", 1)
+        who = rest.split(":")[0].split(">")[0]
+        out.append({"id": item, "digest": "d" * 32, "who": who, "name": {"main": "Theo"}.get(who, who.title()), "app": False, "stops": False,
+                    "confirm": True, "kind": rest.split(":")[1] if kind == "field" else kind, "label": label, "was": was, "now": now,
+                    "to": rest.split(">")[1] if kind == "link" else "", "toName": rest.split(">")[1].title() if kind == "link" else ""})
+    out.append({"id": "app:visualizer", "digest": "d" * 32, "who": "visualizer", "name": "Visualizer", "app": True, "stops": False,
+                "confirm": False, "kind": "app", "label": "Let my agents ask it anyway", "was": "off", "now": "on", "to": "", "toName": ""})
+    return {**got, "changes": out}
+
+
+def waiting(state: str) -> dict:
+    """The list of the case, less what was confirmed or undone since."""
+    case = os.environ.get("PREVIEW_HOLD") or "none"
+    here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
+    got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else \
+        json.loads(here.read_text())[case]
+    gone = Path(state + ".held")
+    done = json.loads(gone.read_text()) if gone.exists() else []
+    got["changes"] = [r for r in got["changes"] if r["id"] not in done]
+    if done and not got["changes"]:
+        got.update(state="ok", why="")
+    return got
+
+
+def confirm(state: str, req: dict) -> dict:
+    answer = os.environ.get("PREVIEW_HOLDANSWER", "")
+    if req["op"] == "about-to":
+        if answer == "silent":
+            time.sleep(30)
+        return {"save-refused": {"ok": False, "code": "locked", "why": "The screen is locked, so nothing was changed."},
+                "off": {"ok": False, "code": "off", "why": "Turn Agent Voice on first: it saves these settings."},
+                }.get(answer, {"ok": True, "said": ""})
+    if os.environ.get("PREVIEW_HOLDANSWER") == "refused":
+        return {"ok": False, "code": "stale", "why": "It changed since this page read it. Look again, then confirm it."}
+    gone = Path(state + ".held")
+    done = json.loads(gone.read_text()) if gone.exists() else []
+    gone.write_text(json.dumps(done + [g["id"] for g in req["grants"]]))
+    return {"ok": True, "said": "Confirmed."} if req["op"] == "confirm" else \
+        {"ok": True, "said": "Undone.", "write": {"mainTools": {}}}
+
+
 def main() -> int:
     source, state, shell, verb = sys.argv[1:5]
+    if verb == "held":
+        print(json.dumps(waiting(state)))
+        return 0
+    if verb == "confirm":
+        print(json.dumps(confirm(state, json.loads(sys.stdin.readline()))))
+        return 0
     if not Path(state).exists():
         Path(state).write_text(json.dumps(load(source)))
     doc = json.loads(Path(state).read_text())
@@ -265,6 +329,7 @@ def main() -> int:
         Path(state).write_text(json.dumps(doc))
         print(json.dumps(out))
         return 0 if out["ok"] else 1
+    doc["hold"] = waiting(state)
     held = approvals(shell)
     for a in doc["agents"]:
         e = held.get(a["id"])
@@ -277,6 +342,14 @@ def main() -> int:
         if a["state"] in ("unapproved", "changed") and held.get(a["id"], {}).get("fingerprint") == a["fingerprint"]:
             a.update(state="approved", why="", changed=[], approved=a["manifest"], approvedFingerprint=a["fingerprint"])
             a["ready"] = {"ok": a["backend"]["ok"] and a["choices"]["state"] in ("ok", "none"), "why": ""}
+        rows = [r for r in doc["hold"]["changes"] if r["id"] == "app:" + a["id"]]
+        if rows:
+            why = "Waiting for you to confirm a change made outside this page"
+            if not any(r["stops"] for r in rows):       # it runs, less what waits
+                a["hold"] = {"state": "part", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
+                continue
+            a["hold"] = {"state": "held", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
+            a.update(why=why, ready={"ok": False, "why": why})
     print(json.dumps(doc))
     return 0
 

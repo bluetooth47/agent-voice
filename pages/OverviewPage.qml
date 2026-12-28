@@ -233,6 +233,10 @@ Column {
     }
   }
 
+  // What waits for the person, wherever it is set: here even when setup was
+  // skipped before its last page.
+  HeldLine { s: page.s; overall: true }
+
   // The most important control in the interface when a turn is running:
   // it kills the agent's whole process group, not just the talking.
   ActionButton {

@@ -37,9 +37,9 @@ Card {
           text: hero.a.name || hero.a.id
         }
         Pill {
-          text: hero.approved ? "Approved" : hero.a.state === "changed" ? "Changed since approved"
+          text: hero.approved ? (hero.page.holdState(hero.a) === "held" ? "Held" : "Approved") : hero.a.state === "changed" ? "Changed since approved"
                 : hero.a.state === "refused" ? "Refused" : "Waiting for approval"
-          tone: hero.approved ? "active" : hero.a.state === "unapproved" ? "busy" : "alert"
+          tone: hero.approved ? (hero.page.holdState(hero.a) === "held" ? "alert" : "active") : hero.a.state === "unapproved" ? "busy" : "alert"
           foreground: hero.s.foreground
           accent: hero.s.accent
           urgent: hero.s.urgent

@@ -559,7 +559,7 @@ def run_app(*args, setter=None):
 
 #: What format 2 added beside them (tests/test_app_report.py holds the shape).
 FORMAT_2_KEYS = {"format", "about", "say", "short", "mayAsk", "approvedRules", "settings",
-                 "choices", "askAnyway", "limits", "items", "status", "sources", "last", "held", "ready"}
+                 "choices", "askAnyway", "hold", "limits", "items", "status", "sources", "last", "held", "ready"}
 AGENT_KEYS = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerprint",
               "approvedFingerprint", "asks", "manifest", "parts", "detected", "approved", "granted",
               "links", "backend", "did", "alsoLoads"}
@@ -577,8 +577,8 @@ def test_app_list_json_is_in_the_frozen_shape(world):
     code, out, _ = run_app("list", "--json")
     assert code == 0
     got = json.loads(out)
-    assert set(got) == {"version", "folder", "readable", "why", "ceiling", "shared", "agents",
-                        "refused"}
+    assert set(got) == {"version", "folder", "readable", "why", "ceiling", "shared", "hold",
+                        "agents", "refused"}
     assert got["version"] == 2 and got["ceiling"] == 64 and got["readable"] is True
     assert got["folder"] == str(world.root) and got["why"] == ""
     by = {a["id"]: a for a in got["agents"]}

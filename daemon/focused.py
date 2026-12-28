@@ -49,7 +49,10 @@ DISCLOSURE = (
     "which is emptied after each answer, and the folders you let it use. It does not ask you "
     "before doing that.\n\n"
     "The box cannot stop two things. The agent can read your Antigravity Google sign-in. And "
-    "it is connected to Google, so anything it can read could be sent out through Google.\n\n"
+    "it is connected to Google, so anything it can read could be sent out through Google. "
+    # The person's sentence, word for word (2026-12-28, when they let agents ask).
+    "If something turns the agent against you in two chats, it can pass what it knows from one "
+    "to the other through Google, or between two agents running at once.\n\n"
     "Which tools it uses is checked by Antigravity itself. If that check does not load, it may "
     "run commands, still inside the box.")
 
