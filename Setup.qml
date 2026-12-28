@@ -37,7 +37,6 @@ Item {
   function next() { setup.s.setupGo(setup.s.setupSteps[Math.min(3, stepIndex + 1)]) }
   function back() { setup.s.setupGo(setup.s.setupSteps[Math.max(0, stepIndex - 1)]) }
   onStepChanged: {
-    if (step === "done") heldNow.read()
     scroll.contentY = 0
     // Leaving the wake step stops a test still counting.
     if (step !== "wake") stopTest()
@@ -648,15 +647,6 @@ Item {
             value: setup.s.serviceActive ? "running" : "off: start it from the Overview"
             foreground: setup.s.foreground
             fontFamily: setup.s.fontFamily
-          }
-          // A new install is asked too (daemon/hold.py): one line, one button.
-          // Skipped, it waits on the Application Agents page. The long list of
-          // a machine that was used before never shows here.
-          HeldLine { id: heldNow; s: setup.s; visible: false; height: 0 }
-          HeldList {
-            s: setup.s
-            held: heldNow.held !== null && heldNow.held.state === "new" ? heldNow.held : null
-            onSettled: heldNow.read()
           }
           // What next (walkthrough plan): the choices, and nothing
           // started by itself. Setup is left as done either way.
