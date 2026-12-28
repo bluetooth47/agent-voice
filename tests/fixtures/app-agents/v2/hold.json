@@ -2,7 +2,7 @@
  "first": {
   "state": "first",
   "why": "There is no record of what you confirmed. That is expected the first time after this update; otherwise something removed it.",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": [
    {
     "id": "level:juno",
@@ -939,7 +939,7 @@
  "new": {
   "state": "new",
   "why": "",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": [
    {
     "id": "agent:main",
@@ -961,13 +961,13 @@
  "none": {
   "state": "ok",
   "why": "",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": []
  },
  "burst": {
   "state": "ok",
   "why": "",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": [
    {
     "id": "level:wren",
@@ -1079,7 +1079,7 @@
  "one": {
   "state": "ok",
   "why": "",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": [
    {
     "id": "link:wren>main",
@@ -1101,7 +1101,7 @@
  "lost": {
   "state": "lost",
   "why": "Agent Voice's record of what you confirmed can't be used: it is damaged, or not one Agent Voice wrote.",
-  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
   "changes": [
    {
     "id": "level:main:claude",

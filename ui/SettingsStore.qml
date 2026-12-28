@@ -128,30 +128,21 @@ Item {
       waiting = w
     }
     rebuild()
+    // The ids of the agents approved by this write and by one it is joined to.
+    var ids = (Array.isArray(approve) ? approve : []).filter(function(id) { return typeof id === "string" })
     // Collapse onto a queued write of the same key that has not started.
     var q = queue.slice()
     for (var i = 0; i < q.length; i++) {
       if (q[i].key === key) {
         q[i] = { key: key, value: value, was: q[i].was, file: q[i].file || fromFile === true,
-                 approve: approved(q[i].approve, approve) }
+                 approve: (q[i].approve || []).concat(ids.filter(function(id) { return (q[i].approve || []).indexOf(id) < 0 })) }
         queue = q
         return
       }
     }
-    q.push({ key: key, value: value, was: was, file: fromFile === true, approve: approved([], approve) })
+    q.push({ key: key, value: value, was: was, file: fromFile === true, approve: ids })
     queue = q
     pump()
-  }
-
-  // The ids of two writes joined into one, each once.
-  function approved(a, b) {
-    var out = []
-    ;[a, b].forEach(function(list) {
-      (Array.isArray(list) ? list : []).forEach(function(id) {
-        if (typeof id === "string" && out.indexOf(id) < 0) out.push(id)
-      })
-    })
-    return out
   }
 
   // A change while the file is being read is read after it.
@@ -202,10 +193,10 @@ Item {
     if (inFlight.file) say.file = true
     // Out of a file nothing is approved: the two are never said together. An
     // agent whose entry a later, joined write left out is not named either.
-    else if (inFlight.key === "appAgentApprovals" && inFlight.approve.length > 0) {
+    else if (inFlight.key === "appAgentApprovals" && (inFlight.approve || []).length > 0) {
       var there = (Array.isArray(inFlight.value) ? inFlight.value : []).map(function(e) { return e ? e.id : null })
-      var ids = inFlight.approve.filter(function(id) { return there.indexOf(id) >= 0 })
-      if (ids.length > 0) say.approve = ids
+      var named = inFlight.approve.filter(function(id) { return there.indexOf(id) >= 0 })
+      if (named.length > 0) say.approve = named
     }
     announcer.line = JSON.stringify(say) + "\n"
     announcer.running = true

@@ -104,7 +104,7 @@ def test_an_approve_of_what_is_saved_already_is_still_an_approval_of_the_files(w
 
 
 @pytest.mark.parametrize("bad", [
-    {"approve": []}, {"approve": "file-agent"}, {"approve": ["file-agent", "file-agent"]},
+    {"approve": "file-agent"}, {"approve": ["file-agent", "file-agent"]},
     {"approve": ["nobody-here"]}, {"approve": ["File Agent"]}, {"approve": [5]},
     {"approve": ["file-agent"], "file": True}, {"approve": ["file-agent"], "key": "voiceAgents"}])
 def test_an_approve_that_is_not_plainly_one_is_refused_whole(world, bad):
@@ -117,6 +117,18 @@ def test_an_approve_that_is_not_plainly_one_is_refused_whole(world, bad):
         req.update(was=world.values["voiceAgents"], now=world.values["voiceAgents"])
     assert page("about-to", **req)["code"] == "bad-value"
     assert hold.load() == before
+
+
+def test_the_frozen_requests_are_read(world):
+    """FIX/confirm.json: the shapes the pages are built on. None is refused as
+    unreadable; what each does is for the tests above."""
+    fix = json.loads((h.V2 / "confirm.json").read_text())
+    assert any("approve" in r for r in fix["requests"])
+    for req in fix["requests"]:
+        got = hold.request(json.dumps(req).encode(), "page")
+        assert got["ok"] or got["code"] in ("stale",), (req, got)
+    assert page("about-to", key="mainTools", was={}, now={}, approve=[], file=False)["ok"]
+    assert page("about-to", key="appAgentApprovals", was=[], now=[], approve=[])["ok"]
 
 
 def test_approve_while_agent_voice_is_off_records_nothing(world):
@@ -139,6 +151,21 @@ def test_a_choice_on_an_approved_card_is_that_choice_alone(world):
     after = hold.load()["agents"][AGENT]
     assert after["entry"] == {**grant["entry"], "program": "codex"} and after["powers"] == grant["powers"]
     assert launch(world, AGENT).why == hold.WAITING, "the pin is not theirs, so it still waits"
+
+
+def test_a_program_picked_takes_the_yes_to_asking_anyway_with_it(world):
+    """That yes was for the other program. The page drops it too; this holds
+    when a page does not."""
+    e = approve(world, AGENT)
+    record = hold.load()
+    record["agents"][AGENT]["entry"]["askAnyway"] = {"digest": "c" * 32, "at": "t"}
+    hold._save(record)
+    yes = {**e, "askAnyway": {"digest": "c" * 32, "at": "t"}}
+    h.write(world, appAgentApprovals=[yes])
+    assert announce(world, [{**yes, "level": "ask"}])["ok"]
+    assert "askAnyway" in hold.load()["agents"][AGENT]["entry"], "a level alone leaves it"
+    assert announce(world, [{**yes, "level": "ask", "program": "codex"}])["ok"]
+    assert "askAnyway" not in hold.load()["agents"][AGENT]["entry"]
 
 
 # --- launch flags, one by one --------------------------------------------------------------------
@@ -229,6 +256,20 @@ def test_a_limit_saves_when_the_record_cannot_be_written(world, monkeypatch):
     assert runtime.Config().agent_by_id("theo")["level"] == "ask", "and the old level is not there to come back to"
 
 
+def test_a_raise_saved_as_the_record_is_set_aside_waits_like_everything_else(world, monkeypatch):
+    """The page is answered `ok` then, so that a limit saves. That `ok` is no
+    yes: with the record gone nothing counts, the raise included."""
+    save(world, voiceAgents=[{**THEO, "level": "edits"}])
+    with monkeypatch.context() as m:
+        m.setattr(hold, "_save", lambda record: (_ for _ in ()).throw(OSError(28, "full")))
+        save(world, voiceAgents=[{**THEO, "level": "trusted"}], desktopTools=True)
+    assert hold.load() is None
+    c = runtime.Config()
+    assert c.agent_by_id("theo")["level"] == "ask" and not c.tools_for("theo")["desktop"]
+    top = held_report.top(c, True)
+    assert top["state"] == "lost" and {"level:theo", "tool:*:desktop"} <= {r["id"] for r in top["changes"]}
+
+
 def test_the_poll_sets_aside_a_record_it_cannot_lower(world, monkeypatch):
     save(world, voiceAgents=[{**THEO, "level": "trusted"}])
     f = hold._Follower()
@@ -282,6 +323,29 @@ def test_every_reader_of_the_shared_list_gets_what_counts(world):
     h.write(world, neverTouch=["~/Documents/taxes", "~/Pictures/private", "~/Projects/x"])
     save(world, neverTouch=["~/Pictures/private", "~/Projects/x"])
     assert runtime.Config().never_touch() == (["~/Pictures/private", "~/Projects/x"], "")
+
+
+def test_a_place_taken_off_the_list_behind_the_page_is_still_refused_to_a_read(world, monkeypatch):
+    """Through the hook itself, as a voice agent at Trusted with every chat
+    grant: also when the saved list is empty, which is the quick case."""
+    import permission_hook as hook
+    taxes = world.home / "Documents" / "taxes"
+    taxes.mkdir()
+    (taxes / "sum.txt").write_text("x")
+    save(world, voiceAgents=[{**THEO, "level": "trusted"}], neverTouch=["~/Documents/taxes"])
+    monkeypatch.chdir(world.home)
+    monkeypatch.setattr(hook, "granted", lambda s: True)
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "theo"])
+
+    def read():
+        return hook.decide("Read", {"file_path": str(taxes / "sum.txt")}, "s", str(world.home))
+    for behind in (["~/Documents/taxes"], ["~/Pictures"], []):
+        h.write(world, neverTouch=behind)
+        got = read()
+        assert got[0] == "deny" and got[1].startswith(hook.RULED), (behind, got)
+    h.write(world, neverTouch=["~/Documents/taxes"])
+    save(world, neverTouch=[])                          # taken off on the page
+    assert read()[0] == "allow"
 
 
 def test_the_shared_list_refuses_when_what_counts_cannot_be_told(world, monkeypatch):
@@ -373,3 +437,47 @@ def test_with_agent_voice_off_the_real_command_only_takes_away(world, runtime_di
     assert hold.load()["grants"].get("level:theo", ["claude", "ask"]) == ["claude", "ask"]
     h.write(world, voiceAgents=[{**THEO, "level": "edits"}])
     assert runtime.Config().agent_by_id("theo")["level"] == "ask", "lowered: it does not come back"
+
+
+# --- the store says it, and only for Approve ----------------------------------------------------------
+
+from test_agents_page import function_source, needs_node, run_js  # noqa: E402
+
+STORE = h.ROOT / "ui" / "SettingsStore.qml"
+
+
+@needs_node
+def test_the_store_names_an_approved_agent_and_never_out_of_a_file():
+    """The store's own `set` and `announce`, run by node: `approve` goes out
+    with the write it was made for, stays when a later change of the same key
+    is joined to it, is left out for an agent that write no longer has, and is
+    never said together with `file`."""
+    got = run_js(f"""
+var unread = "", error = "", pending = {{}}, waiting = {{}}, queue = [], view = {{}}, inFlight = null, sent = [];
+var store = {{ failed: function() {{}} }}, Qt = {{ callLater: function(f) {{ f() }} }};
+var announcer = {{}}, announceLimit = {{ restart: function() {{}} }};
+function rebuild() {{}} function pump() {{}}
+{function_source(STORE, "set")}
+{function_source(STORE, "announce")}
+function go() {{ inFlight = queue.shift(); announce(); sent.push(JSON.parse(announcer.line)); }}
+var A = {{id: "a"}}, B = {{id: "b"}};
+set("appAgentApprovals", [A], false, ["a"]); go();
+set("appAgentApprovals", [A]); go();                                         // a level picked
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [A, B]); go();     // joined
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [B], false, ["b"]); go();
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [A], true); go();  // out of a file
+set("voiceAgents", [], false, ["a"]); go();
+set("appAgentApprovals", [A], false, "a"); go();
+console.log(JSON.stringify(sent.map(function(s) {{ return [s.approve || null, s.file || false] }})))""")
+    assert got == [[["a"], False], [None, False], [["a"], False], [["b"], False], [None, True],
+                   [None, False], [None, False]]
+
+
+def test_no_page_but_the_approve_button_can_pass_it():
+    """Every other save goes through Settings.qml's put and putFromFile, which
+    have no way to say it."""
+    import re
+    src = (h.ROOT / "Settings.qml").read_text()
+    for fn in ("put", "putFromFile"):
+        body = function_source(h.ROOT / "Settings.qml", fn, src)
+        assert re.search(r"store\.set\(key, value(, true)?\)", body), body

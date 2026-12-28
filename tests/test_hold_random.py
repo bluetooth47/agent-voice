@@ -439,3 +439,81 @@ def test_the_poll_and_a_value_out_of_a_file_only_lower():
                     continue        # the agent was taken out
                 bad.setdefault("file " + x[0].split(":")[0], (seed, x))
     assert bad == {}
+
+
+# --- 5. what an application agent runs with is never past its recorded approval -------------
+
+_POWERS = {"paths.never": [[], ["~/x"], ["~/x", "~/y"]], "asks.allow": [True, False],
+           "changes.allow": [True, False], "files.open": [True, False],
+           "notes.place": ["communal", "own", "both"]}
+
+
+def _powers(r):
+    return {p: copy.deepcopy(r.choice(o)) for p, o in _POWERS.items() if r.random() < .8}
+
+
+def _past(grant, entry, level, ask, now) -> str:
+    """Why this is more than `grant` gives, "" when it is not."""
+    if hold._canon(hold._base(grant["entry"])) != hold._canon(hold._base(entry)):
+        return "another approval"
+    if hold._rank(level) > hold._rank(grant["entry"]["level"]):
+        return "a higher level"
+    if ask and hold._canon(entry.get("askAnyway")) != hold._canon(grant["entry"].get("askAnyway")):
+        return "asking anyway"
+    for p in set(now) | set(grant["powers"]):
+        if p not in now or p not in grant["powers"]:
+            return "a rule that is not the recorded one: " + p
+        if p == "paths.never":
+            if set(grant["powers"][p]) - set(now[p]):
+                return "a place no longer kept from it"
+        elif p == "notes.place":
+            if now[p] != grant["powers"][p] and now[p] != "communal":
+                return "another place for its notes"
+        elif now[p] is True and grant["powers"][p] is not True:
+            return "a switch on: " + p
+    return ""
+
+
+def test_an_application_agent_never_runs_past_its_recorded_approval(monkeypatch):
+    bad, ran = {}, 0
+    for seed in range(6000):
+        r = random.Random(seed)
+        grant = hold._grant(_approval(r), _powers(r), {"digest": "c" * 32, "at": "t"} if r.random() < .4 else None)
+        record = {"version": 1, "agents": {"file-agent": grant}, "never": [], "grants": {}}
+        monkeypatch.setattr(hold, "_recorded", lambda record=record: record)
+        # What is saved: the approval with a few things moved, or another one.
+        entry = {**grant["entry"], "model": "x"} if r.random() < .8 else _approval(r)
+        for k in r.sample(["level", "program", "alsoLoads", "askAnyway", "detected", "at"], r.randint(0, 2)):
+            entry[k] = _approval(r).get(k, {"digest": "d" * 32, "at": "t"} if k == "askAnyway" else None)
+            if entry[k] is None:
+                del entry[k]
+        now = copy.deepcopy(grant["powers"]) if r.random() < .5 else _powers(r)
+        got = hold.judge("file-agent", entry, now)
+        if got.ok:
+            ran += 1
+            why = _past(grant, entry, got.level, got.ask_anyway, now)
+            if why:
+                bad.setdefault("runs with " + why, (seed, entry, now, grant))
+        # And the record after the poll has followed it down gives no more.
+        low = hold._lowered(grant, entry, now)
+        why = _past(grant, {**low["entry"], "askAnyway": low["entry"].get("askAnyway")}
+                    if "askAnyway" in low["entry"] else low["entry"], low["entry"]["level"],
+                    "askAnyway" in low["entry"], low["powers"]) if low else ""
+        if why and "not the recorded one" not in why:
+            bad.setdefault("lowered to " + why, (seed, low, grant))
+    assert ran > 500 and bad == {}
+
+
+def test_that_run_catches_a_rule_that_is_not_compared(monkeypatch):
+    monkeypatch.setattr(hold, "_looser", lambda power, was, now: False)
+    bad = set()
+    for seed in range(1500):
+        r = random.Random(seed)
+        grant = hold._grant(_approval(r), _powers(r))
+        monkeypatch.setattr(hold, "_recorded", lambda grant=grant: {
+            "version": 1, "agents": {"file-agent": grant}, "never": [], "grants": {}})
+        now = {p: copy.deepcopy(r.choice(_POWERS[p])) for p in grant["powers"]}
+        got = hold.judge("file-agent", dict(grant["entry"]), now)
+        if got.ok and _past(grant, grant["entry"], got.level, got.ask_anyway, now):
+            bad.add(_past(grant, grant["entry"], got.level, got.ask_anyway, now).split(":")[0])
+    assert {"a place no longer kept from it", "a switch on"} <= bad

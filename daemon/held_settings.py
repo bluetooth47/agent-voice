@@ -367,7 +367,10 @@ def lowered(values: dict, recorded: dict) -> dict:
             if frm not in here or not (to in here or to in apps):
                 continue            # one end is gone: a link to whoever takes its id is a new one
         if item.split(":", 1)[0] not in KINDS or who(item) in unsure:
-            out[item] = recorded.get(item, now.get(item))
+            # As it was recorded, and nothing new: what the settings say of an
+            # agent whose id is there twice is nobody's yes.
+            if item in recorded:
+                out[item] = recorded[item]
             continue
         if not _alive(item, now, here):
             continue
