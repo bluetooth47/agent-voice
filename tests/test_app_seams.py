@@ -487,6 +487,20 @@ def test_a_call_is_refused(world, monkeypatch, child, what):
     assert ok is False and text.startswith("Not done") and ran == []
 
 
+def test_a_call_is_held_to_the_shared_list_too(world, monkeypatch, child):
+    """Its own rules first, always. Mutation: hand over only its own."""
+    ready(world, "file-agent")
+    held = []
+    _register(monkeypatch, handle=lambda c, a: (held.append(c.rule_sets), (True, "x"))[1])
+    _launched(world, child, "theo")
+    write(world, neverTouch=["~/Documents/taxes"])
+    assert apptools.answer("index_search", {"words": "x"}, child.pid)[0]
+    assert held == [[choices(world, "file-agent").rules, {"paths.never": ["~/Documents/taxes"]}]]
+    write(world, neverTouch="garbled")
+    ok, why = apptools.answer("index_search", {"words": "x"}, child.pid)
+    assert ok is False and "Never touch" in why and len(held) == 1
+
+
 def test_what_is_checked_is_what_is_used(world, monkeypatch, child):
     """The choices go bad right after they were read: one reading, so nothing
     runs on a second, worse one. And a turn that ended meanwhile gets nothing.

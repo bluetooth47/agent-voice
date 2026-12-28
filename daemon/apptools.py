@@ -149,17 +149,6 @@ class Call:
         return self.launch.take_lines(n)
 
 
-def _rule_sets(cfg, spec: dict, who: tuple) -> tuple[list, str]:
-    """Its own rules, and all of the application agent's that asked it."""
-    sets, asker = [spec["settings"]["rules"]], who[0]
-    if who[1]:
-        other = cfg.agent_by_id(asker)
-        if not isinstance(other, dict) or other.get("kind") != "app" or other["settings"]["why"]:
-            return [], "whoever asked it can't be checked now"
-        sets.append(other["settings"]["rules"])
-    return [s for s in sets if s], ""
-
-
 def answer(tool, args, pid: int, marks=None) -> tuple[bool, str]:
     """The daemon's side of one call from process `pid` (the kernel's word)."""
     try:
@@ -187,7 +176,8 @@ def _answer(tool, args, pid, marks):
         return False, f"Not done: {why or not_ready}."
     if tool not in due(spec, launch.caller):
         return False, "Not done: you were not given that tool."
-    sets, why = _rule_sets(cfg, spec, who)
+    import apprules
+    sets, why = apprules.sets_for(cfg, spec, launch.caller)
     if why:
         return False, f"Not done: {why}."
     if not isinstance(args, dict):

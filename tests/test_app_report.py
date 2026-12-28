@@ -284,6 +284,19 @@ def test_the_shared_list(world):
         assert got["state"] == "unreadable" and got["neverTouch"] == [] and got["why"], bad
 
 
+def test_a_shell_and_a_shared_list_is_not_ready_as_the_launch_has_it(world):
+    """Mutation: leave apprules.shell_refusal out of the report."""
+    put(world, "web-agent", tools=["web", "shell"],
+        changes=[{"tool": "shell", "what": "Runs things."}])
+    ready(world, "web-agent")
+    assert row("web-agent")["ready"] == {"ok": True, "why": ""}
+    for never in (["~/Documents/taxes"], "garbled"):
+        write(world, neverTouch=never)
+        r = row("web-agent")
+        assert r["ready"]["ok"] is False and "run commands" in r["ready"]["why"]
+        assert r["held"]["state"] == "no"
+
+
 def test_without_page_nothing_only_the_person_sees_comes_out(world, monkeypatch):
     """Mutation: drop any one `self.page` from the row."""
     everyone(world, monkeypatch)
