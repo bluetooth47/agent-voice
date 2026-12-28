@@ -44,7 +44,7 @@ for line in sys.stdin:
                 "sessionUpdate": "agent_message_chunk", "content": {"text": json.dumps(
                     [name, p.returncode, (p.stdout + p.stderr)[-300:]]) + "\n"}}}})
     if "method" in m and "id" in m:
-        out({"id": m["id"], "result": {"sessionId": "s1"}})
+        out({"id": m["id"], "result": {"sessionId": "s1", "stopReason": "end_turn"}})
 '''
 
 
