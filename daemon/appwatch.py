@@ -358,6 +358,23 @@ class Engine:
         except Exception:
             return False
 
+    def note(self, item, m, field, fixed):
+        """Word that a watch is not watching, where it reports: once a channel,
+        tried again until it went, and not in quiet hours."""
+        values, sent = item["values"], m.get(field) or []
+        if quiet(values, self.world.now()):
+            return
+        for channel in ("desktop", "phone"):
+            if not values[channel] or channel in sent:
+                continue
+            if channel == "desktop":
+                why = announce.show(fixed, run=self.world.run)
+            else:
+                why = send(self.world, channel, "", "Something needs you")
+            if not why:
+                sent.append(channel)
+        m[field] = sent
+
     def observe(self, item, m, pictures, cycle):
         kind = item["kind"]
         if kind == "program":
@@ -457,11 +474,14 @@ class Engine:
                     # they asked about, unless the target is gone for good.
                     m["final"] = key not in ("answer", "stuck") and (
                         enabled(item["values"], key) or kind == "program"
-                        or phrase == "the window closed")
-                    m["event"] = key
-                    episode = key if key == "stuck" else phrase
+                        or phrase == "the window closed"
+                        or kind == "session" and m.get("over") is True)
+                    m["event"], m["said"] = key, phrase
+                    # The kind of news is part of it: a window says "finished"
+                    # and "error" in the same words.
+                    episode = key if key == "stuck" else f"{key} {phrase}"
                     if key == "answer":
-                        episode = f"{phrase} {m.get('asked')}"
+                        episode = f"{episode} {m.get('asked')}"
                     if m.get("episode") != episode:
                         m.pop("pending", None)
                     if m.get("episode") != episode and enabled(item["values"], key):
@@ -478,7 +498,7 @@ class Engine:
             if "pending" in m:
                 self.deliver(agent, data, item, m)
             elif m.get("final"):
-                state(m, now, m["episode"], "idle" if m["event"] == "finished" else "problem")
+                state(m, now, m["said"], "idle" if m["event"] == "finished" else "problem")
             m.pop("paused", None)
             m.pop("lost", None)
             m.pop("lost_told", None)
@@ -486,18 +506,16 @@ class Engine:
             m["locked"] = True
             state(m, now, "paused while the screen is locked", "idle")
         except Pause as e:
-            # Tried again each look until it was shown.
-            if not m.get("paused") and (str(e) == "not approved"
-                                        or not announce.show(PAUSED, run=self.world.run)):
-                m["paused"] = True
+            if str(e) != "not approved":
+                self.note(item, m, "paused", PAUSED)
             state(m, now, "paused: " + saved.plain_label(e), "problem")
         except Exception:
             m.pop("hold", None)
             m.pop("changed", None)
             m.pop("free", None)
             state(m, now, "can't tell right now", "problem")
-            if now - m.setdefault("lost", int(now)) >= LOST_S and not m.get("lost_told"):
-                m["lost_told"] = not announce.show(LOST, run=self.world.run)
+            if now - m.setdefault("lost", int(now)) >= LOST_S:
+                self.note(item, m, "lost_told", LOST)
 
     def poll(self):
         with self.guard:

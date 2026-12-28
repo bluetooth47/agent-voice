@@ -345,25 +345,30 @@ def open_files():
             with os.scandir(proc / "fd") as entries:
                 for fd in entries:
                     try:
-                        # The link's text only: a stat would reach into every
-                        # open file's file system, a hung one included.
-                        target = os.readlink(fd.path)
-                    except (FileNotFoundError, PermissionError, ProcessLookupError):
+                        # fdinfo only: a stat would reach into every open
+                        # file's file system, a hung one included.
+                        info = dict(line.split(b":", 1) for line in
+                                    read(proc / "fdinfo" / fd.name, 65536).splitlines()
+                                    if line.startswith((b"flags:", b"ino:")))
+                    except (FileNotFoundError, PermissionError, ProcessLookupError, ValueError):
                         continue
-                    found.setdefault(target, []).append((proc, fd.name))
+                    if int(info[b"flags"], 8) & 3:
+                        found.setdefault(int(info[b"ino"]), []).append(fd.path)
         except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
     return found
 
 
-def writing(files, path):
-    for proc, fd in files.get(os.path.realpath(path), ()):
+def writing(files, main):
+    """Whether one of the writers holds this very file, under whatever path: a
+    container's is another. Only those with its inode number are stat'ed."""
+    for fd in files.get(main[1], ()):
         try:
-            flags = read(proc / "fdinfo" / fd, 4096).split(b"flags:", 1)[1]
-            if int(flags.split()[0], 8) & 3:
-                return True
-        except (FileNotFoundError, ProcessLookupError):
+            s = os.stat(fd)
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
+        if [s.st_dev, s.st_ino] == main[:2]:
+            return True
     return False
 
 
@@ -391,7 +396,7 @@ def file(world, item, memory, cycle):
         if elapsed(world, memory, current) >= 60:
             if "open" not in cycle:
                 cycle["open"] = open_files()
-            if not writing(cycle["open"], t["path"]) and file_info(t["path"]) == current:
+            if not writing(cycle["open"], main) and file_info(t["path"]) == current:
                 return "finished", ("stopped changing" if memory.get("moved")
                                     else "was already there and is not changing")
     return stuck(world, item, memory, current, "has not changed")

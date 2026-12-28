@@ -79,7 +79,11 @@ def tail(path, mark, codex):
             if offset:
                 data = data.partition(b"\n")[2]
             # A last line still being written, or cut short by a crash.
-            data = data[:data.rfind(b"\n") + 1]
+            whole = data.rfind(b"\n") + 1
+            # `after`: something that may have begun a turn follows the last
+            # record judged -- a line cut short, or one passed over.
+            after, data = whole < len(data), data[:whole]
+            cut = after
             title, rows, result = "", [], None
             for line in data.splitlines():
                 r = json.loads(line)
@@ -101,10 +105,12 @@ def tail(path, mark, codex):
                     if kind == "custom-title":
                         title = plain_label(r["customTitle"])
                     if kind == "user" and local_command(r):
+                        after = True
                         continue
                     if kind in ("assistant", "user") or (
                             kind == "system" and r.get("subtype") == "turn_duration"):
                         rows.append(r)
+                        after = cut
             if not offset or length >= 4194304 or result or len(rows) >= 2:
                 break
             length *= 2
@@ -114,15 +120,15 @@ def tail(path, mark, codex):
     # window, with more before it, is a turn still under way.
     if codex and result is None and offset:
         result = "busy"
-    return title, result if codex else outcome(rows)
+    return title, result if codex else outcome(rows), after
 
 
 def summary(path, codex=False):
     mark = signature(path)
     if not mark:
         raise ValueError
-    title, result = tail(path, tuple(mark), codex)
-    return title, result, mark
+    title, result, after = tail(path, tuple(mark), codex)
+    return title, result, mark, after
 
 
 def transcript(sid):
@@ -185,7 +191,7 @@ def sessions():
     for sid, t in by_cli.items():
         try:
             path = transcript(sid)
-            title, result, mark = summary(path)
+            title, result, mark, _ = summary(path)
             if title and "desktop" not in t:
                 t["title"] = title
             t["record"] = str(path)
@@ -203,7 +209,7 @@ def sessions():
 
 def prepare(t):
     if t["program"] == "codex":
-        _, result, mark = summary(Path(t["record"]), True)
+        _, result, mark, _ = summary(Path(t["record"]), True)
         if result and result != "busy":
             t["already"] = mark
 
@@ -238,17 +244,19 @@ def codex(world, item, m):
     (_, path, _, _), = threads(t["id"])
     if str(path) != t["record"]:
         raise Pause("the thread record changed")
-    _, result, mark = summary(path, True)
+    _, result, mark, _ = summary(path, True)
     if not result:
         raise ValueError
     if result != "busy":
         return ending(result, mark == t.get("already"))
     # "Lost" only for a writer this watch has seen: a Codex that keeps no
     # lock of this name must not read as dead.
+    m["over"] = False
     if held(t["id"]):
         m["alive"] = True
         m.pop("free", None)
     elif m.get("alive") and m.get("free") == mark:
+        m["over"] = True
         return "stopped", LOST
     else:
         m["free"] = mark
@@ -312,8 +320,11 @@ def session(world, item, m):
         return codex(world, item, m)
     cli, r = claude_record(t, m)
     path = Path(t["record"]) if cli == t["cli"] else transcript(cli)
-    _, result, mark = summary(path)
+    _, result, mark, after = summary(path)
     status = r["status"] if r else "gone"
+    # A terminal session with no process is closed for good; a Desktop one
+    # without is only idle.
+    m["over"] = status == "gone" and "desktop" not in t
     if status not in ("idle", "gone") or not result:
         m.pop("hold", None)
     if r:
@@ -339,9 +350,12 @@ def session(world, item, m):
         m.update(hold=hold, began=now)
     if now - m["began"] < 10:
         return None
+    worked = m.get("last", t.get("last")) in ("busy", "waiting", "shell")
+    if status == "gone" and result == DONE and after:
+        # A turn may have begun since that end: it is not known to be the end.
+        return ("stopped", LOST) if worked else ending(UNKNOWN, mark == t.get("already"))
     if status == "gone" and result not in (DONE, LIMIT, ERROR):
-        return "stopped", (LOST if m.get("last", t.get("last")) in ("busy", "waiting", "shell")
-                           else "was closed")
+        return "stopped", LOST if worked else "was closed"
     return ending(result, mark == t.get("already"))
 
 

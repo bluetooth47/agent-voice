@@ -480,7 +480,7 @@ def test_a_file_listed_afterwards_pauses_and_says_why(w):
     write(w, neverTouch=["~/work"])
     f.write_text("changed")
     look(w), look(w, 900)
-    assert told(w) == []
+    assert told(w) == ["Something needs you"] * 2
     for one in (item, linked):
         assert status(one)["state"].startswith("paused") and status(one)["tone"] == "problem"
     write(w, neverTouch="not a list")
@@ -627,7 +627,7 @@ def test_a_watch_that_may_not_go_on_pauses_and_says_why(w, undo):
         (w.saved / "watcher" / "choices.json").write_text("{}")
     finish(w, p)
     look(w), look(w)
-    assert told(w) == []
+    assert told(w) == ([] if undo == "revoked" else ["Something needs you"])
     assert item in items()
     assert status(item)["state"].startswith("paused") and status(item)["tone"] == "problem"
 
@@ -737,13 +737,13 @@ def test_window_identity_after_compositor_restart(w, monkeypatch):
     monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "another")
     w.run.clients = []
     look(w)
-    assert "paused" in status(item)["state"] and not told(w)
+    assert "paused" in status(item)["state"] and told(w) == ["Something needs you"]
     w.run.clients = [window("build", stable="ab32")]
     look(w)
     assert status(item)["tone"] == "active"
     w.run.clients = []
     look(w)
-    assert len(told(w)) == 1
+    assert len(told(w)) == 2
 
 
 def test_middle_link_on_never_touch_is_enough(w):
@@ -761,6 +761,7 @@ def test_pending_file_rechecked_before_each_send(w):
     path = w.home / "log"
     path.write_text("a")
     item = add(w, "file", str(path))
+    what(w, item)
     look(w)
 
     def deny_after_desktop(argv, **kw):
@@ -771,10 +772,10 @@ def test_pending_file_rechecked_before_each_send(w):
 
     w.engine.world.run = deny_after_desktop
     look(w, 90)
-    assert not told(w) and status(item)["state"].startswith("paused")
+    assert told(w) == ["Something needs you"] and status(item)["state"].startswith("paused")
     write(w, neverTouch=[])
     look(w)
-    assert len(told(w)) == 1 and item not in items()
+    assert len(told(w)) == 2 and item not in items()
 
 
 def test_sidechain_cannot_finish_the_main_turn(w):
@@ -989,11 +990,12 @@ def test_window_retry_pauses_for_changed_identity_but_delivers_after_close(w):
     w.run.failing.clear()
     w.run.clients = [window("other", cls="other")]
     look(w)
-    assert status(item)["state"].startswith("paused") and len(told(w)) == 1
+    assert status(item)["state"].startswith("paused") and told(w)[1:] == ["Something needs you"]
     w.run.clients = []
     w.engine = engine(w)
     look(w)
-    assert told(w) == ["build: the window now shows words you asked about"] * 2
+    said = "build: the window now shows words you asked about"
+    assert told(w) == [said, "Something needs you", said]
     assert item not in items()
 
 
@@ -1154,7 +1156,7 @@ def test_a_watch_that_cannot_tell_for_long_says_so_once(w):
     assert w.run.sent("notify-send") == []
     for _ in range(30):
         look(w)
-    assert w.run.sent("notify-send") == [appwatch.LOST] and told(w) == []
+    assert w.run.sent("notify-send") == [appwatch.LOST] and told(w) == ["Something needs you"]
 
 
 def full_disk(monkeypatch):
@@ -1259,3 +1261,87 @@ def test_a_file_system_that_hangs_stops_one_look_only():
         appwatch_local.bounded("k", lambda: 1, 0.05)
     assert appwatch_local.bounded("other", lambda: 2) == 2
     release.set()
+
+
+# --- what the second look found -----------------------------------------------------------
+
+@pytest.mark.parametrize("tail", [
+    [{**user("Stop hook feedback: keep going"), "isMeta": True}],
+    [user("<command-name>/build</command-name>"), {**user("do the build"), "isMeta": True}],
+    ['{"type": "user", "mess'],
+])
+def test_a_death_after_a_turn_that_may_have_begun_is_never_finished(w, tail):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant(), turn_over())
+    for line in tail:
+        if isinstance(line, str):
+            with transcript().open("a") as f:
+                f.write(line)
+        else:
+            record(line)
+    look(w)
+    end(p)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: ended without finishing"]
+
+
+def test_a_closed_idle_session_with_something_after_its_end_cannot_say_how(w):
+    p = claude(w, status="idle")
+    record(assistant(), turn_over(), user("<command-name>/cost</command-name>"))
+    item = add(w, "session", SID)
+    what(w, item)
+    end(p)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: had already stopped; can't tell how"]
+
+
+def test_an_error_after_switched_off_done_words_is_still_told(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_finished=["DONE"], says_error=["FAILED"])
+    what(w, item)
+    values(w, item, finished=False)
+    look(w)
+    w.run.picture, w.run.text = b"two", "DONE"
+    look(w)
+    w.run.picture, w.run.text = b"three", "DONE FAILED"
+    look(w), look(w)
+    assert told(w) == ["build: the window now shows words you asked about"]
+
+
+def test_a_writer_that_knows_the_file_by_another_path_is_seen(w, tmp_path):
+    f = w.home / "out.bin"
+    f.write_text("x")
+    os.link(f, w.home / "other-name")
+    item = add(w, "file", str(f))
+    what(w, item)
+    with (w.home / "other-name").open("a"):
+        look(w), look(w, 90), look(w)
+        assert told(w) == []
+
+
+def test_a_session_closed_for_good_is_not_looked_at_again(w, monkeypatch):
+    p = claude(w)
+    item = add(w, "session", SID)
+    values(w, item, finished=False)
+    finish(w, p)
+    look(w), look(w)
+    end(p)
+    look(w), look(w)
+    looks = []
+    monkeypatch.setattr(w.engine, "observe", lambda *a: looks.append(a))
+    look(w), look(w)
+    assert looks == [] and told(w) == []
+
+
+def test_word_of_a_pause_waits_for_quiet_hours_to_end(w):
+    claude(w)
+    item = add(w, "session", SID)
+
+    def at(s):
+        return time.strftime("%H:%M", time.localtime(w.clock.t + s))
+    values(w, item, quietOn=True, quiet=[at(-600), at(1800)])
+    (w.saved / "watcher" / "choices.json").write_text("{}")
+    look(w), look(w)
+    assert told(w) == [] and w.run.sent("notify-send") == []
