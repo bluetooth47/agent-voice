@@ -125,7 +125,6 @@ class World:
                      "changes": [{"tool": "edit", "paths": ["~/Pictures/**"]}]}
         self.cwd = str(run / "app-agents" / "drawer")
         os.makedirs(self.cwd)
-        ag._shared_list = lambda: self.shared
         ag._keeps_words = lambda: False
         self.agent = type("A", (), {"skills": []})()
         focus = runtime.AppLaunch("", self.spec, self.agent)
@@ -135,6 +134,9 @@ class World:
                 me.spec_now()
                 me._focus = focus
                 return ""
+
+            def _rule_sets(me):
+                return [self.rules, {"paths.never": self.shared}]
 
             def spec_now(me):
                 self.spec["settings"] = {"rules": self.rules}
@@ -281,7 +283,7 @@ def test_only_its_chats_outlive_an_answer(w):
     assert got["b"][1].split()[0] == "chat" and "scratch" not in got["b"][1]
     assert "GEMINI.md" not in got["b"][1] and "cannot access" in got["b"][1]
     assert os.listdir(w.cwd) == [], "nothing of it on the disk"
-    assert sorted(os.listdir(box.home_of("drawer"))) == [".saving", "state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == ["state"]
     assert os.listdir(w.tmp / "run/agy-box") == []
 
 
@@ -324,7 +326,7 @@ def test_an_ending_leaves_nothing_running(w, how):
     assert not (w.save / "late.txt").exists() and not any(c.done for c in said)
     if how == "watchdog":
         assert "stopped responding" in said[-1].error
-    assert sorted(os.listdir(box.home_of("drawer"))) == [".saving", "state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == ["state"]
 
 
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
@@ -362,9 +364,10 @@ LOOK = ("look", "grep -rhoa 'SECRET-[a-z]*' ~/.gemini /tmp /run {save} /proc/*/e
 
 def test_nothing_told_by_one_asker_reaches_another(w):
     """Four chats told a secret each, through every place a turn can write; then
-    each looks everywhere. The same asker finds its own again and no other's.
-    Mutations: one `state` for all askers; the person's folder shown to an
-    asker; made.read() left out of the person's box."""
+    each looks everywhere. The same asker finds its own again and no other's;
+    the person finds their own, and the askers' files but nothing else of
+    theirs. Mutations: one `state` for all askers; the person's folder shown
+    to an asker."""
     words = {"theo": "walrus", "sora": "bassoon", "notes-helper+theo": "lantern",
              "notes-helper+=person": "thimble", "=person": "copper"}
     fill = lambda t, word="": (t[0], t[1].format(save=w.save, word=word))     # noqa: E731
@@ -375,8 +378,13 @@ def test_nothing_told_by_one_asker_reaches_another(w):
     for who, word in words.items():
         said = w.asked(who, [fill(LOOK)])[0]["look"][1]
         found = {x for x in said.split() if x.startswith("SECRET-")}
-        assert found == {f"SECRET-{word}"}, (who, said)
         others = {f"{x}.txt" for x in words.values()} - {f"{word}.txt"}
+        if who == "=person":
+            assert others <= set(said.split()), "the files are the person's to see"
+            chats = w.turn([("chats", "grep -rhoa --exclude-dir=save 'SECRET-[a-z]*' ~/.gemini /tmp /run | sort -u")])[0]
+            assert chats["chats"][1] == "SECRET-copper\n", "and nothing else of the askers'"
+            continue
+        assert found == {f"SECRET-{word}"}, (who, said)
         assert not others & set(said.split()), (who, said)
         assert ("plain.txt" in said) == (who == "=person"), "an asker is shown only its own"
     assert sorted(box.chats("drawer")) == sorted(set(words) - {"=person"})
@@ -387,19 +395,25 @@ def test_an_asker_changes_its_own_file_and_no_other(w):
     w.asked("theo", [("a", f"echo one > {s}/chart.svg")])
     got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo two >> {s}/chart.svg")])
     assert got["a"][1] == "one\n" and (s / "chart.svg").read_text() == "one\ntwo\n"
-    for who in ("sora", "=person"):
-        got, rest = w.asked(who, [("a", f"cat {s}/chart.svg; echo mine > {s}/chart.svg")])
-        assert "one" not in got["a"][1] and "there already" in rest, who
+    got, rest = w.asked("sora", [("a", f"cat {s}/chart.svg; echo mine > {s}/chart.svg")])
+    assert "one" not in got["a"][1] and "there already" in rest
     got, rest = w.asked("theo", [("a", f"echo mine > {s}/plain.txt")])
     assert "there already" in rest and (s / "plain.txt").read_text() == "teapot"
-    # The person edits it: what is in it now is theirs, so theo is not shown it.
-    (s / "chart.svg").write_text("the person's words")
+    # In the person's chat it is seen and changed. What is in it now is theirs,
+    # so theo is not shown it any more.
+    got, rest = w.turn([("a", f"cat {s}/chart.svg; printf \"the person's words\" > {s}/chart.svg")])
+    assert got["a"][1] == "one\ntwo\n" and (s / "chart.svg").read_text() == "the person's words"
     got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo x > {s}/chart.svg")])
     assert "person" not in got["a"][1] and (s / "chart.svg").read_text() == "the person's words"
-    # The person deletes it and makes another: that one is theirs to see.
-    (s / "chart.svg").unlink()
-    w.turn([("a", f"echo own > {s}/chart.svg")])
-    assert w.turn([("a", f"cat {s}/chart.svg")])[0]["a"][1] == "own\n"
+
+
+def test_an_old_save_folder_that_may_be_read_shows_no_other_askers_files(w):
+    """The person picks another save folder; the old one is one it may read."""
+    w.asked("theo", [("a", f"echo SECRET > {w.save}/theo.txt")])
+    w.rules.update({"paths.write": "~/Pictures/other", "paths.only": ["~/Pictures"]})
+    got, _ = w.asked("sora", [("a", f"ls {w.save}; cat {w.save}/theo.txt")])
+    assert "plain.txt" in got["a"][1].split() and "SECRET" not in got["a"][1]
+    assert "theo.txt" not in got["a"][1].split()
 
 
 @pytest.mark.parametrize("how", ["forget", "grant", "approved again", "damaged"])
@@ -445,8 +459,7 @@ def test_forgetting_ends_the_turn_under_way(w):
 
 
 def test_askers_and_the_person_at_once(w):
-    """One asker's box does not end another's; and nothing is saved for one
-    while the person's box, which sees the folder live, is up."""
+    """One box does not end another's, and each saves its own."""
     from adapters.antigravity import Antigravity
     kinds = type(w.adapter)
     said = {}
@@ -467,7 +480,7 @@ def test_askers_and_the_person_at_once(w):
         t.start()
     for t in each:
         t.join(30)
-    assert "theo.txt" not in said["=person"] and "sora.txt" not in said["=person"], said
+    assert all("could not" not in x and "did not" not in x for x in said.values()), said
     assert "theo.txt" not in said["sora"]
     assert (w.save / "theo.txt").exists() and (w.save / "sora.txt").exists(), said
 

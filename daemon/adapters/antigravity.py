@@ -369,13 +369,26 @@ class Antigravity(Adapter):
             return out
         import focused
         return ([x for x in out if x[0] != "where"]
-                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))]
-                + [("made_for", said) for said in [self._made_for()] if said])
+                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))])
 
     #: What allows this caller now, as whoever launches for one words it (when
     #: the switch was confirmed, the link): set before a turn. A change of it
     #: starts a new chat, and none at all refuses the turn.
     call_grant: str = ""
+
+    def _rule_sets(self) -> list:
+        """Every set of rules this turn is held to: its own, its asker's, and
+        the person's shared list (`apprules.sets_for`)."""
+        import agy_sandbox
+        import apprules
+        from runtime import Config
+        if hasattr(apprules, "sets_for"):
+            sets, why = apprules.sets_for(Config(), self._focus.spec, self.caller)
+            if why:
+                raise agy_sandbox.Refused(why)
+            return [s for s in sets if s]
+        shared, rules = _shared_list(), self._focus.spec["settings"]["rules"]
+        return ([rules] if rules else []) + ([{"paths.never": shared}] if shared else [])
 
     def _asker(self) -> dict:
         """Whose chat this turn is in, for agy_sandbox.prepare."""
@@ -387,24 +400,6 @@ class Antigravity(Adapter):
         return {"asker": self.caller,
                 "grant": json.dumps([self.app_fingerprint, self.call_grant])}
 
-    def _made_for(self) -> str:
-        """For the person's own chat: whom it has made files for, which it is
-        not shown, so it doesn't say there is no such file."""
-        words = self._box.made_for if self._box is not None else ()
-        if not words:
-            return ""
-        from runtime import Config
-        cfg = Config()
-
-        def label(word):
-            asker = word.partition("+")[0]
-            spec = None if asker == "main" else cfg.agent_by_id(asker)
-            return cfg.main_label() if asker == "main" else (spec or {}).get("label") or asker
-        names = " and ".join(sorted({label(w) for w in words}))
-        return (f"You have also made files when asked by {names}. Those are kept from this chat: you "
-                "don't see them or what was said. If you are asked about one, never say there is no "
-                f"such file; say it was made for another agent, and to ask {names} to have it changed.")
-
     def _send_focused(self, text: str, session_id: str | None) -> Iterator[Chunk]:
         """An application agent's turn: in its closed box, or not at all. What
         it wrote is saved once the box has ended, if the turn was finished;
@@ -415,7 +410,8 @@ class Antigravity(Adapter):
         did = self._did = focused.Did(self._focus.spec, self._folder(), self._focus_skills())
         try:
             try:
-                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, _shared_list(), **self._asker())
+                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, self._rule_sets(),
+                                          **self._asker())
             except agy_sandbox.Refused as e:
                 if not self._cancelled:
                     yield Chunk(error=f"nothing was started: {e}")
@@ -437,6 +433,17 @@ class Antigravity(Adapter):
                 yield Chunk(error="its closed box could not be shown to have ended, so nothing "
                                   "it wrote was saved")
             elif done is not None and not self._cancelled:
+                # The approval, the choices and the lists, read again: a turn
+                # can be long, and what it saves is held to what holds now.
+                why = self.app_refusal()
+                if why:
+                    yield Chunk(error=f"nothing it wrote was saved: {why}")
+                    return
+                try:
+                    box.judge_again(self._focus.spec, self._rule_sets())
+                except agy_sandbox.Refused as e:
+                    yield Chunk(error=f"nothing it wrote was saved: {e}")
+                    return
                 yield from _saved(box)
                 yield done
         finally:

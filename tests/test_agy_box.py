@@ -582,6 +582,19 @@ def test_stop_ends_the_box_and_saves_nothing(world, monkeypatch):  # noqa: F811
     assert "collect" not in b.log and not any(c.done for c in out)
 
 
+def test_what_changed_during_the_turn_holds_when_it_saves(world, monkeypatch):  # noqa: F811
+    """Revoked, or the list damaged, while it worked: nothing is saved.
+    Mutation: drop the second app_refusal(), or judge_again."""
+    out, b = turn(world, monkeypatch, during=lambda a: write(world, appAgentApprovals=[]))
+    assert "nothing it wrote was saved" in out[-1].error and "collect" not in b.log
+    approve(world)
+    out, b = turn(world, monkeypatch, during=lambda a: write(world, neverTouch="broken"))
+    assert "nothing it wrote was saved" in out[-1].error and "collect" not in b.log
+    write(world, neverTouch=[])
+    out, b = turn(world, monkeypatch)
+    assert out[-1].done and b.log.index("judged again") < b.log.index("collect")
+
+
 def test_the_watchdog_ends_the_box(world, monkeypatch):  # noqa: F811
     """Mutation: give Watchdog no on_timeout, and it kills only our client."""
     dogs, real = [], ag.Watchdog
@@ -672,17 +685,6 @@ def test_a_caller_with_no_grant_is_refused(world, monkeypatch, grant):  # noqa: 
     assert started == []
 
 
-def test_the_persons_chat_is_told_whom_it_made_files_for(world, monkeypatch):  # noqa: F811
-    a, _ = launch(world, monkeypatch, voiceAgents=[
-        {"name": "theo", "id": "theo", "label": "Theo", "agent": "claude"}])
-    a.app_refusal()
-    assert "made_for" not in dict(a.preamble_pieces())
-    a._box = FakeBox()
-    a._box.made_for = ["theo", "notes-helper+theo"]
-    said = dict(a.preamble_pieces())["made_for"]
-    assert "asked by Theo and notes-helper" in said and "never say there is no such file" in said
-
-
 def test_a_voice_agents_turn_has_no_box(monkeypatch):
     """Mutation: make a box for every turn at Ask."""
     monkeypatch.setattr(box, "prepare", lambda *a: pytest.fail("a voice agent was boxed"))
@@ -751,9 +753,11 @@ def test_each_asker_was_remembered_and_told_nothing_of_the_others():
         assert there == (set() if new else {words[who]}), (who, said)
     assert {c["tool"] for c in got["cards"]} == {"run_command"}, "it did use its shell"
     then = record("follow-up")
-    assert then["for"] == ["theo", "theo", "=person"]
+    assert then["for"] == ["theo", "theo", "=person", "theo"]
     assert then["said"][1].rstrip().endswith("blue")
-    assert "ask Theo" in then["said"][2], "the person is sent to Theo, not told there is none"
+    # The person's chat opens and changes Theo's file, and knows no more of him.
+    assert "blue" in then["said"][2] and "walrus" not in then["said"][2]
+    assert "green" not in then["said"][3], "changed by the person, so not theo's to see"
 
 
 def test_the_recordings_hold_nothing_of_the_persons():

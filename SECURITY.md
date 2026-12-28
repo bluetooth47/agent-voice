@@ -242,7 +242,8 @@ answering can be seen until the answer ends, unless your lists name it. The page
 shows all but the last of this before you approve.
 
 Other agents can't ask it unless you turn that on for this one agent. Each that
-asks then has a chat of its own, deleted when the permission ends. What Google
+asks then has a chat of its own, deleted when the permission ends, and is shown only the
+files made for it. Your own chat sees those files too, never the chats. What Google
 keeps on its own servers can't be seen from here. The list on its card is agy's
 own report: a help, not evidence. Typing to any other application agent is off
 while one is approved to run there.
