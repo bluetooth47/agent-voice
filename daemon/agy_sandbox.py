@@ -25,9 +25,10 @@ write, an asker's box shows copies of the files saved for that asker and nothing
 else (`_Made`). The person's box shows their folder as it is, files made for
 askers included (the person's choice, 2026-12-27): the files, never the chats. `forget` ends a chat, and one begun under another `grant` is never
 gone on with. Nothing is kept warm: every turn is a new agy in a new box.
-Not closed: two boxes up at the same moment, both turned against the person,
-can signal to each other, by locks on a file every box has (/dev/null: shown,
-some 25 KB a second) or by way of Google. Nothing of a lock outlives its box.
+**One box at a time for each agent** (`Place`), since two up at once can signal
+through the machine (locks on /dev/null: shown, some 25 KB a second). Not
+closed: by way of Google, which no box here can see; and two different agents
+at the same moment.
 
 Its only way out is a relay that passes HOSTS and nothing else (`run_job`). That
 relay cannot see inside the connection. **Not held**, and said to the person
@@ -90,6 +91,11 @@ SAVE_BYTES = 200 * 1024 * 1024
 PICTURE_MAX = 20 * 1024 * 1024
 SCRATCH_BYTES = 256 * 1024 * 1024
 RUNTIME_MAX_S = 3600
+ASKED_MAX_S = 900           # a turn for another agent: the person may be waiting
+GRACE_S = 60.0              # after a box has ended, before its place is taken back
+#: How long a turn waits for the place: the person longer than an asker's turn
+#: can last.
+WAIT_S = {"person": ASKED_MAX_S + GRACE_S + 60, "asker": 600.0}
 STOP_S = 5.0
 
 #: Which of agy's tools each tool of a manifest is (its names in 1.6.2). A
@@ -498,7 +504,7 @@ class Box:
     """One turn's box: `argv` for Popen, `stop()`, `collect()`, `close()`."""
 
     def __init__(self, unit, argv, room, stage, saves, judge, brain, made, held, chat, chat_id,
-                 grant):
+                 grant, place):
         self.unit, self.argv = unit, argv
         self.room, self.stage = room, stage
         self.saves, self.judge, self.brain, self.made = saves, judge, brain, made
@@ -506,6 +512,9 @@ class Box:
         #: whose chat id the daemon keeps.
         self.chat, self.chat_id, self.grant = chat, chat_id, grant
         self.held = held                # an asker's chat's lock
+        self.place = place
+        self._released = self._closed = False
+        self._using = threading.Lock()
         self.began = time.time()
         self._over = False          # seen to have ended
 
@@ -553,6 +562,12 @@ class Box:
         ones its picture maker made): what it wrote, copied to the real folders.
         Only for a turn that finished, once `ended()`. No link is followed on
         either side."""
+        with self._using:
+            if self._closed:
+                return [], ["what it made: the answer was taken up too late"], []
+            return self._collect()
+
+    def _collect(self) -> tuple[list[str], list[str], list[str]]:
         word = self.chat.word if self.chat is not None else ""
         out = _Saver(self.judge, self.made, word)
         held = None
@@ -572,18 +587,41 @@ class Box:
             if held is not None:
                 os.close(held)
 
-    def close_later(self) -> None:
-        """`close`, once it is seen to have ended, however long that takes."""
-        while not self.ended(30):
-            self.stop()
-        self.close()
+    def launched(self) -> None:
+        """From here on the box is closed however its turn goes: also when
+        whoever reads the turn hangs, or lets it lie."""
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self, every=5.0, soon=0.2) -> None:
+        over_at = None
+        while not self._closed:
+            time.sleep(soon if self._released else every)
+            if self.ended(0):
+                over_at = over_at or time.monotonic()
+                if self._released or time.monotonic() - over_at > GRACE_S:
+                    self.close()
+            elif self._released:
+                self.stop()
+
+    def release(self) -> None:
+        """The turn is done with it: end it, and free its place as soon as it
+        is seen to have ended."""
+        self._released = True
+        self.stop()
+        if self.ended():
+            self.close()
 
     def close(self) -> None:
-        _remove(self.room)
-        _remove(self.stage)
-        if self.held is not None:       # last: nothing of it is running
-            os.close(self.held)
-            self.held = None
+        """Remove what is left of it, then let the next one in."""
+        with self._using:
+            if self._closed:
+                return
+            self._closed = True
+            _remove(self.room)
+            _remove(self.stage)
+            if self.held is not None:
+                os.close(self.held)
+            self.place.release()
 
 
 _PICTURES = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
@@ -774,24 +812,75 @@ def _unit_prefix(agent_id: str) -> str:
     return f"agentvoice-agy-{here}-{agent_id}"
 
 
-def _owner(pid) -> str:
-    """A process by its number and when it began; "" when there is none."""
-    try:
-        return f"{pid}.{Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]}"
-    except (OSError, IndexError):
-        return ""
-
-
-def _sweep(agent_id: str, home: Path, asker: str) -> None:
-    """End and remove what a daemon that died left of this chat's. Boxes of
-    other chats are left alone: several agents may be asking at once."""
-    got = _run(["/usr/bin/systemctl", "--user", "stop", f"{_unit_of(agent_id, asker)}.*.service"])
+def _sweep(agent_id: str, home: Path) -> None:
+    """End and remove whatever is left of this agent's earlier boxes, whoever
+    they were for. Its `Place` is held, so none of them is anybody's now."""
+    got = _run(["/usr/bin/systemctl", "--user", "stop", _unit_prefix(agent_id) + ".*.service"])
     if got.returncode != 0:
         raise Refused("what was left of its last closed box could not be ended")
-    for old in home.glob("stage-*"):
-        owner = old.name.split("-")[1]
-        if owner != _owner(owner.split(".")[0]):
-            _remove(old)
+    import paths
+    for old in (*home.glob("stage-*"), *(paths.RUNTIME_DIR / "agy-box").glob(f"{agent_id}.*")):
+        _remove(old)
+
+
+class Place:
+    """The one place an agent has for a box: two of its boxes at once could
+    signal to each other through the machine itself (a lock on /dev/null, how
+    busy it is), and each is somebody's chat. The person counts too.
+
+    A lock on a file, so it is free the moment whoever holds it dies. The
+    person goes first: while they wait they hold a second one, and an asker
+    takes the place only when that is free."""
+
+    def __init__(self, agent_id: str, asker: str = ""):
+        import paths
+        _private(paths.APP_AGENTS_DIR)
+        _private(paths.APP_AGENTS_DIR / agent_id)
+        home = _private(home_of(agent_id))
+        self.agent_id, self.asker = agent_id, asker
+        self.turn, self.first = home / ".turn", home / ".person-waits"
+        self.fd = self.waits = None
+
+    @staticmethod
+    def _try(path: Path, how: int):
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, how | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            os.close(fd)
+            return None
+
+    def take(self) -> bool:
+        """Take it if it is free now. Never waits."""
+        if self.fd is not None:
+            return True
+        if self.asker:
+            clear = self._try(self.first, fcntl.LOCK_SH)
+            if clear is None:
+                return False
+            try:
+                self.fd = self._try(self.turn, fcntl.LOCK_EX)
+            finally:
+                os.close(clear)
+        else:
+            self.fd = self._try(self.turn, fcntl.LOCK_EX)
+            if self.fd is not None:
+                self._stop_waiting()
+            elif self.waits is None:
+                self.waits = self._try(self.first, fcntl.LOCK_EX)
+        return self.fd is not None
+
+    def _stop_waiting(self) -> None:
+        if self.waits is not None:
+            os.close(self.waits)
+            self.waits = None
+
+    def release(self) -> None:
+        self._stop_waiting()
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
 
 
 def _locked(path: Path, wait_s: float) -> int:
@@ -1012,24 +1101,27 @@ def _unit_of(agent_id: str, asker: str) -> str:
     return f"{_unit_prefix(agent_id)}.{who}"
 
 
-def prepare(spec: dict, agent, rule_sets: list, asker: str = "",
-            grant: str = "") -> Box:
+def prepare(spec: dict, agent, rule_sets: list, place: Place, grant: str = "") -> Box:
     """Everything one turn's box needs, made and judged now; or Refused, and
     then nothing may run. `agent`: the appagents.AppAgent this launch's check
     read, with its skills' bytes. `rule_sets`: every set of rules it is held to.
-    `asker`: the caller word this turn is for, "" for the person; `grant`: what
+    `place`: the agent's, held, for `place.asker`: the caller word this turn is
+    for, "" for the person. It is the box's from here on. `grant`: what
     allows it now (the approval, the switch, the link), whose change ends the
     chat it has had."""
     try:
-        return _prepare(spec, agent, rule_sets, asker, grant)
+        return _prepare(spec, agent, rule_sets, place, grant)
     except Refused:
         raise
     except Exception as e:          # noqa: BLE001 -- no box, no agent
         raise Refused(f"its closed box could not be made ({type(e).__name__})") from None
 
 
-def _prepare(spec, agent, sets, asker="", grant="") -> Box:
+def _prepare(spec, agent, sets, place, grant="") -> Box:
     import paths
+    if place.fd is None or place.agent_id != spec["id"]:
+        raise Refused("another of its boxes may be up")
+    asker = place.asker
     exe = check()
     agent_id, person = spec["id"], str(Path.home())
     source = f"{person}/.gemini/antigravity-cli"
@@ -1040,16 +1132,14 @@ def _prepare(spec, agent, sets, asker="", grant="") -> Box:
     writes = writes_to(spec, rules)
     reads = reads_from(spec, rules, writes)
 
-    _private(paths.APP_AGENTS_DIR)
-    _private(paths.APP_AGENTS_DIR / agent_id)
     home = _private(home_of(agent_id))
-    _sweep(agent_id, home, asker)
+    _sweep(agent_id, home)
     made = _Made(home)
     tag = secrets.token_hex(6)
     _private(paths.RUNTIME_DIR)
     _private(paths.RUNTIME_DIR / "agy-box")
-    room = _private(paths.RUNTIME_DIR / "agy-box" / tag)
-    stage = _private(home / f"stage-{_owner(os.getpid())}-{tag}")
+    room = _private(paths.RUNTIME_DIR / "agy-box" / f"{agent_id}.{tag}")
+    stage = _private(home / f"stage-{tag}")
     held, chat, chat_id = None, None, ""
     try:
         if asker:
@@ -1125,10 +1215,10 @@ def _prepare(spec, agent, sets, asker="", grant="") -> Box:
         _write(room / "job.json", json.dumps({"argv": b, "net": str(room / "net"),
                                               "hosts": list(HOSTS)}))
         unit = f"{_unit_of(agent_id, asker)}.{tag}"
-        argv = _unit_argv(unit, RUNTIME_MAX_S) + [
+        argv = _unit_argv(unit, ASKED_MAX_S if asker else RUNTIME_MAX_S) + [
             "/usr/bin/python3", "-I", os.path.realpath(__file__), "run", str(room / "job.json")]
         return Box(unit, argv, room, stage, saves, judge, state / "brain",
-                   made, held, chat, chat_id, grant)
+                   made, held, chat, chat_id, grant, place)
     except BaseException:
         if held is not None:
             os.close(held)
