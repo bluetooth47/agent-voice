@@ -1373,8 +1373,20 @@ def _glob_splits(root: str, pattern: str) -> list[tuple[str, str]]:
     an absolute pattern judged with its own glob, not with none). A segment
     with a backslash ends the fixed part, so ripgrep's escapes are judged
     as its glob. A rest of "" is a pattern with no wildcard: that one path.
-    Raises _Unjudged as _braces and _fixed_part do."""
-    out = []
+
+    And each as ripgrep is handed it, since a glob means more than its path
+    (Gemini's review, 2026-12-27; exclusions.glob_roots reads it the same): one
+    with no `/` matches at any depth (`index.db`, or the name an absolute path
+    ends in), and one that begins by repeating the end of the folder may be
+    searched without that. One that begins with `!` lists everything else:
+    refused. Raises _Unjudged as _braces and _fixed_part do."""
+    out: list[tuple[str, str]] = []
+
+    def add(folder: str, rest: str) -> None:
+        if rest.startswith("!"):
+            raise _Unjudged("its pattern is a negation, which lists everything else")
+        if (folder, rest) not in out:
+            out.append((folder, rest))
     for alt in _braces(pattern):
         alt = _tilde(alt)
         full = alt if os.path.isabs(alt) else os.path.join(root, alt)
@@ -1385,7 +1397,23 @@ def _glob_splits(root: str, pattern: str) -> list[tuple[str, str]]:
         i = 0
         while i < len(parts) and not _GLOB_CHARS.search(parts[i]) and "\\" not in parts[i]:
             i += 1
-        out.append(("/".join(parts[:i]) or "/", "/".join(parts[i:])))
+        add("/".join(parts[:i]) or "/", "/".join(parts[i:]))
+        if os.path.isabs(alt):
+            if i == len(parts) and parts[-1]:
+                add("/".join(parts[:-1]) or "/", parts[-1])
+            continue
+        while alt.startswith("./"):
+            alt = alt[2:]
+        if not alt:
+            continue
+        add(root, alt)
+        if alt.split("/")[0].casefold() in {
+                p.casefold() for p in f"{root}/{os.path.realpath(root)}".split("/") if p}:
+            if __name__ == "__main__":
+                sys.modules.setdefault("permission_hook", sys.modules[__name__])
+            import exclusions
+            for v in exclusions._repeated_folder_variants(alt, root):
+                add(root, v)
     return out
 
 

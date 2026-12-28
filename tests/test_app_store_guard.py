@@ -319,6 +319,50 @@ def test_the_main_agent_is_held_the_same(world, monkeypatch, asked):
     assert hook.decide("Read", calls(world, "app-index")["read"][1], SID)[0] == "deny"
 
 
+def _globs(w, name):
+    """A listing that reaches the store without naming its folder plainly."""
+    inside = "choices.json" if name == "app-agents" else "index.db"
+    work = w.home / "work"
+    import os
+    os.link(w.data / name / ("file-agent/choices.json" if name == "app-agents" else "index.db"),
+            work / "second")
+    return [{"path": str(w.data), "pattern": p} for p in (
+        "!nothing", "./!nothing", "{!nothing,foo}", inside, f"./{inside}", f"agentvoice/{name}/**",
+        f"AgentVoice/{name}/**", "agentvoice/**", f"{{x,{inside}}}")] + [
+        {"pattern": f"{w.data}/{inside}"}, {"pattern": f"{w.data}/!nothing"},
+        {"pattern": f"{w.data}/!noth*"}, {"path": str(work), "pattern": "work/*"},
+        {"path": str(work), "pattern": "!nothing"}, {"path": str(w.home), "pattern": "second"}]
+
+
+@pytest.mark.parametrize("store", ["app-agents", "app-index"])
+def test_a_pattern_is_read_as_the_search_reads_it(world, monkeypatch, asked, store):
+    """Gemini's review: a negation, a bare name at any depth, and a folder's own
+    name repeated each listed the store unseen. Mutations: drop each `add`."""
+    globs = _globs(world, store)
+    shutil.rmtree(world.data / ("app-index" if store == "app-agents" else "app-agents"))
+    voice(world, monkeypatch, "trusted")
+    for args in globs:
+        assert hook.decide("Glob", args, SID)[0] != "allow", args
+    app(world, monkeypatch)
+    for args in globs:
+        assert hook.decide("Glob", args, SID)[0] == "deny", args
+
+
+def test_the_agents_trash_is_read_the_same(world, monkeypatch, asked):
+    """The check these grew out of had the same holes."""
+    trash = world.data / "agents" / ".trash" / "old"
+    trash.mkdir(parents=True)
+    (trash / "note.md").write_text("x")
+    monkeypatch.setattr(hook, "AGENTS_DIR", world.data / "agents")
+    for d in (world.saved, world.data / "app-index"):
+        shutil.rmtree(d)
+    voice(world, monkeypatch, "trusted")
+    for pattern in ("!nothing", "note.md", "agentvoice/agents/.trash/**", "agentvoice/**"):
+        assert hook.decide("Glob", {"path": str(world.data), "pattern": pattern}, SID)[0] == "deny", \
+            pattern
+    assert hook.decide("Glob", {"path": str(world.data), "pattern": "other.md"}, SID)[0] == "allow"
+
+
 def test_ordinary_work_is_not_touched(world, monkeypatch, asked):
     voice(world, monkeypatch, "trusted")
     (world.home / "work" / "app-agents").mkdir()
