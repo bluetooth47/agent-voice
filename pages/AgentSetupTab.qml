@@ -564,7 +564,7 @@ Column {
         width: parent.width
         stacked: true
         label: "Level"
-        hint: waiting.first(["level:" + page.a.agentId], page.level === "trusted"
+        hint: waiting.first([page.isMain ? "level:main:" + page.s.mainKey : "level:" + page.a.agentId], page.level === "trusted"
               ? (page.isMain ? "Nothing is asked. A spoken sentence can edit files and run commands here with nothing able to stop it."
                             : "Nothing is asked. A sentence starting with “" + page.wake + "” can edit files and run commands in its folder.")
               : page.level === "edits"
@@ -573,7 +573,7 @@ Column {
                   ? page.s.programLabel(page.program) +
                     " cannot put a question on screen, so it is held read-only and may refuse work rather than ask."
                   : "Every change is asked about on screen. An unanswered question is denied." +
-                    (page.isMain ? "" : " Its own level: what you allow the main agent does not carry over."))
+                    (page.isMain ? "" : " Its own level: what you allow the main agent does not carry over."), true)
         help: (page.posture !== "" ? "In force: " + page.posture + ".\n\n" : "") +
               "Reading is free except for keys, credentials and shell history. Under " +
               "“edits”, files that make something else run — .git/hooks, .envrc, " +

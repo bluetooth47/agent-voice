@@ -22,26 +22,26 @@ AppNotice {
 
   property var held: null
   readonly property var mine: (held && Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
-    return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0)
+    // An agent nobody confirmed (`agent`) waits with all that is set for it.
+    return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0 || r.kind === "agent")
            && (line.who === "" || r.who === line.who || r.who === "*"
                // Left out of what every agent gets: one agent's, and set on Communal.
                || (line.who === "*" && r.kind === "communal"))
   })
 
-  // What a control for one of `ids` ("level:sora", "tool:main:desktop") really is
-  // until it is confirmed, for its own hint; "" when nothing of it waits. An id
-  // stands for the ones under it too ("level:main" for each program's). While
-  // nothing at all is confirmed yet, the line above says so once.
+  // What a control for one of `ids` ("level:sora", "level:main:codex",
+  // "tool:main:desktop") really is until it is confirmed; "" when it counts.
   function waits(ids) {
-    if (held === null || ["first", "lost", "new"].indexOf(held.state) >= 0) return ""
-    var hits = (Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
-      return r && typeof r.id === "string" && ids.some(function(id) { return r.id === id || r.id.indexOf(id + ":") === 0 })
-    })
+    var hits = (held !== null && Array.isArray(held.changes) ? held.changes : []).filter(function(r) { return r && ids.indexOf(r.id) >= 0 })
     return hits.length === 0 ? "" : "⚠  This doesn't count yet. Until you confirm it: "
            + hits.map(function(r) { return String(r.was || "none") }).join("; ") + "."
   }
-  // The same before what a control says anyway.
-  function first(ids, hint) { return [waits(ids), hint].filter(function(x) { return x }).join("\n") }
+  // That before a control's own hint. `means`: the hint tells what the choice
+  // shown does, which it does only once confirmed.
+  function first(ids, hint, means) {
+    var w = waits(ids)
+    return w === "" ? hint : hint === "" ? w : w + "\n" + (means === true ? "Once you do: " : "") + hint
+  }
 
   objectName: "heldLine"
   words: held === null || mine.length === 0 ? ""

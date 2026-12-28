@@ -271,6 +271,12 @@ Column {
   // Something of it was changed outside these pages and waits for the person
   // (daemon/hold.py): `held`, it does not start; `part`, the rest of it runs.
   function holdState(r) { return r && r.hold && typeof r.hold === "object" ? plain(r.hold.state) : "" }
+  // What `what` ("level", "program") counts as until it is confirmed, for the
+  // control that sets it; "" when it counts.
+  function heldWas(r, what) {
+    var hit = page.waitsFor(r) ? page.list(r.hold.changes).filter(function(x) { return x && (x.what === what || (what === "level" && x.what === "approval")) })[0] : null
+    return hit ? "⚠  This doesn't count yet. Until you confirm it: " + (plain(hit.was) || "none") + "." : ""
+  }
   function waitsFor(r) { return ["held", "part"].indexOf(page.holdState(r)) >= 0 }
   // The saved entry as far as it counts: what this page writes starts from
   // here, so what stands in the settings file and nobody confirmed is not
@@ -281,9 +287,10 @@ Column {
     if (e === null || r === null || page.holdState(r) === "" || !r.granted || typeof r.granted !== "object") return e
     var g = r.granted, own = r.manifest && r.manifest.model ? r.manifest.model : {}, out = Object.assign({}, e)
     // On a program that only ever gives Ask the report says Ask whatever was
-    // granted for the others: only a level that waits is taken down there.
+    // granted for the others: only a level that waits is taken down there, by
+    // itself or with an approval nobody confirmed.
     if (page.levels.indexOf(g.level) >= 0
-        && (!page.focusedOnly(r) || page.list(r.hold.changes).some(function(x) { return x && x.what === "level" }))) out.level = g.level
+        && (!page.focusedOnly(r) || page.list(r.hold.changes).some(function(x) { return x && ["level", "approval"].indexOf(x.what) >= 0 }))) out.level = g.level
     if (typeof g.listen === "boolean") out.listen = g.listen
     ;["program", "model", "effort"].forEach(function(k) {
       if (typeof g[k] === "string" && (plain(e[k]) || plain(own[k])) !== g[k]) out[k] = g[k]
@@ -551,11 +558,14 @@ Column {
         out.push(page.notSaved(page.edits) + " Another approval was still being read.")
         page.edits = []
       }
+      var begun = {}
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
-        // The file as it is now, but never what of it still waits.
-        var copy = page.withValue(page.holdOver(e, page.changeable(x.id)), x.key, x.value)
+        // The file as it is now, but never what of it still waits. Once for each
+        // agent: the next choice goes on top of the one before.
+        var copy = page.withValue(begun[x.id] ? e : page.holdOver(e, page.changeable(x.id)), x.key, x.value)
+        begun[x.id] = true
         var next = withEntry(list, copy)
         // An agent no longer listed as approved is left out of what is written.
         if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }

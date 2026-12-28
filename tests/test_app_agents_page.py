@@ -1340,6 +1340,25 @@ def test_a_program_or_a_switch_nobody_confirmed_is_not_carried_on():
 
 
 @needs_node
+def test_two_choices_for_one_agent_are_both_sent_when_the_page_is_left():
+    e, row = _waiting()
+    f = e["fingerprint"]
+    for edits, want in (([["level", "edits"], ["listen", False]], {"level": "edits", "listen": False}),
+                        ([["listen", False], ["model", "sonnet"]], {"level": "ask", "listen": False, "model": "sonnet"})):
+        queued = [{"id": "file-agent", "key": k, "value": v, "fingerprint": f, "at": 0} for k, v in edits]
+        got = approve_js(f"page.savedNow = function() {{ return page.approvals; }}; page.edits = {json.dumps(queued)}; leave();", [e], [row])
+        assert {k: got["puts"][0][1][0][k] for k in want} == want and got["warning"] == ""
+
+
+@needs_node
+def test_an_approval_nobody_confirmed_keeps_no_level_on_a_program_that_only_gives_ask():
+    e, row = _waiting("held", backend={"focused": True, "program": "claude"})
+    for what, level in (("approval", "ask"), ("level", "ask"), ("files", "edits")):
+        row["hold"]["changes"] = [{"what": what, "label": "", "was": None, "now": "Edits"}]
+        assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == level, what
+
+
+@needs_node
 def test_before_the_first_list_is_confirmed_a_small_change_throws_no_level_away_and_approve_still_starts_low():
     e, row = _waiting("held")
     for state, level in (("first", "edits"), ("lost", "edits"), ("ok", "ask"), ("new", "ask")):

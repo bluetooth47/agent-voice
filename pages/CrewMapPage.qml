@@ -89,7 +89,8 @@ Column {
   }
   // Approved now, from the report: the boxes in the sidebar.
   readonly property var appIds: page.appRows.filter(function(r) {
-    return r && r.state === "approved" && page.validId(r.id) && page.appReserved.indexOf(r.id) < 0
+    // Approved, but held until the person confirms a change: as a waiting one.
+    return r && r.state === "approved" && !(r.hold && r.hold.state === "held") && page.validId(r.id) && page.appReserved.indexOf(r.id) < 0
   }).map(function(r) { return r.id })
   // runtime.Config.app_state: every other id an application agent claims, a
   // folder not approved for any reason or an approval entry nobody backs.
@@ -142,7 +143,8 @@ Column {
   }
   // runtime.collab_choice: missing is "announce", anything else unreadable
   // is "ask".
-  function levelOf(id) {
+  function levelOf(id) { return page.countsAs(id, "collaboration", savedLevelOf(id)) }
+  function savedLevelOf(id) {
     var holder = id === "main" ? page.s.cfg : entryOf(id)
     var key = id === "main" ? "mainCollaboration" : "collaboration"
     if (!holder || holder[key] === undefined) return "announce"
@@ -254,6 +256,27 @@ Column {
   }
   readonly property var heldApart: waiting.mine.filter(function(r) { return r.kind === "quarantine" }).map(function(r) { return r.who })
   readonly property var abilityWords: ({ ask: "ask", delegate: "give work", message: "message", pass: "pass you on" })
+  // A field of an agent's, as it counts: what the report says it was, in its
+  // words, and the least there is for an agent nobody confirmed. What the
+  // controls show and save stays `saved`.
+  readonly property var fieldWords: ({ collaboration: { "off": "off", "asks you first": "ask", "says so first": "announce", "without asking": "allow" },
+                                       chatSearch: { "none": "off", "its own": "own", "every saved chat": "all" },
+                                       acceptsWork: { "off": false, "on": true } })
+  readonly property var leastOf: ({ collaboration: "off", chatSearch: "off", acceptsWork: false })
+  readonly property var heldFields: {
+    var out = {}
+    waiting.mine.forEach(function(r) {
+      if (r.kind === "agent") out[r.who] = ""
+      else if (page.fieldWords[r.kind] !== undefined) out[r.who + ":" + r.kind] = String(r.was)
+    })
+    return out
+  }
+  function countsAs(id, field, saved) {
+    var was = page.heldFields[id + ":" + field]
+    if (was === undefined) return page.heldFields[id] === undefined ? saved : page.leastOf[field]
+    var word = page.fieldWords[field][was]
+    return word === undefined ? page.leastOf[field] : word
+  }
   function countingLink(l) {
     var was = l ? page.heldLinks[l.from + ">" + l.to] : undefined
     if (was === undefined) return l
@@ -507,6 +530,7 @@ Column {
     l = countingLink(l)
     if (waits !== "" && !l.allow.length) return head + "nothing until you confirm it: it was changed outside this page"
     if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " is focused, not enforced, so only you can use it"
+    q = q.concat(page.heldApart)
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
     var level = levelOf(from)
@@ -1440,7 +1464,8 @@ Column {
     if (!page.readable || page.isQuarantined(a.agentId)) return "nothing"
     if (programs.collabPrograms.indexOf(a.program) < 0) return "cannot"
     var words = { off: "off", ask: "ask me first", announce: "announce", allow: "quietly" }
-    return words.hasOwnProperty(a.collaboration) ? words[a.collaboration] : words.ask
+    var now = page.countsAs(a.agentId, "collaboration", a.collaboration)
+    return words.hasOwnProperty(now) ? words[now] : words.ask
   }
   // The same, said: the level is what it may hand on, so one that is switched
   // off, or whose program can only be asked, says that instead.
@@ -1451,7 +1476,7 @@ Column {
   }
   function takesWork(a) {
     if (!page.readable) return "nothing"
-    return a.program === "" ? "" : a.acceptsWork ? "work" : "questions only"
+    return a.program === "" ? "" : page.countsAs(a.agentId, "acceptsWork", a.acceptsWork) ? "work" : "questions only"
   }
   // Every voice agent as it is now, for who can reach whom.
   Instantiator {
@@ -1478,7 +1503,7 @@ Column {
   function carriedNow(to, allow) {
     if (isFocusedApp(to) || isOff(to)) return []
     var a = contextOf(to)
-    return a === null || a.acceptsWork ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
+    return a === null || page.countsAs(to, "acceptsWork", a.acceptsWork) ? allow : allow.filter(function(x) { return x !== "delegate" && x !== "pass" })
   }
   function reachNow(id) {
     if (startsNothing(id)) return []
@@ -1493,7 +1518,8 @@ Column {
   function searches(a) {
     if (!page.readable || page.isQuarantined(a.agentId) || programs.chatsPrograms.indexOf(a.program) < 0) return "none"
     var words = { off: "off", own: "its own and shared", all: "every chat" }
-    return words.hasOwnProperty(a.chatSearch) ? words[a.chatSearch] : words.off
+    var now = page.countsAs(a.agentId, "chatSearch", a.chatSearch)
+    return words.hasOwnProperty(now) ? words[now] : words.off
   }
   // The agent's card stands beside the map where there is room for both,
   // and under it where there is not.

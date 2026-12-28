@@ -47,6 +47,7 @@ Column {
     fontFamily: page.s.fontFamily
   }
   HeldLine {
+    id: waiting
     s: page.s
     kinds: ["never", "communal", "tool", "skill"]
     who: "*"
@@ -353,8 +354,8 @@ Column {
         ToggleRow {
           width: parent.width
           label: modelData.label + (modelData.enabled ? "" : " (switched off)")
-          hint: parent.on ? "Told the communal rules and defaults; given the communal skills."
-                          : "Told nothing from Communal, and given no communal skill."
+          hint: waiting.first(["communal:" + modelData.id], parent.on ? "Told the communal rules and defaults; given the communal skills."
+                          : "Told nothing from Communal, and given no communal skill.", true)
           help: "Read on the agent's next request; an idle agent's process is let go so it starts " +
                 "with the change. A conversation already under way keeps what it was told before: " +
                 "text already sent cannot be recalled, which is what Start fresh is for."
@@ -553,8 +554,8 @@ Column {
       objectName: "set-desktopTools"
       width: parent.width
       label: "Desktop tools"
-      hint: "Claude Code agents can open apps, move and close windows, switch workspaces, " +
-            "play and pause, change the volume, notify, use the clipboard and see the screen."
+      hint: waiting.first(["tool:*:desktop"], "Claude Code agents can open apps, move and close windows, switch workspaces, " +
+            "play and pause, change the volume, notify, use the clipboard and see the screen.", true)
       help: "Each tool goes through the agent's own permission level, like anything " +
             "else it does: listing windows is free, a change is asked about below " +
             "Trusted, reading the clipboard is asked about below Trusted, and a " +
@@ -573,7 +574,7 @@ Column {
       objectName: "set-browserTools"
       width: parent.width
       label: "Browser"
-      hint: "Claude Code agents can use Claude in Chrome: your own browser, signed in as you."
+      hint: waiting.first(["tool:*:browser"], "Claude Code agents can use Claude in Chrome: your own browser, signed in as you.", true)
       help: "Reading pages, finding things and scrolling follow the agent's permission " +
             "level. Anything whose own description says it sends, buys, posts, books, " +
             "deletes or the like, running code in a page, uploading a file, and any " +
@@ -592,8 +593,8 @@ Column {
       objectName: "set-omarchySkill"
       width: parent.width
       label: "Omarchy skill"
-      hint: "Agents know this machine's omarchy commands and keybindings, so “open a " +
-            "scratchpad” or “next background” is one command, not a search."
+      hint: waiting.first(["tool:*:omarchySkill"], "Agents know this machine's omarchy commands and keybindings, so “open a " +
+            "scratchpad” or “next background” is one command, not a search.", true)
       help: "Built from the commands installed here at install time, and again when " +
             "Omarchy updates. Claude Code loads it as a skill for the voice session only; " +
             "Codex, Gemini, Antigravity and Copilot get a shorter list in their " +
@@ -610,8 +611,8 @@ Column {
       objectName: "set-agentvoiceSkill"
       width: parent.width
       label: "Agent Voice skill"
-      hint: "Agents can look up how Agent Voice works (its spoken commands, wake phrases and " +
-            "settings) instead of guessing. It explains; it starts nothing."
+      hint: waiting.first(["tool:*:agentvoiceSkill"], "Agents can look up how Agent Voice works (its spoken commands, wake phrases and " +
+            "settings) instead of guessing. It explains; it starts nothing.", true)
       help: "Built from the daemon's own tables, so it matches what is installed, and built " +
             "again when a command, a wake phrase or a setting changes. Claude Code loads it " +
             "as a skill for the voice session only; Codex, Gemini, Antigravity and Copilot " +
@@ -694,10 +695,10 @@ Column {
         ToggleRow {
           width: parent.width
           label: shared.modelData.name + (shared.modelData.kind === "cli" ? " · command-line tool" : " · MCP server")
-          hint: !shared.modelData.found ? shared.modelData.name + " is not on PATH."
+          hint: waiting.first(["tool:*:" + shared.modelData.id], !shared.modelData.found ? shared.modelData.name + " is not on PATH."
                 : shared.changed ? "Changed since it was turned on, so it is off until it is turned on again."
                 : shared.approved ? "On for every agent that can use it, unless its own switch says off."
-                : "Off for every agent, unless its own switch says on."
+                : "Off for every agent, unless its own switch says on.", true)
           checked: shared.approved
           foreground: page.s.foreground
           fontFamily: page.s.fontFamily

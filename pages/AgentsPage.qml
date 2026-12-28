@@ -250,6 +250,8 @@ Column {
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
+  // For the switches on the cards; the line itself is on the tabs.
+  HeldLine { id: rosterWaits; s: page.s; visible: false; height: 0 }
 
   // --- the roster -------------------------------------------------------------------
   // One button at each end of the roster: All, and Add an agent.
@@ -595,7 +597,8 @@ Column {
             main: who.isMain
             name: who.label
             wake: who.wake
-            status: who.on ? who.status : roster.narrow || page.slim ? "off" : "switched off"
+            waits: rosterWaits.waits(["field:" + who.agentId + ":enabled"])
+            status: waits !== "" ? "waits for you" : who.on ? who.status : roster.narrow || page.slim ? "off" : "switched off"
             tone: who.on ? page.s.statusTone(who.status) : "idle"
             chips: who.chips
             problem: who.problem

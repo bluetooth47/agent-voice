@@ -24,15 +24,19 @@ def waits_js(held, ids):
 
 @needs_node
 def test_a_control_says_what_counts_until_it_is_confirmed_and_no_other_does():
-    got = waits_js(CASES["burst"], [["level:wren"], ["field:wren:projectDir"], ["level:wr"], ["level:sora"], ["field:wren:projectDi"]])
+    got = waits_js(CASES["burst"], [["level:wren"], ["field:wren:projectDir"], ["level:wr"], ["level:sora"], ["field:wren"]])
     assert got[0] == "⚠  This doesn't count yet. Until you confirm it: Ask first on Claude Code."
     assert got[1].endswith("Until you confirm it: none.")
     assert got[2:5] == ["", "", ""]
     assert got[5] == got[0] + "\nIts hint."
-    # Before anything is confirmed the line at the top says it once, for all.
-    assert waits_js(CASES["first"], [["level:juno"]]) == ["", "Its hint."]
+    # The same before anything is confirmed: no control reads as if it counted.
+    assert waits_js(CASES["first"], [["level:juno"]])[0].endswith("Until you confirm it: Ask first on Codex.")
+    # The main agent's level on another program is not this one's.
     main = {"state": "ok", "changes": [{"id": "level:main:codex", "was": "Ask first on Codex"}]}
-    assert waits_js(main, [["level:main"]])[0].endswith("Ask first on Codex.")
+    assert waits_js(main, [["level:main:claude"]]) == ["", "Its hint."]
+    assert waits_js(main, [["level:main:codex"]])[0].endswith("Ask first on Codex.")
+    assert run_js(f"var held = {json.dumps(main)};\n{function_source(LINE, 'waits')}\n{function_source(LINE, 'first')}\n"
+                  "console.log(JSON.stringify(first(['level:main:codex'], 'Nothing is asked.', true)))").endswith(".\nOnce you do: Nothing is asked.")
 
 
 @needs_node
@@ -55,6 +59,26 @@ console.log(JSON.stringify(out));
     src = CREW.read_text()
     # What it can do now goes by that everywhere it is worked out.
     assert "allowOn(countingLink(linkOf(from, to)), from, to, page.quarantine.concat(page.heldApart)" in src
+
+
+@needs_node
+def test_an_agents_field_counts_as_the_report_says_and_an_unconfirmed_agent_as_the_least():
+    src = CREW.read_text()
+    words = run_js("console.log(JSON.stringify(" + re.search(r"fieldWords: \((\{.*?\})\)\n  readonly", src, re.S).group(1) + "))")
+    for field in ("collaboration", "chatSearch"):
+        assert words[field] == {said: value for value, said in held_report._FIELD_VALUE[field].items()}, field
+    assert words["acceptsWork"] == {held_report.OFF: False, held_report.ON: True}
+    got = run_js(f"""
+var page = {{ fieldWords: {json.dumps(words)}, leastOf: {{ collaboration: "off", chatSearch: "off", acceptsWork: false }},
+  heldFields: {{ "sora:collaboration": "asks you first", "sora:chatSearch": "a word from later", "kit": "" }} }};
+{function_source(CREW, "countsAs")}
+console.log(JSON.stringify([countsAs("sora", "collaboration", "allow"), countsAs("sora", "chatSearch", "all"), countsAs("sora", "acceptsWork", true),
+  countsAs("kit", "collaboration", "allow"), countsAs("kit", "acceptsWork", true), countsAs("theo", "chatSearch", "all")]));
+""")
+    assert got == ["ask", "off", True, "off", False, "all"]
+    # The glance, the words of a link and who can reach whom all go by it.
+    for fn in ("levelOf", "handsOn", "takesWork", "carriedNow", "searches"):
+        assert "countsAs(" in function_source(CREW, fn), fn
 
 
 def run_js_words() -> str:

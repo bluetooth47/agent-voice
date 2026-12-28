@@ -47,7 +47,10 @@ Column {
   // What one of these is until the person confirms it, "" when it counts
   // (ui/HeldLine.qml): "collaboration", "acceptsWork" or "chatSearch".
   property var waits: function(field) { return "" }
-  function waitsFirst(field, hint) { return [waits(field), hint].filter(function(x) { return x !== "" }).join("\n") }
+  function waitsFirst(field, hint) {
+    var w = waits(field)
+    return w === "" ? hint : w + "\nOnce you do: " + hint
+  }
   signal acceptsWorkPicked(bool value)
   // "off", "own" or "all": chatSearch / mainChatSearch (M20). Missing is
   // "own"; anything else is what the daemon reads as off.
