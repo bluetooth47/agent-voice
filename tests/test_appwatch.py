@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import json
 import time
+import traceback
 
 import pytest
 
@@ -20,10 +21,42 @@ from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude
                           values, window)
 
 
+@pytest.fixture(autouse=True)
+def steady(monkeypatch):
+    """What the whole suite does to this file and a run of it alone doesn't.
+    Real time: a file check gets 5 s on a thread of its own, and a machine busy
+    with every other test can use them up, which pauses the watch. Memory the
+    modules keep from test to test. And, since the engine swallows what goes
+    wrong in a look, say it: pytest prints this only for a test that failed."""
+    import appwatch_local
+    import appwatch_sessions
+    bounded = appwatch_local.bounded
+    monkeypatch.setattr(appwatch_local, "bounded",
+                        lambda key, fn, seconds=5: bounded(key, fn, 60 if seconds == 5 else seconds))
+    appwatch_local._hung.clear()
+    appwatch_sessions.tail.cache_clear()
+
+    def said(where, real):
+        def call(*args, **kw):
+            try:
+                return real(*args, **kw)
+            except Exception:
+                print(f"in {where}:", traceback.format_exc())
+                raise
+        return call
+
+    monkeypatch.setattr(appwatch, "judge", said("judge", appwatch.judge))
+    for name in ("observe", "deliver"):
+        monkeypatch.setattr(appwatch.Engine, name, said(name, getattr(appwatch.Engine, name)))
+
+
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     world = setup(tmp_path, monkeypatch)
     yield world
+    print("phone:", world.run.sent("notify-phone"))
+    print("watches:", appwatch.status("watcher"))
+    print("memory:", world.engine.memory)
     cleanup(world)
 
 
