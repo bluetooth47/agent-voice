@@ -563,14 +563,14 @@ def test_the_switch_covers_the_program_the_level_and_the_agent(monkeypatch):
     monkeypatch.setattr(runtime, "_granted_level", lambda e, asked: "edits")
     a = appagents.AppAgent("drawer", None, manifest={}, fingerprint="f" * 32, approved=True)
     good = appsettings.Choices("ok", rules={"paths.write": "~/x"})
-    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
+    assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
         True, "a" * 32, "", AT)
     assert seen == [["ask-anyway", 1, "drawer", "f" * 32, "agy", "edits", {"paths.write": "~/x"}, BOX_SAID]]
     for state in ("missing", "unreadable", "old", "misfit"):
-        assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
+        assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
             False, "", appagents.ASK_ANYWAY_OFF, "")
     a.approved = False
-    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good)[0] is False
+    assert appagents.ask_anyway(a, {"id": "drawer", "askAnyway": {"digest": "a" * 32, "at": AT}}, good)[0] is False
     for args in ((None, None, None), (a, 7, good), (a, {}, None)):
         assert appagents.ask_anyway(*args)[0] is False
 

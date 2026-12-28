@@ -505,6 +505,32 @@ def test_the_toml_file_is_no_way_round(world, monkeypatch, tmp_path):
     assert c.saved("permissions") == {"claude": "trusted"} and c.level_for("claude") == "ask"
 
 
+# --- other readers of the settings ---------------------------------------------------------------------
+
+def test_crew_check_compares_with_the_file_itself():
+    """Mutation: compare with cfg["crewLinks"]."""
+    import io
+    import sys
+
+    import collab
+
+    def link(frm, to):
+        return {"from": frm, "to": to, "allow": ["ask"], "askFirst": False}
+    raw = [link("main", "sora")]
+
+    class Cfg(dict):
+        def settings_readable(self): return True
+        def all_agents(self): return [{"id": "sora"}]
+        def saved(self, key): return {"crewLinks": raw, "crewQuarantine": []}[key]
+    for claimed, ok in ((raw, True), ([], False)):
+        out = io.StringIO()
+        body = {"crewLinks": raw, "crewQuarantine": [],
+                "saved": {"crewLinks": claimed, "crewQuarantine": []}}
+        rc = collab.cli_crew(["check"], io.StringIO(json.dumps(body) + "\n"), out, sys.stderr,
+                             Cfg(crewLinks=[], crewQuarantine=[]))
+        assert (rc == 0) is ok and json.loads(out.getvalue())["ok"] is ok
+
+
 # --- the first time ------------------------------------------------------------------------------------
 
 def test_an_upgrade_shows_everything_once_and_one_yes_brings_it_back(world):

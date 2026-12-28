@@ -638,6 +638,11 @@ entry["appAgentApprovals"] = [{"id": a.id, "fingerprint": a.fingerprint, "parts"
     "approved": a.manifest, "level": "trusted", "listen": True, "program": "", "model": "",
     "effort": "", "at": "2026-12-20T10:00:00Z"}]
 paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [entry]}}}))
+if "unconfirmed" not in sys.argv:
+    # The hook is a process of its own, so what is saved has to be confirmed.
+    sys.path.insert(0, sys.argv[1] + "/tests")
+    import holdhelp
+    assert holdhelp.confirm()["ok"]
 print(a.fingerprint)
 """
 
@@ -696,6 +701,12 @@ def test_the_real_hook_refuses_an_excluded_read_and_allows_a_plain_one(tmp_path,
         assert out["permissionDecisionReason"].startswith("agentvoice: excluded: ")
         assert "(rule env-files, pattern .env*)" in out["permissionDecisionReason"]
         assert hook_says("notes.txt")["permissionDecision"] == "allow"
+        # The approval becomes held while it runs (hold.py): the next tool of
+        # the very same process is refused.
+        (Path(env["XDG_DATA_HOME"]) / "agentvoice" / "confirmed" / "record.json").unlink()
+        out = hook_says("notes.txt")
+        assert out["permissionDecision"] == "deny"
+        assert "Waiting for you to confirm" in out["permissionDecisionReason"]
     finally:
         marks.close()
         shutil.rmtree(short, ignore_errors=True)

@@ -1340,7 +1340,8 @@ def test_a_question_does_not_outlive_the_state_it_was_asked_of():
 
 def test_the_store_reads_one_writes_result_before_it_starts_the_next():
     store = (ROOT / "ui" / "SettingsStore.qml").read_text()
-    assert "if (writer.running || ending || queue.length === 0) return" in store
+    assert ("if (writer.running || announcer.running || ending || inFlight !== null || "
+            "queue.length === 0) return") in store
     end = store[store.index("store.inFlight = null"):store.index("store.reload()\n        store.pump()")]
     assert end.index("store.ending = true") < end.index("Qt.callLater") < end.index("store.ending = false")
 
