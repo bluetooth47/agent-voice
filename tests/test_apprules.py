@@ -102,6 +102,26 @@ def test_the_same_folder_by_another_name_is_the_same_folder(home, monkeypatch):
     assert judge(home, NEVER, "read", there / "x") == apprules.LISTED
 
 
+def test_a_folder_inside_a_listed_one_mounted_elsewhere_is_still_in_it(home, monkeypatch):
+    """Mutation: the _on_disk lines out of Judge._in_never."""
+    (home / "mnt").mkdir()
+    (home / "mnt" / "s.txt").write_text("x")
+    monkeypatch.setattr(apprules, "_mounts", lambda: [("/", "8:1", "/"), (str(home / "mnt"), "8:1", f"{home}/taxes/2025")])
+    assert judge(home, NEVER, "read", home / "mnt" / "s.txt") == apprules.LISTED
+    monkeypatch.setattr(apprules, "_mounts", lambda: [("/", "8:1", "/"), (str(home / "mnt"), "8:2", f"{home}/taxes/2025")])
+    assert judge(home, NEVER, "read", home / "mnt" / "s.txt") == "", "another disk"
+
+    def unreadable():
+        raise OSError
+    monkeypatch.setattr(apprules, "_mounts", unreadable)
+    assert judge(home, NEVER, "read", "a.txt")
+
+
+def test_the_mounts_here_are_read():
+    got = apprules._mounts()
+    assert any(m[0] == "/" for m in got) and all(len(m) == 3 for m in got)
+
+
 def test_accents_written_another_way_are_the_same_name(home):
     (home / unicodedata.normalize("NFC", "café")).mkdir()
     sets = [{"paths.never": ["~/" + unicodedata.normalize("NFC", "café")]}]

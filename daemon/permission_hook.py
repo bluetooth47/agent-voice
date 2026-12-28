@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -147,8 +148,8 @@ CREW_CHATS = {"chats_search", "chats_read"}
 #: its name, its rules and its places have been judged: each was approved with
 #: the manifest, and the daemon judges every call again from its own records.
 APP_PREFIX = "mcp__agentvoice-app__"
-APP_TOOLS = {"index_search", "watch_add", "watch_list", "watch_stop", "ask_app",
-             "settings_propose"}
+APP_TOOLS = {"index_search", "folder_list", "watch_add", "watch_list", "watch_stop",
+             "ask_app", "settings_propose"}
 
 #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4), by the
 #: name Claude Code gives them. Kept in step with tour_mcp by a test. They
@@ -3199,6 +3200,8 @@ def _openable(tool_name, tool_input, cwd) -> bool:
 def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why a rule the person set refuses this call; "" when none does. The
     switch over its file changes (`changes.allow`) is held here too."""
+    global _OPENS
+    _OPENS = ""
     try:
         import apprules
         _as_the_module()
@@ -3230,13 +3233,19 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             asked = [i for i, s in enumerate(sets) if "files.limit" in s and i not in free]
             return bool(asked) and all(i < len(got) and got[i] <= sets[i]["files.limit"]
                                        for i in asked)
+        ends = set()
         for folder in _here(cwd):
-            why = apprules.judge(sets, kind, places,
-                                 apprules.Ctx(spec, folder, tool_name, tool_input, opened))
+            ctx = apprules.Ctx(spec, folder, tool_name, tool_input, opened)
+            why = apprules.judge(sets, kind, places, ctx)
             if not isinstance(why, str):
                 return "the rule gave no answer"
             if why:
                 return why
+            ends.update(ctx.ends)
+        if tool_name in _FILE_TOOLS and ends:
+            if len(ends) != 1:
+                return "it names more than one file"
+            _OPENS = ends.pop()
         return ""
     except _Unjudged as e:
         return f"{e}, so its rules cannot be applied"
@@ -3262,8 +3271,7 @@ def _ruled_places(tool_name, tool_input, kind) -> list[str]:
             for v in value:
                 walk(v, key)
         elif key in PLACE_KEYS and value:
-            url = _file_url_path(value)
-            out.append(_tilde(value) if url is None else url)
+            out.append(_tilde(value))
     walk(tool_input, None)
     return out
 
@@ -3277,7 +3285,7 @@ def _named_places(tool_input) -> list[str]:
             if isinstance(one, str) and 0 < len(one) <= _PLACE_MAX and "\n" not in one and (
                     key in PLACE_KEYS or re.search("file|path", str(key), re.IGNORECASE)
                     or one.startswith(("/", "~/", "file:"))):
-                out.append(_file_url_path(one) or one)
+                out += dict.fromkeys((one, _file_url_path(one) or one))
     return out
 
 
@@ -3345,7 +3353,8 @@ def _after_pattern(args: list[str]) -> list[str]:
     first plain word, unless a flag gives that."""
     if any(w.startswith(("-e", "-f", "--regexp", "--file")) for w in args):
         return args
-    first = next((i for i, w in enumerate(args) if not w.startswith("-")), None)
+    first = next((i for i, w in enumerate(args) if not w.startswith("-")
+                  and args[i - 1:i] not in (["--search-path"], ["--base-directory"])), None)
     return args if first is None else args[:first] + args[first + 1:]
 
 
@@ -3397,6 +3406,11 @@ def _broad_search(tool_name, tool_input, cwd=None) -> str:
         return ""
 
 
+#: What runs the text it is given as an argument, or on its input.
+_RUNS_CODE = re.compile(r"(?:ba|da|z|k|fi|a)?sh|eval|source|xargs|ssh|su|awk|(?:python|pypy|node|deno|bun|perl|ruby|"
+                        r"lua|php)[\d.]*")
+
+
 def _listed_command(cmd: str, cwd, never: list[str]) -> str:
     """Why this shell command names a listed place, "" when none is seen to: a
     reading of its words, as every check of a command here is. One that hides
@@ -3420,8 +3434,13 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
                     # What comes after is not known; the folder before it is.
                     w = w[:w.index(shell_reader.HOLE)].rpartition("/")[0]
                 words[w] = None
-                if len(w.split()) > 1:      # a command, or code, handed on
-                    words.update(dict.fromkeys(re.split(r"[\"'`()\n]", w)))
+                if len(w.split()) == 1:     # docker's -v ./x:/y, curl's -F f=@x;type=y
+                    words.update(dict.fromkeys(re.split("[:;,]", w)))
+            # A command or code handed to what runs it: every word of it.
+            if _RUNS_CODE.fullmatch(name):
+                for text in (*args[1:], *c.texts):
+                    words.update(dict.fromkeys(re.split(r"[\s\"'`()\[\]{},;|&<>=]+", text)))
+                    words.update(dict.fromkeys(re.split(r"[\"'`()\n]", text)))
         # Its plain words are all there by now; what is left is what holds a slash.
         words.update(dict.fromkeys(w for chunk in bare.split() for w in _SHELL_BREAKS.split(chunk)
                                    if "/" in w or w.startswith("~") or wild and _GLOB_CHARS.search(w)))
@@ -3800,7 +3819,8 @@ def _file_url_path(value: str) -> str | None:
 
 def _places(tool_name: str, tool_input: dict) -> list[str]:
     """Every text argument of this call that could name a place (see
-    PLACE_ARGS), a `file:` URL as the path a browser would open. Refused
+    PLACE_ARGS), a `file:` URL as the path a browser would open too, but for a
+    file tool, which opens none. Refused
     (HPA), never skipped: a place argument -- one of the tool's PLACE_ARGS
     or PLACE_KEYS, at any depth -- that is present but not plain text; a
     place-shaped argument (those, a `url`, `paths`) longer than _PLACE_MAX
@@ -3808,6 +3828,8 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
     argument is judged as a place too, as written (no `~name` expanded),
     and is skipped when longer than _PLACE_MAX: a command, a prompt, the
     text a browser types (round 1)."""
+    # A file tool takes a plain path, as it stands (_odd_path refuses any other).
+    addresses = tool_name not in _FILE_TOOLS
     texts = set(TEXT_ARGS.get(tool_name, ()))
     named = PLACE_ARGS.get(tool_name, ())
     searched = set(named) if tool_name in SEARCHES else set()
@@ -3834,10 +3856,10 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
                 if key in shaped:
                     raise _Unjudged(_TOO_LONG)
                 return
-            url = _file_url_path(value)
+            url = _file_url_path(value) if addresses else None
             if url is not None:
-                value = url
-            elif key in shaped:
+                found.append(url)           # and as it stands, below
+            if key in shaped:
                 value = _tilde(value)
             elif value.startswith("~") and not (value == "~" or value.startswith("~/")):
                 pass                    # judged as the relative name it is
@@ -4582,6 +4604,19 @@ _GATE_SEEN = None
 _CODE = ""
 
 
+#: The real path of the one file the rules let this call open, "" for none. The
+#: tool is told to open that one and not what the agent wrote, so a link on the way
+#: cannot be turned between the check and the opening. Read once, by main().
+_OPENS = ""
+
+
+def _opening(tool_input) -> dict:
+    """`tool_input` with that path in place of the one it names."""
+    if not _OPENS or not isinstance(tool_input, dict):
+        return {}
+    return {**tool_input, **{k: _OPENS for k in PLACE_KEYS if isinstance(tool_input.get(k), str)}}
+
+
 #: What the agent is told beside an allow, "" for nothing. Claude Code hands a
 #: hook's `additionalContext` to the model, and not the reason of an allow (both
 #: tried in a real turn on 2.1.356). Read once, by main().
@@ -4635,15 +4670,25 @@ _FILE_TOOLS = {"Read", "NotebookRead", *PATH_SCOPED}
 
 
 def _odd_path(tool_name, tool_input) -> bool:
-    """Whether a file tool names its file in a way this hook could read as
-    another file than the tool does: a `file:` address, which a file tool takes
-    for a name in the folder it runs in, or white space at an end, which some
-    take off and some may not. No agent has a use for either."""
+    """Whether a file tool names a file by anything but a plain path: something
+    with a scheme (`file:` and the like), a control character, or white space
+    at an end. Never decoded: what such a thing stands for depends on who reads
+    it, and the tool may not read it as this hook does. Claude Code hands this
+    hook a tidied path for Read and Write (2.1.356); this does not count on it."""
     if tool_name not in _FILE_TOOLS or not isinstance(tool_input, dict):
         return False
-    return any(isinstance(v, str) and (v != v.strip(_JS_SPACE) or v != v.strip()
-                                       or v.lstrip("./").casefold().startswith("file:"))
-               for k, v in tool_input.items() if k in PLACE_KEYS)
+    todo = [(k, v) for k, v in tool_input.items()]
+    while todo:
+        key, value = todo.pop()
+        if isinstance(value, dict):
+            todo += value.items()
+        elif isinstance(value, (list, tuple)):
+            todo += [(key, v) for v in value]
+        elif key in PLACE_KEYS and isinstance(value, str) and (
+                _URL_SCHEME.match(value) or value != value.strip(_JS_SPACE) or value != value.strip()
+                or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)):
+            return True
+    return False
 
 
 def decide(tool_name: str, tool_input: dict, session: str = "",
@@ -4651,8 +4696,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     """Return (decision, reason). decision is 'allow' or 'deny'. `cwd` is the
     folder the tool runs in as Claude Code reports it (the hook's input),
     None when nobody reported one; only the excluded-paths check reads it."""
-    global _GATE_SEEN, _CODE, _CWD_SEEN, _TOLD
-    _CODE = _TOLD = ""
+    global _GATE_SEEN, _CODE, _CWD_SEEN, _TOLD, _OPENS
+    _CODE = _TOLD = _OPENS = ""
     _CWD_SEEN = cwd
     if isinstance(tool_name, str) and tool_name in SEARCH_REFUSED:
         return "deny", SEARCH_SAID
@@ -5220,13 +5265,15 @@ def _block_now(why: str) -> int:
     return 2
 
 
-def _emit(decision: str, reason: str = "", told: str = "") -> int:
+def _emit(decision: str, reason: str = "", told: str = "", instead: dict | None = None) -> int:
     out = {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,
     }}
     if reason:
         out["hookSpecificOutput"]["permissionDecisionReason"] = f"agentvoice: {reason}"
+    if instead and decision == "allow":
+        out["hookSpecificOutput"]["updatedInput"] = instead
     if told and decision == "allow":
         out["hookSpecificOutput"]["additionalContext"] = f"agentvoice: {told}"
     json.dump(out, sys.stdout)
@@ -5340,7 +5387,8 @@ def main() -> int:
                                       session if isinstance(session, str) else "",
                                       _reported_folder(payload))
         how = _HOW or ("refused" if decision == "deny" else "")
-        code = _emit(decision, reason, _TOLD)
+        code = _emit(decision, reason, _TOLD, _opening(payload.get("tool_input"))
+                     if isinstance(payload, dict) else None)
     except BaseException as e:                  # noqa: BLE001 -- see docstring
         decision, how = "deny", "failed"
         try:

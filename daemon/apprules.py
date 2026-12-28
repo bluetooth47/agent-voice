@@ -185,6 +185,21 @@ def _stat(path: str):
         raise Unseen("the place it names can't be looked at") from None
 
 
+def _mounts() -> list[tuple[str, str, str]]:
+    """(where, the disk, which folder of it) of each mount, the last one at a
+    place last. Raises when they cannot be read: refused."""
+    def plain(text: str) -> str:
+        return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), text)
+    out = {}
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+        for line in f:
+            _, _, dev, root, at = line.split(" ", 5)[:5]
+            out[plain(at)] = (plain(at), dev, plain(root))
+    if "/" not in out:
+        raise Refused("what is mounted where can't be told")
+    return list(out.values())
+
+
 def _many_names(st) -> bool:
     return st is not None and stat.S_ISREG(st.st_mode) and st.st_nlink > 1
 
@@ -248,6 +263,7 @@ class Judge:
         self.cache: dict = {}
         self.stats: dict = {}
         self.linked: dict = {}
+        self.mounts: "list | None" = None
         self.until = time.monotonic() + budget_s
         self.never = [self._entry(p) for r in self.sets for p in r.get("paths.never", ())]
         self.only = [[self._entry(p) for p in r["paths.only"]] for r in self.sets if "paths.only" in r]
@@ -281,7 +297,19 @@ class Judge:
         there = {(e.st.st_dev, e.st.st_ino) for e in self.never if e.st is not None}
         if there and any(x in there for x in self._above(place)):
             return True
+        disk = self._on_disk(place.end)
+        if any(at[0] == disk[0] and _under(_fold(disk[1]), _fold(at[1]))
+               for e in self.never for at in [self._on_disk(e.end)]):
+            return True                     # a folder inside a listed one, mounted elsewhere
         return _many_names(place.st) and any(self._holds(e, place.st) for e in self.never)
+
+    def _on_disk(self, path: str) -> tuple[str, str]:
+        """(the disk, the path on it) of a real path: the same for one place
+        wherever it is mounted."""
+        if self.mounts is None:
+            self.mounts = _mounts()
+        at, dev, root = max((m for m in self.mounts if _under(path, m[0])), key=lambda m: len(m[0]))
+        return dev, os.path.normpath(root + "/" + path[len(at.rstrip("/")):])
 
     def _second_names(self, entry: _Place) -> "set | None":
         """The files in a listed folder with a second name somewhere; None
@@ -399,6 +427,7 @@ class Judge:
                 self._neighbours(kind, place)
             for end in {p.end: p for p in places}.values():
                 self._opens(end)            # last: it counts
+        self.ctx.ends = list(dict.fromkeys(p.end for p in places))
 
     def _neighbours(self, kind, place: _Place) -> None:
         """For a file that is not there: what Claude Code would name, or open,
@@ -480,11 +509,13 @@ def _own_folders(spec, cwd: str) -> list[str]:
 class Ctx:
     """What the judge is told beside the paths. `opened(path) -> bool` counts a
     file against the turn's limits: True while within every one."""
-    __slots__ = ("spec", "cwd", "tool", "tool_input", "_opened")
+    __slots__ = ("spec", "cwd", "tool", "tool_input", "_opened", "ends")
 
     def __init__(self, spec, cwd, tool, tool_input=None, opened=None) -> None:
         self.spec, self.cwd, self.tool = spec, cwd, tool
         self.tool_input, self._opened = tool_input, opened
+        #: The real path of each file judged and let through, for whoever opens it.
+        self.ends: list[str] = []
 
     def opened(self, path, free=()) -> bool:
         """`free`: the sets whose own limit this file does not count against."""

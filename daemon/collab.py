@@ -1138,8 +1138,8 @@ SOCKET_NAME = "calls.sock"
 CALL_MAX = 64 * 1024
 #: Agent Voice's own tools for an application agent (apptools.NAMES, which a
 #: test holds equal).
-APP_TOOLS = ("index_search", "watch_add", "watch_list", "watch_stop", "ask_app",
-             "settings_propose")
+APP_TOOLS = ("index_search", "folder_list", "watch_add", "watch_list", "watch_stop",
+             "ask_app", "settings_propose")
 
 
 def socket_path(root: Path | None = None) -> Path:
