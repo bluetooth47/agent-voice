@@ -41,7 +41,7 @@ def direct_launcher(root, where):
 def helper_command(inner, where, unit=UNIT):
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     cmd = ["systemd-run", "--user", "--pipe", "--quiet", "--collect", "--unit=" + unit,
-           "-p", "Nice=19", "-p", "CPUWeight=idle", "-p", "MemoryHigh=512M"]
+           "-p", "Nice=10", "-p", "CPUWeight=20", "-p", "MemoryHigh=512M"]
     for part in Path("/proc/self/cgroup").read_text().strip().split("/")[::-1]:
         if part.endswith(".service") and not part.startswith("user@"):
             cmd += ["-p", "BindsTo=" + part, "-p", "After=" + part]
@@ -241,6 +241,8 @@ def _opened(root, rel, folder=False):
 
 def _entries(fd, path):
     dev = os.fstat(fd).st_dev
+    failed = None
+    inspected = False
     with os.scandir(fd) as entries:
         for e in entries:
             if not _component(e.name):
@@ -250,6 +252,7 @@ def _entries(fd, path):
                 child = os.open(e.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
                 try:
                     s = _real(child, path / e.name)
+                    inspected = True
                     if s.st_dev != dev:
                         continue
                     if stat.S_ISDIR(s.st_mode):
@@ -258,8 +261,12 @@ def _entries(fd, path):
                         yield [e.name, "f", *_stamp(s)]
                 finally:
                     os.close(child)
-            except OSError:
-                continue
+            except FileNotFoundError:
+                inspected = True
+            except OSError as exc:
+                failed = exc
+    if failed and not inspected:
+        raise failed
 
 
 def _extract(fd, path, s):
@@ -469,6 +476,40 @@ def _judge(sets, spec, cwd, tool, args):
     return lambda kind, paths: apprules.judge(sets, kind, paths, ctx)
 
 
+def _membership(groups, entries):
+    only, filters = set(), set()
+    names = False
+    for spec, sets in groups:
+        for rules in sets:
+            # Keep excluded names out of both meta and the WAL. Individual
+            # fingerprints still let us identify additions across a restart.
+            for entry in rules.get("paths.never", ()):
+                entries[hashlib.sha256(os.fsencode(entry)).hexdigest()] = entry
+            if "paths.only" in rules:
+                only.add(tuple(sorted(set(rules["paths.only"]))))
+            names |= rules.get("files.contents") == "names"
+        ignore = spec["ignoreFile"]
+        stamp = None
+        if ignore:
+            try:
+                st = os.stat(ignore)
+                stamp = (st.st_mtime_ns, st.st_size)
+            except FileNotFoundError:
+                pass
+        filters.add((spec["excludedPaths"], ignore, spec.get("ignoreSha"), stamp))
+    sources = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest()
+               for m in (exclusions, apprules)]
+    return dict(never=sorted(entries), only=list(map(list, sorted(only))), names=names,
+                filters=[list(f[:3]) + [list(f[3]) if f[3] else None]
+                         for f in sorted(filters, key=repr)], sources=sources)
+
+
+def _spellings(root, entry):
+    path = str(root) + entry[1:] if entry == "~" or entry.startswith("~/") else entry
+    for form in (os.path.normpath(path), os.path.realpath(path)):
+        yield unicodedata.normalize("NFC", unicodedata.normalize("NFC", form).casefold()).rstrip("/") + "/"
+
+
 class _Policy:
     def __init__(self, root, call=None, args=None, tool="index_search"):
         cfg = runtime.Config()
@@ -497,6 +538,8 @@ class _Policy:
             self.key.append((spec["id"], sets, spec["excludedPaths"], spec["ignoreFile"],
                              spec.get("ignoreSha")))
             self.groups.append((spec, sets))
+        self.never = {}
+        self.membership = _membership(self.groups, self.never)
         self.read_at = CLOCK()
         self.root, self.tool, self.args = root, "mcp__agentvoice-app__" + tool, args or {}
         self.refresh()
@@ -522,7 +565,7 @@ class _Policy:
                 if self.checked != path and check(str(path)).allowed is not True:
                     return False
                 why = judge(kind, [str(path)])
-                if type(why) is not str:
+                if not isinstance(why, str):
                     return False
                 if why:
                     if not walk:
@@ -537,7 +580,7 @@ class _Policy:
                     if transit == sets:
                         return False
                     why = _judge(transit, *params)(kind, [str(path)])
-                    if type(why) is not str or why:
+                    if not isinstance(why, str) or why:
                         return False
             self.checked = path
             return bool(self.checks)
@@ -556,7 +599,7 @@ def _below(root, p):
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path BLOB UNIQUE, mtime_ns INTEGER, ctime_ns INTEGER,
  size INTEGER, inode INTEGER, status TEXT);
-CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL, seconds REAL);
+CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL);
 CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words, content='', contentless_delete=1,
  tokenize='unicode61 remove_diacritics 2');
@@ -587,6 +630,8 @@ def _connection(where, create=False):
             if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
                 raise OSError
             db.executescript(_SCHEMA)
+            if any(row[1] == "seconds" for row in db.execute("PRAGMA table_info(meta)")):
+                db.execute("ALTER TABLE meta DROP COLUMN seconds")
             if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
                 raise sqlite3.DatabaseError
             with db:
@@ -614,9 +659,14 @@ def _merge(db, deadline):
     raise TimeoutError
 
 
-def _digest(key):
-    text = json.dumps(key, sort_keys=True, default=lambda o: sorted(map(str, o)))
-    return hashlib.sha256(text.encode()).hexdigest()
+EMPTY = "the index holds no files: the folders it may look in hold none, or its rules leave them all out."
+CHECKING = "Still checking for files that changed while Agent Voice was off; it can miss files."
+UNREAD = "Some folders could not be listed."
+BATCH = 200
+
+
+def _looking(n):
+    return f"Looking for files: {n:,} found so far. It can miss files until this is done."
 
 
 class _Restart(Exception):
@@ -638,6 +688,7 @@ class _Unavailable(Exception):
 class Index:
     reply_s = 60
     purge_s = 30
+    recheck_s = 45
     pause_s = 0.02
 
     def __init__(self, root=None, where=None, launcher=None):
@@ -649,10 +700,13 @@ class Index:
         self._jobs = queue.SimpleQueue()
         self._whole = self._ready = self._busy = False
         self._problem = ""
+        self._unread = False
         self._missed = []
         self._done = self._total = self._updated = self._beat = 0
         self._bad_since = self._key = None
-        self._next = self._took = 0
+        self._scan_policy = None
+        self._next = 0
+        self._checking = self._empty = False
 
     @property
     def root(self):
@@ -678,8 +732,54 @@ class Index:
             p.stdout.close()
 
     def _ask(self, until=None, **req):
-        if not self._pipe.acquire(timeout=max(0, until-CLOCK()) if until else self.reply_s):
-            raise TimeoutError
+        # A document conversion alone can outlast an interactive search.
+        # Give a competing search its own short-lived, equally sandboxed pipe.
+        if not until:
+            return next(self._ask_many([req]))
+        if not self._pipe.acquire(blocking=False):
+            launcher = self.launcher
+            if launcher is sandbox_launcher:
+                def launcher(root, where):
+                    unit = f"{UNIT}-search-{os.getpid()}-{time.monotonic_ns()}"
+                    return helper_command(direct_launcher(root, where), where, unit)
+            other = Index(self.root, self.where, launcher)
+            other._quit = self._quit
+            other.reply_s = self.reply_s
+            try:
+                return other._exchange([req], until)[0]
+            finally:
+                other._close_helper()
+        try:
+            return self._exchange([req], until)[0]
+        finally:
+            self._pipe.release()
+
+    def _ask_many(self, reqs):
+        # Drain a bounded window before yielding. No caller can strand the
+        # lock or an unread response by abandoning the iterator.
+        start = 0
+        while start < len(reqs):
+            end = min(start + 64, len(reqs))
+            # A converter can use 20 seconds. Keep even the slowest pair
+            # within the 60 second window deadline.
+            if reqs[start]["op"] == "read":
+                docs = 0
+                for i in range(start, end):
+                    if Path(reqs[i]["path"]).suffix.lower()[1:] in DOCS:
+                        docs += 1
+                        if docs == 2:
+                            end = i + 1
+                            break
+            if not self._pipe.acquire(timeout=self.reply_s):
+                raise _Unavailable
+            try:
+                replies = self._exchange(reqs[start:end])
+            finally:
+                self._pipe.release()
+            start = end
+            yield from replies
+
+    def _exchange(self, requests, until=None):
         try:
             if self._quit.is_set():
                 raise _Unavailable
@@ -696,33 +796,62 @@ class Index:
                     raise _Unavailable
             p = self._proc
             end = min(CLOCK()+self.reply_s, until or float("inf"))
-            data = memoryview(_frame(req))
-            os.set_blocking(p.stdin.fileno(), False)
-            while data:
-                if not select.select([], [p.stdin], [], max(0, end-CLOCK()))[1]:
-                    raise TimeoutError
-                data = data[os.write(p.stdin.fileno(), data):]
+            data = memoryview(b"".join(map(_frame, requests)))
+            out = p.stdin.fileno()
             fd = p.stdout.fileno()
-            n, = struct.unpack(">I", _receive(fd, 4, end))
-            if n > 8 * MB:
+            os.set_blocking(out, False)
+            replies = []
+            buf = bytearray()
+            size = None
+            while len(replies) < len(requests):
+                if self._quit.is_set():
+                    raise _Unavailable
+                if not until and self._scan_policy and CLOCK() - self._scan_policy.read_at > 0.5:
+                    self._scan_policy = self._batch(self._scan_policy)
+                left = end - CLOCK()
+                if left <= 0:
+                    raise TimeoutError
+                readable, writable, _ = select.select([fd], [out] if data else [], [], min(left, 0.2))
+                if writable:
+                    data = data[os.write(out, data):]
+                if readable:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        raise EOFError
+                    buf.extend(chunk)
+                    while len(buf) >= 4:
+                        if size is None:
+                            size, = struct.unpack_from(">I", buf)
+                            if size > 8 * MB:
+                                raise ValueError
+                        if len(buf) < size + 4:
+                            break
+                        req = requests[len(replies)]
+                        replies.append(_validate(req, json.loads(buf[4:4+size].decode())))
+                        del buf[:4+size]
+                        size = None
+            if CLOCK() >= end:
+                raise TimeoutError
+            if data or buf:
                 raise ValueError
-            raw = _receive(fd, n, end)
-            if len(raw) != n:
-                raise ValueError
-            return _validate(req, json.loads(raw.decode()))
+            return replies
+        except (_BadPolicy, _Changed):
+            self._close_helper()
+            raise
         except Exception as exc:
             self._close_helper()
             if until and CLOCK() >= until:
                 raise TimeoutError from exc
             self._problem = "The file search helper or its sandbox failed."
             raise _Unavailable from exc
-        finally:
-            self._pipe.release()
 
     def start(self, daemon=None):
         if self._thread and self._thread.is_alive():
             return
         self._jobs = queue.SimpleQueue()
+        self._whole = self._checking = self._empty = False
+        self._done = self._total = self._updated = 0
+        self._key = None
         self._quit.clear()
         self._thread = threading.Thread(target=self._run, daemon=True, name="file-index")
         self._thread.start()
@@ -746,7 +875,7 @@ class Index:
         pass
 
     def changed(self, agent_id):
-        self._jobs.put(("scan", None))
+        self._jobs.put(("poll", None))
 
     def sync(self, timeout):
         done = threading.Event()
@@ -762,12 +891,27 @@ class Index:
                 return True, "Rebuilding the file index."
         return None
 
+    def _progress(self):
+        if self._checking:
+            return CHECKING
+        if self._empty:
+            return "Can't search now: " + EMPTY
+        if not self._total:
+            return _looking(self._done)
+        return f"Still building: {self._done:,} of about {self._total:,} files so far. It can miss files until this is done."
+
+    def _warning(self):
+        if self._unread:
+            return (UNREAD + " " + self._problem).rstrip()
+        return self._problem
+
     def _report(self):
         if self.where.resolve() != self.where:
             raise OSError
         self._beat = time.time()
-        record = dict(beat=self._beat, done=self._done, total=self._total, updated=self._updated,
-                      busy=self._busy, whole=self._whole, problem=self._problem, missed=self._missed)
+        record = dict(progress=self._progress(), empty=self._empty, beat=self._beat,
+                      done=self._done, total=self._total, updated=self._updated,
+                      busy=self._busy, whole=self._whole, problem=self._warning(), missed=self._missed)
         with tempfile.NamedTemporaryFile(dir=self.where, delete=False) as tmp:
             tmp.write(json.dumps(record).encode())
         os.replace(tmp.name, self.where / "status.json")
@@ -783,28 +927,31 @@ class Index:
                     raise OSError
                 data = json.load(f)
             whole = data["whole"]
-            n, total = data["done"], data["total"]
+            n = data["done"]
             problem = data["problem"]
-            busy = data["busy"] or (not whole and not problem)
+            busy = (data["busy"] or data.get("progress") == CHECKING
+                    or (not whole and not problem and not data.get("empty")))
             if time.time() - data["beat"] > 90:
                 problem, busy = "The daemon is not updating the index.", False
             if whole:
                 age = max(0, int((time.time()-data["updated"])/60))
                 text = f"{n:,} file{'s' if n != 1 else ''}, updated {age} min ago."
             else:
-                text = f"{n:,} of about {total:,} files so far. It can miss files until this is done."
+                text = data["progress"]
             if data["missed"]:
                 text += " Cannot reach " + ", ".join(map(_escape, data["missed"])) + "."
         except Exception:
             whole, busy = False, bool(self._thread and self._thread.is_alive())
             problem = "" if busy else "The daemon has not reported index progress."
-            text = "0 of about 0 files so far. It can miss files."
+            text = self._progress()
         return {"index.rebuild": dict(text=text, busy=busy, problem=problem,
                                       label="" if whole else "Still building" if busy else "Not built")}
 
     def _drop(self):
         self._ready = self._whole = False
-        self._done = self._total = self._updated = self._took = 0
+        self._done = self._total = self._updated = 0
+        self._key = None
+        self._empty = self._checking = False
         if self._db:
             self._db.close()
             self._db = None
@@ -842,7 +989,7 @@ class Index:
                         self._close_helper()
                     self._key = []
                     continue
-                if job == "poll" and policy.key == self._key and time.time() < self._next:
+                if job == "poll" and policy.membership == self._key and time.time() < self._next:
                     if time.time()-self._beat > 15:
                         self._report()
                     continue
@@ -860,19 +1007,23 @@ class Index:
                 for attempt in range(2):
                     try:
                         if self._db is None:
+                            saved = (self.where / "index.db").exists()
                             self._db = _connection(self.where, True)
-                        if self._key is None:
-                            self._resume(policy)
+                            if saved:
+                                self._resume()
                         self._ready = True
-                        recheck = policy.key != self._key
-                        if recheck:         # not whole again until this walk ends
+                        self._empty = False
+                        if self._key != policy.membership:
                             self._whole = False
-                            with self._db:
-                                self._db.execute("DELETE FROM meta")
-                        started = CLOCK()
-                        self._scan(policy, recheck)
-                        self._key = policy.key
-                        self._remember(policy, CLOCK() - started)
+                            self._total = self._done = 0
+                        self._report()
+                        self._scan_policy = policy
+                        try:
+                            self._scan(policy)
+                        finally:
+                            self._scan_policy = None
+                        self._remember(policy)
+                        self._next = time.time() + 600
                         break
                     except (sqlite3.DatabaseError, _Restart):
                         self._drop()
@@ -880,7 +1031,7 @@ class Index:
                             raise
                         policy = self._policy()
             except _Changed:
-                self._key = None
+                self._whole = False
             except _BadPolicy:
                 self._problem = "The file search settings cannot be read."
                 self._bad_since = self._bad_since or CLOCK()
@@ -889,7 +1040,6 @@ class Index:
                     with contextlib.suppress(OSError):
                         self._drop()
             except _Unavailable:
-                self._key = policy.key
                 self._next = time.time()+30
             except Exception:
                 self._problem = "The file index could not be opened or updated."
@@ -906,42 +1056,41 @@ class Index:
             self._db = None
         self._ready = False
 
-    def _resume(self, policy):
-        """After a restart with the same settings, the whole index already there
-        is not judged again under the removal deadline. The walk that follows
-        still drops what is refused now, and every answer is judged at the time."""
-        row = self._db.execute("SELECT key,updated,seconds FROM meta WHERE id=1").fetchone()
-        if row and row[0] == _digest(policy.key):
-            self._purge([], CLOCK() + self.purge_s)     # what a crash left unwritten
-            self._key, self._whole = policy.key, True
-            _, self._updated, self._took = row
-            self._total = self._done = self._db.execute(
-                "SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
+    def _resume(self):
+        row = self._db.execute("SELECT key,updated FROM meta WHERE id=1").fetchone()
+        if row:
+            try:
+                saved = json.loads(row[0])
+                if isinstance(saved, dict):
+                    self._key = saved
+            except ValueError:
+                pass  # legacy digest, needs a full recheck
+            self._updated = row[1]
+        self._done = self._db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
+        self._purge([], CLOCK() + self.purge_s)  # finish an interrupted checkpoint
+        self._checking = bool(self._done)
+        self._whole = False
 
-    def _remember(self, policy, seconds):
-        self._took = seconds
-        # A large home takes a while to walk: walk it less often, not all the time.
-        if self._whole:
-            self._next = self._updated + max(600, 20 * seconds)
-            with self._db:
-                self._db.execute("INSERT OR REPLACE INTO meta VALUES(1,?,?,?)",
-                                 (_digest(policy.key), self._updated, seconds))
+    def _remember(self, policy):
+        with self._db:
+            self._db.execute("INSERT OR REPLACE INTO meta(id,key,updated) VALUES(1,?,?)",
+                             (json.dumps(policy.membership), self._updated))
+        self._key = policy.membership
 
     def _batch(self, policy):
         if self._quit.is_set():
             raise _Unavailable
         if time.time()-self._beat > 10:
             self._report()
-        if CLOCK() - policy.read_at < 0.5:
-            try:
-                policy.refresh()
-            except Exception as exc:
-                raise _BadPolicy from exc
+        if self._scan_policy and self._scan_policy.read_at > policy.read_at:
+            policy = self._scan_policy
+        if CLOCK() - policy.read_at <= 0.5:
             return policy
         fresh = self._policy()
-        if fresh.key != policy.key:
+        if fresh.membership != policy.membership:
             self._jobs.put(("scan", None))
             raise _Changed
+        self._scan_policy = fresh
         return fresh
 
     def _purge(self, ids, deadline):
@@ -959,136 +1108,181 @@ class Index:
         except TimeoutError as exc:
             raise _Restart from exc
 
-    def _scan(self, policy, recheck):
+    def _recheck(self, policy, old, started):
+        current, saved = policy.membership, self._key
+        prefixes = None
+        deadline = started + self.recheck_s
+        if saved and dict(saved, never=current["never"]) == current:
+            before, after = set(saved["never"]), set(current["never"])
+            if after <= before:
+                return
+            if before < after:
+                deadline = started + self.purge_s
+                prefixes = tuple(form for entry in after - before
+                                 for form in _spellings(policy.root, policy.never[entry]))
+        ids = []
+        for i, (path, (rowid, _, status)) in enumerate(list(old.items())):
+            if CLOCK() >= deadline:
+                raise _Restart
+            if i % 50 == 0:
+                policy = self._batch(policy)
+            absolute = policy.root / path
+            if prefixes:
+                refused = any(f.startswith(prefixes) for f in _spellings(policy.root, str(absolute)))
+            else:
+                refused = not policy.allows(absolute) or (
+                    status not in ("folder", "names_only", "restricted")
+                    and not policy.allows(absolute, "search"))
+            if refused:
+                ids.append(rowid)
+                del old[path]
+                if len(ids) == 50:
+                    self._purge(ids, deadline)
+                    ids = []
+        if ids:
+            self._purge(ids, deadline)
+        if CLOCK() >= deadline:
+            raise _Restart
+
+    def _scan(self, policy):
         db = self._db
+        started = CLOCK()
         old = {os.fsdecode(row[1]): (row[0], list(row[2:6]), row[6])
                for row in db.execute("SELECT rowid,* FROM files")}
-        # An unavailable helper must never postpone revocation. A crash may
-        # also have left a committed deletion waiting for its checkpoint.
-        if recheck and not old and self.purge_s > 0:
-            self._purge([], CLOCK()+self.purge_s)
-        if recheck and old:
-            deadline = CLOCK()+self.purge_s
-            ids = []
-            for i, (path, (rowid, _, status)) in enumerate(list(old.items())):
-                if CLOCK() >= deadline:
-                    raise _Restart
-                if i % 50 == 0:
-                    policy = self._batch(policy)
-                absolute = self.root / path
-                if not policy.allows(absolute) or (
-                        status not in ("folder", "names_only", "restricted") and not policy.allows(absolute, "search")):
-                    ids.append(rowid)
-                    del old[path]
-            self._purge(ids, deadline)
-        pending = []
-        folders = [""]
+        if self._key != policy.membership:
+            if old:
+                self._recheck(policy, old, started)
+            # A partial walk may commit new rows. Record their rules first,
+            # even if the helper subsequently fails or the process exits.
+            self._remember(policy)
+        pending, fresh, todo = [], [], []
+        if not self._whole:
+            self._done = self._total = 0
+
+        def store(rows):
+            nonlocal policy
+            for i in range(0, len(rows), BATCH):
+                policy = self._batch(policy)
+                with db:
+                    for path, stamp, status in rows[i:i+BATCH]:
+                        rowid = db.execute("INSERT INTO files VALUES(?,?,?,?,?,?)",
+                                           (os.fsencode(path), *stamp, status)).lastrowid
+                        db.execute("INSERT INTO names(rowid,name) VALUES(?,?)",
+                                   (rowid, os.fsencode(path).decode("utf8", "replace")))
+                        if status == "pending":
+                            todo.append((path, stamp, rowid))
+                self._report()
+                self._quit.wait(self.pause_s)
+
+        folders = [""] if policy.allows(policy.root, walk=True) else []
         visited = set()
         failed = False
         unread = 0
         seen = set()
         count = 0
+        reported = 0
         while folders:
-            rel = folders.pop()
-            if CLOCK() - policy.read_at >= 0.5:
-                policy = self._batch(policy)
-            if not policy.allows(self.root / rel, walk=True):
-                continue
-            start = 0
-            while True:
-                reply = self._ask(op="list", dir=rel, start=start)
-                if reply["error"] == "gone" and rel:
-                    break                   # gone since its parent was listed
-                if reply["error"]:
-                    failed = failed or not rel
-                    unread += 1
-                    for path in list(old):
-                        if (not rel or path.startswith(rel + "/")) and policy.allows(self.root / path):
-                            if old[path][2] in ("folder", "names_only", "restricted") or policy.allows(self.root / path, "search"):
-                                old.pop(path)
-                    break
-                visited.add(rel)
-                for name, kind, *stamp in reply["entries"]:
-                    if count and count % 50 == 0:
-                        policy = self._batch(policy)
-                    count += 1
-                    if count > 2_000_000:
-                        raise _Unavailable  # a helper that lists for ever
-                    path = rel + "/" + name if rel else name
-                    if path in seen:
-                        continue
-                    seen.add(path)
-                    if kind == "d":
-                        if name in SKIP:
+            if not self._whole and self._done != reported:
+                reported = self._done
+                self._report()
+            policy = self._batch(policy)
+            requests = [dict(op="list", dir=folders.pop(), start=0)
+                        for _ in range(min(64, len(folders)))]
+            for reply in self._ask_many(requests):
+                rel = reply["dir"]
+                start = 0
+                while True:
+                    policy = self._batch(policy)
+                    if reply["error"] == "gone" and rel:
+                        break                   # gone since its parent was listed
+                    if reply["error"]:
+                        failed = failed or not rel
+                        unread += 1
+                        for path in list(old):
+                            if (not rel or path.startswith(rel + "/")) and policy.allows(policy.root / path):
+                                if old[path][2] in ("folder", "names_only", "restricted") or policy.allows(policy.root / path, "search"):
+                                    old.pop(path)
+                        break
+                    visited.add(rel)
+                    for name, kind, *stamp in reply["entries"]:
+                        if count and count % BATCH == 0:
+                            policy = self._batch(policy)
+                        count += 1
+                        if count > 2_000_000:
+                            raise _Unavailable  # a helper that lists for ever
+                        path = rel + "/" + name if rel else name
+                        if path in seen:
                             continue
-                        folders.append(path)
-                    absolute = self.root / path
-                    if not policy.allows(absolute):
-                        continue
-                    status = ("folder" if kind == "d" else
-                              "pending" if policy.allows(absolute, "search") else "restricted")
-                    prev = old.get(path)
-                    unchanged = prev and (stamp[-1] == prev[1][-1] if kind == "d" else stamp == prev[1])
-                    if unchanged and (
-                            status == prev[2] != "pending" or
-                            status == "pending" and prev[2] not in (
-                                "folder", "pending", "no_sandbox", "restricted", "changed", "gone")):
-                        del old[path]
-                    else:
-                        pending.append((path, stamp, status))
-                start += len(reply["entries"])
-                if not reply["more"]:
-                    break
+                        seen.add(path)
+                        absolute = policy.root / path
+                        if kind == "d":
+                            if name in SKIP:
+                                continue
+                            if not policy.allows(absolute):
+                                if policy.allows(absolute, walk=True):
+                                    folders.append(path)
+                                continue
+                            folders.append(path)
+                            status = "folder"
+                        elif policy.allows(absolute, "search"):
+                            ext = absolute.suffix.lower()[1:]
+                            status = "names_only" if ext and ext not in DOCS | PLAIN else "pending"
+                        elif policy.allows(absolute):
+                            status = "restricted"
+                        else:
+                            continue
+                        if kind != "d" and not self._whole:
+                            self._done += 1
+                        prev = old.get(path)
+                        unchanged = prev and (stamp[-1] == prev[1][-1] if kind == "d" else stamp == prev[1])
+                        if unchanged and (
+                                status == prev[2] != "pending" or
+                                status == "pending" and prev[2] not in (
+                                    "folder", "pending", "no_sandbox", "restricted", "changed", "gone")):
+                            del old[path]
+                        elif prev:
+                            pending.append((path, stamp, status))
+                        else:
+                            fresh.append((path, stamp, status))
+                            if len(fresh) == BATCH:
+                                store(fresh)
+                                fresh.clear()
+                    if not reply["more"]:
+                        break
+                    start += len(reply["entries"])
+                    reply = self._ask(op="list", dir=rel, start=start)
+        store(fresh)
         self._missed = sorted(p for p in policy.look if not _below(self.root, p)
                               or _relative(self.root, p) not in visited)
         if old:
             self._purge([row[0] for row in old.values()], CLOCK()+self.purge_s)
-        todo = []
-        for i in range(0, len(pending), 50):
-            policy = self._batch(policy)
-            with db:
-                for path, stamp, status in pending[i:i+50]:
-                    if not policy.allows(self.root / path) or db.execute(
-                            "SELECT 1 FROM files WHERE path=?", (os.fsencode(path),)).fetchone():
-                        continue
-                    rowid = db.execute("INSERT INTO files VALUES(?,?,?,?,?,?)",
-                                       (os.fsencode(path), *stamp, status)).lastrowid
-                    db.execute("INSERT INTO names(rowid,name) VALUES(?,?)",
-                               (rowid, os.fsencode(path).decode("utf8", "replace")))
-                    if status == "pending":
-                        todo.append((path, stamp, rowid))
-            self._quit.wait(self.pause_s)
+        store(pending)
         self._total = db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
         self._done = self._total-len(todo)
         self._report()
-        for i in range(0, len(todo), 50):
+        for i in range(0, len(todo), BATCH):
             policy = self._batch(policy)
+            part = todo[i:i+BATCH]
+            requests = [dict(op="read", path=path, stamp=stamp) for path, stamp, _ in part]
             with db:
-                for path, stamp, rowid in todo[i:i+50]:
-                    if not all(policy.allows(self.root / path, k) for k in ("list", "search")):
+                for (path, stamp, rowid), reply in zip(part, self._ask_many(requests)):
+                    policy = self._batch(policy)
+                    if not policy.allows(policy.root / path, "search"):
                         continue
-                    try:
-                        r = self._ask(op="read", path=path, stamp=stamp)
-                    except _Unavailable:
-                        if not self._quit.is_set():
-                            db.execute("UPDATE files SET status='damaged' WHERE rowid=?", (rowid,))
-                            db.commit()
-                        raise
-                    if CLOCK() - policy.read_at >= 0.5:
-                        policy = self._batch(policy)
-                    if r["text"]:
-                        db.execute("INSERT INTO body(rowid,words) VALUES(?,?)", (rowid, r["text"]))
-                    db.execute("UPDATE files SET status=? WHERE rowid=?", (r["status"], rowid))
+                    if reply["text"]:
+                        db.execute("INSERT INTO body(rowid,words) VALUES(?,?)", (rowid, reply["text"]))
+                    db.execute("UPDATE files SET status=? WHERE rowid=?", (reply["status"], rowid))
                     self._done += 1
-                policy = self._batch(policy)
             self._report()
             self._quit.wait(self.pause_s)
-        if unread:
-            self._problem = "Some folders could not be listed."
-        if not failed:                      # only the home folder itself must be read
-            self._whole = True
-            self._updated = time.time()
-        if db.execute("SELECT 1 FROM files WHERE status='no_sandbox' LIMIT 1").fetchone():
+        self._batch(policy)
+        self._checking = False
+        self._empty = not self._total
+        self._whole = bool(self._total) and not failed
+        self._updated = time.time()
+        self._unread = bool(unread)
+        self._problem = ""
+        if not unread and db.execute("SELECT 1 FROM files WHERE status='no_sandbox' LIMIT 1").fetchone():
             self._problem = "Some documents could only be indexed by name."
 
     def folder_list(self, call, args):
@@ -1132,15 +1326,15 @@ class Index:
             policy = _Policy(self.root, call, args)
         except Exception:
             return False, "Can't search now: the file search settings cannot be read."
-        if self._whole and not self._busy and time.time()-self._updated > max(30, 10*self._took):
+        if self._updated and not self._busy and time.time()-self._updated > 120:
             done = threading.Event()
             self._jobs.put(("scan", done))
             done.wait(0.2)
-        if self._problem and not self._whole:
+        if self._empty:
+            return False, self._progress()
+        if self._problem and not self._whole and not self._checking:
             return False, "Can't search now: " + self._problem
-        prefix = []
-        if not self._whole:
-            prefix.append(f"Still building: {self._done:,} of about {self._total:,} files so far; it can miss files.")
+        prefix = [] if self._whole else [self._progress()]
         if not self._ready:
             return (True, prefix[0]) if prefix else (False, "Can't search now: the index is closed.")
         words = args["words"].split()
@@ -1199,12 +1393,13 @@ class Index:
         except Exception:
             return False, "Can't search now: the index or folder is unavailable."
         try:
-            if _Policy(self.root, call, args).key != policy.key:
+            fresh = _Policy(self.root, call, args)
+            if fresh.key != policy.key or fresh.membership != policy.membership:
                 return False, "Can't search now: the file search settings changed."
         except Exception:
             return False, "Can't search now: the file search settings cannot be read."
-        if self._problem:
-            prefix.append("The index may be out of date. " + self._problem)
+        if warning := self._warning():
+            prefix.append("The index may be out of date. " + warning)
         if cut:
             prefix.append("The search was cut short.")
         if not results and not prefix:

@@ -133,7 +133,7 @@ def test_excluded_files_are_never_stored(world):
 
 
 def test_a_judge_that_refuses_everything_stores_and_gives_nothing(tmp_path, monkeypatch):
-    world = ih.World(tmp_path, monkeypatch, judge=lambda *a: apprules.NOT_BUILT)
+    world = ih.World(tmp_path, monkeypatch, judge=lambda *a: "refused")
     try:
         world.file("Documents/a.txt", "zqkvstubmarker")
         idx = world.built()
@@ -309,7 +309,7 @@ def status(idx):
 def test_an_index_that_was_never_built_says_so(world):
     idx = world.index()
     ok, text = search(world, idx, "anything")
-    assert "building" in text.lower() and "No file" not in text
+    assert text.startswith("Looking for files:") and "No file" not in text
     assert status(idx)["problem"] or status(idx)["text"]
 
 
@@ -339,7 +339,7 @@ def test_a_damaged_index_says_so_and_is_built_again(world, harm):
     idx = world.index()
     ok, text = search(world, idx, "zqkvdamaged")
     assert "No file" not in text
-    assert not ok or "a.txt" in text or "building" in text.lower()
+    assert not ok or "a.txt" in text or text.startswith("Looking for files:")
     idx.start()
     assert idx.sync(60)
     ok, text = search(world, idx, "zqkvdamaged")
@@ -389,13 +389,13 @@ def test_a_question_during_the_first_build_says_so_and_never_nothing_found(world
         world.file(f"Documents/f{i}.txt", "zqkvpartial words")
     idx = world.index()
     ok, before = search(world, idx, "zqkvpartial")
-    assert "building" in before.lower() and "No file" not in before
+    assert before.startswith("Looking for files:") and "No file" not in before
     idx.pause_s = 0.5
     idx.start()
     assert ih.wait_for(lambda: idx.status("file-agent")["index.rebuild"]["label"]
                        == "Still building", 20, idx)
     ok, text = search(world, idx, "zqkvabsentword")
-    assert ok and text.lower().startswith("still building") and "No file" not in text
+    assert ok and text.startswith("Looking for files:") and "No file" not in text
     said = idx.status("file-agent")["index.rebuild"]
     assert said["busy"] is True and "so far" in said["text"]
     idx.pause_s = 0.02
@@ -664,3 +664,325 @@ def test_a_dash_between_words_does_not_hide_a_file(world):
     idx = world.built()
     ok, text = search(world, idx, "zqkvbudget - 2026")
     assert ok and "a.txt" in text
+
+
+def test_look_in_transits_parents_with_string_subclass_verdicts(world, monkeypatch):
+    class Place(str):
+        pass
+
+    judge = appindex._judge
+
+    def wrapped(*args):
+        check = judge(*args)
+        return lambda kind, paths: Place(check(kind, paths))
+
+    monkeypatch.setattr(appindex, "_judge", wrapped)
+    world.choose(lookIn=["~/Documents/lab/inside"])
+    world.file("Documents/lab/inside/report.txt", "zqkvallowed")
+    world.file("Documents/lab/outside.txt", "zqkvoutside")
+    idx = world.built()
+    assert "report.txt" in search(world, idx, "zqkvallowed")[1]
+    assert not world.on_disk("zqkvoutside")
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+def test_empty_is_never_complete_and_still_scans(world, refuse):
+    p = world.file("Documents/a.txt", "zqkvempty")
+    idx = world.built()
+    assert world.on_disk("zqkvempty")
+    if refuse:
+        world.shared("~")
+    else:
+        p.unlink()
+    assert idx.sync(10)
+    assert not world.on_disk("zqkvempty") and not idx._whole
+    expected = ("Can't search now: the index holds no files: the folders it may look in "
+                "hold none, or its rules leave them all out.")
+    assert search(world, idx, "absent") == (False, expected)
+    assert "holds no files" in status(idx)["text"]
+    assert 590 < idx._next - time.time() <= 600
+
+
+def test_long_build_does_not_defer_deletion(world, monkeypatch):
+    p = world.file("Documents/old.txt", "zqkvlongbuild")
+    idx = world.index()
+    clock = appindex.CLOCK
+    offset = [0]
+    monkeypatch.setattr(appindex, "CLOCK", lambda: clock() + offset[0])
+    scan = idx._scan
+
+    def slow(*args):
+        scan(*args)
+        offset[0] += 900
+
+    monkeypatch.setattr(idx, "_scan", slow)
+    idx.start()
+    assert idx.sync(10) and world.on_disk("zqkvlongbuild")
+    assert idx._next == pytest.approx(idx._updated + 600, abs=1)
+    p.unlink()
+    idx._updated = time.time() - 119
+    search(world, idx, "absent")
+    assert world.on_disk("zqkvlongbuild")
+    idx._updated -= 3
+    search(world, idx, "absent")
+    assert ih.wait_for(lambda: not world.on_disk("zqkvlongbuild"), 5)
+
+
+def test_saved_answers_are_provisional_until_walk_finishes(world, monkeypatch):
+    import threading
+    p = world.file("Documents/old.txt", "zqkvwhileoff")
+    world.file("Documents/kept.txt", "qkvavailable")
+    world.built().stop()
+    p.unlink()
+    assert world.on_disk("zqkvwhileoff")
+    idx = world.index()
+    entered, resume = threading.Event(), threading.Event()
+    scan = idx._scan
+
+    def paused(*args):
+        entered.set()
+        resume.wait(10)
+        scan(*args)
+
+    monkeypatch.setattr(idx, "_scan", paused)
+    idx.start()
+    try:
+        assert entered.wait(5)
+        warning = "Still checking for files that changed while Agent Voice was off; it can miss files."
+        assert status(idx)["label"] == "Still building"
+        assert status(idx)["text"].startswith(warning)
+        ok, text = search(world, idx, "qkvavailable")
+        assert ok and text.startswith(warning) and "kept.txt" in text
+        assert search(world, idx, "missing") == (True, warning)
+    finally:
+        resume.set()
+    assert idx.sync(10) and idx._whole and not world.on_disk("zqkvwhileoff")
+
+
+def test_limit_edit_does_not_scan_or_recheck(world, monkeypatch):
+    world.file("Documents/a.txt", "zqkvlimit")
+    idx = world.built()
+    original = idx._policy()
+    calls = []
+    monkeypatch.setattr(idx, "_scan", lambda *args: calls.append(args))
+    world.choose(limit=3)
+    assert idx._policy().key != original.key
+    import threading
+    done = threading.Event()
+    idx._jobs.put(("poll", done))
+    assert done.wait(5) and not calls and world.on_disk("zqkvlimit")
+
+
+@pytest.mark.parametrize("entry", ["~/documents/secret", "~/alias", "above"])
+def test_never_additions_before_helper_without_full_judging(world, monkeypatch, entry):
+    world.file("Documents/Secret/a.txt", "zqkvfastgone")
+    world.file("Documents/stay.txt", "zqkvfaststay")
+    (world.home / "alias").symlink_to(world.home / "Documents/Secret")
+    world.built().stop()
+    assert world.on_disk("zqkvfastgone")
+    world.shared(str(world.home.parent) if entry == "above" else entry)
+    calls = []
+    allows = appindex._Policy.allows
+
+    def count(self, path, *a, **kw):
+        calls.append(path)
+        return allows(self, path, *a, **kw)
+
+    monkeypatch.setattr(appindex._Policy, "allows", count)
+    world.built(lambda *a: ["/bin/false"])
+    assert not world.on_disk("zqkvfastgone")
+    assert bool(world.on_disk("zqkvfaststay")) == (entry != "above")
+    assert all(p == world.home for p in calls)
+
+
+def test_rules_update_rechecks_before_helper_and_purges_as_it_goes(world, monkeypatch):
+    for i in range(60):
+        world.file(f"Documents/{i}.txt", f"zqkvbatch{i}word")
+    world.built().stop()
+    assert world.on_disk("zqkvbatch0word")
+    source = world.w.tmp / "changed.py"
+    source.write_text("# new built-in exclusions")
+    monkeypatch.setattr(apprules, "__file__", str(source))
+    seen = []
+
+    def refuse(self, path, *args, **kwargs):
+        if path.suffix == ".txt":
+            if len(seen) == 50:
+                seen.append(not world.on_disk(seen[0]))
+            seen.append(f"zqkvbatch{path.stem}word")
+        return path == world.home
+
+    monkeypatch.setattr(appindex._Policy, "allows", refuse)
+    world.built(lambda *a: ["/bin/false"])
+    assert seen[50] is True and not world.on_disk("zqkvbatch")
+
+
+def test_recheck_timeout_drops_even_allowed_rows_before_helper(world):
+    world.file("Documents/stays.txt", "zqkvdeadline")
+    world.built().stop()
+    world.choose(lookIn=["~/Documents"])
+    idx = world.index(lambda *a: ["/bin/false"])
+    assert idx.recheck_s == 45 and world.on_disk("zqkvdeadline")
+    idx.recheck_s = 0
+    idx.start()
+    assert idx.sync(10) and not world.on_disk("zqkvdeadline")
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root bypasses directory permissions")
+def test_unsearchable_folder_warning_survives_next_scan_start(world, monkeypatch):
+    world.file("Documents/open.txt", "zqkvopen")
+    folder = world.file("Documents/shut/hidden.txt", "zqkvshut").parent
+    folder.chmod(0o400)
+    try:
+        idx = world.built()
+        assert "Some folders could not be listed." in status(idx)["problem"]
+        warnings = []
+        scan = idx._scan
+
+        def record(*args):
+            warnings.append(status(idx)["problem"])
+            scan(*args)
+
+        monkeypatch.setattr(idx, "_scan", record)
+    finally:
+        folder.chmod(0o700)
+    assert idx.sync(10) and warnings == ["Some folders could not be listed."]
+    assert not status(idx)["problem"] and world.on_disk("zqkvshut")
+
+
+def test_walk_stores_early_batches_and_skips_binary_reads(world, monkeypatch):
+    import threading
+    for n in range(220):
+        world.file(f"Documents/file{n:03}.bin", "zqkvunsupported")
+    for n in range(3):
+        world.file(f"Projects/dir{n}/note.txt", "zqkvwritten")
+    idx = world.index()
+    calls, requests = [], []
+    entered, resume = threading.Event(), threading.Event()
+    original = idx._ask_many
+    allows = appindex._Policy.allows
+
+    def count(self, path, *args, **kw):
+        if path.name == "note.txt":
+            calls.append(path)
+        return allows(self, path, *args, **kw)
+
+    def batches(reqs):
+        requests.append(reqs)
+        if any(r.get("dir", "").startswith("Projects/dir") for r in reqs):
+            entered.set()
+            resume.wait(10)
+        yield from original(reqs)
+
+    monkeypatch.setattr(appindex._Policy, "allows", count)
+    monkeypatch.setattr(idx, "_ask_many", batches)
+    idx.start()
+    try:
+        assert entered.wait(5)
+        progress = status(idx)["text"]
+        assert progress.startswith("Looking for files: ") and "files: 0 found" not in progress
+        ok, text = search(world, idx, "file001")
+        assert ok and text.startswith(progress) and "file001.bin" in text
+    finally:
+        resume.set()
+    assert ih.wait_for(lambda: idx._whole, 5)
+    assert len(calls) == 6
+    assert all(not r.get("path", "").endswith(".bin") for batch in requests for r in batch)
+    assert {batch[0]["op"] for batch in requests if len(batch) > 1} == {"read", "list"}
+    assert world.on_disk("zqkvwritten") and not world.on_disk("zqkvunsupported")
+
+
+def test_text_refused_after_read_is_never_stored(world, monkeypatch):
+    world.file("Documents/a.txt", "zqkvafterread")
+    idx = world.index()
+    original = idx._ask_many
+    allows = appindex._Policy.allows
+    received = []
+
+    def intercept(reqs):
+        for reply in original(reqs):
+            if reply.get("text"):
+                received.append(reply["path"])
+            yield reply
+
+    def deny(self, path, kind="list", walk=False):
+        if received and kind == "search":
+            return False
+        return allows(self, path, kind, walk)
+
+    monkeypatch.setattr(idx, "_ask_many", intercept)
+    monkeypatch.setattr(appindex._Policy, "allows", deny)
+    idx.start()
+    assert idx.sync(10) and received and not world.on_disk("zqkvafterread")
+
+
+def test_removing_never_only_walks(world, monkeypatch):
+    world.file("Documents/stays.txt", "qkvretained")
+    world.file("Projects/new.txt", "zqkvnewlyallowed")
+    world.shared("~/Projects")
+    idx = world.built()
+    assert world.on_disk("qkvretained") and not world.on_disk("zqkvnewlyallowed")
+    allows = appindex._Policy.allows
+    visits = []
+
+    def count(self, path, *args, **kw):
+        if path.name == "stays.txt":
+            visits.append(path)
+        return allows(self, path, *args, **kw)
+
+    monkeypatch.setattr(appindex._Policy, "allows", count)
+    world.shared()
+    assert idx.sync(10) and len(visits) == 1
+    assert world.on_disk("qkvretained") and world.on_disk("zqkvnewlyallowed")
+
+
+def test_ignore_stamp_and_each_source_change_membership(world, monkeypatch):
+    from pathlib import Path
+    idx = world.index()
+    original = idx._policy()
+    ignore = Path(original.groups[0][0]["ignoreFile"])
+    st = ignore.stat()
+    os.utime(ignore, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    changed = idx._policy()
+    assert changed.key == original.key and changed.membership != original.membership
+    for module in (appindex.exclusions, apprules):
+        with monkeypatch.context() as patch:
+            source = world.w.tmp / "new.py"
+            source.write_text("# changed rules")
+            patch.setattr(module, "__file__", str(source))
+            assert idx._policy().membership != changed.membership
+
+
+def test_policy_reused_for_half_second(world, monkeypatch):
+    idx = world.index()
+    policy = idx._policy()
+    idx._beat = time.time()
+    refreshed = []
+    monkeypatch.setattr(policy, "refresh", lambda: refreshed.append(True))
+    monkeypatch.setattr(appindex, "CLOCK", lambda: policy.read_at + 0.5)
+    assert idx._batch(policy) is policy and not refreshed
+    monkeypatch.setattr(appindex, "CLOCK", lambda: policy.read_at + 0.51)
+    assert idx._batch(policy) is not policy
+
+
+def test_legacy_digest_is_rechecked_and_replaced_by_json(world):
+    import sqlite3
+    world.file("Documents/a.txt", "zqkvlegacy")
+    world.built().stop()
+    assert world.on_disk("zqkvlegacy")
+    db = sqlite3.connect(world.where / "index.db")
+    try:
+        with db:
+            db.execute("ALTER TABLE meta ADD COLUMN seconds REAL")
+            db.execute("UPDATE meta SET key='legacy',seconds=900")
+    finally:
+        db.close()
+    world.choose(depth="names")
+    world.built(lambda *a: ["/bin/false"]).stop()
+    assert not world.on_disk("zqkvlegacy")
+    db = sqlite3.connect(world.where / "index.db")
+    try:
+        assert "seconds" not in {r[1] for r in db.execute("PRAGMA table_info(meta)")}
+        assert json.loads(db.execute("SELECT key FROM meta").fetchone()[0])["names"]
+    finally:
+        db.close()

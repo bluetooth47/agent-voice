@@ -209,7 +209,7 @@ def test_the_whole_helper_works_inside_its_sandbox_and_leaves_no_unit(open_world
 
 @pytest.mark.skipif(not ih.can_sandbox(), reason="needs bwrap and a user systemd")
 def test_a_unit_ends_when_the_daemon_is_killed_outright(tmp_path):
-    unit = f"av-index-kill-{os.getpid()}"
+    unit = f"av-index-test-kill-{os.getpid()}"
     where = Path(os.environ["HOME"]) / ".cache" / f"zqkv-kill-{os.getpid()}"
     parent = textwrap.dedent(f'''
         import subprocess, sys, time
@@ -241,6 +241,7 @@ def test_the_real_launcher_is_the_sandboxed_one(tmp_path):
     argv = appindex.sandbox_launcher(tmp_path, tmp_path / "where")
     assert argv[0].endswith("systemd-run") and "--user" in argv and "--pipe" in argv
     assert any("agentvoice-index-helper" in a for a in argv)
+    assert "Nice=10" in argv and "CPUWeight=20" in argv
     assert any(a.endswith("bwrap") for a in argv)
     assert "--unshare-all" in argv and str(tmp_path / "where") in argv
     assert appindex.Index().launcher is appindex.sandbox_launcher
@@ -296,3 +297,88 @@ def test_a_daemon_killed_outright_takes_its_helper_with_it(tmp_path, busy):
         assert gone(helper)
     finally:
         boss.kill()
+
+
+def test_batches_drain_large_replies_and_release_pipe_before_yield(world):
+    path = world.file("Documents/large.txt", "x" * appindex.MB)
+    idx = world.index()
+    req = dict(op="read", path="Documents/large.txt", stamp=stamp(path), padding="x" * 65536)
+    idx.reply_s = 5
+    replies = idx._ask_many([req] * 4)
+    assert len(next(replies)["text"]) == appindex.MB
+    assert not idx._pipe.locked()
+    replies.close()
+    assert idx._ask(op="list", dir="", start=0)["entries"]
+
+
+@pytest.mark.parametrize("op", ["list", "read"])
+def test_pipeline_sends_ahead_and_checks_second_reply_against_second_request(world, op):
+    code = """
+import sys, struct, json
+inp = sys.stdin.buffer
+def take():
+    return json.loads(inp.read(struct.unpack(">I", inp.read(4))[0]))
+a, b = take(), take()
+if a["op"] == "list":
+    reply = dict(op="list", dir=a["dir"], entries=[], error="", more=False)
+else:
+    reply = dict(op="read", path=a["path"], stamp=a["stamp"], status="ok", text="x")
+data = json.dumps(reply).encode()
+sys.stdout.buffer.write((struct.pack(">I", len(data)) + data) * 2)
+"""
+    idx = world.index(lambda *a: [sys.executable, "-c", code])
+    idx.reply_s = 5
+    reqs = [dict(op=op, dir=p, path=p, start=0, stamp=[1]*4) for p in ("a", "b")]
+    with pytest.raises(appindex._Unavailable) as failure:
+        list(idx._ask_many(reqs))
+    assert isinstance(failure.value.__cause__, ValueError)
+    assert not idx._pipe.locked() and idx.helper_pid is None
+
+
+def test_stalled_reader_times_out_and_stop_interrupts_writes(world):
+    import threading
+    idx = world.index(lambda *a: [sys.executable, "-c", "import time; time.sleep(30)"])
+    reqs = [dict(op="list", dir="x" * 65536, start=0)] * 64
+    idx.reply_s = 0.3
+    with pytest.raises(appindex._Unavailable):
+        list(idx._ask_many(reqs))
+    assert not idx._pipe.locked() and not idx.helper_pid
+    idx.reply_s = 30
+    errors = []
+
+    def run():
+        try:
+            list(idx._ask_many(reqs))
+        except appindex._Unavailable:
+            errors.append(True)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    assert ih.wait_for(lambda: idx.helper_pid, 3)
+    idx.stop()
+    worker.join(2)
+    assert errors and not idx._pipe.locked() and not idx.helper_pid
+
+
+def test_search_can_quote_while_build_pipe_is_busy(world):
+    world.file("Documents/a.txt", "zqkvconcurrent")
+    idx = world.built()
+    with idx._pipe:
+        start = time.monotonic()
+        ok, text = idx.search(world.call(), {"words": "zqkvconcurrent"})
+        assert ok and "a.txt" in text and time.monotonic() - start < 10
+
+
+def test_request_windows_never_exceed_64(world, monkeypatch):
+    idx = world.index()
+    sizes = []
+
+    def exchange(reqs):
+        sizes.append(len(reqs))
+        return reqs
+
+    monkeypatch.setattr(idx, "_exchange", exchange)
+    for op in ("read", "list"):
+        reqs = [dict(op=op, path=f"{n}.txt", dir=str(n)) for n in range(200)]
+        assert list(idx._ask_many(reqs)) == reqs
+    assert max(sizes) == 64

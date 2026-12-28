@@ -46,7 +46,8 @@ def can_sandbox() -> bool:
     if not (shutil.which("bwrap") and shutil.which("systemd-run")):
         return False
     try:
-        return subprocess.run(["systemd-run", "--user", "--wait", "--collect", "--quiet",
+        unit = f"av-index-test-probe-{os.getpid()}"
+        return subprocess.run(["systemd-run", "--user", "--wait", "--unit=" + unit, "--collect", "--quiet",
                                "bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"],
                               capture_output=True, timeout=20).returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -67,7 +68,9 @@ class World:
     def __init__(self, tmp_path, monkeypatch, judge=stand_in):
         self.w = h.make(tmp_path, monkeypatch)
         h.hold_everything(monkeypatch)
-        monkeypatch.setattr(apprules, "judge", judge)
+        if judge is not stand_in or not hasattr(apprules, "Judge"):
+            monkeypatch.delattr(apprules, "Judge", raising=False)
+            monkeypatch.setattr(apprules, "judge", judge, raising=False)
         h.ready(self.w, "file-agent")
         self.home = self.w.home
         self.where = self.w.data / "app-index"
