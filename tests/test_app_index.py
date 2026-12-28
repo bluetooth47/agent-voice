@@ -6,7 +6,9 @@ import json
 import os
 import runpy
 import stat
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -1113,8 +1115,8 @@ a._helper(a.Path(sys.argv[1]))
         assert idx._whole and idx._skipped == 4
         return
     if failure == "list":
-        assert log.read_text().splitlines()[-1] == ""  # root probe
-        assert not idx._whole and "could not be listed" in status(idx)["problem"]
+        assert idx._whole and "could not be listed" in status(idx)["problem"]
+        assert "zzz.txt" in search(world, idx, "qlastmarker")[1]
         return
     if failure != "alone":
         assert "zzz.txt" in search(world, idx, "qlastmarker")[1]
@@ -1289,3 +1291,23 @@ def test_uncertain_paths_share_one_retry(world, monkeypatch):
     assert not idx._whole and set(seen) == bad
     assert idx.sync(10) and idx._whole and idx._unchecked
     assert "good.txt" in search(world, idx, "qstillgood")[1]
+
+
+def test_one_folder_that_kills_the_helper_is_left_out_and_search_stays_on(world):
+    world.file("Documents/a.txt", "zqkvhealthy")
+    world.file("Projects/odd/b.txt", "zqkvodd")
+    helper = world.w.tmp / "dies_listing.py"
+    helper.write_text(
+        "import os, sys\n"
+        f"sys.path.insert(0, {str(Path(appindex.__file__).parent)!r})\n"
+        "import appindex\n"
+        "from pathlib import Path\n"
+        "real = appindex._reply\n"
+        "def reply(root, req, page):\n"
+        "    if req['op'] == 'list' and req['dir'] == 'Projects/odd': os._exit(1)\n"
+        "    return real(root, req, page)\n"
+        "appindex._reply = reply\n"
+        "appindex._helper(Path(sys.argv[1]))\n")
+    idx = world.built(lambda root, where: [sys.executable, str(helper), str(root)])
+    ok, text = search(world, idx, "zqkvhealthy")
+    assert ok and "a.txt" in text and "could not be listed" in text

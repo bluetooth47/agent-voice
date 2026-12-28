@@ -739,10 +739,6 @@ class _BadPolicy(Exception):
     pass
 
 
-class _ListingFailed(Exception):
-    pass
-
-
 class _Unavailable(Exception):
     def __init__(self, replies=None):
         self.replies = replies
@@ -865,8 +861,6 @@ class Index:
                 return
             except _Unavailable as exc:
                 self._probe_failure()
-                if requests[received]["op"] == "list":
-                    raise _ListingFailed from exc
                 if exc.replies is None:
                     raise
                 for reply in exc.replies:
@@ -881,7 +875,10 @@ class Index:
                 self._probe_failure()
                 if exc.replies is None:
                     raise
-                reply = dict(status="skipped", text="")
+                asked = requests[received]
+                reply = (dict(op="list", dir=asked["dir"], entries=[], more=False,
+                              error="unavailable") if asked["op"] == "list"
+                         else dict(status="skipped", text=""))
             received += 1
             yield reply
 
@@ -1155,10 +1152,6 @@ class Index:
                 if CLOCK()-self._bad_since >= self.purge_s:
                     with contextlib.suppress(OSError):
                         self._drop()
-            except _ListingFailed:
-                self._problem = UNREAD
-                self._whole = self._checking = False
-                self._next = time.time()+30
             except _Unavailable:
                 if not self._quit.is_set():
                     self._problem = "The file search helper or its sandbox failed."
