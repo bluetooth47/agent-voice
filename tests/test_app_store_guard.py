@@ -571,13 +571,16 @@ def test_the_plain_listing_stays_free(world, monkeypatch, asked, cmd):
 
 def test_every_new_module_is_one_a_command_is_asked_about():
     import pathlib
-    here = {p.stem for p in (pathlib.Path(hook.__file__).parent).glob("app*.py")} \
+    daemon = pathlib.Path(hook.__file__).parent
+    here = {p.stem for shape in ("app*.py", "held_*.py", "agy_*.py") for p in daemon.glob(shape)} \
         | {"callerword"}
     here -= {"appschemas"}      # two pieces of text and no code
     known = shell_reader.MODULES | shell_reader.COMMON      # appsettings.json is .NET's too
     assert here <= known, here - known
     for name in here - {"appagents"}:
         assert hook._MODULE.search(f"-m {name}") and hook._STORE_MODULES.search(f"{name}.py")
+    # `hold` is a word of anybody's: only where Agent Voice's code is in reach.
+    assert "hold" in shell_reader.COMMON and not hook._STORE_MODULES.search("hold.py")
 
 
 def test_the_agents_own_grants_do_not_reach_its_choices(world, monkeypatch, asked):
