@@ -6,4 +6,6 @@ import QtQuick
 Item {
   required property var s
   required property var agent
+  // Whole, beside Approve and at the top of its page; short on its card.
+  property bool full: false
 }

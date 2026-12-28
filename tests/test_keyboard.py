@@ -17,7 +17,8 @@ from qml_scan import ROOT, scan
 # popup (Panel.qml) and the readout (Hud.qml) are not pages and keep a
 # keyboard model of their own (Omarchy's panel cursor), so they are not here.
 OVERLAY = sorted([ROOT / "Settings.qml", ROOT / "Setup.qml", ROOT / "Chats.qml"]
-                 + list((ROOT / "pages").glob("*.qml")) + list((ROOT / "ui").glob("*.qml")))
+                 + list((ROOT / "pages").glob("*.qml")) + list((ROOT / "ui").glob("*.qml"))
+                 + list((ROOT / "ui" / "parts").glob("*.qml")))
 
 
 def _rel(p: Path) -> str:
@@ -189,6 +190,8 @@ KEYBOARD_ELSEWHERE = {
     ("ui/SkillCard.qml", "function(mouse)"): "Ctrl+M opens Move to…",
     ("ui/VoiceSlider.qml", "function(m)"): "the arrow keys, PgUp/PgDn, Home/End",
     ("ui/SliderRow.qml", "knob.startTyping()"): "Enter on the slider",
+    ("ui/parts/ChoicePart.qml", "rows.forceActiveFocus()"): "Up/Down and Space or Enter on the list",
+    ("ui/parts/SliderPart.qml", "part.type()"): "Enter on the slider",
     ("ui/MenuList.qml", "menu.choose(entry.index)"): "Up/Down/j/k and Enter",
     ("ui/SettingsSearch.qml", "search.choose(row.index)"): "Up/Down and Enter in the box",
     ("ui/SidebarNav.qml", "nav.picked(entry.modelData.id)"): "Up/Down/j/k on the list",

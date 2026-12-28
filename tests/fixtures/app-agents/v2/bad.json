@@ -811,7 +811,6 @@
         "tools"
       ],
       "value": [
-        "read",
         "edit",
         "shell"
       ],
@@ -973,6 +972,20 @@
       "value": "often",
       "where": "check",
       "why": "a for: section takes only the watch keys"
+    },
+    "read-beside-shell": {
+      "agent": "visualizer",
+      "file": "manifest.json",
+      "at": [
+        "tools"
+      ],
+      "value": [
+        "read",
+        "edit",
+        "shell"
+      ],
+      "where": "check",
+      "why": "a shell beside read"
     }
   }
 }

@@ -41,6 +41,7 @@ def test_a_good_folder_is_accepted_with_nothing_to_say(world, agent):
 #: What each refusal has to name, so the person or the agent that wrote the
 #: file finds the place.
 PLACES = {
+    "read-beside-shell": "beside read",
     "unknown-field": "sections[0].parts[0]", "command-in-part": "sections[2].parts[0].does",
     "unknown-rule": "sections[0].parts[0].rule", "rule-on-wrong-part": "sections[1].parts[1].rule",
     "markup-in-label": "sections[0].title", "invisible-character": "sections[0].title",
