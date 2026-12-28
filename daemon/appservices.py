@@ -52,14 +52,17 @@ def _say(what: str) -> None:
     print(f"agentvoice: application agent services: {what}", file=sys.stderr, flush=True)
 
 
-def load_once(module, names) -> None:
+def load_once(module, names) -> bool:
     """Read `names` for `module` (this one, or apptools) the first time it is
     asked. Another thread asking meanwhile waits until all of it is there; the
     thread reading a module goes on with what there was before. After a while
     the wait ends: a module that waits, as it is read, for a thread that wants
-    what is being read would wait for ever."""
-    if module._loaded or not LOADING.acquire(timeout=5.0):
-        return
+    what is being read would wait for ever. False then: what there is is not
+    known, which is not the same as nothing."""
+    if module._loaded and not _reading:
+        return True
+    if not LOADING.acquire(timeout=5.0):
+        return False
     try:
         if not module._loaded and module.__name__ not in _reading:
             _reading.add(module.__name__)
@@ -68,6 +71,7 @@ def load_once(module, names) -> None:
                 module._loaded = True
             finally:
                 _reading.discard(module.__name__)
+        return True
     finally:
         LOADING.release()
 

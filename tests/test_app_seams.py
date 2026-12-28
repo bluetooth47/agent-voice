@@ -185,6 +185,34 @@ def test_two_asking_at_once_are_told_the_same(world, tmp_path, monkeypatch):
     assert got == [["index_search"]] * 2
 
 
+def test_what_is_still_being_read_is_never_taken_for_none(world, tmp_path, monkeypatch):
+    """Asked from another thread while an outer read has the tool to one side:
+    it waits. When the wait runs out it is told so, and a launch is not made.
+    Mutation: go by `_loaded` alone."""
+    ready(world, "file-agent")
+    spec = runtime.Config().agent_by_id("file-agent")
+    (tmp_path / "outer_module.py").write_text(
+        "import time, apptools\napptools.due({'kind': 'app', 'format': 2}, '=person')\n" + TOOL
+        + "time.sleep(0.4)")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(appservices, "MODULES", ("outer_module",))
+    monkeypatch.setattr(apptools, "MODULES", ())
+    monkeypatch.setattr(appservices, "_loaded", False)
+    monkeypatch.setattr(apptools, "_loaded", False)
+    t = threading.Thread(target=appservices._load)
+    t.start()
+    time.sleep(0.15)
+    assert apptools.due(spec, "=person") == ["index_search"]
+    t.join(5)
+    monkeypatch.setattr(appservices, "load_once", lambda *a: False)
+    with pytest.raises(apptools.NotRead):
+        apptools.due(spec, "=person")
+    a = cc.ClaudeCode.__new__(cc.ClaudeCode)
+    a.no_tools, a.app_skill_roots, a.caller = False, (None, None), "=person"
+    with pytest.raises(cc.AppRefused):
+        a._app_take(spec, None)
+
+
 def test_a_module_that_waits_for_a_thread_as_it_is_read_is_not_a_deadlock(tmp_path, monkeypatch):
     (tmp_path / "waits_module.py").write_text(
         "import threading, appservices\n"

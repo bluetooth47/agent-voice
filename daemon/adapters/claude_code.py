@@ -1978,7 +1978,11 @@ class ClaudeCode(Adapter):
         # Agent Voice's own tools it is due for this caller (apptools), and
         # which choices of the person's it was started on.
         import apptools
-        self.own_tools = tuple(apptools.due(spec, self.caller))
+        try:
+            self.own_tools = tuple(apptools.due(spec, self.caller))
+        except apptools.NotRead as e:
+            raise AppRefused("not-current", f"Agent Voice did not start it: {e}; try "
+                             "again.") from None
         self.choices_rev = (spec.get("settings") or {}).get("rev", 0)
         # Found servers and CLIs: each definition read now and handed only
         # when it hashes to the pin its approval holds (runtime.app_detected),

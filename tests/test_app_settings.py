@@ -697,7 +697,7 @@ def test_start_raises_every_watchs_rev(world, watcher):
 def test_revoke_keeps_the_choices_and_ends_the_watches_and_remove_moves_them(world, watcher,
                                                                            monkeypatch):
     import io
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "")
 
     def setter(key, value):
         write(world, **{key: value})
@@ -758,7 +758,7 @@ def test_an_off_switch_is_remembered_while_it_can_do_nothing(world):
     ({"approved": {"manifest": 2, "settings": "settings.json"}}, True),
     ({"approved": {"manifest": 1}, "rules": [{"key": "a"}]}, True),
     ("format 1", False), ("format 1 + rules", True), ("format 1 + ignore", True),
-    ("format 1 + asks", True), ({"approved": {"manifest": 1}, "parts": {}}, True),
+    ("format 1 + asks", True), ("format 1 of another", True), ("format 1 with no marks", True), ({"approved": {"manifest": 1}, "parts": {}}, True),
     ({"approved": {"manifest": 2}, "rules": [], "parts": {"settings": ""}}, True),
     ({"approved": {"manifest": 1}, "parts": {"settings": None}}, True),
     ({"approved": {"manifest": 1}, "parts": None}, True),
@@ -776,7 +776,9 @@ def test_only_an_approval_that_plainly_had_no_choices_makes_new_ones(world, over
         over = {"approved": old, "parts": parts,
                 **({"rules": []} if "rules" in over else {}),
                 **({"parts": {**parts, "ignore": ""}} if "ignore" in over else {}),
-                **({"approved": {**old, "asks": ["web-agent"]}} if "asks" in over else {})}
+                **({"approved": {**old, "asks": ["web-agent"]}} if "asks" in over else {}),
+                **({"approved": {**old, "id": "web-agent"}} if "another" in over else {}),
+                **({"parts": dict.fromkeys(parts)} if "marks" in over else {})}
     write(world, appAgentApprovals=[{**world.values["appAgentApprovals"][0], **over}])
     got = ask(world, "file-agent", "start")
     assert (got.get("code") == "missing") is lost, got
@@ -798,7 +800,7 @@ def test_a_first_approval_starts_with_no_watch_a_revoke_could_not_end(world, wat
 
 def test_a_revoke_or_remove_that_leaves_something_says_so(world, watcher, monkeypatch):
     import io
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "")
     monkeypatch.setattr(appsettings, "stop_all", lambda a: "its watches could not be stopped")
     monkeypatch.setattr(appsettings, "trash", lambda a: "its choices could not be moved")
 
@@ -945,7 +947,7 @@ def test_what_cannot_be_looked_at_is_not_replaced(world, monkeypatch):
 def test_remove_that_cannot_move_the_choices_can_be_run_again(world, monkeypatch):
     import io
     ready(world, "file-agent")
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "")
 
     def setter(key, value):
         write(world, **{key: value})
@@ -1011,7 +1013,7 @@ def test_choices_left_with_no_agent_can_be_removed(world, monkeypatch):
     import io
     import shutil
     ready(world, "file-agent")
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "")
 
     def setter(key, value):
         write(world, **{key: value})
@@ -1026,9 +1028,9 @@ def test_choices_left_with_no_agent_can_be_removed(world, monkeypatch):
     # Nothing but the choices, and a note still shared with it: that first.
     path(world).parent.mkdir(parents=True)
     path(world).write_text("x")
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "still on a list")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "still on a list")
     assert remove() == 1 and path(world).exists()
-    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(runtime, "_unshare", lambda a, w=None: "")
     assert remove() == 0 and not path(world).parent.exists()
     assert remove() == 1
 
@@ -1050,3 +1052,48 @@ def test_a_yes_does_not_outlive_the_turns_check(world, monkeypatch):
     monkeypatch.setattr(hook, "ask_card", card)
     assert hook.decide("Write", {"file_path": str(world.home / "Documents" / "INDEX.md"),
                                  "content": "x"}) == ("deny", "not checked")
+
+
+def test_ticks_can_be_taken_away_whatever_state_the_notes_are_in(world, monkeypatch):
+    """And a request looks the notes up once, for what is newly ticked."""
+    import appreport
+    ready(world, "notes-helper")
+    asked = []
+
+    def now(*a):
+        asked.append(1)
+        return [{"id": "a@0", "label": "a"}, {"id": "b@0", "label": "b"}]
+    monkeypatch.setattr(appreport, "notes_now", now)
+    assert ask(world, "notes-helper", "set", rev=1, values={"mayChange": ["a@0", "b@0"]},
+               confirm=True)["ok"]
+    assert len(asked) == 2                      # once for each of the two requests
+
+    def broken(*a):
+        raise OSError("gone")
+    monkeypatch.setattr(appreport, "notes_now", broken)
+    assert ask(world, "notes-helper", "set", rev=2, values={"mayChange": ["a@0", "c@0"]})[
+        "code"] == "bad-value"
+    assert ask(world, "notes-helper", "set", rev=2, values={"mayChange": ["a@0"]})["ok"]
+    assert ask(world, "notes-helper", "set", rev=3, values={"mayChange": []})["ok"]
+
+
+def test_removing_what_is_left_waits_for_nobody_and_looks_at_the_links_last(world, monkeypatch):
+    import io
+
+    import agentfs
+    path(world).parent.mkdir(parents=True)
+    path(world).write_text("x")
+
+    def remove():
+        return runtime.cli_app(["remove", "file-agent"], None, io.StringIO(), io.StringIO())
+    began = time.monotonic()
+    with agentfs._locked():
+        assert remove() == 1
+    assert time.monotonic() - began < 10 and path(world).exists()
+
+    def meanwhile(agent_id, wait_s=None):
+        write(world, crewLinks=[{"from": "main", "to": "file-agent", "allow": ["ask"],
+                                 "askFirst": False}])
+        return ""
+    monkeypatch.setattr(runtime, "_unshare", meanwhile)
+    assert remove() == 1 and path(world).exists()

@@ -251,7 +251,11 @@ def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monke
                                  "env git grep -e python -e appsettings docs",
                                  "python3 -m py_compile daemon/appsettings.py",
                                  "python3 -m pytest tests/x.py -k appsettings",
-                                 "python3 tool.py daemon/appsettings.py"])
+                                 "python3 tool.py daemon/appsettings.py",
+                                 "bash -c 'echo \"$1\"' _ 'appsettings.py is a file'",
+                                 "bash -c 'printf %s \"$1\"' _ 'python appsettings.py'",
+                                 "git grep appsettings docs && python3 < check.py",
+                                 "git grep appsettings docs; echo 'print(42)' | python3"])
 def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
     """Mutation: _page_only by the bare name."""
     app(world, monkeypatch)
@@ -315,6 +319,7 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "python3 -c 'import json, appsettings, os'",
              "env X=1 python3 -m apprules", "timeout 5 python3 -Bm daemon.apprules",
              "python3 -X utf8 -c 'import apprules'", "bash -c 'python3 -m apprules'",
+             "bash -lc 'python3 -m apprules' _ x",
              "sudo -n uv run python3 daemon/appsettings.py", "python3 - <<'E'\nimport appsettings\nE",
              "echo 'import appsettings' | python3")
 

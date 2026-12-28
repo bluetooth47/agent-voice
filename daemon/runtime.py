@@ -4852,7 +4852,10 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
             # Only its choices are left, of a Remove that could not finish or a
             # folder deleted by hand.
             # Whatever a revoke cut short left goes too, or it is run again.
-            left = _still_there(agent_id) or _unshare(agent_id) or appsettings.trash(agent_id)
+            # The links are looked at again last: the Crew map writes without
+            # this lock.
+            left = (_still_there(agent_id) or _unshare(agent_id, 5.0) or _still_there(agent_id)
+                    or appsettings.trash(agent_id))
             if left:
                 return refuse(left)
             print(f"{agent_id} was gone; what you had chosen for it is now in the trash too",
@@ -5051,11 +5054,16 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
     return 1 if unshared or stopped else 0
 
 
-def _unshare(agent_id: str) -> str:
-    """Take a revoked agent off every note's list of readers; why not, or ""."""
+def _unshare(agent_id: str, wait_s: float | None = None) -> str:
+    """Take a revoked agent off every note's list of readers; why not, or "".
+    `wait_s`: give up on the notes' lock after this long."""
     try:
         import notes
-        notes.forget_agent(agent_id)
+        if wait_s is None:
+            notes.forget_agent(agent_id)
+        else:
+            with notes._locked_within(wait_s):
+                notes._forget_locked(agent_id)
         return ""
     except Exception as e:          # noqa: BLE001 -- the revoke stands either way
         return str(e) or type(e).__name__

@@ -55,11 +55,16 @@ def register(name, due, schema, handle) -> None:
     into[name] = (due, schema, handle)
 
 
+class NotRead(Exception):
+    """Which tools there are is not known yet: never taken for none."""
+
+
 def _load() -> None:
     import sys
 
     import appservices
-    appservices.load_once(sys.modules[__name__], MODULES)
+    if not appservices.load_once(sys.modules[__name__], MODULES):
+        raise NotRead("its tools are still being read")
 
 
 def _floor(name: str, spec: dict, word: str) -> bool:
@@ -79,7 +84,8 @@ def _floor(name: str, spec: dict, word: str) -> bool:
 
 
 def due(spec, word) -> list[str]:
-    """The names of the tools this launch is handed; [] when unsure."""
+    """The names of the tools this launch is handed; a tool there is doubt
+    about is not among them. Raises NotRead when none can be told."""
     if not isinstance(spec, dict) or spec.get("kind") != "app" or spec.get("format") != 2:
         return []           # nothing to import for a version 1 agent
     _load()

@@ -1097,7 +1097,7 @@ class _Ctx:
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
         self.page_fp, self.approved = "", False
-        self.choices, self.entries = NONE, []
+        self.choices, self.entries, self.notes = NONE, [], None
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
             return
@@ -1238,14 +1238,20 @@ def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict) -> str:
 def _not_there(part, value, ctx, had) -> str:
     """A note or a place that is not one now. What was chosen before may stay."""
     if part["part"] == "note-list":
-        import appreport
-        import notes
-        try:
-            # Well inside the time others wait for the lock this is called under.
-            there = {s["id"] for s in appreport.notes_now()}
-        except notes.NotesError:
-            raise _Busy() from None
-        known = there | set(had if isinstance(had, list)
+        if set(value) <= set(had if isinstance(had, list) else ()):
+            return ""               # none newly ticked: nothing to look up
+        if ctx.notes is None:
+            import appreport
+            import notes
+            try:
+                # Once a request, and well inside the time others wait for the
+                # lock this is called under.
+                ctx.notes = {s["id"] for s in appreport.notes_now()}
+            except Exception as e:  # noqa: BLE001
+                if isinstance(e, notes.NotesError) and "busy" in str(e):
+                    raise _Busy() from None
+                return "the notes can't be read now"
+        known = ctx.notes | set(had if isinstance(had, list)
                                                                    else ())
         return "" if set(value) <= known else "one of those notes is not there"
     if part.get("from") == "note-places" and value != had:
@@ -1439,11 +1445,17 @@ def had_choices(entries: list) -> bool:
     """Whether an approval given before means there were choices, so that a
     missing file was lost. Not only when every entry plainly is a format 1
     approval; one that does not say so had them."""
+    def mark(v) -> bool:
+        return isinstance(v, str) and _FP.fullmatch(v) is not None
+
     def none(e) -> bool:
         was, parts = e.get("approved"), e.get("parts")
         return ("rules" not in e and appagents.format_of(was) == appagents.FORMAT
-                and appagents.schema_errors(was) == [] and isinstance(parts, dict)
-                and set(parts) == {"manifest", "instructions", "skills"})
+                and appagents.schema_errors(was) == [] and was["id"] == e.get("id")
+                and isinstance(parts, dict)
+                and set(parts) == {"manifest", "instructions", "skills"}
+                and mark(parts["manifest"]) and mark(parts["instructions"])
+                and isinstance(parts["skills"], dict) and all(map(mark, parts["skills"].values())))
     return not all(map(none, entries))
 
 

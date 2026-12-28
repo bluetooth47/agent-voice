@@ -1858,10 +1858,17 @@ def _runs_store_module(cmd: str, depth: int = 0):
         program, rest = c.words[at], c.words[at + 1:]
         m = None
         if _PYTHON_WORD.fullmatch(program):
-            m = _python_store_module(rest, "\n".join(c.texts) or cmd)
+            # What it reads with no program of its own: a here-document, or what
+            # some command of this line writes out.
+            m = _python_store_module(rest, "\n".join(c.texts) or "\n".join(
+                " ".join(o.words[1:]) for o in commands
+                if shell_reader._base(o.words[0]) in ("echo", "printf", "cat")))
         elif shell_reader._base(program) in shell_reader.SHELLS and depth < 4:
-            m = next(filter(None, (_runs_store_module(w, depth + 1) for w in rest
-                                   if " " in w)), None)
+            # `-c TEXT` alone is a command; what follows it is that one's data.
+            i = next((i for i, w in enumerate(rest) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)),
+                     len(rest))
+            if i + 1 < len(rest):
+                m = _runs_store_module(rest[i + 1], depth + 1)
         elif program.endswith(".py"):
             m = _STORE_MODULES.search(shell_reader._base(program))
         if m:
