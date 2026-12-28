@@ -302,16 +302,16 @@ def _reply(root, req, page):
         rel, start = req["dir"], req["start"]
         try:
             with _opened(root, rel, True) as (fd, s):
-                if not start or page.get("rel") != rel:
-                    page.clear()
+                rows = page.pop(rel, None)
+                if not start or rows is None:
                     rows = sorted(e for e in _entries(fd, root / rel)
                                   if e[1] != "d" or e[0] not in SKIP)
                     if _stamp(_real(fd, root / rel)) != _stamp(s):
                         raise OSError
-                    page.update(rel=rel, rows=rows)
-                rows = page["rows"]
-                if start + 500 >= len(rows):
-                    page.clear()
+                if start + 500 < len(rows):
+                    if len(page) >= 64:  # one pipeline window
+                        page.pop(next(iter(page)))
+                    page[rel] = rows
             return dict(op=op, dir=rel, entries=rows[start:start+500],
                         more=len(rows) > start+500, error="")
         except (FileNotFoundError, NotADirectoryError):
@@ -394,7 +394,12 @@ import apptools
 import callerword
 import exclusions
 import paths
+import permission_hook
 import runtime
+
+
+_SOURCES = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest()
+            for m in (exclusions, apprules, permission_hook)]
 
 
 def _validate(req, result):
@@ -497,11 +502,9 @@ def _membership(groups, entries):
             except FileNotFoundError:
                 pass
         filters.add((spec["excludedPaths"], ignore, spec.get("ignoreSha"), stamp))
-    sources = [hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest()
-               for m in (exclusions, apprules)]
     return dict(never=sorted(entries), only=list(map(list, sorted(only))), names=names,
                 filters=[list(f[:3]) + [list(f[3]) if f[3] else None]
-                         for f in sorted(filters, key=repr)], sources=sources)
+                         for f in sorted(filters, key=repr)], sources=_SOURCES)
 
 
 def _spellings(root, entry):
@@ -510,8 +513,20 @@ def _spellings(root, entry):
         yield unicodedata.normalize("NFC", unicodedata.normalize("NFC", form).casefold()).rstrip("/") + "/"
 
 
+class _Unchecked(Exception):
+    """A path decision failed, as distinct from a definite refusal."""
+
+
+def _decision(why, path):
+    if why == apprules.SLOW or str(why).startswith("the rules could not be checked"):
+        raise _Unchecked(path)
+    return why
+
+
 class _Policy:
     def __init__(self, root, call=None, args=None, tool="index_search"):
+        self.retry = set()
+        self.omitted = set()
         cfg = runtime.Config()
         shared, why = appreport.never_touch(cfg)
         if why:
@@ -559,12 +574,31 @@ class _Policy:
                 raise ValueError
             self.checks.append((check, judge, sets, params))
 
+    def reachable(self, path):
+        if path == self.root:
+            return True
+        for parent in path.parents:
+            if parent == self.root:
+                break
+            if not self.allows(parent, walk=True):
+                return False
+        return True
+
     def allows(self, path, kind="list", walk=False):
+        if self.omitted and (path in self.omitted or any(p in self.omitted for p in path.parents)):
+            return False
         try:
             for check, judge, sets, params in self.checks:
-                if self.checked != path and check(str(path)).allowed is not True:
-                    return False
-                why = judge(kind, [str(path)])
+                if self.checked != path:
+                    verdict = check(str(path))
+                    if verdict.allowed is not True:
+                        # A matched ignore pattern has a path. A broken
+                        # ignore file has the same rule but no matched path.
+                        if (verdict.rule in ("too-slow", "error", exclusions.REGISTRY)
+                                or verdict.rule == exclusions.IGNORE_FILE and not verdict.path):
+                            raise _Unchecked(path)
+                        return False
+                why = _decision(judge(kind, [str(path)]), path)
                 if not isinstance(why, str):
                     return False
                 if why:
@@ -579,11 +613,16 @@ class _Policy:
                         transit.append(rules)
                     if transit == sets:
                         return False
-                    why = _judge(transit, *params)(kind, [str(path)])
+                    why = _decision(_judge(transit, *params)(kind, [str(path)]), path)
                     if not isinstance(why, str) or why:
                         return False
             self.checked = path
             return bool(self.checks)
+        except _Unchecked:
+            if path not in self.retry:
+                raise
+            self.omitted.add(path)
+            return False
         except Exception:
             return False
 
@@ -661,6 +700,7 @@ def _merge(db, deadline):
 
 EMPTY = "the index holds no files: the folders it may look in hold none, or its rules leave them all out."
 CHECKING = "Still checking for files that changed while Agent Voice was off; it can miss files."
+UNCHECKED = "Some files could not be checked and are left out."
 UNREAD = "Some folders could not be listed."
 BATCH = 200
 
@@ -682,7 +722,8 @@ class _BadPolicy(Exception):
 
 
 class _Unavailable(Exception):
-    pass
+    def __init__(self, replies=None):
+        self.replies = replies
 
 
 class Index:
@@ -701,6 +742,9 @@ class Index:
         self._whole = self._ready = self._busy = False
         self._problem = ""
         self._unread = False
+        self._retry = set()
+        self._unchecked = False
+        self._skipped = 0
         self._missed = []
         self._done = self._total = self._updated = self._beat = 0
         self._bad_since = self._key = None
@@ -779,7 +823,41 @@ class Index:
             start = end
             yield from replies
 
+    def _scan_replies(self, requests):
+        """Keep validated replies and isolate the unanswered suffix."""
+        received = 0
+        try:
+            for reply in self._ask_many(requests):
+                received += 1
+                yield reply
+            return
+        except _Unavailable as exc:
+            if exc.replies is None or self._quit.is_set():
+                raise
+            for reply in exc.replies:
+                received += 1
+                yield reply
+
+        answered = bool(received)
+        for attempt, req in enumerate(requests[received:], 1):
+            try:
+                reply = self._ask(**req)
+                answered = True
+            except _Unavailable as exc:
+                if exc.replies is None or self._quit.is_set():
+                    raise
+                if req["op"] == "list":
+                    if not req["dir"]:
+                        raise
+                    reply = dict(dir=req["dir"], entries=[], more=False, error="unavailable")
+                else:
+                    if attempt >= 3 and not answered:
+                        raise
+                    reply = dict(status="skipped", text="")
+            yield reply
+
     def _exchange(self, requests, until=None):
+        replies = []
         try:
             if self._quit.is_set():
                 raise _Unavailable
@@ -800,7 +878,6 @@ class Index:
             out = p.stdin.fileno()
             fd = p.stdout.fileno()
             os.set_blocking(out, False)
-            replies = []
             buf = bytearray()
             size = None
             while len(replies) < len(requests):
@@ -842,8 +919,9 @@ class Index:
             self._close_helper()
             if until and CLOCK() >= until:
                 raise TimeoutError from exc
-            self._problem = "The file search helper or its sandbox failed."
-            raise _Unavailable from exc
+            if self._quit.is_set() or len(replies) == len(requests):
+                raise _Unavailable from exc
+            raise _Unavailable(replies) from exc
 
     def start(self, daemon=None):
         if self._thread and self._thread.is_alive():
@@ -895,22 +973,22 @@ class Index:
         if self._checking:
             return CHECKING
         if self._empty:
-            return "Can't search now: " + EMPTY
+            return "Can't search now: " + (self._warning() or EMPTY)
         if not self._total:
             return _looking(self._done)
         return f"Still building: {self._done:,} of about {self._total:,} files so far. It can miss files until this is done."
 
     def _warning(self):
-        if self._unread:
-            return (UNREAD + " " + self._problem).rstrip()
-        return self._problem
+        return " ".join(filter(None, (UNREAD if self._unread else "",
+                                      UNCHECKED if self._unchecked else "",
+                                      self._problem)))
 
     def _report(self):
         if self.where.resolve() != self.where:
             raise OSError
         self._beat = time.time()
         record = dict(progress=self._progress(), empty=self._empty, beat=self._beat,
-                      done=self._done, total=self._total, updated=self._updated,
+                      done=self._done, skipped=self._skipped, total=self._total, updated=self._updated,
                       busy=self._busy, whole=self._whole, problem=self._warning(), missed=self._missed)
         with tempfile.NamedTemporaryFile(dir=self.where, delete=False) as tmp:
             tmp.write(json.dumps(record).encode())
@@ -938,6 +1016,9 @@ class Index:
                 text = f"{n:,} file{'s' if n != 1 else ''}, updated {age} min ago."
             else:
                 text = data["progress"]
+            if skipped := data.get("skipped"):
+                text += (" 1 file skipped: it could not be read." if skipped == 1 else
+                         f" {skipped:,} files skipped: they could not be read.")
             if data["missed"]:
                 text += " Cannot reach " + ", ".join(map(_escape, data["missed"])) + "."
         except Exception:
@@ -951,6 +1032,7 @@ class Index:
         self._ready = self._whole = False
         self._done = self._total = self._updated = 0
         self._key = None
+        self._skipped = 0
         self._empty = self._checking = False
         if self._db:
             self._db.close()
@@ -1032,14 +1114,23 @@ class Index:
                         policy = self._policy()
             except _Changed:
                 self._whole = False
+            except _Unchecked as exc:
+                self._retry.add(exc.args[0])
+                self._whole = False
+                self._problem = "Some files could not be checked. Trying again."
+                self._next = 0
             except _BadPolicy:
+                self._whole = False
                 self._problem = "The file search settings cannot be read."
                 self._bad_since = self._bad_since or CLOCK()
-                self._key = None
+                self._next = 0
                 if CLOCK()-self._bad_since >= self.purge_s:
                     with contextlib.suppress(OSError):
                         self._drop()
             except _Unavailable:
+                if not self._quit.is_set():
+                    self._problem = "The file search helper or its sandbox failed."
+                    self._whole = self._checking = False
                 self._next = time.time()+30
             except Exception:
                 self._problem = "The file index could not be opened or updated."
@@ -1090,6 +1181,7 @@ class Index:
         if fresh.membership != policy.membership:
             self._jobs.put(("scan", None))
             raise _Changed
+        fresh.retry, fresh.omitted = policy.retry, policy.omitted
         self._scan_policy = fresh
         return fresh
 
@@ -1110,6 +1202,12 @@ class Index:
 
     def _recheck(self, policy, old, started):
         current, saved = policy.membership, self._key
+        # Each only-list is a separate constraint. Every new constraint
+        # must be implied by an old one, even when sorting has reordered them.
+        if (saved and "only" in saved and dict(saved, only=current["only"]) == current
+                and all(any(set(old_list) <= set(new_list) for old_list in saved["only"])
+                        for new_list in current["only"])):
+            return
         prefixes = None
         deadline = started + self.recheck_s
         if saved and dict(saved, never=current["never"]) == current:
@@ -1131,7 +1229,7 @@ class Index:
                 refused = any(f.startswith(prefixes) for f in _spellings(policy.root, str(absolute)))
             else:
                 refused = not policy.allows(absolute) or (
-                    status not in ("folder", "names_only", "restricted")
+                    status not in ("folder", "names_only", "restricted", "skipped")
                     and not policy.allows(absolute, "search"))
             if refused:
                 ids.append(rowid)
@@ -1143,6 +1241,7 @@ class Index:
 
     def _scan(self, policy):
         db = self._db
+        policy.retry = self._retry
         started = CLOCK()
         old = {os.fsdecode(row[1]): (row[0], list(row[2:6]), row[6])
                for row in db.execute("SELECT rowid,* FROM files")}
@@ -1185,7 +1284,7 @@ class Index:
             policy = self._batch(policy)
             requests = [dict(op="list", dir=folders.pop(), start=0)
                         for _ in range(min(64, len(folders)))]
-            for reply in self._ask_many(requests):
+            for reply in self._scan_replies(requests):
                 rel = reply["dir"]
                 start = 0
                 while True:
@@ -1197,7 +1296,7 @@ class Index:
                         unread += 1
                         for path in list(old):
                             if (not rel or path.startswith(rel + "/")) and policy.allows(policy.root / path):
-                                if old[path][2] in ("folder", "names_only", "restricted") or policy.allows(policy.root / path, "search"):
+                                if old[path][2] in ("folder", "names_only", "restricted", "skipped") or policy.allows(policy.root / path, "search"):
                                     old.pop(path)
                         break
                     visited.add(rel)
@@ -1234,6 +1333,7 @@ class Index:
                         unchanged = prev and (stamp[-1] == prev[1][-1] if kind == "d" else stamp == prev[1])
                         if unchanged and (
                                 status == prev[2] != "pending" or
+                                status == "restricted" and prev[2] == "skipped" or
                                 status == "pending" and prev[2] not in (
                                     "folder", "pending", "no_sandbox", "restricted", "changed", "gone")):
                             del old[path]
@@ -1247,7 +1347,7 @@ class Index:
                     if not reply["more"]:
                         break
                     start += len(reply["entries"])
-                    reply = self._ask(op="list", dir=rel, start=start)
+                    reply = next(self._scan_replies([dict(op="list", dir=rel, start=start)]))
         store(fresh)
         self._missed = sorted(p for p in policy.look if not _below(self.root, p)
                               or _relative(self.root, p) not in visited)
@@ -1257,27 +1357,47 @@ class Index:
         self._total = db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
         self._done = self._total-len(todo)
         self._report()
+        read_ok = False
         for i in range(0, len(todo), BATCH):
             policy = self._batch(policy)
             part = todo[i:i+BATCH]
             requests = [dict(op="read", path=path, stamp=stamp) for path, stamp, _ in part]
+            omitted_ids = []
             with db:
-                for (path, stamp, rowid), reply in zip(part, self._ask_many(requests)):
+                for (path, stamp, rowid), reply in zip(part, self._scan_replies(requests)):
+                    read_ok |= reply["status"] != "skipped"
                     policy = self._batch(policy)
-                    if not policy.allows(policy.root / path, "search"):
+                    absolute = policy.root / path
+                    if not policy.allows(absolute, "search"):
+                        if absolute in policy.omitted:
+                            omitted_ids.append(rowid)
                         continue
                     if reply["text"]:
                         db.execute("INSERT INTO body(rowid,words) VALUES(?,?)", (rowid, reply["text"]))
                     db.execute("UPDATE files SET status=? WHERE rowid=?", (reply["status"], rowid))
                     self._done += 1
+                if not read_ok:
+                    # With just one suspect there is no good neighbour to
+                    # prove the read protocol works. Probe the root with an
+                    # impossible stamp: no file contents are opened.
+                    if len(todo) > 1 or self._ask(op="read", path="", folder=True,
+                                                  stamp=[-1]*4)["status"] != "changed":
+                        raise _Unavailable
+                self._batch(policy)
+            if omitted_ids:
+                self._purge(omitted_ids, CLOCK() + self.purge_s)
+                self._total -= len(omitted_ids)
             self._report()
             self._quit.wait(self.pause_s)
         self._batch(policy)
         self._checking = False
+        self._skipped = db.execute("SELECT count(*) FROM files WHERE status='skipped'").fetchone()[0]
+        self._retry = policy.omitted
+        self._unchecked = bool(policy.omitted)
+        self._unread = bool(unread)
         self._empty = not self._total
         self._whole = bool(self._total) and not failed
         self._updated = time.time()
-        self._unread = bool(unread)
         self._problem = ""
         if not unread and db.execute("SELECT 1 FROM files WHERE status='no_sandbox' LIMIT 1").fetchone():
             self._problem = "Some documents could only be indexed by name."
@@ -1290,18 +1410,24 @@ class Index:
         except Exception:
             return False, "Can't list now: the settings can't be read."
 
+        uncertain = False
+
         def allowed_entries(fd, path):
+            nonlocal uncertain
             for name, kind, *_ in _entries(fd, path):
                 if CLOCK() >= until:
                     raise TimeoutError
-                if policy.allows(path / name):
-                    yield name, kind
+                try:
+                    if policy.allows(path / name):
+                        yield name, kind
+                except _Unchecked:
+                    uncertain = True
 
         try:
             rel = _relative(self.root, asked)
             path = self.root / rel
             with _opened(self.root, rel, True) as (fd, _):
-                if not policy.allows(path):
+                if not policy.reachable(path) or not policy.allows(path):
                     raise ValueError
                 _real(fd, path)
                 rows = heapq.nsmallest(201, allowed_entries(fd, path))
@@ -1309,9 +1435,13 @@ class Index:
             if CLOCK() >= until:
                 raise TimeoutError
             lines = [_escape(name) + ("/" if kind == "d" else "") for name, kind in rows[:200]]
+            if uncertain:
+                lines.append(UNCHECKED)
             if len(rows) > 200:
                 lines.append("There are more than these 200.")
             return True, "\n".join(lines)
+        except _Unchecked:
+            return False, UNCHECKED
         except TimeoutError:
             return False, "Can't list now: the folder is too large."
         except Exception:
@@ -1336,7 +1466,7 @@ class Index:
             return (True, prefix[0]) if prefix else (False, "Can't search now: the index is closed.")
         words = args["words"].split()
         results = []
-        cut = more = False
+        cut = more = uncertain = False
         try:
             inside = _relative(self.root, args.get("inside", "~"))
             with contextlib.closing(_connection(self.where)) as db:
@@ -1352,6 +1482,8 @@ class Index:
                     stamp = [mtime, ctime, size, inode]
                     try:
                         with _opened(self.root, rel, folder) as (fd, s):
+                            if not policy.reachable(path):
+                                continue
                             if (folder and s.st_ino != inode) or not policy.allows(path):
                                 continue
                             quote = body and _stamp(s) == stamp and policy.allows(path, "search")
@@ -1362,6 +1494,9 @@ class Index:
                                 quote = _stamp(s) == stamp and r["status"] in ("ok", "truncated")
                         if not name and not quote:
                             continue
+                    except _Unchecked:
+                        uncertain = True
+                        continue
                     except TimeoutError:
                         raise
                     except OSError:
@@ -1397,6 +1532,8 @@ class Index:
             return False, "Can't search now: the file search settings cannot be read."
         if warning := self._warning():
             prefix.append("The index may be out of date. " + warning)
+        if uncertain and not self._unchecked:
+            prefix.append(UNCHECKED)
         if cut:
             prefix.append("The search was cut short.")
         if not results and not prefix:

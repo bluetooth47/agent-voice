@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import stat
 import time
 
@@ -651,6 +652,7 @@ def test_a_folder_that_grows_while_listed_repeats_and_skips_nothing(world):
         world.file(f"Downloads/f{i:04}.txt")
     root, page = world.home.resolve(), {}
     first = appindex._reply(root, {"op": "list", "dir": "Downloads", "start": 0}, page)
+    appindex._reply(root, {"op": "list", "dir": "", "start": 0}, page)
     world.file("Downloads/a-new.txt")
     rest = appindex._reply(root, {"op": "list", "dir": "Downloads", "start": 500}, page)
     names = [row[0] for row in first["entries"] + rest["entries"]]
@@ -795,6 +797,13 @@ def test_never_additions_before_helper_without_full_judging(world, monkeypatch, 
     assert all(p == world.home for p in calls)
 
 
+def reload_index(monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(appindex.appservices, "register", lambda *a: None)
+        patch.setattr(appindex.apptools, "register", lambda *a: None)
+        return runpy.run_path(appindex.__file__)
+
+
 def test_rules_update_is_applied_before_the_helper_is_needed(world, monkeypatch):
     for i in range(60):
         world.file(f"Documents/{i}.txt", f"zqkvbatch{i}word")
@@ -803,6 +812,8 @@ def test_rules_update_is_applied_before_the_helper_is_needed(world, monkeypatch)
     source = world.w.tmp / "changed.py"
     source.write_text("# new built-in exclusions")
     monkeypatch.setattr(apprules, "__file__", str(source))
+    loaded = reload_index(monkeypatch)
+    monkeypatch.setattr(appindex, "_SOURCES", loaded["_SOURCES"])
     monkeypatch.setattr(appindex._Policy, "allows",
                         lambda self, path, *a, **kw: path == world.home)
     world.built(lambda *a: ["/bin/false"])
@@ -937,12 +948,15 @@ def test_ignore_stamp_and_each_source_change_membership(world, monkeypatch):
     os.utime(ignore, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
     changed = idx._policy()
     assert changed.key == original.key and changed.membership != original.membership
-    for module in (appindex.exclusions, apprules):
+    import permission_hook
+    for module in (appindex.exclusions, apprules, permission_hook):
         with monkeypatch.context() as patch:
             source = world.w.tmp / "new.py"
             source.write_text("# changed rules")
             patch.setattr(module, "__file__", str(source))
-            assert idx._policy().membership != changed.membership
+            assert idx._policy().membership == changed.membership
+            loaded = reload_index(monkeypatch)
+            assert loaded["_Policy"](world.home).membership != changed.membership
 
 
 def test_policy_reused_for_half_second(world, monkeypatch):
@@ -991,3 +1005,163 @@ def test_a_new_never_touch_entry_rewrites_the_text_index_once(world, monkeypatch
     assert ih.wait_for(lambda: not world.on_disk("zqkvgone"), 60, idx)
     assert idx.sync(60) and world.on_disk("zqkvkept")
     assert len(merges) <= 2, "a large home cannot afford one for every 50 files"
+
+
+def test_expanding_look_in_keeps_existing_text(world):
+    world.choose(lookIn=["~/Documents"])
+    world.file("Documents/a.txt", "qexpandmarker")
+    world.file("Projects/b.txt", "qexpandnew")
+    world.built().stop()
+    world.choose(lookIn=["~/Documents", "~/Projects"])
+    idx = world.index(lambda *a: ["/bin/false"])
+    idx.recheck_s = 0
+    idx.start()
+    assert idx.sync(10) and world.on_disk("qexpandmarker")
+
+
+def test_brief_bad_settings_keep_key(world):
+    world.file("Documents/a.txt", "qbriefmarker")
+    idx = world.built()
+    key = idx._key
+    h.write(world.w, neverTouch="broken")
+    assert idx.sync(10) and idx._key == key
+    world.shared()
+    idx.recheck_s = 0
+    assert idx.sync(10) and world.on_disk("qbriefmarker")
+
+
+@pytest.mark.parametrize("rule", ["too-slow", "error", "account-registry", "ignore-file",
+                                  apprules.SLOW, "the rules could not be checked today"])
+def test_uncertain_path_retries_then_leaves_out_subtree(world, monkeypatch, rule):
+    bad = world.file("Documents/doubt/file.txt", "qdoubtmarker").parent
+    world.file("Documents/good.txt", "qgoodmarker")
+    idx = world.built()
+    if rule in (apprules.SLOW, "the rules could not be checked today"):
+        original = appindex._judge
+
+        def judge(*args):
+            check = original(*args)
+            return lambda kind, paths: rule if paths == [str(bad)] else check(kind, paths)
+        monkeypatch.setattr(appindex, "_judge", judge)
+    else:
+        original = appindex._checker
+
+        def checker(*args):
+            check = original(*args)
+            return lambda p: appindex.exclusions.Verdict(False, rule) if p == str(bad) else check(p)
+        monkeypatch.setattr(appindex, "_checker", checker)
+    for ok, text in (search(world, idx, "doubt"),
+                     idx.folder_list(world.call(), {"path": "~/Documents"})):
+        assert "doubt" not in text and "could not be checked" in text
+    assert idx.sync(10) and not idx._whole and world.on_disk("qdoubtmarker")
+    assert idx.sync(10) and idx._whole and not world.on_disk("qdoubtmarker")
+    assert "Some files could not be checked and are left out." in status(idx)["problem"]
+    assert "good.txt" in search(world, idx, "qgoodmarker")[1]
+
+
+def test_unlistable_root(world, monkeypatch):
+    idx = world.index()
+    monkeypatch.setattr(idx, "_ask_many", lambda reqs: iter([
+        dict(dir="", entries=[], more=False, error="unavailable")]))
+    idx.start()
+    assert idx.sync(10)
+    ok, text = search(world, idx, "absent")
+    assert not ok and "could not" in text and "hold none" not in text
+
+
+@pytest.mark.parametrize("failure", ["exit", "hang", "garbage", "list", "alone", "all", "stop"])
+def test_one_broken_request(world, failure):
+    import sys
+    log = world.w.tmp / "requests"
+    code = f"""
+import sys, time
+sys.path.insert(0, {os.path.dirname(appindex.__file__)!r})
+import appindex as a
+reply = a._reply
+def intercept(root, req, page):
+    name = req.get('path', req.get('dir'))
+    if req['op'] != 'line':
+        with open({str(log)!r}, 'a') as f:
+            print(name, file=f)
+    if (name == {('Documents/bad' if failure == 'list' else 'Documents/bad.txt')!r}
+            or ({failure!r} == 'all' and req['op'] == 'read')):
+        if {failure!r} in ('hang', 'stop'): time.sleep(30)
+        if {failure!r} == 'garbage': return {{}}
+        sys.exit(1)
+    return reply(root, req, page)
+a._reply = intercept
+a._helper(a.Path(sys.argv[1]))
+"""
+    def launch(root, where):
+        return [sys.executable, "-B", "-c", code, str(root)]
+
+    bad = world.file("Documents/bad.txt", "qbadmarker")
+    if failure != "alone":
+        world.file("Documents/aaa.txt", "qfirstmarker")
+        world.file("Documents/bad/child.txt")
+        world.file("Documents/zzz.txt", "qlastmarker")
+    idx = world.index(launch)
+    idx.reply_s = 1
+    idx.start()
+    if failure == "stop":
+        assert ih.wait_for(lambda: log.exists() and "bad.txt" in log.read_text(), 5)
+        idx.stop()
+        assert world.built()._whole and world.on_disk("qbadmarker")
+        return
+    assert idx.sync(10)
+    if failure == "all":
+        import sqlite3
+        assert not search(world, idx, "bad")[0]
+        idx.stop()
+        db = sqlite3.connect(world.where / "index.db")
+        try:
+            assert not db.execute("SELECT 1 FROM files WHERE status='skipped'").fetchone()
+        finally:
+            db.close()
+        return
+    if failure != "alone":
+        assert "zzz.txt" in search(world, idx, "qlastmarker")[1]
+        assert log.read_text().splitlines().count("Documents/aaa.txt") == 1
+    if failure == "list":
+        assert "could not be listed" in status(idx)["problem"]
+        return
+    assert "1 file skipped" in status(idx)["text"]
+    assert "bad.txt" in search(world, idx, "bad")[1] and not world.on_disk("qbadmarker")
+    idx.stop()
+    attempts = log.read_text().count("bad.txt")
+    again = world.built(launch)
+    assert log.read_text().count("bad.txt") == attempts
+    assert "1 file skipped" in status(again)["text"]
+    again.stop()
+    if failure == "alone":
+        healthy = world.built()
+        assert not world.on_disk("qbadmarker")
+        assert healthy.act("index.rebuild", "file-agent", None)[0]
+        assert healthy.sync(10) and world.on_disk("qbadmarker")
+        return
+    bad.write_text("qchangedmarker")
+    assert world.built()._whole and world.on_disk("qchangedmarker")
+
+
+def test_repeated_uncertainty_after_read_purges_pending_name(world, monkeypatch):
+    path = world.file("Documents/qlatename.txt", "qlatebody")
+    world.file("Documents/kept.txt", "qkeptmarker")
+    original = appindex._judge
+    attempts = []
+
+    def judge(*args):
+        check = original(*args)
+
+        def decide(kind, paths):
+            if kind == "search" and paths == [str(path)]:
+                attempts.append(True)
+                if len(attempts) % 2 == 0:
+                    return apprules.SLOW
+            return check(kind, paths)
+        return decide
+
+    monkeypatch.setattr(appindex, "_judge", judge)
+    idx = world.built()
+    assert not idx._whole and not world.on_disk("qlatebody")
+    assert idx.sync(10) and idx._whole and not world.on_disk("qlatename")
+    assert "qlatename" not in search(world, idx, "qlatename")[1]
