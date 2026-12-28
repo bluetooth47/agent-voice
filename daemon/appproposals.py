@@ -50,18 +50,25 @@ def due(spec: dict, word: str) -> bool:
     return word == callerword.PERSON and spec["page"] is not None
 
 
-def _take(call, all_of_them: bool = False) -> bool:
-    """Use up one of this turn's cards, or every one left."""
+def _take(call, all_of_them: bool = False) -> bool | None:
+    """Use up one of this turn's cards and mark one as up, or use up every one
+    left. False when there is none, None when one is up already."""
     with _lock:
         got = _turns.get(call.agent)
-        if got is None or got[0] is not call.launch or got[1] != call.launch.turn:
-            got = _turns[call.agent] = [call.launch, call.launch.turn, A_TURN]
+        same = got is not None and got[0] is call.launch
+        if same and got[1] > call.turn:
+            return False                # a later turn has its own by now
+        if not same or got[1] != call.turn:
+            got = _turns[call.agent] = [call.launch, call.turn, A_TURN]
         if all_of_them:
             got[2] = 0
             return True
+        if call.agent in _up:
+            return None
         if got[2] <= 0:
             return False
         got[2] -= 1
+        _up.add(call.agent)
         return True
 
 
@@ -96,7 +103,10 @@ def handle(call, args: dict) -> tuple[bool, str]:
                               args.get("item"))
     if not got["ok"]:
         return False, f"Not proposed: {got['why']}"
-    if not _take(call):
+    mine = _take(call)
+    if mine is None:
+        return False, "Not proposed: the person has not answered your last one yet."
+    if not mine:
         return False, ("Not proposed: you have asked enough in this turn. Tell the person they "
                        "can change it on your settings page.")
 
@@ -108,18 +118,16 @@ def handle(call, args: dict) -> tuple[bool, str]:
     fields = {"said": said, "changes": got["rows"], "loosens": got["loosens"]}
     if "item" in got["request"]:
         fields.update(item=got["request"]["item"], itemLabel=got["itemLabel"])
-    with _lock:
-        if call.agent in _up:
-            return False, "Not proposed: the person has not answered your last one yet."
-        _up.add(call.agent)
-    rest = daemon.keep_alive(agent, running)
+    rest = None
     try:
+        rest = daemon.keep_alive(agent, running)
         answer = desk.post(
             {"tool": "change its settings", "who": call.agent, "label": got["name"],
              "caller": call.caller}, CARD_S, stop=lambda: not running(),
             change=cards.Change(fields, write))
     finally:
-        rest()
+        if rest is not None:
+            rest()
         with _lock:
             _up.discard(call.agent)
     if answer is None:

@@ -2361,6 +2361,9 @@ Item {
     var p = {}
     try { p = JSON.parse(payloadJson || "{}") || {} } catch (e) { return false }
     if (p.mode !== "permission" || !p.id || p.known === true) return false
+    // A yes to the one on the page is on its way: what came of it is said
+    // first, and the next card comes then (nextCard).
+    if (proposal !== null && answered && !answerFailed) return true
     holdCard(String(p.id))
     return true
   }
@@ -2372,8 +2375,10 @@ Item {
     else open(JSON.stringify({ mode: "permission", id: id, known: true }))
   }
   function heldReplied(d) {
-    var here = opened && mode === "settings" && page === "appagents" && pageItem && pageItem.agent && vState !== "locked"
-    if (d.id === undefined && here) return          // answered or withdrawn meanwhile
+    // Answered or withdrawn meanwhile; or the screen locked while it was looked
+    // up, which is a no: nothing is ever drawn over the lock.
+    if (d.id === undefined || vState === "locked") return
+    var here = opened && mode === "settings" && page === "appagents" && pageItem && pageItem.agent
     if (!here || d.kind !== "change" || d.who !== pageItem.agent.id || !Array.isArray(d.changes)) {
       open(JSON.stringify({ mode: "permission", id: heldCard, known: true }))
       return
@@ -2497,7 +2502,7 @@ Item {
       // A look for the next question: open it, unless the overlay has since
       // been put to another use or nothing else is waiting.
       if (d.id && d.id !== after && vState !== "locked" && answerFor === after &&
-          (!opened || mode === "permission"))
+          (!opened || mode === "permission" || page === "appagents"))
         open(JSON.stringify({ mode: "permission", id: String(d.id) }))
       return
     }

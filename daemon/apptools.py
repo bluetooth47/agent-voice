@@ -125,6 +125,11 @@ class Call:
         self.spec, self.rule_sets, self.pid, self.launch = spec, rule_sets, pid, launch
         self._marks, self._turn = marks, turn
 
+    @property
+    def turn(self) -> int:
+        """Which of the launch's turns made this call, whichever runs now."""
+        return self._turn
+
     def live(self) -> bool:
         """Whether the turn that made this call is still the one under way.
         False when it can't be told."""

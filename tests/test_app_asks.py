@@ -537,6 +537,17 @@ def test_there_is_no_third_hop(ask):
     assert d.built == []
 
 
+def test_no_deeper_than_any_work_may_go(ask):
+    """An agent already three deep reaches the asker, which asks nobody."""
+    d = ask
+    with Asking(d, "sora") as a:
+        a.parent.chain = ["main", "sora"]
+        assert a()[0] is True
+        a.parent.chain = ["main", "wren", "sora"]
+        ok, text = a()
+    assert ok is False and "hops" in text and len(d.built) == 1
+
+
 def test_no_circles_and_no_word_without_a_target(ask):
     cfg = runtime.Config()
     for word, target in ((f"{ASKER}+sora", ASKER), (f"{ASKER}+sora", "sora"),
@@ -701,8 +712,32 @@ def test_what_cannot_be_told_is_refused(ask):
                                    runtime.Config())[1] == "crew-unreadable"
     for still in (lambda: 1 / 0, lambda: None, lambda: 1, lambda: False):
         assert judge(crew_links.Ask(ASKER, "=person", TARGET, running=still))[0]
+    for odd in ({"level": "bogus"}, {"level": "off"}, {"level": 1}, {"level": True},
+                {"level": None}, {"asker_fp": None}, {"target_fp": 0}, {"target_fp": []}):
+        for origin in ("sora", "=person"):
+            assert judge(crew_links.Ask(ASKER, origin, TARGET, **odd))[0], odd
     for origin in ("", None, "=me", "a b", ASKER):
         assert judge(crew_links.Ask(ASKER, origin, TARGET))[0], origin
+
+
+def test_a_no_just_before_it_starts_is_not_asked_again(ask, monkeypatch):
+    """Judged once there, on one reading: a second look that says yes is not
+    what decides."""
+    d = ask
+    real, seen = d.collab._task_refusal, []
+
+    def flaky(crew, task, cfg=None):
+        seen.append(cfg)
+        return ("gone", "no-link") if len(seen) == 1 else real(crew, task, cfg)
+    monkeypatch.setattr(d.collab, "_task_refusal", flaky)
+    with Asking(d) as a:
+        assert a()[0] is False
+    assert sent(d) == [] and seen[0] is not None
+
+
+def test_an_agent_not_approved_is_said_to_be_that(ask):
+    _unapprove(ask, TARGET)
+    assert judge()[1] == "not-approved"
 
 
 def test_every_code_is_one_the_log_knows():
@@ -949,6 +984,16 @@ def test_a_voice_agents_link_needs_the_switch_too(told):
     assert _tool(d, **want)["ok"] is False and len(d.built) == 1
 
 
+def test_the_judge_and_the_hook_by_themselves_want_the_switch(told, monkeypatch):
+    """The hook has nothing but the judge. Mutation: drop it there."""
+    d = told
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "agy", TARGET, f"{ASKER}+sora",
+                                      w2.fp(d.world, TARGET)])
+    assert judge() == ("", "") and hook._app_gate().refusal == ""
+    _off(d)
+    assert judge()[1] == "focused" and hook._app_gate().refusal
+
+
 KEPT = ("sora", f"{ASKER}+=person", f"{ASKER}+sora")
 
 
@@ -958,12 +1003,18 @@ KEPT = ("sora", f"{ASKER}+=person", f"{ASKER}+sora")
     (lambda d: _unapprove(d, TARGET), KEPT),
     (lambda d: _values(d, crewLinks=[link("sora", ASKER)]), ("sora", f"{ASKER}+sora")),
     (lambda d: _values(d, crewLinks=[link("sora", TARGET)]), (f"{ASKER}+sora",)),
+    (lambda d: _values(d, voiceAgents=[{**a, "collaboration": "off"} for a in AGENTS]),
+     ("sora", f"{ASKER}+sora")),
+    (lambda d: _values(d, voiceAgents=[a for a in AGENTS if a["id"] != "sora"]),
+     ("sora", f"{ASKER}+sora")),
+    (lambda d: _break(d, ASKER), ()),
     (lambda d: _reapprove(d, ASKER, asks=["watcher"]), KEPT[1:]),
     (_asks_off, KEPT[1:]),
     (lambda d: w2.approve(d.world, TARGET, program="claude"), KEPT),
     (lambda d: _values(d, crewLinks="nonsense"), ()),
     (lambda d: d.world.shell.write_text("{"), ())],
-    ids=["nothing", "off", "revoked", "its link", "the asker's link", "asks", "asks.allow",
+    ids=["nothing", "off", "revoked", "its link", "the asker's link",
+         "its collaboration off", "itself removed", "the asker's choices broken", "asks", "asks.allow",
          "another program", "links unreadable", "settings unreadable"])
 def test_a_chat_goes_with_the_right_it_was_begun_under(told, what, gone):
     d = told
@@ -989,6 +1040,24 @@ def test_no_call_while_an_old_chat_is_still_to_go(told):
         d.collab.sweep()
         assert _until(lambda: d.switch.kept[TARGET] == set() and not d.collab._chats_going)
         assert a()[0] is True
+
+
+def test_a_chat_goes_when_a_rule_can_be_gone_round(told, monkeypatch):
+    d = told
+    d.switch.kept = {TARGET: {f"{ASKER}+=person"}}
+    monkeypatch.setattr(crew_links, "_carried_refusal", lambda *a: "it could")
+    d.collab.sweep()
+    assert _until(lambda: d.switch.kept[TARGET] == set())
+
+
+def test_one_agents_chats_that_cannot_be_read_hold_up_no_others(told, monkeypatch):
+    d = told
+    real = d.switch.chats
+    d.switch.kept = {TARGET: {"sora"}}
+    monkeypatch.setattr(d.switch, "chats", lambda t: real(t) if t == TARGET else 1 / 0)
+    _off(d)
+    d.collab.sweep()
+    assert _until(lambda: d.switch.kept[TARGET] == set())
 
 
 def test_the_switch_is_no_setting(told):

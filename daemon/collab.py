@@ -2776,10 +2776,11 @@ class Runtime:
         if who is None or not needs or off:
             return True
         if not who[1]:
-            return not crew.abilities(who[0], target)
+            return bool(not crew.abilities(who[0], target) or cfg.caller_refusal(who[0])
+                        or cfg.collaboration_for(who[0]) == "off")
         _why, code = crew_links.asks_refusal(crew, crew_links.Ask(*who, target), cfg)
-        return code in ("no-link", "off", "not-approved", "focused", "unknown", "quarantined",
-                        "cycle")
+        # Not on what only can't be read now: nobody is let in on that either.
+        return code not in ("", "crew-unreadable", "unreadable", "choices")
 
     def _sweep_chats(self, crew, cfg) -> None:
         """Have every chat whose right is gone deleted, off this thread (ending
@@ -2795,15 +2796,21 @@ class Runtime:
             targets = [n for n in os.listdir(paths.APP_AGENTS_DIR) if _AGENT.fullmatch(n)]
         except OSError:
             return
-        pairs = [(target, word) for target in targets for word in store.chats(target)]
+        pairs, unread = [], set()
+        for target in targets:
+            try:
+                pairs += [(target, word) for word in store.chats(target)]
+            except Exception:           # noqa: BLE001 -- what is owed of it stays owed
+                unread.add(target)
+        gone = {pair for pair in pairs if self._chat_gone(crew, cfg, *pair)}
         with self._lock:
-            self._chats_owed &= set(pairs) | self._chats_going      # the rest are gone
-        for pair in pairs:
-            if pair not in self._chats_going \
-                    and (pair in self._chats_owed or self._chat_gone(crew, cfg, *pair)):
-                self._chats_owed.add(pair)
-                self._chats_going.add(pair)
-                threading.Thread(target=self._forget_chat, args=pair, daemon=True).start()
+            # Those no longer there are gone.
+            self._chats_owed = {p for p in self._chats_owed
+                                if p in pairs or p in self._chats_going or p[0] in unread} | gone
+            start = [p for p in pairs if p in self._chats_owed and p not in self._chats_going]
+            self._chats_going.update(start)
+        for pair in start:
+            threading.Thread(target=self._forget_chat, args=pair, daemon=True).start()
 
     def _forget_chat(self, target: str, word: str) -> None:
         try:
@@ -2823,7 +2830,9 @@ class Runtime:
         needs, at, off = crew_links.anyway(self._cfg(), task.to)
         if not needs:
             return True
-        if off or at != task.let_at or (task.to, task.word) in self._chats_owed:
+        with self._lock:
+            owed = (task.to, task.word) in self._chats_owed
+        if off or at != task.let_at or owed:
             return False
         side.call_grant = at
         return True
@@ -2847,11 +2856,17 @@ class Runtime:
                     f"(or its link now asks you first), so it did not go ahead."), "changed"
         return "", ""
 
+    def _judged(self, task: Task):
+        """(crew, why, code): _task_refusal on one reading of the settings."""
+        cfg = self._cfg()
+        crew = self._crew(cfg)
+        return (crew, *self._task_refusal(crew, task, cfg))
+
     def _gate(self, task: Task) -> tuple[str, str]:
         """_task_refusal with the settings read now, for an agent's task; for
         a pass the person started, only quarantine."""
         if task.entry == "agent":
-            why, code = self._task_refusal(self._crew(), task)
+            _crew, why, code = self._judged(task)
             if not why and task.kind in ("delegate", "pass") and not self._accepts(task.to):
                 # Switched to questions only while it waited (Codex review).
                 why, code = (f"{task.to_label} no longer takes work from other agents."), \
@@ -3629,7 +3644,8 @@ class Runtime:
             # off, the caller stopped or its setting tightened -- or its link
             # deleted, gained "ask first", or either side quarantined (the
             # second check, phase M8).
-            crew, cfg = self._crew(), self._cfg()
+            cfg = self._cfg()
+            crew = self._crew(cfg)
             why, code = self._guard(p, kind, target, crew)
             why, code = self._anyway_refusal(task, crew, cfg, why, code)
             if not why:
@@ -3836,7 +3852,8 @@ class Runtime:
             ask.level = level
             with self._admit:
                 # Everything again, read now: a card takes a while.
-                crew, cfg = self._crew(), self._cfg()
+                cfg = self._cfg()
+                crew = self._crew(cfg)
                 why, code = self._ask_guard(task, crew, cfg)
                 if why:
                     self._crew_said(crew)
@@ -3864,6 +3881,9 @@ class Runtime:
                and t.parent == task.parent for t in self.board.open()):
             return (f"You already have a question open with {T}, so this one was not "
                     f"sent."), "open-tasks"
+        if len(task.chain) > DEPTH_MAX:
+            return (f"This work has already come through {len(task.chain) - 1} other agents; at "
+                    f"most {DEPTH_MAX} hops are allowed."), "depth"
         stuck = self._stuck_line(task.to)
         return (stuck, "stuck") if stuck else ("", "")
 
@@ -3985,14 +4005,12 @@ class Runtime:
                     del self.side[task.to]
         # Checked once more at the moment it would start: a lock, a settings
         # change or a new endpoint in the wait stops it here.
-        why, code = "", ""
-        crew = self._crew()
+        # Phase M8, the third check: the link, the quarantine and the level as
+        # they are at the moment the side turn would start. Worked out once.
+        crew, why, code = self._judged(task)
         if not getattr(d, "may_speak", True):
             why, code = "The screen was locked, so the question was not asked.", "locked"
-        elif self._task_refusal(crew, task)[0]:
-            # Phase M8, the third check: the link, the quarantine and the
-            # level as they are at the moment the side turn would start.
-            why, code = self._task_refusal(crew, task)
+        elif why:
             self._crew_said(crew)
         elif host_key(self.host(task.to)) != host_key(task.host):
             why, code = f"{T}'s endpoint changed, so the question was not sent.", "changed"
@@ -4037,7 +4055,7 @@ class Runtime:
         # reaches the adapter itself.
         late_why, late_code = ((task.reason or "The question was stopped.", task.code)
                                if task.state != "active"
-                               else self._task_refusal(self._crew(), task))
+                               else self._judged(task)[1:])
         if late_why:
             try:
                 side.cancel()
@@ -4188,8 +4206,7 @@ class Runtime:
             return give_up("failed", f"{T} gave no answer.", "failed", f"{T} gave no answer.")
         # Phase M8, the fourth check: delivery. A link deleted, or a
         # quarantine changed, while it answered: the answer is not handed on.
-        crew = self._crew()
-        why, code = self._task_refusal(crew, task)
+        crew, why, code = self._judged(task)
         if why:
             self._crew_said(crew)
             return give_up("cancelled", why, code,

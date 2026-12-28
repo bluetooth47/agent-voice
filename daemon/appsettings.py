@@ -1329,7 +1329,8 @@ def propose(agent_id, fingerprint, values, item=None) -> dict:
     "request", "rows", "loosens", "bound", "name", "itemLabel"}, or a refusal
     as change() words one. The rows, before and after, are made from the
     settings file and the saved choices, never from the agent's words. `bound`
-    ties the request to those very rows and that very saved file (accept)."""
+    ties the request to those very rows, that very saved file and the approval
+    as it is now (accept)."""
     try:
         raw = {"op": "set", "fingerprint": fingerprint, "rev": 0, "values": values}
         req, wrong = parse_request(raw if item is None else {**raw, "item": item})
@@ -1417,7 +1418,8 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
     if any(appagents._first_ignorable(t) is not None or not t.isprintable() for t in _strings(rows)):
         return no("bad-value", "One of them holds a character that can't be shown.")
     request = {**req, "rev": rev, "values": values}
-    bound = _seal(["proposal", 1, ctx.id, request, mark, rows, label], _key())
+    bound = _seal(["proposal", 1, ctx.id, request, ctx.entries, mark, rows,
+                   label], _key())
     if not bound:
         return no("failed", "The key its choices are sealed with can't be read.")
     return {"ok": True, "request": request, "rows": rows, "bound": bound, "name": ctx.name,

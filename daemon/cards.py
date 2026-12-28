@@ -1332,6 +1332,16 @@ def _request_line(limit: int, wait: float = 5.0) -> bytes | None:
         return None
 
 
+def _narrowed(line: bytes) -> None:
+    """With the daemon off, what a `confirm` only takes away is kept all the same
+    (hold.narrowed), so a level lowered now does not come back by itself."""
+    try:
+        import hold
+        hold.narrowed(line)
+    except Exception:                   # noqa: BLE001 -- the answer is "off" either way
+        pass
+
+
 def _change(agent_id: str | None) -> int:
     """`agentvoice app change ID`, and `agentvoice app confirm` (None), run by the
     settings page: one JSON line in, one out. Exit 0 done, 1 refused, 2 usage.
@@ -1355,6 +1365,8 @@ def _change(agent_id: str | None) -> int:
         if reply is not None and isinstance(reply.get("ok"), bool):
             out = reply
         elif not sent:
+            if agent_id is None:
+                _narrowed(line)
             out = {"ok": False, "code": "off", "why": CHANGE_OFF}
         else:
             out = {"ok": False, "code": "failed",

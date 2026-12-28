@@ -399,6 +399,25 @@ def test_a_no_is_the_turns_last_and_three_are_the_most(talk):
     assert saved(d).values["answers"] == 7
 
 
+def test_a_card_withdrawn_costs_the_next_turn_nothing(talk):
+    with Talking(talk) as t:
+        t.card({"answers": 5})
+        ENDS["another one now"](t)
+        assert t.done()[0] is False
+        for n in (5, 6, 7):
+            assert t.answer(t.card({"answers": n}))[0][0] and t.done()[0]
+
+
+def test_a_second_call_refused_costs_no_card(talk):
+    with Talking(talk) as t:
+        card = t.card({"answers": 5})
+        for _ in range(5):
+            assert "last one" in t({"answers": 6})[1]
+        assert t.answer(card)[0][0] and t.done()[0]
+        for n in (6, 7):
+            assert t.answer(t.card({"answers": n}))[0][0] and t.done()[0]
+
+
 def test_one_card_at_a_time(talk):
     with Talking(talk) as t:
         card = t.card({"answers": 5})
@@ -449,6 +468,9 @@ MOVES = {
     "there and back": lambda d: (by_hand(d, answers=9), by_hand(d, answers=3)),
     "its files": lambda d: (w2.put(d.world, FILE, short="Other"), w2.approve(d.world, FILE)),
     "its files, not approved": lambda d: w2.put(d.world, FILE, short="Other"),
+    "its level": lambda d: w2.approve(d.world, FILE, level="ask"),
+    "its program": lambda d: w2.approve(d.world, FILE, program="agy"),
+    "approved again as it is": lambda d: w2.approve(d.world, FILE, at="2026-12-27T11:00:00Z"),
     "its approval": lambda d: w2.write(d.world, appAgentApprovals=[]),
     "its choices broken": lambda d: (d.world.saved / FILE / "choices.json").write_text("{"),
     "its choices gone": lambda d: (d.world.saved / FILE / "choices.json").unlink(),
@@ -706,6 +728,23 @@ def test_the_daemons_desk_hands_it_to_hold(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "hold", types.SimpleNamespace(
         request=lambda raw, actor: seen.append((raw, actor)) or {"ok": True}))
     assert cards._confirmed("{}") == {"ok": True} and seen == [(b"{}", "page")]
+
+
+def test_with_the_daemon_off_only_what_takes_away_is_kept(monkeypatch, runtime_dir, capsys):
+    """`cards.py confirm` answers "off" as ever, and hands hold the bytes; a
+    change to settings does not. Nothing hold does changes the answer."""
+    import types
+    seen = []
+    monkeypatch.setattr(cards, "SOCKET_DIR", runtime_dir / "nowhere")
+    monkeypatch.setattr(cards, "_request_line", lambda *a: b'{"op": "about-to"}')
+    for hold in (types.SimpleNamespace(narrowed=seen.append),
+                 types.SimpleNamespace(narrowed=lambda b: 1 / 0), None):
+        monkeypatch.setitem(sys.modules, "hold", hold)
+        assert cards.main(["confirm"]) == 1
+        assert json.loads(capsys.readouterr().out)["code"] == "off"
+    assert seen == [b'{"op": "about-to"}']
+    monkeypatch.setitem(sys.modules, "hold", types.SimpleNamespace(narrowed=seen.append))
+    assert cards.main(["change", FILE]) == 1 and len(seen) == 1
 
 
 def test_accept_has_one_caller():

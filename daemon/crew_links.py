@@ -650,6 +650,9 @@ def _asks_refusal(crew, call, view):
                 "they are fixed on the Crew map."), "crew-unreadable"
     if callerword.parse(call.word) != (call.asker, call.origin) or not valid_id(call.target):
         return "Who is asking whom can't be told, so nothing goes on.", "unknown"
+    if not isinstance(call.asker_fp, str) or not isinstance(call.target_fp, str) \
+            or call.level not in ("", "allow", "announce", "ask"):
+        return "What was asked, and how, can't be told, so nothing goes on.", "unknown"
     if call.target in (call.asker, call.origin):
         return "That would go round in a circle, so nothing goes on.", "cycle"
     person = call.origin == callerword.PERSON
@@ -702,7 +705,7 @@ def _asks_refusal(crew, call, view):
         now = ask_level(crew, call.origin, call.target, view)
         if now == "off":
             return (f"Collaboration is off for {call.origin}, so {A} can't ask {T} for it."), "off"
-        if call.level and STRICTNESS[now] > STRICTNESS.get(call.level, 0):
+        if call.level and STRICTNESS[now] > STRICTNESS[call.level]:
             return (f"{call.origin}'s collaboration setting changed after this was asked (or its "
                     f"link now asks you first), so it did not go on."), "changed"
     if call.running is not None and call.running() is not True:
