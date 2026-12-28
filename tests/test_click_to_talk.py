@@ -544,7 +544,7 @@ def test_every_way_in_passes_the_one_guard():
     assert talk.index("if not verified") < talk.index("self._locked_fresh()") \
         < talk.index("handler(agent_id)")
     assert desk.count("self.desk.talk(") == 1
-    assert desk.count("self.verifier.panel(pid, 0, pidfd)") == 2   # permit's and talk's
+    assert desk.count("self.verifier.panel(pid, 0, pidfd)") == 3   # permit, talk, app change
 
 
 def test_the_listening_gate_drops_a_waiting_talk():

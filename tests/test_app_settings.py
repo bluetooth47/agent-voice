@@ -406,13 +406,35 @@ def test_the_settings_file_going_away_asks_too(world):
     ready(world, "file-agent")
     put(world, "file-agent", settings=None)
     got = ask(world, "file-agent", "start")
-    assert got["code"] == "loosens" and len(got["loosens"]) == 4
+    assert got["code"] == "loosens" and len(got["loosens"]) == 5
     assert all(x["now"] is None for x in got["loosens"])
     rev = raw(world, "file-agent")["rev"]
     assert ask(world, "file-agent", "start", confirm=True)["rev"] == rev + 1
     # And with the file gone as well: the rules it was approved with say so.
     path(world).unlink()
     assert ask(world, "file-agent", "start")["code"] == "loosens"
+
+
+def test_going_back_to_no_settings_page_is_never_refused(world):
+    """What the page sends for an agent that had one: asked when something was
+    held, plainly yes when nothing was, and never an answer it cannot pass."""
+    ready(world, "web-agent", model={"program": "claude"})
+    put(world, "web-agent", settings=None)
+    got = ask(world, "web-agent", "start")
+    assert got["code"] == "loosens" and [x["label"] for x in got["loosens"]] == [
+        "Its settings page"]
+    assert ask(world, "web-agent", "start", confirm=True)["ok"]
+    path(world, "web-agent").write_text("broken")
+    assert ask(world, "web-agent", "start", confirm=True)["ok"]
+    approve(world, "web-agent")         # approved without one: nothing left to ask
+    assert ask(world, "web-agent", "start")["ok"]
+    ready(world, "notes-helper")
+    path(world, "notes-helper").write_text("broken")
+    put(world, "notes-helper", settings=None)
+    got = ask(world, "notes-helper", "start")
+    assert got["code"] == "loosens"
+    assert "Asking other agents" in {x["label"] for x in got["loosens"]}
+    assert ask(world, "notes-helper", "start", confirm=True)["ok"]
 
 
 def test_an_off_switch_that_goes_away_asks_only_while_it_could_still_do_it(world):
@@ -686,3 +708,140 @@ def test_revoke_keeps_the_choices_and_ends_the_watches_and_remove_moves_them(wor
     assert runtime.cli_app(["remove", "watcher"], None, out, err, setter=setter) == 0, err.getvalue()
     assert not (world.saved / "watcher").exists()
     assert len(list((world.saved / ".trash").glob("watcher-*"))) == 1
+
+
+# --- found by review --------------------------------------------------------------------------------------
+
+def test_a_yes_to_throwing_one_file_away_is_not_a_yes_to_another(world):
+    """Mutation: _identity answering "" for everything."""
+    ready(world, "file-agent")
+    good = path(world).read_bytes()
+
+    def reset(**more):
+        return appsettings.change("file-agent", json.dumps(
+            {"op": "reset", "fingerprint": fp(world, "file-agent"), **more}).encode(), "page")
+
+    def put_back(mode):
+        path(world).write_bytes(good)
+        path(world).chmod(mode)
+    path(world).unlink()
+    asked = reset()
+    put_back(0o644)
+    assert reset(confirm=asked["confirm"])["code"] == "loosens"
+    asked = reset()
+    path(world).unlink()
+    (world.tmp / "x").write_bytes(good)
+    os.link(world.tmp / "x", path(world))
+    assert reset(confirm=asked["confirm"])["code"] == "loosens"
+    assert reset(confirm=reset()["confirm"])["ok"]
+
+
+def test_an_off_switch_is_remembered_while_it_can_do_nothing(world):
+    """Two pages, neither of which loosens anything by itself. Mutation: drop
+    `off` from _settled."""
+    folder = ready(world, "file-agent") and world.root / "file-agent"
+    ask(world, "file-agent", "set", rev=1, values={"folderMap": False})
+    changes = json.loads((folder / "manifest.json").read_text())["changes"]
+    put(world, "file-agent", changes=None, page=lambda s: s["sections"][2]["parts"].pop())
+    assert ask(world, "file-agent", "start")["ok"]
+    assert choices(world, "file-agent").state == "ok"
+    put(world, "file-agent", changes=changes)
+    got = ask(world, "file-agent", "start")
+    assert got["code"] == "loosens"
+    assert "Changing files" in {x["label"] for x in got["loosens"]}
+    assert ask(world, "file-agent", "start", confirm=True)["ok"]
+    assert "folderMap" not in raw(world, "file-agent")["values"]
+
+
+@pytest.mark.parametrize("over,lost", [
+    ({}, True), ({"rules": []}, True), ({"approved": None}, True), ({"approved": {}}, True),
+    ({"approved": {"manifest": 2, "settings": "settings.json"}}, True),
+    ({"approved": {"manifest": 1}, "rules": [{"key": "a"}]}, True),
+    ({"approved": {"manifest": 1}}, False), ({"approved": {"manifest": 2}, "rules": []}, False),
+    ({"approved": {"manifest": True}}, True)])
+def test_only_an_approval_that_plainly_had_no_choices_makes_new_ones(world, over, lost):
+    """Mutation: go by the absence of `rules` alone."""
+    put(world, "file-agent")
+    approve(world, "file-agent", rules=False)
+    write(world, appAgentApprovals=[{**world.values["appAgentApprovals"][0], **over}])
+    got = ask(world, "file-agent", "start")
+    assert (got.get("code") == "missing") is lost, got
+
+
+def test_a_stopped_watch_does_not_come_back_past_a_start(world, watcher):
+    out = ask(world, "watcher", "stop", item=watcher["id"], rev=1)
+    assert ask(world, "watcher", "start")["ok"]
+    assert appsettings.change("watcher", json.dumps(out["undo"]).encode(),
+                              "page")["code"] == "stale"
+
+
+def test_a_first_approval_starts_with_no_watch_a_revoke_could_not_end(world, watcher):
+    write(world, appAgentApprovals=[])
+    assert ask(world, "watcher", "start")["ok"]
+    got = appsettings.items("watcher")
+    assert got.items == [] and got.stopped == []
+
+
+def test_a_revoke_or_remove_that_leaves_something_says_so(world, watcher, monkeypatch):
+    import io
+    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+    monkeypatch.setattr(appsettings, "stop_all", lambda a: "its watches could not be stopped")
+    monkeypatch.setattr(appsettings, "trash", lambda a: "its choices could not be moved")
+
+    def setter(key, value):
+        write(world, **{key: value})
+        return ""
+    for verb, code in (("revoke", 1), ("revoke", 1)):
+        err = io.StringIO()
+        assert runtime.cli_app([verb, "watcher"], None, io.StringIO(), err, setter=setter) == code
+        assert "could not be stopped" in err.getvalue()
+    monkeypatch.setattr(appsettings, "stop_all", lambda a: "")
+    err = io.StringIO()
+    assert runtime.cli_app(["remove", "watcher"], None, io.StringIO(), err, setter=setter) == 1
+    assert "could not be moved" in err.getvalue()
+
+
+def test_notes_locked_by_something_else_are_busy_not_a_wait(world):
+    import agentfs
+    ready(world, "notes-helper")
+    began = time.monotonic()
+    with agentfs._locked():
+        got = ask(world, "notes-helper", "set", rev=1, values={"mayChange": ["a@0"]})
+    assert got["code"] == "busy" and time.monotonic() - began < 5
+
+
+def test_a_yes_to_a_card_does_not_outlive_the_setting_it_was_given_under(world, monkeypatch):
+    """The switch turned off while the card is up. Mutation: _no_longer
+    without rules_refusal."""
+    import apprules
+    monkeypatch.setattr(hook, "tool_name_refusal", lambda *a: "")
+    monkeypatch.setattr(hook, "exclusion_refusal", lambda *a: "")
+    monkeypatch.setattr(apprules, "judge", lambda *a: "")
+    put(world, "file-agent", level="ask")
+    ask(world, "file-agent", "start")
+    approve(world, "file-agent")
+    assert mid_turn(world, monkeypatch) == ""
+    turned = []
+
+    def card(fields, *a, **k):
+        if turned:
+            assert ask(world, "file-agent", "set", rev=1, values={"folderMap": False})["ok"]
+        return {"allow": True}
+    monkeypatch.setattr(hook, "ask_card", card)
+    write_it = ("Write", {"file_path": str(world.home / "Documents" / "INDEX.md"), "content": "x"})
+    assert hook.decide(*write_it)[0] == "allow"
+    turned.append(1)
+    assert hook.decide(*write_it)[0] == "deny"
+
+
+def test_the_ignore_file_judged_by_is_the_one_approved(world, monkeypatch):
+    """Changed after the gate read it. Mutation: drop the ignoreSha check."""
+    import apprules
+    monkeypatch.setattr(apprules, "judge", lambda *a: "")
+    ready(world, "file-agent")
+    assert mid_turn(world, monkeypatch) == ""
+    gate = hook._app_gate()
+    read = ("Read", {"file_path": str(world.home / "Documents" / "a")})
+    assert hook.exclusion_refusal(*read, gate) == ""
+    (world.root / "file-agent" / "private-paths").write_text("nothing\n")
+    assert "changed" in hook.exclusion_refusal(*read, gate)

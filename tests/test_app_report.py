@@ -116,9 +116,30 @@ def test_enforced_is_never_said_of_what_is_not_held(world, monkeypatch):
     monkeypatch.setattr(appreport, "claude_version", lambda: "9.9.9")
     r = row("file-agent")
     assert r["held"]["state"] == "no" and "9.9.9" in r["settings"]["rules"][0]["why"]
+    assert r["ready"]["ok"] is False and "9.9.9" in r["ready"]["why"]
     monkeypatch.setattr(appreport, "claude_version", lambda: "")
     assert row("file-agent")["held"]["state"] == "no"
-    monkeypatch.undo()
+
+
+def test_each_rule_says_its_own_reason(world, monkeypatch):
+    from adapters.claude_code import ClaudeCode
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    monkeypatch.setattr(ClaudeCode, "RULE_SUPPORT", {
+        **ClaudeCode.RULE_SUPPORT, "paths.never": "refused: no list", "files.limit":
+        "refused: no counting"})
+    got = {x["rule"]: x for x in row("file-agent")["settings"]["rules"]}
+    assert got["paths.never"]["why"] == "no list" and got["files.limit"]["why"] == "no counting"
+    assert {x["held"] for x in got.values()} == {"no"}
+
+
+def test_an_unapproved_agents_rules_are_not_called_held(world, monkeypatch):
+    hold_everything(monkeypatch)
+    put(world, "file-agent")
+    ask(world, "file-agent", "start")
+    r = row("file-agent")
+    assert r["choices"]["state"] == "ok" and r["held"]["state"] == "no"
+    assert {x["held"] for x in r["settings"]["rules"]} == {"no"}
 
 
 def test_antigravity_with_a_rule_is_not_ready_and_without_one_is_told(world):
@@ -196,6 +217,9 @@ def test_the_shared_list(world):
 def test_without_page_nothing_only_the_person_sees_comes_out(world, monkeypatch):
     """Mutation: drop any one `self.page` from the row."""
     everyone(world, monkeypatch)
+    write(world, neverTouch=["~/secret-place/"])
+    assert "secret-place" in json.dumps(report()) and "secret-place" not in json.dumps(
+        report(page=False)), "in the reason it cannot be used"
     write(world, neverTouch=["~/secret-place"])
     ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/hidden-place"]})
     import appactivity

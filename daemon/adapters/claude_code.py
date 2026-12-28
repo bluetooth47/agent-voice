@@ -562,15 +562,18 @@ class Launch:
     process sends (apptools): who it runs, for whom, under which approval, and
     what this turn has used up. Set by _spawn; never from anything the process
     says."""
-    __slots__ = ("agent", "caller", "fingerprint", "_lock", "_lines")
+    __slots__ = ("agent", "caller", "fingerprint", "turn", "_lock", "_lines")
 
     def __init__(self, agent: str, caller: str, fingerprint: str) -> None:
         self.agent, self.caller, self.fingerprint = agent, caller, fingerprint
         self._lock = threading.Lock()
+        #: Which of its turns this is: up by one as each begins.
+        self.turn = 0
         self.turn_began()
 
     def turn_began(self) -> None:
         import apptools
+        self.turn += 1
         self._lines = apptools.LINES_A_TURN
 
     def lines_left(self) -> int:

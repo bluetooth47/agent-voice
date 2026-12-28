@@ -62,8 +62,9 @@ def app(w, monkeypatch, caller="=person", tools=("read", "edit", "shell")):
 
 def calls(w, name):
     """Every way in to the store `name`, as tool calls."""
-    d = w.data / name
-    inside = d / ("file-agent/choices.json" if name == "app-agents" else "index.db")
+    d = (hook.RUNTIME_DIR if name == "prompts" else w.data) / name
+    inside = d / ("file-agent/choices.json" if name == "app-agents" else "index.db" if name == "app-index"
+                  else "0123.txt")
     link = w.home / "work" / f"link-{name}"
     if not link.exists():
         link.symlink_to(d)
@@ -128,8 +129,57 @@ def test_a_voice_agent_is_refused_the_index(world, monkeypatch, asked, way, leve
     tool, args = calls(world, "app-index")[way]
     if way == "search-above":
         shutil.rmtree(world.saved)
+    if tool in hook.PATH_SCOPED:            # a write is a card, as the contract has it
+        assert hook.decide(tool, args, SID)[0] == "asked" and asked[0][1] == ""
+        return
     assert hook.decide(tool, args, SID)[0] == "deny"
     assert asked == []
+
+
+#: Not from a folder above, or by a path built on the data folder.
+PROMPT_WAYS = ("read", "read-link", "read-not-there", "write", "write-new", "edit", "list",
+               "search", "search-link", "shell", "shell-redirect")
+
+
+@pytest.mark.parametrize("way", PROMPT_WAYS)
+def test_the_prompts_that_carry_the_choices_are_guarded_the_same(world, monkeypatch, asked, way,
+                                                                 tmp_path):
+    """Mutation: leave the prompts out of _stores."""
+    run = tmp_path / "run" / "agentvoice"
+    (run / "prompts").mkdir(parents=True)
+    (run / "prompts" / "0123.txt").write_text("x")
+    monkeypatch.setattr(hook, "RUNTIME_DIR", run)
+    tool, args = calls(world, "prompts")[way]
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide(tool, args, SID)[0] == "asked"
+    asked.clear()
+    app(world, monkeypatch)
+    assert hook.decide(tool, args, SID)[0] == "deny" and asked == []
+    from adapters import base
+    monkeypatch.setattr(sys.modules["paths"], "RUNTIME_DIR", run)
+    where = base.prompt_file("told this")
+    open(where, "w").write("told something else")
+    assert open(base.prompt_file("told this")).read() == "told this"
+
+
+@pytest.mark.parametrize("store", ["app-agents", "app-index"])
+def test_another_name_for_a_private_file_is_that_file(world, monkeypatch, asked, store):
+    """Mutation: _second_name answering ""; _linked answering nothing."""
+    import os
+    inside = calls(world, store)["read"][1]["file_path"]
+    os.link(inside, world.home / "work" / "copy")
+    app(world, monkeypatch)
+    assert hook.decide("Read", {"file_path": "copy"}, SID)[0] == "deny"
+    assert hook.decide("Grep", {"pattern": "x", "path": str(world.home)}, SID)[0] == "deny"
+    voice(world, monkeypatch, "trusted")
+    want = "asked" if store == "app-agents" else "deny"
+    assert hook.decide("Read", {"file_path": "copy"}, SID)[0] == want
+
+
+def test_a_switched_off_server_stays_off_whatever_the_card_would_say(world, monkeypatch, asked):
+    voice(world, monkeypatch, "trusted")
+    path = {"path": calls(world, "app-agents")["read"][1]["file_path"]}
+    assert hook.decide("mcp__files__read", path, SID)[0] == "deny" and asked == []
 
 
 def test_the_main_agent_is_held_the_same(world, monkeypatch, asked):
@@ -172,7 +222,9 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "agentvoice app list --page --json", "agentvoice app list 2>/dev/null --json --page",
              "python3 -c 'import appsettings'", "python3 daemon/appsettings.py",
              "python3 -m apprules", "python3 -c 'from daemon import apptools'",
-             "python3 -c 'from daemon.appactivity import read'")
+             "python3 -c 'from daemon.appactivity import read'",
+             "python3 -c 'import appsettings as a; a.root()'",
+             "python3 -c 'import json, appsettings, os'")
 
 
 @pytest.mark.parametrize("cmd", PAGE_ONLY)

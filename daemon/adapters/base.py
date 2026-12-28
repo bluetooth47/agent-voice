@@ -886,7 +886,14 @@ def prompt_file(text: str) -> str:
     folder = RUNTIME_DIR / "prompts"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / (hashlib.sha256(text.encode()).hexdigest()[:20] + ".txt")
-    if not path.exists():
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as f:
+            same = f.read(len(text.encode()) + 1) == text.encode()
+    except OSError:
+        same = False
+    if not same:
+        # Not there, or not what its name says: an agent is told only this.
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:

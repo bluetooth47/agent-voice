@@ -36,6 +36,8 @@ MODULES = ("appindex", "appwatch", "app_open")
 POLL_S = 1.0
 NOT_BUILT = "This Agent Voice can't do that yet"
 
+#: Held while modules are imported, so nobody sees half of what one registers.
+LOADING = threading.RLock()
 _services: list = []
 _loaded = False
 _queue: "queue.SimpleQueue | None" = None
@@ -49,14 +51,21 @@ def _say(what: str) -> None:
 def load_modules(names, say=_say) -> None:
     """Import each module by name. One that is not there is passed over; one
     that fails to import is said and left out. For apptools too."""
+    import apptools
     for name in names:
+        kept, tools = list(_services), dict(apptools._tools)
         try:
             importlib.import_module(name)
+            continue
         except ModuleNotFoundError as e:
             if e.name != name:
                 say(f"{name} left out ({type(e).__name__})")
         except Exception as e:  # noqa: BLE001
             say(f"{name} left out ({type(e).__name__})")
+        # Left out is left out whole: nothing it registered before it broke.
+        _services[:] = kept
+        apptools._tools.clear()
+        apptools._tools.update(tools)
 
 
 def register(service) -> None:
@@ -66,18 +75,17 @@ def register(service) -> None:
 
 def _load() -> None:
     global _loaded
-    if not _loaded:
-        _loaded = True
-        load_modules(MODULES)
+    with LOADING:
+        if not _loaded:
+            load_modules(MODULES)
+            _loaded = True
 
 
 def _call(service, name: str, *args):
     """One service's method: its answer, or None when it has none or broke."""
-    fn = getattr(service, name, None)
-    if fn is None:
-        return None
     try:
-        return fn(*args)
+        fn = getattr(service, name, None)
+        return None if fn is None else fn(*args)
     except Exception as e:  # noqa: BLE001 -- see the top of the file
         _say(f"{type(service).__name__}.{name} failed ({type(e).__name__})")
         return None
@@ -108,6 +116,8 @@ def _run(daemon, q) -> None:
                 _call(s, "poll", time.time())
             continue
         if got is None:
+            for s in list(_services):
+                _call(s, "stop")
             return
         if callable(got):
             _guarded(got)
@@ -172,12 +182,12 @@ def status(agent_id) -> dict:
 
 
 def stop(wait_s: float = 2.0) -> None:
-    """The daemon is ending: no more events, then each service's own stop."""
+    """The daemon is ending: what is queued, then each service's own stop, on
+    their thread, so never beside something it is still doing. Waited for no
+    longer than `wait_s`: one that hangs does not keep the daemon up."""
     global _queue, _thread
     thread, q, _thread, _queue = _thread, _queue, None, None
     if thread is None:
         return
     q.put(None)
     thread.join(wait_s)
-    for s in list(_services):
-        _call(s, "stop")

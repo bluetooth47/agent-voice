@@ -605,7 +605,7 @@ def _call(group: str, args: list[str], wrapped: bool) -> str:
     if verb == "migrate" and "--dry-run" not in args:
         return "agents migrate"
     writes = WRITES.get(verb) if group == "agents" else None
-    if group == "app" and verb == "list" and ("--page" in rest or any(HOLE in w for w in rest)
+    if group == "app" and verb == "list" and ("--page" in args or any(HOLE in w for w in rest)
                                               or wrapped):
         # The settings page's own listing holds what only the person sees.
         return "app list --page"

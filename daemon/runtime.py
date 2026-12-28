@@ -2595,6 +2595,9 @@ def _app_spec_from(agent, entry: dict, home: Path, settings: dict) -> dict:
         "notes": m.get("notes", "none"),
         "excludedPaths": isinstance(excluded, dict),
         "ignoreFile": str(agent.folder / ignore) if isinstance(ignore, str) and ignore else "",
+        # The bytes of it the approval covers (format 2; "" for format 1,
+        # whose fingerprint never did).
+        "ignoreSha": appagents._sha(agent.ignore_bytes) if ignore and agent.format == 2 else "",
         "askedLevel": m.get("level", "ask"),
         # Format 2 (the app agents v2 contract): its choices as read for this
         # very spec, whom it may ask, and what it may watch.
@@ -2964,20 +2967,24 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     return AppLaunch("", spec, agent, view.home)
 
 
-def app_ready_refusal(cfg, agent_id, fingerprint) -> str:
-    """Why the application agent `agent_id`, started under `fingerprint`, may
-    do nothing more now: not approved in that form, its choices not usable, or
-    a rule its program does not hold. For a process already running, at each
-    of its calls; the launch asks the same in app_launch_check."""
+def app_ready_spec(cfg, agent_id, fingerprint) -> tuple[dict | None, str]:
+    """(the spec of the application agent `agent_id`, started under
+    `fingerprint`, "") when it may go on, or (None, why): not approved in that
+    form, its choices not usable, or a rule its program does not hold. One
+    reading, so what is checked is what is used. For a process already
+    running, at each of its calls; a launch asks the same in app_launch_check."""
+    import hmac
+
     import appagents
-    why = cfg.app_refusal(agent_id, fingerprint)
-    if why:
-        return why
-    spec = cfg._app_spec(agent_id)
-    if spec is None:
-        return "it is not approved now"
-    return spec["settings"]["why"] or appagents.rules_refusal(spec["agent"],
-                                                              spec["settings"]["rules"])
+    spec = cfg.agent_by_id(agent_id)
+    if not isinstance(spec, dict) or spec.get("kind") != "app":
+        return None, "it is not approved now"
+    if not isinstance(fingerprint, str) or not hmac.compare_digest(spec["fingerprint"],
+                                                                   fingerprint):
+        return None, "its files are not the ones it was started with"
+    why = spec["settings"]["why"] or appagents.rules_refusal(spec["agent"],
+                                                             spec["settings"]["rules"])
+    return (None, why) if why else (spec, "")
 
 
 def _audit_app_refused(agent_id, caller, code: str) -> None:
@@ -4890,9 +4897,10 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
             import appsettings
             left = appsettings.trash(agent_id)
             if left:
-                print(f"agentvoice: {agent_id}: {left}", file=err)
+                print(f"agentvoice: {agent_id} was removed, but {left}. If you add an agent of "
+                      f"that id again, it starts from them", file=err)
             print(f"removed {agent_id}: its folder is now .trash/{name}", file=out)
-            return 0
+            return 1 if left else 0
         finally:
             for fd in (root_fd, agent_fd, trash_fd):
                 if fd is not None:
@@ -4971,13 +4979,14 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
             (expect[0], written, expect[2])
     dropped = len(links_raw) - len(new_links)
     approved = len(approvals) - len(new_approvals)
+    stopped = ""
     if folder != "absent" or approved:
         # Its choices stay, for an approval later; nothing goes on watching.
         import appsettings
         stopped = appsettings.stop_all(agent_id)
         if stopped:
-            print(f"agentvoice: {agent_id}: {stopped}; its approval is gone, so none of them "
-                  f"reports", file=err)
+            print(f"agentvoice: {agent_id}: {stopped}. Its approval is gone, so none of them "
+                  f"reports; run `agentvoice app revoke {agent_id}` again", file=err)
     # Off every note shared with it, whether or not it had an approval, a
     # link or a folder. Not possible: what was revoked stays so, it is said,
     # and _leftover_ids refuses the id until it is.
@@ -4985,7 +4994,7 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
     if unshared:
         print(f"agentvoice: {agent_id} is still on the lists of notes shared with it: {unshared}; "
               f"run `agentvoice app revoke {agent_id}` again", file=err)
-    if not writes and unshared:
+    if not writes and (unshared or stopped):
         return 1
     # The Crew map and the tab write without this lock, so one may have
     # saved between the last reading and a write: read once more, and never
@@ -5022,7 +5031,7 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
           f"{dropped} link{'' if dropped == 1 else 's'} removed"
           + (f", its notes folder moved to the trash as {APP_TRASH}/{trashed}" if trashed else ""),
           file=out)
-    return 1 if unshared else 0
+    return 1 if unshared or stopped else 0
 
 
 def _unshare(agent_id: str) -> str:

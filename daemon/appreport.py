@@ -42,6 +42,8 @@ def never_touch(cfg) -> tuple[list[str], str]:
 
 def shared(cfg, page: bool) -> dict:
     got, why = never_touch(cfg)
+    if why and not page:
+        why = "it can't be used; the Communal page says why"
     return {"neverTouch": got if page else [], "state": "unreadable" if why else "ok", "why": why}
 
 
@@ -212,11 +214,13 @@ class Reporter:
         text = m or {}
         page = agent.page if agent.ok else None
         choices = appsettings.read(agent.id, page, (agent.parts or {}).get("settings", ""))
-        fresh = choices.state == "missing" and not (isinstance(entry, dict) and "rules" in entry)
+        fresh = choices.state == "missing" and not appsettings.had_choices(
+            [entry] if entry is not None else [])
         if fresh:
             choices.why = "it has no saved choices yet"
-        ready = self._ready(state, why, choices, backend, start_why)
         rules = self._rules(page, state, why, choices, backend)
+        ready = self._ready(state, why, choices, backend, start_why
+                            or next((r["why"] for r in rules if r["why"]), ""))
         held = self._held(state, rules, backend, ready)
         out = {
             "format": 2 if two else 1,

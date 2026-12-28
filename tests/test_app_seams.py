@@ -113,12 +113,31 @@ def test_no_service_does_nothing_and_says_so(world):
 
 
 def test_a_missing_module_is_passed_over_and_a_broken_one_is_said(tmp_path, monkeypatch):
-    (tmp_path / "broken_thing.py").write_text("raise ValueError")
+    # What it registered before it broke goes with it.
+    (tmp_path / "broken_thing.py").write_text(
+        "import appservices, apptools\nappservices.register(object())\n"
+        "apptools.register('index_search', None, {'description': 'x', 'inputSchema': "
+        "{'type': 'object', 'additionalProperties': False}}, None)\nraise ValueError")
     (tmp_path / "needs_more.py").write_text("import not_a_module_at_all")
     monkeypatch.syspath_prepend(str(tmp_path))
     said = []
     appservices.load_modules(("no_such_module_here", "broken_thing", "needs_more"), said.append)
     assert len(said) == 2 and "broken_thing" in said[0] and "needs_more" in said[1]
+    assert appservices._services == [] and apptools._tools == {}
+
+
+def test_a_service_that_hangs_does_not_keep_the_daemon_up(monkeypatch):
+    held = threading.Event()
+
+    class Hangs:
+        def stop(self):
+            held.wait(20)
+    monkeypatch.setattr(appservices, "_services", [Hangs()])
+    appservices.start(None)
+    began = time.monotonic()
+    appservices.stop(0.2)
+    assert time.monotonic() - began < 3
+    held.set()
 
 
 # --- services run beside the daemon --------------------------------------------------------------
@@ -352,6 +371,45 @@ def test_a_call_is_refused(world, monkeypatch, child, what):
         _register(monkeypatch, handle=lambda c, a: True)
     ok, text = apptools.answer("index_search", args, pid)
     assert ok is False and text.startswith("Not done") and ran == []
+
+
+def test_what_is_checked_is_what_is_used(world, monkeypatch, child):
+    """The choices go bad right after they were read: one reading, so nothing
+    runs on a second, worse one. And a turn that ended meanwhile gets nothing.
+    Mutations: read the spec again; drop either look at the turn."""
+    ready(world, "file-agent")
+    ran = []
+    _register(monkeypatch, handle=lambda c, a: (ran.append(c.rule_sets), (True, "x"))[1])
+    _launched(world, child, "theo")
+    real, reads = runtime.Config.agent_by_id, []
+
+    def once(self, agent_id):
+        got = real(self, agent_id)
+        if agent_id == "file-agent":
+            reads.append(1)
+            got["settings"]["why"] = "missing" if len(reads) > 1 else ""
+        return got
+    monkeypatch.setattr(runtime.Config, "agent_by_id", once)
+    assert apptools.answer("index_search", {"words": "x"}, child.pid)[0]
+    assert len(reads) == 1 and ran[0]
+    monkeypatch.setattr(runtime.Config, "agent_by_id", real)
+
+    def ends(call, args):
+        cc.INIT_MARKS.set("t" * 32, False)
+        cc.INIT_MARKS.set("t" * 32, True)
+        return True, "for the turn before"
+    _register(monkeypatch, handle=ends)
+    assert apptools.answer("index_search", {"words": "x"}, child.pid) == (
+        False, apptools._TURN_OVER)
+
+    def slow(cfg, *a):
+        cc.INIT_MARKS.set("t" * 32, False)
+        return real_ready(cfg, *a)
+    real_ready = runtime.app_ready_spec
+    monkeypatch.setattr(runtime, "app_ready_spec", slow)
+    ran.clear()
+    _register(monkeypatch, handle=lambda c, a: (ran.append(1), (True, "x"))[1])
+    assert apptools.answer("index_search", {"words": "x"}, child.pid)[0] is False and ran == []
 
 
 def test_a_call_over_the_socket_ignores_who_it_says_it_is(world, monkeypatch, short_tmp):

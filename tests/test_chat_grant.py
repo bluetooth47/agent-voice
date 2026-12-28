@@ -207,7 +207,7 @@ def test_the_cli_sends_the_session_answer():
     """The verdict the overlay passes is handed to the daemon as it is, and
     the daemon turns a checked one into the grant (cards.py, phase M7)."""
     body = (ROOT / "bin" / "agentvoice").read_text()
-    assert "allow|allow-session|deny" in body
+    assert "allow|allow-session|allow-loosen|deny" in body
     import cards
     desk = cards.Desk(summon=lambda cid: None)
     out = {}

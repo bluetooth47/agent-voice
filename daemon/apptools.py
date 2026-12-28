@@ -54,10 +54,11 @@ def register(name, due, schema, handle) -> None:
 
 def _load() -> None:
     global _loaded
-    if not _loaded:
-        _loaded = True
-        import appservices
-        appservices.load_modules(MODULES)
+    import appservices
+    with appservices.LOADING:
+        if not _loaded:
+            appservices.load_modules(MODULES)
+            _loaded = True
 
 
 def _floor(name: str, spec: dict, word: str) -> bool:
@@ -99,6 +100,9 @@ def listed(spec, word) -> list[dict]:
              "inputSchema": _tools[n][1]["inputSchema"],
              "annotations": {"readOnlyHint": n in ("index_search", "watch_list")}}
             for n in due(spec, word)]
+
+
+_TURN_OVER = "Not done: the turn that asked is over."
 
 
 class Call:
@@ -143,22 +147,22 @@ def answer(tool, args, pid: int, marks=None) -> tuple[bool, str]:
 
 def _answer(tool, args, pid, marks):
     import appagents
-    from runtime import Config, app_ready_refusal
+    from runtime import Config, app_ready_spec
     if marks is None:
         from adapters.claude_code import INIT_MARKS as marks
     launch = marks.launch_for(pid)
+    turn = getattr(launch, "turn", 0)
     if launch is None:
         return False, "Not done: that did not come from an application agent's running turn."
     who = callerword.parse(launch.caller)
     if who is None:
         return False, "Not done: who this agent is working for can't be told."
     cfg = Config()
-    why = cfg.caller_refusal(launch.caller) or app_ready_refusal(cfg, launch.agent,
-                                                                 launch.fingerprint)
-    if why:
-        return False, f"Not done: {why}."
-    spec = cfg.agent_by_id(launch.agent)
-    if not isinstance(spec, dict) or tool not in due(spec, launch.caller):
+    why = cfg.caller_refusal(launch.caller)
+    spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint)
+    if why or spec is None:
+        return False, f"Not done: {why or not_ready}."
+    if tool not in due(spec, launch.caller):
         return False, "Not done: you were not given that tool."
     sets, why = _rule_sets(cfg, spec, who)
     if why:
@@ -169,7 +173,12 @@ def _answer(tool, args, pid, marks):
     wrong = appagents._errors(args, schema["inputSchema"], schema["inputSchema"])
     if wrong:
         return False, f"Not done: {wrong[0]}"
+    if marks.launch_for(pid) is not launch or launch.turn != turn:
+        return False, _TURN_OVER
     got = handle(Call(launch.agent, launch.caller, who[1], spec, sets, pid, launch), args)
     if not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str)):
         return False, "Not done: it gave no answer."
+    if marks.launch_for(pid) is not launch or launch.turn != turn:
+        # What it found is for the turn that asked, and that is over.
+        return False, _TURN_OVER
     return got[0] is True, got[1][:TEXT_MAX]

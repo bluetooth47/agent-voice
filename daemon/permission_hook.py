@@ -25,6 +25,7 @@ import json
 import re
 import os
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -1611,18 +1612,55 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # person could say yes to makes sense there.
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
-              "app-index": "the index of your files"}
-#: The commands and modules only the settings page runs, named by any agent.
-_STORE_MODULES = re.compile(
-    r"(?<![\w-])(?:" + _STORE_NAMES + r")"
-    r"(?:\.py(?![\w-])|(?= ?(?:import|$))|\.\w)")
+              "app-index": "the index of your files",
+              "prompts": "what your agents are told, with what you chose for them"}
+#: The modules behind the settings page, named by any agent.
+_STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"change(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
 _STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index)(?=/|$)")
 
 
 def _stores() -> list[Path]:
-    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR]
+    """The two folders, and the one the programs' own prompts are handed over
+    in (adapters/base.prompt_file): an application agent's ends with what the
+    person chose for it."""
+    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, RUNTIME_DIR / "prompts"]
+
+
+def _second_name(form: str) -> str:
+    """The store that holds the file `form` under another name too ("" when
+    none does): a hard link has no path that leads back. Only a file with more
+    than one name is looked for."""
+    try:
+        st = os.stat(form)
+    except OSError:
+        return ""
+    if st.st_nlink < 2 or not stat.S_ISREG(st.st_mode):
+        return ""
+    return next((d.name for d in _stores() if (st.st_dev, st.st_ino) in _linked(d)), "")
+
+
+def _linked(folder: Path) -> set[tuple[int, int]]:
+    """The files under `folder` that have a second name somewhere. Raises
+    _Unjudged past 4096 entries."""
+    out, seen, todo = set(), 0, [str(folder)]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as it:
+                for e in it:
+                    seen += 1
+                    if seen > 4096:
+                        raise _Unjudged("Agent Voice's private files are too many to check")
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(e.path)
+                        continue
+                    st = e.stat(follow_symlinks=False)
+                    if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+                        out.add((st.st_dev, st.st_ino))
+        except OSError:
+            continue
+    return out
 
 
 def _in_folder(form: str, folder: Path) -> bool:
@@ -1684,8 +1722,15 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
                     for d in _stores():
                         if _in_folder(form, d):
                             return d.name, f"this reaches {STORE_SAID[d.name]} ({path[:200]})"
+                    other = _second_name(form)
+                    if other:
+                        return other, (f"this is another name for a file in {STORE_SAID[other]} "
+                                       f"({path[:200]})")
         if tool_name in SEARCHES:
             for d in _stores():
+                if _linked(d):
+                    return d.name, (f"a file in {STORE_SAID[d.name]} has a second name somewhere, "
+                                    "so no search can be told not to reach it")
                 where = _folder_search(tool_name, tool_input, cwd, d)
                 if where:
                     return d.name, (f"this search would reach {STORE_SAID[d.name]} from "
@@ -2965,6 +3010,14 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             rule = v.rule if isinstance(v.rule, str) and v.rule else "?"
             pattern = v.pattern if isinstance(v.pattern, str) else ""
             return f"{reason} (rule {rule}" + (f", pattern {pattern})" if pattern else ")")
+        want = spec.get("ignoreSha")
+        if want:
+            # Format 2 approves the ignore file's bytes: what was just judged by
+            # is held to them, so a list changed since the gate read it is no list.
+            import hashlib
+            with open(ignore, "rb") as f:
+                if hashlib.sha256(f.read(1 << 20)).hexdigest() != want:
+                    return "its list of private paths changed while this was being checked"
         return ""
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
         return f"the excluded-paths check failed ({type(e).__name__}), so nothing was read"
@@ -4154,8 +4207,9 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     """Return (decision, reason). decision is 'allow' or 'deny'. `cwd` is the
     folder the tool runs in as Claude Code reports it (the hook's input),
     None when nobody reported one; only the excluded-paths check reads it."""
-    global _GATE_SEEN, _CODE
+    global _GATE_SEEN, _CODE, _CWD_SEEN
     _CODE = ""
+    _CWD_SEEN = cwd
     tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process
     # launched as an application agent with a caller that is absent, empty,
@@ -4190,6 +4244,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     store, store_why = private_store_check(tool_name, tool_input, cwd)
     if gate is not None and not store:
         store_why = _page_only(tool_name, tool_input) if isinstance(tool_input, dict) else ""
+    if store == "app-index" and gate is None and tool_name in PATH_SCOPED:
+        store = "app-agents"                # a write there is asked about, a read never
     if store_why and (gate is not None or store == "app-index"):
         if not (gate is not None and store == "?"):
             return _store_denial(store_why)
@@ -4283,7 +4339,11 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
                         "does not take. Nothing was run.")
     if store:
         # A voice agent and what the person chose: a card at every level, never
-        # covered by "allow all in this chat".
+        # covered by "allow all in this chat" -- unless its tool server is off,
+        # which no yes to a card switches on.
+        why = refused_found()
+        if why:
+            return "deny", why
         return _ask(tool_name, tool_input, note=store_why, session="")
     if gate is None and tool_name in READ_ONLY and settings()[0] == "trusted":
         # A Trusted voice agent's reads reach the hook only so the trash
@@ -4476,6 +4536,27 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     return _ask(tool_name, tool_input, session=session)
 
 
+#: The folder the tool being decided on runs in (decide() sets it), for the
+#: checks repeated once a card is answered.
+_CWD_SEEN = None
+
+
+def _no_longer(tool_name, tool_input) -> str:
+    """Why an application agent may not make this call after all, now that
+    the person has said yes to it: everything that refuses outright, asked
+    again of its approval and its choices as they are this moment. A setting
+    turned while the card was up wins over the yes. "" for any other agent."""
+    gate = _app_gate()
+    if gate is None:
+        return ""
+    if gate.refusal:
+        return gate.refusal
+    return (tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
+            or exclusion_refusal(tool_name, tool_input, gate, _CWD_SEEN)
+            or rules_refusal(tool_name, tool_input, gate, _CWD_SEEN)
+            or undeclared(tool_name, tool_input, gate))
+
+
 def _ask(tool_name: str, tool_input: dict, note: str = "",
          session: str = "", announce: bool = False) -> tuple[str, str]:
     """Put the question on screen and wait for an answer.
@@ -4573,7 +4654,7 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
         # The gate again, now the answer is in (E2a review): a revoke, an
         # edit or a settings change while the card was up wins over a yes
         # given to the agent as it was.
-        why = app_refusal()
+        why = _no_longer(tool_name, tool_input)
         if why:
             return "deny", why
         # This one is allowed whatever happens next; the grant only saves

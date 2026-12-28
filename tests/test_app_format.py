@@ -93,6 +93,16 @@ def test_a_part_this_version_lacks_is_a_warning_and_nothing_of_it_is_passed_on(w
     assert "dial" not in read.values and "dial" not in appsettings.told(a.page, read)
 
 
+def test_an_unknown_part_provides_nothing_a_known_one_needs(world):
+    """Mutation: _does_needs reading the raw parts."""
+    def page(s):
+        s["sections"][1]["parts"][1] = {"part": "dial", "key": "open", "label": "A dial",
+                                        "does": "files.open"}
+        s["sections"][1]["parts"][2].pop("needs")
+    put(world, "visualizer", page=page)
+    assert "files.open" in agent_now(world, "visualizer").problems[0]
+
+
 @pytest.mark.parametrize("name", sorted(WARN))
 def test_the_warning_cases(world, name):
     folder = put(world, WARN[name]["agent"])

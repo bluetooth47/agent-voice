@@ -239,8 +239,8 @@ def _part_rules(p: dict, section: dict, raw: dict, page: Page, manifest: dict, t
         if "needs" in p:
             out.append(f"the rule {rule} is on a part with needs, which could hide it")
         out += _rule_needs(rule, p, manifest, tools)
-    if kind == "picture" and "paths.write" not in {q.get("rule") for s in raw["sections"]
-                                                    for q in s["parts"]}:
+    if kind == "picture" and "paths.write" not in {q.get("rule") for s in raw["sections"] for q
+                                                    in s["parts"] if q["part"] in KNOWN_PARTS}:
         out.append("a picture needs a folder with the rule paths.write")
     does = p.get("does")
     if does is not None:
@@ -289,8 +289,8 @@ def _rule_needs(rule: str, p: dict, manifest: dict, tools) -> list[str]:
 
 
 def _does_needs(does, kind, per_item, raw, manifest, tools) -> str:
-    here = {p.get("does") for s in raw["sections"] for p in s["parts"]}
-    rules = {p.get("rule") for s in raw["sections"] for p in s["parts"]}
+    known = [p for s in raw["sections"] for p in s["parts"] if p["part"] in KNOWN_PARTS]
+    here, rules = {p.get("does") for p in known}, {p.get("rule") for p in known}
     ok = {"index.rebuild": "index" in tools, "notify.test": per_item and "watch" in tools,
           "watch.list": "watch" in tools, "notes.place": manifest.get("notes") == "write",
           "files.open": "paths.write" in rules, "files.screen": "files.open" in here,
@@ -303,11 +303,10 @@ def _does_needs(does, kind, per_item, raw, manifest, tools) -> str:
             "files.open": "needs a folder with the rule paths.write",
             "files.screen": "needs files.open", "asks.allow": "needs asks",
             "changes.allow": "needs a declared edit change, and no tool that could go round it"}
-    if does == "notes.place" and next(p for s in raw["sections"] for p in s["parts"]
-                                      if p.get("does") == does).get("from") != "note-places":
+    of = {p.get("does"): p.get("from") for p in known}
+    if does == "notes.place" and of[does] != "note-places":
         return "goes with note-places"
-    if does == "files.screen" and next(p for s in raw["sections"] for p in s["parts"]
-                                       if p.get("does") == does).get("from") != "monitors":
+    if does == "files.screen" and of[does] != "monitors":
         return "goes with monitors"
     return "" if ok.get(does) else need.get(does, "is not something Agent Voice does")
 
@@ -564,6 +563,32 @@ def _read_saved(agent_id: str, name: str) -> bytes | None:
         os.close(fd)
 
 
+def _identity(agent_id, name: str) -> str:
+    """What is at a saved file's place now, for one that cannot be read: a
+    yes to throwing one away is not a yes to throwing away another. "missing"
+    when nothing is."""
+    def said(st) -> str:
+        return (f"{st.st_dev} {st.st_ino} {st.st_mode} {st.st_nlink} {st.st_size} "
+                f"{st.st_mtime_ns} {st.st_ctime_ns}")
+    try:
+        fd = _folder(agent_id)
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, appagents.Refused):
+        try:
+            return "folder " + said(os.lstat(root() / str(agent_id)))
+        except (OSError, ValueError):
+            return "no folder"
+    try:
+        return said(os.stat(name, dir_fd=fd, follow_symlinks=False))
+    except FileNotFoundError:
+        return "missing"
+    except OSError as e:
+        return f"unreadable {e.errno}"
+    finally:
+        os.close(fd)
+
+
 def _write_saved(agent_id: str, name: str, value: dict) -> None:
     """A new file renamed over the old. Raises; nothing changes when it does."""
     data = _encode(value)
@@ -703,11 +728,11 @@ def read(agent_id, page, page_fp) -> Choices:
 
 def _read_choices(agent_id) -> Choices:
     """The file alone, not yet held against a page: ok, missing or unreadable."""
-    mark = ""
+    mark = _identity(agent_id, "choices.json")
     try:
         raw = _read_saved(agent_id, "choices.json")
         if raw is None:
-            return Choices("missing", "its saved choices are missing")
+            return Choices("missing", "its saved choices are missing", mark=mark)
         mark = hashlib.sha256(raw).hexdigest()
         d = appagents._json(raw.decode("utf-8"))
         if not isinstance(d, dict) or not _whole(d.get("version")):
@@ -803,7 +828,7 @@ def _good_item(i) -> bool:
 def items(agent_id) -> Items:
     """The agent's watches. A missing file is none; an unreadable one watches
     nothing and says so."""
-    mark = ""
+    mark = _identity(agent_id, "watches.json")
     try:
         raw = _read_saved(agent_id, "watches.json")
         if raw is None:
@@ -855,8 +880,10 @@ def _save_items(agent_id, live: list, stopped: list) -> None:
 def _bump_items(agent_id) -> None:
     """Every watch's rev up by one, so nothing begun on the old page lands."""
     got = items(agent_id)
-    if got.state == "ok" and got.items:
-        _save_items(agent_id, [{**i, "rev": i["rev"] + 1} for i in got.items], got.stopped)
+    if got.state == "ok" and (got.items or got.stopped):
+        _save_items(agent_id, [{**i, "rev": i["rev"] + 1} for i in got.items],
+                    [{**s, "item": {**s["item"], "rev": s["item"]["rev"] + 1}}
+                     for s in got.stopped])
 
 
 def plain_label(text) -> str:
@@ -1178,6 +1205,7 @@ def _not_there(part, value, cfg, had) -> str:
     """A note or a place that is not one now. What was chosen before may stay."""
     if part["part"] == "note-list":
         import appreport
+        _notes_free()
         known = {s["id"] for s in appreport.note_source(cfg)} | set(had if isinstance(had, list)
                                                                    else ())
         return "" if set(value) <= known else "one of those notes is not there"
@@ -1186,6 +1214,21 @@ def _not_there(part, value, cfg, had) -> str:
         if value not in {s["id"] for s in appreport.place_source(cfg)}:
             return "there is no such agent"
     return ""
+
+
+def _notes_free() -> None:
+    """Raises _Busy when the notes stay locked by something else: this holds
+    the lock every settings change waits for, so it does not wait long."""
+    import agentfs
+    until = time.monotonic() + 1.0
+    while True:
+        try:
+            with agentfs._locked(block=False):
+                return
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise _Busy() from None
+            time.sleep(0.02)
 
 
 def _set(ctx: _Ctx, req: dict) -> dict:
@@ -1326,6 +1369,7 @@ def _loosened(ctx: _Ctx, data: dict | None, keys: dict, values: dict) -> list[di
     if data is None:
         old = {r: (e.get("key") if isinstance(e.get("key"), str) else "", None)
                for r, e in labels.items() if r in appagents.SETTING_RULES}
+    keys = {k: w for k, w in keys.items() if k in parts}     # not what is only remembered
     new = {w["rule"]: k for k, w in keys.items() if w["rule"]}
     for rule, key in new.items():
         if rule in old:
@@ -1366,14 +1410,34 @@ def _loosened(ctx: _Ctx, data: dict | None, keys: dict, values: dict) -> list[di
     return out
 
 
+def had_choices(entries: list) -> bool:
+    """Whether an approval given before means there were choices, so that a
+    missing file was lost. Not only when it plainly was of format 1, or of an
+    agent with no settings file; an entry that does not say so had them."""
+    def none(e) -> bool:
+        was = e.get("approved")
+        if not isinstance(was, dict) or e.get("rules"):
+            return False
+        return type(was.get("manifest")) is int and (
+            was["manifest"] == 1 and "rules" not in e
+            or was["manifest"] == 2 and "settings" not in was)
+    return not all(map(none, entries))
+
+
 def _start(ctx: _Ctx, req: dict) -> dict:
+    if not ctx.entries:
+        # A first approval, or one after a revoke, which ends every watch: any
+        # still here is one it could not end.
+        got = items(ctx.id)
+        if got.items or got.stopped:
+            _save_items(ctx.id, [], [])
     file = _read_choices(ctx.id)
     if ctx.page is None:
         return _start_without_page(ctx, req, file)
     if file.state == "unreadable":
         return no("unreadable")
     if file.state == "missing":
-        if any("rules" in e for e in ctx.entries):
+        if had_choices(ctx.entries):
             return no("missing")
         keys, values = _defaults(ctx.page)
         _save_choices(ctx.id, 1, ctx.page_fp, keys, values)
@@ -1412,15 +1476,31 @@ def _settled(ctx: _Ctx, data: dict) -> tuple[dict, dict]:
     for key, w in data["keys"].items():
         # Kept and ignored, so a setting that comes back has its value. Never a
         # rule or a switch with a job: those are only ever the page's own.
-        if key not in keys and not w["rule"] and not w["does"] and key in data["values"]:
+        # But a switch that was off over something the agent cannot do for now is
+        # remembered, or the ability would come back switched on and unasked.
+        off = w["does"] in _GATE_SAID and data["values"].get(key) is False \
+            and does_part(ctx.page, w["does"]) is None \
+            and not _still_able(w["does"], ctx.agent.manifest)
+        if key not in keys and not w["rule"] and (off or not w["does"]) and key in data["values"]:
             keys[key], values[key] = w, data["values"][key]
     return keys, values
 
 
 def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
-    """The agent has no settings file now. If it had one, its rules go."""
+    """The agent has no settings file now. If it had one, that is asked about
+    a second time, with whatever it held the agent to. Once approved without
+    one, there is nothing left to loosen."""
     data = file.data if file.state == "ok" else None
-    loosens = _loosened(ctx, data, {}, {})
+    had = [e["approved"].get("settings") if isinstance(e.get("approved"), dict) else "?"
+           for e in ctx.entries]
+    loosens = []
+    if any(had) or (not had and file.state != "missing"):
+        loosens = [_row("", "Its settings page", next((h for h in had if h and h != "?"), None),
+                        None), *_loosened(ctx, data, {}, {})]
+        if data is None:
+            # Whether a switch over these was off cannot be told any more.
+            loosens += [_row("", said, None, None) for does, said in _GATE_SAID.items()
+                        if _still_able(does, ctx.agent.manifest)]
     if loosens:
         again = _ask_again(ctx, req, loosens, "", file.mark)
         if again:
