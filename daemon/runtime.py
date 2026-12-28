@@ -726,6 +726,9 @@ class Config:
     def __init__(self) -> None:
         self._stamps: tuple = ()
         self._values: dict = dict(DEFAULTS)
+        #: The same as saved, before what the person did not confirm was left
+        #: out of it (hold.counting).
+        self._saved: dict | None = None
         self.source = "defaults"
         self.reload()
 
@@ -816,7 +819,8 @@ class Config:
 
     def reload(self) -> bool:
         """True if anything on disk changed since the last read."""
-        stamps = (self._stamp(SHELL_JSON), self._stamp(config_toml()))
+        import hold
+        stamps = (self._stamp(SHELL_JSON), self._stamp(config_toml()), hold.stamp())
         if stamps == self._stamps:
             return False
         self._stamps = stamps
@@ -825,11 +829,23 @@ class Config:
         merged.update(self._from_toml())
         widget = self._from_shell_json()
         merged.update(widget)
+        # From either file: what was not confirmed on a page does not count.
+        self._saved, merged = merged, hold.counting(merged)
         changed = merged != self._values
         self._values = merged
         self.source = f"shell.json[{PLUGIN_ID}]" if widget else (
             "agentvoice.toml" if config_toml().exists() else "defaults")
         return changed
+
+    def saved(self, key: str):
+        """A setting as it is saved, held changes included: only for reading
+        one to write it back, never to decide anything by."""
+        return self.saved_values().get(key, DEFAULTS.get(key))
+
+    def saved_values(self) -> dict:
+        # A test that sets _values itself saved just those.
+        got = getattr(self, "_saved", None)
+        return self._values if got is None else got
 
     def __getitem__(self, key: str):
         # The bar schema has no float type, so confidence travels as a whole
@@ -1758,7 +1774,20 @@ class Config:
             return None
         if view.home is None:
             return None
-        return _app_spec_from(agent, entry, view.home, self.app_settings(agent))
+        import hold
+        settings = self.app_settings(agent)
+        judged = hold.judge(agent_id, entry, settings.pop("powers", None))
+        if not judged.ok:
+            return None
+        return _app_spec_from(agent, hold.effective(entry, judged), view.home, settings)
+
+    def app_hold(self, agent, entry):
+        """What is held of the application agent `agent`'s approval `entry`
+        (hold.Judged), read now; None when there is no approval."""
+        import hold
+        if entry is None or agent is None or not agent.ok:
+            return None
+        return hold.judge(agent.id, entry, self.app_settings(agent).get("powers"))
 
     def app_agents(self) -> list[dict]:
         """The application agents approved now, each as agent_by_id gives it
@@ -1813,7 +1842,10 @@ class Config:
         why = appagents.approval_refusal(agent, self._values.get("appAgentApprovals"), launched)
         if why:
             return _home_reason(why, view)
-        return "" if self._app_spec(agent_id, view) is not None else "it is not approved"
+        if self._app_spec(agent_id, view) is not None:
+            return ""
+        held = self.app_hold(agent, view.entries.get(agent_id))
+        return (held.why if held is not None and not held.ok else "") or "it is not approved"
 
     def app_ids(self) -> tuple[frozenset, frozenset]:
         """(`apps`, `held`) for crew_links (G1 item 16), read now: the ids of
@@ -1878,14 +1910,15 @@ class Config:
         {rule: value}. Read from disk on every call, never through the
         daemon's cache: the file changes with no setting changing."""
         if agent.page is None:
-            return {"why": "", "rev": 0, "values": {}, "rules": {}}
+            return {"why": "", "rev": 0, "values": {}, "rules": {}, "powers": {}}
         import appsettings
+        import hold
         got = appsettings.read(agent.id, agent.page, (agent.parts or {}).get("settings", ""))
         if got.state != "ok":
             return {"why": got.why or "its choices cannot be used", "rev": got.rev,
-                    "values": {}, "rules": {}, "told": ""}
+                    "values": {}, "rules": {}, "told": "", "powers": None}
         return {"why": "", "rev": got.rev, "values": got.values, "rules": got.rules,
-                "told": appsettings.told(agent.page, got)}
+                "told": appsettings.told(agent.page, got), "powers": hold.powers(agent.page, got)}
 
     def caller_refusal(self, word: str | None) -> str:
         """Why `word` is not a caller an application agent may be launched
@@ -2549,6 +2582,7 @@ def _app_spec_from(agent, entry: dict, home: Path, settings: dict) -> dict:
                              lambda v: bool(_PROGRAM.fullmatch(v)))
     suggest = _suggested_for(suggest, program)
     told = settings.pop("told", "")
+    settings.pop("powers", None)
     return {
         "kind": "app",
         "id": agent.id,
@@ -4137,6 +4171,23 @@ def granted_now(entry, manifest: dict) -> tuple[str, str]:
     return program, appagents.level_on(program, level)
 
 
+def held_entry(agent, saved, judged) -> dict | None:
+    """The approval entry as the page is shown it: as far as it counts. Of one
+    that is held, what the person last confirmed; with nothing confirmed, no
+    more than that it is there, at Ask."""
+    import hold
+    if saved is None or judged is None:
+        return saved
+    if judged.ok:
+        return hold.effective(saved, judged)
+    free = {k: saved[k] for k in hold.FREE if k in saved}
+    was = hold.recorded_entry(agent.id)
+    if was is not None:
+        return {**was, **free}
+    return {**{k: saved[k] for k in ("id", "fingerprint", "alsoLoads", "at") if k in saved}, **free,
+            "level": "ask"}
+
+
 def _app_report(cfg: "Config", page: bool = False) -> dict:
     """`app list --json`. `page`: for the settings page, with what only the
     person may see (appreport); any other listing leaves that empty."""
@@ -4145,6 +4196,7 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
     import appsettings
     import crew_links
     import focused
+    import held_report
     view = cfg.app_view()
     apps, held = cfg.app_ids()
     try:
@@ -4156,13 +4208,18 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
     voice_ids = cfg._app_taken(leftover=False)["ids"] - {"main"}
     out = {"version": APP_LIST_VERSION, "folder": str(app_agents_dir()),
            "readable": not view.why, "why": view.why, "ceiling": appagents.CEILING,
-           "shared": appreport.shared(cfg, page), "agents": [], "refused": []}
+           "shared": appreport.shared(cfg, page), "hold": held_report.top(cfg, page),
+           "agents": [], "refused": []}
     more = appreport.Reporter(cfg, page)
     for agent in view.listing.agents:
         if not _AGENT_ID.fullmatch(agent.id):
             out["refused"].append({"folder": agent.id, "why": (agent.problems or ["refused"])[0]})
             continue
-        entry = view.entries.get(agent.id)
+        saved = view.entries.get(agent.id)
+        judged = cfg.app_hold(agent, saved)
+        # What counts of it: every line below, and what Approve carries over,
+        # is made from this and never from the saved entry as it is.
+        entry = held_entry(agent, saved, judged)
         m = agent.manifest if agent.ok or isinstance(agent.manifest, dict) else None
         spec = cfg._app_spec(agent.id, view)
         stored_fp = entry.get("fingerprint") if isinstance(entry, dict) else None
@@ -4172,6 +4229,9 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
             why = "; ".join(_with_clash(agent, voice_ids)[:4]) or "it cannot be read"
         elif spec is not None:
             state, why, changed = "approved", "", []
+        elif judged is not None and not judged.ok \
+                and not appagents.approval_refusal(agent, approvals):
+            state, why, changed = "approved", judged.why, []
         elif entry is not None and agent.fingerprint and stored_fp \
                 and stored_fp != agent.fingerprint:
             state, changed = "changed", _changed_parts(agent, entry)
@@ -4217,6 +4277,8 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
             start_why = also_loads_refusal(spec, view.home)
         words = m or agent.told
         approved_copy = entry.get("approved") if isinstance(entry, dict) else None
+        if approved_copy is None and state == "approved":
+            approved_copy = m
         # What Approve writes into the entry exactly as shown (G1 item 2): the
         # manifest as fingerprinted (the same read), the per-file parts, and
         # the definition fingerprint of each found tool it names.
@@ -4240,7 +4302,7 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
             # What a focused agent's program said it did, newest last.
             "did": focused.read(agent.id)[-12:] if backend["focused"] else [],
             "alsoLoads": also,
-            **more.row(agent, entry, state, why, backend, start_why)})
+            **more.row(agent, entry, state, why, backend, start_why, saved, judged)})
     return out
 
 
@@ -4945,8 +5007,9 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
         return refuse(f"{agent_id} is a reserved id, never an application agent's")
     if any(s["id"] == agent_id for s in cfg._agents()[2]):
         return refuse(f"{agent_id} is a voice agent; remove it on Agents → Advanced")
-    approvals = cfg["appAgentApprovals"]
-    links_raw, quarantine_raw = cfg["crewLinks"], cfg["crewQuarantine"]
+    # As saved: these are written back, held changes and all.
+    approvals = cfg.saved("appAgentApprovals")
+    links_raw, quarantine_raw = cfg.saved("crewLinks"), cfg.saved("crewQuarantine")
     if not isinstance(approvals, list):
         return refuse("appAgentApprovals is not a list; fix it on the Application Agents tab")
     if not isinstance(links_raw, list):
@@ -4992,8 +5055,8 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
         now = Config()
         if not now.settings_readable():
             return _refuse_partial(err, i, writes, "the settings can't be read now")
-        current = (_canon(now["appAgentApprovals"]), _canon(now["crewLinks"]),
-                   _canon(now["crewQuarantine"]))
+        current = tuple(_canon(now.saved(k)) for k in ("appAgentApprovals", "crewLinks",
+                                                       "crewQuarantine"))
         if current != expect:
             return _refuse_partial(err, i, writes,
                                   "the crew links or the approvals changed outside Settings "
@@ -5016,6 +5079,10 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
         if stopped:
             print(f"agentvoice: {agent_id}: {stopped}. Its approval is gone, so none of them "
                   f"reports; run `agentvoice app revoke {agent_id}` again", file=err)
+    import hold
+    forgot = hold.forget(agent_id)
+    if forgot:
+        print(f"agentvoice: {agent_id}: {forgot}", file=err)
     # Off every note shared with it, whether or not it had an approval, a
     # link or a folder. Not possible: what was revoked stays so, it is said,
     # and _leftover_ids refuses the id until it is.
@@ -5085,7 +5152,7 @@ def _still_there(agent_id: str) -> str:
     now = Config()
     if not now.settings_readable():
         return "the settings can't be read now, so whether it is gone cannot be told"
-    approvals, links = now["appAgentApprovals"], now["crewLinks"]
+    approvals, links = now.saved("appAgentApprovals"), now.saved("crewLinks")
     if not isinstance(approvals, list) or not isinstance(links, list):
         return "the approvals or the crew links are not lists now"
     left = []

@@ -1,0 +1,953 @@
+"""Hold and show: what the person did not confirm on Agent Voice's own pages
+waits (the app agents v2 contract, section 5).
+
+The settings file, the saved choices and the key they are sealed with belong
+to the account a Trusted agent runs as, so what they say proves nothing about
+who wrote it. Agent Voice keeps its own record of what the person last
+confirmed, and compares what is saved with it at every reading. New or looser
+is held; tighter counts at once, and the record follows it down (`lower`).
+
+    held_settings.py    voice agents, links, tool switches: `counting`
+    here                application agents (`judge`), the shared "never touch"
+                        list (`shared`), the record, the page's requests, the
+                        notice
+
+What this does not do is in LIMIT, and the page says it. The record carries no
+seal: one made with a key of the same account would look like a lock and be
+none.
+
+Every way of not knowing is "held": no record, one that cannot be read, a
+shape that is not ours, a grant it does not name, an error in here.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import secrets
+import stat
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import appagents
+import held_settings
+import paths
+from held_settings import LEVELS
+
+BYTES_MAX = 8 * 1024 * 1024
+#: How long a write the page said it is about to make may take to arrive.
+ARRIVE_S = 30.0
+LOCK_WAIT_S = 2.0
+#: What of an approval entry is a preference: no power comes with it.
+FREE = ("listen", "model", "effort")
+#: Compared by themselves, not as part of "the same approval".
+APART = ("level", "askAnyway")
+#: Switches that keep an application agent from something while they are off.
+GATES = ("asks.allow", "changes.allow")
+NEVER = "never"
+
+LIMIT = ("This stops a change made behind your back from taking effect unseen. It does not stop "
+         "an agent that forges Agent Voice's own record of what you confirmed, or one that clicks "
+         "the confirm button itself.")
+NOTICE = "Agent Voice is holding a change. Open Application Agents."
+WAITING = "Waiting for you to confirm a change made outside this page."
+
+_FP = re.compile(r"[0-9a-f]{32}")
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+
+
+class Judged:
+    """`ok`: the approval counts, at `level` and with `ask_anyway`. `changes`
+    is what is held, also when `ok`: a raised level alone leaves the agent
+    running at the recorded one. `digest` names exactly this, for a yes."""
+    __slots__ = ("ok", "why", "level", "ask_anyway", "changes", "digest")
+
+    def __init__(self, ok=False, why="", level="ask", ask_anyway=False, changes=(), digest=""):
+        self.ok, self.why, self.level = ok, why, level
+        self.ask_anyway, self.changes, self.digest = ask_anyway, list(changes), digest
+
+
+class Unreadable(Exception):
+    pass
+
+
+# --- the record ------------------------------------------------------------------------
+
+def folder() -> Path:
+    return paths.DATA_DIR / "confirmed"
+
+
+def _canon(value) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _good_grant(g) -> bool:
+    return (isinstance(g, dict) and set(g) == {"entry", "powers"} and isinstance(g["entry"], dict)
+            and isinstance(g["powers"], dict) and g["entry"].get("level") in LEVELS)
+
+
+def _good(record) -> bool:
+    """Every key we know, in its shape. One we don't is a later Agent Voice's:
+    kept as it is, and it grants nothing here."""
+    return (isinstance(record, dict) and {"version", "agents", "never", "grants"} <= set(record)
+            and type(record["version"]) is int and record["version"] == 1
+            and isinstance(record["agents"], dict)
+            and all(_ID.fullmatch(k) and _good_grant(g) for k, g in record["agents"].items())
+            and isinstance(record["never"], list)
+            and all(isinstance(p, str) for p in record["never"])
+            and isinstance(record["grants"], dict)
+            and all(":" in k for k in record["grants"]))
+
+
+def load() -> dict | None:
+    """The record, None when there is none yet. Raises Unreadable for one that
+    is not plainly ours, which is never "nothing recorded"."""
+    try:
+        fd = os.open(str(folder()), appagents._O_DIR)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise Unreadable(type(e).__name__) from None
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            raise Unreadable("its folder is not private")
+        try:
+            st = os.stat("record.json", dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 \
+                or stat.S_IMODE(st.st_mode) != 0o600:
+            raise Unreadable("it is not a private file")
+        got = appagents._json(appagents._read("record.json", fd, BYTES_MAX, "record.json")
+                              .decode("utf-8"))
+    except Unreadable:
+        raise
+    except Exception as e:  # noqa: BLE001 -- whatever stopped it, it was not read
+        raise Unreadable(type(e).__name__) from None
+    finally:
+        os.close(fd)
+    if not _good(got):
+        raise Unreadable("it is not one Agent Voice wrote")
+    return got
+
+
+def stamp() -> tuple:
+    """Changes whenever the record does, for whoever keeps a reading."""
+    try:
+        st = os.lstat(folder() / "record.json")
+        return st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode
+    except OSError:
+        return ()
+
+
+def _made() -> int:
+    """The record's folder, made when it is not there, opened."""
+    paths.private_dir(paths.DATA_DIR)
+    try:
+        os.mkdir(folder(), 0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(str(folder()), appagents._O_DIR)
+    try:
+        if os.fstat(fd).st_uid != os.getuid():
+            raise OSError("the record's folder is not this account's")
+        os.fchmod(fd, 0o700)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _save(record: dict) -> None:
+    data = _canon(record).encode("utf-8")
+    if len(data) > BYTES_MAX or not _good(json.loads(data)):
+        raise OSError("that is no record")
+    fd = _made()
+    tmp = f".record.{secrets.token_hex(6)}"
+    try:
+        out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                      0o600, dir_fd=fd)
+        try:
+            with os.fdopen(out, "wb") as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.rename(tmp, "record.json", src_dir_fd=fd, dst_dir_fd=fd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except OSError:
+                pass
+            raise
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class _Busy(Exception):
+    pass
+
+
+@contextmanager
+def _locked():
+    """The record's own lock. Taken after appsettings', never before it."""
+    top = _made()
+    try:
+        fd = os.open(".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+                     | os.O_NONBLOCK, 0o600, dir_fd=top)
+    finally:
+        os.close(top)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("the lock is not a file")
+        until = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    raise _Busy() from None
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _for_a_yes() -> dict:
+    """The record a yes is added to. One that cannot be read is set aside,
+    never deleted, and a new one begun: everything else in it stays held."""
+    try:
+        got = load()
+    except Unreadable:
+        where = folder() / "record.json"
+        if os.path.lexists(where):
+            os.rename(where, folder() / f"record.json.bad-{int(time.time())}-"
+                                        f"{secrets.token_hex(2)}")
+        got = None
+    return got or {"version": 1, "agents": {}, "never": [], "grants": {}}
+
+
+def _recorded() -> dict | None:
+    """The record, or None when there is none that can be used."""
+    try:
+        return load()
+    except Unreadable:
+        return None
+
+
+# --- voice agents, links and switches -----------------------------------------------------
+
+def counting(values: dict) -> dict:
+    """The settings as read, with everything not confirmed left out of them.
+    Never raises. With no record nothing is confirmed."""
+    try:
+        record = _recorded()
+        return held_settings.counting(values, record["grants"] if record else {})
+    except Exception:  # noqa: BLE001 -- closed
+        return held_settings.nothing(values)
+
+
+# --- application agents ---------------------------------------------------------------------
+
+def powers_of(page, values: dict) -> dict:
+    """What these saved values let an agent do: each rule's, and each switch
+    that keeps it from something."""
+    if page is None:
+        return {}
+    import appsettings
+    out = {rule: values[part["key"]] for rule, part in appsettings.rule_parts(page).items()}
+    out.update({part["does"]: values[key] for key, part in appsettings.settable(page).items()
+                if part.get("does") in GATES})
+    return out
+
+
+def powers(page, choices) -> dict | None:
+    """powers_of what is saved; None when the choices cannot be used, which
+    stops the agent by itself."""
+    if page is None:
+        return {}
+    return powers_of(page, choices.values) if choices.state == "ok" else None
+
+
+def _looser(power: str, was, now) -> bool:
+    if power in GATES:
+        return was is not True and now is not False
+    import appsettings
+    return appsettings.looser(power, was, now)
+
+
+def _rank(level) -> int:
+    return LEVELS.index(level) if level in LEVELS else 0
+
+
+def _base(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k not in FREE + APART}
+
+
+def _row(what: str, was, now, power: str = "") -> dict:
+    return {"what": what, "power": power, "was": was, "now": now}
+
+
+#: The parts of an entry by the name the page has for them.
+_PART = {"fingerprint": "files", "parts": "files", "program": "program", "detected": "tools"}
+
+
+def _compare(entry: dict, now: dict | None, grant: dict | None) -> tuple[list, list]:
+    """(what stops the agent, what only does not count)."""
+    level = LEVELS[_rank(entry.get("level"))]
+    if grant is None:
+        return [_row("approval", None, level)], []
+    was, stops, spared = grant["entry"], [], []
+    a, b = _base(was), _base(entry)
+    for key in sorted(set(a) | set(b)):
+        if key not in a or key not in b or _canon(a[key]) != _canon(b[key]):
+            said = key == "program"
+            row = _row(_PART.get(key, "approval"), a.get(key) if said else None,
+                       b.get(key) if said else None)
+            if row not in stops:
+                stops.append(row)
+    if now is not None:
+        had = grant["powers"]
+        for p in sorted(set(had) | set(now)):
+            # One there and not here is a rule that went, or one never seen.
+            if p not in now or p not in had or _looser(p, had[p], now[p]):
+                stops.append(_row("rule", had.get(p), now.get(p), p))
+    if _rank(level) > _rank(was["level"]):
+        spared.append(_row("level", was["level"], level))
+    if entry.get("askAnyway") is not None \
+            and _canon(entry["askAnyway"]) != _canon(was.get("askAnyway")):
+        spared.append(_row("ask-anyway", False, True))
+    return stops, spared
+
+
+def _digest(*what) -> str:
+    return hashlib.sha256(_canon(what).encode()).hexdigest()[:32]
+
+
+def judge(agent_id, entry, now) -> Judged:
+    """Whether the saved approval `entry` counts, with the `powers` there are
+    now. Never raises: what cannot be judged is held."""
+    try:
+        if not isinstance(entry, dict) or entry.get("id") != agent_id:
+            return Judged(why="you have not approved it")
+        record = _recorded()
+        grant = record["agents"].get(agent_id) if record else None
+        stops, spared = _compare(entry, now, grant)
+        digest = _digest("app", agent_id, {k: v for k, v in entry.items() if k not in FREE}, now,
+                         grant)
+        if stops:
+            return Judged(False, WAITING, changes=stops + spared, digest=digest)
+        level = LEVELS[min(_rank(entry.get("level")), _rank(grant["entry"]["level"]))]
+        ask = entry.get("askAnyway") is not None \
+            and not any(r["what"] == "ask-anyway" for r in spared)
+        return Judged(True, "", level, ask, spared, digest)
+    except Exception as e:  # noqa: BLE001 -- held, never open
+        return Judged(why=f"whether you confirmed it could not be checked ({type(e).__name__})")
+
+
+def effective(entry: dict, judged: Judged) -> dict:
+    """The saved entry, as far as it counts."""
+    out = {**entry, "level": judged.level}
+    if not judged.ask_anyway:
+        out.pop("askAnyway", None)
+    return out
+
+
+def recorded_entry(agent_id) -> dict | None:
+    """The approval entry the person last confirmed, None when there is none."""
+    try:
+        record = _recorded()
+        return record["agents"][agent_id]["entry"] if record else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# --- the shared list ------------------------------------------------------------------------
+
+def _gone(was: list, entries: list) -> list:
+    import appsettings
+    out = []
+    for p in was:
+        try:
+            if not appsettings.covered(p, entries):
+                out.append(p)
+        except Exception:  # noqa: BLE001 -- unsure: it still counts
+            out.append(p)
+    return out
+
+
+def shared(entries) -> tuple[list | None, list]:
+    """(the shared "never touch" list that counts, the entries that went from
+    it unconfirmed, which still count). None: the setting is no list, so
+    nothing can be told. With no record, what went cannot be known; the page
+    says the record is gone."""
+    if not isinstance(entries, list) or not all(isinstance(p, str) for p in entries):
+        return None, []
+    record = _recorded()
+    gone = _gone(record["never"], entries) if record and record["never"] else []
+    return list(entries) + gone, gone
+
+
+# --- what the daemon remembers until a write arrives -----------------------------------
+
+_guard = threading.Lock()
+#: setting -> {"until", "now": what will be written, "slots": {slot: (before, after)}}.
+_arriving: dict = {}
+#: agent id -> the powers the person's own request just saved, for an agent
+#: the record does not name yet: `start` comes before its approval is written.
+_said_yes: dict = {}
+
+
+def _slot_get(record: dict, slot):
+    where, name = slot
+    return record["never"] if where == "never" else record[where].get(name)
+
+
+def _slot_set(record: dict, slot, value) -> None:
+    where, name = slot
+    if where == "never":
+        record["never"] = value or []
+    elif value is None:
+        record[where].pop(name, None)
+    else:
+        record[where][name] = value
+
+
+# --- asked for by the page ---------------------------------------------------------------
+
+def _no(code: str, why: str) -> dict:
+    return {"ok": False, "code": code, "why": why}
+
+
+_STALE = "It changed since this page read it. Look again, then confirm it."
+_SHAPES = {"confirm": {"op", "grants"}, "undo": {"op", "grants"},
+           "about-to": {"op", "key", "was", "now"}}
+
+
+def request(raw, actor) -> dict:
+    """One request of the settings page's (`agentvoice app confirm`). `actor`
+    is who the daemon established it to be, by the kernel's word: anyone but
+    "page" is refused. Never raises."""
+    if actor != "page":
+        return _no("not-page", "This is confirmed on Agent Voice's own pages only.")
+    try:
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        if isinstance(raw, str):
+            raw = appagents._json(raw)
+        op = raw.get("op") if isinstance(raw, dict) else None
+        if not isinstance(op, str) or op not in _SHAPES or set(raw) != _SHAPES[op]:
+            raise ValueError
+        return {"confirm": _confirm, "undo": _undo, "about-to": _about_to}[op](raw)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return _no("bad-value", "That request could not be read, so nothing was changed.")
+    except _Busy:
+        return _no("busy", "Something else is saving. Try again in a moment.")
+    except Exception as e:  # noqa: BLE001 -- nothing is claimed as confirmed
+        return _no("failed", f"It could not be saved ({type(e).__name__}). Look again.")
+
+
+class _Now:
+    """The settings as saved and the agents, read once, past every cache."""
+
+    def __init__(self, cfg=None) -> None:
+        from runtime import Config
+        self.cfg = cfg or Config()
+        self._view = None
+
+    @property
+    def values(self) -> dict:
+        return self.cfg.saved_values()
+
+    @property
+    def view(self):
+        if self._view is None:
+            self._view = self.cfg.app_view()
+        return self._view
+
+    def entry(self, agent_id) -> dict | None:
+        raw = self.values.get("appAgentApprovals")
+        got = [e for e in raw if isinstance(e, dict) and e.get("id") == agent_id] \
+            if isinstance(raw, list) else []
+        return got[0] if len(got) == 1 else None
+
+    def entries(self) -> dict:
+        raw = self.values.get("appAgentApprovals")
+        ids = [e["id"] for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)
+               and _ID.fullmatch(e["id"])] if isinstance(raw, list) else []
+        return {i: self.entry(i) for i in ids if ids.count(i) == 1}
+
+    def powers(self, agent_id) -> dict | None:
+        import appsettings
+        agent = self.view.listing.get(agent_id)
+        if agent is None or not agent.ok:
+            return None
+        return powers(agent.page, appsettings.read(agent_id, agent.page,
+                                                   (agent.parts or {}).get("settings", "")))
+
+    def never_touch(self) -> list | None:
+        import appsettings
+        raw = self.values.get("neverTouch", [])
+        if not isinstance(raw, list) or appsettings.misfit(
+                {"part": "path-list", "key": "neverTouch"}, raw):
+            return None
+        return raw
+
+
+def _grant(entry: dict, now: dict | None) -> dict:
+    kept = {k: v for k, v in entry.items() if k not in FREE}
+    kept["level"] = LEVELS[_rank(entry.get("level"))]
+    return json.loads(_canon({"entry": kept, "powers": now or {}}))
+
+
+def _held_now(now: _Now, record: dict | None) -> dict:
+    """{id: (digest, slot, what a yes records, what it undoes to)} of every
+    held change there is. `record` as the caller read it."""
+    out = {}
+    for agent_id, entry in now.entries().items():
+        may = now.powers(agent_id)
+        got = judge(agent_id, entry, may)
+        if got.changes:
+            out[f"app:{agent_id}"] = (got.digest, ("agents", agent_id), _grant(entry, may), got)
+    never = now.never_touch()
+    gone = shared(never)[1] if never is not None else []
+    if gone:
+        out[NEVER] = (_digest(NEVER, gone, never), ("never", ""), never, gone)
+    grants = record["grants"] if record else {}
+    for item, (saved_now, counts, was) in held_settings.held(now.values, grants).items():
+        out[item] = (_digest(item, saved_now, was), ("grants", item), saved_now, (counts, was))
+    return out
+
+
+def _asked(req: dict, held: dict) -> list[str] | None:
+    """The ids asked about, None when one is not held as the page drew it."""
+    asked = req["grants"]
+    if not isinstance(asked, list) or not 0 < len(asked) <= 4096 \
+            or not all(isinstance(g, dict) and set(g) == {"id", "digest"}
+                       and isinstance(g["id"], str) and isinstance(g["digest"], str)
+                       for g in asked):
+        raise ValueError
+    ids = [g["id"] for g in asked]
+    if len(set(ids)) != len(ids):
+        raise ValueError
+    return ids if all(g["id"] in held and held[g["id"]][0] == g["digest"] for g in asked) else None
+
+
+def _confirm(req: dict) -> dict:
+    with _locked():
+        held = _held_now(_Now(), _recorded())
+        ids = _asked(req, held)
+        if ids is None:
+            return _no("stale", _STALE)
+        record = _for_a_yes()
+        for i in ids:
+            _, slot, value, _ = held[i]
+            _slot_set(record, slot, value)
+        _save(record)
+    _tell(i[4:] for i in ids if i.startswith("app:"))
+    return {"ok": True, "said": "Confirmed."}
+
+
+def _undo(req: dict) -> dict:
+    """What the page is to write for everything to be as it was confirmed. The
+    choices of an application agent are put back here."""
+    import appsettings
+    with appsettings._locked():
+        now, record = _Now(), _recorded()
+        held = _held_now(now, record)
+        ids = _asked(req, held)
+        if ids is None:
+            return _no("stale", _STALE)
+        values, write = now.values, {}
+        back = held_settings.lay(values, {i: held[i][3][0] for i in ids
+                                          if held[i][1][0] == "grants"})
+        write.update({k: v for k, v in back.items() if _canon(v) != _canon(values.get(k))})
+        if NEVER in ids:
+            write["neverTouch"] = values["neverTouch"] + held[NEVER][3]
+        apps = [i[4:] for i in ids if i.startswith("app:")]
+        if apps:
+            entries = []
+            for e in values["appAgentApprovals"]:
+                agent_id = e.get("id") if isinstance(e, dict) else None
+                grant = record["agents"].get(agent_id) if record and agent_id in apps else None
+                if agent_id not in apps:
+                    entries.append(e)
+                elif grant is not None:
+                    entries.append({**grant["entry"], **{k: e[k] for k in FREE if k in e}})
+            for agent_id in apps:
+                if any(r["what"] == "rule" for r in held[f"app:{agent_id}"][3].changes) \
+                        and record and agent_id in record["agents"]:
+                    why = appsettings.put_back(now.view.listing.get(agent_id),
+                                               record["agents"][agent_id]["powers"])
+                    if why:
+                        return _no("failed", why)
+            if _canon(entries) != _canon(values["appAgentApprovals"]):
+                write["appAgentApprovals"] = entries
+    return {"ok": True, "said": "Undone.", "write": write}
+
+
+def _about_to(req: dict) -> dict:
+    """The page is about to save `now` where it had read `was`. What differs
+    is the person's; the rest of what it writes back is not looked at."""
+    key, was, will = req["key"], req["was"], req["now"]
+    if key not in held_settings.GUARDED:
+        raise ValueError
+    with _locked():
+        record = _for_a_yes()
+        if key == "appAgentApprovals":
+            slots, why = _approvals_changed(was, will, record)
+            if why:
+                return _no("stale", why)
+        elif key == "neverTouch":
+            import appsettings
+            if appsettings.misfit({"part": "path-list", "key": key}, will):
+                raise ValueError
+            before = was if isinstance(was, list) else []
+            kept = [p for p in record["never"] if p in will or p not in before]
+            slots = {("never", ""): kept + [p for p in will if p not in kept]}
+        else:
+            slots = {("grants", i): v for i, v in _items_changed(key, was, will).items()}
+        changed = {}
+        for slot, value in slots.items():
+            before = _slot_get(record, slot)
+            if _canon(before) != _canon(value):
+                changed[slot] = (json.loads(_canon(before)), value)
+                _slot_set(record, slot, value)
+        if changed:
+            _expect(key, will, changed)
+            _save(record)
+    if key == "appAgentApprovals":
+        with _guard:
+            for _, agent_id in slots:
+                _said_yes.pop(agent_id, None)
+    return {"ok": True, "said": ""}
+
+
+def _items_changed(key: str, was, will) -> dict:
+    import crew_links
+    parse = {"crewLinks": lambda v: crew_links.parse_links(v, held_settings._MANY)[0],
+             "crewQuarantine": lambda v: crew_links.parse_quarantine(v)[0]}.get(key)
+    if parse and was is not None and parse(was) is None:
+        return {}           # what it was cannot be told, so neither what was changed
+    before = held_settings.items({} if was is None else {key: was})
+    after = held_settings.items({key: will})
+    unsure = held_settings._twice({key: was}) if key == "voiceAgents" else set()
+    return {i: after.get(i) for i in set(before) | set(after)
+            if _canon(before.get(i)) != _canon(after.get(i))
+            and held_settings.who(i) not in unsure}
+
+
+def _approvals_changed(was, will, record: dict) -> tuple[dict, str]:
+    """({slot: grant} for every entry that differs, why it cannot be)."""
+    def by_id(entries) -> dict:
+        got = {}
+        for e in entries if isinstance(entries, list) else ():
+            if isinstance(e, dict) and isinstance(e.get("id"), str) and _ID.fullmatch(e["id"]):
+                if e["id"] in got:
+                    raise ValueError
+                got[e["id"]] = e
+        return got
+    if not isinstance(will, list):
+        raise ValueError
+    old, new, out, now = by_id(was), by_id(will), {}, None
+    for agent_id in set(old) | set(new):
+        a, b = old.get(agent_id), new.get(agent_id)
+        slot = ("agents", agent_id)
+        if b is None:
+            out[slot] = None
+            continue
+        if a is not None and _canon({k: v for k, v in a.items() if k not in FREE}) \
+                == _canon({k: v for k, v in b.items() if k not in FREE}):
+            continue
+        if b.get("level") not in LEVELS:
+            raise ValueError
+        grant = record["agents"].get(agent_id)
+        if a is not None and _canon(_base(a)) == _canon(_base(b)):
+            # Its level or its switch alone. With the rest of it held, that
+            # is not what was looked at, so it goes on waiting.
+            if grant is not None and _canon(_base(grant["entry"])) == _canon(_base(b)):
+                kept = _grant(b, grant["powers"])
+                for field in APART:             # only what was changed
+                    if _canon(a.get(field)) == _canon(b.get(field)):
+                        _set_or_drop(kept["entry"], field, grant["entry"].get(field))
+                out[slot] = kept
+            continue
+        now = now or _Now()
+        agent = now.view.listing.get(agent_id)
+        if agent is None or not agent.ok or agent.fingerprint != b.get("fingerprint"):
+            return {}, _STALE
+        may = now.powers(agent_id)
+        if may is None:
+            return {}, "Its saved choices can't be used, so it can't be approved. Start them " \
+                       "again first."
+        if _unseen(agent_id, agent.page, may, grant):
+            return {}, "Its saved choices were changed outside this page. Confirm or undo that first."
+        out[slot] = _grant(b, may)
+    return out, ""
+
+
+def _set_or_drop(where: dict, key: str, value) -> None:
+    if value is None:
+        where.pop(key, None)
+    else:
+        where[key] = value
+
+
+def _expect(key: str, will, changed: dict) -> None:
+    with _guard:
+        old = _arriving.get(key)
+        slots = dict(old["slots"]) if old else {}
+        for slot, (before, after) in changed.items():
+            # Announced again before the first write arrived: back to before both.
+            slots[slot] = (slots[slot][0] if slot in slots else before, after)
+        _arriving[key] = {"until": time.monotonic() + ARRIVE_S, "now": _canon(will),
+                          "slots": slots}
+
+
+def _defaults(page) -> dict:
+    import appsettings
+    return powers_of(page, appsettings._defaults(page)[1]) if page is not None else {}
+
+
+def _unseen(agent_id, page, may: dict, grant: dict | None) -> list[str]:
+    """The powers in `may` past what the person is known to have agreed to:
+    what they just saved here, the record, or with none the page's defaults."""
+    with _guard:
+        just = _said_yes.get(agent_id)
+    if just is not None and just == _canon(may):
+        return []
+    was = grant["powers"] if grant else _defaults(page)
+    return [p for p in may if p not in was or _looser(p, was[p], may[p])]
+
+
+def _tell(ids) -> None:
+    try:
+        import appservices
+        for i in ids:
+            appservices.changed(i)
+    except Exception:  # noqa: BLE001 -- a service never undoes a yes
+        pass
+
+
+# --- asked for by what writes an application agent's choices -------------------------------
+
+def _named(page) -> dict:
+    """{power: its part of the settings page}."""
+    if page is None:
+        return {}
+    import appsettings
+    return {**appsettings.rule_parts(page),
+            **{p["does"]: p for p in appsettings.settable(page).values() if p.get("does") in GATES}}
+
+
+def unconfirmed(agent_id, page, values: dict) -> list[dict]:
+    """For `start` and `reset`, before they write `values`: what of it goes
+    past what the person confirmed, as rows of `loosens`. So a forged file is
+    never blessed on the way past."""
+    import appsettings
+    record = _recorded()
+    grant = record["agents"].get(agent_id) if record else None
+    was, now, named = grant["powers"] if grant else _defaults(page), powers_of(page, values), \
+        _named(page)
+    return [appsettings._row(named[p]["key"], named[p]["label"], was.get(p), now[p])
+            for p in now if p not in was or _looser(p, was[p], now[p])]
+
+
+def saved(agent_id, now: dict) -> str:
+    """`now` was just written for a request of the person's (the page's, or
+    their yes on a card), under appsettings' lock: it is what they confirmed.
+    Why it was not recorded, or "": then the change waits on the page."""
+    try:
+        with _locked():
+            record = _recorded()
+            if record and agent_id in record["agents"]:
+                record["agents"][agent_id]["powers"] = json.loads(_canon(now))
+                _save(record)
+            else:
+                with _guard:
+                    _said_yes[agent_id] = _canon(now)
+        return ""
+    except Exception as e:  # noqa: BLE001
+        return f"what you confirmed could not be written down ({type(e).__name__})"
+
+
+def forget(agent_id) -> str:
+    """Its approval was taken back, by whoever: nothing of it is recorded any
+    more. Why not, or "". Never raises."""
+    try:
+        with _guard:
+            _said_yes.pop(agent_id, None)
+        if not os.path.lexists(folder() / "record.json"):
+            return ""
+        with _locked():
+            record = _recorded()        # one that cannot be read approves nothing as it is
+            if record and record["agents"].pop(agent_id, None) is not None:
+                _save(record)
+        return ""
+    except Exception as e:  # noqa: BLE001
+        return f"it could not be taken off the record of what you confirmed ({type(e).__name__})"
+
+
+# --- following tighter settings down, and the notice -------------------------------------
+
+def _lowered(grant: dict, entry: dict | None, now: dict | None) -> dict | None:
+    """The grant after what is saved: down where that is tighter, as it was
+    everywhere else. None when the approval is gone."""
+    if entry is None:
+        return None
+    was = grant["entry"]
+    if _canon(_base(was)) != _canon(_base(entry)):
+        return grant                    # not the approval this grant is of
+    kept, held = dict(was), dict(grant["powers"])
+    if _rank(entry.get("level")) < _rank(was["level"]):
+        kept["level"] = LEVELS[_rank(entry.get("level"))]
+    if entry.get("askAnyway") is None:
+        kept.pop("askAnyway", None)
+    for p, v in (now or {}).items():
+        if p in held and not _looser(p, held[p], v):
+            held[p] = v
+    return {"entry": kept, "powers": held}
+
+
+def _tighter(slot, before, after) -> bool:
+    """Whether going back from `after` to `before` gives nothing away."""
+    where, name = slot
+    if where == "never":
+        return not _gone(after, before)
+    if before is None or after is None:
+        return before is None and where != "grants" or \
+            (where == "grants" and not held_settings.count(name, before, after)[1])
+    if where == "grants":
+        return not held_settings.count(name, before, after)[1]
+    return _canon(_lowered(after, before["entry"], before["powers"])) == _canon(before) \
+        or _canon(_base(before["entry"])) != _canon(_base(after["entry"]))
+
+
+class _Follower:
+    """The poll (appservices): lowers the record, and says once that something
+    is held. Nothing depends on it to be held."""
+
+    EVERY_S = 2.0
+
+    def __init__(self) -> None:
+        self.daemon, self.due = None, 0.0
+        self.last = None                # the record the last look would leave
+        self.seen: set = set()          # digests the last look found held
+        self.told: set = set()
+
+    def start(self, daemon) -> None:
+        self.daemon = daemon
+
+    def poll(self, now) -> None:
+        if time.monotonic() >= self.due:
+            self.due = time.monotonic() + self.EVERY_S
+            self.look()
+
+    def look(self) -> None:
+        now = _Now()
+        # Only from settings that were read, with this widget's own entry in
+        # them: a widget taken off the bar for a moment takes nothing back.
+        if not now.cfg.settings_readable() or not now.cfg.source.startswith("shell.json") \
+                or not isinstance(now.values.get("appAgentApprovals", []), list) \
+                or not isinstance(now.values.get("voiceAgents", []), list):
+            self.last = None
+            return
+        record = _recorded()
+        if record is not None:
+            want, waits = self.wanted(json.loads(_canon(record)), now)
+            # Twice the same, so a file caught between two writes lowers nothing.
+            if want != record and self.last == want:
+                with _locked():
+                    if _recorded() == record:
+                        _save(want)
+                        record = want
+            self.last = want
+        else:
+            waits = set()
+        self.notice(now, record, waits)
+
+    def wanted(self, record: dict, now: _Now) -> tuple[dict, set]:
+        """(the record as it should be, the slots whose write is still awaited)."""
+        import crew_links
+        waits = self.arrived(record, now)
+        values = now.values
+        before = json.loads(_canon(record))
+        for agent_id in list(record["agents"]):
+            slot = ("agents", agent_id)
+            raw = [e for e in values.get("appAgentApprovals", [])
+                   if isinstance(e, dict) and e.get("id") == agent_id]
+            if slot in waits or len(raw) > 1:
+                continue
+            _slot_set(record, slot, _lowered(record["agents"][agent_id], raw[0] if raw else None,
+                                             now.powers(agent_id)))
+        never = now.never_touch()
+        if never is not None and ("never", "") not in waits:
+            record["never"] = [*never, *_gone(record["never"], never)]
+        grants = held_settings.lowered(values, record["grants"])
+        links = crew_links.parse_links(values.get("crewLinks", []), held_settings._MANY)[0]
+        apart = crew_links.parse_quarantine(values.get("crewQuarantine", []))[0]
+        for item, was in before["grants"].items():
+            # Awaited, or of a list that cannot be read now: as it was.
+            if ("grants", item) in waits or (links is None and item.startswith("link:")) \
+                    or (apart is None and item.startswith("quarantine:")):
+                grants[item] = was
+        for item in [i for i in grants if ("grants", i) in waits and i not in before["grants"]]:
+            del grants[item]
+        record["grants"] = grants
+        return record, waits
+
+    @staticmethod
+    def arrived(record: dict, now: _Now) -> set:
+        """The slots whose write is still awaited. One that never came goes
+        back, in `record`, to what was confirmed before it, unless that gave
+        more."""
+        waits: set = set()
+        with _guard:
+            for key, got in list(_arriving.items()):
+                if _canon(now.values.get(key)) == got["now"]:
+                    del _arriving[key]
+                elif time.monotonic() < got["until"]:
+                    waits |= set(got["slots"])
+                else:
+                    del _arriving[key]
+                    for slot, (before, after) in got["slots"].items():
+                        if _canon(_slot_get(record, slot)) == _canon(after) \
+                                and _tighter(slot, before, after):
+                            _slot_set(record, slot, before)
+        return waits
+
+    def notice(self, now: _Now, record, waits: set) -> None:
+        held = {d for d, slot, _, _ in _held_now(now, record).values() if slot not in waits}
+        new = (held & self.seen) - self.told        # there twice, so no change under way
+        self.seen = held
+        self.told &= held
+        # Not over a lock screen: it is said once the screen is unlocked. One
+        # for everything found at once.
+        if not new or self.daemon is None or getattr(self.daemon, "locked", True) is not False:
+            return
+        self.told |= held
+        import announce
+        announce.show(NOTICE)
+
+
+FOLLOWER = _Follower()
+
+
+def lower() -> None:
+    """One look, now (the poll does it every two seconds). Never raises."""
+    try:
+        FOLLOWER.look()
+    except Exception:  # noqa: BLE001 -- not lowered yet: the next look
+        pass
+
+
+import appservices  # noqa: E402 -- the module that reads this one by name
+
+appservices.register(FOLLOWER)

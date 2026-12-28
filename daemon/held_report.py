@@ -1,0 +1,215 @@
+"""What the pages are told of held changes (the app agents v2 contract,
+section 8): each application agent's `hold`, and the one list of everything
+that waits, `top`. Reads only.
+
+The words are Agent Voice's own, made from the saved values: a name, a path or
+an address is cut to one plain line and always beside the agent's id, so an
+entry made to look like a familiar one shows what it is.
+"""
+from __future__ import annotations
+
+import held_settings
+import hold
+
+ON, OFF = "on", "off"
+_LEVEL = {"ask": "Ask first", "edits": "Edits", "trusted": "Trusted"}
+_TOOL = {"desktop": "Desktop tools", "browser": "Claude in Chrome", "omarchySkill": "Omarchy skill",
+         "agentvoiceSkill": "Agent Voice skill"}
+_ABILITY = {"ask": "ask", "delegate": "give work", "message": "message", "pass": "pass you on"}
+_FIELD = {
+    "projectDir": "Project folder", "endpointUrl": "Web address it sends to",
+    "endpointIsAgent": "Its endpoint may use tools", "extraArgs": "Extra launch flags",
+    "chatSearch": "Chats it may search", "notesWrite": "Writing notes",
+    "collaboration": "Giving work to others", "acceptsWork": "Taking work from others"}
+_FIELD_VALUE = {
+    "chatSearch": {"off": "none", "own": "its own", "all": "every saved chat"},
+    "notesWrite": {"deny": OFF, "allow": ON},
+    "collaboration": {"off": OFF, "ask": "asks you first", "announce": "says so first",
+                      "allow": "without asking"}}
+#: What can do most harm comes first.
+_ORDER = ("app", "level", "projectDir", "endpointUrl", "extraArgs", "endpointIsAgent", "tool",
+          "quarantine", "link", "collaboration", "chatSearch", "notesWrite", "acceptsWork", "skill",
+          "communal", "never")
+TEXT_MAX = 200
+
+
+def plain(value, most: int = TEXT_MAX) -> str:
+    """One line with nothing hidden in it. What is cut off is said."""
+    import appagents
+    text = " ".join("".join(
+        c if c.isprintable() and not appagents.ignorable(c) else "\ufffd" for c in str(value)).split())
+    return text if len(text) <= most else f"{text[:most]}… ({len(text) - most} more)"
+
+
+# --- one application agent --------------------------------------------------------------
+
+def _app_row(row: dict, page) -> dict:
+    import appagents
+    import appsettings
+    what, was, now, label = row["what"], row["was"], row["now"], ""
+    if what in ("level", "approval"):
+        was, now = (None if v is None else _LEVEL.get(v, "") for v in (was, now))
+    elif what == "program":
+        was, now = (appagents.PROGRAM_SAID.get(v, plain(v)) if isinstance(v, str) and v
+                    else "what it suggests" for v in (was, now))
+    elif what == "ask-anyway":
+        was, now = OFF, ON
+    elif what == "rule":
+        part = hold._named(page).get(row["power"])
+        label = appsettings.plain_label(part["label"]) if part else row["power"]
+        was, now = (None if v is None else _value(part, v) for v in (was, now))
+    return {"what": what, "label": label, "was": was, "now": now}
+
+
+def _value(part, value) -> str:
+    import appsettings
+    try:
+        return plain(appsettings.words(part, value)) if part else plain(value)
+    except Exception:  # noqa: BLE001 -- a value of another shape is shown as it is
+        return plain(value)
+
+
+def row(agent, entry, choices, judged, page: bool) -> dict:
+    """One agent's `hold`. `entry` is its saved approval, `judged` None when
+    there is none to hold."""
+    out = {"state": "none", "digest": "", "level": "", "rules": [], "changes": []}
+    if judged is None:
+        return out
+    out["state"] = "held" if not judged.ok else "part" if judged.changes else "ok"
+    if not page:
+        return out
+    level = entry.get("level")
+    may, rules = hold.powers(agent.page, choices), []
+    if may:
+        import appsettings
+        least, named = hold._defaults(agent.page), hold._named(agent.page)
+        rules = [{"key": named[p]["key"], "label": appsettings.plain_label(named[p]["label"]),
+                  "value": _value(named[p], v)}
+                 for p, v in may.items() if hold._looser(p, least[p], v)]
+    out.update(digest=judged.digest, level=level if level in hold.LEVELS else "ask", rules=rules,
+               changes=[_app_row(r, agent.page) for r in judged.changes])
+    return out
+
+
+# --- the one list -------------------------------------------------------------------------
+
+def _names(cfg) -> dict:
+    out = {held_settings.MAIN: "", held_settings.ALL: "Every agent"}
+    try:
+        out[held_settings.MAIN] = plain(cfg.main_label(), 60)
+        out.update({a["id"]: plain(a["label"], 60) for a in cfg.all_agents()})
+    except Exception:  # noqa: BLE001 -- the ids are there all the same
+        pass
+    return out
+
+
+def _item(item: str, saved, was, names: dict) -> dict:
+    """The words for one held item: kind, label, was, now."""
+    kind, rest = item.split(":", 1)
+    if kind == "level":
+        import appagents
+        program = rest.split(":", 1)[1] if ":" in rest else saved[0]
+        level = saved if ":" in rest else saved[1]
+        old = was if ":" in rest or was is None else was[1]
+        said = appagents.PROGRAM_SAID.get(program, plain(program, 40))
+        moved = isinstance(was, list) and was[0] != program
+        old_on = appagents.PROGRAM_SAID.get(was[0], plain(was[0], 40)) if moved else said
+        return _words("level", "Permission level", f"{_LEVEL[old or 'ask']} on {old_on}",
+                      f"{_LEVEL[level]} on {said}")
+    if kind == "link":
+        to = rest.split(">", 1)[1]
+        return _words("link", f"Link to {names.get(to) or to} ({to})", _link(was), _link(saved))
+    if kind == "quarantine":
+        return _words("quarantine", "Quarantine", "held apart", "let out")
+    if kind == "communal":
+        return _words("communal", "Rules and skills for every agent", ON, OFF)
+    key = rest.split(":", 1)[1]
+    if kind == "skill":
+        return _words("skill", f"Skill {plain(key, 80)}", OFF, ON)
+    if kind == "tool":
+        label = _TOOL.get(key) or (f"Server {plain(key[4:], 80)}" if key.startswith("mcp:")
+                                   else f"Program {plain(key[4:], 80)}")
+        other = isinstance(was, str) and was != saved and was.startswith("on") \
+            and isinstance(saved, str)
+        return _words("tool", label, "on, as it was then" if other else OFF,
+                      "on, changed since" if other else ON if saved else "as for every agent")
+    values = _FIELD_VALUE.get(key, {})
+
+    def say(v, missing):
+        v = missing if v is None else v
+        if isinstance(v, bool):
+            return ON if v else OFF
+        if isinstance(v, list):
+            return plain(" ".join(map(str, v))) or "none"
+        return values.get(v) or plain(v) or "none" if isinstance(v, str) else plain(v)
+    default = held_settings._FIELD[key][2]
+    return _words(key, _FIELD[key], say(was, default), say(saved, default))
+
+
+def _link(link) -> str:
+    if not isinstance(link, dict):
+        return "none"
+    can = ", ".join(_ABILITY.get(a, a) for a in link["allow"]) or "nothing"
+    return can + (", asking you first" if link["askFirst"] else "")
+
+
+def _words(kind: str, label: str, was: str, now: str) -> dict:
+    return {"kind": kind, "label": label, "was": was, "now": now}
+
+
+def changes(cfg, now=None) -> list[dict]:
+    """Everything held, grouped by agent (whoever has the riskiest first), the
+    riskiest first in each."""
+    now = now or hold._Now(cfg)
+    names, out = _names(cfg), []
+    for item, (digest, slot, _, more) in hold._held_now(now, hold._recorded()).items():
+        if slot[0] == "agents":
+            agent = now.view.listing.get(slot[1])
+            who = slot[1]
+            name = plain((agent.manifest or {}).get("name") or who, 60) if agent else who
+            for r in more.changes:
+                said = _app_row(r, agent.page if agent else None)
+                label = {"approval": "Approval", "level": "Permission level", "files": "Its files",
+                         "program": "What it runs on", "tools": "Its tools",
+                         "ask-anyway": "Your agents may ask it"}.get(r["what"]) \
+                    or f"Rule: {said['label']}"
+                out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
+                            "stops": not more.ok, "kind": "app", "label": label,
+                            "was": said["was"] or "none", "now": said["now"] or "changed"})
+        elif slot[0] == "never":
+            for path in more:
+                out.append({"id": item, "digest": digest, "who": held_settings.ALL,
+                            "name": names[held_settings.ALL], "app": False, "stops": False,
+                            **_words("never", "Never touch", plain(path), "taken off the list")})
+        else:
+            who = held_settings.who(item)
+            grants = now.values
+            saved = held_settings.items(grants).get(item)
+            out.append({"id": item, "digest": digest, "who": who, "name": names.get(who) or who,
+                        "app": False, "stops": False, **_item(item, saved, more[1], names)})
+    rank = {k: i for i, k in enumerate(_ORDER)}
+    first: dict = {}
+    for r in out:
+        at = 0 if "Trusted" in r["now"] else 1 + rank.get(r["kind"], len(rank))
+        first[r["who"]] = min(first.get(r["who"], 99), at)
+    return sorted(out, key=lambda r: (first[r["who"]], r["who"], rank.get(r["kind"], 99),
+                                      r["label"]))
+
+
+def top(cfg, page: bool) -> dict:
+    """The report's own `hold`: `state` first (no record yet), lost (there and
+    not to be used) or ok; `changes`, the one list."""
+    state, why = "ok", ""
+    try:
+        if hold.load() is None:
+            state = "first"
+    except hold.Unreadable as e:
+        state, why = "lost", f"Agent Voice's record of what you confirmed can't be used: {e}."
+    if not page:
+        return {"state": state, "why": "", "limit": "", "changes": []}
+    try:
+        got = changes(cfg)
+    except Exception as e:  # noqa: BLE001 -- said, never an empty list that reads as "nothing"
+        return {"state": "lost", "why": f"What is waiting can't be listed ({type(e).__name__}).",
+                "limit": hold.LIMIT, "changes": []}
+    return {"state": state, "why": why, "limit": hold.LIMIT, "changes": got}

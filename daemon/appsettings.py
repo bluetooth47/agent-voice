@@ -1113,7 +1113,11 @@ class _Ctx:
         self.page = self.agent.page
         self.page_fp = self.agent.parts.get("settings", "")
         self.approved = self.cfg._app_spec(agent_id, view) is not None
-        self.entries = entries_for(self.cfg, agent_id)
+        # What the person confirmed says which rules it had, where there is that:
+        # the saved entry is anybody's to write.
+        import hold
+        was = hold.recorded_entry(agent_id)
+        self.entries = [was] if was is not None else entries_for(self.cfg, agent_id)
         self.choices = read(agent_id, self.page, self.page_fp)
 
     @property
@@ -1289,6 +1293,9 @@ def _set(ctx: _Ctx, req: dict) -> dict:
     keys = {**c.data["keys"], **{k: _was(parts[k]) for k in parts}}
     values = {**c.data["values"], **c.values, **req["values"]}
     _commit(ctx.id, {"choices.json": _choices_file(ctx.id, c.rev + 1, ctx.page_fp, keys, values)})
+    kept = _kept(ctx, values)
+    if kept:
+        return kept
     before = {k: c.values[k] for k in req["values"]}
     fits = not any(misfit(parts[k], v, ctx.page) for k, v in before.items())
     return _yes(c.rev + 1, {"op": "set", "fingerprint": req["fingerprint"], "rev": c.rev + 1,
@@ -1472,12 +1479,12 @@ def _start(ctx: _Ctx, req: dict) -> dict:
         keys, values = _defaults(ctx.page)
         _commit(ctx.id, {"choices.json": _choices_file(ctx.id, 1, ctx.page_fp, keys, values),
                          "watches.json": _items_after(ctx)})
-        return _yes(1, None, "")
+        return _kept(ctx, values) or _yes(1, None, "")
     data = file.data
     if ctx.choices.state == "unreadable":       # sealed, but not for this page's settings
         return no("unreadable")
     keys, values = _settled(ctx, data)
-    loosens = _loosened(ctx, data, keys, values)
+    loosens = _past_the_record(ctx, values, _loosened(ctx, data, keys, values))
     if loosens:
         again = _ask_again(ctx, req, loosens)
         if again:
@@ -1486,7 +1493,7 @@ def _start(ctx: _Ctx, req: dict) -> dict:
         return no("stale")
     _commit(ctx.id, {"choices.json": _choices_file(ctx.id, data["rev"] + 1, ctx.page_fp, keys,
                                                    values), "watches.json": _items_after(ctx)})
-    return _yes(data["rev"] + 1, None, "")
+    return _kept(ctx, values) or _yes(data["rev"] + 1, None, "")
 
 
 def _settled(ctx: _Ctx, data: dict) -> tuple[dict, dict]:
@@ -1556,14 +1563,14 @@ def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
         return no("stale")
     if data is None:
         _commit(ctx.id, {"watches.json": _items_after(ctx)})
-        return _yes(0, None, "")
+        return _kept(ctx, {}) or _yes(0, None, "")
     keys, values = dict(data["keys"]), dict(data["values"])
     _remember_off(ctx, data, keys, values)
     # For no page at all now: the one they were for has to be settled again, so
     # nothing dropped here comes back as its default.
     _commit(ctx.id, {"choices.json": _choices_file(ctx.id, data["rev"] + 1, "", keys, values),
                      "watches.json": _items_after(ctx)})
-    return _yes(data["rev"] + 1, None, "")
+    return _kept(ctx, values) or _yes(data["rev"] + 1, None, "")
 
 
 def _reset(ctx: _Ctx, req: dict) -> dict:
@@ -1575,7 +1582,7 @@ def _reset(ctx: _Ctx, req: dict) -> dict:
     file = _read_choices(ctx.id)
     data = file.data if file.state == "ok" else None
     keys, values = _defaults(ctx.page)
-    loosens = _loosened(ctx, data, keys, values)
+    loosens = _past_the_record(ctx, values, _loosened(ctx, data, keys, values))
     lost = items(ctx.id).state != "ok"      # its list of watches; a good one is left alone
     if not choices_at or (lost and not watches_at):
         return no("failed", "What is saved for it can't be looked at, so it can't be replaced.")
@@ -1597,7 +1604,49 @@ def _reset(ctx: _Ctx, req: dict) -> dict:
     if lost:
         _set_aside(ctx.id, "watches.json", watches_at)
     _commit(ctx.id, {"choices.json": new})
-    return _yes(rev, None, "Started again.")
+    return _kept(ctx, values) or _yes(rev, None, "Started again.")
+
+
+def _past_the_record(ctx: _Ctx, values: dict, loosens: list) -> list:
+    """`loosens`, with what of `values` goes past what the person confirmed
+    (hold.unconfirmed): a file somebody else wrote is asked about, not taken
+    over. Its `was` is the confirmed value, so that row takes the place of one
+    worked out from the file."""
+    import hold
+    more = hold.unconfirmed(ctx.id, ctx.page, values)
+    keys = {r["key"] for r in more}
+    return [r for r in loosens if r["key"] not in keys] + more
+
+
+def _kept(ctx: _Ctx, values: dict) -> dict | None:
+    """What was just written is what the person confirmed (hold.saved): after
+    the file, so that a stop in between leaves it held. The answer when that
+    could not be written down, else None."""
+    import hold
+    why = hold.saved(ctx.id, hold.powers_of(ctx.page, values))
+    return no("failed", f"It was saved, but {why}. Confirm it on this page.") if why else None
+
+
+def put_back(agent, powers: dict) -> str:
+    """Undo of rules changed outside the page: the confirmed values written
+    into the choices again, under the lock its caller holds. Why not, or ""."""
+    if agent is None or not agent.ok or agent.page is None:
+        return "Its settings page can't be used, so nothing was put back."
+    c = read(agent.id, agent.page, (agent.parts or {}).get("settings", ""))
+    if c.state != "ok":
+        return "Its saved choices can't be used. Start them again instead."
+    import hold
+    named = hold._named(agent.page)
+    if set(powers) != set(named):
+        return "Its settings page changed since you confirmed it. Confirm it as it is, or start " \
+               "its choices again."
+    values = {**c.data["values"], **c.values, **{named[p]["key"]: v for p, v in powers.items()}}
+    if any(misfit(named[p], v, agent.page) for p, v in powers.items()):
+        return "What you confirmed no longer fits its settings page. Choose it again."
+    keys = {**c.data["keys"], **{k: _was(p) for k, p in settable(agent.page).items()}}
+    _commit(agent.id, {"choices.json": _choices_file(agent.id, c.rev + 1,
+                                                     agent.parts["settings"], keys, values)})
+    return ""
 
 
 def _changed(agent_id) -> None:
