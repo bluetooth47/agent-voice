@@ -884,15 +884,13 @@ def test_nor_for_what_does_not_get_there_from_home(broad, asked, command):
     ("Bash", {"command": "agentvoice app confirm < x"}), ("Bash", {"command": "agentvoice app held --json"}),
     
     ("Bash", {"command": "python3 cards.py confirm"}),
-    ("Bash", {"command": "python3 -c 'import held_settings'"}), ("Bash", {"command": "python3 {repo}/daemon/hold.py"})])
+    ("Bash", {"command": "python3 -c 'import held_settings'"}), ("Bash", {"command": "python3 ~/.local/share/agentvoice-plugin/daemon/hold.py"})])
 def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, args):
     """Mutation: DATA/confirmed out of _stores, or the two verbs out of theirs."""
-    from app2help import ROOT
     d = world.data / "confirmed"
     d.mkdir()
     (d / "record.json").write_text("{}")
-    args = {k: v.replace("{d}", str(d)).replace("{data}", str(world.data)).replace("{repo}", str(ROOT))
-            for k, v in args.items()}
+    args = {k: v.replace("{d}", str(d)).replace("{data}", str(world.data)) for k, v in args.items()}
     voice(world, monkeypatch)
     assert hook.decide(tool, args, "s")[0] == "asked"
     chosen(world, monkeypatch)
