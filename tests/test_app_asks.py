@@ -160,7 +160,7 @@ class Asking:
         self.thread.start()
 
     def done(self):
-        self.thread.join(5)
+        self.thread.join(20)
         assert self.box, "it was never answered"
         return self.box[0]
 

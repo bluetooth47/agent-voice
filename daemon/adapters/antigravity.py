@@ -426,7 +426,7 @@ class Antigravity(Adapter):
                                                                  else "person"]
                     while not self._cancelled and not place.take():
                         if time.monotonic() > until:
-                            raise agy_sandbox.Refused("it is still busy with someone else's request")
+                            raise agy_sandbox.Refused(agy_sandbox.STILL_BUSY)
                         time.sleep(0.1)
                     # What was checked before the wait may have changed in it.
                     why = "" if self._cancelled else self.app_refusal()

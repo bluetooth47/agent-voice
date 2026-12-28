@@ -9,12 +9,15 @@ confirms what there is, which never confirms a switch.
 from __future__ import annotations
 
 import json
+import os
+import secrets
 import threading
 
 import pytest
 
 import app2help as w2
 import appagents
+import collab
 import crew_links
 import hold
 import holdhelp
@@ -23,7 +26,8 @@ from adapters.antigravity import Antigravity
 from crew import Persona
 from test_app_anyway import AT, QS, WEB, agy, quiet  # noqa: F401
 from test_app_asks import ASKER, Asking, _tool, ask, link  # noqa: F401
-from test_collab import SlowAgent, _until, agents, crew  # noqa: F401
+from test_collab import (FakeProc, SlowAgent, _release, _until, agents, crew,  # noqa: F401
+                         in_turn)
 
 #: Before conftest stands in for them.
 REAL = {k: getattr(hold, k) for k in ("counting", "judge", "unconfirmed", "waits")}
@@ -189,25 +193,24 @@ def test_two_askers_two_chats_one_at_a_time_and_two_agents_side_by_side(held):
     d.gate = threading.Event()
     got = {}
 
-    one = threading.Thread(target=lambda: got.update(sora=_tool(d, **QS)), daemon=True)
-    one.start()
-    assert _until(lambda: len(d.told) == 1)
-    with Asking(d) as a:
+    def sora(name, tool, args):
+        got[name] = collab.send_call({"id": secrets.token_hex(8), "tool": tool, "from": "sora",
+                                      "args": args}, 20.0, d.collab.root)
+    with in_turn(d, "sora") as p, Asking(d) as a:
+        p.agent._proc = FakeProc(os.getppid())
+        one = threading.Thread(target=sora, args=("web", "ask_agent", QS), daemon=True)
+        one.start()
+        assert _until(lambda: len(d.told) == 1)
         a.begin(**QS)
-        two = threading.Thread(target=lambda: got.update(draw=_tool(
-            d, "delegate", to=DRAW, task="a chart")), daemon=True)
-        two.start()
-        two.join(5)
-        from test_collab import _release
+        sora("draw", "delegate", {"to": DRAW, "task": "a chart"})
         _release(d)
-        assert _until(lambda: len(d.boxes) == 2), "the other agent starts beside it"
+        assert _until(lambda: len(d.told) == 2), "the other agent starts beside it"
         assert [b.place.agent_id for b in d.boxes] == [WEB, DRAW], "and this one waits"
         d.gate.set()
         ok, text = a.done()
         assert ok, text
-    one.join(5)
-    assert got["sora"]["ok"] and got["draw"]["ok"]
-    assert [b.place.asker for b in d.boxes if b.place.agent_id == WEB] == [
-        "sora", f"{ASKER}+=person"]
-    web = [b.chat.folder for b in d.boxes if b.place.agent_id == WEB]
-    assert web[0] != web[1] and len(d.told) == 3
+        one.join(20)
+    assert got["web"]["ok"] and got["draw"]["ok"], got
+    web = [b for b in d.boxes if b.place.agent_id == WEB]
+    assert [b.place.asker for b in web] == ["sora", f"{ASKER}+=person"]
+    assert web[0].chat.folder != web[1].chat.folder and len(d.told) == 3

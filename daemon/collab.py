@@ -2840,6 +2840,12 @@ class Runtime:
         return any(getattr(chunk, k, None) for k in ("session_id", "text", "tool", "activity",
                                                      "done"))
 
+    @staticmethod
+    def _only_waited(chunk) -> bool:
+        """The error of one that waited for its place until it gave up."""
+        import agy_sandbox
+        return str(getattr(chunk, "error", None) or "").endswith(agy_sandbox.STILL_BUSY)
+
     def _chat_ready(self, task: Task, side) -> bool:
         """Hand `side` what its chat with this caller is begun under, read now.
         False, and nothing may be sent, when an earlier one is still to go."""
@@ -4099,7 +4105,7 @@ class Runtime:
         #: A stop from the signal handler, seen by this thread (fix round 2).
         stopped = threading.Event()
         limit = max(1.0, deadline - t0)
-        begun, gone = False, ("", "")
+        begun, behind, gone = False, False, ("", "")
 
         def cut_now() -> bool:
             # What the watcher looks for, read by this thread (fix round 2,
@@ -4167,8 +4173,10 @@ class Runtime:
                     text = str(text)[:TURN_TEXT_MAX - size]
                     parts.append(text)
                     size += len(text)
+                behind = behind or bool(getattr(chunk, "thinking", None)) and not begun
                 if getattr(chunk, "error", None):
                     error = "error"
+                    behind = behind and self._only_waited(chunk)
                     refused = refused or refusal_of(chunk.error)
                 if getattr(chunk, "done", False):
                     finished = True
@@ -4208,7 +4216,7 @@ class Runtime:
             return False, "The question was stopped."
         if gone[0]:
             return give_up("cancelled", *gone, gone[0])
-        if task.let_at and not begun and (late.is_set() or error and not refused):
+        if task.let_at and not begun and behind and not refused:
             return give_up("failed", f"{T} is busy and didn't get to it in time.", "busy",
                            f"{T} is busy with someone else's request and didn't get to your "
                            f"question.")
@@ -4703,7 +4711,7 @@ class Runtime:
             watcher = threading.Thread(target=watch, name=f"task-watch-{task.id}", daemon=True)
             watcher.start()
             parts, error, waited, refused = [], "", "done", ""
-            begun, gone = False, ("", "")
+            begun, behind, gone = False, False, ("", "")
             try:
                 prompt = fresh_task_prompt(task.frm_label or task.frm, T, task.request, task.brief,
                                            [self.label(a) for a in task.chain],
@@ -4743,6 +4751,7 @@ class Runtime:
                         size += len(text)
                     if getattr(chunk, "error", None):
                         error = "error"
+                        behind = self._only_waited(chunk)
                         refused = refused or refusal_of(chunk.error)
                     if getattr(chunk, "done", False):
                         finished = True
@@ -4763,7 +4772,7 @@ class Runtime:
                 return "", "cancelled", "stopped", "stopped"
             if gone[0]:
                 return "", "cancelled", *gone
-            if task.let_at and not begun and error and not refused:
+            if task.let_at and not begun and behind and not refused:
                 return ("", "failed", f"{T} stayed busy with someone else's request, so it did "
                         f"not start.", "busy")
             if refused:

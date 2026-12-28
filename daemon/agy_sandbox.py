@@ -125,6 +125,11 @@ class Refused(Exception):
     """Why no box was made: a sentence for the person."""
 
 
+#: Why a turn that only ever waited for its agent's place was not run
+#: (collab.py tells that from a turn that went wrong).
+STILL_BUSY = "it is still busy with someone else's request"
+
+
 # --- whether a box can be made here ------------------------------------------------------
 
 def _run(argv, timeout=10.0, **kw):

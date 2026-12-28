@@ -366,3 +366,27 @@ def test_nothing_waits_longer_than_whoever_asked_is_listening():
 def test_two_agents_on_antigravity_do_not_wait_for_each_other(agy):
     assert _behind_the_person(agy) and agy_sandbox.Place("another", "sora").take()
     assert paths.APP_AGENTS_DIR.is_relative_to(agy.world.tmp)
+
+
+@pytest.mark.parametrize("after_a_wait", [False, True])
+def test_one_that_could_not_start_is_not_said_to_be_busy(agy, monkeypatch, after_a_wait):
+    """Not signed in, say: found by running the real box with a made-up sign-in."""
+    d = agy
+    from test_collab import _release
+    monkeypatch.setattr(Antigravity, "_send_acp",
+                        lambda self, text, sid: iter([Chunk(error="it is not signed in")]))
+    mine = _behind_the_person(d) if after_a_wait else None
+    with Asking(d) as a:
+        a.begin(**QS)
+        if mine:
+            waiting(d)
+            mine.release()
+        ok, text = a.done()
+    assert ok is False and "busy" not in text and collab.ERROR_SAID in text, text
+    quiet(d)
+    d.collab._rate.clear()
+    assert _tool(d, "delegate", to=WEB, task="x")["ok"]
+    _release(d)
+    task = next(t for t in d.collab.board.snapshot() if t.kind == "delegate")
+    assert _until(lambda: task.state in collab.DONE)
+    assert task.state == "failed" and task.code == "failed" and "busy" not in task.reason
