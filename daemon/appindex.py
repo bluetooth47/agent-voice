@@ -1120,7 +1120,7 @@ class Index:
                 deadline = started + self.purge_s
                 prefixes = tuple(form for entry in after - before
                                  for form in _spellings(policy.root, policy.never[entry]))
-        ids = []
+        ids = []                        # removed together: each removal rewrites the text index
         for i, (path, (rowid, _, status)) in enumerate(list(old.items())):
             if CLOCK() >= deadline:
                 raise _Restart
@@ -1136,9 +1136,6 @@ class Index:
             if refused:
                 ids.append(rowid)
                 del old[path]
-                if len(ids) == 50:
-                    self._purge(ids, deadline)
-                    ids = []
         if ids:
             self._purge(ids, deadline)
         if CLOCK() >= deadline:

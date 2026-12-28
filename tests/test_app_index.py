@@ -795,7 +795,7 @@ def test_never_additions_before_helper_without_full_judging(world, monkeypatch, 
     assert all(p == world.home for p in calls)
 
 
-def test_rules_update_rechecks_before_helper_and_purges_as_it_goes(world, monkeypatch):
+def test_rules_update_is_applied_before_the_helper_is_needed(world, monkeypatch):
     for i in range(60):
         world.file(f"Documents/{i}.txt", f"zqkvbatch{i}word")
     world.built().stop()
@@ -803,18 +803,10 @@ def test_rules_update_rechecks_before_helper_and_purges_as_it_goes(world, monkey
     source = world.w.tmp / "changed.py"
     source.write_text("# new built-in exclusions")
     monkeypatch.setattr(apprules, "__file__", str(source))
-    seen = []
-
-    def refuse(self, path, *args, **kwargs):
-        if path.suffix == ".txt":
-            if len(seen) == 50:
-                seen.append(not world.on_disk(seen[0]))
-            seen.append(f"zqkvbatch{path.stem}word")
-        return path == world.home
-
-    monkeypatch.setattr(appindex._Policy, "allows", refuse)
+    monkeypatch.setattr(appindex._Policy, "allows",
+                        lambda self, path, *a, **kw: path == world.home)
     world.built(lambda *a: ["/bin/false"])
-    assert seen[50] is True and not world.on_disk("zqkvbatch")
+    assert not world.on_disk("zqkvbatch")
 
 
 def test_recheck_timeout_drops_even_allowed_rows_before_helper(world):
@@ -986,3 +978,16 @@ def test_legacy_digest_is_rechecked_and_replaced_by_json(world):
         assert json.loads(db.execute("SELECT key FROM meta").fetchone()[0])["names"]
     finally:
         db.close()
+
+
+def test_a_new_never_touch_entry_rewrites_the_text_index_once(world, monkeypatch):
+    for i in range(130):
+        world.file(f"Documents/gone/f{i}.txt", f"zqkvgone{i}")
+    world.file("Documents/kept.txt", "zqkvkept")
+    idx = world.built()
+    merges, real = [], appindex._merge
+    monkeypatch.setattr(appindex, "_merge", lambda *a: (merges.append(1), real(*a)))
+    world.shared("~/Documents/gone")
+    assert ih.wait_for(lambda: not world.on_disk("zqkvgone"), 60, idx)
+    assert idx.sync(60) and world.on_disk("zqkvkept")
+    assert len(merges) <= 2, "a large home cannot afford one for every 50 files"
