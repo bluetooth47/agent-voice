@@ -46,6 +46,25 @@ def answer_after(desk, delay: float = 0.0, verdict: str = "allow",
     return t
 
 
+def answer_when_up(desk, verdict: str = "allow", seen: dict | None = None) -> None:
+    """Answer the next card with `verdict` the moment the desk summons the
+    overlay for it, in the asking thread, so no other thread has to be given
+    the processor within the card's time. That card only: one after it is
+    left alone. `seen`, when given, gets the card as shown, and "answered":
+    what the desk said of the answer, (True, "denied") when it was taken."""
+    before = desk.summon
+
+    def summon(card_id):
+        desk.summon = before
+        before(card_id)
+        shown = desk.show(card_id, verified=True)
+        took = desk.answer(card_id, verdict, shown.get("nonce", ""),
+                           shown.get("digest", ""), verified=True)
+        if seen is not None:
+            seen.update(shown, answered=took)
+    desk.summon = summon
+
+
 def peek(desk, seen: dict, verdict: str | None = "deny") -> threading.Thread:
     """Record the next card as shown, then answer it (`deny` by default, so
     the call returns at once rather than at its timeout)."""
