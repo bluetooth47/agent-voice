@@ -302,16 +302,28 @@ ShellRoot {
                         "Approve saved the fingerprint the card showed: " + (got[0] ? got[0].fingerprint : "nothing"))
           overlay.check(got.length === 1 && got[0].listen === true && got[0].level === "edits", "with listening on and the level it asked for")
         } else if (overlay.cstep === 2) {
+          // Three choices at once: each saved in turn, the last of a kind wins.
+          pg.setListen("memo-agent", false)
+          pg.setLevel("memo-agent", "edits", "ask")
+          pg.setChoice("memo-agent", "effort", "high")
+          pg.setListen("memo-agent", true)
+          overlay.check(pg.shownEntry("memo-agent").level === "ask" && pg.shownEntry("memo-agent").listen === true, "choices still being saved are shown as chosen")
+        } else if (overlay.cstep < 8) {
+          if (pg.edits.length > 0 && overlay.cstep === 7) overlay.cstep--
+        } else if (overlay.cstep === 8) {
+          var end = overlay.saved("appAgentApprovals").filter(function(e) { return e.id === "memo-agent" })[0]
+          overlay.check(end && end.level === "ask" && end.listen === true && end.effort === "high" && pg.writeNote === "",
+                        "and all of them were saved: " + JSON.stringify(end ? [end.level, end.listen, end.effort] : null) + pg.writeNote)
           pg.accessOpen = true
           var rm = overlay.named("remove:memo-agent")
           overlay.check(rm !== null, "memo-agent has a Remove button")
           overlay.reveal(rm)
           rm.arm()
-        } else if (overlay.cstep === 3) {
+        } else if (overlay.cstep === 9) {
           overlay.named("remove:memo-agent").confirm()
-        } else if (overlay.cstep === 4) {
+        } else if (overlay.cstep === 10) {
           writesReader.running = true
-        } else if (overlay.cstep === 5) {
+        } else if (overlay.cstep === 11) {
           overlay.check(overlay.writes.indexOf("agentvoice app remove memo-agent") >= 0, "Remove ran agentvoice app remove memo-agent")
           overlay.check(overlay.named("appcard:memo-agent") !== null, "and the preview's stub moved no folder (it only logs)")
           overlay.finishAll()

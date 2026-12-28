@@ -151,9 +151,13 @@ def main() -> int:
         return 0 if out["ok"] else 1
     held = approvals(shell)
     for a in doc["agents"]:
+        e = held.get(a["id"])
+        if a["granted"] and e:                   # as the daemon would read the saved entry
+            a["granted"].update(level="ask" if a["backend"]["focused"] else e["level"], listen=e.get("listen") is True)
+            if e.get("model"):
+                a["granted"]["model"] = e["model"]
         if a["state"] in ("unapproved", "changed") and held.get(a["id"], {}).get("fingerprint") == a["fingerprint"]:
             a.update(state="approved", why="", changed=[], approved=a["manifest"], approvedFingerprint=a["fingerprint"])
-            a["granted"] = {**(a["granted"] or {}), "level": held[a["id"]]["level"], "listen": True}
             a["ready"] = {"ok": a["backend"]["ok"] and a["choices"]["state"] in ("ok", "none"), "why": ""}
     print(json.dumps(doc))
     return 0

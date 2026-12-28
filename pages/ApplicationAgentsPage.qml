@@ -126,7 +126,7 @@ Column {
     if (e.fingerprint !== r.approvedFingerprint) return false
     // On a program that only ever gives Ask, that is what it was granted.
     if (r.granted.level !== (page.focusedOnly(r) ? "ask" : page.grantedLevel(e, asked))) return false
-    if (r.granted.listen !== (e.listen !== false)) return false
+    if (r.granted.listen !== (e.listen === undefined || e.listen === true)) return false
     if (typeof e.model === "string" && e.model !== "" && r.granted.model !== e.model) return false
     return true
   }
@@ -136,10 +136,31 @@ Column {
       var e = page.entryOf(at.id)
       // With no folder there is no row to agree with, and liveList leaves its
       // entry out of every write anyway.
-      if (page.rowOf(at.id) === null) return false
+      // The same for one that is refused.
+      var row = page.rowOf(at.id)
+      if (row === null || row.state === "refused") return false
       if (!page.shownApproved(at.id)) return e !== null
       return e === null || !page.entryMatches(e, page.rowOf(at.id))
     }).map(function(at) { return at.id })
+  }
+  // Agents whose saved approval is not what the latest listing shows for it:
+  // one of the two is behind, and a list written now could bring back what was
+  // just taken away, or leave out what was just given.
+  function disagreeing() {
+    return page.approvals.filter(function(e) {
+      var r = e && typeof e === "object" ? page.rowOf(e.id) : null
+      if (r === null || r.granted === undefined) return false
+      if (page.shownApproved(e.id)) return !page.entryMatches(e, r)
+      return r.state === "unapproved" && e.fingerprint === r.fingerprint
+    }).map(function(e) { return e.id })
+  }
+  // Why a write has to wait for the last one to be seen, "" when it need not.
+  // Lasts about a second: one list is saved, read back and listed at a time.
+  function waitWhy() {
+    if (page.settling !== null) return "Saving the approval of " + page.settling.id + "; try again in a moment."
+    if (page.unsent("appAgentApprovals")) return "Saving the last change; try again in a moment."
+    var odd = page.disagreeing()
+    return odd.length === 0 ? "" : "Waiting for the saved approval of " + odd.join(", ") + " to be read again; try again in a moment."
   }
   function liveList(list, keepId) {
     return list.filter(function(e) {
@@ -150,10 +171,10 @@ Column {
   function writeRefusal(list, target) {
     if (!page.reportOk) return "The list of application agents could not be read just now, so nothing is written."
     if (page.job !== null) return "A revoke is running; try again when it has finished."
-    if (page.settling !== null) return "Saving the approval of " + page.settling.id + "; try again in a moment."
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
+    if (page.waitWhy() !== "") return page.waitWhy()
     if (target !== undefined && !list.some(function(e) { return e.id === target }))
       return "That agent is not shown as approved right now, so nothing is written."
     if (listBytes(list) > page.hardBytes)
@@ -318,9 +339,44 @@ Column {
       return "Its saved approval changed while you were approving it, so nothing was approved. Look at it again."
     return writeApprovals(withEntry(page.approvals, frozen.entry), id, id) ? "" : page.writeNote
   }
-  function setEntry(id, key, value) {
+  // A choice made while the last one is still being saved waits its turn, and
+  // the page shows it meanwhile (shownEntry).
+  property var edits: []           // [{ id, key, value, at }]
+  readonly property int editLimitMs: 15000
+  function shownEntry(id) {
+    var e = entryOf(id)
+    if (e === null) return null
+    var out = Object.assign({}, e)
+    page.edits.forEach(function(x) { if (x.id === id) out[x.key] = x.value })
+    return out
+  }
+  function nextEdit() {
+    if (page.edits.length === 0) return
+    var x = page.edits[0]
+    var stopped = !page.reportOk || page.job !== null || page.pendingRevokes().length > 0 || page.entryOf(x.id) === null
+    if (!stopped && page.waitWhy() !== "" && Date.now() - x.at < page.editLimitMs) return
+    if (stopped || page.waitWhy() !== "") {
+      page.edits = []
+      page.writeNote = "Not saved: what was just chosen for " + x.id + ". " + (page.writeRefusal(liveList(page.approvals), undefined) || "It is not approved now.")
+      return
+    }
+    page.edits = page.edits.slice(1)
+    page.setEntry(x.id, x.key, x.value, true)
+  }
+  Timer {
+    interval: 200
+    repeat: true
+    running: page.edits.length > 0
+    onTriggered: page.nextEdit()
+  }
+  // `now`: its turn has come.
+  function setEntry(id, key, value, now) {
     var e = entryOf(id)
     if (e === null) return
+    if (now !== true && (page.edits.length > 0 || (page.reportOk && page.job === null && page.pendingRevokes().length === 0 && page.waitWhy() !== ""))) {
+      page.edits = page.edits.filter(function(x) { return x.id !== id || x.key !== key }).concat([{ id: id, key: key, value: value, at: Date.now() }])
+      return
+    }
     var copy = Object.assign({}, e)
     copy[key] = value
     writeApprovals(withEntry(page.approvals, copy), undefined, id)
@@ -474,7 +530,8 @@ Column {
   // revoke, it would put the approval back. The store settles or gives up in
   // seconds, and no new write starts while there is a job.
   function startRevoke() {
-    if (page.job === null || page.jobStarted || page.unsent("appAgentApprovals") || page.unsent("crewLinks")) return
+    // Nor while a change of settings is on its way: its answer comes first.
+    if (page.job === null || page.jobStarted || page.changing !== null || page.finishing !== null || page.unsent("appAgentApprovals") || page.unsent("crewLinks")) return
     page.jobStarted = true
     revoker.running = true
   }
@@ -853,7 +910,7 @@ Column {
     // Another agent's refusal stays until it is seen there.
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.heard = null
-    page.changing = { id: id, request: request, approval: approval || null }
+    page.changing = { id: id, request: request, approval: approval || null, state: row.state }
     changer.job = page.changing
     changer.code = -1
     changer.line = JSON.stringify(request) + "\n"
@@ -872,12 +929,15 @@ Column {
     page.changesDone = page.changesDone + 1
     var d = null
     try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
-    if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string" && d.undo !== undefined) {
+    if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string"
+        && (d.undo === null || (typeof d.undo === "object" && typeof d.undo.op === "string"))) {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
       else page.showSaved(j.id, d.said, d.undo)
+    } else if (d && d.code === "loosens" && page.job !== null) {
+      refuseChange(j.id, "Nothing was changed: a revoke was asked for meanwhile.", "failed")
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
       // `why` is drawn whole: it can end in what else stops with a yes.
-      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm,
+      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state,
                       why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
       page.settled = page.settled + 1
       Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
@@ -889,9 +949,8 @@ Column {
     page.refresh()
   }
   function showSaved(id, said, undo) {
-    var ok = undo && typeof undo === "object" && typeof undo.op === "string"
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
-    page.done = { id: id, said: plain(said) || "Saved.", undo: ok ? undo : null }
+    page.done = { id: id, said: plain(said) || "Saved.", undo: undo || null }
   }
   // What each loosened setting was and would be, worded from its own settings
   // file. No `now` is a setting its new page no longer has, never an empty value.
@@ -915,7 +974,13 @@ Column {
   }
   function confirmAsked() {
     var q = page.asking
-    if (q !== null) page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval)
+    if (q === null) return
+    var r = page.rowOf(q.id)
+    // Approved, revoked or changed since: it was asked of another state.
+    if (r === null || r.state !== q.state) {
+      page.asking = null
+      refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
+    } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval)
   }
   function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null) }
   Timer {
@@ -1286,11 +1351,12 @@ Column {
       // The one being replaced stays with the agent it was built for, so a pick
       // still on its way from it never lands on another.
       property string madeFor: ""
+      readonly property var gone: ({ id: madeFor, name: "", state: "refused", links: [], asks: null, backend: null })
       Component.onCompleted: madeFor = forId
       function renew() { active = false; madeFor = forId; active = Qt.binding(function() { return accessLoader.visible }) }
       // Inside a component `page: page` would be the new object's own, empty.
       readonly property var owner: page
-      sourceComponent: AppAccess { page: accessLoader.owner; a: accessLoader.owner.rowOf(accessLoader.madeFor) || agentBox.a }
+      sourceComponent: AppAccess { page: accessLoader.owner; a: accessLoader.owner.rowOf(accessLoader.madeFor) || accessLoader.gone }
     }
     AppApproval { page: page; a: agentBox.a; width: parent.width; visible: agentBox.approved && page.accessOpen }
 

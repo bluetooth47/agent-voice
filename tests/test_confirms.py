@@ -111,8 +111,10 @@ DESTRUCTIVE: dict[str, tuple[dict[str, list[str]], list[re.Pattern]]] = {
     # then moved to .trash/ (a move, not a delete, but the agent is gone from
     # the list). Both start only from runRevoke(), which only the two wrappers
     # revokeAgent() and removeAgent() call, and only a DangerButton's
-    # onConfirmed calls those. The move is started only by moveToTrash(),
-    # which only revokeDone() calls, after a revoke that worked.
+    # onConfirmed calls those. runRevoke() may have to wait for a write still on
+    # its way, so the start itself is startRevoke(), which a timer tries again:
+    # it does nothing without the job runRevoke() alone sets
+    # (test_app_agents_page.py).
     "app revoke": ({"ApplicationAgentsPage.qml": ["runRevoke"]},
                    [call("revokeAgent"), call("removeAgent"), call("runRevoke"), start("revoker")]),
     # `agentvoice app remove ID` (the daemon revokes, then moves the folder to
@@ -158,6 +160,7 @@ WRAPPERS = {("AgentFolders.qml", "function remove"), ("AgentFolders.qml", "funct
             ("pages/ApplicationAgentsPage.qml", "function revokeAgent"),
             ("pages/ApplicationAgentsPage.qml", "function removeAgent"),
             ("pages/ApplicationAgentsPage.qml", "function runRevoke"),
+            ("pages/ApplicationAgentsPage.qml", "function startRevoke"),
             ("pages/ApplicationAgentsPage.qml", "function revokeDone")}
 
 

@@ -13,9 +13,9 @@ Card {
   readonly property var s: page.s
   readonly property string aid: a.id
   readonly property bool approved: a.state === "approved"
-  readonly property var entry: page.entryOf(aid)
+  readonly property var entry: page.shownEntry(aid)
   readonly property bool hasEntry: entry !== null
-  readonly property bool listening: page.listenOf(aid)
+  readonly property bool listening: hasEntry && (entry.listen === undefined || entry.listen === true)
   readonly property var backend: a.backend && typeof a.backend === "object" ? a.backend : null
   readonly property bool focusedOnly: page.focusedOnly(a)
   // Its suggested model and effort, while it runs on the program they are for.
