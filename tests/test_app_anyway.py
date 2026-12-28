@@ -55,7 +55,6 @@ def agy(ask, monkeypatch):  # noqa: F811
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
     monkeypatch.setattr(agy_sandbox, "why_not", lambda: "")
     monkeypatch.setattr(agy_sandbox, "_run", lambda *a, **k: None)
-    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True)
     d.told, d.boxes, d.gate = {}, [], None
 
     def prepare(spec, agent, sets, place, grant):
@@ -138,8 +137,9 @@ def ways(d):
 
 # --- with the link and the switch -----------------------------------------------------------------
 
-def test_every_way_in_works(agy):
+def test_it_opens_as_shipped_and_every_way_in_works(agy):
     d = agy
+    assert crew_links.ANYWAY_OPEN is True
     got = _tool(d, **QS)
     assert got["ok"] and "answer 1" in got["text"], got
     for origin in ("=person", "sora"):

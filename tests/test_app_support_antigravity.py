@@ -141,7 +141,7 @@ def test_the_launch_check_takes_it_for_the_person_only_and_at_ask(world):  # noq
     assert got.why == "" and got.spec["level"] == "ask"
     got = runtime.app_launch_check("web-agent", agent.fingerprint, "main", Antigravity)
     # Its own switch is off (test_app_anyway.py has it on).
-    assert got.why == "No agent can ask it while it runs on Antigravity; only the person can"
+    assert got.why == "The person has not let agents ask it on Antigravity"
     assert got.code == "focused"
     # A changed manifest waits for approval again, focused or not.
     (world.root / "web-agent" / "instructions.md").write_text("edited\n")

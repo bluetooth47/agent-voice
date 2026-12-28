@@ -596,11 +596,11 @@ def ask_level(crew, origin: str, target: str, view) -> str:
 #: What a caller is told of an agent whose program is told its rules and whose
 #: own switch, "Let my agents ask it anyway", is not on.
 NOT_ANYWAY = "The person has not let agents ask it on Antigravity."
-#: Whether that switch opens anything at all. Off: a review got from one
-#: asker's chat on Antigravity to another's, so until that is closed no agent
-#: asks one there, whatever its switch says, and what chats there are go. It is
-#: the person's to decide when this opens; no setting does it.
-ANYWAY_OPEN = False
+#: Whether that switch opens anything at all. The person opened it on
+#: 2026-12-28: one turn at a time for each agent, and a warning that says what
+#: two chats could still pass each other. Anything but True shuts it for every
+#: agent, whatever its switch says, and what chats there are go.
+ANYWAY_OPEN = True
 NOT_YET = "No agent can ask it while it runs on Antigravity; only the person can."
 
 
