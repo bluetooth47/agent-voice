@@ -1310,15 +1310,22 @@ def test_an_error_after_switched_off_done_words_is_still_told(w):
     assert told(w) == ["build: the window now shows words you asked about"]
 
 
-def test_a_writer_that_knows_the_file_by_another_path_is_seen(w, tmp_path):
+def test_a_writer_that_knows_the_file_by_another_path_is_seen(w, monkeypatch):
+    import appwatch_local as local
+    # The check of the rules has 5 s on a thread of its own; a loaded machine
+    # can use them up, and the watch then pauses, which is not what this is about.
+    monkeypatch.setattr(local, "bounded", lambda key, fn, seconds=5: fn())
     f = w.home / "out.bin"
     f.write_text("x")
     os.link(f, w.home / "other-name")
     item = add(w, "file", str(f))
     what(w, item)
     with (w.home / "other-name").open("a"):
+        assert local.writing(local.open_files(), local.signature(str(f)))
         look(w), look(w, 90), look(w)
-        assert told(w) == []
+        assert told(w) == [], status(item)
+    look(w)
+    assert told(w) == ["out.bin: was already there and is not changing"], status(item)
 
 
 def test_a_session_closed_for_good_is_not_looked_at_again(w, monkeypatch):
