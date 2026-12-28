@@ -15,7 +15,7 @@ import apptools
 import appwatch
 from app2help import approve, put, write
 from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude, cleanup,
-                          codex, codex_lock, end, engine, event, items, look, record, registry,
+                          codex, codex_lock, end, engine, event, items, look, record, registry, rollout,
                           setup, sleeper, start_of, status, transcript, turn_over, user,
                           values, window)
 
@@ -1081,3 +1081,181 @@ def test_empty_program_listing_stops_after_ten_choices():
     with pytest.raises(appwatch.Pause) as result:
         appwatch.choose("program", "", choices())
     assert str(result.value).splitlines()[1:] == [f"{pid} worker" for pid in range(20, 10, -1)]
+
+
+# --- what the review found --------------------------------------------------------------------
+
+def test_a_desktop_turn_is_finished_without_a_turn_duration_record(w):
+    """Claude Desktop writes none: 1,188 end_turns here and not one."""
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record({**assistant(), "entrypoint": "claude-desktop"})
+    registry(w, p, "idle")
+    look(w), look(w)
+    assert told(w) == ["Fix the build: finished its turn"]
+
+
+def test_a_session_resumed_under_another_process_has_not_ended(w):
+    p = claude(w)
+    add(w, "session", SID)
+    look(w)
+    end(p)
+    registry(w, sleeper(w), "busy")
+    look(w), look(w), look(w)
+    assert told(w) == []
+
+
+def test_a_second_question_before_the_next_look_is_told(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    registry(w, p, "waiting", "permission prompt")
+    look(w), look(w)
+    registry(w, p, "waiting", "permission prompt")   # answered, and another came
+    look(w), look(w)
+    assert told(w) == ["Fix the build: needs your permission"] * 2
+
+
+def test_a_line_cut_short_by_a_crash_does_not_blind_the_watch(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant("tool_use"))
+    with transcript().open("a") as f:
+        f.write('{"type": "user", "mess')
+    end(p)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: ended without finishing"]
+
+
+def test_a_codex_turn_longer_than_the_part_read_is_still_a_turn(w):
+    codex(w)
+    held = codex_lock()
+    item = add(w, "session", THREAD)
+    what(w, item)
+    look(w)
+    with rollout().open("a") as f:
+        line = json.dumps({"type": "response_item", "payload": {"text": "x" * 65536}}) + "\n"
+        f.write(line * 72)
+    look(w), look(w)
+    held.close()
+    look(w), look(w), look(w)
+    assert told(w) == ["Fix the login page: ended without finishing"]
+
+
+def test_a_watch_that_cannot_tell_for_long_says_so_once(w):
+    p = claude(w)
+    add(w, "session", SID)
+    look(w)
+    transcript().unlink()
+    registry(w, p, "idle")
+    look(w)
+    assert w.run.sent("notify-send") == []
+    for _ in range(30):
+        look(w)
+    assert w.run.sent("notify-send") == [appwatch.LOST] and told(w) == []
+
+
+def full_disk(monkeypatch):
+    def broken(*args):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(appwatch, "save", broken)
+
+
+def test_a_memory_that_cannot_be_saved_still_reports_once(w, monkeypatch):
+    p = claude(w)
+    add(w, "session", SID)
+    full_disk(monkeypatch)
+    registry(w, p, "waiting", "input needed")
+    look(w)
+    for _ in range(40):
+        look(w, 1)
+    assert told(w) == ["Something needs you"] and len(w.run.sent("notify-send")) == 1
+
+
+def test_a_memory_that_cannot_be_saved_does_not_flood_pause_notes(w, monkeypatch):
+    claude(w)
+    add(w, "session", SID)
+    full_disk(monkeypatch)
+    (w.saved / "watcher" / "choices.json").write_text("{}")
+    for _ in range(40):
+        look(w, 1)
+    assert w.run.sent("notify-send") == [appwatch.PAUSED]
+
+
+def test_a_pause_note_that_was_not_shown_is_tried_again(w):
+    claude(w)
+    add(w, "session", SID)
+    w.run.failing.add("notify-send")
+    (w.saved / "watcher" / "choices.json").write_text("{}")
+    look(w)
+    w.run.failing.clear()
+    look(w), look(w)
+    assert len(w.run.sent("notify-send")) == 2
+
+
+def test_a_switched_off_ending_does_not_end_what_else_was_asked(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    values(w, item, finished=False)
+    finish(w, p)
+    look(w), look(w)
+    record(user())
+    registry(w, p, "waiting", "permission prompt")
+    look(w), look(w)
+    assert told(w) == ["Fix the build: needs your permission"]
+
+
+def test_a_program_not_yet_collected_is_not_reported_without_its_status(w):
+    p = sleeper(w)
+    item = add(w, "program", str(p.pid))
+    what(w, item)
+    look(w)
+    p.kill()
+    os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)     # ended, a zombie
+    look(w)
+    assert told(w) == []
+    p.wait()
+    w.exits[:] = [9]
+    look(w)
+    assert told(w) == ["sleep: was killed"]
+
+
+def test_a_slash_command_after_a_turn_does_not_unfinish_it(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant(), turn_over(), user("<command-name>/cost</command-name>"),
+           user("<local-command-stdout></local-command-stdout>"))
+    registry(w, p, "idle")
+    look(w), look(w)
+    assert told(w) == ["Fix the build: finished its turn"]
+
+
+def test_a_codex_lock_never_seen_is_not_a_lost_writer(w):
+    codex(w)
+    add(w, "session", THREAD)
+    look(w), look(w), look(w)
+    assert told(w) == []
+
+
+def test_window_titles_nobody_asked_about_are_not_handed_to_the_model(w):
+    w.run.clients = [window("Bank statement", cls="browser")]
+    for which in ("", "build"):
+        ok, text = w.engine.add("watcher", {"kind": "window", "which": which}, "you")
+        assert not ok and "browser" in text and "Bank" not in text
+
+
+def test_a_file_system_that_hangs_stops_one_look_only():
+    import threading
+
+    import appwatch_local
+    release = threading.Event()
+    with pytest.raises(TimeoutError):
+        appwatch_local.bounded("k", release.wait, 0.05)
+    with pytest.raises(TimeoutError):
+        appwatch_local.bounded("k", lambda: 1, 0.05)
+    assert appwatch_local.bounded("other", lambda: 2) == 2
+    release.set()

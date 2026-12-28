@@ -45,7 +45,11 @@ def outcome(rows):
             raise ValueError
         if last.get("isApiErrorMessage"):
             return LIMIT if last.get("error") == "rate_limit" else ERROR
-        if duration and last["message"].get("stop_reason") == "end_turn":
+        # Only a terminal session writes turn_duration after its last message:
+        # Desktop and the others end on the end_turn itself (the 10 s hold
+        # and a status of idle stand behind it).
+        if last["message"].get("stop_reason") == "end_turn" and (
+                duration or last.get("entrypoint") not in (None, "cli")):
             return DONE
     if last["type"] == "user":
         content = last["message"]["content"]
@@ -54,6 +58,13 @@ def outcome(rows):
         if content.startswith("[Request interrupted by user"):
             return INTERRUPTED
     return UNKNOWN
+
+
+def local_command(r):
+    """/cost and its like write user records that start no turn."""
+    content = (r.get("message") or {}).get("content")
+    return bool(r.get("isMeta")) or isinstance(content, str) and content.startswith(
+        ("<command-name>", "<local-command-"))
 
 
 @lru_cache(maxsize=256)
@@ -67,6 +78,8 @@ def tail(path, mark, codex):
             data = f.read(length)
             if offset:
                 data = data.partition(b"\n")[2]
+            # A last line still being written, or cut short by a crash.
+            data = data[:data.rfind(b"\n") + 1]
             title, rows, result = "", [], None
             for line in data.splitlines():
                 r = json.loads(line)
@@ -87,6 +100,8 @@ def tail(path, mark, codex):
                 elif not r.get("isSidechain"):
                     if kind == "custom-title":
                         title = plain_label(r["customTitle"])
+                    if kind == "user" and local_command(r):
+                        continue
                     if kind in ("assistant", "user") or (
                             kind == "system" and r.get("subtype") == "turn_duration"):
                         rows.append(r)
@@ -95,6 +110,10 @@ def tail(path, mark, codex):
             length *= 2
     if list(mark) != signature(path):
         raise ValueError
+    # How a turn ends is the last thing Codex writes: none in the whole
+    # window, with more before it, is a turn still under way.
+    if codex and result is None and offset:
+        result = "busy"
     return title, result if codex else outcome(rows)
 
 
@@ -133,7 +152,9 @@ def desktop(path):
 def threads(sid=None):
     db = codex_home() / "state_5.sqlite"
     sql = "SELECT id, rollout_path, title, name FROM threads "
-    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=.5)) as conn:
+    # With no write-ahead log beside it, a read-only open would create one.
+    how = "?mode=ro" if Path(str(db) + "-wal").exists() else "?mode=ro&immutable=1"
+    with closing(sqlite3.connect(db.as_uri() + how, uri=True, timeout=.5)) as conn:
         rows = conn.execute(sql + "WHERE id=?", (sid,)) if sid else conn.execute(
             sql + "ORDER BY updated_at_ms DESC LIMIT 10000")
         for key, name, title, alias in rows:
@@ -222,9 +243,12 @@ def codex(world, item, m):
         raise ValueError
     if result != "busy":
         return ending(result, mark == t.get("already"))
+    # "Lost" only for a writer this watch has seen: a Codex that keeps no
+    # lock of this name must not read as dead.
     if held(t["id"]):
+        m["alive"] = True
         m.pop("free", None)
-    elif m.get("free") == mark:
+    elif m.get("alive") and m.get("free") == mark:
         return "stopped", LOST
     else:
         m["free"] = mark
@@ -232,16 +256,32 @@ def codex(world, item, m):
 
 
 def claude_record(t, m):
+    cli, r = own_record(t, m)
+    if r is None:
+        # Closed and resumed: the same session under another process.
+        for other in registries():
+            host = other.get("hostSessionId") or ""
+            if other["sessionId"] != cli or ("desktop" in t and host != t["id"]):
+                continue
+            proc = process(other["pid"])
+            if proc and proc[0] == str(other.get("procStart")):
+                m.update(pid=int(other["pid"]), start=proc[0], boot=boot())
+                return cli, other
+    return cli, r
+
+
+def own_record(t, m):
     cli = t["cli"]
     if "desktop" in t:
         cli = desktop(Path(t["desktop"]))["cliSessionId"]
         if cli != m.get("cli"):
-            m.clear()
+            for key in ("pid", "start", "boot", "hold", "began", "last", "signature", "changed"):
+                m.pop(key, None)
             m["cli"] = cli
         matches = [r for r in registries() if r["sessionId"] == cli
                    and r.get("hostSessionId") == t["id"]]
         if matches:
-            r, = matches
+            r = matches[0]
             m.update(pid=int(r["pid"]), start=str(r["procStart"]), boot=boot())
         elif cli != t["cli"] and not m.get("pid"):
             return cli, None
@@ -283,6 +323,7 @@ def session(world, item, m):
     if status == "shell":
         return None
     if status == "waiting":
+        m["asked"] = r.get("statusUpdatedAt")
         return "answer", ("needs your permission" if r.get("waitingFor") == "permission prompt"
                           else "is asking you something")
     if status == "busy":

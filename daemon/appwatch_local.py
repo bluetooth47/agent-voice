@@ -2,8 +2,10 @@
 import fcntl
 import os
 import re
+import select
 import stat
 import struct
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,6 +46,80 @@ def process(pid):
     if fields[0] in ("X", "Z"):
         return None
     return fields[19], name.partition("(")[2], int(fields[11]) + int(fields[12])
+
+
+def stat_of(pid):
+    """(state, start time) even of a zombie, None when there is no process."""
+    try:
+        raw = read(f"/proc/{int(pid)}/stat").decode(errors="replace")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    fields = raw.rsplit(")", 1)[1].split()
+    return fields[0], fields[19]
+
+
+def has_ended(fd):
+    """Readable once the whole process has exited, not only its first thread."""
+    poll = select.poll()
+    poll.register(fd, select.POLLIN)
+    return bool(poll.poll(0))
+
+
+def tree_cpu(pid, cycle):
+    """The processor time of a process and everything under it: a script that
+    waits for its compiler is not stuck. One walk of /proc a cycle."""
+    if "tree" not in cycle:
+        kids, used = {}, {}
+        for p in Path("/proc").iterdir():
+            if not p.name.isdecimal():
+                continue
+            try:
+                raw = read(p / "stat").decode(errors="replace")
+            except (OSError, ValueError):
+                continue
+            f = raw.rsplit(")", 1)[1].split()
+            kids.setdefault(int(f[1]), []).append(int(p.name))
+            used[int(p.name)] = sum(int(f[i]) for i in (11, 12, 13, 14))
+        cycle["tree"] = kids, used
+    kids, used = cycle["tree"]
+    total, todo, seen = 0, [int(pid)], set()
+    while todo:
+        one = todo.pop()
+        if one not in seen:
+            seen.add(one)
+            total += used.get(one, 0)
+            todo += kids.get(one, ())
+    return total
+
+
+_hung: dict = {}
+
+
+def bounded(key, fn, seconds=5):
+    """fn() on a thread of its own: a dead network mount stops one watch, not
+    all of them. While a call for `key` hangs, no second one is started."""
+    old = _hung.get(key)
+    if old and old.is_alive():
+        raise TimeoutError
+    got = []
+
+    def run():
+        try:
+            got.append((True, fn()))
+        except BaseException as e:  # noqa: BLE001 -- raised again below
+            got.append((False, e))
+
+    t = threading.Thread(target=run, daemon=True, name="watch-file")
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        _hung[key] = t
+        raise TimeoutError
+    _hung.pop(key, None)
+    ok, value = got[0]
+    if ok:
+        return value
+    raise value
 
 
 def exit_info(fd):
@@ -135,7 +211,7 @@ class Handles:
         os.close(fd)
         return None
 
-    def program(self, world, item, memory):
+    def program(self, world, item, memory, cycle):
         t, key = item["target"], item["id"]
         if "unit" in t:
             return service(world, t)
@@ -153,10 +229,14 @@ class Handles:
                 memory["noExit"] = False
             except OSError:
                 memory["noExit"] = True
-        p = process(pid)
-        if p and p[0] == t["start"]:
-            return stuck(world, item, memory, p[2], "has used no processor")
+        if not has_ended(self.live[key]):
+            return stuck(world, item, memory, tree_cpu(pid, cycle), "has used no processor")
         code = world.exit_status(self.live[key])
+        if code is None and stat_of(pid) == ("Z", t["start"]):
+            # How it ended can be read once its parent has collected it.
+            memory["zombie"] = memory.get("zombie", 0) + 1
+            if memory["zombie"] <= 3:
+                return None
         if code is None:
             memory["noExit"] = True
             return UNCLEAR
@@ -265,18 +345,19 @@ def open_files():
             with os.scandir(proc / "fd") as entries:
                 for fd in entries:
                     try:
-                        s = fd.stat()
+                        # The link's text only: a stat would reach into every
+                        # open file's file system, a hung one included.
+                        target = os.readlink(fd.path)
                     except (FileNotFoundError, PermissionError, ProcessLookupError):
                         continue
-                    if stat.S_ISREG(s.st_mode):
-                        found.setdefault((s.st_dev, s.st_ino), []).append((proc, fd.name))
+                    found.setdefault(target, []).append((proc, fd.name))
         except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
     return found
 
 
-def writing(files, main):
-    for proc, fd in files.get(tuple(main[:2]), ()):
+def writing(files, path):
+    for proc, fd in files.get(os.path.realpath(path), ()):
         try:
             flags = read(proc / "fdinfo" / fd, 4096).split(b"flags:", 1)[1]
             if int(flags.split()[0], 8) & 3:
@@ -310,7 +391,7 @@ def file(world, item, memory, cycle):
         if elapsed(world, memory, current) >= 60:
             if "open" not in cycle:
                 cycle["open"] = open_files()
-            if not writing(cycle["open"], main) and file_info(t["path"]) == current:
+            if not writing(cycle["open"], t["path"]) and file_info(t["path"]) == current:
                 return "finished", ("stopped changing" if memory.get("moved")
                                     else "was already there and is not changing")
     return stuck(world, item, memory, current, "has not changed")

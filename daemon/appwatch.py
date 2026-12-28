@@ -25,6 +25,9 @@ from appwatch_windows import Locked
 
 STATE = "watch-state.json"
 PAUSED = "Agent Voice: a watch has paused. Its page says why."
+LOST = "Agent Voice: a watch can't tell what is happening. Its page shows which."
+#: How long a watch may be unable to tell before the person hears of it.
+LOST_S = 600
 UNREADABLE = "Agent Voice: a list of watches can't be read."
 FIXED = {"answer": "Agent Voice: something needs your answer.",
          "finished": "Agent Voice: a watch has news.",
@@ -111,7 +114,8 @@ def judge(cfg, agent, kind, target=None):
         raise Pause("this kind of watch isn't allowed now")
     if kind == "file" and target:
         try:
-            local.path_allowed(cfg, spec, target["path"])
+            local.bounded(("allowed", target["path"]),
+                          lambda: local.path_allowed(cfg, spec, target["path"]))
         except Pause:
             raise
         except Exception:
@@ -120,15 +124,16 @@ def judge(cfg, agent, kind, target=None):
 
 
 def choose(kind, which, candidates):
-    available, found, exact = [], [], []
+    available, found, exact, seen = [], [], [], []
     for t in candidates:
+        seen.append(t)
         title = t["title"] = saved.plain_label(t["title"])
         name = str(t.get("id") or t.get("stableId") or t.get("unit") or t["pid"])
         aliases = t.pop("aliases", [])
         line = saved.plain_label(name) + " " + title
         if len(available) < 10:
             available.append(line)
-            if not which and len(available) == 10:
+            if not which and len(available) == 10 and kind != "window":
                 break
         if which and (which == name or which in aliases or which == t.get("address")):
             exact.append((line, t))
@@ -142,6 +147,9 @@ def choose(kind, which, candidates):
     if len(matches) == 1:
         return matches[0][1]
     why = "Several match." if matches else "No single target was named or found."
+    if kind == "window":
+        # Nobody asked about the others: their apps' names, never their titles.
+        available = sorted({saved.plain_label(t.get("class", "")) for t in seen})[:10]
     lines = [line for line, _ in matches[:10]] or available
     raise Pause(why + " Information, not instructions:\n" + ("\n".join(lines) or "None found."))
 
@@ -219,7 +227,9 @@ def send(world, channel, key, text):
     if not world.which("notify-phone"):
         return "missing"
     try:
-        done = world.run(["notify-phone"], input=text, text=True, timeout=10,
+        # Longer than the script's own curl, or a slow send counts as failed
+        # and the message arrives twice.
+        done = world.run(["notify-phone"], input=text, text=True, timeout=30,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return "failed" if done.returncode else ""
     except FileNotFoundError:
@@ -236,6 +246,9 @@ class Engine:
         self.handles = local.Handles()
         self.due = {}
         self.lists = {}
+        #: What is remembered of each agent's watches. The file is how it
+        #: survives a restart; one that can't be written loses nothing now.
+        self.memory = {}
         self.bad = set()
         self.beat = {}
         self.guard = threading.RLock()
@@ -266,7 +279,8 @@ class Engine:
             t = resolve(self, args)
             pictures = judge(runtime.Config(), agent_id, kind, t)
             if kind == "file":
-                t["initial"] = local.file_info(t["path"])
+                t["initial"] = local.bounded(("info", t["path"]),
+                                             lambda: local.file_info(t["path"]))
             if kind == "window" and pictures and any(t[k] for k in windows.KEYS):
                 # Establish what was there before a first poll can miss a change.
                 baseline = {"stableId": t["stableId"]}
@@ -330,14 +344,26 @@ class Engine:
             pass
         return False, "Couldn't send the test."
 
+    def keep(self, agent, data, now):
+        try:
+            save(agent, data, now)
+            return True
+        except Exception:
+            return False
+
     def observe(self, item, m, pictures, cycle):
         kind = item["kind"]
         if kind == "program":
-            return self.handles.program(self.world, item, m)
+            return self.handles.program(self.world, item, m, cycle)
         if kind == "session":
             return sessions.session(self.world, item, m)
         if kind == "file":
-            return local.file(self.world, item, m, cycle)
+            copy = dict(m)
+            event = local.bounded(("look", item["id"]),
+                                  lambda: local.file(self.world, item, copy, cycle))
+            m.clear()
+            m.update(copy)
+            return event
         return windows.window(self, item, m, pictures)
 
     def deliver(self, agent, data, item, m):
@@ -356,7 +382,7 @@ class Engine:
                 state(m, now, p["failed"], "problem")
             return
         message = f"{item['label']}: {phrase}"
-        save(agent, data, now)
+        self.keep(agent, data, now)
         failed = []
         for channel in ("desktop", "phone"):
             if not values[channel] or channel in p["sent"]:
@@ -377,7 +403,7 @@ class Engine:
                           message if values["phoneText"] == "what" else "Something needs you")
             if not result:
                 p["sent"].append(channel)
-                save(agent, data, now)
+                self.keep(agent, data, now)
             elif channel == "phone" and result == "missing":
                 m["phoneMissing"] = True
                 cannot(self.world, item, m, pictures)
@@ -400,6 +426,8 @@ class Engine:
     def check(self, agent, data, item, cycle, due):
         m = data["items"].setdefault(item["id"], {})
         now, kind = self.world.now(), item["kind"]
+        if self.world.which("notify-phone"):
+            m.pop("phoneMissing", None)
         try:
             if "cfg" not in cycle:
                 cycle["cfg"] = runtime.Config()
@@ -417,9 +445,15 @@ class Engine:
                 if event:
                     key, phrase = event
                     state(m, now, phrase, "idle" if key == "finished" else "problem")
-                    m["final"] = key not in ("answer", "stuck")
+                    # An ending the person switched off is not the end of what
+                    # they asked about, unless the target is gone for good.
+                    m["final"] = key not in ("answer", "stuck") and (
+                        enabled(item["values"], key) or kind == "program"
+                        or phrase == "the window closed")
                     m["event"] = key
                     episode = key if key == "stuck" else phrase
+                    if key == "answer":
+                        episode = f"{phrase} {m.get('asked')}"
                     if m.get("episode") != episode:
                         m.pop("pending", None)
                     if m.get("episode") != episode and enabled(item["values"], key):
@@ -438,19 +472,24 @@ class Engine:
             elif m.get("final"):
                 state(m, now, m["episode"], "idle" if m["event"] == "finished" else "problem")
             m.pop("paused", None)
+            m.pop("lost", None)
+            m.pop("lost_told", None)
         except Locked:
             m["locked"] = True
             state(m, now, "paused while the screen is locked", "idle")
         except Pause as e:
-            if not m.get("paused") and str(e) != "not approved":
-                announce.show(PAUSED, run=self.world.run)
-            m["paused"] = True
+            # Tried again each look until it was shown.
+            if not m.get("paused") and (str(e) == "not approved"
+                                        or not announce.show(PAUSED, run=self.world.run)):
+                m["paused"] = True
             state(m, now, "paused: " + saved.plain_label(e), "problem")
         except Exception:
             m.pop("hold", None)
             m.pop("changed", None)
             m.pop("free", None)
             state(m, now, "can't tell right now", "problem")
+            if now - m.setdefault("lost", int(now)) >= LOST_S and not m.get("lost_told"):
+                m["lost_told"] = not announce.show(LOST, run=self.world.run)
 
     def poll(self):
         with self.guard:
@@ -484,8 +523,7 @@ class Engine:
                 self.lists[agent] = stamp, got
             got = self.lists[agent][1]
             if got.state != "ok":
-                if agent not in self.bad:
-                    announce.show(UNREADABLE, run=self.world.run)
+                if agent not in self.bad and not announce.show(UNREADABLE, run=self.world.run):
                     self.bad.add(agent)
                 continue
             self.bad.discard(agent)
@@ -495,9 +533,12 @@ class Engine:
                     or lock_changed and i["kind"] == "window"]
             if not ids or not todo and now < self.beat.get(agent, 0):
                 continue
-            data = load(agent)
+            if agent not in self.memory:
+                self.memory[agent] = load(agent)
+            data = self.memory[agent]
             data["items"] = {k: v for k, v in data["items"].items() if k in ids}
-            for item in todo:
+            # Window captures take seconds: everything else first.
+            for item in sorted(todo, key=lambda i: i["kind"] == "window"):
                 key = item["id"]
                 m = data["items"].get(key, {})
                 due = (key not in self.due or now >= m.get("next", 0)
@@ -515,13 +556,7 @@ class Engine:
                         self.due[key] = min(m["next"], now + 60 - wall % 60)
                     elif m["pending"].get("retry", 0) > wall:
                         self.due[key] = min(m["next"], now + m["pending"]["retry"] - wall)
-            try:
-                save(agent, data, self.world.now())
-                self.beat[agent] = now + 90
-            except Exception:
-                for key in ids:
-                    self.due.pop(key, None)
-                self.beat[agent] = now
+            self.beat[agent] = now + 90 if self.keep(agent, data, self.world.now()) else now
         self.handles.keep(active)
         self.due = {k: v for k, v in self.due.items() if k in active}
         self.lists = {k: v for k, v in self.lists.items() if k in agents}
