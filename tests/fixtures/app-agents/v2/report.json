@@ -1145,7 +1145,8 @@
       "askAnyway": {
         "on": false,
         "digest": "dddddddddddddddddddddddddddddddd",
-        "why": ""
+        "why": "",
+        "open": false
       },
       "items": null,
       "limits": [],
@@ -1838,7 +1839,8 @@
       "askAnyway": {
         "on": false,
         "digest": "",
-        "why": ""
+        "why": "",
+        "open": false
       },
       "items": null,
       "limits": [],

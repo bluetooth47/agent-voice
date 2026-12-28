@@ -591,7 +591,6 @@ def test_trusted_reads_freely_but_a_write_to_the_orders_is_asked(hook_as):
 
 
 def test_a_yes_allows_and_a_corrupt_answer_denies(hook_as, monkeypatch):
-    import threading
     hook_as("sora", "ask")
     monkeypatch.setattr(hook, "TIMEOUT", 2.0)
     agentfs.create("theo-x")
@@ -601,17 +600,12 @@ def test_a_yes_allows_and_a_corrupt_answer_denies(hook_as, monkeypatch):
     import cards
     # Asked, and only a yes from the overlay lets it through (phase M7: a
     # yes the daemon could not check is a no).
-    cardhelp.answer_after(cards.LOCAL_DESK, 0.0, "deny")
-    assert hook.decide("Read", {"file_path": other})[0] == "deny"
-    card = {}
-    t = cardhelp.answer_after(cards.LOCAL_DESK, 0.0, None, seen=card)
-
-    def forged():
-        t.join(3)
-        cards.LOCAL_DESK.answer(card["id"], "allow", verified=False)
-    threading.Thread(target=forged, daemon=True).start()
-    assert hook.decide("Read", {"file_path": other})[0] == "deny"
-    cardhelp.answer_after(cards.LOCAL_DESK, 0.0, "allow")
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "deny")
+    assert hook.decide("Read", {"file_path": other}) == ("deny", cards.DENIED["reason"])
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "allow", verified=False)
+    decision, reason = hook.decide("Read", {"file_path": other})
+    assert decision == "deny" and "did not come from the Agent Voice panel" in reason
+    cardhelp.answer_when_up(cards.LOCAL_DESK, "allow")
     assert hook.decide("Read", {"file_path": other})[0] == "allow"
 
 
@@ -872,7 +866,7 @@ def test_a_notebook_question_shows_the_notebook_it_writes(monkeypatch, card_desk
     import cardhelp
     seen = {}
     monkeypatch.setattr(hook, "TIMEOUT", 0.2)
-    cardhelp.peek(card_desk, seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook._ask("NotebookEdit", {"file_path": "/tmp/ok.py",
                                "notebook_path": "/tmp/real.ipynb"})
     assert "/tmp/real.ipynb" in seen["summary"] and "/tmp/ok.py" in seen["summary"]

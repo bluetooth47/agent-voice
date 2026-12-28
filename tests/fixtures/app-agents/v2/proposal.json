@@ -33,6 +33,15 @@
     ],
     "loosens": false
   },
+  "listRow": {
+    "key": "neverTouch",
+    "label": "Never touch",
+    "was": "~/Documents/taxes, ~/Projects/old-client",
+    "now": "~/Documents/taxes",
+    "loosens": true,
+    "added": [],
+    "removed": ["~/Projects/old-client"]
+  },
   "unverified": {
     "id": "0123456789ab",
     "kind": "change",

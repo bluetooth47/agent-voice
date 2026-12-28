@@ -120,12 +120,11 @@ class TestDesk:
 
     def test_silence_is_none_and_an_answer_after_it_is_too_late(self):
         desk = _desk()
-        t, card = cardhelp.post_async(desk, {"tool": "Bash"}, timeout=0.3)
-        s = _shown(desk, card["id"])
-        t.join(5)
-        assert card["answer"] is None
-        assert desk.answer(card["id"], "allow", s["nonce"], s["digest"],
-                           verified=True) == (False, f"no question {card['id']} is waiting")
+        s: dict = {}
+        cardhelp.answer_when_up(desk, None, seen=s)
+        assert desk.post({"tool": "Bash"}, 0.3) is None
+        assert desk.answer(s["id"], "allow", s["nonce"], s["digest"],
+                           verified=True) == (False, f"no question {s['id']} is waiting")
 
     def test_a_stop_takes_the_card_down(self):
         desk = _desk()
@@ -381,12 +380,11 @@ class TestWhoMayAnswer:
 
     def test_an_expired_card_cannot_be_answered(self, tmp_path, decoy):
         with cardhelp.live_desk(tmp_path, _verifier(tmp_path, decoy)) as desk:
-            t, card = cardhelp.post_async(desk, {"tool": "Bash"}, timeout=0.5)
-            s = _shown(desk, card["id"])
-            t.join(5)
-            got = _fake_shell(tmp_path, {"id": card["id"], "verdict": "allow",
+            s: dict = {}
+            cardhelp.answer_when_up(desk, None, seen=s)
+            assert desk.post({"tool": "Bash"}, 0.5) is None
+            got = _fake_shell(tmp_path, {"id": s["id"], "verdict": "allow",
                                          "nonce": s["nonce"], "digest": s["digest"]})
-        assert card["answer"] is None
         assert got["permit"]["rc"] == 1 and "no question" in got["permit"]["err"]
 
     def test_a_changed_card_is_denied(self, tmp_path, decoy):
@@ -448,9 +446,10 @@ class TestWhoMayAsk:
         """permission_hook.py as Claude Code runs it, over the socket: a yes
         from the panel is an allow, silence a deny."""
         env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path),
-               "AGENTVOICE_PERMISSION_TIMEOUT": "1.5", "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+               "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
 
-        def run_hook():
+        def run_hook(card_time):
+            env["AGENTVOICE_PERMISSION_TIMEOUT"] = card_time
             r = subprocess.run([sys.executable, str(ROOT / "daemon" / "permission_hook.py"),
                                 "claude"],
                                input=json.dumps({"tool_name": "Bash",
@@ -460,10 +459,12 @@ class TestWhoMayAsk:
 
         with cardhelp.live_desk(tmp_path, _verifier(tmp_path, os.getpid())) as desk:
             seen = {}
-            cardhelp.answer_after(desk, 0.0, "allow", seen=seen)
-            assert run_hook()["permissionDecision"] == "allow"
+            cardhelp.answer_when_up(desk, "allow", seen=seen)
+            # The hook, another process, counts its own time: it gets plenty
+            # for the yes, and a short one only for the silence.
+            assert run_hook("30")["permissionDecision"] == "allow"
             assert seen["summary"] == "make" and seen["tool"] == "Bash"
-            out = run_hook()
+            out = run_hook("1.5")
             assert out["permissionDecision"] == "deny"
             assert "Nobody answered" in out["permissionDecisionReason"]
             assert desk.pending() == []

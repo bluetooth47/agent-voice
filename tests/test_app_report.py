@@ -478,7 +478,9 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     """Mutations: leave any one thing out of the digest; drop the check of the
     approval, of the choices, of the warning, or of the digest itself."""
     import appagents
+    import crew_links
     import tooldetect
+    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True, raising=False)
     agy_box(monkeypatch)
     put(world, "visualizer")
     ask(world, "visualizer", "start")
@@ -492,11 +494,19 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     yes()
     assert now() == _case("ask-anyway-off")["askAnyway"]
     digest = row("visualizer")["askAnyway"]["digest"]
-    assert row("visualizer", page=False)["askAnyway"] == {"on": False, "digest": "", "why": ""}
+    assert row("visualizer", page=False)["askAnyway"] == {"on": False, "digest": "", "why": "",
+                                                             "open": True}
     kept = {"digest": digest, "at": AT}
     yes(askAnyway=kept)
     assert now() == _case("ask-anyway-on")["askAnyway"]
     assert row("visualizer", page=False)["askAnyway"]["on"] is True
+    # Shut for everybody: no switch is on, whatever was said yes to.
+    for shut in (False, None, 1, "yes"):
+        monkeypatch.setattr(crew_links, "ANYWAY_OPEN", shut, raising=False)
+        assert now() == {**_case("ask-anyway-on")["askAnyway"], "on": False, "open": False}
+    monkeypatch.delattr(crew_links, "ANYWAY_OPEN")
+    assert now()["on"] is now()["open"] is False
+    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True, raising=False)
     stale = _case("ask-anyway-stale")["askAnyway"]
 
     for bad in (True, 1, {}, "", 0, False, digest, [digest], {"digest": digest}, {"at": AT}, {**kept, "x": 1},

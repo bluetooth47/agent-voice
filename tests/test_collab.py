@@ -2258,23 +2258,14 @@ class TestLevels:
         for verdict, checked, want in ((None, True, None), ("deny", True, False),
                                        ("allow", False, False), ("allow", True, True)):
             seen = {}
-            t = cardhelp.answer_after(card_desk, 0.0, None, seen=seen)
-
-            def answer():
-                t.join(3)
-                if verdict is None or not seen:
-                    return
-                shown = card_desk.show(seen["id"], verified=checked)
-                card_desk.answer(seen["id"], verdict, shown.get("nonce", ""),
-                                 shown["digest"], verified=checked)
-            a = threading.Thread(target=answer)
-            a.start()
+            cardhelp.answer_when_up(card_desk, verdict, seen=seen, verified=checked)
             got = permission_hook.ask_card({"tool": "x"}, timeout=0.6)
-            a.join()
+            assert seen["tool"] == "x"
             if want is None:
                 assert got is None
             else:
                 assert got.get("allow") is want, (verdict, checked, got)
+                assert checked or "did not come from the Agent Voice panel" in got["reason"]
         assert card_desk.pending() == [], "the card stayed up"
 
     def test_the_card_comes_down_when_the_turn_stops(self, card_desk):

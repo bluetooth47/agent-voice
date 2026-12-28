@@ -458,7 +458,7 @@ NEXT
   exit 0
 fi
 
-# --- uv, the only thing we need from the system ---------------------------
+# --- system packages ------------------------------------------------------
 if ! have uv; then
   say "Installing uv (the official 'extra' repo package)…"
   # Each branch may legitimately not apply: no Omarchy helper, no tty to take a
@@ -481,6 +481,19 @@ if ! have uv; then
   echo "  or see: https://docs.astral.sh/uv/getting-started/installation/" >&2
   exit 1
 fi
+
+for package in bubblewrap poppler; do
+  tool=bwrap
+  [[ $package == poppler ]] && tool=pdftotext
+  if ! have "$tool"; then
+    say "Installing $package for file search…"
+    if have omarchy-pkg-add; then omarchy-pkg-add "$package" || true
+    elif [[ -t 0 ]] && have sudo; then sudo pacman -S --needed --noconfirm "$package" || true
+    elif have pkexec; then pkexec pacman -S --needed --noconfirm "$package" || true
+    fi
+    have "$tool" || say "File search has limited support without $package."
+  fi
+done
 
 # --- interpreter and wheels -----------------------------------------------
 # Deliberately a uv-managed CPython rather than /usr/bin/python: Arch is

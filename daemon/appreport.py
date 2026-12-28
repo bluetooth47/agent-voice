@@ -310,11 +310,16 @@ class Reporter:
         return out
 
     def _ask_anyway(self, agent, entry, choices, backend, state) -> dict | None:
-        """The digest is what turns it on, so only the page is given it."""
+        """The digest is what turns it on, so only the page is given it. `open`:
+        whether such a switch opens anything yet (crew_links.ANYWAY_OPEN, the
+        person's to decide); while it does not, none is on."""
         if state == "refused" or not backend["focused"]:
             return None
         on, digest, why, _ = appagents.ask_anyway(agent, entry, choices)
-        return {"on": on, "digest": digest if self.page else "", "why": why}
+        import crew_links
+        opened = getattr(crew_links, "ANYWAY_OPEN", False) is True
+        return {"on": on and opened, "digest": digest if self.page else "", "why": why,
+                "open": opened}
 
     @staticmethod
     def _ready(state, why, choices, backend, start_why) -> dict:
