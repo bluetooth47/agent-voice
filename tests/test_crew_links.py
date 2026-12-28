@@ -2093,7 +2093,8 @@ def test_what_is_drawn_comes_from_one_pure_function_of_the_saved_lists():
         used = set(re.findall(r"\bpage\.(\w+)", body))
         assert used <= {"intoQuarantine", "intoApp"}, (name, used)
         assert "Qt." not in body and "Style." not in body, name
-    assert "readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids)" in src
+    assert "readonly property var plan: drawPlan(page.countingLinks, page.countingQuarantine, page.teams, page.appIds, page.heldIds, page.ids)" in src
+    assert "countingLinks: page.savedLinks.map(countingLink)" in src and "countingQuarantine: page.savedQuarantine.concat(page.heldApart)" in src
     assert "model: page.plan.lines" in src and "model: page.plan.teams" in src
     # The old rule that hid labels past fourteen lines is gone: focus replaces it.
     assert "crowded" not in src and "drawable().length" not in src

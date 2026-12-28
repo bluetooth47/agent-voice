@@ -220,7 +220,7 @@ Rectangle {
               accessibleName: "Open the switch that lets your agents ask " + group.g.name + ", and its warning"
               foreground: box.s.foreground
               accent: box.s.accent
-              onActivated: box.s.goTo("appagents", group.g.who, "")
+              onActivated: box.s.goTo("appagents", group.g.who, "access")
             }
             TextLink {
               objectName: "heldUndo:" + group.g.who

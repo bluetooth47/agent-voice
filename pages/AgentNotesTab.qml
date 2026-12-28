@@ -117,16 +117,22 @@ Column {
     onEveryNote: page.s.goTo("communal", "", "notes")
   }
 
+  HeldLine {
+    id: waiting
+    s: page.s
+    who: page.target
+    kinds: ["notesWrite"]
+  }
   // A switch, on or off, with the reason where there is nothing to switch.
   ToggleRow {
     objectName: "agent-notesWrite"
     width: parent.width
     label: page.name + " may write notes"
     disabledReason: page.notesWhyNot
-    hint: page.notesDenied
+    hint: waiting.first(["field:" + page.target + ":notesWrite"], page.notesDenied
           ? "Off: " + page.name + " can still read all of these, but cannot change them or add new ones. " +
             "Held by the notes tools at every level."
-          : "On: it reads and writes the notes above. At “ask first” it asks before each write."
+          : "On: it reads and writes the notes above. At “ask first” it asks before each write.")
     changed: page.notesDenied
     checked: page.notesWhyNot === "" && !page.notesDenied
     foreground: page.s.foreground

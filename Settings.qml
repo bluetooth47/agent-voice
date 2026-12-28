@@ -80,6 +80,8 @@ Item {
   // view, which remembers the tab it was opened from.
   // The application agent chosen on their page, by id; "" is the first.
   property string appAgent: ""
+  // The one whose Access the page has still to open.
+  property string appAccessWanted: ""
   // Its page's, between two showings of it: an approval written and not yet
   // seen in a listing.
   property var appSettling: null
@@ -1299,7 +1301,11 @@ Item {
       focusAgent = ""
     } else {
       if (page === "communal" && /^(rules|who|preview|tools|skills|notes|chats)$/.test(String(tab || ""))) communalTab = tab
-      if (page === "appagents" && agent) appAgent = agent
+      if (page === "appagents" && agent) {
+        appAgent = agent
+        // "access": with its Access open, for a switch that is only there.
+        if (tab === "access") appAccessWanted = agent
+      }
       focusAgent = ""
       focusAgent = agent || ""
     }

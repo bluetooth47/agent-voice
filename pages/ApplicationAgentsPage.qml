@@ -124,6 +124,9 @@ Column {
     if (!r.granted || typeof r.granted !== "object") return false
     var asked = r.asks && typeof r.asks.level === "string" ? r.asks.level : "ask"
     if (e.fingerprint !== r.approvedFingerprint) return false
+    // Agent Voice counts less than is saved until the person answers: they
+    // differ, and neither is behind.
+    if (page.waitsFor(r)) return true
     // On a program that only ever gives Ask, that is what it was granted.
     if (r.granted.level !== (page.focusedOnly(r) ? "ask" : page.grantedLevel(e, asked))) return false
     if (r.granted.listen !== (e.listen === undefined || e.listen === true)) return false
@@ -265,6 +268,38 @@ Column {
   function levelLabel(v) {
     return v === "ask" ? "ask first" : v === "edits" ? "edits" : v === "trusted" ? "trusted" : "unknown"
   }
+  // Something of it was changed outside these pages and waits for the person
+  // (daemon/hold.py): `held`, it does not start; `part`, the rest of it runs.
+  function holdState(r) { return r && r.hold && typeof r.hold === "object" ? plain(r.hold.state) : "" }
+  function waitsFor(r) { return ["held", "part"].indexOf(page.holdState(r)) >= 0 }
+  // The saved entry as far as it counts: what this page writes starts from
+  // here, so what stands in the settings file and nobody confirmed is not
+  // carried on by the next Approve or the next small change. Agent Voice from
+  // before `hold` counts all of it.
+  function counted(id) {
+    var e = entryOf(id), r = page.rowOf(id)
+    if (e === null || r === null || page.holdState(r) === "" || !r.granted || typeof r.granted !== "object") return e
+    var g = r.granted, own = r.manifest && r.manifest.model ? r.manifest.model : {}, out = Object.assign({}, e)
+    // On a program that only ever gives Ask the report says Ask whatever was
+    // granted for the others: only a level that waits is taken down there.
+    if (page.levels.indexOf(g.level) >= 0
+        && (!page.focusedOnly(r) || page.list(r.hold.changes).some(function(x) { return x && x.what === "level" }))) out.level = g.level
+    if (typeof g.listen === "boolean") out.listen = g.listen
+    ;["program", "model", "effort"].forEach(function(k) {
+      if (typeof g[k] === "string" && (plain(e[k]) || plain(own[k])) !== g[k]) out[k] = g[k]
+    })
+    var any = page.askAnywayOf(r)
+    if (any === null || !any.on) delete out.askAnyway
+    return out
+  }
+  // `e` read from the file just now, with what doesn't count taken from it.
+  function holdOver(e, c) {
+    if (c === null) return e
+    var out = Object.assign({}, e, { level: c.level, program: c.program, model: c.model, effort: c.effort, listen: c.listen })
+    ;["level", "program", "model", "effort", "listen"].forEach(function(k) { if (out[k] === undefined) delete out[k] })
+    if (c.askAnyway === undefined) delete out.askAnyway
+    return out
+  }
   function grantedLevel(old, asked) {
     // As the daemon reads it (runtime._granted_level): a saved level that is not
     // one of ours counts as Ask, never as what is asked for now.
@@ -389,7 +424,7 @@ Column {
       if (page.changing !== null || page.finishing !== null) return "Saving… One moment."
       if (!page.s.serviceActive) return "Turn Agent Voice on first: approving this one also saves its settings, which only Agent Voice can do."
     }
-    return writeRefusal(liveList(withEntry(page.approvals, approvalEntry(a, entryOf(a.id), nowText())), a.id), a.id)
+    return writeRefusal(liveList(withEntry(page.approvals, approvalEntry(a, counted(a.id), nowText())), a.id), a.id)
   }
   // A version 2 agent's own settings are made, or settled, before its approval
   // is written (`start`). So is one that was approved as version 2: its rules or
@@ -399,7 +434,7 @@ Column {
   }
   function approve(a) {
     if (!validId(a.id) || (a.state !== "unapproved" && a.state !== "changed") || approveRefusal(a) !== "") return
-    var entry = approvalEntry(a, entryOf(a.id), nowText())
+    var entry = approvalEntry(a, counted(a.id), nowText())
     if (!needsStart(a)) { writeApprovals(withEntry(page.approvals, entry), a.id, a.id); return }
     // Frozen as the card shows it now; written by finishApproval once the
     // settings are there.
@@ -511,7 +546,8 @@ Column {
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
-        var copy = page.withValue(e, x.key, x.value)
+        // The file as it is now, but never what of it still waits.
+        var copy = page.withValue(page.holdOver(e, page.counted(x.id)), x.key, x.value)
         var next = withEntry(list, copy)
         // An agent no longer listed as approved is left out of what is written.
         if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }
@@ -550,7 +586,7 @@ Column {
       page.edits = page.edits.filter(function(x) { return x.id !== id || x.key !== key }).concat([{ id: id, key: key, value: value, fingerprint: e.fingerprint, at: Date.now() }])
       return
     }
-    writeApprovals(withEntry(page.approvals, page.withValue(e, key, value)), undefined, id)
+    writeApprovals(withEntry(page.approvals, page.withValue(page.counted(id), key, value)), undefined, id)
   }
   function setListen(id, on) { setEntry(id, "listen", on === true) }
   // The level the person grants: what it asks, or lower.
@@ -965,6 +1001,7 @@ Column {
     if (a.state === "changed") return { word: "changed", tone: "idle", problem: "Approve the changes" }
     if (a.state !== "approved") return { word: "waiting", tone: "idle", problem: "Needs your approval" }
     var r = readyOf(a)
+    if (holdState(a) === "held") return { word: "held", tone: "idle", problem: r.why || "Waiting for you to confirm a change" }
     if (!r.ok) return { word: "can't start", tone: "idle", problem: r.why || "It can't start" }
     // One that has ended stays on the list until it is stopped.
     var n = itemList(a).filter(function(i) { return !/^(stopped|finished)/i.test(plain(i.state)) }).length
@@ -1045,7 +1082,10 @@ Column {
     if (page.changing !== null || page.finishing !== null || changer.running) return "Still saving the last change; try again in a moment."
     return page.s.serviceActive ? "" : page.offWords
   }
+  function nameOf(id) { var r = page.rowOf(id); return r !== null && plain(r.name) !== "" ? plain(r.name) : id }
   function refuseChange(id, why, code) {
+    // Its own page is not the one that shows: said at the top, until seen.
+    if (id !== page.chosen && validId(id)) page.keepWords("Not saved for " + page.nameOf(id) + ": " + String(why).slice(0, 400))
     page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
     page.settled = page.settled + 1
   }
@@ -1092,6 +1132,7 @@ Column {
       // `why` is drawn whole: it can end in what else stops with a yes.
       page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state,
                       why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
+      if (j.id !== page.chosen) page.keepWords("Not saved yet for " + page.nameOf(j.id) + ": it asks you a second time first. Go back to it to answer.")
       page.settled = page.settled + 1
       Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
     } else if (d && d.ok === false) {
@@ -1238,6 +1279,14 @@ Column {
     s: page.s
     held: page.report !== null && page.report.hold ? page.report.hold : null
     onSettled: { page.s.store.reload(); soon.restart() }
+  }
+  // Sent here for a switch that is only in Access.
+  readonly property string accessWanted: page.s.appAccessWanted
+  onAccessWantedChanged: Qt.callLater(page.openWanted)
+  function openWanted() {
+    if (page.s.appAccessWanted === "") return
+    if (page.s.appAccessWanted === page.s.appAgent) page.accessOpen = true
+    page.s.appAccessWanted = ""
   }
   KeptNotice {
     objectName: "revokeWarning"
@@ -1559,6 +1608,9 @@ Column {
       onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null) }
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
+      onLost: function(id, labels) {
+        page.keepWords("Not saved for " + page.nameOf(id) + ": " + labels.join(", ") + ". You went to another agent before Agent Voice took it.")
+      }
     }
 
     AppLast { page: page; a: agentBox.a; width: parent.width }

@@ -242,7 +242,24 @@ Column {
   // waiting one, only ask and delegate into an approved one.
   function effectiveOf(from, to) {
     if (!page.readable) return []
-    return allowOn(linkOf(from, to), from, to, page.quarantine, page.appIds, page.heldIds)
+    return allowOn(countingLink(linkOf(from, to)), from, to, page.quarantine.concat(page.heldApart), page.appIds, page.heldIds)
+  }
+  // A link changed outside these pages carries what the person last confirmed
+  // until they answer (daemon/hold.py): FROM>TO -> what that was, in the
+  // report's words, which are these.
+  readonly property var heldLinks: {
+    var out = {}
+    waiting.mine.forEach(function(r) { if (r.kind === "link") out[String(r.id).slice(5)] = String(r.was) })
+    return out
+  }
+  readonly property var heldApart: waiting.mine.filter(function(r) { return r.kind === "quarantine" }).map(function(r) { return r.who })
+  readonly property var abilityWords: ({ ask: "ask", delegate: "give work", message: "message", pass: "pass you on" })
+  function countingLink(l) {
+    var was = l ? page.heldLinks[l.from + ">" + l.to] : undefined
+    if (was === undefined) return l
+    var words = was.split(", ")
+    return Object.assign({}, l, { allow: l.allow.filter(function(a) { return words.indexOf(page.abilityWords[a]) >= 0 }),
+                                  askFirst: l.askFirst || words.indexOf("asking you first") >= 0 })
   }
   // The same rule on lists handed in, so what is drawn can be worked out from
   // the saved lists alone (drawPlan below).
@@ -485,6 +502,10 @@ Column {
     if (q.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " is quarantined"
     if (isAppLike(from)) return head + "nothing, " + labelOf(from) + " is an application agent and starts nothing"
     if (page.heldIds.indexOf(to) >= 0) return head + "nothing, " + labelOf(to) + " is waiting for approval on the Application Agents tab"
+    if (page.heldApart.indexOf(from) >= 0) return head + "nothing, " + labelOf(from) + " stays in quarantine until you confirm it was let out"
+    var waits = page.heldLinks[from + ">" + to] !== undefined ? " · the rest of this link waits for you to confirm it" : ""
+    l = countingLink(l)
+    if (waits !== "" && !l.allow.length) return head + "nothing until you confirm it: it was changed outside this page"
     if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " is focused, not enforced, so only you can use it"
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
@@ -500,7 +521,7 @@ Column {
     bits.push(level === "ask" ? "asks you first (" + who + ")"
               : level === "announce" ? "announces (" + who + ")"
               : "goes quietly (" + who + ")")
-    return head + bits.join(" · ")
+    return head + bits.join(" · ") + waits
   }
   function effectiveLine(from, to) { return effectiveLineOn(from, to, page.links, page.quarantine) }
 
@@ -912,7 +933,11 @@ Column {
   // what is saved.
   readonly property var savedLinks: page.readLinks.links || []
   readonly property var savedQuarantine: page.readQuarantine.ids || []
-  readonly property var plan: drawPlan(page.savedLinks, page.savedQuarantine, page.teams, page.appIds, page.heldIds, page.ids)
+  // Drawn as what counts: a link that waits is dashed like any that carries
+  // nothing now, and one let out of quarantine outside these pages is still in.
+  readonly property var countingLinks: page.savedLinks.map(countingLink)
+  readonly property var countingQuarantine: page.savedQuarantine.concat(page.heldApart)
+  readonly property var plan: drawPlan(page.countingLinks, page.countingQuarantine, page.teams, page.appIds, page.heldIds, page.ids)
   readonly property var spotlight: focusOn(page.plan, page.selected)
   Connections {
     target: page.s.store
@@ -1638,6 +1663,11 @@ Column {
     subtitle: "Who may reach whom, and how each agent works with the others. Agents reach each other only along a link here; a pass you start yourself needs none."
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
+  }
+  HeldLine {
+    id: waiting
+    s: page.s
+    kinds: ["link", "quarantine", "collaboration", "chatSearch", "acceptsWork"]
   }
 
   // --- what needs saying first --------------------------------------------------
@@ -3451,6 +3481,7 @@ Column {
           onCollaborationPicked: function(value) { page.writeAgent(who, "collaboration", value) }
           onAcceptsWorkPicked: function(value) { page.writeAgent(who, "acceptsWork", value) }
           onChatSearchPicked: function(value) { page.writeAgent(who, "chatSearch", value) }
+          waits: function(field) { return waiting.waits(["field:" + who.agentId + ":" + field]) }
         }
         TextLink {
           text: who.label + "'s other settings ›"

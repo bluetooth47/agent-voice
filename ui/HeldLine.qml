@@ -23,6 +23,21 @@ AppNotice {
            && (line.who === "" || r.who === line.who || r.who === "*")
   })
 
+  // What a control for one of `ids` ("level:sora", "tool:main:desktop") really is
+  // until it is confirmed, for its own hint; "" when nothing of it waits. An id
+  // stands for the ones under it too ("level:main" for each program's). While
+  // nothing at all is confirmed yet, the line above says so once.
+  function waits(ids) {
+    if (held === null || held.state === "first" || held.state === "lost") return ""
+    var hits = (Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
+      return r && typeof r.id === "string" && ids.some(function(id) { return r.id === id || r.id.indexOf(id + ":") === 0 })
+    })
+    return hits.length === 0 ? "" : "⚠  This doesn't count yet. Until you confirm it: "
+           + hits.map(function(r) { return String(r.was || "none") }).join("; ") + "."
+  }
+  // The same before what a control says anyway.
+  function first(ids, hint) { return [waits(ids), hint].filter(function(x) { return x }).join("\n") }
+
   objectName: "heldLine"
   words: held === null || mine.length === 0 ? ""
          : held.state === "first" || held.state === "lost"

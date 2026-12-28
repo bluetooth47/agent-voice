@@ -120,7 +120,7 @@ APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry"
                "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
                "unsent", "sending", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
                "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement",
-               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated")
+               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated", "holdState", "waitsFor", "counted", "holdOver", "nameOf")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -502,9 +502,9 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   say: function() {{}}, refresh: function() {{}} }};
 var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated", "holdState", "waitsFor", "counted")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","holdState","waitsFor","counted","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -1082,7 +1082,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 # --- what the page says about it -------------------------------------------------------------------
 
 STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
-             "itemList", "cardState", "valueWords", "personOnly", "heldLine")
+             "itemList", "cardState", "valueWords", "personOnly", "heldLine", "holdState")
 
 
 def state_js(expr: str, rows) -> list:
@@ -1285,6 +1285,60 @@ console.log(JSON.stringify([fmtRules([{{ rule: "paths.never", label: "Folders" }
   valueWords({{}}, part, "names"), valueWords({{}}, part, "inside"), fmtRules([])]));
 """)
     assert got[0] != got[1] and got[2] != got[3] and got[4] == "none"
+
+
+# --- what nobody confirmed here waits, and is not carried on -------------------------------------------------
+
+def _waiting(state="part", saved="edits", counts="ask", **over):
+    e = dict(_entry(1, 1), id="file-agent", level=saved)
+    row = _granted_row(e, fingerprint=e["fingerprint"], hold={"state": state, "digest": "d" * 32, "level": saved, "rules": [],
+                                                              "changes": [{"what": "level", "label": "Permission level", "was": "Ask first", "now": "Edits"}]})
+    row["asks"]["level"] = "edits"
+    row["granted"].update(level=counts, program="claude", effort="")
+    e["program"] = "claude"
+    return e, {**row, **over}
+
+
+@needs_node
+def test_a_level_nobody_confirmed_is_not_carried_on_by_a_small_change_nor_by_approve():
+    e, row = _waiting()
+    got = approve_js("setListen('file-agent', false);", [e], [row])
+    assert [(x["level"], x["listen"]) for x in got["puts"][0][1]] == [("ask", False)]
+    # Nor by leaving the page with a choice still waiting its turn.
+    got = approve_js("page.finishing = null; page.savedNow = function() { return page.approvals; };"
+                     "page.edits = [{ id: 'file-agent', key: 'listen', value: false, fingerprint: page.approvals[0].fingerprint, at: 0 }]; leave();",
+                     [e], [row])
+    assert [(x["level"], x["listen"]) for x in got["puts"][0][1]] == [("ask", False)]
+    # What the person picks here is theirs.
+    got = approve_js("setLevel('file-agent', 'edits', 'edits');", [e], [row])
+    assert got["puts"][0][1][0]["level"] == "edits"
+    # Approve: the level that counts, not the one that stands in the file.
+    a = {**row, "state": "changed", "fingerprint": "b" * 32, "manifest": {**MANIFEST, "id": "file-agent"}, "parts": PARTS, "detected": {}}
+    got = approve_js("var result = approvalEntry(page.rows[0], counted('file-agent'), 'now').level;", [e], [a])
+    assert got["result"] == "ask"
+
+
+@needs_node
+def test_a_program_or_a_switch_nobody_confirmed_is_not_carried_on():
+    e, row = _waiting()
+    row["granted"]["program"], e["askAnyway"] = "agy", {"digest": "d" * 32, "at": "x"}
+    got = approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]
+    assert got["program"] == "agy" and "askAnyway" not in got
+    # An Agent Voice from before `hold` counts all that is saved.
+    e, row = _waiting()
+    del row["hold"]
+    row["granted"]["level"] = "edits"
+    assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == "edits"
+
+
+@needs_node
+def test_what_agent_voice_holds_back_is_no_reason_to_wait():
+    """Saved and counted differ until the person answers; the page must not
+    refuse every write meanwhile. Without the hold they are a list out of date."""
+    e, row = _waiting()
+    assert approve_js("var result = waitWhy();", [e], [row])["result"] == ""
+    del row["hold"]
+    assert "Waiting for the saved approval" in approve_js("var result = waitWhy();", [e], [row])["result"]
 
 
 # --- "Let my agents ask it anyway" ---------------------------------------------------------------------

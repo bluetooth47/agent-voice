@@ -44,6 +44,10 @@ Column {
   property string collaboration: "announce"
   signal collaborationPicked(string value)
   property bool acceptsWork: true
+  // What one of these is until the person confirms it, "" when it counts
+  // (ui/HeldLine.qml): "collaboration", "acceptsWork" or "chatSearch".
+  property var waits: function(field) { return "" }
+  function waitsFirst(field, hint) { return [waits(field), hint].filter(function(x) { return x !== "" }).join("\n") }
   signal acceptsWorkPicked(bool value)
   // "off", "own" or "all": chatSearch / mainChatSearch (M20). Missing is
   // "own"; anything else is what the daemon reads as off.
@@ -129,7 +133,7 @@ Column {
     width: parent.width
     stacked: sw.collabWhyNot === ""
     label: "Hands work to other agents"
-    hint: sw.collabWhyNot !== "" ? sw.collabWhyNot : sw.collabHints[sw.collabLevel]
+    hint: sw.waitsFirst("collaboration", sw.collabWhyNot !== "" ? sw.collabWhyNot : sw.collabHints[sw.collabLevel])
     changed: sw.collabWhyNot === "" && sw.collabLevel !== "announce"
     foreground: sw.foreground
     fontFamily: sw.fontFamily
@@ -156,11 +160,11 @@ Column {
     visible: sw.program !== ""
     stacked: true
     label: "Takes work from agents"
-    hint: sw.acceptsWork
+    hint: sw.waitsFirst("acceptsWork", sw.acceptsWork
           ? "Other agents may ask it questions, give it tasks and pass it a conversation. " +
             "It works at its own permission level; their request is never your approval."
           : "Other agents may ask it questions, but not give it tasks or pass it a conversation. " +
-            "A pass you start yourself still works."
+            "A pass you start yourself still works.")
     changed: !sw.acceptsWork
     foreground: sw.foreground
     fontFamily: sw.fontFamily
@@ -183,7 +187,7 @@ Column {
     width: parent.width
     stacked: sw.chatsWhyNot === ""
     label: "May search saved chats"
-    hint: sw.chatsWhyNot !== "" ? sw.chatsWhyNot : sw.chatsHint
+    hint: sw.waitsFirst("chatSearch", sw.chatsWhyNot !== "" ? sw.chatsWhyNot : sw.chatsHint)
     changed: sw.chatsWhyNot === "" && sw.chatScope !== "own"
     foreground: sw.foreground
     fontFamily: sw.fontFamily
