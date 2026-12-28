@@ -25,6 +25,9 @@ write, an asker's box shows copies of the files saved for that asker and nothing
 else (`_Made`). The person's box shows their folder as it is, files made for
 askers included (the person's choice, 2026-12-27): the files, never the chats. `forget` ends a chat, and one begun under another `grant` is never
 gone on with. Nothing is kept warm: every turn is a new agy in a new box.
+Not closed: two boxes up at the same moment, both turned against the person,
+can signal to each other, by locks on a file every box has (/dev/null: shown,
+some 25 KB a second) or by way of Google. Nothing of a lock outlives its box.
 
 Its only way out is a relay that passes HOSTS and nothing else (`run_job`). That
 relay cannot see inside the connection. **Not held**, and said to the person

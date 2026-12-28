@@ -243,7 +243,9 @@ shows all but the last of this before you approve.
 
 Other agents can't ask it unless you turn that on for this one agent. Each that
 asks then has a chat of its own, deleted when the permission ends, and is shown only the
-files made for it. Your own chat sees those files too, never the chats. What Google
+files made for it. Your own chat sees those files too, never the chats. Two
+chats that are answering at the same moment, if something has turned the agent
+in both, can still pass text to each other (by file locks, or through Google). What Google
 keeps on its own servers can't be seen from here. The list on its card is agy's
 own report: a help, not evidence. Typing to any other application agent is off
 while one is approved to run there.
