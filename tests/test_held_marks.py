@@ -91,7 +91,7 @@ def test_every_page_with_a_setting_that_can_be_held_has_the_line():
     the approvals have the list itself, on their own page."""
     named = set()
     for p in sorted((ROOT / "pages").glob("*.qml")):
-        for m in re.finditer(r"HeldLine \{\n(.*?)\n\s*\}", p.read_text(), re.S):
+        for m in re.finditer(r"(?<!App)HeldLine \{\n(.*?)\n\s*\}", p.read_text(), re.S):
             named |= set(re.findall(r'"([a-zA-Z]+)"', re.search(r"kinds: \[([^\]]*)\]", m.group(1)).group(1)))
     fields = set(held_settings._FIELD)
     assert {"level", "link", "quarantine", "tool", "skill", "never", "communal"} <= named
