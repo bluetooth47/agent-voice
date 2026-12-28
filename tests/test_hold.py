@@ -284,6 +284,27 @@ def test_an_ordinary_start_does_not_bless_a_forged_file(world):
     assert launch(world, "file-agent").why == hold.WAITING
 
 
+def test_mending_a_misfit_does_not_confirm_a_forged_rule_beside_it(world):
+    """Found by format's lead: with one value that does not fit, no rule could
+    be compared, and mending it recorded them all."""
+    approve(world, "file-agent")
+    assert h.ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/Documents"]})["ok"]
+    forge_choices(world, "file-agent", neverTouch=[], answers=99)
+    assert h.choices(world, "file-agent").state == "misfit"
+    got = h.ask(world, "file-agent", "set", rev=99, values={"answers": 4})
+    assert got["code"] == "loosens"
+    assert [(r["key"], r["was"], r["now"]) for r in got["loosens"]] == [("neverTouch", ["~/Documents"], [])]
+    assert hold.load()["agents"]["file-agent"]["powers"]["paths.never"] == ["~/Documents"]
+
+
+def test_mending_one_of_two_misfits_records_nothing_yet(world):
+    approve(world, "file-agent")
+    forge_choices(world, "file-agent", answers=99, limit=99)
+    before = hold.load()
+    assert h.ask(world, "file-agent", "set", rev=99, values={"answers": 4})["ok"]
+    assert hold.load() == before
+
+
 def test_an_undo_of_a_rule_puts_the_confirmed_one_back(world):
     approve(world, "file-agent")
     assert h.ask(world, "file-agent", "set", rev=1, values={"neverTouch": ["~/Documents"]})["ok"]

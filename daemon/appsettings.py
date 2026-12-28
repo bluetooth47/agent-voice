@@ -1284,6 +1284,15 @@ def _set(ctx: _Ctx, req: dict) -> dict:
         return no("bad-value", why)
     loosens = [_row(k, parts[k]["label"], c.values[k], v) for k, v in req["values"].items()
                if "rule" in parts[k] and looser(parts[k]["rule"], c.values[k], v)]
+    # A misfit is mended here while nothing is held yet, since its rules cannot
+    # be compared. Once all of it fits it is: a rule somebody else loosened
+    # beside the misfit is asked about, not confirmed in passing. A switch the
+    # person turns on in this very request is their own yes.
+    after = {**c.values, **req["values"]}
+    fits_now = not any(misfit(parts[k], v, ctx.page) for k, v in after.items())
+    if fits_now:
+        own = {k for k in req["values"] if "rule" not in parts[k]}
+        loosens = [r for r in _past_the_record(ctx, after, loosens) if r["key"] not in own]
     if loosens:
         again = _ask_again(ctx, req, loosens)
         if again:
@@ -1293,7 +1302,7 @@ def _set(ctx: _Ctx, req: dict) -> dict:
     keys = {**c.data["keys"], **{k: _was(parts[k]) for k in parts}}
     values = {**c.data["values"], **c.values, **req["values"]}
     _commit(ctx.id, {"choices.json": _choices_file(ctx.id, c.rev + 1, ctx.page_fp, keys, values)})
-    kept = _kept(ctx, values)
+    kept = _kept(ctx, after) if fits_now else None
     if kept:
         return kept
     before = {k: c.values[k] for k in req["values"]}
