@@ -27,6 +27,7 @@ import weakref
 from pathlib import Path
 from typing import Iterator
 
+import mentions
 from launch_extras import LaunchRefused
 
 from .base import (
@@ -2198,6 +2199,10 @@ class ClaudeCode(Adapter):
         Agent Voice itself: the person's extras may never set a CLAUDE_
         variable (launch_extras), this one included."""
         env = super()._popen_env()
+        # `@/path` in a prompt is read with no tool call and no hook
+        # (mentions.py): off where no words are the person's own to keep.
+        if self.no_tools:
+            env = {**(env if env is not None else os.environ), **mentions.OFF}
         if self._app_words() is None:
             return env
         # Its cross-session messaging socket off too (C1, T26 round 2):
@@ -2207,7 +2212,7 @@ class ClaudeCode(Adapter):
         # (read from the program, and probed: bench/app-agents/). The init
         # check refuses a turn whose init still reports a socket.
         out = {**(env if env is not None else os.environ), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-               "CLAUDE_CODE_HARBOR_KITE": "0"}
+               "CLAUDE_CODE_HARBOR_KITE": "0", **mentions.OFF}
         if self.app_home is not None:
             # The account its fingerprint was made with, pinned the way
             # Omarchy's dispatcher pins one (G1 item 3, amendment 1).

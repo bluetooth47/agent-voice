@@ -174,6 +174,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import appturns  # noqa: E402
 import crew_links  # noqa: E402
+import mentions  # noqa: E402
 import paths  # noqa: E402
 
 KINDS = ("pass", "delegate", "ask", "message")
@@ -715,9 +716,10 @@ def fenced(text: str, limit: int, cut_before: int = 0) -> str:
     in the text itself defused so it cannot close the fence early.
     `cut_before` is how much was already cut off the end before it got
     here, counted in the "more characters" line."""
+    # Nor an `@/path` in it, which a program would read by itself (mentions).
     text = str(text or "").strip().replace(">>>", "> > >")
     more = max(0, len(text) - limit) + max(0, cut_before)
-    out = f"<<<\n{text[:limit]}\n>>>"
+    out = f"<<<\n{mentions.plain(text[:limit])}\n>>>"
     if more > 0:
         out += f"\n[{more} more characters not shown]"
     return out
