@@ -242,9 +242,9 @@ class Reporter:
         if fresh:
             choices.why = "it has no saved choices yet"
         rules = self._rules(page, state, why, choices, backend)
-        # With no rule of its own too: a focused agent's program holds it to nothing
-        # when its box can't be made.
-        problem = self._problem(backend["program"]) if backend["focused"] else ""
+        # With no rule of its own too: the launch refuses it on a version its
+        # guard was not tested on, or where no closed box can be made.
+        problem = self._problem(backend["program"]) if state != "refused" else ""
         ready = self._ready(state, why, choices, backend, start_why
                             or next((r["why"] for r in rules if r["why"]), "") or problem)
         held = self._held(state, rules, backend, ready, problem)
@@ -319,7 +319,7 @@ class Reporter:
 
     def _held(self, state, rules, backend, ready, problem="") -> dict:
         program = backend["program"]
-        shared_held = "enforced" if state != "refused" and appagents.rule_answer(
+        shared_held = "enforced" if state != "refused" and not problem and appagents.rule_answer(
             program, "paths.never") == appagents.ENFORCED else "told"
         if state == "refused":
             got, why = "no", "it is refused"
@@ -335,7 +335,9 @@ class Reporter:
                 f"{said} is told its rules; nothing holds it to them")
         else:
             got, why = "enforced", ""
-        if got == "enforced" and not ready["ok"]:
+        # One not approved yet still says what it would be told; one that is, and
+        # can't start, is held to nothing.
+        if not ready["ok"] and (got == "enforced" or (got == "told" and state == "approved")):
             got, why = "no", ready["why"]
         # The adapter's own words, for the person to read before approving.
         unread = "What this program can't be held to can't be read now."

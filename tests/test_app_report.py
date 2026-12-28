@@ -118,6 +118,11 @@ def test_enforced_is_never_said_of_what_is_not_held(world, monkeypatch):
     r = row("file-agent")
     assert r["held"]["state"] == "no" and "9.9.9" in r["settings"]["rules"][0]["why"]
     assert r["ready"]["ok"] is False and "9.9.9" in r["ready"]["why"]
+    assert r["held"]["shared"] == "told"
+    shutil.copytree(FIX / "v1" / "web-agent", world.root / "web-agent")     # no rule of its own
+    approve(world, "web-agent", rules=False)
+    r = row("web-agent")
+    assert r["held"]["state"] == "no" and "9.9.9" in r["ready"]["why"], "the launch refuses it too"
     monkeypatch.setattr(appreport, "claude_version", lambda: "")
     assert row("file-agent")["held"]["state"] == "no"
 
@@ -190,8 +195,17 @@ def test_antigravitys_box_holds_the_rules_or_nothing_starts(world, monkeypatch):
             r = row(agent)
             assert r["ready"] == {"ok": False, "why": why}, agent
             assert r["held"]["state"] == "no" and r["held"]["why"] == why, agent
-            assert r["held"]["disclosure"] == BOX_SAID
+            assert r["held"]["disclosure"] == BOX_SAID and r["held"]["shared"] == "told"
             assert r["held"]["line"] == ""
+    # Approved, and its choices gone: nothing it is told counts for anything.
+    agy_box(monkeypatch)
+    file = world.saved / "web-agent" / "choices.json"
+    good = file.read_bytes()
+    file.unlink()
+    r = row("web-agent")
+    assert r["state"] == "approved" and not r["ready"]["ok"] and r["held"]["state"] == "no"
+    file.write_bytes(good)
+    file.chmod(0o600)
     agy_box(monkeypatch, said=broken)
     assert "can't be read" in row("web-agent")["held"]["disclosure"]
     agy_box(monkeypatch)
@@ -470,7 +484,7 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     assert row("visualizer", page=False)["askAnyway"]["on"] is True
     stale = _case("ask-anyway-stale")["askAnyway"]
 
-    for bad in (True, 1, digest, [digest], {"digest": digest}, {"at": AT}, {**kept, "x": 1},
+    for bad in (True, 1, {}, "", 0, False, digest, [digest], {"digest": digest}, {"at": AT}, {**kept, "x": 1},
                 {**kept, "digest": "0" * 32}, {**kept, "digest": digest + "0"}, {**kept, "digest": 7},
                 *({**kept, "at": at} for at in ("", 7, None, "yesterday", "2026-12-27", AT + "x",
                                                 "2026-12-27T21:15:00Z", "2026-02-31T21:15:00.123Z"))):
@@ -501,7 +515,12 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     ask(world, "visualizer", "set", rev=row("visualizer")["choices"]["rev"], values={"saveTo": was},
         confirm=True)
     assert now()["on"]
-    # The choices lost, the level, the program, a file, a second entry.
+    # The level granted, though it runs at Ask here whichever it is.
+    yes(askAnyway=kept, level="ask")
+    assert now() == {**stale, "digest": "d" * 32}
+    yes(askAnyway=kept)
+    assert now()["on"]
+    # The choices lost, the program, a file, a second entry.
     file = world.saved / "visualizer" / "choices.json"
     good = file.read_bytes()
     file.unlink()
@@ -531,11 +550,12 @@ def test_the_switch_covers_the_program_the_level_and_the_agent(monkeypatch):
     monkeypatch.setattr(tooldetect, "tool_key", lambda: b"k" * 32)
     monkeypatch.setattr(tooldetect, "fingerprint", lambda parts, key: seen.append(parts) or "a" * 32)
     monkeypatch.setattr(runtime, "granted_now", lambda e, m: ("agy", "ask"))
+    monkeypatch.setattr(runtime, "_granted_level", lambda e, asked: "edits")
     a = appagents.AppAgent("drawer", None, manifest={}, fingerprint="f" * 32, approved=True)
     good = appsettings.Choices("ok", rules={"paths.write": "~/x"})
     assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
         True, "a" * 32, "", AT)
-    assert seen == [["ask-anyway", 1, "drawer", "f" * 32, "agy", "ask", {"paths.write": "~/x"}, BOX_SAID]]
+    assert seen == [["ask-anyway", 1, "drawer", "f" * 32, "agy", "edits", {"paths.write": "~/x"}, BOX_SAID]]
     for state in ("missing", "unreadable", "old", "misfit"):
         assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
             False, "", appagents.ASK_ANYWAY_OFF, "")
