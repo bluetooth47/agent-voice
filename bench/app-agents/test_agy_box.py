@@ -142,7 +142,7 @@ class World:
         self.adapter.spoken = False
         self.adapter.caller, self.adapter.last_session = "=person", ""
 
-    def asked(self, word, steps, grant="") -> tuple[dict, str]:
+    def asked(self, word, steps, grant="allowed") -> tuple[dict, str]:
         """A turn for the caller `word`, as its launch would set it."""
         self.adapter.caller, self.adapter.call_grant = word, grant
         try:
@@ -403,7 +403,7 @@ def test_an_asker_changes_its_own_file_and_no_other(w):
 
 
 @pytest.mark.parametrize("how", ["forget", "grant", "approved again", "damaged"])
-def test_a_new_chat_after_each_event(w, how, monkeypatch):
+def test_a_new_chat_after_each_event(w, how):
     """The switch off, the link gone, a new approval. Mutation: compare no
     grant in _Chat.open."""
     look = ("look", LOOK[1].format(save=w.save))
@@ -413,10 +413,7 @@ def test_a_new_chat_after_each_event(w, how, monkeypatch):
     if how == "forget":
         assert box.forget("drawer", "theo") == "" and box.chats("drawer") == []
     elif how == "approved again":
-        import runtime
-        monkeypatch.setattr(runtime.Config, "_values", {"appAgentApprovals": [
-            {"id": "drawer", "at": "later"}]}, raising=False)
-        monkeypatch.setattr(runtime.Config, "__init__", lambda self: None)
+        w.adapter.app_fingerprint = "f" * 32
     elif how == "damaged":
         (w.tmp / "data/app-agents/drawer/calls/theo/chat.json").write_text("{")
     said = w.asked("theo", [look], "g2" if how == "grant" else "g1")[0]["look"][1]
@@ -457,7 +454,7 @@ def test_askers_and_the_person_at_once(w):
     def go(who, sh):
         a = kinds(cwd=w.cwd, named="drawer")
         assert isinstance(a, Antigravity)
-        a.spoken, a.caller = False, who
+        a.spoken, a.caller, a.call_grant = False, who, "allowed"
         said[who] = "".join((c.text or "") + (c.error or "") for c in
                             a.send("STEPS:" + json.dumps([("x", sh)])))
     mark = f"sleep 3.{os.getpid()}"

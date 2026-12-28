@@ -70,7 +70,7 @@ def test_the_brief_names_private_paths_and_an_unreadable_list_opens_nothing(tmp_
 
 class FakeBox:
     """A box as the adapter uses one, noting what is done with it."""
-    argv, chat, chat_id = ["the-box"], None, ""
+    argv, chat, chat_id, made_for = ["the-box"], None, "", ()
 
     def __init__(self, saved=(), not_saved=(), made=(), ends=True):
         self.log, self.got, self.ends = [], (list(saved), list(not_saved), list(made)), ends

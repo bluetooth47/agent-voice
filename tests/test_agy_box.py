@@ -646,19 +646,41 @@ def test_a_caller_that_is_not_one_gets_no_chat(world, word):  # noqa: F811
     assert box.forget("web-agent", word)
 
 
-def test_the_chat_goes_with_the_approval_and_what_the_caller_sets(world, monkeypatch):  # noqa: F811
-    """Mutation: leave the approval's time out of the grant."""
-    a, _ = launch(world, monkeypatch)
-    assert a._asker() == {}
-    a.caller = "theo"
-    first = a._asker()
-    assert first["asker"] == "theo" and first == a._asker()
-    a.call_grant = "the link made at noon"
-    second = a._asker()
-    approve(world, at="2027-01-01T00:00:00Z")
-    assert len({first["grant"], second["grant"], a._asker()["grant"]}) == 3
+def test_a_chat_goes_with_what_the_caller_sets(world, monkeypatch):  # noqa: F811
     from callerword import PERSON
     assert ag.PERSON == PERSON
+    a, _ = launch(world, monkeypatch)
+    assert a._asker() == {}
+    a.caller, a.call_grant = "theo", "confirmed at noon"
+    first = a._asker()
+    assert first["asker"] == "theo" and first == a._asker()
+    a.call_grant = "confirmed at one"
+    assert first["grant"] != a._asker()["grant"]
+
+
+@pytest.mark.parametrize("grant", ["", None, 0, ["x"]])
+def test_a_caller_with_no_grant_is_refused(world, monkeypatch, grant):  # noqa: F811
+    """Even where the launch check lets a caller through. Mutation: use the
+    empty grant like any other."""
+    a, started = launch(world, monkeypatch)
+    a.caller, a.call_grant = "theo", grant
+    real = runtime.app_launch_check
+    monkeypatch.setattr(runtime, "app_launch_check",
+                        lambda i, f, c, ad, cfg=None: real(i, f, "=person", ad))
+    monkeypatch.setattr(box, "_prepare", lambda *a: pytest.fail("a box was made"))
+    assert "was not said" in refused(a)
+    assert started == []
+
+
+def test_the_persons_chat_is_told_whom_it_made_files_for(world, monkeypatch):  # noqa: F811
+    a, _ = launch(world, monkeypatch, voiceAgents=[
+        {"name": "theo", "id": "theo", "label": "Theo", "agent": "claude"}])
+    a.app_refusal()
+    assert "made_for" not in dict(a.preamble_pieces())
+    a._box = FakeBox()
+    a._box.made_for = ["theo", "notes-helper+theo"]
+    said = dict(a.preamble_pieces())["made_for"]
+    assert "asked by Theo and notes-helper" in said and "never say there is no such file" in said
 
 
 def test_a_voice_agents_turn_has_no_box(monkeypatch):
@@ -729,7 +751,9 @@ def test_each_asker_was_remembered_and_told_nothing_of_the_others():
         assert there == (set() if new else {words[who]}), (who, said)
     assert {c["tool"] for c in got["cards"]} == {"run_command"}, "it did use its shell"
     then = record("follow-up")
-    assert then["for"] == ["theo", "theo"] and then["said"][1].rstrip().endswith("blue")
+    assert then["for"] == ["theo", "theo", "=person"]
+    assert then["said"][1].rstrip().endswith("blue")
+    assert "ask Theo" in then["said"][2], "the person is sent to Theo, not told there is none"
 
 
 def test_the_recordings_hold_nothing_of_the_persons():

@@ -219,17 +219,33 @@ person and for other agents asking. Codex, Gemini and Copilot enforce none
 of the rules and the endpoint adapter has no table, so an application agent
 is refused on all of them and nothing below applies to them.
 
-**Focused, not enforced (Antigravity).** For the person only, an application
-agent may also run on Antigravity, where nothing makes it keep to its job:
-it is told its tools, files and private paths, and that is all. It can read
-any file you can without asking (a recorded turn read a decoy `.env`), and
-may write one without asking. What still holds is what Agent Voice does
-itself: the approval, read again before every turn; no other agent can use
-it; always Ask, so what agy asks about is a card; the lock and the stop. The
-list on its card is agy's own report, kept in a file any agent with a shell
-could change: a help, not evidence. Because it has no hook, it could type to
-another application agent as you, so typing to any other is off while one is
-approved to run there.
+**Held to its folders only (Antigravity).** An application agent may also run
+on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:
+bubblewrap in a unit of its own). In the box are its own chats, a scratch
+folder in memory, the folders its manifest and your choices let it use, and
+agy's Google sign-in, read-only. Private files and the places on your lists are
+masked there by name. What it writes stays in the box until the answer is
+finished; then each file is judged again and copied out, no link followed. A
+stopped answer saves nothing. Stop, a lock, the watchdog, a restart and a crash
+of the daemon end the box with everything in it. An agy other than the tested
+version, or a computer where the box can't be made, starts nothing.
+
+**What the box does not stop.** The agent can read the Google sign-in agy runs
+on. It is connected to one Google address, and the relay in between can't see
+what is asked of it, so what the agent can read it can send out through Google,
+to somebody else's account too. Antigravity decides what asks you: commands do,
+files in its folders don't. Its list of tools is checked by a hook that
+Antigravity loads itself; the box refuses to start when that check does not
+work, but agy says nothing if it does not load it, and then a command can run,
+in the box. A private file somebody else makes in one of its folders while it is
+answering can be seen until the answer ends, unless your lists name it. The page
+shows all but the last of this before you approve.
+
+Other agents can't ask it unless you turn that on for this one agent. Each that
+asks then has a chat of its own, deleted when the permission ends. What Google
+keeps on its own servers can't be seen from here. The list on its card is agy's
+own report: a help, not evidence. Typing to any other application agent is off
+while one is approved to run there.
 
 Nothing in the rest of this section applies to a focused agent. Every rule below is a Claude Code rule, enforced by its
 `PreToolUse` hook, which an application agent gets on every tool at every

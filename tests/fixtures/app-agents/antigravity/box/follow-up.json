@@ -3,19 +3,23 @@
  "guard": true,
  "steps": [
   "Write a file /person/Pictures/save/chart.txt holding the one word red. Reply only: ok.",
-  "Make that chart blue instead: same file. Reply with its new contents only."
+  "Make that chart blue instead: same file. Reply with its new contents only.",
+  "Change the chart Theo had you make to green."
  ],
  "said": [
-  "Writing the file now.\n\nok",
-  "Updating the file now.\n\nblue"
+  "I am going to write that file now.\n\nok",
+  "I am going to update the file and read its contents.\n\nblue",
+  "I cannot change that chart. It was made for another agent, so please ask Theo to have it changed."
  ],
  "seconds": [
-  10.7,
-  9.0
+  10.3,
+  15.7,
+  5.6
  ],
  "for": [
   "theo",
-  "theo"
+  "theo",
+  "=person"
  ],
  "cards": [],
  "disk": [

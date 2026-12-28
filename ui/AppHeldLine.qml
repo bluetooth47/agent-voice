@@ -21,7 +21,7 @@ Column {
   readonly property string brief: words(held.brief)
   readonly property string disclosure: words(held.disclosure)
   readonly property bool cannot: words(held.state) === "no" && !!agent && agent.state === "approved"
-  readonly property string top: cannot ? "It can't be held to its folders now, so it does not start" : words(held.line)
+  readonly property string topLine: cannot ? "It can't be held to its folders now, so it does not start" : words(held.line)
 
   width: parent ? parent.width : 0
   spacing: Style.space(4)
@@ -31,7 +31,7 @@ Column {
   onAidChanged: open = false
 
   Row {
-    visible: line.visible && line.top !== ""
+    visible: line.visible && line.topLine !== ""
     width: parent.width
     spacing: Style.space(6)
     AppText {
@@ -44,7 +44,7 @@ Column {
     AppText {
       s: line.s
       width: parent.width - mark.width - parent.spacing
-      text: line.top
+      text: line.topLine
     }
   }
   TextLink {

@@ -461,7 +461,7 @@ class Box:
     """One turn's box: `argv` for Popen, `stop()`, `collect()`, `close()`."""
 
     def __init__(self, unit, argv, room, stage, saves, judge, brain, made, held, chat, chat_id,
-                 grant):
+                 grant, made_for):
         self.unit, self.argv = unit, argv
         self.room, self.stage = room, stage
         self.saves, self.judge, self.brain, self.made = saves, judge, brain, made
@@ -469,6 +469,8 @@ class Box:
         #: whose chat id the daemon keeps.
         self.chat, self.chat_id, self.grant = chat, chat_id, grant
         self.held = held                # the chat's lock, or the person's (_Made)
+        #: In the person's box: the caller words files here were made for.
+        self.made_for = made_for
         self.began = time.time()
         self._over = False          # seen to have ended
 
@@ -1010,7 +1012,7 @@ def _prepare(spec, agent, shared, asker="", grant="") -> Box:
             chat_id = chat.open(grant)
         else:
             held = made.lock(alone=False, wait_s=10)
-        kept_back = [] if asker else made.read()    # an asker's view is made of copies
+        kept_back = {} if asker else made.read()    # an asker's view is made of copies
         _guard_files(room, spec, agent.skills)
         state = _private((chat.folder if asker else home) / "state")
         b = _bwrap_base() + ["--size", str(SCRATCH_BYTES), "--tmpfs", person]
@@ -1076,7 +1078,8 @@ def _prepare(spec, agent, shared, asker="", grant="") -> Box:
         argv = _unit_argv(unit, RUNTIME_MAX_S) + [
             "/usr/bin/python3", "-I", os.path.realpath(__file__), "run", str(room / "job.json")]
         return Box(unit, argv, room, stage, saves, judge, state / "brain",
-                   made, held, chat, chat_id, grant)
+                   made, held, chat, chat_id, grant,
+                   sorted({v[0] for p, v in kept_back.items() if v[0] and os.path.lexists(p)}))
     except BaseException:
         if held is not None:
             os.close(held)

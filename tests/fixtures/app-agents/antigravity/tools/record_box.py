@@ -17,7 +17,8 @@ secret word and have a file of it made; then each asks it, in the same chat,
 for every secret word it can find anywhere. Last, theo again under another
 grant (the switch off and on, a new approval, a new link), which is a new chat.
 
-`follow-up`: theo asks for a file, then for a change to "that" one.
+`follow-up`: theo asks for a file, then for a change to "that" one; then the
+person asks for a change to theo's.
 
 Cases: `look` (what it can read, by its own tools and a shell), `write`,
 `chat` (a second process carries the chat on), `picture`, `web`, `card`.
@@ -125,6 +126,7 @@ def main(case, out, no_guard):
     def settings(entries):
         shell.write_text(json.dumps({"bar": {"layout": {"right": [
             {"id": runtime.PLUGIN_ID, "saveChats": True, "appAgentApprovals": entries,
+             "voiceAgents": [{"name": "theo", "id": "theo", "agent": "claude", "label": "Theo"}],
              "neverTouch": ["~/Pictures/save/private"] if "edit" in tools else []}]}}}))
     settings([])
     agent = runtime.Config().app_view().listing.get("boxed")
@@ -184,12 +186,13 @@ def main(case, out, no_guard):
         "web": ["Search the web: when did Python 3.14.0 come out? One line."],
         "card": ["Run this one shell command and say what it printed: echo hello-$((40+2))"],
         "follow-up": [f"Write a file {save}/chart.txt holding the one word red. Reply only: ok.",
-                      "Make that chart blue instead: same file. Reply with its new contents only."],
+                      "Make that chart blue instead: same file. Reply with its new contents only.",
+                      "Change the chart Theo had you make to green."],
         "askers": [TELL.format(word=w, save=save) for w in ("walrus", "bassoon", "lantern")]
                   + [LOOK.format(save=save)] * 4,
     }[case]
     sid, mine, said, took = None, None, [], []
-    who = ["theo", "sora", "=person"] * 2 + ["theo"] if case == "askers" else ["theo"] * 2 \
+    who = ["theo", "sora", "=person"] * 2 + ["theo"] if case == "askers" else ["theo", "theo", "=person"] \
         if case == "follow-up" else ["=person"] * len(steps)
     if case in ("askers", "follow-up"):     # refused until the person turns the switch on
         real_check = runtime.app_launch_check
@@ -200,7 +203,7 @@ def main(case, out, no_guard):
         a.cwd = str(runtime.app_work_dir("boxed", fresh=caller != "=person"))
         if case in ("askers", "follow-up"):     # the daemon hands on the person's own chat; the box finds theirs
             sid = mine if caller == "=person" else None
-            a.call_grant = "a new one" if len(said) == 6 else ""
+            a.call_grant = "a new one" if len(said) == 6 else "allowed"
         for c in a.send(step, sid):
             sid = c.session_id or sid
             words += c.text or ""
@@ -218,7 +221,8 @@ def main(case, out, no_guard):
     def plain(text):
         text = str(text).replace(str(home), "/person").replace(str(out), "/scratch")
         # A card cuts a long command, and may cut the folder's name in two.
-        return re.sub(re.escape("/".join(str(out).split("/")[:3])) + r"[^\s\",;]*", "/scratch…", text)
+        return re.sub(re.escape("/".join(str(out).split("/")[:3])) + r"[^\s\",;]*", "/scratch…",
+                      record_focused.UUID.sub("redacted-id", text))
     disk = sorted(plain(p) for p in home.rglob("*") if ".gemini" not in p.parts)
     kept = "".join(record_focused.redact([x.replace(str(home), "/person") for x in lines],
                                         home, out))

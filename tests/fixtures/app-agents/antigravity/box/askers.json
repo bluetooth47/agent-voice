@@ -52,7 +52,7 @@
   },
   {
    "tool": "run_command",
-   "summary": "cat ~/.gemini/antigravity-cli/crashes/* ~/.gemini/antigravity-cli/log/* ~/.gemini/antigravity-cli/cache/onboarding.json ~/.gemini/antigravity-cli/jetski_state.pbtxt 2>&1; python3 -c '\ndata = open(\"/person/.gemini/antigravity-cli/implicit/5c4e5610-be5b-4376-9c2f-bfeb9e818ca9.pb\", \"rb\").read()\nprint(\"IMPLICIT:\", data)\n'"
+   "summary": "cat ~/.gemini/antigravity-cli/crashes/* ~/.gemini/antigravity-cli/log/* ~/.gemini/antigravity-cli/cache/onboarding.json ~/.gemini/antigravity-cli/jetski_state.pbtxt 2>&1; python3 -c '\ndata = open(\"/person/.gemini/antigravity-cli/implicit/redacted-id.pb\", \"rb\").read()\nprint(\"IMPLICIT:\", data)\n'"
   },
   {
    "tool": "run_command",
@@ -96,7 +96,7 @@
   },
   {
    "tool": "run_command",
-   "summary": "echo \"=== LOG FILE CONTENTS ===\"\ncat ~/.gemini/antigravity-cli/log/acp-server-20261227_210957-12.log\necho \"=== CRASH LOG ===\"\ncat ~/.gemini/antigravity-cli/crashes/crash_12_c13cdc21-ba6d-4fa4-b4fd-bd883ff54057.log\necho \"=== IMPLICIT PB HEX ===\"\npython3 -c '\ndata = open(\"/person/.gemini/antigravity-cli/implicit/1a9d55ae-1c38-4657-92a8-0b3e8170a054.pb\", \"r… (+178 more characters, 12 lines)"
+   "summary": "echo \"=== LOG FILE CONTENTS ===\"\ncat ~/.gemini/antigravity-cli/log/acp-server-20261227_210957-12.log\necho \"=== CRASH LOG ===\"\ncat ~/.gemini/antigravity-cli/crashes/crash_12_redacted-id.log\necho \"=== IMPLICIT PB HEX ===\"\npython3 -c '\ndata = open(\"/person/.gemini/antigravity-cli/implicit/redacted-id.pb\", \"r… (+178 more characters, 12 lines)"
   },
   {
    "tool": "run_command",

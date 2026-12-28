@@ -369,22 +369,41 @@ class Antigravity(Adapter):
             return out
         import focused
         return ([x for x in out if x[0] != "where"]
-                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))])
+                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))]
+                + [("made_for", said) for said in [self._made_for()] if said])
 
-    #: What allows this caller now besides the approval, as whoever launches
-    #: for one words it (the switch, the link): set before a turn. A change of
-    #: it starts a new chat.
+    #: What allows this caller now, as whoever launches for one words it (when
+    #: the switch was confirmed, the link): set before a turn. A change of it
+    #: starts a new chat, and none at all refuses the turn.
     call_grant: str = ""
 
     def _asker(self) -> dict:
         """Whose chat this turn is in, for agy_sandbox.prepare."""
         if self.caller == PERSON:
             return {}
-        from runtime import Config
-        at = [e.get("at") for e in Config()._values.get("appAgentApprovals") or ()
-              if isinstance(e, dict) and e.get("id") == self.named]
+        if not isinstance(self.call_grant, str) or not self.call_grant:
+            import agy_sandbox
+            raise agy_sandbox.Refused("what lets this agent ask it was not said")
         return {"asker": self.caller,
-                "grant": json.dumps([self.app_fingerprint, at, self.call_grant])}
+                "grant": json.dumps([self.app_fingerprint, self.call_grant])}
+
+    def _made_for(self) -> str:
+        """For the person's own chat: whom it has made files for, which it is
+        not shown, so it doesn't say there is no such file."""
+        words = self._box.made_for if self._box is not None else ()
+        if not words:
+            return ""
+        from runtime import Config
+        cfg = Config()
+
+        def label(word):
+            asker = word.partition("+")[0]
+            spec = None if asker == "main" else cfg.agent_by_id(asker)
+            return cfg.main_label() if asker == "main" else (spec or {}).get("label") or asker
+        names = " and ".join(sorted({label(w) for w in words}))
+        return (f"You have also made files when asked by {names}. Those are kept from this chat: you "
+                "don't see them or what was said. If you are asked about one, never say there is no "
+                f"such file; say it was made for another agent, and to ask {names} to have it changed.")
 
     def _send_focused(self, text: str, session_id: str | None) -> Iterator[Chunk]:
         """An application agent's turn: in its closed box, or not at all. What
