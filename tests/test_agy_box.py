@@ -923,6 +923,9 @@ def test_the_disclosure_says_what_is_not_held():
     for need in ("closed box", "does not ask you", "read your Antigravity Google sign-in",
                  "could be sent out through Google", "it may run commands"):
         assert need in text, need
+    assert ("If something turns the agent against you in two chats, it can pass what it knows from "
+            "one to the other through Google, or between two agents running at once.") in text
+    assert "two chats" not in focused.BRIEF, "the short line stays short"
     assert "enforce" not in (text + focused.LINE + focused.BRIEF).lower()
     assert ag.Antigravity.app_brief() == focused.BRIEF and "Google sign-in" in focused.BRIEF
     assert ag.Antigravity.app_line() == focused.LINE == "Held to its folders only"

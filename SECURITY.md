@@ -245,8 +245,10 @@ Other agents can't ask it unless you turn that on for this one agent. Each that
 asks then has a chat of its own, deleted when the permission ends, and is shown only the
 files made for it. Your own chat sees those files too, never the chats. One
 answers at a time, you first, so two chats cannot signal to each other through
-the machine. If something has turned the agent in both, it can still pass text
-from one to the other through Google. What Google
+the machine. Two limits are left. If something has turned the agent in two
+chats, it can pass what it knows from one to the other through Google. And two
+different agents that are answering at the same moment, both turned, can signal
+to each other through the machine (by file locks, for one). What Google
 keeps on its own servers can't be seen from here. The list on its card is agy's
 own report: a help, not evidence. Typing to any other application agent is off
 while one is approved to run there.
