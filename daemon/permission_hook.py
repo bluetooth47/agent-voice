@@ -690,7 +690,8 @@ _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*
 _MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
                      r"crew_mcp|communal_import|rename_ids|cards|try_it|appsettings|apprules|"
                      r"apptools|app_mcp|appservices|appactivity|appreport|appturns|callerword|"
-                     r"appindex|appwatch|appasks|appproposals|app_open|hold|held_settings|held_report)(?![\w.-])")
+                     r"appindex|appwatch\w*|appasks|appproposals|app_open|hold|held_report|"
+                     r"held_settings|agy_guard|agy_sandbox)(?![\w.-])")
 
 
 def _command_forms(cmd: str) -> list[str]:
@@ -729,7 +730,8 @@ _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
 
 #: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
-                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|held_settings|held_report")
+                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|"
+                "held_report|held_settings|agy_guard|agy_sandbox")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:

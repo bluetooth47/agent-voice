@@ -77,7 +77,6 @@ VoiceSlider 1.0 VoiceSlider.qml
 WindowGrip 1.0 WindowGrip.qml
 AppHeldLine 1.0 AppHeldLine.qml
 AppProposal 1.0 AppProposal.qml
-WatchCapture 1.0 WatchCapture.qml
 AppAccess 1.0 AppAccess.qml
 AppAlso 1.0 AppAlso.qml
 AppApproval 1.0 AppApproval.qml
