@@ -118,6 +118,14 @@ _PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\
 PICTURE_MAX = 10 * 1024 * 1024
 
 
+def _saved_at(mtime: float) -> str:
+    """When the file was saved, so that one drawn over the same name reads
+    as another: never how long ago, which changes by itself."""
+    then = time.localtime(mtime)
+    today = then[:3] == time.localtime()[:3]
+    return time.strftime("saved %H:%M:%S" if today else "saved %Y-%m-%d %H:%M:%S", then)
+
+
 def picture_source(folder) -> list[dict]:
     """The newest picture directly in the save folder: a plain file with one
     name, really a PNG, JPEG or WebP, at most 10 MiB. Never an SVG, which can
@@ -137,7 +145,7 @@ def picture_source(folder) -> list[dict]:
                     st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
                     if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= PICTURE_MAX:
                         found.append((st.st_mtime, e.name))
-        for _, name in sorted(found, reverse=True)[:8]:
+        for mtime, name in sorted(found, reverse=True)[:8]:
             f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
             try:
                 head = os.read(f, 12)
@@ -145,7 +153,8 @@ def picture_source(folder) -> list[dict]:
                 os.close(f)
             ext = os.path.splitext(name)[1].lower()
             if head.startswith(_PICTURES[ext]) and (ext != ".webp" or head[8:12] == b"WEBP"):
-                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name)}]
+                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name),
+                         "note": _saved_at(mtime)}]
     except OSError:
         pass
     finally:
@@ -155,12 +164,22 @@ def picture_source(folder) -> list[dict]:
 
 # --- the program's version ----------------------------------------------------------------
 
+#: How long an answer is kept that the file it came from does not settle: a
+#: script stays the same when what it starts is updated, and a program that
+#: did not answer may do so later.
+VERSION_KEEP_S = 60
+VERSION_WAIT_S = 5
+
+
 def claude_version() -> str:
     """The version of the `claude` that would run, "" when it can't be told.
-    Its own installer keeps each version as a file of that name; any other
-    install is asked once for each binary."""
+    Its own installer keeps each version as a file of that name; a program is
+    asked once, and a script (Omarchy's account switch is one) or one that
+    gave no answer again after VERSION_KEEP_S. Omarchy's first-use installer is
+    never run: that would install Claude Code."""
+    from adapters.base import installed
     exe = shutil.which("claude")
-    if not exe:
+    if not exe or not installed("claude"):
         return ""
     real = os.path.realpath(exe)
     if re.fullmatch(r"\d+\.\d+\.\d+", os.path.basename(real)):
@@ -168,31 +187,57 @@ def claude_version() -> str:
     from paths import RUNTIME_DIR
     try:
         st = os.stat(real)
+        with open(real, "rb") as f:
+            script = f.read(2) == b"#!"
         mark = [real, st.st_ino, st.st_size, st.st_mtime_ns]
         keep = Path(RUNTIME_DIR) / "claude-version.json"
         try:
             got = json.loads(keep.read_text())
-            if got["mark"] == mark:
+            if got["mark"] == mark and isinstance(got["version"], str) and (
+                    (got["version"] and not script)
+                    or 0 <= time.time() - got["at"] < VERSION_KEEP_S):
                 return got["version"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=10, check=True).stdout.decode("utf-8", "replace")
-        m = re.match(r"(\d+\.\d+\.\d+)\b", said)
-        version = m.group(1) if m else ""
+        version = _asked_version(exe)
         keep.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = keep.with_name(f".claude-version.{os.getpid()}")
-        tmp.write_text(json.dumps({"mark": mark, "version": version}))
+        tmp.write_text(json.dumps({"mark": mark, "version": version, "at": time.time()}))
         os.replace(tmp, keep)
         return version
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         return ""
 
 
+def _asked_version(exe: str) -> str:
+    try:
+        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=VERSION_WAIT_S, check=True, env={
+                                  **os.environ, "DISABLE_AUTOUPDATER": "1",
+                                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.match(r"(\d+\.\d+\.\d+)\b", said.stdout.decode("utf-8", "replace"))
+    return m.group(1) if m else ""
+
+
+def _of_adapter(program: str, name: str, failed: str) -> str:
+    """What the program's own adapter says by `name`; "" when it has no such
+    thing to say, `failed` when it can't be had."""
+    try:
+        import adapters
+        say = getattr(adapters.REGISTRY.get(program), name, None)
+        said = "" if say is None else say()
+        return said if isinstance(said, str) else failed
+    except Exception:  # noqa: BLE001 -- not known is never "no problem"
+        return failed
+
+
 def version_problem(program: str) -> str:
-    """Why this program's version is not the one its guard was tested on."""
+    """Why no application agent can be held on this program here now: another
+    version than its guard was tested on, or (Antigravity) no closed box."""
     if program != "claude":
-        return ""           # its own adapter holds its version, at launch
+        return _of_adapter(program, "app_problem", "whether it can be held here can't be told")
     from adapters.claude_code import ClaudeCode
     got = claude_version()
     if got and got == ClaudeCode.APP_RECORDED_CLI:
@@ -229,9 +274,12 @@ class Reporter:
         if fresh:
             choices.why = "it has no saved choices yet"
         rules = self._rules(page, state, why, choices, backend)
+        # With no rule of its own too: the launch refuses it on a version its
+        # guard was not tested on, or where no closed box can be made.
+        problem = self._problem(backend["program"]) if state != "refused" else ""
         ready = self._ready(state, why, choices, backend, start_why
-                            or next((r["why"] for r in rules if r["why"]), ""))
-        held = self._held(state, rules, backend, ready)
+                            or next((r["why"] for r in rules if r["why"]), "") or problem)
+        held = self._held(state, rules, backend, ready, problem)
         out = {
             "format": 2 if two else 1,
             "about": text.get("about", text.get("job", "")),
@@ -246,7 +294,8 @@ class Reporter:
                         "values": choices.values if self.page else {},
                         "misfit": choices.misfit if self.page else
                         [{"key": x["key"], "why": "it no longer fits"} for x in choices.misfit]},
-            "items": None, "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
+            "askAnyway": self._ask_anyway(agent, entry, choices, backend, state),
+            "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
         if self.page and page is not None:
             services = {}
             if any(p["part"] in ("status", "job-list") for p in appsettings.parts_of(page)):
@@ -259,6 +308,13 @@ class Reporter:
             import appactivity
             out["last"] = appactivity.read(agent.id)
         return out
+
+    def _ask_anyway(self, agent, entry, choices, backend, state) -> dict | None:
+        """The digest is what turns it on, so only the page is given it."""
+        if state == "refused" or not backend["focused"]:
+            return None
+        on, digest, why, _ = appagents.ask_anyway(agent, entry, choices)
+        return {"on": on, "digest": digest if self.page else "", "why": why}
 
     @staticmethod
     def _ready(state, why, choices, backend, start_why) -> dict:
@@ -285,28 +341,43 @@ class Reporter:
             if not not_held and not backend["ok"]:
                 not_held = backend["why"] or "its program cannot run it"
             if not not_held:
-                not_held = self._once(f"version {program}", lambda: version_problem(program))
+                not_held = self._problem(program)
             out.append({"key": part["key"], "rule": rule, "label": part["label"],
                         "held": "no" if not_held else "enforced", "why": not_held})
         return out
 
-    def _held(self, state, rules, backend, ready) -> dict:
+    def _problem(self, program: str) -> str:
+        return self._once(f"version {program}", lambda: version_problem(program))
+
+    def _held(self, state, rules, backend, ready, problem="") -> dict:
         program = backend["program"]
-        shared_held = "enforced" if state != "refused" and appagents.rule_answer(
+        shared_held = "enforced" if state != "refused" and not problem and appagents.rule_answer(
             program, "paths.never") == appagents.ENFORCED else "told"
         if state == "refused":
             got, why = "no", "it is refused"
-        elif rules:
-            why = next((r["why"] for r in rules if r["held"] != "enforced"), "")
-            got = "no" if why or backend["focused"] else "enforced"
+        elif any(r["held"] != "enforced" for r in rules):
+            got, why = "no", next((r["why"] for r in rules if r["why"]), "")
+        elif backend["focused"] and problem:
+            got, why = "no", problem
         elif backend["focused"] and backend["ok"]:
             said = appagents.PROGRAM_SAID.get(program, program)
-            got, why = "told", f"{said} is told its rules; nothing holds it to them"
+            got, why = "told", (
+                f"{said}'s closed box holds it to its folders; the rest it is told"
+                if shared_held == "enforced" else
+                f"{said} is told its rules; nothing holds it to them")
         else:
             got, why = "enforced", ""
-        if got == "enforced" and not ready["ok"]:
+        # One not approved yet still says what it would be told; one that is, and
+        # can't start, is held to nothing.
+        if not ready["ok"] and (got == "enforced" or (got == "told" and state == "approved")):
             got, why = "no", ready["why"]
-        return {"state": got, "why": why, "shared": shared_held}
+        # The adapter's own words, for the person to read before approving.
+        unread = "What this program can't be held to can't be read now."
+        said = {key: "" if state == "refused" or (key == "line" and not ready["ok"])
+                else self._once(f"{name} {program}", lambda n=name, f=failed: _of_adapter(program, n, f))
+                for key, name, failed in (("line", "app_line", ""), ("brief", "app_brief", unread),
+                                          ("disclosure", "app_disclosure", unread))}
+        return {"state": got, "why": why, "shared": shared_held, **said}
 
     def _items(self, agent_id, page, services, state) -> dict | None:
         job = appsettings.does_part(page, "watch.list")
@@ -353,13 +424,26 @@ def _began(at: str) -> int:
     return int(time.time() - age) if age < 1e10 else 0
 
 
+#: What an agent that opens files but has no index is not able to do on Claude
+#: Code, where the search tools are kept from it (the contract, section 4).
+NO_LOOKING = "Here it opens files you point it at. It doesn't look round folders."
+
+
+def _limits(m, two: bool, state: str, backend: dict) -> list[str]:
+    """What it can't do on the program it runs on, in plain lines."""
+    if not two or state == "refused" or backend["program"] != "claude":
+        return []
+    return [NO_LOOKING] if "read" in m["tools"] and "index" not in m["tools"] else []
+
+
 def _status(page, services) -> dict:
     out = {}
     for part in appsettings.parts_of(page):
         if part["part"] == "status":
             s = services.get(part["does"])
             s = s if isinstance(s, dict) else {"problem": "This Agent Voice has no file index yet."}
-            out[part["key"]] = {"text": appsettings.plain_label(s.get("text") or ""),
+            out[part["key"]] = {"label": appsettings.plain_label(s.get("label") or ""),
+                                "text": appsettings.plain_label(s.get("text") or ""),
                                 "busy": s.get("busy") is True,
                                 "problem": appsettings.plain_label(s.get("problem") or "")}
     return out

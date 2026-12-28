@@ -26,7 +26,7 @@ Card {
   readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
   readonly property string program: hasEntry ? page.plain(entry.program) : ""
   readonly property string level: focusedOnly ? "ask" : hasEntry ? page.grantedLevel(entry, askedLevel) : askedLevel
-  readonly property string stillReach: focusedOnly ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
+  readonly property string stillReach: page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
 
   title: "Access"
   subtitle: "The same four for every application agent."
@@ -120,6 +120,7 @@ Card {
       spacing: Style.space(3)
       AppText { s: card.s; font.pixelSize: Style.font.body; text: "Who may ask it" }
       AppLinks { page: card.page; a: card.a }
+      AppAskAnyway { page: card.page; a: card.a }
     }
   }
 }
