@@ -342,6 +342,7 @@ Column {
   // on again within a second are two times.
   function allowAskAnyway(q) {
     if (!page.sameQuestion(q)) return "It changed since this was asked, so nothing was done. Look again."
+    page.agreed[q.id] = q
     setEntry(q.id, "askAnyway", { digest: q.digest, at: new Date().toISOString() })
     return ""
   }
@@ -357,10 +358,11 @@ Column {
   }
   // A yes to that question is for what was drawn then, and is not written once
   // Agent Voice would ask it of something else.
+  property var agreed: ({})        // id -> the question it was a yes to
   function outdated(x) {
     if (x.key !== "askAnyway" || x.value === undefined) return false
-    var v = page.askAnywayOf(page.rowOf(x.id))
-    return v === null || v.digest !== x.value.digest
+    var q = page.agreed[x.id]
+    return !q || q.digest !== x.value.digest || !page.sameQuestion(q)
   }
   function nowText() { return new Date().toISOString().replace(/\.\d+Z$/, "Z") }
   function withEntry(list, entry) {
@@ -1187,7 +1189,8 @@ Column {
   // never in argv.
   function tell(id, words) {
     var line = String(words).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()
-    if (!validId(id) || line === "" || teller.running) return
+    if (!validId(id) || line === "") return
+    if (teller.running) { refuseChange(id, "Still passing on the last one, so this was not sent. Try again in a moment.", "busy"); return }
     if (!page.s.serviceActive) { refuseChange(id, "Agent Voice is off, so nothing was sent. Turn it on first.", "off"); return }
     teller.start(id, ["agentvoice", "type", id, "--line"], line + "\n", "Asked it. It joins the list once it has found what you mean.")
   }
@@ -1535,6 +1538,7 @@ Column {
       item: page.item
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      telling: teller.running
       done: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }

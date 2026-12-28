@@ -128,7 +128,7 @@ def test_a_picture_is_a_named_file_and_never_a_drawing():
 
 # --- between the click and the answer --------------------------------------------------------------
 
-FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "drop", "settle")
+FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "drop", "settle", "revNow", "stands")
 
 
 def board_js(body: str, agent: str = "file-agent"):
@@ -139,7 +139,7 @@ var Values = (function() {{ {VALUES}
   return {{ same: same }} }})();
 var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
-var picks = {{}}, queue = [], out = null, note = null, trouble = "", done = "", sent = [];
+var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", sent = [];
 var patience = {{ restart: function() {{}}, stop: function() {{}} }}, praise = patience;
 function changed(v, item, rev) {{ sent.push([v, item, rev]) }}
 function acted(does, item) {{ sent.push([does, item]) }}
@@ -202,17 +202,65 @@ def test_one_change_is_out_at_a_time_and_the_next_goes_with_the_new_rev():
 
 
 @needs_node
-def test_a_choice_begun_on_another_value_goes_with_the_rev_it_was_begun_on():
-    """Typed for a while: somebody changed that very list meanwhile, so the old
-    rev goes along and the daemon refuses it. Another setting's change is no
+def test_a_choice_goes_with_the_rev_it_was_begun_on_and_on_from_its_own_saves_only():
+    """Begun at 7, and somebody else's change made it 12: 7 goes along and the
+    daemon refuses it, whichever setting it was. A save of its own is no
     reason to."""
     assert board_js("""
       var b = begin("", LIMIT);
-      agent.choices.values.limit = 8; agent.choices.rev = 9; choose(agentId, "", LIMIT, 3, b); settle();
-      agent.choices.values.answers = 2; agent.choices.rev = 12;
-      var c = { value: 8, rev: 9 }; choose(agentId, "", LIMIT, 3, c);
+      agent.choices.rev = 12; choose(agentId, "", LIMIT, 3, b); drop();
+      agent.choices.rev = 7; b = begin("", LIMIT);
+      choose(agentId, "", ANSWERS, 1, null); save(); settle(); choose(agentId, "", LIMIT, 3, b);
+      drop(); agent.choices.rev = 20; choose(agentId, "", LIMIT, 2, b);
       console.log(JSON.stringify(sent.map(function(s) { return s[2] })));
-    """) == [7, 12]
+    """) == [7, 7, 8, 8]
+
+
+@needs_node
+def test_the_last_of_three_quick_picks_is_the_one_saved():
+    assert board_js("""
+      [4, 3, 2].forEach(function(n) { choose(agentId, "", LIMIT, n, null) });
+      save(); settle(); save(); settle();
+      console.log(JSON.stringify([sent, shown("", LIMIT), queue.length]));
+    """) == [[[{"limit": 4}, "", 7], [{"limit": 2}, "", 8]], 2, 0]
+
+
+@needs_node
+def test_a_refusal_is_the_frames_to_say_when_its_setting_is_not_on_the_page():
+    assert board_js("""
+      item = "w1a2b3c4d";
+      var a = [stands("", "watches"), stands(item, "finished"), stands(item, "stuckAfter"), stands(item, "quiet"), stands(item, "nosuch"),
+               stands("w5e6f7a8b", "finished")];
+      jobs.list = []; a.push(stands(item, "finished"));
+      console.log(JSON.stringify(a));
+    """, "watcher") == [True, True, True, False, False, False, False]
+
+
+@needs_node
+def test_a_refused_row_is_never_put_over_another_row():
+    table = PARTS / "TablePart.qml"
+    fns = "\n".join(function_source(table, n) for n in ("edit", "stop", "send", "again"))
+    out = run_js(f"""
+var Values = (function() {{ {VALUES}
+  return {{ fits: fits, list: list, oneLine: oneLine }} }})();
+var rows = [["Theo"], ["Ana"]], rev = 7, stamp, editing = -1, began = null, last = null, why = "", draft = null, sent = [];
+var slot = {{ def: {{ part: "table", columns: [{{ id: "n", label: "N" }}] }}, begin: function() {{ return {{ value: rows, rev: rev }} }},
+             commit: function(v, b) {{ sent.push([b.rev, v]) }} }};
+var box = {{ text: "", forceActiveFocus: function() {{}} }}, boxes = {{ count: 1 }}, part = {{ cellAt: function() {{ return {{ box: box }} }} }}, Qt = {{ callLater: function() {{}} }};
+{fns}
+function now(r) {{ rows = r; stamp = JSON.stringify(r) }}
+now(rows);
+edit(0, rows[0]); box.text = "Theo B";
+now([["Sora"], ["Theo"], ["Ana"]]); rev = 8;
+send(); again();
+var waits = [editing, draft];
+edit(1, rows[1]); send();
+edit(0, rows[0]); box.text = "Sora B"; send(); again();
+console.log(JSON.stringify([waits, sent, editing, box.text]));
+""")
+    assert out[0] == [-1, ["Theo B"]]
+    assert out[1] == [[7, [["Theo B"], ["Ana"]]], [8, [["Sora"], ["Theo B"], ["Ana"]]], [8, [["Sora B"], ["Theo"], ["Ana"]]]]
+    assert out[2:] == [0, "Sora B"]         # the same table: straight back to where it was
 
 
 @needs_node

@@ -158,7 +158,10 @@ Column {
     label: Values.plain(part.slot.def.add) || "Watch something"
     hint: "What to watch, such as the download in Firefox"
     okText: "Start watching"
-    check: function(t) { var got = Values.oneLine(t, 500); return got.value === "" ? { why: "Say what to watch first." } : got }
+    check: function(t) {
+      if (part.board.telling) return { why: "Still passing on the last one. Try again in a moment." }
+      var got = Values.oneLine(t, 500); return got.value === "" ? { why: "Say what to watch first." } : got
+    }
     onSent: function(v) { last = ""; part.board.added(v) }
   }
 }

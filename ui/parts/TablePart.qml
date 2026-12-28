@@ -20,6 +20,9 @@ Column {
   property var began: null
   property var last: null
   property string why: ""
+  // Typed for a row of a table that has changed since: put in once the person
+  // says which row it is for.
+  property var draft: null
   property var cellAt: function(i) { return boxes.itemAt(i) }
   property var lineAt: function(i) { return made.itemAt(i) }
   onStampChanged: keeper.rebuilt()
@@ -27,6 +30,7 @@ Column {
   function edit(i, cells) {
     began = slot.begin()
     editing = i
+    if (draft !== null) { cells = draft; draft = null }
     why = ""
     for (var c = 0; c < boxes.count; c++) part.cellAt(c).box.text = cells[c] || ""
     part.cellAt(0).box.forceActiveFocus()
@@ -47,13 +51,21 @@ Column {
     // The table as it was when this row was opened: the same place in another
     // one would be another row.
     var from = began, next = Values.fits(slot.def, from.value) ? Values.list(from.value).map(Values.list) : []
-    last = { at: editing, cells: cells }
+    last = { at: editing, cells: cells, added: editing >= next.length, table: JSON.stringify(next) }
     next[Math.min(editing, next.length)] = cells
     stop()
     slot.commit(next, from)
   }
   readonly property bool refused: slot.refused
-  onRefusedChanged: if (refused && last !== null && editing < 0) { var l = last; last = null; if (l.at <= rows.length) edit(l.at, l.cells) }
+  onRefusedChanged: if (refused) again()
+  function again() {
+    if (last === null || editing >= 0) return
+    var l = last
+    last = null
+    if (l.added) edit(rows.length, l.cells)
+    else if (l.table === stamp) edit(l.at, l.cells)
+    else draft = l.cells
+  }
 
   width: parent ? parent.width : 0
   spacing: Style.space(6)
@@ -138,6 +150,11 @@ Column {
     after: opener
   }
   AppText { s: part.slot.s; tone: "dim"; text: part.rows.length === 0 && part.editing < 0 ? "Nothing yet." : part.rows.length >= part.most ? "This table is full: " + part.most + " rows at most." : "" }
+  AppText {
+    objectName: "draft:" + part.slot.key
+    s: part.slot.s
+    text: part.draft !== null ? "The table changed meanwhile. Press Change on the row you meant, and what you typed is put in: " + part.draft.join(" · ") : ""
+  }
   ActionButton {
     id: opener
     objectName: "add:" + part.slot.key

@@ -53,7 +53,7 @@ Column {
     activeFocusOnTab: visible && enabled
     Accessible.role: Accessible.Grouping
     Accessible.name: part.slot.label
-    Accessible.description: "Chosen: " + (part.options.filter(function(o) { return o.id === part.chosen }).map(function(o) { return o.label })[0] || "nothing")
+    Accessible.description: (activeFocus && part.options[cursor] ? part.options[cursor].label + (part.options[cursor].id === part.chosen ? ", chosen. " : ", not chosen. ") : "") + "Chosen: " + (part.options.filter(function(o) { return o.id === part.chosen }).map(function(o) { return o.label })[0] || "nothing")
     Accessible.focusable: true
     onActiveFocusChanged: if (activeFocus) cursor = Math.max(0, part.options.findIndex(function(o) { return o.id === part.chosen }))
     Keys.onUpPressed: cursor = Math.max(0, cursor - 1)

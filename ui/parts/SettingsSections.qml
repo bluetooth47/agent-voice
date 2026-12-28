@@ -32,8 +32,11 @@ Column {
   // or that it is saved. Said again beside the setting it was about.
   property string trouble: ""
   property string done: ""
-  // The refusal is said beside its setting, so the frame need not.
-  readonly property bool saysTrouble: note !== null && note.bad && note.why === trouble
+  // The frame is still handing over the last thing it was told to watch.
+  property bool telling: false
+  // The refusal is said beside its setting, and that is on the page now, so
+  // the frame need not.
+  readonly property bool saysTrouble: note !== null && note.bad && note.why === trouble && stands(note.item, note.key)
 
   // rev: of the values the control was showing when the person began.
   // item "" is the agent itself.
@@ -110,11 +113,30 @@ Column {
   readonly property real now: settled >= 0 ? Date.now() / 1000 : 0
 
   // --- values ----------------------------------------------------------------------------
+  // Whether a setting is drawn now: of the agent or the watch that shows, and
+  // not hidden by the switch it needs.
+  function stands(id, key) {
+    if (id !== "" && (id !== item || itemRow(id) === null)) return false
+    var all = (id === "" ? own : perItem).reduce(function(out, b) { return out.concat(b.parts) }, [])
+    var def = all.filter(function(p) { return p.key === key })[0]
+    if (!def) return false
+    if (typeof def.needs !== "string") return true
+    return shown(id, all.filter(function(p) { return p.key === def.needs })[0] || { key: def.needs }) === true
+  }
+
   // `item + "\n" + key` -> { value }
   property var picks: ({})
   property var queue: []        // { item, key, value, began }
   property var out: null        // { set, item, key, value, rev }
   property var note: null       // { item, key, bad, why }
+  // Saves of its own, `item + "\n" + rev` -> the rev each made. What was begun
+  // before one of those goes on from it; anybody else's change is not in here,
+  // so the old rev goes along and the daemon refuses it.
+  property var steps: ({})
+  function revNow(id, rev) {
+    while (steps[id + "\n" + rev] !== undefined) rev = steps[id + "\n" + rev]
+    return rev
+  }
 
   function revOf(id) {
     var row = id === "" ? null : itemRow(id)
@@ -169,10 +191,8 @@ Column {
     if (out !== null || queue.length === 0 || !canChange) return
     var q = queue[0]
     queue = queue.slice(1)
-    // Another setting's save moves `rev` on; this one's own value is what the
-    // person looked at. If that is not what is saved now, the old rev says so.
-    var rev = Values.same(savedValue(q.item, q.key), q.began.value) ? revOf(q.item) : q.began.rev
-    if (rev < 0) { drop(); return }
+    if (revOf(q.item) < 0) { drop(); return }
+    var rev = revNow(q.item, q.began.rev)
     out = { set: true, item: q.item, key: q.key, value: q.value, rev: rev }
     patience.restart()
     var values = {}
@@ -203,6 +223,7 @@ Column {
     out = null
     patience.stop()
     var ok = o.set ? Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev : trouble === ""
+    if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
       drop()
       if (trouble !== "") note = { item: o.item, key: o.key, bad: true, why: trouble }
@@ -215,7 +236,7 @@ Column {
   Timer { id: praise; interval: 6000; onTriggered: if (sections.note !== null && !sections.note.bad) sections.note = null }
   // No answer at all, and no report either: longer than the frame waits.
   Timer { id: patience; interval: 25000; onTriggered: sections.drop() }
-  onAgentIdChanged: { drop(); note = null }
+  onAgentIdChanged: { drop(); note = null; steps = ({}) }
 
   // --- drawn ---------------------------------------------------------------------------------
   AppText {

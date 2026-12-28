@@ -147,7 +147,7 @@ var page = {{
   job: {json.dumps(job)}, writeNote: "",
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
-  changing: null, finishing: null, settling: null, edits: [], editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
+  changing: null, finishing: null, settling: null, edits: [], agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
   s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
 }};
 page.reportOk = page.pollWhy === "";
@@ -1328,6 +1328,9 @@ nextEdit(); var result = [waits, page.edits.length];"""
     assert len(approve_js(body % "", [e], [row])["puts"]) == 1
     got = approve_js(body % "page.rows[0].askAnyway.digest = 'e'.repeat(32);", [e], [row])
     assert got["result"] == [1, 0] and got["puts"] == [] and "Not saved" in got["warning"]
+    # All of what was asked is asked again, not only the digest.
+    for change in ("state = 'changed'", "held.disclosure = 'Other words.'", "fingerprint = 'x'"):
+        assert approve_js(body % f"page.rows[0].{change};", [e], [row])["puts"] == [], change
 
 
 @needs_node

@@ -151,7 +151,9 @@ Card {
   }
 
   // --- approve --------------------------------------------------------------------------
-  AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; full: true; width: parent.width; height: implicitHeight }
+  AppHeldLine { id: heldWhole; visible: card.canApprove; s: card.s; agent: card.a; full: true; width: parent.width; height: implicitHeight }
+  // What its program can't be held to, whole, whoever draws it.
+  AppText { s: card.s; text: card.canApprove && heldWhole.implicitHeight === 0 && card.a.held ? card.page.plain(card.a.held.disclosure) : "" }
   Flow {
     width: parent.width
     spacing: Style.space(8)
