@@ -750,6 +750,8 @@ def _expect(key: str, changed: dict) -> None:
     then = _canon(Config().saved_values().get(key))
     with _guard:
         old = _arriving.get(key)
+        if old is not None and old["then"] != then:
+            old = None                  # that write came; no look has seen it yet
         slots = dict(old["slots"]) if old else {}
         for slot, (before, after) in changed.items():
             # Announced again before the first write arrived: back to before both.
