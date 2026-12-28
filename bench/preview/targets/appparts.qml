@@ -18,6 +18,10 @@
 //   anyway   "Let my agents ask it anyway" (FILE#anyway, PREVIEW_AGENT=visualizer):
 //            the whole warning, Cancel, a yes, and off again. "anyway:ask"
 //            stops at the warning, for a picture.
+//   held     what waits for a yes (FILE#anyway, PREVIEW_HOLD=marks,
+//            PREVIEW_APPCHANGE_DELAY=1): "Read its warning first" opens Access
+//            on that agent, and a change left behind by picking another agent
+//            is said.
 import QtQuick
 import QtTest
 import Quickshell
@@ -255,6 +259,36 @@ ShellRoot {
         }
         overlay.q++
         overlay.waitFor = next
+      }
+    }
+
+    // --- held ------------------------------------------------------------------------
+    property int h: 0
+    Timer {
+      interval: 1500
+      repeat: true
+      running: overlay.arg[0] === "held" && overlay.store.loaded && !overlay.done
+      onTriggered: {
+        var pg = overlay.page()
+        if (!pg || pg.report === null) return
+        if (overlay.h === 0) pg.pick("file-agent")
+        else if (overlay.h === 1) overlay.press("heldSwitch:visualizer")
+        else if (overlay.h === 2) {
+          overlay.check(pg.chosen === "visualizer" && pg.accessOpen && overlay.named("askAnyway:visualizer") !== null, "the way to its warning opens Access on that agent")
+          overlay.check(overlay.appAccessWanted === "", "once")
+          pg.accessOpen = false
+          pg.pick("file-agent")
+        } else if (overlay.h === 3) {
+          overlay.check(pg.accessOpen === false, "and picking an agent by hand opens nothing")
+          overlay.press("switch:folderMap")
+          overlay.press("add:neverTouch"); overlay.line("typed:neverTouch", "~/x")
+          pg.pick("watcher")
+        } else if (overlay.h === 5) {
+          overlay.check(overlay.folders.appWarning.indexOf("Not saved for File agent: Never touch") === 0, "a change left waiting is said: " + overlay.folders.appWarning)
+          overlay.check(pg.rowOf("file-agent").choices.values.folderMap === false, "and the one already on its way is saved")
+          overlay.finishAll()
+        }
+        overlay.h++
       }
     }
 

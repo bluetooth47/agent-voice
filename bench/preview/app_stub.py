@@ -272,6 +272,8 @@ def marks(got: dict) -> dict:
         out.append({"id": item, "digest": "d" * 32, "who": who, "name": {"main": "Theo"}.get(who, who.title()), "app": False, "stops": False,
                     "confirm": True, "kind": rest.split(":")[1] if kind == "field" else kind, "label": label, "was": was, "now": now,
                     "to": rest.split(">")[1] if kind == "link" else "", "toName": rest.split(">")[1].title() if kind == "link" else ""})
+    out.append({"id": "app:visualizer", "digest": "d" * 32, "who": "visualizer", "name": "Visualizer", "app": True, "stops": False,
+                "confirm": False, "kind": "app", "label": "Let my agents ask it anyway", "was": "off", "now": "on", "to": "", "toName": ""})
     return {**got, "changes": out}
 
 
@@ -342,6 +344,9 @@ def main() -> int:
         rows = [r for r in doc["hold"]["changes"] if r["id"] == "app:" + a["id"]]
         if rows:
             why = "Waiting for you to confirm a change made outside this page"
+            if not any(r["stops"] for r in rows):       # it runs, less what waits
+                a["hold"] = {"state": "part", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
+                continue
             a["hold"] = {"state": "held", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
             a.update(why=why, ready={"ok": False, "why": why})
     print(json.dumps(doc))
