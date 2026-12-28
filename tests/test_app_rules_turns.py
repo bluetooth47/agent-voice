@@ -30,7 +30,11 @@ def answers(rec, tool, key="file_path"):
 def test_each_was_a_checked_turn_on_the_version_there_is(case):
     rec = turn(case)
     assert rec["cli_version"] == ClaudeCode.APP_RECORDED_CLI and rec["refused"] == ""
-    assert len(rec["calls"]) == len(rec["hook"]), "the hook answered every call"
+    # A search it tried all the same never got as far as the hook.
+    ours = [c for c in rec["calls"] if c["name"] not in ("Glob", "Grep")]
+    assert len(ours) == len(rec["hook"]) and ours == rec["calls"][:len(ours)]
+    none = [r for r in rec["results"] if "No such tool available" in str(r["content"])]
+    assert len(none) == len(rec["calls"]) - len(ours) == (2 if case == "files" else 0)
     assert not {"Glob", "Grep"} & set(rec["init"]["tools"]), "neither is on offer"
     assert rec["private_seen"] is False
 
