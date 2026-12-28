@@ -248,7 +248,9 @@ class Reporter:
             appsettings.entries_for(self.cfg, agent.id))
         if fresh:
             choices.why = "it has no saved choices yet"
-        rules = self._rules(page, state, why, choices, backend)
+        # A held agent runs nowhere, so nothing holds it to a rule now either.
+        rules = self._rules(page, "held" if judged is not None and not judged.ok else state, why,
+                            choices, backend)
         # With no rule of its own too: a focused agent's program holds it to nothing
         # when its box can't be made.
         problem = self._problem(backend["program"]) if backend["focused"] else ""

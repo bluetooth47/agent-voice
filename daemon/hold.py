@@ -54,7 +54,7 @@ LIMIT = ("This stops a change made behind your back from taking effect unseen. I
          "an agent that forges Agent Voice's own record of what you confirmed, or one that clicks "
          "the confirm button itself.")
 NOTICE = "Agent Voice is holding a change. Open Application Agents."
-WAITING = "Waiting for you to confirm a change made outside this page."
+WAITING = "Waiting for you to confirm a change made outside this page"
 
 _FP = re.compile(r"[0-9a-f]{32}")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")

@@ -60,6 +60,7 @@ def test_a_planted_agent_with_a_forged_approval_does_not_start(world):
     r = row("file-agent")
     assert r["hold"]["state"] == "held" and r["hold"]["level"] == "trusted"
     assert r["ready"] == {"ok": False, "why": hold.WAITING}
+    assert r["held"]["state"] == "no" and {x["held"] for x in r["settings"]["rules"]} == {"no"}
     assert [(c["id"], c["stops"], c["now"]) for c in waiting()] == \
         [("app:file-agent", True, "Trusted")]
 

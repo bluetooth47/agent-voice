@@ -10,6 +10,9 @@
 //   (none)   the page as it opens.
 //   keys     Tab to the list's own button and press Enter: the request must
 //            name every id once, and the list must go. PASS/FAIL in the log.
+//   store    a guarded setting saved twice quickly, and one that is not: what
+//            was announced and written is in <out>.confirms and <out>.writes.
+//            With PREVIEW_HOLDANSWER, how a refusal, "off" and silence end.
 //   crew     the Crew map, with its line that leads to the list.
 import QtQuick
 import QtTest
@@ -22,6 +25,9 @@ ShellRoot {
   Settings {
     id: overlay
     readonly property string mode: Quickshell.env("PREVIEW_ARG") || ""
+    // PREVIEW_TEXT=220: the window's text size.
+    property int text: Number(Quickshell.env("PREVIEW_TEXT") || 0)
+    Timer { interval: 1500; running: overlay.text > 0; onTriggered: overlay.setWindowText(overlay.text) }
     Component.onCompleted: overlay.open(JSON.stringify({ page: overlay.mode === "crew" ? "crew" : "appagents" }))
     function root() { var i = overlay.pageScroll; while (i && i.parent) i = i.parent; return i }
     function findIn(item, name) {
@@ -33,6 +39,25 @@ ShellRoot {
     }
     function say(ok, what) { console.warn("PREVIEW " + (ok ? "PASS " : "FAIL ") + what) }
     function focused() { return overlay.pageScroll ? overlay.pageScroll.Window.activeFocusItem : null }
+    property int stored: 0
+    property string failure: ""
+    Connections { target: overlay.store; function onFailed(key, why) { overlay.failure += key + ": " + why + " " } }
+    Timer {
+      interval: 1000
+      repeat: true
+      running: overlay.mode === "store" && overlay.stored < 14
+      onTriggered: {
+        overlay.stored++
+        if (overlay.stored === 3) {
+          overlay.put("mainTools", { desktop: "on" })
+          overlay.put("mainTools", { desktop: "on", browser: "on" })
+          overlay.put("hud", false)
+          overlay.say(overlay.store.busy && overlay.store.get("hud", true) === false, "shown at once, and still unsent")
+        }
+        if (overlay.stored === 14) console.warn("PREVIEW   busy " + overlay.store.busy + ", mainTools "
+          + JSON.stringify(overlay.store.cfg.mainTools) + ", hud " + overlay.store.cfg.hud + ", said: " + overlay.failure)
+      }
+    }
     property var keys: null
     property int step: 0
     property var path: []
@@ -51,6 +76,7 @@ ShellRoot {
         if (!overlay.keys) {
           overlay.keys = Qt.createQmlObject("import QtTest; TestEvent {}", overlay.pageScroll.contentItem)
           overlay.say(box !== null, "the list is there")
+          overlay.findIn(overlay.root(), "settingsCard").forceActiveFocus()
         }
         var at = overlay.focused()
         if (at && at.objectName === "heldConfirmAll") {

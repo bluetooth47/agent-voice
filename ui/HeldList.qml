@@ -35,6 +35,8 @@ Rectangle {
 
   function plain(v) { return typeof v === "string" ? v : "" }
 
+  // Whether the id is only the name again: then it tells nothing more.
+  function sameWord(g) { return g.who === "*" || g.who === g.name.toLowerCase().split(" ").join("-") }
   // [{ who, name, stops, trusted, lines: [{ label, was, now }], ids }]
   function grouped(list) {
     var out = [], at = {}
@@ -63,14 +65,15 @@ Rectangle {
     return out
   }
   function lineLabel(l) {
-    return l.kind === "link" ? (l.many.length === 1 ? "Link to" : "Links to " + l.many.length + " agents")
-           : l.kind === "tool" ? (l.many.length === 1 ? "Tool" : l.many.length + " tools")
-           : l.kind === "skill" ? (l.many.length === 1 ? "Skill" : l.many.length + " skills") : l.label
+    var n = l.many.length
+    if (n === 0) return l.label
+    if (n === 1) return l.kind === "link" ? "Link to " + l.many[0] : l.many[0]
+    return (l.kind === "link" ? "Links to " + n + " agents" : n + (l.kind === "tool" ? " tools" : " skills"))
+           + " (" + l.many.join(", ") + ")"
   }
   function lineText(l) {
     // With nothing recorded there is no "before" to show.
-    var moved = box.first || l.was === "" ? l.now : l.was + " → " + l.now
-    return l.many.length > 0 ? l.many.join(", ") + ": " + moved : moved
+    return box.first || l.was === "" ? l.now : l.was + " → " + l.now
   }
   // Each id once, those the list can confirm (`confirm`: "Let my agents ask it
   // anyway" is confirmed by its own switch, beside its warning).
@@ -177,7 +180,7 @@ Rectangle {
             width: parent.width
             spacing: Style.space(6)
             AppText { s: box.s; width: Math.min(implicitWidth, group.width); font.bold: true; text: group.g.name }
-            AppText { s: box.s; tone: "dim"; width: Math.min(implicitWidth, group.width); text: group.g.who === "*" || group.g.who === group.g.name ? "" : group.g.who }
+            AppText { s: box.s; tone: "dim"; width: Math.min(implicitWidth, group.width); text: box.sameWord(group.g) ? "" : group.g.who }
             Pill {
               text: group.g.stops ? "Not started" : group.g.trusted ? "Trusted" : ""
               tone: "alert"
@@ -242,8 +245,7 @@ Rectangle {
         id: all
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
-        text: box.busy ? "Saving…" : box.groups.length === 1 ? "Confirm" : "Confirm all " + box.groups.length
-        accessibleName: "Confirm everything in this list"
+        text: box.busy ? "Saving…" : "Confirm everything listed"
         enabled: !box.busy && box.s.serviceActive
         opacity: enabled ? 1 : 0.5
         bordered: true

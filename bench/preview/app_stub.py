@@ -11,7 +11,8 @@ list gets shorter, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
 PREVIEW_HOLD=CASE draws the list of what waits from hold.json (first, lost,
 burst, one); `confirm` then empties it or, for an undo, hands back a value to
-write. "refused" as PREVIEW_HOLDANSWER refuses it as stale.
+write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
+"off" and "silent" are how a page's own save is answered when it is announced.
 PREVIEW_APPCHANGE makes every change answer with that code (stale, locked...),
 "silent" with nothing, and "moved" gives the agent other files while its
 `start` runs."""
@@ -152,8 +153,13 @@ def waiting(state: str) -> dict:
 
 
 def confirm(state: str, req: dict) -> dict:
+    answer = os.environ.get("PREVIEW_HOLDANSWER", "")
     if req["op"] == "about-to":
-        return {"ok": True, "said": ""}
+        if answer == "silent":
+            time.sleep(30)
+        return {"save-refused": {"ok": False, "code": "locked", "why": "The screen is locked, so nothing was changed."},
+                "off": {"ok": False, "code": "off", "why": "Turn Agent Voice on first: it saves these settings."},
+                }.get(answer, {"ok": True, "said": ""})
     if os.environ.get("PREVIEW_HOLDANSWER") == "refused":
         return {"ok": False, "code": "stale", "why": "It changed since this page read it. Look again, then confirm it."}
     gone = Path(state + ".held")
@@ -196,7 +202,7 @@ def main() -> int:
             a["ready"] = {"ok": a["backend"]["ok"] and a["choices"]["state"] in ("ok", "none"), "why": ""}
         rows = [r for r in doc["hold"]["changes"] if r["id"] == "app:" + a["id"]]
         if rows:
-            why = "Waiting for you to confirm a change made outside this page."
+            why = "Waiting for you to confirm a change made outside this page"
             a["hold"] = {"state": "held", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
             a.update(why=why, ready={"ok": False, "why": why})
     print(json.dumps(doc))
