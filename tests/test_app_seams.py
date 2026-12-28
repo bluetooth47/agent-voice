@@ -341,8 +341,8 @@ def test_a_lane_can_narrow_who_gets_a_tool_and_never_widen_it(world, monkeypatch
 
     def due(a, w="=person"):
         return set(apptools.due(spec[a], w))
-    assert due("file-agent") == {"index_search", "settings_propose"}
-    assert due("file-agent", "theo") == {"index_search"}
+    assert due("file-agent") == {"index_search", "folder_list", "settings_propose"}
+    assert due("file-agent", "theo") == {"index_search", "folder_list"}
     assert due("watcher") == {"watch_add", "watch_list", "watch_stop", "settings_propose"}
     assert due("notes-helper") == {"ask_app", "settings_propose"}
     assert due("notes-helper", "x+theo") == set(), "one that was asked asks nobody"
@@ -365,6 +365,25 @@ def test_the_launch_hands_the_server_over_only_when_a_tool_is_due(world, monkeyp
     a._app_take(spec, None)
     assert [s["name"] for s in a.handed_servers()] == ["agentvoice-app"]
     assert "ToolSearch" in a._app_builtins()
+
+
+def test_a_folder_to_list_is_judged_as_a_place(world, monkeypatch):
+    """Mutation: its line in _RULE_KINDS."""
+    ready(world, "file-agent")
+    asked = []
+    monkeypatch.setattr(apprules, "judge", lambda rules, kind, paths, ctx: asked.append(
+        (kind, list(paths))) or "")
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", "=person",
+                                      fp(world, "file-agent")])
+    monkeypatch.setattr(apptools, "_tools", {})
+    _register(monkeypatch, name="folder_list")
+    name, place = hook.APP_PREFIX + "folder_list", str(world.home / "Documents")
+    assert hook.decide(name, {"path": place}) == ("allow", "")
+    assert asked and asked[0] == ("list", [place])
+    assert hook.decide(name, {"path": str(world.home / "Documents" / "a.kdbx")})[1].startswith(
+        hook.EXCLUDED)
+    assert hook.decide(name, {"path": 7})[0] == "deny"
+    assert hook.decide(name, {"path": str(world.data / "app-index")})[0] == "deny"
 
 
 def test_the_hook_passes_a_due_tool_with_no_card_and_no_other(world, monkeypatch):

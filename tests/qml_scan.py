@@ -223,4 +223,4 @@ def overlay_qml() -> list[Path]:
                               # Master plan M28: first-run setup, drawn by the overlay.
                               "Setup.qml")]
     return ([p for p in top if p.exists()] + sorted((ROOT / "pages").glob("*.qml"))
-            + sorted((ROOT / "ui").glob("*.qml")))
+            + sorted((ROOT / "ui").glob("*.qml")) + sorted((ROOT / "ui" / "parts").glob("*.qml")))

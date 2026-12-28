@@ -13,6 +13,8 @@ Rectangle {
   property string words: ""
   // [{ label, was, now }], already in words.
   property var rows: []
+  // Text the person is agreeing to: all of it, never cut.
+  property string whole: ""
   property string confirmText: "Change it anyway"
   signal confirmed()
   signal cancelled()
@@ -39,6 +41,7 @@ Rectangle {
     width: parent.width - x * 2
     spacing: Style.space(6)
     AppText { s: ask.s; font.pixelSize: Style.font.body; font.bold: true; text: ask.words }
+    AppText { objectName: "appConfirmWhole"; s: ask.s; text: ask.whole }
     Repeater {
       model: ask.rows
       // One entry a line, so two paths never read as one.

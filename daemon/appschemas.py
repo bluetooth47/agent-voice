@@ -107,7 +107,7 @@ MANIFEST_2 = r'''{
       ]
     },
     "tools": {
-      "description": "Everything it may use. Anything not listed does not exist for it. read: read, list and search files. edit: write and edit single files. shell: run commands. web: search the web and fetch pages. desktop: Agent Voice's desktop tools. browser: Claude in Chrome, signed in as the person. mcp:NAME and cli:NAME: a tool found on this machine, approved with its fingerprint as a switch is. An empty list is an agent that only talks. index: search the file index. watch: start, list and stop watches.",
+      "description": "Everything it may use. Anything not listed does not exist for it. read: open one file it is given the path of, or the person names; looking round folders and searching is index. edit: write and edit single files. shell: run commands. web: search the web and fetch pages. desktop: Agent Voice's desktop tools. browser: Claude in Chrome, signed in as the person. mcp:NAME and cli:NAME: a tool found on this machine, approved with its fingerprint as a switch is. An empty list is an agent that only talks. index: find files and folders by name or by the text in them, and list one folder, through Agent Voice. watch: start, list and stop watches.",
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,

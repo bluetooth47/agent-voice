@@ -245,7 +245,8 @@ NOTES_TOOLS = frozenset(f"mcp__agentvoice-crew__notes_{verb}"
 #: exclusion_refusal, through judge_path), and what each gives back where it
 #: is worked out, in the daemon.
 APP_TOOLS = frozenset(f"mcp__agentvoice-app__{t}" for t in (
-    "index_search", "watch_add", "watch_list", "watch_stop", "ask_app", "settings_propose"))
+    "index_search", "folder_list", "watch_add", "watch_list", "watch_stop", "ask_app",
+    "settings_propose"))
 NO_PATH_TOOLS = frozenset({"Skill"}) | NOTES_TOOLS | APP_TOOLS
 
 #: Every tool the matcher can judge. Beside `excludedPaths`, nothing else.

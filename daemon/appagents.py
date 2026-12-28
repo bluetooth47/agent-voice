@@ -1453,6 +1453,11 @@ def _rules_2(m: dict) -> list[str]:
         out.append("watches is there exactly when tools has watch")
     if isinstance(watches, dict) and watches["pictures"] and "window" not in watches["kinds"]:
         out.append("watches.pictures needs window among its kinds")
+    # `read` opens one named file; a shell would look round (section 4).
+    shell = next((t for t in m["tools"] if t == "shell" or t.startswith("cli:")), None)
+    if "read" in m["tools"] and shell:
+        out.append(f"tools has read and {shell[:40]}: a command can open and list any file, "
+                   "so it can't stand beside read")
     return out
 
 
@@ -2393,6 +2398,67 @@ def _what_changed(agent: AppAgent, entry: dict) -> str:
     what += [f"the skill {n}" for n in sorted(set(old) | set(now.get("skills", {})))
              if old.get(n) != now.get("skills", {}).get(n)]
     return f" ({', '.join(what)})" if what else ""
+
+
+ASK_ANYWAY_OFF = "Something changed since you allowed this, so it is off again."
+
+
+#: When the person confirmed it, as the page writes it.
+_ASKED_AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
+
+
+def ask_anyway(agent, entry, choices) -> tuple[bool, str, str, str]:
+    """(whether the person lets agents ask this one on a focused program, the
+    digest a yes to it now would write, why it went off, when they said yes: ""
+    while off; off and on again is another time, so another chat): "Let my agents ask
+    it anyway" (the app agents v2 contract, section 7). `entry` is its approval
+    entry, `choices` what appsettings.read gave, both read fresh.
+
+    The digest is worked out again here every time, over all the person said
+    yes to: the files, the program, the level, the rules' values and the whole
+    warning. Whatever is missing or can't be read is off. Never raises. It says
+    nothing of links, quarantine or whether the rules are held: the caller asks
+    those as well."""
+    saved = entry.get("askAnyway") if isinstance(entry, dict) else None
+    try:
+        digest = _ask_anyway_digest(agent, entry, choices)
+    except Exception:  # noqa: BLE001 -- what can't be told is off
+        digest = ""
+    at = _yes_at(saved, digest) if digest and agent.approved is True else ""
+    return bool(at), digest, "" if at or saved is None else ASK_ANYWAY_OFF, at
+
+
+def _yes_at(saved, digest: str) -> str:
+    """When the person said yes to exactly `digest`; "" for anything that is
+    not plainly that, which must not take the digest of a new yes with it."""
+    from datetime import datetime
+    try:
+        if isinstance(saved, dict) and set(saved) == {"digest", "at"} \
+                and _FP.fullmatch(saved["digest"]) and hmac.compare_digest(saved["digest"], digest) \
+                and _ASKED_AT.fullmatch(saved["at"]) and datetime.fromisoformat(saved["at"]):
+            return saved["at"]
+    except (TypeError, ValueError):
+        pass
+    return ""
+
+
+def _ask_anyway_digest(agent, entry, choices) -> str:
+    if not agent.ok or not agent.fingerprint or not _FP.fullmatch(agent.fingerprint) \
+            or choices.state not in ("ok", "none"):
+        return ""
+    import runtime
+    import tooldetect
+    program, _ = runtime.granted_now(entry, agent.manifest)
+    # The level as granted, not the one a focused program comes down to: a
+    # changed one is another yes.
+    level = runtime._granted_level(entry, agent.manifest.get("level"))
+    if not is_focused(program):
+        return ""
+    warning = adapter_for(program).app_disclosure()
+    if not isinstance(warning, str) or not warning.strip():
+        return ""                           # nothing was shown, so nothing was agreed to
+    return tooldetect.fingerprint(["ask-anyway", 1, agent.id, agent.fingerprint, program, level,
+                                   choices.rules, warning], tooldetect.tool_key())
 
 
 def is_approved(agent: AppAgent | None, approvals, launched: str | None = None) -> bool:

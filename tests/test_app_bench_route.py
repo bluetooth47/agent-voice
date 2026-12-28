@@ -124,6 +124,18 @@ def test_the_wrapper_still_narrows_a_voice_specialist_and_leaves_main_alone(tmp_
     assert out == args and list(logs.glob("main-*.jsonl"))
 
 
+def test_asking_which_version_it_is_is_no_agents_process(tmp_path):
+    """`agentvoice app list` asks it. Only that, exactly: with anything beside
+    it, it is filed like every other."""
+    w, logs = _wrapper(tmp_path)
+
+    def says(*args):
+        return subprocess.run([str(w), *args], capture_output=True, text=True,
+                              timeout=30).stdout.splitlines()
+    assert says("--version") == ["--version"] and list(logs.iterdir()) == []
+    assert says("--version", "-p") == ["--version", "-p"] and list(logs.glob("main-*.jsonl"))
+
+
 # --- 3. readiness -----------------------------------------------------------------
 
 @pytest.fixture
