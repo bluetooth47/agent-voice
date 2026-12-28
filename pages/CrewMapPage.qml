@@ -1472,7 +1472,7 @@ Column {
   function handsWords(a) {
     if (isOff(a.agentId)) return "switched off"
     var h = handsOn(a)
-    return h !== "cannot" ? h : a.program === "" ? "no program" : a.acceptsWork ? "takes work" : "answers only"
+    return h !== "cannot" ? h : a.program === "" ? "no program" : page.countsAs(a.agentId, "acceptsWork", a.acceptsWork) ? "takes work" : "answers only"
   }
   function takesWork(a) {
     if (!page.readable) return "nothing"
