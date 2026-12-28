@@ -398,7 +398,8 @@ class Judge:
         others = [r for i, r in enumerate(self.sets) if i not in free]
         if any(r.get("files.contents") == "names" for r in others):
             raise Refused(NAMES_ONLY)
-        if any("files.limit" in r for r in others) and self.ctx.opened(place.end, free) is not True:
+        if any("files.limit" in r for r in others) and (
+                self.ctx.opened(place.end, free) if free else self.ctx.opened(place.end)) is not True:
             raise Refused("it has opened as many files as you let it for one question, or they "
                           "can't be counted now; it should say what it has and ask you to narrow "
                           "it down")
@@ -431,8 +432,11 @@ class Judge:
 
     def _neighbours(self, kind, place: _Place) -> None:
         """For a file that is not there: what Claude Code would name, or open,
-        in its place. (A format 2 agent is refused it before it gets here.)"""
-        if place.st is not None or not (self.never or self.only):
+        in its place. Asked for its own file tools alone (`ctx.suggests`): another
+        program, or Agent Voice opening a file itself, names no neighbour. (A
+        format 2 agent is refused it before it gets here.)"""
+        if place.st is not None or not (self.never or self.only) \
+                or not getattr(self.ctx, "suggests", False):
             return
         import exclusions
         found = exclusions._suggested(place.forms[0], self.cwd, self.until, kind == "read")
@@ -509,11 +513,14 @@ def _own_folders(spec, cwd: str) -> list[str]:
 class Ctx:
     """What the judge is told beside the paths. `opened(path) -> bool` counts a
     file against the turn's limits: True while within every one."""
-    __slots__ = ("spec", "cwd", "tool", "tool_input", "_opened", "ends")
+    __slots__ = ("spec", "cwd", "tool", "tool_input", "_opened", "ends", "suggests")
 
-    def __init__(self, spec, cwd, tool, tool_input=None, opened=None) -> None:
+    def __init__(self, spec, cwd, tool, tool_input=None, opened=None, suggests=False) -> None:
         self.spec, self.cwd, self.tool = spec, cwd, tool
         self.tool_input, self._opened = tool_input, opened
+        #: Whether this is a file tool of Claude Code's, which answers for a
+        #: missing file with what is beside it.
+        self.suggests = suggests
         #: The real path of each file judged and let through, for whoever opens it.
         self.ends: list[str] = []
 

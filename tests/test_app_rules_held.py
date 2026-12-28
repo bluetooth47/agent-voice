@@ -408,6 +408,14 @@ def test_a_voice_agent_is_refused_a_listed_place_at_every_level(world, monkeypat
     assert got[0] == "deny" and got[1].startswith(hook.RULED) and not asked, got
 
 
+def test_nor_is_its_name_told_by_asking_for_one_beside_it(world, monkeypatch, asked):
+    """Mutation: suggests=True out of shared_refusal."""
+    voice(world, monkeypatch)
+    write(world, neverTouch=["~/Documents/taxes/sum.txt"])
+    assert read(world.docs / "taxes" / "sum.md")[0] == "deny" and not asked
+    assert read(world.docs / "taxes" / "other.md")[0] == "allow"
+
+
 def test_beside_a_listed_place_nothing_changes(world, monkeypatch, asked):
     voice(world, monkeypatch)
     everyday = [("Read", {"file_path": str(world.docs / "plain" / "a.txt")}),

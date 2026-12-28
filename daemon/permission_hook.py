@@ -3237,7 +3237,7 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
                                        for i in asked)
         ends = set()
         for folder in _here(cwd):
-            ctx = apprules.Ctx(spec, folder, tool_name, tool_input, opened)
+            ctx = apprules.Ctx(spec, folder, tool_name, tool_input, opened, suggests=True)
             why = apprules.judge(sets, kind, places, ctx)
             if not isinstance(why, str):
                 return "the rule gave no answer"
@@ -3320,7 +3320,8 @@ def shared_refusal(tool_name, tool_input, cwd=None) -> str:
         places = _ruled_places(tool_name, tool_input, kind) if kind else others
         for folder in _here(cwd):
             why = apprules.judge([{"paths.never": never}], kind or "read", places,
-                                 apprules.Ctx({"id": ""}, folder, tool_name, tool_input))
+                                 apprules.Ctx({"id": ""}, folder, tool_name, tool_input,
+                                              suggests=True))
             if why:
                 return why
         return ""

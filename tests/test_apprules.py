@@ -28,9 +28,9 @@ def home(tmp_path, monkeypatch):
     return h
 
 
-def ctx(home, tool="Read", given=None, opened=lambda p: True, cwd=None, changes=()):
+def ctx(home, tool="Read", given=None, opened=lambda p: True, cwd=None, changes=(), suggests=True):
     return apprules.Ctx({"id": "file-agent", "changes": list(changes)}, str(cwd or home / "work"),
-                        tool, given, opened)
+                        tool, given, opened, suggests)
 
 
 def judge(home, sets, kind, *paths, **kw):
@@ -176,6 +176,13 @@ def test_a_file_that_is_not_there_is_judged_by_its_neighbours(home):
     (home / "Shot 1\u202fPM.png").write_text("x")
     assert judge(home, shot, "read", "~/Shot 1 PM.png")
     assert judge(home, ONLY, "read", "~/work/new.txt") == ""
+    # Only Claude Code does that: for a new file in the save folder of an agent on
+    # Antigravity, whose working folder may be beside it, nothing else is judged.
+    (home / "beside").mkdir()
+    kw = {"cwd": home / "beside"}
+    assert judge(home, ONLY, "read", "~/work/new.txt", **kw)
+    assert judge(home, ONLY, "read", "~/work/new.txt", suggests=False, **kw) == ""
+    assert judge(home, ONLY, "read", "~/other/new.txt", suggests=False, **kw)
 
 
 def test_a_folder_that_holds_a_listed_place_is_not_read(home):
