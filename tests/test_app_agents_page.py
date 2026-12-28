@@ -1344,6 +1344,18 @@ def test_without_a_whole_warning_or_a_digest_it_cannot_be_asked_and_off_asks_not
     assert got["result"] is None and "askAnyway" not in got["puts"][0][1][0]
 
 
+@needs_node
+def test_another_program_or_level_takes_the_switch_with_it_and_nothing_else_does():
+    e, row = _anyway(on=True)
+    e["askAnyway"] = {"digest": "d" * 32, "at": "2026-12-27T21:00:00.123Z"}
+    row["asks"] = {"level": "edits"}
+    for act, kept in (("setChoice('visualizer', 'program', 'claude')", False), ("setLevel('visualizer', 'edits', 'edits')", False),
+                      ("setListen('visualizer', false)", True), ("setChoice('visualizer', 'effort', 'high')", True),
+                      ("setLevel('visualizer', 'edits', 'ask')", True)):
+        got = approve_js(f"page.efforts = ['high']; {act};", [e], [row])
+        assert ("askAnyway" in got["puts"][0][1][0]) is kept, act
+
+
 def test_the_switch_is_turned_on_only_by_the_confirm_that_shows_the_whole_warning():
     ui = UI["AppAskAnyway.qml"]
     assert SRC.count("allowAskAnyway(") == 1 and ui.count("allowAskAnyway(") == 1

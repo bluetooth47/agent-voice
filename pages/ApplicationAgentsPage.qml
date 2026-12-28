@@ -351,6 +351,8 @@ Column {
     var copy = Object.assign({}, entry)
     if (value === undefined) delete copy[key]
     else copy[key] = value
+    // Allowed for that program at that level: changing back asks again.
+    if ((key === "program" || key === "level") && value !== entry[key]) delete copy.askAnyway
     return copy
   }
   // A yes to that question is for what was drawn then, and is not written once
