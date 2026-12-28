@@ -98,8 +98,15 @@ def status(agent_id):
     return {"items": out}
 
 
-def judge(cfg, agent, kind, target=None):
-    spec = cfg.agent_by_id(agent)
+def judge(cfg, agent, kind, target=None, read=None):
+    """`read`: this cycle's reading of the agents. Reading one fingerprints its
+    files, so it is done once for all its watches; a delivery reads afresh."""
+    if read is None:
+        spec = cfg.agent_by_id(agent)
+    else:
+        if agent not in read:
+            read[agent] = cfg.agent_by_id(agent)
+        spec = read[agent]
     if not spec or spec["kind"] != "app":
         approvals = cfg["appAgentApprovals"]
         if isinstance(approvals, list) and not any(
@@ -431,7 +438,8 @@ class Engine:
         try:
             if "cfg" not in cycle:
                 cycle["cfg"] = runtime.Config()
-            pictures = judge(cycle["cfg"], agent, kind, item["target"])
+            pictures = judge(cycle["cfg"], agent, kind, item["target"],
+                             cycle.setdefault("agents", {}))
             if kind == "window":
                 self.unlocked()
                 was_locked = m.pop("locked", False)
