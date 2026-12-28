@@ -305,6 +305,14 @@ ShellRoot {
         if (overlay.w === 0) { pg.accessOpen = true }
         else if (overlay.w === 1) {
           overlay.check(sw !== null && sw.checked === false && box === null, "the switch is in Access, off, and nothing is asked")
+          if (Quickshell.env("PREVIEW_ANYWAY") === "shut") {
+            overlay.check(overlay.withText(sw, "Not available yet.") !== null, "greyed, and it says why")
+            var it = overlay.findIn(sw, function(i) { return i.toggled !== undefined && i.checked !== undefined && i !== sw })
+            overlay.check(it !== null && !it.enabled && !it.activeFocusOnTab, "and it cannot be worked")
+            overlay.reveal(sw)
+            overlay.finishAll()
+            return
+          }
           overlay.flip()
         } else if (overlay.w === 2) {
           overlay.check(box !== null && overlay.findIn(box, function(i) { return i.objectName === "appConfirmWhole" }).text === pg.agent.held.disclosure, "the whole warning shows")

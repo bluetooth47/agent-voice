@@ -43,13 +43,14 @@ Column {
     hint: anyway.now === null ? "" : anyway.saving ? "Saving…"
           : anyway.now.on ? "Agents linked to it on the Crew map can ask it. Each has a chat of its own with it, and yours isn't shown files it made for them."
           : "Off: on " + anyway.program + " only you can use it."
+    disabledReason: anyway.now !== null && !anyway.now.open ? "Not available yet." : ""
     checked: anyway.now !== null && anyway.now.on
     foreground: anyway.s.foreground
     accent: anyway.s.accent
     fontFamily: anyway.s.fontFamily
     onToggled: anyway.flip()
   }
-  AppText { s: anyway.s; tone: "alert"; text: anyway.now !== null ? anyway.now.why : "" }
+  AppText { s: anyway.s; tone: "alert"; text: anyway.now !== null && anyway.now.open ? anyway.now.why : "" }
   AppText { objectName: "askAnywaySaid"; s: anyway.s; tone: "alert"; text: anyway.said }
   AppConfirm {
     id: confirm

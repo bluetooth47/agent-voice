@@ -2443,7 +2443,7 @@ def test_the_spoken_description_of_an_ordinary_line_is_built_from_the_saved_list
       Object.defineProperty(page, "quarantine", { get: function() { return [] } });
       page.savedLinks = [{ from: "main", to: "sora", allow: ["ask"], askFirst: false }]; page.savedQuarantine = [];
       levelOf = function() { return "announce" }; trustOf = function() { return "" }; isOff = function() { return false };
-      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.appRows = []; page.heldLinks = {}; page.heldApart = [];
+      page.isFocusedApp = isFocusedApp; page.appRowOf = appRowOf; page.canOpen = canOpen; page.appRows = []; page.heldLinks = {}; page.heldApart = [];
       page.countsAs = function(id, field, saved) { return saved }; contextOf = function() { return page.takes === false ? { acceptsWork: false } : null };
       var out = { said: lineSentence({ from: "main", to: "sora", two: false, links: [], allow: ["ask"] }),
                   queued: effectiveLine("main", "sora") };
@@ -2453,7 +2453,7 @@ def test_the_spoken_description_of_an_ordinary_line_is_built_from_the_saved_list
       out.focused = effectiveLine("main", "sora");
       return out;""", {"crewLinks": [], "crewQuarantine": []},
                    extra=["effectiveLineOn", "effectiveLine", "lineSentence", "lineCover", "coverWords", "isTeamEnd", "allowOn",
-                          "isFocusedApp", "appRowOf", "countingLink"])
+                          "isFocusedApp", "appRowOf", "canOpen", "countingLink"])
     assert "nothing" in got["focused"] and "may be asked only by you" in got["focused"]
     assert "ask" in got["said"] and "pass" not in got["said"], got
     assert "pass" in got["queued"], "the editor's own line still follows the queued edit"

@@ -1125,8 +1125,11 @@ def test_enforced_is_said_only_when_the_report_says_so():
 def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_the_switch_is_on():
     a = {**_v2("visualizer")}
     assert a["backend"]["focused"]
-    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
+    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"open": True, "on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
     assert state_js("personOnly(a)", rows) == [True] * 5 + [False]
+    # Shut, or a report that does not say: whatever is saved, nobody else may.
+    shut = [{**a, "askAnyway": {"on": True, "digest": "d" * 32, "why": "", **o}} for o in ({}, {"open": False}, {"open": 1})]
+    assert state_js("personOnly(a)", shut) == [True] * 3
     assert state_js("personOnly(a)", [{**_v2("file-agent"), "askAnyway": None}]) == [False]
     assert state_js("heldLine(a)", [a, {**a, "held": {**a["held"], "line": "Held to its folders only"}}, {**a, "held": None}]) == [
         "", "Held to its folders only", ""]
@@ -1383,7 +1386,7 @@ def test_what_agent_voice_holds_back_is_no_reason_to_wait():
 def _anyway(on=False, digest="d" * 32, text="It can read your Google sign-in.", **over):
     e = dict(_entry(1, 1), id="visualizer", level="ask")
     row = _granted_row(e, fingerprint=e["fingerprint"], backend={"focused": True, "program": "agy"},
-                       held={"state": "told", "disclosure": text}, askAnyway={"on": on, "digest": digest, "why": ""})
+                       held={"state": "told", "disclosure": text}, askAnyway={"open": True, "on": on, "digest": digest, "why": ""})
     return e, {**row, **over}
 
 
@@ -1450,6 +1453,18 @@ def test_another_program_or_level_takes_the_switch_with_it_and_nothing_else_does
                       ("setLevel('visualizer', 'edits', 'ask')", True)):
         got = approve_js(f"page.efforts = ['high']; {act};", [e], [row])
         assert ("askAnyway" in got["puts"][0][1][0]) is kept, act
+
+
+@needs_node
+def test_while_it_is_shut_the_switch_cannot_be_asked_for_nor_left_on_the_page_as_on():
+    for shut in ({}, {"open": False}, {"open": "true"}):
+        e, row = _anyway(on=True)
+        row["askAnyway"] = {"on": True, "digest": "d" * 32, "why": "", **shut}
+        got = approve_js("var q = askAnywayQuestion(page.rows[0]); var result = [askAnywayOf(page.rows[0]).on, q.why, allowAskAnyway(q) !== ''];", [e], [row])
+        assert got["result"] == [False, "Not available yet.", True] and got["puts"] == [], shut
+    ui = UI["AppAskAnyway.qml"]
+    assert 'disabledReason: anyway.now !== null && !anyway.now.open ? "Not available yet." : ""' in ui
+    assert "ANYWAY_OPEN" not in SRC and "ANYWAY_OPEN" not in ui
 
 
 def test_the_switch_is_turned_on_only_by_the_confirm_that_shows_the_whole_warning():

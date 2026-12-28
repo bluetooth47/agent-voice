@@ -111,8 +111,10 @@ Column {
   function isFocusedApp(id) {
     var r = page.appRowOf(id)
     return r !== null && r.state === "approved" && !!r.backend && r.backend.focused === true
-           && !(r.askAnyway && r.askAnyway.on === true)
+           && !(r.askAnyway && r.askAnyway.open === true && r.askAnyway.on === true)
   }
+  // Whether that switch can be used at all: Agent Voice's word.
+  function canOpen(id) { var r = page.appRowOf(id); return r !== null && !!r.askAnyway && r.askAnyway.open === true }
   readonly property bool appsKnown: appReport !== null && appReport.readable === true
   // The ones a link into carries nothing now, so it is drawn dashed: waiting
   // for approval, or only the person may ask it.
@@ -536,7 +538,7 @@ Column {
     var waits = page.heldLinks[from + ">" + to] !== undefined ? " · the rest of this link waits for you to confirm it" : ""
     l = countingLink(l)
     if (waits !== "" && !l.allow.length) return head + "nothing until you confirm it: it was changed outside this page"
-    if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " may be asked only by you: “Let my agents ask it anyway” is off"
+    if (page.isFocusedApp(to)) return head + "nothing, " + labelOf(to) + " may be asked only by you" + (page.canOpen(to) ? ": “Let my agents ask it anyway” is off" : "")
     q = q.concat(page.heldApart)
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
@@ -3371,7 +3373,8 @@ Column {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: page.isFocusedApp(agentInspector.aid)
-              ? "Only you can ask it, so a link into it carries nothing. To change that, turn on “Let my agents ask it anyway” under Access on the Application Agents tab."
+              ? "Only you can ask it, so a link into it carries nothing."
+                + (page.canOpen(agentInspector.aid) ? " To change that, turn on “Let my agents ask it anyway” under Access on the Application Agents tab." : "")
               : "It is asked questions and given tasks by the agents linked to it, and starts nothing itself. Draw a line from another agent's dot onto it, or open that agent and use Link to. Manage it on the Application Agents tab."
         color: page.s.dim
         font.family: page.s.fontFamily

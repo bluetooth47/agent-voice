@@ -368,19 +368,21 @@ Column {
     setEntry(a.id, "alsoLoads", also.digest)
   }
   // "Let my agents ask it anyway", for an agent on a program that can only be
-  // told: { on, digest, why }, or null when there is no such switch. Agent
+  // told: { open, on, digest, why }, or null when there is no such switch. Agent
   // Voice works the digest out again at every reading; the page only keeps it.
+  // `open`: agents may be let in at all. Agent Voice says so and nothing here
+  // does; a report that does not say is a no.
   function askAnywayOf(a) {
     var v = a ? a.askAnyway : null
     if (!v || typeof v !== "object") return null
-    return { on: v.on === true, digest: typeof v.digest === "string" && /^[0-9a-f]{32}$/.test(v.digest) ? v.digest : "", why: plain(v.why) }
+    return { open: v.open === true, on: v.open === true && v.on === true, digest: typeof v.digest === "string" && /^[0-9a-f]{32}$/.test(v.digest) ? v.digest : "", why: plain(v.why) }
   }
   // The question, frozen as it is drawn: whose, for which files, and the whole
   // of what it can't be held to. `why` when it can't be asked.
   function askAnywayQuestion(a) {
     var v = askAnywayOf(a), text = a && a.held && typeof a.held === "object" ? plain(a.held.disclosure) : ""
     if (v === null || v.on) return null
-    var why = a.state !== "approved" ? "Approve it first."
+    var why = !v.open ? "Not available yet." : a.state !== "approved" ? "Approve it first."
               : v.digest === "" || text === "" ? "Agent Voice did not say what it can't be held to, so this stays off." : ""
     return { id: a.id, fingerprint: a.fingerprint, digest: v.digest, text: text, why: why }
   }
@@ -981,7 +983,7 @@ Column {
   function focusedOnly(a) { return !!a && !!a.backend && a.backend.focused === true }
   // Focused, and the person has not let the other agents ask it there: only
   // then does a link to it count for nothing. Agent Voice's word, read as off.
-  function personOnly(a) { return focusedOnly(a) && !(a.askAnyway && typeof a.askAnyway === "object" && a.askAnyway.on === true) }
+  function personOnly(a) { return focusedOnly(a) && !(a.askAnyway && typeof a.askAnyway === "object" && a.askAnyway.open === true && a.askAnyway.on === true) }
   // Agent Voice's own words for the top line, in place of "Focused".
   function heldLine(a) { return a && a.held && typeof a.held === "object" ? plain(a.held.line) : "" }
   // An Agent Voice from before `held` says it only by its support table, so

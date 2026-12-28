@@ -4,7 +4,8 @@ contract's own examples in tests/fixtures/app-agents/v2, or a case of
 report-failures.json (FILE#CASE), or FILE#twenty, FILE#one, FILE#five (the five
 agents as the approved mock-up has them, all well) and FILE#parts (one agent with
 every part there is, and a part and a value nobody knows) and FILE#anyway (the five,
-Visualizer with the switch that lets other agents ask it).
+Visualizer with the switch that lets other agents ask it; PREVIEW_ANYWAY=shut as
+long as that is not available).
 
     app_stub.py FILE STATE SHELL_JSON list
     app_stub.py FILE STATE SHELL_JSON change ID     (one JSON line on stdin)
@@ -147,7 +148,7 @@ def anyway(doc: dict) -> dict:
     a["backend"].update(focused=True)
     a["held"].update(line="Held to its folders only", brief="It can read your Google sign-in, and what it reads could be sent out through Google.",
                      disclosure=WARNING)
-    a["askAnyway"] = {"on": False, "digest": "d" * 32, "why": ""}
+    a["askAnyway"] = {"open": os.environ.get("PREVIEW_ANYWAY") != "shut", "on": False, "digest": "d" * 32, "why": ""}
     return doc
 
 
