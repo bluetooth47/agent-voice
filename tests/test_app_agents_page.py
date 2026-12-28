@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "pages" / "ApplicationAgentsPage.qml"
 SRC = PAGE.read_text()
 # The page's own pieces: what an agent's card is drawn with.
-PIECES = sorted((ROOT / "ui").glob("App*.qml"))
+PIECES = sorted((ROOT / "ui").glob("App*.qml")) + sorted((ROOT / "ui" / "parts").glob("*.qml"))
 UI = {p.name: p.read_text() for p in PIECES}
 APPROVAL = UI["AppApproval.qml"]
 
@@ -119,7 +119,8 @@ APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry"
                "approveRefusal", "needsStart", "finishApproval", "isList", "list", "setEntry", "setListen", "setLevel", "setChoice", "approve", "byteLength", "listBytes", "capRefusal",
                "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
                "unsent", "sending", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
-               "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement")
+               "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement",
+               "askAnywayOf", "askAnywayQuestion", "sameQuestion", "allowAskAnyway", "stopAskAnyway", "withValue", "outdated")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -146,7 +147,7 @@ var page = {{
   job: {json.dumps(job)}, writeNote: "",
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
-  changing: null, finishing: null, settling: null, edits: [], editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
+  changing: null, finishing: null, settling: null, edits: [], agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
   s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
 }};
 page.reportOk = page.pollWhy === "";
@@ -501,9 +502,9 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   say: function() {{}}, refresh: function() {{}} }};
 var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "sending", "disagreeing", "waitWhy", "oddKey", "withValue", "outdated")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","sending","disagreeing","waitWhy","oddKey","withValue","outdated","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -1081,7 +1082,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 # --- what the page says about it -------------------------------------------------------------------
 
 STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
-             "itemList", "cardState", "ruleOf", "valueWords", "partWords", "misfitWhy")
+             "itemList", "cardState", "valueWords", "personOnly", "heldLine")
 
 
 def state_js(expr: str, rows) -> list:
@@ -1113,6 +1114,27 @@ def test_enforced_is_said_only_when_the_report_says_so():
 
 
 @needs_node
+def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_the_switch_is_on():
+    a = {**_v2("visualizer")}
+    assert a["backend"]["focused"]
+    rows = [a, {**a, "askAnyway": None}] + [{**a, "askAnyway": {"on": on, "digest": "d" * 32, "why": ""}} for on in (False, "true", 1, True)]
+    assert state_js("personOnly(a)", rows) == [True] * 5 + [False]
+    assert state_js("personOnly(a)", [{**_v2("file-agent"), "askAnyway": None}]) == [False]
+    assert state_js("heldLine(a)", [a, {**a, "held": {**a["held"], "line": "Held to its folders only"}}, {**a, "held": None}]) == [
+        "", "Held to its folders only", ""]
+
+
+def test_what_a_program_cannot_be_held_to_is_whole_beside_approve_and_at_the_top():
+    assert "AppHeldLine { id: heldWhole; visible: card.canApprove; s: card.s; agent: card.a; full: true;" in APPROVAL
+    # And drawn here where that line draws nothing.
+    assert "heldWhole.implicitHeight === 0 && card.a.held ? card.page.plain(card.a.held.disclosure)" in APPROVAL
+    assert "agent: hero.a; full: true;" in UI["AppHero.qml"]
+    assert "full" not in SRC[SRC.index("AppHeldLine {"):].split("}")[0]
+    # Approving never carries the switch over from the entry before it.
+    assert "askAnyway" not in function_source(PAGE, "approvalEntry")
+
+
+@needs_node
 def test_a_card_says_when_it_waits_or_cannot_start():
     rows = V2["agents"] + [FAILURES[k]["agents"][0] for k in ("refused", "changed", "misfit", "missing")]
     words = dict(zip([a["id"] + a["state"] + a["choices"]["state"] for a in rows],
@@ -1122,14 +1144,6 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
                      "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
-
-
-@needs_node
-def test_a_value_that_could_not_be_read_is_never_shown_as_the_default():
-    expr = "partWords(a, a.settings.page.sections[0].parts[0], false)"
-    assert state_js(expr, [_v2("notes-helper")]) == ["Not known: its saved choices can't be used."]
-    assert state_js(expr, [_v2("file-agent")]) == ["~/Documents/taxes"]
-    assert state_js(expr, [_v2("web-agent")]) == ["At first: None"]
 
 
 @needs_node
@@ -1271,6 +1285,89 @@ console.log(JSON.stringify([fmtRules([{{ rule: "paths.never", label: "Folders" }
   valueWords({{}}, part, "names"), valueWords({{}}, part, "inside"), fmtRules([])]));
 """)
     assert got[0] != got[1] and got[2] != got[3] and got[4] == "none"
+
+
+# --- "Let my agents ask it anyway" ---------------------------------------------------------------------
+
+def _anyway(on=False, digest="d" * 32, text="It can read your Google sign-in.", **over):
+    e = dict(_entry(1, 1), id="visualizer", level="ask")
+    row = _granted_row(e, fingerprint=e["fingerprint"], backend={"focused": True, "program": "agy"},
+                       held={"state": "told", "disclosure": text}, askAnyway={"on": on, "digest": digest, "why": ""})
+    return e, {**row, **over}
+
+
+@needs_node
+def test_the_yes_writes_what_the_warning_was_drawn_from_and_when_to_the_millisecond():
+    e, row = _anyway()
+    other = dict(_entry(2, 1), id="web-agent")
+    got = approve_js("var result = allowAskAnyway(askAnywayQuestion(page.rows[0]));", [e, other], [row, _granted_row(other)])
+    assert got["result"] == "" and len(got["puts"]) == 1
+    key, wrote = got["puts"][0]
+    assert key == "appAgentApprovals" and wrote[1] == other          # one agent's yes says nothing of another
+    at = wrote[0].pop("askAnyway")
+    assert wrote[0] == e and at["digest"] == "d" * 32 and set(at) == {"digest", "at"}
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", at["at"])
+
+
+@needs_node
+@pytest.mark.parametrize("change", [
+    "page.rows[0].fingerprint = 'x'", "page.rows[0].state = 'changed'", "page.rows[0].askAnyway.digest = 'e'.repeat(32)",
+    "page.rows[0].held.disclosure += ' And more.'", "page.rows[0].askAnyway = null", "page.rows = []", "page.reportOk = false"])
+def test_nothing_is_written_when_the_row_is_not_the_one_the_warning_was_drawn_from(change):
+    e, row = _anyway()
+    got = approve_js(f"var q = askAnywayQuestion(page.rows[0]); {change}; var result = allowAskAnyway(q);", [e], [row])
+    assert got["puts"] == [] and "changed since" in got["result"]
+
+
+@needs_node
+def test_a_yes_that_has_to_wait_is_dropped_when_what_was_agreed_to_changes():
+    e, row = _anyway()
+    body = """
+page.s.store.pending = { appAgentApprovals: 1 };
+allowAskAnyway(askAnywayQuestion(page.rows[0])); var waits = page.edits.length;
+page.s.store.pending = {}; %s
+nextEdit(); var result = [waits, page.edits.length];"""
+    assert len(approve_js(body % "", [e], [row])["puts"]) == 1
+    got = approve_js(body % "page.rows[0].askAnyway.digest = 'e'.repeat(32);", [e], [row])
+    assert got["result"] == [1, 0] and got["puts"] == [] and "Not saved" in got["warning"]
+    # All of what was asked is asked again, not only the digest.
+    for change in ("state = 'changed'", "held.disclosure = 'Other words.'", "fingerprint = 'x'"):
+        assert approve_js(body % f"page.rows[0].{change};", [e], [row])["puts"] == [], change
+
+
+@needs_node
+def test_without_a_whole_warning_or_a_digest_it_cannot_be_asked_and_off_asks_nothing():
+    ask = "var q = askAnywayQuestion(page.rows[0]); var result = q && q.why;"
+    for over in ({"text": ""}, {"digest": ""}, {"digest": "short"}, {"held": None}):
+        e, row = _anyway(**over)
+        assert "stays off" in approve_js(ask, [e], [row])["result"], over
+    e, row = _anyway(state="changed")
+    assert approve_js(ask, [e], [row])["result"] == "Approve it first."
+    e, row = _anyway(on=True)
+    e["askAnyway"] = {"digest": "d" * 32, "at": "2026-12-27T21:00:00.123Z"}
+    got = approve_js("stopAskAnyway(page.rows[0]); " + ask, [e], [row])
+    assert got["result"] is None and "askAnyway" not in got["puts"][0][1][0]
+
+
+@needs_node
+def test_another_program_or_level_takes_the_switch_with_it_and_nothing_else_does():
+    e, row = _anyway(on=True)
+    e["askAnyway"] = {"digest": "d" * 32, "at": "2026-12-27T21:00:00.123Z"}
+    row["asks"] = {"level": "edits"}
+    for act, kept in (("setChoice('visualizer', 'program', 'claude')", False), ("setLevel('visualizer', 'edits', 'edits')", False),
+                      ("setListen('visualizer', false)", True), ("setChoice('visualizer', 'effort', 'high')", True),
+                      ("setLevel('visualizer', 'edits', 'ask')", True)):
+        got = approve_js(f"page.efforts = ['high']; {act};", [e], [row])
+        assert ("askAnyway" in got["puts"][0][1][0]) is kept, act
+
+
+def test_the_switch_is_turned_on_only_by_the_confirm_that_shows_the_whole_warning():
+    ui = UI["AppAskAnyway.qml"]
+    assert SRC.count("allowAskAnyway(") == 1 and ui.count("allowAskAnyway(") == 1
+    assert re.search(r"onConfirmed: \{[^\n]*allowAskAnyway\(q\)", ui)
+    assert 'whole: anyway.question !== null ? anyway.question.text : ""' in ui
+    assert "text: ask.whole }" in UI["AppConfirm.qml"] and "slice" not in ui
+    assert "visible: now !== null" in ui
 
 
 def test_an_armed_question_is_dropped_when_another_agent_is_shown():

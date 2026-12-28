@@ -246,7 +246,12 @@ def test_the_buttons_that_confirm_are_danger_buttons():
                 # The daemon's second question about an application agent's own
                 # settings: its yes may only send the asked request again, with
                 # the token that came with it (test_app_agents_page.py).
-                if not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
+                # And the one that lets the other agents ask an agent its program
+                # can't hold: its yes writes only what its warning was drawn from.
+                anyway = path.name == "AppAskAnyway.qml" and re.match(
+                    r"\s*\{ var q = anyway\.question; anyway\.question = null; anyway\.said = anyway\.page\.allowAskAnyway\(q\) \}\n",
+                    s.src[m.end():])
+                if not anyway and not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
                     wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} AppConfirm doing something else")
             elif el != "DangerButton":
                 wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} on {el}")

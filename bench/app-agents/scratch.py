@@ -228,7 +228,10 @@ def wrapper_script(real: str, logs: Path, narrow: dict[str, str]) -> str:
     ends `<id> CALLER FINGERPRINT` (a voice agent's ends at its id, the main
     agent's at `claude`). Its processes are filed under its id, and it is
     never narrowed: what it may use is Agent Voice's to enforce, from its
-    manifest, and that is what a bench of it measures."""
+    manifest, and that is what a bench of it measures.
+
+    `claude --version`, and only exactly that, is passed on and filed nowhere:
+    `agentvoice app list` asks it, and that is no process of any agent."""
     cases = "".join(
         f"  *'permission_hook.py claude {aid}\"'*) who={aid}; tools='{tools}' ;;\n"
         for aid, tools in sorted(narrow.items()))
@@ -237,6 +240,10 @@ def wrapper_script(real: str, logs: Path, narrow: dict[str, str]) -> str:
 set -u
 real='{real}'
 logs='{logs}'
+# The application agents' report asks which version this is: nobody's turn.
+if [[ $# -eq 1 && $1 == --version ]]; then
+  exec "$real" --version
+fi
 who=main
 tools=
 app=0

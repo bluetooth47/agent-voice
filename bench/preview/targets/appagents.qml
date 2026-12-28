@@ -472,12 +472,12 @@ ShellRoot {
         }
         if (overlay.chstep === 0) {
           overlay.check(sec.canChange === true, "file-agent's settings can be changed")
-          sec.changed({ limit: 3 }, "", row.choices.rev)
+          sec.changed({ answers: 3 }, "", row.choices.rev)
         } else if (overlay.chstep === 1) {
-          overlay.check(row.choices.values.limit === 3 && overlay.wordsOf("appSaved") === "Saved.", "a change is saved, and said")
+          overlay.check(row.choices.values.answers === 3 && overlay.wordsOf("appSaved") === "Saved.", "a change is saved, and said")
           overlay.press(overlay.buttonIn("appSaved"))
         } else if (overlay.chstep === 2) {
-          overlay.check(row.choices.values.limit === 5, "Undo puts it back: " + row.choices.values.limit)
+          overlay.check(row.choices.values.answers === 5, "Undo puts it back: " + row.choices.values.answers)
           sec.changed({ neverTouch: [] }, "", row.choices.rev)
         } else if (overlay.chstep === 3) {
           var box = overlay.named("appConfirm")

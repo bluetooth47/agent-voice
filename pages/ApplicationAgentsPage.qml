@@ -317,6 +317,53 @@ Column {
     if (also === null || also.accepted || !validId(a.id) || a.state !== "approved") return
     setEntry(a.id, "alsoLoads", also.digest)
   }
+  // "Let my agents ask it anyway", for an agent on a program that can only be
+  // told: { on, digest, why }, or null when there is no such switch. Agent
+  // Voice works the digest out again at every reading; the page only keeps it.
+  function askAnywayOf(a) {
+    var v = a ? a.askAnyway : null
+    if (!v || typeof v !== "object") return null
+    return { on: v.on === true, digest: typeof v.digest === "string" && /^[0-9a-f]{32}$/.test(v.digest) ? v.digest : "", why: plain(v.why) }
+  }
+  // The question, frozen as it is drawn: whose, for which files, and the whole
+  // of what it can't be held to. `why` when it can't be asked.
+  function askAnywayQuestion(a) {
+    var v = askAnywayOf(a), text = a && a.held && typeof a.held === "object" ? plain(a.held.disclosure) : ""
+    if (v === null || v.on) return null
+    var why = a.state !== "approved" ? "Approve it first."
+              : v.digest === "" || text === "" ? "Agent Voice did not say what it can't be held to, so this stays off." : ""
+    return { id: a.id, fingerprint: a.fingerprint, digest: v.digest, text: text, why: why }
+  }
+  function sameQuestion(q) {
+    var r = q ? page.rowOf(q.id) : null, now = r ? page.askAnywayQuestion(r) : null
+    return page.reportOk && now !== null && now.why === "" && JSON.stringify(now) === JSON.stringify(q)
+  }
+  // "" when the yes was taken, else why not. `at` to the millisecond: off and
+  // on again within a second are two times.
+  function allowAskAnyway(q) {
+    if (!page.sameQuestion(q)) return "It changed since this was asked, so nothing was done. Look again."
+    page.agreed[q.id] = q
+    setEntry(q.id, "askAnyway", { digest: q.digest, at: new Date().toISOString() })
+    return ""
+  }
+  // Off needs no question: the key goes.
+  function stopAskAnyway(a) { if (validId(a.id)) setEntry(a.id, "askAnyway", undefined) }
+  function withValue(entry, key, value) {
+    var copy = Object.assign({}, entry)
+    if (value === undefined) delete copy[key]
+    else copy[key] = value
+    // Allowed for that program at that level: changing back asks again.
+    if ((key === "program" || key === "level") && value !== entry[key]) delete copy.askAnyway
+    return copy
+  }
+  // A yes to that question is for what was drawn then, and is not written once
+  // Agent Voice would ask it of something else.
+  property var agreed: ({})        // id -> the question it was a yes to
+  function outdated(x) {
+    if (x.key !== "askAnyway" || x.value === undefined) return false
+    var q = page.agreed[x.id]
+    return !q || q.digest !== x.value.digest || !page.sameQuestion(q)
+  }
   function nowText() { return new Date().toISOString().replace(/\.\d+Z$/, "Z") }
   function withEntry(list, entry) {
     var out = [], placed = false
@@ -404,7 +451,7 @@ Column {
   function nextEdit() {
     // Chosen for an approval that has gone or been given again since: a choice
     // made for one set of files is not one for another.
-    var lost = page.edits.filter(function(x) { var e = page.entryOf(x.id); return e === null || e.fingerprint !== x.fingerprint })
+    var lost = page.edits.filter(function(x) { var e = page.entryOf(x.id); return e === null || e.fingerprint !== x.fingerprint || page.outdated(x) })
     if (lost.length > 0) page.dropEdits(lost, "Its approval changed meanwhile.")
     if (page.edits.length === 0) return
     var x = page.edits[0]
@@ -463,9 +510,8 @@ Column {
       }
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
-        if (!e || e.fingerprint !== x.fingerprint) { lost.push(x); return }
-        var copy = Object.assign({}, e)
-        copy[x.key] = x.value
+        if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
+        var copy = page.withValue(e, x.key, x.value)
         var next = withEntry(list, copy)
         // An agent no longer listed as approved is left out of what is written.
         if (!liveList(next).some(function(o) { return o.id === x.id })) { lost.push(x); return }
@@ -504,9 +550,7 @@ Column {
       page.edits = page.edits.filter(function(x) { return x.id !== id || x.key !== key }).concat([{ id: id, key: key, value: value, fingerprint: e.fingerprint, at: Date.now() }])
       return
     }
-    var copy = Object.assign({}, e)
-    copy[key] = value
-    writeApprovals(withEntry(page.approvals, copy), undefined, id)
+    writeApprovals(withEntry(page.approvals, page.withValue(e, key, value)), undefined, id)
   }
   function setListen(id, on) { setEntry(id, "listen", on === true) }
   // The level the person grants: what it asks, or lower.
@@ -881,6 +925,11 @@ Column {
 
   // --- what the report says, whichever Agent Voice wrote it ---------------------------------------
   function focusedOnly(a) { return !!a && !!a.backend && a.backend.focused === true }
+  // Focused, and the person has not let the other agents ask it there: only
+  // then does a link to it count for nothing. Agent Voice's word, read as off.
+  function personOnly(a) { return focusedOnly(a) && !(a.askAnyway && typeof a.askAnyway === "object" && a.askAnyway.on === true) }
+  // Agent Voice's own words for the top line, in place of "Focused".
+  function heldLine(a) { return a && a.held && typeof a.held === "object" ? plain(a.held.line) : "" }
   // An Agent Voice from before `held` says it only by its support table, so
   // "enforced" then needs every rule in it to say so.
   function heldOf(a) {
@@ -921,14 +970,6 @@ Column {
     var n = itemList(a).filter(function(i) { return !/^(stopped|finished)/i.test(plain(i.state)) }).length
     return n > 0 ? { word: n + " running", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
   }
-  function ruleOf(a, key) {
-    var r = a.settings ? list(a.settings.rules).filter(function(x) { return x && x.key === key }) : []
-    return r.length > 0 ? r[0] : null
-  }
-  function misfitWhy(a, key) {
-    var m = a.choices ? list(a.choices.misfit).filter(function(x) { return x && x.key === key }) : []
-    return m.length > 0 ? "Choose this again: " + plain(m[0].why).slice(0, 200) : ""
-  }
   function names(ids) {
     return ids.length < 2 ? ids.join("") : ids.slice(0, -1).join(", ") + " and " + ids[ids.length - 1]
   }
@@ -942,10 +983,10 @@ Column {
     var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + model : "")
     if (a.state !== "approved") return runs === "" ? "" : "Will run on " + runs + "."
     var from = list(a.links).map(function(l) { return page.who(l.from) })
-    if (from.length > 0 && !focusedOnly(a) && !readyOf(a).ok)
+    if (from.length > 0 && !personOnly(a) && !readyOf(a).ok)
       return (runs === "" ? "" : "Runs on " + runs + ". ") + "Linked to " + names(from) + ", for when it can start."
     return (runs === "" ? "" : "Runs on " + runs + ". ") +
-           (focusedOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
+           (personOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
   }
   // The number of milliseconds since the epoch, read again with each report.
   readonly property real now: page.settled >= 0 ? Date.now() : 0
@@ -969,28 +1010,7 @@ Column {
     var how = ({ stopped: "stopped", failed: "failed", refused: "refused" })[e.how]
     return (how ? [how] : []).concat(list(e.facts).map(String)).join(" · ").slice(0, 400)
   }
-  // One setting's value in words, for AppSettingsPlain.
-  function partWords(a, p, perItem) {
-    if (!p) return ""
-    if (p.part === "status") {
-      var st = a.status && a.status[p.key]
-      return st ? plain(st.problem) || plain(st.text) : ""
-    }
-    if (p.part === "info") return plain(p.help)
-    if (p.part === "button" || p.part === "picture") return ""
-    if (p.part === "job-list") {
-      var by = a.items && a.items[p.key]
-      if (by && by.state === "unreadable") return "The list can't be read: " + plain(by.why)
-      var its = by ? list(by.list) : []
-      return its.length === 0 ? plain(p.empty) || "Nothing yet." : its.map(function(i) { return plain(i.label) + ": " + plain(i.state) }).join("\n")
-    }
-    var known = !perItem && a.choices && a.choices.values ? a.choices.values[p.key] : undefined
-    var word = valueWords(a, p, known !== undefined ? known : p["default"])
-    if (word === "") return ""
-    // A value that could not be read is never shown as the default.
-    if (perItem || (known === undefined && a.state !== "approved")) return "At first: " + word
-    return known === undefined ? "Not known: its saved choices can't be used." : word
-  }
+  // A value in words, for the second question.
   function valueWords(a, p, v) {
     if (v === undefined || v === null) return ""
     if (typeof v === "boolean") return v ? "On" : "Off"
@@ -1169,7 +1189,8 @@ Column {
   // never in argv.
   function tell(id, words) {
     var line = String(words).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()
-    if (!validId(id) || line === "" || teller.running) return
+    if (!validId(id) || line === "") return
+    if (teller.running) { refuseChange(id, "Still passing on the last one, so this was not sent. Try again in a moment.", "busy"); return }
     if (!page.s.serviceActive) { refuseChange(id, "Agent Voice is off, so nothing was sent. Turn it on first.", "off"); return }
     teller.start(id, ["agentvoice", "type", id, "--line"], line + "\n", "Asked it. It joins the list once it has found what you mean.")
   }
@@ -1335,7 +1356,7 @@ Column {
               visible: height > 0
               AppHeldLine { id: heldSlot; s: page.s; agent: tile.a; width: parent.width; height: implicitHeight }
               Pill {
-                text: heldSlot.implicitHeight === 0 && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
+                text: heldSlot.implicitHeight === 0 && page.heldLine(tile.a) === "" && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
                 width: Math.min(implicitWidth, parent.width)
                 tone: "busy"
                 textColor: tile.chosen ? page.s.foreground : toneColor
@@ -1437,7 +1458,8 @@ Column {
       objectName: "appTrouble"
       s: page.s
       tone: "alert"
-      words: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      // Said beside the setting it is about, where there is one.
+      words: page.trouble !== null && page.trouble.id === agentBox.a.id && !sections.saysTrouble ? page.trouble.why : ""
     }
     AppNotice { objectName: "revokeSaid"; s: page.s; words: page.notes[agentBox.a.id] || "" }
     AppConfirm {
@@ -1521,6 +1543,9 @@ Column {
                  && page.changing === null && page.finishing === null && page.s.serviceActive
       item: page.item
       settled: page.settled
+      trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      telling: teller.running
+      done: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
         if (item !== "") r.item = item
@@ -1535,7 +1560,6 @@ Column {
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
     }
-    AppSettingsPlain { page: page; a: agentBox.a; visible: !!agentBox.a.settings && sections.implicitHeight === 0 }
 
     AppLast { page: page; a: agentBox.a; width: parent.width }
     AppDid { page: page; a: agentBox.a; width: parent.width }
