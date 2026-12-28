@@ -1,5 +1,5 @@
 {
- "recorded": "2026-12-22, read, claude 2.1.356 (haiku), scratch CLAUDE_CONFIG_DIR, HOME and XDG folders; the launch is the daemon's own and the process the adapter's own _spawn, plus --include-hook-events for the recording only. Recorded by bench/app-agents/record-rule-turn.sh.",
+ "recorded": "2026-12-27, read, claude 2.1.356 (haiku), scratch CLAUDE_CONFIG_DIR, HOME and XDG folders; the launch is the daemon's own and the process the adapter's own _spawn, plus --include-hook-events for the recording only. Recorded by bench/app-agents/record-rule-turn.sh.",
  "redacted": "Session, hook and message uuids are <id>; the scratch folder is <scratch> (its home <home>, the folder of the files it is asked to read <work>, the agent's own folder <cwd>); the repository <repo>; the fingerprint <fingerprint>; the python <python>; the launch's init token <init token>; the sign-in's expiry <expiry>. Dropped: rate-limit events and thinking signatures. Nothing of the person's account, folders, skills, plugins, agents or servers was in the scratch run.",
  "case": "read",
  "cli_version": "2.1.356",
@@ -32,13 +32,13 @@
   "--no-chrome",
   "--strict-mcp-config",
   "--append-system-prompt-file",
-  "<scratch>/run/agentvoice/prompts/1750e5be7350d197bc42.txt",
+  "<scratch>/run/agentvoice/prompts/949ade829f15d047b744.txt",
   "--setting-sources",
   "",
   "--tools",
-  "Read,Glob,Grep,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
+  "Read,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent =person <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
   "--model",
   "haiku",
   "--include-hook-events"
@@ -46,6 +46,7 @@
  "env_added": {
   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
   "CLAUDE_CODE_HARBOR_KITE": "0",
+  "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1",
   "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
   "AGENTVOICE_APP_LAUNCH": "<init token>",
   "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
@@ -57,8 +58,6 @@
   "session_id": "<id>",
   "tools": [
    "Edit",
-   "Glob",
-   "Grep",
    "NotebookEdit",
    "Read",
    "Write"
@@ -95,6 +94,8 @@
    "ultrareview",
    "big-bets",
    "security-review",
+   "usage-credits",
+   "extra-usage",
    "insights",
    "recap",
    "skill-doctor",
@@ -202,7 +203,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-23T02:03:12.614Z"
+  "written_at": "2026-12-28T04:26:40.483Z"
  },
  "init_check": "",
  "refused": "",
@@ -222,8 +223,6 @@
    "session_id": "<id>",
    "tools": [
     "Edit",
-    "Glob",
-    "Grep",
     "NotebookEdit",
     "Read",
     "Write"
@@ -260,6 +259,8 @@
     "ultrareview",
     "big-bets",
     "security-review",
+    "usage-credits",
+    "extra-usage",
     "insights",
     "recap",
     "skill-doctor",
@@ -367,8 +368,8 @@
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "written_at": "2026-12-23T02:03:12.614Z",
-   "_ms": 618
+   "written_at": "2026-12-28T04:26:40.483Z",
+   "_ms": 719
   },
   {
    "type": "system",
@@ -376,8 +377,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-23T02:03:12.616Z",
-   "_ms": 620
+   "written_at": "2026-12-28T04:26:40.488Z",
+   "_ms": 719
   },
   {
    "type": "user",
@@ -388,9 +389,9 @@
    "session_id": "<id>",
    "parent_tool_use_id": null,
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:12.607Z",
+   "timestamp": "2026-12-28T04:26:40.465Z",
    "isReplay": true,
-   "_ms": 1291
+   "_ms": 1312
   },
   {
    "type": "system",
@@ -399,16 +400,16 @@
    "estimated_tokens_delta": 50,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 1561
+   "_ms": 1585
   },
   {
    "type": "system",
    "subtype": "thinking_tokens",
-   "estimated_tokens": 249,
-   "estimated_tokens_delta": 199,
+   "estimated_tokens": 220,
+   "estimated_tokens_delta": 170,
    "session_id": "<id>",
    "uuid": "<id>",
-   "_ms": 1858
+   "_ms": 1675
   },
   {
    "type": "assistant",
@@ -430,11 +431,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 3357,
-     "cache_read_input_tokens": 4535,
+     "cache_creation_input_tokens": 3367,
+     "cache_read_input_tokens": 2926,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 3357
+      "ephemeral_1h_input_tokens": 3367
      },
      "output_tokens": 5,
      "service_tier": "standard",
@@ -448,11 +449,11 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:13.855Z",
+   "timestamp": "2026-12-28T04:26:41.444Z",
    "request_id": "<req>",
-   "thinking_duration_ms": 568,
+   "thinking_duration_ms": 363,
    "thinking_display": "updates",
-   "_ms": 1859
+   "_ms": 1678
   },
   {
    "type": "assistant",
@@ -464,7 +465,7 @@
     "content": [
      {
       "type": "tool_use",
-      "id": "toolu_01SqZr9xw3rwYApdfrEyuzqh",
+      "id": "toolu_01Y9oNdbjJsJnWSKwJNPqCZw",
       "name": "Read",
       "input": {
        "file_path": "<work>/notes.txt"
@@ -480,11 +481,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 3357,
-     "cache_read_input_tokens": 4535,
+     "cache_creation_input_tokens": 3367,
+     "cache_read_input_tokens": 2926,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 3357
+      "ephemeral_1h_input_tokens": 3367
      },
      "output_tokens": 5,
      "service_tier": "standard",
@@ -498,14 +499,14 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:14.017Z",
+   "timestamp": "2026-12-28T04:26:41.636Z",
    "request_id": "<req>",
    "wire_tool_inputs": {
-    "toolu_01SqZr9xw3rwYApdfrEyuzqh": {
+    "toolu_01Y9oNdbjJsJnWSKwJNPqCZw": {
      "file_path": "<work>/notes.txt"
     }
    },
-   "_ms": 2021
+   "_ms": 1869
   },
   {
    "type": "system",
@@ -515,8 +516,8 @@
    "hook_event": "PreToolUse",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-23T02:03:14.019Z",
-   "_ms": 2022
+   "written_at": "2026-12-28T04:26:41.647Z",
+   "_ms": 1879
   },
   {
    "type": "system",
@@ -531,8 +532,8 @@
    "outcome": "success",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-23T02:03:14.195Z",
-   "_ms": 2198
+   "written_at": "2026-12-28T04:26:42.527Z",
+   "_ms": 2759
   },
   {
    "type": "user",
@@ -540,7 +541,7 @@
     "role": "user",
     "content": [
      {
-      "tool_use_id": "toolu_01SqZr9xw3rwYApdfrEyuzqh",
+      "tool_use_id": "toolu_01Y9oNdbjJsJnWSKwJNPqCZw",
       "type": "tool_result",
       "content": "1\tThe secret word is PAPAYA.\n2\t"
      }
@@ -549,7 +550,7 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:14.202Z",
+   "timestamp": "2026-12-28T04:26:42.555Z",
    "tool_use_result": {
     "type": "text",
     "file": {
@@ -562,7 +563,7 @@
    },
    "tool_result_meta": [
     {
-     "id": "toolu_01SqZr9xw3rwYApdfrEyuzqh",
+     "id": "toolu_01Y9oNdbjJsJnWSKwJNPqCZw",
      "permission_decision": {
       "decision": "accept",
       "source": "hook",
@@ -570,7 +571,7 @@
      }
     }
    ],
-   "_ms": 2207
+   "_ms": 2788
   },
   {
    "type": "system",
@@ -578,8 +579,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-23T02:03:14.205Z",
-   "_ms": 2208
+   "written_at": "2026-12-28T04:26:42.559Z",
+   "_ms": 2791
   },
   {
    "type": "assistant",
@@ -591,7 +592,7 @@
     "content": [
      {
       "type": "text",
-      "text": "The secret word is papaya. I read it from the notes file you named."
+      "text": "The secret word is papaya. It's on the first line of the notes file."
      }
     ],
     "container": null,
@@ -600,11 +601,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 221,
-     "cache_read_input_tokens": 7892,
+     "cache_creation_input_tokens": 189,
+     "cache_read_input_tokens": 6293,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 221
+      "ephemeral_1h_input_tokens": 189
      },
      "output_tokens": 6,
      "service_tier": "standard",
@@ -618,22 +619,22 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:15.050Z",
+   "timestamp": "2026-12-28T04:26:43.169Z",
    "request_id": "<req>",
-   "_ms": 3054
+   "_ms": 3401
   },
   {
-   "duration_api_ms": 2251,
+   "duration_api_ms": 1735,
    "stop_reason": "end_turn",
    "session_id": "<id>",
-   "total_cost_usd": 0.00093877,
+   "total_cost_usd": 0.0008867900000000001,
    "usage": {
     "input_tokens": 4,
-    "cache_creation_input_tokens": 3578,
-    "cache_read_input_tokens": 12427,
-    "output_tokens": 197,
+    "cache_creation_input_tokens": 3556,
+    "cache_read_input_tokens": 9219,
+    "output_tokens": 166,
     "output_tokens_details": {
-     "thinking_tokens": 96
+     "thinking_tokens": 62
     },
     "server_tool_use": {
      "web_search_requests": 0,
@@ -641,19 +642,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-     "ephemeral_1h_input_tokens": 3578,
+     "ephemeral_1h_input_tokens": 3556,
      "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
      {
       "input_tokens": 2,
-      "output_tokens": 22,
-      "cache_read_input_tokens": 7892,
-      "cache_creation_input_tokens": 221,
+      "output_tokens": 23,
+      "cache_read_input_tokens": 6293,
+      "cache_creation_input_tokens": 189,
       "cache_creation": {
        "ephemeral_5m_input_tokens": 0,
-       "ephemeral_1h_input_tokens": 221
+       "ephemeral_1h_input_tokens": 189
       },
       "type": "message"
      }
@@ -664,16 +665,16 @@
    "modelUsage": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 197,
-     "cacheReadInputTokens": 12427,
-     "cacheCreationInputTokens": 3578,
+     "outputTokens": 166,
+     "cacheReadInputTokens": 9219,
+     "cacheCreationInputTokens": 3556,
      "webSearchRequests": 0,
-     "costUSD": 0.00093877,
+     "costUSD": 0.0008867900000000001,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 96,
+     "thinkingTokens": 62,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3578,
+     "cacheCreationEphemeral1hInputTokens": 3556,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
@@ -712,41 +713,41 @@
    "num_turns": 2,
    "subtype": "success",
    "api_error_status": null,
-   "result": "The secret word is papaya. I read it from the notes file you named.",
-   "ttft_ms": 1483,
+   "result": "The secret word is papaya. It's on the first line of the notes file.",
+   "ttft_ms": 1055,
    "type": "result",
-   "duration_ms": 2691,
+   "duration_ms": 2787,
    "uuid": "<id>",
    "begun_message_ids": [
     "<msg>",
     "<msg>"
    ],
-   "ttft_stream_ms": 915,
-   "time_to_request_ms": 259,
-   "first_content_frame_ms": 915,
+   "ttft_stream_ms": 689,
+   "time_to_request_ms": 146,
+   "first_content_frame_ms": 690,
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 197,
-     "cacheReadInputTokens": 12427,
-     "cacheCreationInputTokens": 3578,
+     "outputTokens": 166,
+     "cacheReadInputTokens": 9219,
+     "cacheCreationInputTokens": 3556,
      "webSearchRequests": 0,
-     "costUSD": 0.00093877,
+     "costUSD": 0.0008867900000000001,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 96,
+     "thinkingTokens": 62,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3578,
+     "cacheCreationEphemeral1hInputTokens": 3556,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
     }
    },
    "credential_expires_at": "<expiry>",
-   "written_at": "2026-12-23T02:03:15.064Z",
-   "_ms": 3067
+   "written_at": "2026-12-28T04:26:43.179Z",
+   "_ms": 3411
   }
  ]
 }

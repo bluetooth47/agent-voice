@@ -172,10 +172,10 @@ def test_the_launch_carried_only_the_approved_tools():
     built-ins and nothing else -- no Bash, no web, no Task or Agent, no
     tool server."""
     flag = TURN["tools_flag"]
-    assert flag == ["Read", "Glob", "Grep", "NotebookRead", "Write", "Edit", "MultiEdit",
+    assert flag == ["Read", "NotebookRead", "Write", "Edit", "MultiEdit",
                     "NotebookEdit"]
     assert set(INIT["tools"]) <= set(flag)
-    assert set(INIT["tools"]) == {"Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"}
+    assert set(INIT["tools"]) == {"Read", "Write", "Edit", "NotebookEdit"}
     assert INIT["mcp_servers"] == []
     used = [b["name"] for line in TURN["lines"] if line.get("type") == "assistant"
             for b in line["message"]["content"] if b.get("type") == "tool_use"]

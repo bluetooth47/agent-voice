@@ -111,13 +111,14 @@ def test_communal_writes_only_the_tools_for_every_agent():
     agent there (bug E), M10 added the found tools for every agent
     (`sharedTools`, through one function) and M14 the Agent Voice skill's
     switch, M15 who takes Communal at all (`communalOff`), and M31 which
-    skills are communal (`communalSkills`, a grouping). Those, and nothing
+    skills are communal (`communalSkills`, a grouping); and the places no
+    agent may touch (`neverTouch`: added, taken off, cleared). Those, and nothing
     else: the rules, skills and notes are files, written through the CLI."""
     page = text("pages/CommunalPage.qml")
     keys = re.findall(r'\b(?:put|putMap)\("(\w+)"', page)
     assert sorted(keys) == ["agentvoiceSkill", "browserTools", "communalOff", "communalSkills",
-                            "desktopTools", "omarchySkill", "sharedTools"]
-    assert len(re.findall(r"\b(?:put|putMap)\(", page)) == 7
+                            "desktopTools", *["neverTouch"] * 3, "omarchySkill", "sharedTools"]
+    assert len(re.findall(r"\b(?:put|putMap)\(", page)) == 10
 
 
 def test_the_folder_operations_write_only_the_agent_list():

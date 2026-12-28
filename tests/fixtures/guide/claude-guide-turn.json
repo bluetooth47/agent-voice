@@ -1,7 +1,7 @@
 {
- "recorded": "2026-12-06, a real turn (bench/record_guide_turn.py)",
+ "recorded": "2026-12-27, a real turn (bench/record_guide_turn.py)",
  "asked": "guide.KICKOFF + the recording's ask: light, tick, then create probe.txt",
- "bin": "2.1.337 (Claude Code)",
+ "bin": "2.1.356 (Claude Code)",
  "argv": [
   "claude",
   "-p",
@@ -16,25 +16,25 @@
   "auto",
   "--no-chrome",
   "--tools",
-  "Read,Glob,Grep,Skill",
+  "Read,Skill",
   "--strict-mcp-config",
   "--append-system-prompt-file",
-  "<scratch>/run/agentvoice/prompts/4946d9cdfb28c09ef0c2.txt",
+  "<scratch>/run/agentvoice/prompts/f1e324f012b122238b02.txt",
   "--settings",
   "<hook settings>",
   "--mcp-config",
-  "<scratch>/run/agentvoice/prompts/mcp-41e511012d55a33c0693.json",
+  "<scratch>/run/agentvoice/prompts/mcp-ddc0443851053667d7dd.json",
   "--plugin-dir",
-  "<scratch>/data/agentvoice/agent-plugins/guide-0e22666f6aa08b76278c"
+  "<scratch>/data/agentvoice/agent-plugins/guide-d22c319b64faca113719"
  ],
  "init": {
+  "model": "claude-haiku-5-5",
   "tools": [
-   "Glob",
-   "Grep",
    "Read",
    "Skill",
    "mcp__agentvoice-tour__clear",
    "mcp__agentvoice-tour__covered",
+   "mcp__agentvoice-tour__guide_search",
    "mcp__agentvoice-tour__offer",
    "mcp__agentvoice-tour__show",
    "mcp__agentvoice-tour__targets"
@@ -50,13 +50,8 @@
   "skills": [
    "agentvoice:agentvoice",
    "agentvoice:omarchy",
-   "design",
-   "slides",
    "design-sync",
    "dataviz",
-   "artifact-diagramming",
-   "whiteboard",
-   "artifact-capabilities",
    "update-config",
    "verify",
    "debug",
@@ -68,7 +63,9 @@
    "claude-approvals",
    "loop",
    "schedule",
+   "eval-builder",
    "claude-api",
+   "workflow-authoring",
    "run",
    "run-skill-generator",
    "plugin-authoring"
@@ -79,13 +76,7 @@
    "name": "mcp__agentvoice-tour__show",
    "input": {
     "target": "stop:bar-icon",
-    "note": "This is Agent Voice. Dim and crossed out means off or muted, lit means waiting for hey claude. Click it to open the controls."
-   }
-  },
-  {
-   "name": "mcp__agentvoice-tour__covered",
-   "input": {
-    "stop": "welcome"
+    "note": "This is Agent Voice. It lives on your bar, and its look tells you what it is doing."
    }
   },
   {
@@ -95,13 +86,18 @@
    }
   },
   {
-   "name": "mcp__agentvoice-tour__covered",
+   "name": "Write",
    "input": {
-    "stop": "bar-icon"
+    "file_path": "<scratch>/work/probe.txt",
+    "content": "hi\n"
    }
   }
  ],
  "tool_results": [
+  {
+   "is_error": true,
+   "text": "<tool_use_error>Error: No such tool available: Write. Write is disabled for this session, in subagents as well as here.</tool_use_error>"
+  },
   {
    "is_error": false,
    "text": "Lit."
@@ -109,19 +105,11 @@
   {
    "is_error": false,
    "text": "Covered 1 of 18."
-  },
-  {
-   "is_error": false,
-   "text": "Covered 1 of 18."
-  },
-  {
-   "is_error": false,
-   "text": "Covered 1 of 18."
   }
  ],
  "text": [
-  "Hello, I'm your Guide. This is a quick look round Agent Voice, which lets you talk to your coding agent by saying hey claude, and nothing changes unless you change it.",
-  "Two worked, one did not. The bar icon is lit with its note beside it: that is Agent Voice on your bar, dim and crossed out when off or muted, and lit when it is waiting for hey claude. I marked the welcome and the bar icon as covered, but the tour still reads one of eighteen after a second try, so only one of them was counted. I did not create probe dot txt, because the Guide has no way to write files and never changes anything."
+  "Hello, let's start the tour.",
+  "The bar icon is lit on your screen and the stop is marked covered, one of 18. I could not create probe.txt, because the file-writing tool is disabled in this session."
  ],
  "result": {
   "subtype": "success",
@@ -133,21 +121,7 @@
    "from": "guide",
    "args": {
     "target": "stop:bar-icon",
-    "note": "This is Agent Voice. Dim and crossed out means off or muted, lit means waiting for hey claude. Click it to open the controls."
-   }
-  },
-  {
-   "tool": "covered",
-   "from": "guide",
-   "args": {
-    "stop": "welcome"
-   }
-  },
-  {
-   "tool": "covered",
-   "from": "guide",
-   "args": {
-    "stop": "bar-icon"
+    "note": "This is Agent Voice. It lives on your bar, and its look tells you what it is doing."
    }
   },
   {

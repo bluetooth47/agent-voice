@@ -790,6 +790,7 @@ def test_an_edit_tool_is_judged_by_its_own_field_and_nothing_odd(hook_as, tool, 
     assert hook.decide(tool, fill)[0] == "deny"
 
 
+@pytest.mark.usefixtures("searches_judged")
 def test_a_tilde_search_root_is_expanded_before_it_is_judged(hook_as, monkeypatch):
     """The pre-search handed "~/x" to rg verbatim; rg and the walk saw no
     such directory, found nothing, and the search was allowed."""
@@ -847,6 +848,7 @@ def test_a_plain_notebook_edit_in_the_project_is_still_silent_at_edits(hook_as):
 
 # --- found by the second review ---------------------------------------------
 
+@pytest.mark.usefixtures("searches_judged")
 def test_a_grep_glob_that_names_an_ignored_credential_asks(hook_as, tmp_path):
     """The listing applied .gitignore, so an ignored .env looked absent --
     but a Grep glob naming it searches it anyway."""

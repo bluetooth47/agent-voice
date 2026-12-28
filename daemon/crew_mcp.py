@@ -741,11 +741,11 @@ def call(name: str, args: dict) -> str:
         if name == "notes_write":
             base = args.get("base")
             out = notes.write(target, _name(args), _text(args), base, reader=me(), author=me(),
-                              tainted=tainted, allowed=allowed)
+                              tainted=tainted, allowed=allowed, caller=caller_word())
             return (f"{'Made' if out['created'] else 'Saved'} {out['name']} in {where}; "
                     f"it is now at rev {out['rev']}.")
         out = notes.append(target, _name(args), _text(args), reader=me(), author=me(),
-                           tainted=tainted, allowed=allowed)
+                           tainted=tainted, allowed=allowed, caller=caller_word())
         return f"Added to {out['name']} in {where}; it is now at rev {out['rev']}."
     except notes.Stale as e:
         raise ToolError(f"Not saved: {e}") from None
