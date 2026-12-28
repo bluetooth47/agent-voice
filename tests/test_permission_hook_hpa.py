@@ -36,6 +36,10 @@ from test_app_support_claude_turns import no_card, world  # noqa: F401
 from test_permission_hook_app_reach import EDIT, run_in
 
 
+
+#: What is behind the refusal of both tools by name.
+pytestmark = pytest.mark.usefixtures("searches_judged")
+
 def reader(w, **changed):
     probe(w, tools=["web", "shell", "read", "edit"],
           changes=[*REC["manifest_changed"]["changes"], EDIT], **changed)

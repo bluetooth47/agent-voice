@@ -112,8 +112,11 @@ def test_a_good_agent_says_enforced_and_ready(world, monkeypatch):
 def test_enforced_is_never_said_of_what_is_not_held(world, monkeypatch):
     """Mutations: leave out of _rules the approval, the program's answer, its
     version, or the choices."""
+    from adapters.base import Adapter
+    from adapters.claude_code import ClaudeCode
+    monkeypatch.setattr(ClaudeCode, "RULE_SUPPORT", Adapter.RULE_SUPPORT)
     ready(world, "file-agent")
-    r = row("file-agent")                       # nothing holds a rule yet
+    r = row("file-agent")                       # nothing holds a rule
     assert r["held"]["state"] == "no" and not r["ready"]["ok"] and not r["backend"]["ok"]
     assert r["ready"]["why"] == "Claude Code cannot hold paths.never yet"
     hold_everything(monkeypatch)
@@ -460,8 +463,10 @@ def test_the_notes_there_really_are(world, monkeypatch):
     monkeypatch.setattr("paths.COMMUNAL_DIR", world.data / "communal")
     monkeypatch.setattr("paths.AGENTS_DIR", world.data / "agents")
     notes.write("communal", "shopping-list", "milk", None, reader=notes.PERSON)
+    made = notes._load_meta(notes.notes_dir("communal"))["shopping-list"]["made"]
+    assert made > 0
     assert appreport.note_source() == [
-        {"id": "shopping-list@0", "label": "shopping-list", "note": "changed today"}]
+        {"id": "shopping-list@%d" % made, "label": "shopping-list", "note": "changed today"}]
 
 
 # --- "Let my agents ask it anyway" ---------------------------------------------------------------
@@ -473,7 +478,9 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     """Mutations: leave any one thing out of the digest; drop the check of the
     approval, of the choices, of the warning, or of the digest itself."""
     import appagents
+    import crew_links
     import tooldetect
+    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True, raising=False)
     agy_box(monkeypatch)
     put(world, "visualizer")
     ask(world, "visualizer", "start")
@@ -487,11 +494,19 @@ def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypat
     yes()
     assert now() == _case("ask-anyway-off")["askAnyway"]
     digest = row("visualizer")["askAnyway"]["digest"]
-    assert row("visualizer", page=False)["askAnyway"] == {"on": False, "digest": "", "why": ""}
+    assert row("visualizer", page=False)["askAnyway"] == {"on": False, "digest": "", "why": "",
+                                                             "open": True}
     kept = {"digest": digest, "at": AT}
     yes(askAnyway=kept)
     assert now() == _case("ask-anyway-on")["askAnyway"]
     assert row("visualizer", page=False)["askAnyway"]["on"] is True
+    # Shut for everybody: no switch is on, whatever was said yes to.
+    for shut in (False, None, 1, "yes"):
+        monkeypatch.setattr(crew_links, "ANYWAY_OPEN", shut, raising=False)
+        assert now() == {**_case("ask-anyway-on")["askAnyway"], "on": False, "open": False}
+    monkeypatch.delattr(crew_links, "ANYWAY_OPEN")
+    assert now()["on"] is now()["open"] is False
+    monkeypatch.setattr(crew_links, "ANYWAY_OPEN", True, raising=False)
     stale = _case("ask-anyway-stale")["askAnyway"]
 
     for bad in (True, 1, {}, "", 0, False, digest, [digest], {"digest": digest}, {"at": AT}, {**kept, "x": 1},

@@ -792,6 +792,7 @@ Item {
     var what = m[2].replace(/_/g, " ")
     if (m[1] === "claude-in-chrome") return "act in your browser (" + what + ")"
     if (m[1] === "agentvoice-desktop") return "use a desktop tool (" + what + ")"
+    if (m[1] === "agentvoice-app" && m[2] === "ask_app") return "ask another agent a question"
     if (m[1] === "agentvoice-crew") {
       switch (m[2]) {
         case "notes_write":
@@ -811,6 +812,7 @@ Item {
   // rest fall back to toolWords, which already reads as a verb phrase.
   function permissionTitle() {
     var who = root.askerName() !== "" ? root.askerName() : "the agent"
+    if (root.request.kind === "change") return "Change " + who + "'s settings?"
     var t = String(root.request.tool || "")
     var what = ({
       "Bash": "run this shell command",
@@ -1171,6 +1173,7 @@ Item {
 
   // --- opening, and moving between pages ---------------------------------------
   function open(payloadJson) {
+    if (heldBack(payloadJson)) return
     mode = "settings"
     var wanted = ""
     var p = {}
@@ -1187,6 +1190,9 @@ Item {
       if (/^[0-9a-f]{16}$/.test(String(p.chat || ""))) { openChat = String(p.chat); p.page = "chats" }
     } catch (e) { p = {} }
 
+    // What was proposed there is not on screen any more: it is still waiting,
+    // and nothing about it was answered.
+    proposal = null
     opened = true
     // Only a summons that asked for nothing in particular may be taken over
     // by first-run setup (offerSetup), and only this once.
@@ -2340,7 +2346,94 @@ Item {
     proc.running = true
     // A no is safe whether or not it arrives -- silence is a no -- so the
     // card goes at once, as it always did.
-    if (verdict === "deny") hideCard()
+    if (verdict === "deny") { if (proposal !== null) proposal = null; else hideCard() }
+  }
+
+  // --- a change an application agent proposes, on its own page ---------------------
+  // The card drawn in that page's slot (ui/AppProposal.qml), or null. It is
+  // `request` too, so one set of functions answers every card.
+  property var proposal: null
+  property string heldCard: ""
+  // A card was summoned while an answer was on its way, and is still to be shown.
+  property bool cardWaits: false
+  function showWaiting(cid) { if (cardWaits) { cardWaits = false; nextCard(cid) } }
+  // A card summoned while the application agents' page is open is looked up
+  // before anything moves: a change the agent shown there proposes is drawn on
+  // its page, anything else opens the prompt as ever. Asked first of all in
+  // open(), since the page is built again each time `mode` leaves it.
+  function heldBack(payloadJson) {
+    if (!opened || mode !== "settings" || page !== "appagents") return false
+    var p = {}
+    try { p = JSON.parse(payloadJson || "{}") || {} } catch (e) { return false }
+    if (p.mode !== "permission" || !p.id || p.known === true) return false
+    // A yes to the one on the page is on its way: what came of it is said
+    // first, and the next card comes then (nextCard).
+    if (proposal !== null && answered && !answerFailed) { cardWaits = true; return true }
+    holdCard(String(p.id))
+    return true
+  }
+  function holdCard(id) {
+    heldCard = id
+    probeSeq += 1
+    var probe = probeProc.createObject(root, { seq: probeSeq, held: true, command: ["agentvoice", "pending", id] })
+    if (probe) probe.running = true
+    else open(JSON.stringify({ mode: "permission", id: id, known: true }))
+  }
+  function heldReplied(d) {
+    // Answered or withdrawn meanwhile; or the screen locked while it was looked
+    // up, which is a no: nothing is ever drawn over the lock.
+    if (d.id === undefined || vState === "locked") return
+    // A yes to the one on the page went out while this was looked up.
+    if (proposal !== null && answered && !answerFailed) { cardWaits = true; return }
+    var here = opened && mode === "settings" && page === "appagents" && pageItem && pageItem.agent
+    if (!here || d.kind !== "change" || d.who !== pageItem.agent.id || !Array.isArray(d.changes)) {
+      open(JSON.stringify({ mode: "permission", id: heldCard, known: true }))
+      return
+    }
+    answered = false
+    answerFor = ""
+    answerVerdict = ""
+    answerNote = ""
+    answerFailed = false
+    takeCard(d)
+    proposal = d
+    proposalSeen.restart()
+  }
+  // Brought into view once it is laid out: the page may be scrolled past it.
+  Timer {
+    id: proposalSeen
+    interval: 50
+    onTriggered: {
+      var box = root.proposal !== null ? root.findNamed(pageLoader.item, "appProposal") : null
+      if (!box) return
+      var y = box.mapToItem(formScroll.contentItem, 0, 0).y
+      if (y < formScroll.contentY || y + box.height > formScroll.contentY + formScroll.height)
+        formScroll.contentY = Math.max(0, Math.min(y - Style.space(12), formScroll.contentHeight - formScroll.height))
+    }
+  }
+  // Closing the page is a no to what waited on it, as closing a prompt is.
+  Connections {
+    target: root
+    function onOpenedChanged() {
+      if (root.opened) return
+      if (root.proposal !== null && !root.answered) root.answer("deny")
+      root.proposal = null
+    }
+  }
+  // What came of a yes to it: said on the page, with its Undo.
+  function proposalReplied(d) {
+    var who = String(proposal.who)
+    proposal = null
+    if (!pageItem || typeof pageItem.showSaved !== "function") return
+    if (d.ok === true) pageItem.showSaved(who, d.said, d.undo)
+    else pageItem.refuseChange(who, d.ok === false ? "Nothing was changed. " + String(d.text || "") : answerNote, "failed")
+    pageItem.refresh()
+  }
+  Binding { target: root.pageItem; when: root.page === "appagents" && root.pageItem !== null && "proposal" in root.pageItem; property: "proposal"; value: root.proposal }
+  Connections {
+    target: root.pageItem
+    ignoreUnknownSignals: true
+    function onProposalAnswered(verdict) { if (root.proposal !== null) root.answer(verdict) }
   }
 
   function permitReplied(cid, text) {
@@ -2349,6 +2442,12 @@ Item {
     try { d = JSON.parse(String(text).trim() || "{}") || {} } catch (e) { d = {} }
     if (answerVerdict === "deny") {
       // Already gone from the screen; any other question still waiting comes next.
+      nextCard(cid)
+      return
+    }
+    if (proposal !== null) {
+      answerNote = d.ok === undefined || d.ok === null ? "No answer came back from Agent Voice, so whether it was changed is not known." : ""
+      proposalReplied(d)
       nextCard(cid)
       return
     }
@@ -2362,14 +2461,17 @@ Item {
     // "Told no" only when the daemon said so: a reply that never came may
     // be an allow whose acknowledgement was lost (Codex review of M7).
     answerNote = d.ok === false
-        ? "Not allowed: " + String(d.text || "refused") + ". The agent was told no."
+        ? (request.kind === "change" ? "Nothing was changed. " + String(d.text || "")
+           : "Not allowed: " + String(d.text || "refused") + ". The agent was told no.")
         : "No answer came back from Agent Voice, so whether this was allowed is not known."
+    showWaiting(cid)
   }
 
   function permitNeverRan(cid) {
     if (cid !== answerFor || answerVerdict === "deny") return
     answerFailed = true
     answerNote = "Not sent: the agentvoice command could not be run. The question times out as a no."
+    showWaiting(cid)
   }
 
   Component {
@@ -2403,25 +2505,33 @@ Item {
   // is still the one on screen -- a newer summons already has the overlay.
   function nextCard(after) {
     if (vState === "locked" || answerFor !== after) return
+    cardWaits = false
     probeSeq += 1
     var probe = probeProc.createObject(root, { seq: probeSeq, after: after,
                                                command: ["agentvoice", "pending"] })
     if (probe) probe.running = true
   }
 
-  function probeReplied(seq, text, after) {
+  function probeReplied(seq, text, after, held) {
     if (seq !== probeSeq) return
     var d = {}
     try { d = JSON.parse(String(text).trim() || "{}") || {} } catch (e) { d = {} }
+    if (held === true) { heldReplied(d); return }
     if (after !== "") {
       // A look for the next question: open it, unless the overlay has since
       // been put to another use or nothing else is waiting.
       if (d.id && d.id !== after && vState !== "locked" && answerFor === after &&
-          (!opened || mode === "permission"))
+          (!opened || mode !== "setup"))
         open(JSON.stringify({ mode: "permission", id: String(d.id) }))
       return
     }
     if (mode !== "permission") return
+    takeCard(d)
+    // Nothing is waiting under that id -- answered, expired, withdrawn: the
+    // card has nothing to ask, so it goes rather than sit empty.
+    if (!request || !request.id) hideCard()
+  }
+  function takeCard(d) {
     request = d
     // The time left, not the whole timeout: a card that waited behind
     // another (nextCard) has less than it started with, and a countdown
@@ -2431,9 +2541,6 @@ Item {
           ? Math.max(0, Date.now() / 1000 - Number(request.asked_at)) : 0
       secondsLeft = Math.max(1, Math.round(Number(request.timeout) - waited))
     }
-    // Nothing is waiting under that id -- answered, expired, withdrawn: the
-    // card has nothing to ask, so it goes rather than sit empty.
-    if (!request || !request.id) hideCard()
   }
   Component {
     id: probeProc
@@ -2441,9 +2548,11 @@ Item {
       id: probe
       property int seq: 0
       property string after: ""
+      // Looked up before anything is drawn (holdCard).
+      property bool held: false
       onRunningChanged: if (!running) probe.destroy(2000)
       stdout: StdioCollector {
-        onStreamFinished: root.probeReplied(probe.seq, String(text), probe.after)
+        onStreamFinished: root.probeReplied(probe.seq, String(text), probe.after, probe.held)
       }
     }
   }
@@ -2454,11 +2563,12 @@ Item {
     // From when the card arrives, not from when the overlay opened: a
     // lookup slower than a second dismissed the empty overlay before the
     // card was there to answer (Codex review of M7).
-    running: root.opened && root.mode === "permission" && !root.answered && !!root.request.id
+    running: root.opened && (root.mode === "permission" || root.proposal !== null) && !root.answered && !!root.request.id && Number(root.request.timeout) > 0
     repeat: true
     onTriggered: {
       root.secondsLeft = Math.max(0, root.secondsLeft - 1)
-      if (root.secondsLeft <= 0) root.dismiss()
+      if (root.secondsLeft > 0) return
+      if (root.proposal !== null) root.answer("deny"); else root.dismiss()
     }
   }
   function close() { opened = false }
@@ -3258,7 +3368,7 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               // Once answered the countdown is over: say what became of it
               // rather than leave a frozen number (M7).
-              text: root.mode !== "permission" ? "esc to close"
+              text: root.mode !== "permission" || !(Number(root.request.timeout) > 0) ? "esc to close"
                     : !root.answered ? "denied in " + root.secondsLeft + "s"
                     : root.answerFailed ? "denied · esc to close"
                     : "sending…"
@@ -3272,10 +3382,19 @@ Item {
         PanelSeparator { width: parent.width; foreground: root.foreground }
 
         // --- permission prompt ----------------------------------------
+        // A change to an application agent's settings, when its page is not open.
+        AppProposal {
+          s: root
+          framed: false
+          agent: ({ id: root.request.who })
+          request: root.mode === "permission" && root.request.kind === "change" ? root.request : null
+          rowsMax: Math.max(Style.space(90), (card.parent ? card.parent.height : 0) - Style.gapsOut * 2 - Style.space(330))
+          onAnswered: function(verdict) { root.answer(verdict) }
+        }
         Column {
           width: parent.width
           spacing: Style.spacing.md
-          visible: root.mode === "permission"
+          visible: root.mode === "permission" && root.request.kind !== "change"
 
           // Why this one is being asked about, first and in body text (UI
           // plan): it is the thing to weigh, and a Read that prompts at all

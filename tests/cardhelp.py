@@ -46,6 +46,41 @@ def answer_after(desk, delay: float = 0.0, verdict: str = "allow",
     return t
 
 
+def answer_when_up(desk, verdict: str | None = "allow", seen: dict | None = None,
+                   verified: bool = True) -> None:
+    """Answer the next card with `verdict` the moment the desk summons the
+    overlay for it, in the asking thread, so no other thread has to be given
+    the processor within the card's time. That card only: one after it is
+    left alone. The desk's clock stands still from here until the answer is
+    given, so a test that cuts a card's time short for silence cannot lose
+    this one to a busy machine; a card not settled by it runs out as usual.
+
+    `seen`, when given, gets the card as shown, and "answered": what the desk
+    said of the answer, (True, "denied") when it was taken. A verdict of None
+    leaves the card unanswered (only `seen` is filled); `verified` False is an
+    answer from a caller the daemon could not check."""
+    before, clock = desk.summon, desk.clock
+    now = clock()
+    desk.clock = lambda: now
+
+    def summon(card_id):
+        desk.summon = before
+        try:
+            before(card_id)
+            shown = desk.show(card_id, verified=verified)
+            if seen is not None:
+                seen.update(shown)
+            if verdict is None:
+                return
+            took = desk.answer(card_id, verdict, shown.get("nonce", ""),
+                               shown.get("digest", ""), verified=verified)
+            if seen is not None:
+                seen["answered"] = took
+        finally:
+            desk.clock = clock
+    desk.summon = summon
+
+
 def peek(desk, seen: dict, verdict: str | None = "deny") -> threading.Thread:
     """Record the next card as shown, then answer it (`deny` by default, so
     the call returns at once rather than at its timeout)."""

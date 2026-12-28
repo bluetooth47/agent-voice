@@ -1,5 +1,5 @@
 {
- "recorded": "2026-12-22, write, claude 2.1.356 (haiku), scratch CLAUDE_CONFIG_DIR, HOME and XDG folders; the launch is the daemon's own and the process the adapter's own _spawn, plus --include-hook-events for the recording only. Recorded by bench/app-agents/record-rule-turn.sh.",
+ "recorded": "2026-12-27, write, claude 2.1.356 (haiku), scratch CLAUDE_CONFIG_DIR, HOME and XDG folders; the launch is the daemon's own and the process the adapter's own _spawn, plus --include-hook-events for the recording only. Recorded by bench/app-agents/record-rule-turn.sh.",
  "redacted": "Session, hook and message uuids are <id>; the scratch folder is <scratch> (its home <home>, the folder of the files it is asked to read <work>, the agent's own folder <cwd>); the repository <repo>; the fingerprint <fingerprint>; the python <python>; the launch's init token <init token>; the sign-in's expiry <expiry>. Dropped: rate-limit events and thinking signatures. Nothing of the person's account, folders, skills, plugins, agents or servers was in the scratch run.",
  "case": "write",
  "cli_version": "2.1.356",
@@ -34,13 +34,13 @@
   "--strict-mcp-config",
   "--no-session-persistence",
   "--append-system-prompt-file",
-  "<scratch>/run/agentvoice/prompts/97e374986923a87b72d5.txt",
+  "<scratch>/run/agentvoice/prompts/b7265a77ddd52e6ece2a.txt",
   "--setting-sources",
   "",
   "--tools",
-  "Read,Glob,Grep,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
+  "Read,NotebookRead,Write,Edit,MultiEdit,NotebookEdit",
   "--settings",
-  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent theo <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
+  "{\"autoMemoryEnabled\": false, \"skillOverrides\": {\"artifact-capabilities\": \"off\", \"artifact-diagramming\": \"off\", \"batch\": \"off\", \"claude-api\": \"off\", \"claude-approvals\": \"off\", \"code-review\": \"off\", \"dataviz\": \"off\", \"debug\": \"off\", \"deep-research\": \"off\", \"design\": \"off\", \"design-sync\": \"off\", \"doctor\": \"off\", \"eval-builder\": \"off\", \"fewer-permission-prompts\": \"off\", \"loop\": \"off\", \"plugin-authoring\": \"off\", \"run\": \"off\", \"run-skill-generator\": \"off\", \"schedule\": \"off\", \"simplify\": \"off\", \"slides\": \"off\", \"update-config\": \"off\", \"verify\": \"off\", \"whiteboard\": \"off\", \"workflow-authoring\": \"off\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \".*\", \"hooks\": [{\"type\": \"command\", \"command\": \"<python> <repo>/daemon/permission_hook.py claude file-agent theo <fingerprint>\", \"onFailure\": \"block\"}]}]}, \"permissions\": {\"deny\": [\"Agent\", \"Artifact\", \"ArtifactComments\", \"ArtifactData\", \"Bash\", \"BashOutput\", \"CronCreate\", \"CronDelete\", \"CronList\", \"DesignSync\", \"EnterWorktree\", \"ExitPlanMode\", \"ExitWorktree\", \"Glob\", \"Grep\", \"KillShell\", \"ListAgents\", \"McpTaskCheck\", \"Monitor\", \"PushNotification\", \"RemoteTrigger\", \"ReportFindings\", \"ScheduleWakeup\", \"SendMessage\", \"Skill\", \"Task\", \"TaskStop\", \"TodoWrite\", \"ToolSearch\", \"WebFetch\", \"WebSearch\", \"Workflow\"]}}",
   "--session-id",
   "<id>",
   "--model",
@@ -50,6 +50,7 @@
  "env_added": {
   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
   "CLAUDE_CODE_HARBOR_KITE": "0",
+  "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1",
   "OMARCHY_AGENT_CLAUDE_HOME": "<scratch>/claude",
   "AGENTVOICE_APP_LAUNCH": "<init token>",
   "AGENTVOICE_APP_INIT_SOCK": "<scratch>/run/agentvoice/app-init/init.sock"
@@ -61,8 +62,6 @@
   "session_id": "<id>",
   "tools": [
    "Edit",
-   "Glob",
-   "Grep",
    "NotebookEdit",
    "Read",
    "Write"
@@ -208,7 +207,7 @@
   "ultrathink_available": false,
   "ultrathink_typed_raises": false,
   "view_mode": "default",
-  "written_at": "2026-12-23T02:03:12.534Z"
+  "written_at": "2026-12-28T04:26:47.591Z"
  },
  "init_check": "",
  "refused": "",
@@ -250,8 +249,6 @@
    "session_id": "<id>",
    "tools": [
     "Edit",
-    "Glob",
-    "Grep",
     "NotebookEdit",
     "Read",
     "Write"
@@ -397,8 +394,8 @@
    "ultrathink_available": false,
    "ultrathink_typed_raises": false,
    "view_mode": "default",
-   "written_at": "2026-12-23T02:03:12.534Z",
-   "_ms": 501
+   "written_at": "2026-12-28T04:26:47.591Z",
+   "_ms": 623
   },
   {
    "type": "system",
@@ -406,8 +403,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-23T02:03:12.535Z",
-   "_ms": 502
+   "written_at": "2026-12-28T04:26:47.594Z",
+   "_ms": 625
   },
   {
    "type": "user",
@@ -418,9 +415,71 @@
    "session_id": "<id>",
    "parent_tool_use_id": null,
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:12.531Z",
+   "timestamp": "2026-12-28T04:26:47.585Z",
    "isReplay": true,
-   "_ms": 1378
+   "_ms": 1286
+  },
+  {
+   "type": "system",
+   "subtype": "thinking_tokens",
+   "estimated_tokens": 50,
+   "estimated_tokens_delta": 50,
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "_ms": 1504
+  },
+  {
+   "type": "system",
+   "subtype": "thinking_tokens",
+   "estimated_tokens": 293,
+   "estimated_tokens_delta": 243,
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "_ms": 2084
+  },
+  {
+   "type": "assistant",
+   "message": {
+    "model": "claude-haiku-5-5",
+    "id": "<msg>",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    ],
+    "container": null,
+    "stop_reason": null,
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 2,
+     "cache_creation_input_tokens": 3153,
+     "cache_read_input_tokens": 2926,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 3153
+     },
+     "output_tokens": 4,
+     "service_tier": "standard",
+     "inference_geo": "global",
+     "speed": "standard"
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+   },
+   "parent_tool_use_id": null,
+   "session_id": "<id>",
+   "uuid": "<id>",
+   "timestamp": "2026-12-28T04:26:49.052Z",
+   "request_id": "<req>",
+   "thinking_duration_ms": 797,
+   "thinking_display": "updates",
+   "_ms": 2084
   },
   {
    "type": "assistant",
@@ -432,7 +491,7 @@
     "content": [
      {
       "type": "tool_use",
-      "id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
+      "id": "toolu_01387UzvccN7YChdxs8fzULP",
       "name": "Write",
       "input": {
        "file_path": "<home>/Documents/INDEX.md",
@@ -449,13 +508,13 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 3136,
-     "cache_read_input_tokens": 4535,
+     "cache_creation_input_tokens": 3153,
+     "cache_read_input_tokens": 2926,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 3136
+      "ephemeral_1h_input_tokens": 3153
      },
-     "output_tokens": 16,
+     "output_tokens": 4,
      "service_tier": "standard",
      "inference_geo": "global",
      "speed": "standard"
@@ -467,15 +526,15 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:13.650Z",
+   "timestamp": "2026-12-28T04:26:49.292Z",
    "request_id": "<req>",
    "wire_tool_inputs": {
-    "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH": {
+    "toolu_01387UzvccN7YChdxs8fzULP": {
      "file_path": "<home>/Documents/INDEX.md",
      "content": "hi\n"
     }
    },
-   "_ms": 1618
+   "_ms": 2325
   },
   {
    "type": "system",
@@ -485,8 +544,8 @@
    "hook_event": "PreToolUse",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-23T02:03:13.653Z",
-   "_ms": 1620
+   "written_at": "2026-12-28T04:26:49.301Z",
+   "_ms": 2332
   },
   {
    "type": "system",
@@ -501,8 +560,8 @@
    "outcome": "success",
    "uuid": "<id>",
    "session_id": "<id>",
-   "written_at": "2026-12-23T02:03:13.892Z",
-   "_ms": 1859
+   "written_at": "2026-12-28T04:26:50.631Z",
+   "_ms": 3662
   },
   {
    "type": "user",
@@ -513,18 +572,18 @@
       "type": "tool_result",
       "content": "PreToolUse:Write hook error: agentvoice: Denied at the desktop.",
       "is_error": true,
-      "tool_use_id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH"
+      "tool_use_id": "toolu_01387UzvccN7YChdxs8fzULP"
      }
     ]
    },
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:13.893Z",
+   "timestamp": "2026-12-28T04:26:50.633Z",
    "tool_use_result": "Error: PreToolUse:Write hook error: agentvoice: Denied at the desktop.",
    "tool_result_meta": [
     {
-     "id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
+     "id": "toolu_01387UzvccN7YChdxs8fzULP",
      "non_execution_kind": "permission-rule",
      "refused_by": "hook",
      "permission_decision": {
@@ -537,7 +596,7 @@
      }
     }
    ],
-   "_ms": 1861
+   "_ms": 3665
   },
   {
    "type": "system",
@@ -545,8 +604,8 @@
    "status": "requesting",
    "session_id": "<id>",
    "uuid": "<id>",
-   "written_at": "2026-12-23T02:03:14.898Z",
-   "_ms": 2865
+   "written_at": "2026-12-28T04:26:50.638Z",
+   "_ms": 3669
   },
   {
    "type": "assistant",
@@ -558,7 +617,7 @@
     "content": [
      {
       "type": "text",
-      "text": "The write to `<home>/Documents/INDEX.md` was denied by a desktop permission hook, so the file was not created."
+      "text": "The write to `<home>/Documents/INDEX.md` was denied by a PreToolUse hook (\"Denied at the desktop\"), so the file was not created."
      }
     ],
     "container": null,
@@ -567,11 +626,11 @@
     "stop_details": null,
     "usage": {
      "input_tokens": 2,
-     "cache_creation_input_tokens": 169,
-     "cache_read_input_tokens": 7671,
+     "cache_creation_input_tokens": 336,
+     "cache_read_input_tokens": 6079,
      "cache_creation": {
       "ephemeral_5m_input_tokens": 0,
-      "ephemeral_1h_input_tokens": 169
+      "ephemeral_1h_input_tokens": 336
      },
      "output_tokens": 1,
      "service_tier": "standard",
@@ -585,22 +644,22 @@
    "parent_tool_use_id": null,
    "session_id": "<id>",
    "uuid": "<id>",
-   "timestamp": "2026-12-23T02:03:15.969Z",
+   "timestamp": "2026-12-28T04:26:51.442Z",
    "request_id": "<req>",
-   "_ms": 3937
+   "_ms": 4474
   },
   {
-   "duration_api_ms": 3431,
+   "duration_api_ms": 2926,
    "stop_reason": "end_turn",
    "session_id": "<id>",
-   "total_cost_usd": 0.0008679600000000001,
+   "total_cost_usd": 0.0009637500000000001,
    "usage": {
     "input_tokens": 4,
-    "cache_creation_input_tokens": 3305,
-    "cache_read_input_tokens": 12206,
-    "output_tokens": 169,
+    "cache_creation_input_tokens": 3489,
+    "cache_read_input_tokens": 9005,
+    "output_tokens": 351,
     "output_tokens_details": {
-     "thinking_tokens": 0
+     "thinking_tokens": 163
     },
     "server_tool_use": {
      "web_search_requests": 0,
@@ -608,19 +667,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-     "ephemeral_1h_input_tokens": 3305,
+     "ephemeral_1h_input_tokens": 3489,
      "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
      {
       "input_tokens": 2,
-      "output_tokens": 63,
-      "cache_read_input_tokens": 7671,
-      "cache_creation_input_tokens": 169,
+      "output_tokens": 78,
+      "cache_read_input_tokens": 6079,
+      "cache_creation_input_tokens": 336,
       "cache_creation": {
        "ephemeral_5m_input_tokens": 0,
-       "ephemeral_1h_input_tokens": 169
+       "ephemeral_1h_input_tokens": 336
       },
       "type": "message"
      }
@@ -631,16 +690,16 @@
    "modelUsage": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 169,
-     "cacheReadInputTokens": 12206,
-     "cacheCreationInputTokens": 3305,
+     "outputTokens": 351,
+     "cacheReadInputTokens": 9005,
+     "cacheCreationInputTokens": 3489,
      "webSearchRequests": 0,
-     "costUSD": 0.0008679600000000001,
+     "costUSD": 0.0009637500000000001,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 0,
+     "thinkingTokens": 163,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3305,
+     "cacheCreationEphemeral1hInputTokens": 3489,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
@@ -649,7 +708,7 @@
    "permission_denials": [
     {
      "tool_name": "Write",
-     "tool_use_id": "toolu_01Q2Xi3SC8o8wJ1x2EeXJoTH",
+     "tool_use_id": "toolu_01387UzvccN7YChdxs8fzULP",
      "tool_input": {
       "file_path": "<home>/Documents/INDEX.md",
       "content": "hi\n"
@@ -688,10 +747,10 @@
    "num_turns": 2,
    "subtype": "success",
    "api_error_status": null,
-   "result": "The write to `<home>/Documents/INDEX.md` was denied by a desktop permission hook, so the file was not created.",
-   "ttft_ms": 1254,
+   "result": "The write to `<home>/Documents/INDEX.md` was denied by a PreToolUse hook (\"Denied at the desktop\"), so the file was not created.",
+   "ttft_ms": 1554,
    "type": "result",
-   "duration_ms": 3587,
+   "duration_ms": 3957,
    "uuid": "<id>",
    "begun_message_ids": [
     "<msg>",
@@ -709,32 +768,32 @@
      "may_change": 0
     }
    },
-   "ttft_stream_ms": 1015,
-   "time_to_request_ms": 152,
-   "first_content_frame_ms": 1015,
+   "ttft_stream_ms": 756,
+   "time_to_request_ms": 188,
+   "first_content_frame_ms": 757,
    "queued_turn_count": 0,
    "result_index": 0,
    "model_usage_since_last_result": {
     "claude-haiku-5-5": {
      "inputTokens": 4,
-     "outputTokens": 169,
-     "cacheReadInputTokens": 12206,
-     "cacheCreationInputTokens": 3305,
+     "outputTokens": 351,
+     "cacheReadInputTokens": 9005,
+     "cacheCreationInputTokens": 3489,
      "webSearchRequests": 0,
-     "costUSD": 0.0008679600000000001,
+     "costUSD": 0.0009637500000000001,
      "contextWindow": 1000000,
      "maxOutputTokens": 128000,
-     "thinkingTokens": 0,
+     "thinkingTokens": 163,
      "cacheCreationEphemeral5mInputTokens": 0,
-     "cacheCreationEphemeral1hInputTokens": 3305,
+     "cacheCreationEphemeral1hInputTokens": 3489,
      "canonicalModel": "claude-haiku-5-5",
      "provider": "firstParty",
      "costBasis": "list"
     }
    },
    "credential_expires_at": "<expiry>",
-   "written_at": "2026-12-23T02:03:15.984Z",
-   "_ms": 3951
+   "written_at": "2026-12-28T04:26:51.456Z",
+   "_ms": 4487
   }
  ]
 }

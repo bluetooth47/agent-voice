@@ -1,5 +1,5 @@
 {
-  "about": "Whole answers to `app list --json --page` when something is wrong or not done yet: index-building is a file index on its first build, no-looking-round an agent with read and no index on Claude Code, focused-rules-held one on Antigravity whose every rule its closed box holds. held.disclosure stands in for the adapter's words, which change there. ask-anyway-off, -on and -stale are its switch \"Let my agents ask it anyway\", which only the page writes.",
+  "about": "Whole answers to `app list --json --page` when something is wrong or not done yet: index-building is a file index on its first build, no-looking-round an agent with read and no index on Claude Code, focused-rules-held one on Antigravity whose every rule its closed box holds. held.disclosure stands in for the adapter's words, which change there. ask-anyway-off, -on and -stale are its switch \"Let my agents ask it anyway\", which only the page writes, once such a switch opens anything (open); every other row is as today, shut.",
   "cases": {
     "listing-failed": {
       "version": 2,
@@ -2352,7 +2352,8 @@
           "askAnyway": {
             "on": false,
             "digest": "dddddddddddddddddddddddddddddddd",
-            "why": ""
+            "why": "",
+            "open": false
           },
           "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
@@ -2693,7 +2694,8 @@
           "askAnyway": {
             "on": false,
             "digest": "dddddddddddddddddddddddddddddddd",
-            "why": ""
+            "why": "",
+            "open": true
           },
           "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
@@ -3034,7 +3036,8 @@
           "askAnyway": {
             "on": true,
             "digest": "dddddddddddddddddddddddddddddddd",
-            "why": ""
+            "why": "",
+            "open": true
           },
           "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
@@ -3375,7 +3378,8 @@
           "askAnyway": {
             "on": false,
             "digest": "dddddddddddddddddddddddddddddddd",
-            "why": "Something changed since you allowed this, so it is off again."
+            "why": "Something changed since you allowed this, so it is off again.",
+            "open": true
           },
           "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,

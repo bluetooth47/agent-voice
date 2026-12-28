@@ -117,8 +117,11 @@ def load() -> dict | None:
         raise Unreadable("its folder can't be opened") from e
     try:
         st = os.fstat(fd)
-        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
-            raise Unreadable("its folder is not private")
+        # Exactly 0700. More and others could have written in it; less and Agent
+        # Voice could not take anything off it, so a revoked approval would
+        # stand in it for whoever puts its entry back.
+        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o700:
+            raise Unreadable("its folder is not private, or can't be written")
         try:
             st = os.stat("record.json", dir_fd=fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -161,8 +164,10 @@ def _made() -> int:
         if st.st_uid != os.getuid():
             raise OSError("the record's folder is not this account's")
         if stat.S_IMODE(st.st_mode) != 0o700:
-            # Others could write in it, so what is in it is not to be used, and
-            # must not become so by the folder being put right.
+            # Others could write in it, or nothing could be taken off it: what
+            # is in it is not to be used, and must not become so by the folder
+            # being put right. Made writable first, or it could not be moved.
+            os.fchmod(fd, 0o700 | stat.S_IMODE(st.st_mode))
             _set_aside()
             os.fchmod(fd, 0o700)
         return fd
@@ -261,6 +266,10 @@ def _set_aside() -> None:
     """A record that cannot be used is kept beside the new one, never deleted."""
     where = folder() / "record.json"
     if os.path.lexists(where):
+        try:
+            os.chmod(folder(), 0o700)       # one made read-only could not be moved
+        except OSError:
+            pass
         os.rename(where, folder() / f"record.json.bad-{int(time.time())}-{secrets.token_hex(2)}")
         if _begun:
             _begun[0] = stamp()
@@ -275,6 +284,34 @@ def _for_a_yes() -> dict:
         _set_aside()
         got = None
     return got or {"version": 1, "agents": {}, "never": [], "grants": {}}
+
+
+def _lowered_or_gone(change) -> None:
+    """Take something off the record: `change(record)` returns whether there is
+    anything to write. A record that can't be lowered confirms nothing any
+    more: it is set aside, so what was taken back never stands in it for
+    whoever puts the setting back. Raises only when that failed too."""
+    last: Exception | None = None
+    for _ in range(3):
+        try:
+            with _locked():
+                try:
+                    record, lost = load(), False
+                except Unreadable:
+                    record, lost = _for_a_yes(), True
+                if record is not None and (change(record) or lost):
+                    _save(record)
+            return
+        except Exception as e:  # noqa: BLE001 -- once more, then set aside
+            last = e
+            time.sleep(0.05)
+    try:
+        with _mine:
+            _set_aside()
+    except FileNotFoundError:
+        return
+    if os.path.lexists(folder() / "record.json"):
+        raise last or OSError("the record could not be set aside")
 
 
 def _recorded() -> dict | None:
@@ -500,6 +537,11 @@ def _no(code: str, why: str) -> dict:
 _STALE = "It changed since this page read it. Look again, then confirm it."
 _SHAPES = {"confirm": {"op", "grants"}, "undo": {"op", "grants"},
            "about-to": {"op", "key", "was", "now"}}
+#: What an announcement may say beside its shape. `approve`: the application
+#: agents whose Approve the person pressed for this very write.
+_ALSO = {"file": lambda v: type(v) is bool,
+         "approve": lambda v: isinstance(v, list) and 0 < len(v) <= 64 and len(set(map(str, v))) == len(v)
+         and all(isinstance(i, str) and _ID.fullmatch(i) for i in v)}
 
 
 def request(raw, actor) -> dict:
@@ -514,8 +556,9 @@ def request(raw, actor) -> dict:
         if isinstance(raw, str):
             raw = appagents._json(raw)
         op = raw.get("op") if isinstance(raw, dict) else None
-        if not isinstance(op, str) or op not in _SHAPES or set(raw) - {"file"} != _SHAPES[op] \
-                or ("file" in raw and (op != "about-to" or type(raw["file"]) is not bool)):
+        if not isinstance(op, str) or op not in _SHAPES or set(raw) - set(_ALSO) != _SHAPES[op] \
+                or any(k in raw and (op != "about-to" or not ok(raw[k])) for k, ok in _ALSO.items()) \
+                or ("approve" in raw and (raw.get("file") is True or raw["key"] != "appAgentApprovals")):
             raise ValueError
         return {"confirm": _confirm, "undo": _undo, "about-to": _about_to}[op](raw)
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
@@ -749,6 +792,25 @@ def narrowed(raw) -> None:
 
 
 def _about_to(req: dict, only_less: bool = False) -> dict:
+    """`_announced`, and when the record can't be written: it is set aside, and
+    the page writes. Nothing counts then until the person has confirmed the
+    list again, so what this save takes away is gone at once all the same, and
+    what it gives waits. A page that could not save a limit would be worse."""
+    last: OSError | None = None
+    for _ in range(3):
+        try:
+            return _announced(req, only_less)
+        except OSError as e:
+            last = e
+            time.sleep(0.05)
+    with _mine:
+        _set_aside()
+    if os.path.lexists(folder() / "record.json"):
+        raise last
+    return {"ok": True, "said": ""}
+
+
+def _announced(req: dict, only_less: bool = False) -> dict:
     """The page is about to save `now` where it had read `was`. The person's is
     the exact change and no more: the item, and the field of it, that differs.
     The rest is as the record has it, whatever either of the two says, and the
@@ -765,7 +827,8 @@ def _about_to(req: dict, only_less: bool = False) -> dict:
             return {"ok": True, "said": ""}         # the poll follows these down
         less = only_less or req.get("file") is True
         if key == "appAgentApprovals":
-            slots, why = _approvals_changed(was, will, record, less)
+            slots, why = _approvals_changed(was, will, record, less,
+                                            () if less else req.get("approve", ()))
             if why:
                 return _no("stale", why)
         elif key == "neverTouch":
@@ -836,8 +899,22 @@ def _items_changed(key: str, was, will) -> dict:
             and held_settings.who(i) not in unsure}
 
 
-def _approvals_changed(was, will, record: dict, only_less: bool) -> tuple[dict, str]:
-    """({slot: grant} for every entry that differs, why it cannot be)."""
+#: What of an approval the person picks by itself, on its card. Everything
+#: else in an entry is what was approved, and changes only by approving.
+PICKED = ("level", "program", "alsoLoads", "askAnyway")
+
+
+def _approvals_changed(was, will, record: dict, only_less: bool, approve=()) -> tuple[dict, str]:
+    """({slot: grant} of what this save makes the person's, why it cannot be).
+
+    Two things are theirs, and nothing is read out of the rest. An agent named
+    in `approve`: the page says Approve was pressed for it, so the entry as it
+    will be written is the approval, if it is of the files as they are now. Any
+    other entry: each of PICKED that differs between what the page showed and
+    what it writes, laid on the approval that is recorded. With none recorded
+    there is nothing for a level or a program to be part of, so nothing is
+    recorded: an approval nobody confirmed is never completed by a choice made
+    beside it."""
     def by_id(entries) -> dict:
         got = {}
         for e in entries if isinstance(entries, list) else ():
@@ -849,6 +926,8 @@ def _approvals_changed(was, will, record: dict, only_less: bool) -> tuple[dict, 
     if not isinstance(will, list):
         raise ValueError
     old, new, out, now = by_id(was), by_id(will), {}, None
+    if set(approve) - set(new):
+        raise ValueError
     for agent_id in set(old) | set(new):
         a, b = old.get(agent_id), new.get(agent_id)
         slot, grant = ("agents", agent_id), record["agents"].get(agent_id)
@@ -857,7 +936,7 @@ def _approvals_changed(was, will, record: dict, only_less: bool) -> tuple[dict, 
             continue
         differs = {k for k in set(a or {}) | set(b) if k not in FREE
                    and _canon((a or {}).get(k)) != _canon(b.get(k))}
-        if not differs:
+        if not differs and agent_id not in approve:
             continue
         if b.get("level") not in LEVELS:
             raise ValueError
@@ -865,30 +944,29 @@ def _approvals_changed(was, will, record: dict, only_less: bool) -> tuple[dict, 
             if grant is not None:
                 out[slot] = _lowered(grant, b, None)
             continue
-        # What did not change is as it was confirmed, never as it was saved.
-        had = grant["entry"] if grant else {"level": "ask", "program": ""} if a else {}
-        entry = {k: v for k, v in b.items() if k not in FREE}
-        for k in set(had) | set(entry):
-            if k not in differs and (grant is not None or k in had):
-                _set_or_drop(entry, k, had.get(k))
-        if not differs - set(APART):
-            # Its level or its switch alone.
-            if grant is not None:
-                out[slot] = _grant(entry, grant["powers"], entry.get("askAnyway"))
+        if agent_id in approve:
+            now = now or _Now()
+            agent = now.view.listing.get(agent_id)
+            if agent is None or not agent.ok or agent.fingerprint != b.get("fingerprint") \
+                    or _canon(agent.parts) != _canon(b.get("parts")) \
+                    or _canon(agent.manifest) != _canon(b.get("approved")):
+                return {}, _STALE
+            may = now.powers(agent_id)
+            if may is None:
+                return {}, "Its saved choices can't be used, so it can't be approved. Start them " \
+                           "again first."
+            if _unseen(agent_id, agent.page, may, grant):
+                return {}, "Its saved choices were changed outside this page. Confirm or undo that first."
+            out[slot] = _grant(b, may)
             continue
-        now = now or _Now()
-        agent = now.view.listing.get(agent_id)
-        if agent is None or not agent.ok or agent.fingerprint != b.get("fingerprint") \
-                or _canon(agent.parts) != _canon(b.get("parts")) \
-                or _canon(agent.manifest) != _canon(b.get("approved")):
-            return {}, _STALE
-        may = now.powers(agent_id)
-        if may is None:
-            return {}, "Its saved choices can't be used, so it can't be approved. Start them " \
-                       "again first."
-        if _unseen(agent_id, agent.page, may, grant):
-            return {}, "Its saved choices were changed outside this page. Confirm or undo that first."
-        out[slot] = _grant(entry, may)
+        if grant is None:
+            continue
+        entry = dict(grant["entry"])
+        for k in differs & set(PICKED):
+            _set_or_drop(entry, k, b.get(k))
+        if "program" in differs:
+            entry.pop("askAnyway", None)        # that yes was for the other program
+        out[slot] = _grant(entry, grant["powers"], entry.get("askAnyway"))
     return out, ""
 
 
@@ -993,15 +1071,9 @@ def forget(agent_id) -> str:
             _said_yes.pop(agent_id, None)
         if not os.path.lexists(folder()):
             return ""
-        with _locked():
-            # One that cannot be used approves nothing as it is, but could be
-            # made usable again: a new one takes its place.
-            try:
-                record, lost = load(), False
-            except Unreadable:
-                record, lost = _for_a_yes(), True
-            if record and (record["agents"].pop(agent_id, None) is not None or lost):
-                _save(record)
+        # One that cannot be used approves nothing as it is, but could be made
+        # usable again: a new one takes its place.
+        _lowered_or_gone(lambda record: record["agents"].pop(agent_id, None) is not None)
         return ""
     except Exception as e:  # noqa: BLE001
         return f"it could not be taken off the record of what you confirmed ({type(e).__name__})"
@@ -1072,6 +1144,7 @@ class _Follower:
         self.told: set = set()
         self.opened = False
         self.who: frozenset = frozenset()   # whose changes wait, as last looked
+        self.failed = 0                 # lowerings in a row that could not be written
 
     def start(self, daemon) -> None:
         self.daemon = daemon
@@ -1095,10 +1168,22 @@ class _Follower:
             want, waits = self.wanted(json.loads(_canon(record)), now)
             # Twice the same, so a file caught between two writes lowers nothing.
             if want != record and self.last == want:
-                with _locked():
-                    if _recorded() == record:
-                        _save(want)
-                        record = want
+                try:
+                    with _locked():
+                        if _recorded() == record:
+                            _save(want)
+                            record = want
+                    self.failed = 0
+                except OSError:
+                    # What was taken away must not stand in a record that
+                    # can't be lowered: after three tries it is set aside.
+                    self.failed += 1
+                    if self.failed < 3:
+                        raise
+                    with _mine:
+                        _set_aside()
+                    self.failed, self.last = 0, None
+                    return
             self.last = want
         else:
             waits = set()

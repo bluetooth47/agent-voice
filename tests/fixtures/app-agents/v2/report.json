@@ -1149,7 +1149,8 @@
       "askAnyway": {
         "on": false,
         "digest": "dddddddddddddddddddddddddddddddd",
-        "why": ""
+        "why": "",
+        "open": false
       },
       "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
       "items": null,
@@ -1844,7 +1845,8 @@
       "askAnyway": {
         "on": false,
         "digest": "",
-        "why": ""
+        "why": "",
+        "open": false
       },
       "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
       "items": null,
