@@ -735,7 +735,12 @@ def test_a_no_just_before_it_starts_is_not_asked_again(ask, monkeypatch):
     assert sent(d) == [] and seen[0] is not None
 
 
-def test_an_agent_not_approved_is_said_to_be_that(ask):
+def test_each_no_says_which_it_is(ask):
+    """Where a later check would refuse it as well, the word tells them apart."""
+    for origin, target in (("sora", "sora"), ("sora", ASKER)):
+        assert judge(crew_links.Ask(ASKER, origin, target))[1] == "cycle"
+    _values(ask, voiceAgents=[a for a in AGENTS if a["id"] != "sora"])
+    assert judge(crew_links.Ask(ASKER, "sora", TARGET))[1] == "unknown"
     _unapprove(ask, TARGET)
     assert judge()[1] == "not-approved"
 
