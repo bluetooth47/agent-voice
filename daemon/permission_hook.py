@@ -1377,14 +1377,13 @@ def _glob_splits(root: str, pattern: str) -> list[tuple[str, str]]:
     And each as ripgrep is handed it, since a glob means more than its path
     (Gemini's review, 2026-12-27; exclusions.glob_roots reads it the same): one
     with no `/` matches at any depth (`index.db`, or the name an absolute path
-    ends in), and one that begins by repeating the end of the folder may be
-    searched without that. One that begins with `!` lists everything else:
-    refused. Raises _Unjudged as _braces and _fixed_part do."""
+    ends in; one that ends in `/` names nothing, and lists it all), one that
+    begins with `!` lists everything else, and one that begins by repeating the
+    end of the folder is searched without that when there is no such folder.
+    Raises _Unjudged as _braces and _fixed_part do."""
     out: list[tuple[str, str]] = []
 
     def add(folder: str, rest: str) -> None:
-        if rest.startswith("!"):
-            raise _Unjudged("its pattern is a negation, which lists everything else")
         if (folder, rest) not in out:
             out.append((folder, rest))
     for alt in _braces(pattern):
@@ -1399,21 +1398,25 @@ def _glob_splits(root: str, pattern: str) -> list[tuple[str, str]]:
             i += 1
         add("/".join(parts[:i]) or "/", "/".join(parts[i:]))
         if os.path.isabs(alt):
-            if i == len(parts) and parts[-1]:
-                add("/".join(parts[:-1]) or "/", parts[-1])
+            if i == len(parts):
+                add("/".join(parts[:-1]) or "/", parts[-1] or "**")
             continue
         while alt.startswith("./"):
             alt = alt[2:]
         if not alt:
             continue
         add(root, alt)
-        if alt.split("/")[0].casefold() in {
-                p.casefold() for p in f"{root}/{os.path.realpath(root)}".split("/") if p}:
+        segs = alt.split("/")
+        # As written, tidied as Node does it, and where it leads.
+        spelled = {root, os.path.normpath(root), os.path.realpath(root)}
+        if segs[0].casefold() in {p.casefold() for s in spelled for p in s.split("/") if p}:
             if __name__ == "__main__":
                 sys.modules.setdefault("permission_hook", sys.modules[__name__])
             import exclusions
-            for v in exclusions._repeated_folder_variants(alt, root):
-                add(root, v)
+            for v in {v for s in spelled for v in exclusions._repeated_folder_variants(alt, s)}:
+                dropped = segs[:len(segs) - v.count("/")]
+                if not os.path.isdir(os.path.join(root, *dropped)):
+                    add(root, v)
     return out
 
 

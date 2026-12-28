@@ -323,6 +323,7 @@ def _globs(w, name):
     """A listing that reaches the store without naming its folder plainly."""
     inside = "choices.json" if name == "app-agents" else "index.db"
     work = w.home / "work"
+    (w.home / "to-data").symlink_to(w.data)
     import os
     os.link(w.data / name / ("file-agent/choices.json" if name == "app-agents" else "index.db"),
             work / "second")
@@ -331,6 +332,9 @@ def _globs(w, name):
         f"AgentVoice/{name}/**", "agentvoice/**", f"{{x,{inside}}}")] + [
         {"pattern": f"{w.data}/{inside}"}, {"pattern": f"{w.data}/!nothing"},
         {"pattern": f"{w.data}/!noth*"}, {"path": str(work), "pattern": "work/*"},
+        {"pattern": f"{w.data}/"}, {"pattern": f"{w.data}//"}, {"pattern": "~/"}, {"pattern": f"{work}/"},
+        {"path": f"{w.home}/to-data/.", "pattern": f"to-data/{name}/**"},
+        {"path": f"{w.home}/to-data/gone/..", "pattern": "to-data/**"},
         {"path": str(work), "pattern": "!nothing"}, {"path": str(w.home), "pattern": "second"}]
 
 
@@ -361,6 +365,27 @@ def test_the_agents_trash_is_read_the_same(world, monkeypatch, asked):
         assert hook.decide("Glob", {"path": str(world.data), "pattern": pattern}, SID)[0] == "deny", \
             pattern
     assert hook.decide("Glob", {"path": str(world.data), "pattern": "other.md"}, SID)[0] == "allow"
+
+
+@pytest.mark.parametrize("pattern", ["!*.pyc", "src/!*.py", "!node_modules/**", "{*.py,!test_*.py}",
+                                     "src/*.py", "proj/**", "src/main.py", "HERE/!README.md",
+                                     "HERE/", "HERE/src/!(test).py"])
+def test_an_ordinary_listing_stays_free(world, monkeypatch, asked, pattern):
+    proj = world.home / "Projects" / "proj"
+    (proj / "src").mkdir(parents=True)
+    args = {"pattern": pattern.replace("HERE", str(proj)), "path": str(proj)}
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide("Glob", args, SID)[0] == "allow"
+    app(world, monkeypatch)
+    assert hook.decide("Glob", args, SID)[0] == "allow"
+
+
+def test_a_folder_of_its_parents_name_that_is_there_is_that_folder(world, monkeypatch, asked):
+    voice(world, monkeypatch, "trusted")
+    args = {"path": str(world.tmp), "pattern": f"{world.tmp.name}/**"}
+    assert hook.decide("Glob", args, SID)[0] == "deny"
+    (world.tmp / world.tmp.name).mkdir()
+    assert hook.decide("Glob", args, SID)[0] == "allow"
 
 
 def test_ordinary_work_is_not_touched(world, monkeypatch, asked):
