@@ -49,6 +49,7 @@ manifest, naming the rule.
 from __future__ import annotations
 
 import errno
+import functools
 import hashlib
 import hmac
 import json
@@ -77,8 +78,10 @@ def __getattr__(name: str):
 
 # --- limits and frozen lists ---------------------------------------------------
 
-#: The only manifest format there is.
+#: The manifest formats there are. Format 1 is read by the same code and
+#: gives the same fingerprint as before format 2 existed.
 FORMAT = 1
+FORMAT_2 = 2
 #: The sanity ceiling on application agents (G1 item 19).
 CEILING = 64
 #: The most a reply to a caller may be capped at: collab.REPORT_MAX (G1 item 1).
@@ -89,6 +92,8 @@ INSTRUCTIONS_MAX = 4000
 #: Bytes read of an instructions file before cleaning, and of an ignore file.
 INSTRUCTIONS_BYTES_MAX = 64 * 1024
 IGNORE_BYTES_MAX = 64 * 1024
+#: A format 2 agent's settings file (the contract, section 3).
+SETTINGS_BYTES_MAX = 16 * 1024
 #: A skill's folder, bounded as agentfs bounds one (G1 item 3): files and
 #: bytes, plus folders so an empty tree cannot be walked for ever.
 SKILL_FILES_MAX = 64
@@ -103,6 +108,9 @@ LISTING_MAX = 1024
 #: E3a's daemon/exclusions.py exports the same list, and E3b and E1b assert
 #: the two agree.
 MATCHER_TOOLS = ("read", "edit", "web")
+#: Format 2's own tools: Agent Voice's server gives them, judging every path
+#: itself, so both may stand beside `excludedPaths` (and beside a rule).
+OWN_TOOLS = ("index", "watch")
 #: Ids no manifest may take: runtime.RESERVED_IDS plus the caller word's
 #: spelling, the shared folder and the person in audit lines (G1 item 1).
 RESERVED_IDS = ("main", "guide", "person", "communal", "you")
@@ -141,6 +149,14 @@ FOCUSED_LEVEL = "ask"
 FOCUSED_TOOLS = ("web", "read", "edit", "shell")
 #: Where every row starts. A node flips a row only with a recorded turn.
 NOT_BUILT = "refused: not built yet"
+
+#: The rules a settings file can name (the contract, section 4); an adapter's
+#: `RULE_SUPPORT` answers for each of them.
+SETTING_RULES = ("paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
+                 "notes.write")
+#: What people call each program, for a sentence on a card.
+PROGRAM_SAID = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini",
+                "agy": "Antigravity", "copilot": "Copilot"}
 _WHO = {"person": "for you", "callers": "for other agents"}
 
 
@@ -168,6 +184,41 @@ def table_problem(table) -> str:
                     or (who == "person" and v.startswith(FOCUSED)
                         and v[len(FOCUSED):].strip())):
                 return f"its support table's answer for {rule} {_WHO[who]} is not one it can give"
+    return ""
+
+
+def rule_answer(program, rule: str) -> str:
+    """What `program` (a name, or an adapter) says about holding `rule`:
+    ENFORCED, or REFUSED and why. Anything else it could say -- no table, a
+    table that is not exactly the six rules, an answer that is neither, a
+    program nobody knows -- is a refusal."""
+    name = program if isinstance(program, str) else str(getattr(program, "name", "") or "")
+    said = PROGRAM_SAID.get(name, name or "its program")
+    no = f"{REFUSED}{said} cannot hold {str(rule)[:40]} yet"
+    try:
+        adapter = adapter_for(program) if isinstance(program, str) else program
+        table = getattr(adapter, "RULE_SUPPORT", None)
+        if rule not in SETTING_RULES or not isinstance(table, dict) \
+                or set(table) != set(SETTING_RULES):
+            return no
+        answer = table[rule]
+        if answer == ENFORCED:
+            return ENFORCED
+        if isinstance(answer, str) and answer.startswith(REFUSED) \
+                and answer[len(REFUSED):].strip() not in ("", "not built yet"):
+            return answer
+    except Exception:  # noqa: BLE001 -- what cannot be read is not held
+        pass
+    return no
+
+
+def rules_refusal(program, rules) -> str:
+    """Why `program` may not run an agent with `rules` (names): the first it
+    does not hold, "" when it holds them all."""
+    for rule in rules:
+        answer = rule_answer(program, rule)
+        if answer != ENFORCED:
+            return answer[len(REFUSED):].strip()[:200]
     return ""
 
 
@@ -853,6 +904,27 @@ def _load_schema():
 SCHEMA = _load_schema()
 
 
+@functools.cache
+def _schema_2(which: str):
+    """A format 2 schema ("MANIFEST_2" or "SETTINGS"), or None as
+    _load_schema gives: read the first time something needs it."""
+    try:
+        import appschemas
+        schema = _json(getattr(appschemas, which))
+    except (ImportError, AttributeError, ValueError, RecursionError):
+        return None
+    if not isinstance(schema, dict) or _unknown_keywords(schema):
+        return None
+    return schema
+
+
+def format_of(value) -> int:
+    """The format a manifest says it is: 2 when it plainly says so, else 1,
+    whose schema refuses every other answer."""
+    got = value.get("manifest") if isinstance(value, dict) else None
+    return FORMAT_2 if type(got) is int and got == FORMAT_2 else FORMAT
+
+
 def _same(a, b) -> bool:
     if type(a) is not type(b):
         return False
@@ -869,6 +941,20 @@ def _is_type(value, name: str) -> bool:
     return isinstance(value, _TYPES[name])
 
 
+SETTINGS_ID = "agentvoice-app-agent-settings-1"
+
+
+def _const_differs(value, schema: dict) -> bool:
+    """Whether a field `schema` fixes (`const`) is there with another value,
+    so `value` cannot fit it."""
+    if not isinstance(value, dict):
+        return False
+    return any(k in value and ("const" in sub and not _same(value[k], sub["const"])
+                               or k == "part" and "pattern" in sub and isinstance(value[k], str)
+                               and not re.fullmatch(sub["pattern"], value[k]))
+               for k, sub in schema.get("properties", {}).items())
+
+
 def _errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
     """Every way `value` fails `schema`, as docs/app-agents/schema_check.py
     says it (the same rules; a test holds them to agree)."""
@@ -880,7 +966,15 @@ def _errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
             return [f"{at}: unsupported $ref"]
         out += _errors(value, root["$defs"][ref[len("#/$defs/"):]], root, where)
     if "anyOf" in schema:
-        if all(_errors(value, sub, root, where) for sub in schema["anyOf"]):
+        if root.get("$id") == SETTINGS_ID:
+            # Nineteen shapes of part: only those of its own name are tried,
+            # and the one it is nearest to says what is wrong with it.
+            tried = [_errors(value, s, root, where) for s in schema["anyOf"]
+                     if not _const_differs(value, s)]
+            if not tried:
+                return [f"{at}: matches none of the allowed shapes"]
+            out += min(tried, key=len)
+        elif all(_errors(value, sub, root, where) for sub in schema["anyOf"]):
             return [f"{at}: matches none of the allowed shapes"]
     for sub in schema.get("allOf", []):
         out += _errors(value, sub, root, where)
@@ -943,11 +1037,13 @@ def _errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
 
 
 def schema_errors(value) -> list[str]:
-    """Every way `value` fails the frozen schema ([] when it fits)."""
-    if SCHEMA is None:
+    """Every way `value` fails the frozen schema of the format it says it is
+    ([] when it fits)."""
+    schema = SCHEMA if format_of(value) == FORMAT else _schema_2("MANIFEST_2")
+    if schema is None:
         return ["the manifest format cannot be read, so no manifest can be checked"]
     try:
-        return _errors(value, SCHEMA, SCHEMA)
+        return _errors(value, schema, schema)
     except Exception as e:  # noqa: BLE001 -- RecursionError on a deep value, and the rest
         return [f"the manifest cannot be checked ({type(e).__name__})"]
 
@@ -1271,8 +1367,9 @@ def manifest_problems(value, folder_name: str, env=None, taken_names=()) -> list
 
 def _rules(m: dict, folder_name: str, env, taken_names) -> list[str]:
     out = []
-    if m.get("manifest") != FORMAT or type(m.get("manifest")) is not int:
-        out.append("the manifest is not format 1")
+    two = format_of(m) == FORMAT_2
+    if m.get("manifest") not in (FORMAT, FORMAT_2) or type(m.get("manifest")) is not int:
+        out.append("the manifest is not a format Agent Voice knows")
     if m["id"] != folder_name:
         out.append(f"the folder name is not the id ({folder_name[:48]} holds {m['id']})")
     if m["id"] in RESERVED_IDS:
@@ -1281,6 +1378,11 @@ def _rules(m: dict, folder_name: str, env, taken_names) -> list[str]:
     if why:
         out.append(why)
     texts = [("its name", m["name"]), ("its job line", m["job"])]
+    if two:
+        texts += [("its about line", m["about"]), ("its example", m["say"]),
+                  ("its short line", m["short"])]
+        if any(c in m["say"] for c in "\"\u201c\u201d"):
+            out.append("say holds a quotation mark; the page draws them")
     texts += [(f"change {i}'s sentence", ch["what"]) for i, ch in enumerate(m.get("changes", []), 1)]
     for where, text in texts:
         c = _first_ignorable(text)
@@ -1288,12 +1390,15 @@ def _rules(m: dict, folder_name: str, env, taken_names) -> list[str]:
             out.append(f"{where} holds an invisible character U+{ord(c):04X}")
     tools = m["tools"]
     if "excludedPaths" in m:
-        off = [t for t in tools if t not in MATCHER_TOOLS]
+        judged = MATCHER_TOOLS + (OWN_TOOLS if two else ())
+        off = [t for t in tools if t not in judged]
         if off:
             out.append(f"a tool not allowed with excluded paths: {off[0][:40]} "
-                       f"(only {', '.join(MATCHER_TOOLS)})")
+                       f"(only {', '.join(judged)})")
     if m.get("excludedPaths", {}).get("ignoreFile") == m["instructions"]:
         out.append("the ignore file and the instructions file are the same file")
+    if two:
+        out += _rules_2(m)
     cap = m["reply"]["maxChars"]
     if type(cap) is not int or cap > REPLY_CEILING:
         out.append(f"the reply cap is over {REPLY_CEILING} characters")
@@ -1326,6 +1431,28 @@ def _rules(m: dict, folder_name: str, env, taken_names) -> list[str]:
                 why = edit_path_refusal(p, env)
                 if why:
                     out.append(f"change {i}: the path is too wide or guarded: {why}")
+    return out
+
+
+def _rules_2(m: dict) -> list[str]:
+    """What format 2 adds that its schema cannot say (the contract, section 2)."""
+    out = []
+    named = {"manifest.json": "the manifest"}
+    for what, name in (("the instructions file", m["instructions"]),
+                       ("the ignore file", m.get("excludedPaths", {}).get("ignoreFile")),
+                       ("the settings file", m.get("settings"))):
+        if name is None:
+            continue
+        if name in named and (what, named[name]) != ("the ignore file", "the instructions file"):
+            out.append(f"{what} and {named[name]} are the same file ({name[:64]})")
+        named.setdefault(name, what)
+    if m["id"] in m.get("asks", ()):
+        out.append("asks names the agent itself")
+    watches = m.get("watches")
+    if ("watch" in m["tools"]) != isinstance(watches, dict):
+        out.append("watches is there exactly when tools has watch")
+    if isinstance(watches, dict) and watches["pictures"] and "window" not in watches["kinds"]:
+        out.append("watches.pictures needs window among its kinds")
     return out
 
 
@@ -1922,6 +2049,16 @@ class AppAgent:
     instructions_bytes: bytes = b""
     skills: list = field(default_factory=list)
     parts: dict = field(default_factory=dict)
+    #: Format 2: the settings file as checked (an appsettings.Page), None for
+    #: none; the bytes of it and of the ignore file that were hashed; and what
+    #: the check says without refusing.
+    page: dict | None = None
+    settings_bytes: bytes = b""
+    ignore_bytes: bytes = b""
+    warnings: list = field(default_factory=list)
+    #: A manifest that passed its own check while its settings file did not:
+    #: its words are shown on the refused card, and nothing else reads it.
+    told: dict | None = None
     fingerprint: str = ""
     unfingerprinted: str = ""     # why there is no fingerprint
     approved: bool = False
@@ -1930,6 +2067,10 @@ class AppAgent:
     @property
     def ok(self) -> bool:
         return not self.problems and self.manifest is not None
+
+    @property
+    def format(self) -> int:
+        return format_of(self.manifest)
 
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -2017,6 +2158,18 @@ def _read_agent(root_fd: int, name: str, root: Path, *, key, claude_home, find_s
                 agent.problems.append(f"{ignore} has a line starting with !, which could "
                                       "only take a pattern away; it can only add")
                 return agent
+            agent.ignore_bytes = data
+        page_name = value.get("settings") if format_of(value) == FORMAT_2 else None
+        if page_name:
+            import appsettings
+            data = _read(page_name, fd, SETTINGS_BYTES_MAX, f"{shown}/{page_name}")
+            page, wrong, agent.warnings = appsettings.load_page(data, value)
+            if page is None or wrong:
+                agent.problems += [f"the settings file: {w}" for w in
+                                   (wrong or ["it cannot be checked"])[:8]]
+                agent.told = value
+                return agent
+            agent.page, agent.settings_bytes = page, data
         for s in value.get("skills", []):
             agent.skills.append(_read_skill(s, fd, shown, find_skill, keep))
         agent.manifest = value
@@ -2030,6 +2183,24 @@ def _read_agent(root_fd: int, name: str, root: Path, *, key, claude_home, find_s
         os.close(fd)
     _fingerprint(agent, key, claude_home)
     return agent
+
+
+def unnamed_files(folder: Path, manifest: dict) -> list[str]:
+    """The names in an agent's folder that nothing in its manifest names:
+    never read, so the check says so. Names only, at most a few."""
+    known = {"manifest.json", manifest.get("instructions"), manifest.get("settings"),
+             manifest.get("excludedPaths", {}).get("ignoreFile")}
+    own = {s["name"] for s in manifest.get("skills", []) if s["from"] == "own"}
+    out = []
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name == "skills":
+                out += [f"skills/{n}" for n in sorted(os.listdir(folder / name)) if n not in own]
+            elif name not in known:
+                out.append(name)
+    except OSError:
+        pass
+    return out[:8]
 
 
 def _read_skill(s: dict, agent_fd: int, shown: str, find_skill, keep: bool) -> Skill:
@@ -2112,13 +2283,23 @@ def _fingerprint(agent: AppAgent, key, claude_home) -> None:
         ins = {"file": m["instructions"], "size": len(agent.instructions_bytes),
                "sha256": _sha(agent.instructions_bytes)}
         skills = [s.part() for s in agent.skills]
-        whole = tooldetect.fingerprint({"format": FORMAT, "id": agent.id, "manifest": man,
-                                        "instructions": ins, "skills": skills,
-                                        "claudeHome": str(claude_home)}, key)
+        covered = {"format": FORMAT, "id": agent.id, "manifest": man,
+                   "instructions": ins, "skills": skills, "claudeHome": str(claude_home)}
+        more = {}
+        if agent.format == FORMAT_2:
+            def file(name, data):
+                return {"file": name, "size": len(data), "sha256": _sha(data)} if name else None
+            more = {"settings": file(m.get("settings"), agent.settings_bytes),
+                    "ignore": file(m.get("excludedPaths", {}).get("ignoreFile"),
+                                   agent.ignore_bytes)}
+            covered = {**covered, "format": FORMAT_2, **more}
+        whole = tooldetect.fingerprint(covered, key)
         parts = {"manifest": tooldetect.fingerprint(["manifest", man], key),
                  "instructions": tooldetect.fingerprint(["instructions", ins], key),
                  "skills": {s["name"]: tooldetect.fingerprint(["skill", s], key)
                             for s in skills}}
+        for part, what in more.items():
+            parts[part] = tooldetect.fingerprint([part, what], key) if what else ""
         if not _FP.fullmatch(whole or ""):
             agent.unfingerprinted = "no fingerprint could be made"
             return
@@ -2197,12 +2378,17 @@ def _approval_refusal(agent, approvals, launched) -> str:
     return ""
 
 
+#: The one-file parts of an approval, as `changed` names them. The last two
+#: are format 2's; "" and absent are the same: there is none.
+PARTS = ("manifest", "instructions", "settings", "ignore")
+
+
 def _what_changed(agent: AppAgent, entry: dict) -> str:
     then = entry.get("parts")
     if not isinstance(then, dict):
         return ""
     now = agent.parts
-    what = [w for w in ("manifest", "instructions") if then.get(w) != now.get(w)]
+    what = [w for w in PARTS if (then.get(w) or "") != (now.get(w) or "")]
     old = then.get("skills") if isinstance(then.get("skills"), dict) else {}
     what += [f"the skill {n}" for n in sorted(set(old) | set(now.get("skills", {})))
              if old.get(n) != now.get("skills", {}).get(n)]

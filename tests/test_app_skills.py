@@ -323,7 +323,7 @@ def test_a_builtin_claude_code_does_not_have_is_refused_at_check(world, name):
 def test_a_builtin_is_refused_at_launch_on_a_program_that_cannot_load_it():
     """The person's program may differ from the one `app check` judged.
     Mutation: drop the skill check from appagents._backend_refusal."""
-    m = json.loads((Path(__file__).parent.parent / "docs" / "app-agents" / "examples"
+    m = json.loads((Path(__file__).parent.parent / "tests" / "fixtures" / "app-agents" / "v1"
                     / "web-agent" / "manifest.json").read_text())
     m["skills"] = [{"name": "dataviz", "from": "builtin"}]
 

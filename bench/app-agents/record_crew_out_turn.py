@@ -83,7 +83,7 @@ tooldetect.tool_key()
 root = runtime.app_agents_dir()
 root.mkdir(parents=True, exist_ok=True)
 folder = root / AGENT
-shutil.copytree(Path(CODE) / "docs/app-agents/examples" / AGENT, folder)
+shutil.copytree(Path(CODE) / "tests/fixtures/app-agents/v1" / AGENT, folder)
 CHANGED = {"tools": ["web", "shell"], "notes": "write",
            "changes": [{"tool": "notes", "what": "Keeps a communal note of what it looked up."}],
            "model": {"program": "claude", "model": "haiku"}}

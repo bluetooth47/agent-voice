@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Check application agent manifests against manifest.schema.json.
+"""Check application agent manifests against the schema of their format:
+manifest.schema.json for format 1, manifest-2.schema.json for format 2, whose
+settings file beside it is held to settings.schema.json.
 
 A stand-in until E1b builds `agentvoice app check PATH`: standard library
 only, so it runs on the bare runner. It checks what the schema can say
@@ -32,6 +34,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = HERE / "manifest.schema.json"
+SCHEMA_2 = HERE / "manifest-2.schema.json"
+SETTINGS = HERE / "settings.schema.json"
 
 #: The keywords this checker understands. Anything else in the schema is an
 #: error, never a keyword skipped.
@@ -201,15 +205,32 @@ def check(path: Path, schema: dict) -> list[str]:
     return errors(value, schema, schema)
 
 
+def check_folder(path: Path, schemas: dict) -> list[str]:
+    """The manifest at `path` by the format it says it is, and its settings
+    file when it names one. What cannot be read is format 1's to refuse."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        value = None
+    if not isinstance(value, dict) or type(value.get("manifest")) is not int \
+            or value["manifest"] != 2:
+        return check(path, schemas["1"])
+    out = check(path, schemas["2"])
+    if isinstance(value.get("settings"), str) and not out:
+        out = [f"{value['settings']}: {e}"
+               for e in check(path.parent / value["settings"], schemas["settings"])]
+    return out
+
+
 def main(argv: list[str]) -> int:
-    schema = load_schema()
+    schemas = {"1": load_schema(), "2": load_schema(SCHEMA_2), "settings": load_schema(SETTINGS)}
     paths = [Path(a) for a in argv] or sorted(HERE.glob("examples/*/manifest.json"))
     if not paths:
         print("no manifests to check")
         return 1
     failed = 0
     for p in paths:
-        errs = check(p, schema)
+        errs = check_folder(p, schemas)
         full = p.resolve()
         shown = full.relative_to(HERE) if full.is_relative_to(HERE) else p
         if errs:

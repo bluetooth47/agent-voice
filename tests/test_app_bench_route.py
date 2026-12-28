@@ -39,7 +39,7 @@ import run  # noqa: E402
 import scratch  # noqa: E402
 from adapters.claude_code import GUARDED_TOOLS, ClaudeCode  # noqa: E402
 
-WEB = ROOT / "docs/app-agents/examples/web-agent"
+WEB = ROOT / "tests/fixtures/app-agents/v1/web-agent"
 FP = "0123456789abcdef0123456789abcdef"
 _REAL_START = scratch.Scratch.start
 

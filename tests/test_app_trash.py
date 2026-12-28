@@ -147,7 +147,7 @@ def test_a_search_from_above_that_would_reach_it_is_refused(world, agents, monke
                                                             who, level, tool, args, root):
     """A Glob or Grep from the home, the data folder or the agents' folders
     whose listing, its glob and type applied, holds a file in the trash.
-    Mutation: in trash_refusal drop the `_trash_search` call, and every
+    Mutation: in trash_check drop the `_folder_search` call, and every
     one is allowed (or asked)."""
     as_who(world, monkeypatch, who, level)
     path = {"home": world.home, "data": agents.parent, "agents": agents}[root]
@@ -169,7 +169,7 @@ def test_a_search_from_above_that_reaches_nothing_in_it_is_not_refused_for_it(
         world, agents, monkeypatch, asked, tool, args):
     """Judged by what the search would read, not by where it starts: the
     trash holds no .py file and nothing under Documents. Mutation: in
-    _trash_search list with no glob (`globs = []`), and these are
+    glob_reach._reader match anything, and these are
     refused."""
     as_who(world, monkeypatch, "theo", "trusted")
     d, r = hook.decide(tool, {**args, "path": str(world.home)})
@@ -392,7 +392,8 @@ def test_the_trash_check_comes_straight_after_the_gate():
     between = [ast.unparse(r) for r in returns
                if denials[0].lineno < r.lineno < denials[1].lineno]
     assert between and all(r.startswith(("return _not_given_denial(", "return _excluded_denial(",
-                                         "return _reach_denial(", "return ('deny',"))
+                                         "return _reach_denial(", "return _ruled_denial(",
+                                         "return _store_denial(", "return ('deny',"))
                            for r in between), between
     assert hook._trash_denial("x")[0] == "deny"
 
@@ -473,7 +474,7 @@ def test_a_trash_of_another_programs_is_not_refused(world, agents, monkeypatch, 
 
 def test_an_absolute_glob_is_judged_with_its_own_glob(world, agents, monkeypatch, asked):
     """G1 round 1: the pattern split at its fixed folder, the rest its
-    glob: the trash holds .md files only. Mutation: in _glob_splits return
+    glob: the trash holds .md files only. Mutation: in glob_starts add
     every rest as "**" (no glob), and the .py search is refused."""
     as_who(world, monkeypatch, "theo", "trusted")
     assert hook.decide("Glob", {"pattern": f"{agents}/**/*.py"})[0] == "allow"
@@ -490,7 +491,7 @@ def test_a_glob_through_a_link_in_the_project_is_refused(world, agents, monkeypa
                                                          who, level):
     """G1 round 1: `link/.tr*/**` with `link -> AGENTS_DIR`: its fixed part
     resolves above the trash, and is listed from where it resolves.
-    Mutation: in _trash_listed list from `root` as written (not its real
+    Mutation: in glob_starts add each folder as written (not its real
     path), and it is allowed."""
     as_who(world, monkeypatch, who, level)
     proj = world.home / "p"

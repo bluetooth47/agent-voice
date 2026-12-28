@@ -393,7 +393,7 @@ def test_the_tools_it_can_judge_are_g1s_list():
         "Read", "NotebookRead", "Grep", "Glob", "Write", "Edit", "MultiEdit",
         "NotebookEdit", "WebFetch", "WebSearch", "Skill",
         "mcp__agentvoice-crew__notes_list", "mcp__agentvoice-crew__notes_read",
-        "mcp__agentvoice-crew__notes_write", "mcp__agentvoice-crew__notes_append"}
+        "mcp__agentvoice-crew__notes_write", "mcp__agentvoice-crew__notes_append"} | ex.APP_TOOLS
     assert ex.EDIT_TOOLS == hook.PATH_SCOPED
     assert ex.CONTENT_SEARCH == hook.CONTENT_SEARCH
     assert all(t.startswith(hook.CREW_PREFIX) for t in ex.NOTES_TOOLS)

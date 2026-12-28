@@ -74,12 +74,12 @@ def test_a_warning_fits(name):
     assert _errors(_changed(WARN[name]), SCHEMAS[WARN[name]["file"]]) == []
 
 
-@pytest.mark.parametrize("path", sorted(DOCS.glob("examples/*/manifest.json")),
+@pytest.mark.parametrize("path", sorted((V2.parent / "v1").glob("*/manifest.json")),
                          ids=lambda p: p.parent.name)
 def test_a_format_1_manifest_is_not_format_2(path):
     value = json.loads(path.read_text())
-    if value["manifest"] == 1:
-        assert _errors(value, FORMAT_1) == [] and _errors(value, SCHEMAS["manifest.json"]) != []
+    assert value["manifest"] == 1
+    assert _errors(value, FORMAT_1) == [] and _errors(value, SCHEMAS["manifest.json"]) != []
 
 
 # --- the saved files, the report and the commands agree with the folders -------

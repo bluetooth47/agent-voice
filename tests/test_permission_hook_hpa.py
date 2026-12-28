@@ -185,10 +185,10 @@ def test_a_brace_inside_a_class_is_literal(world, monkeypatch, capsys, no_card):
     """ripgrep reads `[}]` as the character `}`, so `{[}],<chats>}/*` is
     two alternatives, one of them the saved chats. The old expansion closed
     the group at the `}` inside the class and judged one pattern under
-    ~/Documents, allowing it. And `*[{]*`, a brace in a class and nothing
-    to expand, still searches. Mutation: in seq(), `if c == "[":` made
+    ~/Documents, allowing it. And `*[{]*`, a brace in a class, is not one of
+    the forms glob_reach reads: refused. Mutation: in seq(), `if c == "[":` made
     `if c == "\\0":` (the first is refused for an unopened brace instead
-    of for the saved chats; the second is refused)."""
+    of for the saved chats)."""
     reader(world)
     docs = str(world.home / "Documents")
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
@@ -196,12 +196,12 @@ def test_a_brace_inside_a_class_is_literal(world, monkeypatch, capsys, no_card):
     assert decision == "deny" and "the saved chats" in reason, reason
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                               {"path": docs, "pattern": "*[{]*"}, world.work)
-    assert decision == "allow", reason
+    assert decision == "deny" and "does not read" in reason, reason
 
 
 def test_a_backslash_with_no_brace_is_judged_as_ripgrep_reads_it(world, monkeypatch, capsys,
                                                                no_card):
-    """Round 1: `\\[draft\\]*.svg` in a declared folder searches. And an
+    """A backslash is refused in any listing (glob_reach). And an
     escape cannot hide a protected folder: `<data>/ch\\ats/*` is `chats/*`
     to ripgrep, judged so as well as as written. Mutation: in _glob_bases,
     `if "\\\\" in full:` made `if False:` and the second is allowed."""
@@ -210,7 +210,7 @@ def test_a_backslash_with_no_brace_is_judged_as_ripgrep_reads_it(world, monkeypa
     pics.mkdir()
     decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                               {"path": str(pics), "pattern": "\\[draft\\]*.svg"}, world.work)
-    assert decision == "allow", reason
+    assert decision == "deny" and "a backslash" in reason, reason
     for pattern in (str(hook.DATA_DIR) + "/ch\\ats/*", str(hook.DATA_DIR) + "/c\\h\\a\\t\\s/x"):
         decision, reason = run_in(monkeypatch, capsys, world, "Glob",
                                   {"path": str(world.home / "Documents"), "pattern": pattern},

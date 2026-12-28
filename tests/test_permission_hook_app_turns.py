@@ -41,7 +41,7 @@ from adapters.claude_code import ClaudeCode, GUARDED_TOOLS, parse_line
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures" / "app-agents"
-EXAMPLES = ROOT / "docs" / "app-agents" / "examples"
+EXAMPLES = ROOT / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 
 

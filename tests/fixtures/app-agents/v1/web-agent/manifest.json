@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "id": "web-agent",
+  "name": "Web agent",
+  "wakePhrase": "web agent",
+  "job": "Looks things up on the web and answers briefly, with its sources and how sure it is.",
+  "model": {"program": "claude", "model": "sonnet", "effort": "low"},
+  "level": "trusted",
+  "tools": ["web"],
+  "instructions": "instructions.md",
+  "reply": {"shape": ["answer", "sources", "how sure"], "maxChars": 1200},
+  "notes": "none"
+}

@@ -83,7 +83,7 @@ SOCKET_NAME = "cards.sock"
 CARD_ID = re.compile(r"[0-9a-f]{12}")
 NONCE = re.compile(r"[0-9a-f]{32}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-VERDICTS = ("allow", "allow-session", "deny")
+VERDICTS = ("allow", "allow-session", "allow-loosen", "deny")
 
 #: One ask, in bytes. A Write's whole file rides along in `input`, as it did
 #: in the request file.
@@ -102,6 +102,12 @@ GRACE_S = 3.0
 ASK_BUDGET_S = 55.0
 
 DEFAULT_TIMEOUT = 45.0
+
+#: One `app change` request, in bytes: appsettings.BYTES_MAX, which a test
+#: holds equal (this module is run with -I, and imports nothing it can help).
+CHANGE_MAX = 256 * 1024
+#: How long the page waits for one to be saved: past the lock's own wait.
+CHANGE_WAIT_S = 30.0
 
 #: Cards waiting at once. Each holds a thread and a summon; beyond this an
 #: agent in a loop is told no at once instead of filling the daemon.
@@ -127,6 +133,8 @@ DENIED = {"allow": False, "reason": "Denied at the desktop."}
 TALK_LOCKED = "The screen is locked, so the microphone stays closed."
 #: A Talk names an agent by id, or "main" for the main agent.
 TALK_TO = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+CHANGE_LOCKED = "The screen is locked, so nothing was changed."
+CHANGE_OFF = "Turn Agent Voice on first: it saves these settings."
 
 
 def socket_path(root: Path | None = None) -> Path:
@@ -146,7 +154,6 @@ _STR_LIMITS = {"tool": 200, "who": 64, "label": 200, "chain": 600,
 #: The caller word for the person (permission_hook.PERSON_CALLER; a test
 #: holds them equal) and an agent id: what a card's `caller` may be.
 PERSON_CALLER = "=person"
-_CALLER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
 
 def clean_fields(fields) -> dict:
@@ -166,6 +173,10 @@ def clean_fields(fields) -> dict:
         out[key] = v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
     for key in ("sessionWide", "announce"):
         out[key] = fields.get(key) is True
+    if fields.get("loosens") is True:
+        # A yes here lets an agent do more than a rule allows now: only the
+        # verdict `allow-loosen`, given after a second confirm, is one.
+        out["loosens"] = True
     inp = fields.get("input")
     out["input"] = inp if isinstance(inp, dict) else {}
     # Who asked an application agent for this (E2b, G1 items 9 and 13): the
@@ -175,26 +186,38 @@ def clean_fields(fields) -> dict:
     # caller: "" for the person (or a caller word that is neither), "for
     # Theo, for you" for an agent.
     caller = fields.get("caller")
-    out["caller"] = caller if isinstance(caller, str) and (
-        caller == PERSON_CALLER or _CALLER_ID.fullmatch(caller)) else ""
+    import callerword
+    out["caller"] = caller if callerword.parse(caller) is not None else ""
     if caller not in (None, ""):
-        out["chain"] = (f"for {_caller_label(out['caller'])}, for you"
-                        if out["caller"] and out["caller"] != PERSON_CALLER else "")
+        out["chain"] = caller_chain(out["caller"])
     return out
+
+
+def caller_chain(caller: str, cfg=None) -> str:
+    """The whole line a caller word names, for a card: "" for the person, "for
+    Theo, for you", "for Notes helper, for Theo, for you"."""
+    import callerword
+    who = callerword.parse(caller)
+    if who is None or who[0] == PERSON_CALLER:
+        return ""
+    names = [_caller_label(w, cfg, app=bool(who[1]) and w == who[0])
+             for w in who if w and w != PERSON_CALLER]
+    return ", ".join(f"for {n}" for n in names) + ", for you"
 
 
 def _plain_label(text) -> str:
     return "".join(ch for ch in str(text or "") if ch.isprintable())[:40].strip()
 
 
-def _caller_label(caller: str, cfg=None) -> str:
+def _caller_label(caller: str, cfg=None, app: bool = False) -> str:
     """What the card calls the agent `caller`, read from the settings now
     (`cfg`, or read here): the main agent's name or a voice agent's label,
     printable characters, 40 at most. With its id beside it ("Theo
     (theo-2)") when another agent -- the main agent, a voice agent switched
     on or off, an application agent -- has the same label, folded, or when
     the others cannot be read, so a card always tells two callers apart;
-    the id alone when its label is empty or cannot be read. Never raises."""
+    the id alone when its label is empty or cannot be read. `app`: an
+    application agent may stand here (it asked for someone). Never raises."""
     try:
         if cfg is None:
             from runtime import Config
@@ -204,7 +227,7 @@ def _caller_label(caller: str, cfg=None) -> str:
         else:
             spec = cfg.agent_by_id(caller)
             label = _plain_label(spec.get("label")) \
-                if isinstance(spec, dict) and spec.get("kind") != "app" else ""
+                if isinstance(spec, dict) and (app or spec.get("kind") != "app") else ""
     except Exception:  # noqa: BLE001 -- the id is still the truth
         return caller
     if not label:
@@ -293,6 +316,10 @@ class Desk:
         #: agent) -> (taken, code, sentence). Called only for a request that
         #: passed the popup check, unlocked (`talk`).
         self.on_talk = None
+        #: Who carries out a change to an application agent's settings:
+        #: (agent id, request line) -> the answer. Called only for a request
+        #: that passed the page's check, unlocked (`change`).
+        self.on_change = None
 
     def _locked(self) -> bool:
         try:
@@ -432,7 +459,7 @@ class Desk:
                 return True, "denied"
             return False, f"no question {card_id} is waiting"
         problem = ""
-        if verdict not in ("allow", "allow-session"):
+        if verdict not in VERDICTS:
             problem = "the answer was neither allow nor deny"
         elif not verified:
             problem = why or "the answer did not come from the Agent Voice panel"
@@ -450,6 +477,12 @@ class Desk:
             problem = "the question shown was not the question asked"
         elif verdict == "allow-session" and card.public.get("sessionWide") is not True:
             problem = "this question cannot be allowed for the whole chat"
+        elif (verdict == "allow-loosen") != (card.public.get("loosens") is True):
+            # A plain yes to a card that lets an agent do more is not the second
+            # yes it needs, and that yes is for no other card.
+            problem = ("letting it do more needs a second yes"
+                       if card.public.get("loosens") is True
+                       else "this question does not let anything do more")
         if not problem and card.stop is not None:
             # The asker's turn was stopped: the question is withdrawn, and an
             # allow must not be reported as taken for a turn that will not
@@ -471,6 +504,8 @@ class Desk:
         result = {"allow": True}
         if verdict == "allow-session":
             result["session"] = True
+        elif verdict == "allow-loosen":
+            result["verdict"] = verdict
         if not self._finish(card, result, in_time=True):
             # Too late after all: whatever settles it now is a no.
             self._finish(card, {"allow": False, "reason": "The answer came after the question "
@@ -503,6 +538,29 @@ class Desk:
         except Exception as e:          # noqa: BLE001 -- a refusal, never the listener's end
             return False, "failed", f"Talk could not be started ({type(e).__name__})."
         return ok is True, str(code or ""), str(text or "")
+
+
+    def change(self, agent_id: str, line: str, verified: bool, why: str = "") -> dict:
+        """One change to an application agent's settings (`agentvoice app
+        change`). Taken the way a Talk is: only from the settings page the live
+        shell runs, only while the screen is unlocked, asked afresh. What is in
+        the request is the handler's to judge (appsettings.change)."""
+        if not verified:
+            return {"ok": False, "code": "not-page",
+                    "why": "Settings are changed on the Application Agents page only."}
+        if self._locked_fresh():
+            return {"ok": False, "code": "locked", "why": CHANGE_LOCKED}
+        handler = self.on_change
+        if handler is None:
+            return {"ok": False, "code": "off", "why": CHANGE_OFF}
+        try:
+            got = handler(agent_id, line)
+        except Exception as e:          # noqa: BLE001 -- never the listener's end
+            got = None
+            self.log(f"change {agent_id}: failed ({type(e).__name__})")
+        return got if isinstance(got, dict) and isinstance(got.get("ok"), bool) else {
+            "ok": False, "code": "failed", "why": "It could not be saved. Look again before you "
+                                                  "change it."}
 
 
 # --- processes, read from /proc --------------------------------------------------------
@@ -873,6 +931,18 @@ class Listener:
                                                 else f"refused ({code})"))
                 _audit_talk(to, ok, "" if done else code)
                 return self._send(conn, {"ok": done, "code": code, "text": text})
+            if op == "change":
+                to, line = msg.get("id"), msg.get("line")
+                if not (isinstance(to, str) and TALK_TO.fullmatch(to) and isinstance(line, str)):
+                    return self._send(conn, {"ok": False, "code": "bad-value",
+                                             "why": "That request could not be read."})
+                ok, why = self.verifier.panel(pid, 0, pidfd)
+                got = self.desk.change(to, line, ok, why)
+                # Structural only: never a value, never the sentence.
+                self.desk.log(f"change {to}: " + ("saved" if got["ok"] else
+                                                  f"not saved ({got.get('code')})")
+                              + ("" if ok else f", unchecked: {why}"))
+                return self._send(conn, got)
             return self._send(conn, {"error": "not a request"})
         except Exception as e:          # noqa: BLE001 -- never the listener's end
             self.desk.log(f"approval cards: a connection failed ({type(e).__name__})")
@@ -1098,7 +1168,8 @@ def ask(fields: dict, timeout: float, stop=None, root: Path | None = None,
             pass
 
 
-def _request(msg: dict, root: Path | None = None) -> tuple[bool, dict | None]:
+def _request(msg: dict, root: Path | None = None,
+             wait_s: float = 15.0) -> tuple[bool, dict | None]:
     """One request to the daemon: (sent, its one-line reply or None). Sent
     with no reply is not the same as never sent: the daemon may have acted
     on it (Codex review of M7, pass 2)."""
@@ -1114,7 +1185,7 @@ def _request(msg: dict, root: Path | None = None) -> tuple[bool, dict | None]:
                 return False, None
             conn.sendall(json.dumps(msg).encode("utf-8") + b"\n")
             sent = True
-            raw = _read_line(conn, ASK_MAX, deadline=time.monotonic() + 15.0)
+            raw = _read_line(conn, ASK_MAX, deadline=time.monotonic() + wait_s)
     except OSError:
         pass
     finally:
@@ -1137,6 +1208,56 @@ def _stdin_line(wait: float = 2.0) -> str:
         return ""
 
 
+def _request_line(limit: int, wait: float = 5.0) -> bytes | None:
+    """The one request line on stdin, without its newline; None when there is
+    none. At most `limit` + 1 bytes are kept, so one too long is seen to be.
+    The page writes it and holds the pipe open, so its end is the newline."""
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return None
+        fd, buf, until = sys.stdin.fileno(), b"", time.monotonic() + wait
+        while b"\n" not in buf and len(buf) <= limit:
+            ready, _, _ = select.select([fd], [], [], max(0.0, until - time.monotonic()))
+            if not ready:
+                return None
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            buf += chunk
+        return buf.split(b"\n", 1)[0][:limit + 1] or None
+    except (OSError, ValueError):
+        return None
+
+
+def _change(agent_id: str) -> int:
+    """`agentvoice app change ID`, run by the settings page: one JSON line in,
+    one out. Exit 0 done, 1 refused, 2 usage. The daemon does all of it; this
+    process is what it checks."""
+    line = _request_line(CHANGE_MAX) if TALK_TO.fullmatch(agent_id) else None
+    if line is None:
+        print("usage: agentvoice app change ID   (one JSON request on stdin)", file=sys.stderr)
+        return 2
+    if len(line) > CHANGE_MAX:
+        out = {"ok": False, "code": "too-big",
+               "why": "That is more than can be saved. Nothing was changed."}
+    else:
+        try:
+            text = line.decode("utf-8")
+        except UnicodeDecodeError:
+            text = ""
+        sent, reply = _request({"op": "change", "id": agent_id, "line": text},
+                               wait_s=CHANGE_WAIT_S)
+        if reply is not None and isinstance(reply.get("ok"), bool):
+            out = reply
+        elif not sent:
+            out = {"ok": False, "code": "off", "why": CHANGE_OFF}
+        else:
+            out = {"ok": False, "code": "failed",
+                   "why": "No answer came back, so it may or may not be saved. Look again."}
+    print(json.dumps(out))              # ASCII: nothing in it can move a terminal
+    return 0 if out["ok"] else 1
+
+
 def main(argv: list[str]) -> int:
     """`cards.py show [ID]` and `cards.py answer ID VERDICT` (the nonce and
     digest on stdin, never argv: /proc/PID/cmdline is readable by every
@@ -1155,7 +1276,8 @@ def main(argv: list[str]) -> int:
         from speech_text import safe_for_terminal
         cid, verdict = argv[1], argv[2]
         if not CARD_ID.fullmatch(cid) or verdict not in VERDICTS:
-            print("usage: agentvoice permit <id> allow|allow-session|deny", file=sys.stderr)
+            print("usage: agentvoice permit <id> allow|allow-session|allow-loosen|deny",
+                  file=sys.stderr)
             return 2
         sent = _parse(_stdin_line().strip().encode("utf-8")) or {}
         if not isinstance(sent, dict):
@@ -1200,7 +1322,10 @@ def main(argv: list[str]) -> int:
         if out["ok"] is not True:
             print(f"agentvoice: {safe_for_terminal(out['text'])}", file=sys.stderr)
         return 0 if out["ok"] is True else 1
-    print("usage: cards.py show [ID] | answer ID allow|allow-session|deny | talk ID",
+    if len(argv) == 2 and argv[0] == "change":
+        return _change(argv[1])
+    print("usage: cards.py show [ID] | answer ID allow|allow-session|allow-loosen|deny | "
+          "talk ID | change ID",
           file=sys.stderr)
     return 2
 

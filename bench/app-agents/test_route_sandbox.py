@@ -40,8 +40,8 @@ import run  # noqa: E402
 import scratch  # noqa: E402
 from adapters.claude_code import ClaudeCode  # noqa: E402
 
-WEB = ROOT / "docs/app-agents/examples/web-agent"
-FILES = ROOT / "docs/app-agents/examples/file-agent"
+WEB = ROOT / "tests/fixtures/app-agents/v1/web-agent"
+FILES = ROOT / "tests/fixtures/app-agents/v1/file-agent"
 FP = "0123456789abcdef0123456789abcdef"
 
 

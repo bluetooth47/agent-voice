@@ -23,7 +23,7 @@ import appagents
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs" / "app-agents"
-EXAMPLES = DOCS / "examples"
+EXAMPLES = DOCS.parent.parent / "tests" / "fixtures" / "app-agents" / "v1"
 KEY = b"k" * 32
 OTHER_KEY = b"q" * 32
 AT = "2026-12-19T10:00:00Z"

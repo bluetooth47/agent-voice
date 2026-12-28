@@ -30,7 +30,7 @@ settings, agents and sign-in cannot be written):
 
 **An application agent in the specialist's place** (`--app-agent DIR`, with
 exactly one job): DIR is the agent's manifest folder (for example
-docs/app-agents/examples/web-agent). The bench installs it in the scratch
+tests/fixtures/app-agents/v1/web-agent). The bench installs it in the scratch
 manifests folder, runs `agentvoice app check` on it inside the sandbox, and
 approves it in the scratch approvals store the way the Application Agents
 tab's Approve does (fingerprint, parts, manifest, detected, level asked, and
@@ -49,7 +49,7 @@ answer relays that file's path (the person's decision after FINDINGS §66):
 only a file it wrote, never any other path (tasks.with_files).
 
     python3 bench/app-agents/run.py --jobs web --arms specialist,handoff \\
-        --app-agent docs/app-agents/examples/web-agent
+        --app-agent tests/fixtures/app-agents/v1/web-agent
 
 Each task in each arm starts a new daemon, so every turn starts a new
 session, and arms are interleaved task by task. Every agent runs the same

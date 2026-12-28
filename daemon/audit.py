@@ -118,6 +118,10 @@ APP_REFUSALS = frozenset({
     "not-current",          # the approval, caller or program does not hold now
     "focused",              # the launch: another agent asked a focused agent
                             # (told its rules, not held to them: person only)
+    "choices",              # the launch: what the person chose for it is
+                            # missing, unreadable, old or no longer fits
+    "rule-not-held",        # the launch: its program does not hold it to a
+                            # rule of its settings
     "not-accepted",         # the launch: what Claude Code also reads not accepted
     "no-words",             # the launch lacks its id, caller or fingerprint
     "skills-unwritable",    # its skills folder could not be written
@@ -222,6 +226,13 @@ def _id(value) -> str:
     return value if isinstance(value, str) and _ID.fullmatch(value) else "?"
 
 
+def _caller(value) -> str:
+    """An id, or two for an application agent that asked for someone
+    (`notes-helper+theo`; `+you` when that is the person)."""
+    asker, plus, origin = value.partition("+") if isinstance(value, str) else ("?", "", "")
+    return _id(asker) + (f"+{_id(origin)}" if plus else "")
+
+
 def _name(value) -> str:
     if value in (None, ""):
         return ""
@@ -247,7 +258,7 @@ def record(kind: str, *, frm: str, to: str, note: str = "", task: str = "",
     `caller`: on a permission line for an application agent (E2b), who
     asked for the process the decision was made in -- an agent id, or
     "you" for the person (the hook maps the caller word `=person` to it).
-    Held to an id like `frm` and `to`.
+    Held to an id like `frm` and `to`, or to two ids joined by `+`.
 
     `wait_s`: give up on the lock after this long rather than wait for it
     (the permission hook, phase M16, whose whole run is inside Claude Code's
@@ -259,7 +270,7 @@ def record(kind: str, *, frm: str, to: str, note: str = "", task: str = "",
             "kind": kind if kind in KINDS else "?",
             "from": _id(frm), "to": _id(to)}
     if caller:
-        line["caller"] = _id(caller)
+        line["caller"] = _caller(caller)
     if tool:
         line["tool"] = tool if isinstance(tool, str) and _TOOL.fullmatch(tool) else "?"
     if decision:

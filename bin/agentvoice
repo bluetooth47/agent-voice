@@ -30,7 +30,7 @@
 #   agentvoice calibrate           can this room support barge-in?
 #   agentvoice monitor             live wake-word scores, for tuning
 #   agentvoice voice fetch|sample|remove <voice>   the Voice page's library
-#   agentvoice permit <id> allow|allow-session|deny   answer a pending permission request (an allow only from the overlay)
+#   agentvoice permit <id> allow|allow-session|allow-loosen|deny   answer a pending permission request (an allow only from the overlay)
 #   agentvoice pending             the request waiting for an answer, as JSON
 #   agentvoice endpoint ...        clean, models, test, key: the endpoint editor
 #   agentvoice pass TO [--from ID] < brief   pass the conversation to agent TO
@@ -40,6 +40,8 @@
 #   agentvoice app list|show ID [--json]   the application agents, and why each
 #                                  is or is not approved (the tab's poll)
 #   agentvoice app check PATH      is this manifest folder valid (approves nothing)
+#   agentvoice app change ID       change what you chose for it (one JSON line
+#                                  on stdin; only from its settings page)
 #   agentvoice app revoke ID       drop its approval and every link to it
 #   agentvoice app remove ID       revoke it, then move its folder to .trash/
 #   agentvoice app wake-check      the measured wake-phrase check (on demand, slow)
@@ -387,7 +389,7 @@ case "${1:-status}" in
     # Answer a pending permission request. The overlay calls this; a person
     # at a terminal can still say no with it, and nobody can say yes with it
     # from anywhere but the overlay (phase M7).
-    #   agentvoice permit <id> allow|allow-session|deny
+    #   agentvoice permit <id> allow|allow-session|allow-loosen|deny
     # Since M7 the answer goes to the daemon over its card socket, not into a
     # file any process could write. The daemon checks who sent it: an allow
     # counts only from a process the live Omarchy shell started itself, with
@@ -401,8 +403,8 @@ case "${1:-status}" in
     # worktree, which had no .pyc to hide it).
     id="${2:-}"; verdict="${3:-deny}"
     # The id is checked rather than trusted, as it always was.
-    if [[ ! $id =~ ^[0-9a-f]{12}$ ]] || [[ ! $verdict =~ ^(allow|allow-session|deny)$ ]]; then
-      echo "usage: agentvoice permit <id> allow|allow-session|deny   (id is 12 hex characters)" >&2
+    if [[ ! $id =~ ^[0-9a-f]{12}$ ]] || [[ ! $verdict =~ ^(allow|allow-session|allow-loosen|deny)$ ]]; then
+      echo "usage: agentvoice permit <id> allow|allow-session|allow-loosen|deny   (id is 12 hex characters)" >&2
       exit 2
     fi
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
@@ -505,15 +507,22 @@ case "${1:-status}" in
     # here. `check` reads a folder and approves nothing; `revoke` is the one
     # writer of crewLinks outside the Crew map (through `omarchy bar set`, as
     # the pages write), and the tab's Revoke and Remove both run it.
-    #   agentvoice app list [--json]
+    #   agentvoice app list [--json [--page]]
     #   agentvoice app show ID [--json]
     #   agentvoice app check PATH [--json]
     #   agentvoice app revoke ID
     #   agentvoice app remove ID
     #   agentvoice app wake-check [--json]
+    #   agentvoice app change ID < request    from the settings page only: the
+    #     daemon checks who sent it as it checks an allow, and saves it itself,
+    #     so this runs cards.py as `permit` does (-I -B, exec).
     REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
     PY="${AGENTVOICE_PYTHON:-$HOME/.local/share/agentvoice/venv/bin/python}"
     [[ -x $PY ]] || PY=python3
+    if [[ ${2:-} == change ]]; then
+      [[ $# -eq 3 ]] || { echo "usage: agentvoice app change ID   (one JSON request on stdin)" >&2; exit 2; }
+      exec "$PY" -I -B "$REPO/daemon/cards.py" change "$3"
+    fi
     exec "$PY" "$REPO/daemon/runtime.py" "$@"
     ;;
   tools)

@@ -359,11 +359,11 @@ def test_a_search_that_would_read_the_key_is_asked_as_a_read_of_it_is(
     """At every level, Trusted included, for the person and for a caller,
     with no "allow all in this chat". Mutation: drop the _key_search call
     in decide(): at Trusted every search is allowed. Mutation: make
-    _key_listed return False: the unfiltered ones and those whose glob
+    _key_search return "": the unfiltered ones and those whose glob
     matches the key are allowed. The glob is listed as Claude Code runs it
     (grep_globs): split on spaces and commas, and a piece starting `./` or
     `!./` anchored at the search's folder. Mutation: list the glob as
-    written in _key_listed: the split and `./` ones are allowed; drop only
+    written in _search_starts: the split and `./` ones are allowed; drop only
     the `./` rewrite in grep_globs: the `./` ones are allowed."""
     visualizer(world, monkeypatch, caller=caller, level=level)
     theo(world, level=level)
@@ -390,7 +390,7 @@ def test_a_search_whose_filter_leaves_the_key_out_is_not_asked(world, monkeypatc
     *.py` cannot return the key, so a Trusted application agent is not
     asked and a voice agent at Edits with "allow all in this chat" is
     allowed, as before FXA. Without ripgrep it cannot be told: asked.
-    Mutation: make _key_listed return True: every one is asked."""
+    Mutation: have _reader match anything: every one is asked."""
     person(world, monkeypatch, "trusted")
     want = "allow" if RG else "asked"
     d, r = hook.decide("Grep", {"pattern": "hello", "path": "~", **args}, "s")
@@ -438,17 +438,19 @@ def test_excluded_paths_judge_a_grep_over_its_whole_root_whatever_its_glob(tmp_p
     assert v.allowed is False, v
 
 
-def test_without_ripgrep_a_search_above_the_key_is_asked(world, monkeypatch, asked, key):
-    """No listing, no answer: unsure is yes."""
+def test_a_search_above_the_key_is_judged_without_running_anything(world, monkeypatch, asked, key):
+    """No ripgrep is needed to tell, so none that is missing or wrong can
+    make it a no."""
     person(world, monkeypatch, "trusted")
 
-    def no_rg(argv, *a, **k):
-        if argv and argv[0] == "rg":
-            raise FileNotFoundError("rg")
+    def none(argv, *a, **k):
         raise AssertionError(argv)
-    monkeypatch.setattr(hook.subprocess, "run", no_rg)
-    d, r = hook.decide("Grep", {"pattern": "hello", "path": "~", "glob": "*.py"})
-    assert d == "asked" and "approvals' key" in r, (d, r)
+    monkeypatch.setattr(hook.subprocess, "run", none)
+    for glob in (None, "*key*", "[!x]*"):
+        args = {"pattern": "hello", "path": "~", **({"glob": glob} if glob else {})}
+        d, r = hook.decide("Grep", args)
+        assert d in ("asked", "deny"), (glob, d, r)
+    assert hook.decide("Grep", {"pattern": "hello", "path": "~", "glob": "*.py"})[0] == "allow"
 
 
 def test_a_search_from_the_folder_it_runs_in_counts(world, monkeypatch, asked, key):

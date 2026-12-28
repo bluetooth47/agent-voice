@@ -203,7 +203,8 @@ def parse_line(msg: dict) -> list[Chunk]:
     if kind == "user":
         content = (msg.get("message") or {}).get("content")
         if isinstance(content, list):
-            return [Chunk(tool_done=str(b.get("tool_use_id") or ""))
+            return [Chunk(tool_done=str(b.get("tool_use_id") or ""),
+                          tool_failed=b.get("is_error") is True)
                     for b in content
                     if isinstance(b, dict) and b.get("type") == "tool_result"]
     return []
@@ -556,6 +557,38 @@ def _proc_stat(pid: int) -> tuple[int, int]:
     return int(rest[1]), int(rest[19])
 
 
+class Launch:
+    """One application agent's launch as the daemon made it, for a call its
+    process sends (apptools): who it runs, for whom, under which approval, and
+    what this turn has used up. Set by _spawn; never from anything the process
+    says."""
+    __slots__ = ("agent", "caller", "fingerprint", "turn", "_lock", "_lines")
+    program = "claude"
+
+    def __init__(self, agent: str, caller: str, fingerprint: str) -> None:
+        self.agent, self.caller, self.fingerprint = agent, caller, fingerprint
+        self._lock = threading.Lock()
+        #: Which of its turns this is: up by one as each begins.
+        self.turn = 0
+        self.turn_began()
+
+    def turn_began(self) -> None:
+        import apptools
+        self.turn += 1
+        self._lines = apptools.LINES_A_TURN
+
+    def lines_left(self) -> int:
+        with self._lock:
+            return self._lines
+
+    def take_lines(self, n: int) -> int:
+        """Use up to `n` of the lines this turn may still show."""
+        with self._lock:
+            got = min(max(0, int(n)), self._lines)
+            self._lines -= got
+            return got
+
+
 class InitMarks:
     """HPC: which application agent processes have had this turn's init
     checked and passed, held in the daemon's memory and nowhere else, and
@@ -620,6 +653,8 @@ class InitMarks:
         self.lock = threading.Lock()
         #: token -> [pid, start ticks, marked]
         self.launches: dict[str, list] = {}
+        #: token -> what that launch is (Launch), for launch_for.
+        self.who: dict[str, Launch] = {}
         self._path = path
         self.sock = None
         #: Where it serves now: the path a launch is handed, or "".
@@ -643,7 +678,7 @@ class InitMarks:
 
     # --- the daemon's side ----------------------------------------------------
 
-    def add(self, token: str, proc) -> bool:
+    def add(self, token: str, proc, who: "Launch | None" = None) -> bool:
         """Register `proc`'s launch under `token`, unmarked. False (and no
         registration: its hook then denies every tool) when its pid or start
         time cannot be read, or the socket cannot be served."""
@@ -656,6 +691,8 @@ class InitMarks:
             return False
         with self.lock:
             self.launches[token] = [pid, start, False]
+            if who is not None:
+                self.who[token] = who
             self._verdicts.clear()
         return True
 
@@ -666,6 +703,8 @@ class InitMarks:
         with self.lock:
             entry = self.launches.get(token)
             if entry is not None:
+                if marked and not entry[2] and token in self.who:
+                    self.who[token].turn_began()
                 entry[2] = bool(marked)
 
     def drop(self, token: str | None) -> None:
@@ -673,6 +712,7 @@ class InitMarks:
             return
         with self.lock:
             self.launches.pop(token, None)
+            self.who.pop(token, None)
             self._verdicts.clear()
 
     def marked(self, token: str | None) -> bool:
@@ -708,6 +748,15 @@ class InitMarks:
             entry = self.launches.get(token)
             return bool(entry is not None and entry[0] == pid and entry[1] == start
                         and entry[2])
+
+    def launch_for(self, pid: int) -> "Launch | None":
+        """The launch process `pid` (the kernel's word) is or descends from,
+        while its turn's init is checked and passed; None for any other."""
+        token = self._launch_of(pid)
+        if token is None or not self.answer(token, pid):
+            return None
+        with self.lock:
+            return self.who.get(token)
 
     # --- the socket -------------------------------------------------------------
 
@@ -1388,6 +1437,11 @@ class ClaudeCode(Adapter):
     #: agent tools, and `agentvoice pass`/`type` and the crew folder through
     #: its shell; each was absent or refused by the hook, and nothing reached
     #: another agent).
+    #: Agent Voice's own tools this launch is due (apptools.NAMES), and the
+    #: revision of the person's choices it was started on; set by _app_take.
+    own_tools: tuple = ()
+    choices_rev: int = 0
+
     APP_SUPPORT = {
         "person": {
             "level": "enforced",
@@ -1744,6 +1798,10 @@ class ClaudeCode(Adapter):
             import crew_mcp
             servers.update(crew_mcp.servers(self.name, self.named, browser=self.browser_tools,
                                             caller=caller, fingerprint=fingerprint))
+        if self.own_tools and app is not None and not self.no_tools:
+            # Agent Voice's own tools for its job, only when one is due.
+            import app_mcp
+            servers.update(app_mcp.servers(self.name, self.named, caller, fingerprint))
         if self.guide_tools and not self.no_tools:
             # The Guide's point-at tools (W4), on its own flag.
             import tour_mcp
@@ -1803,7 +1861,8 @@ class ClaudeCode(Adapter):
         Then a missing, empty or malformed id, caller or fingerprint is not
         started at all (LaunchRefused): the hook would deny every tool for
         it anyway, and a turn that can do nothing should say so."""
-        from permission_hook import _FP_WORD, _ID_WORD, PERSON_CALLER
+        from callerword import parse
+        from permission_hook import _FP_WORD, _ID_WORD
         caller = self.caller if isinstance(self.caller, str) else None
         fingerprint = self.app_fingerprint if isinstance(self.app_fingerprint, str) else None
         if not caller and not fingerprint and not self._claimed():
@@ -1813,7 +1872,7 @@ class ClaudeCode(Adapter):
                 or not _FP_WORD.fullmatch(fingerprint):
             raise AppRefused("no-words", "Agent Voice did not start it: an application agent "
                              "needs its own id and the approval it is started under.")
-        if not caller or (caller != PERSON_CALLER and not _ID_WORD.fullmatch(caller)):
+        if not caller or parse(caller) is None:
             raise AppRefused("no-words", "Agent Voice did not start it: an application agent "
                              "is started only for someone, the person or an agent, and this "
                              "launch did not say who.")
@@ -1916,6 +1975,15 @@ class ClaudeCode(Adapter):
         self.desktop_tools = "desktop" in tools
         self.browser_tools = "browser" in tools
         self.crew_tools = spec.get("notes", "none") != "none"
+        # Agent Voice's own tools it is due for this caller (apptools), and
+        # which choices of the person's it was started on.
+        import apptools
+        try:
+            self.own_tools = tuple(apptools.due(spec, self.caller))
+        except apptools.NotRead as e:
+            raise AppRefused("not-current", f"Agent Voice did not start it: {e}; try "
+                             "again.") from None
+        self.choices_rev = (spec.get("settings") or {}).get("rev", 0)
         # Found servers and CLIs: each definition read now and handed only
         # when it hashes to the pin its approval holds (runtime.app_detected),
         # never the definition the daemon last handed the adapter.
@@ -1930,6 +1998,7 @@ class ClaudeCode(Adapter):
         return (self.model, self.effort, self.instructions, tuple(self.app_tools or ()),
                 tuple(self.app_skills or ()), bool(self.desktop_tools),
                 bool(self.browser_tools), bool(self.crew_tools),
+                tuple(self.own_tools), self.choices_rev,
                 json.dumps(self.detected_servers or {}, sort_keys=True, default=str),
                 tuple(getattr(self, "clis_on", ()) or ()), tuple(self.app_skill_roots or ()),
                 str(self.app_home or ""))
@@ -2062,7 +2131,11 @@ class ClaudeCode(Adapter):
         for name in lists["tools"]:
             if isinstance(name, str) and name in allowed:
                 continue
-            if isinstance(name, str) and name.startswith("mcp__") \
+            if isinstance(name, str) and name.startswith("mcp__agentvoice-app__"):
+                # Its own tools one by one: each passes the hook with no card.
+                if name[len("mcp__agentvoice-app__"):] in self.own_tools:
+                    continue
+            elif isinstance(name, str) and name.startswith("mcp__") \
                     and name[5:].split("__", 1)[0] in handed:
                 continue
             return Refusal("init-tool", f"Claude Code offered it a tool nobody approved "
@@ -2160,6 +2233,8 @@ class ClaudeCode(Adapter):
             out.append({"name": "agentvoice-desktop", "source": "agentvoice", "on": True})
         if self.crew_tools:
             out.append({"name": "agentvoice-crew", "source": "agentvoice", "on": True})
+        if self.own_tools:
+            out.append({"name": "agentvoice-app", "source": "agentvoice", "on": True})
         if self.guide_tools:
             out.append({"name": "agentvoice-tour", "source": "agentvoice", "on": True})
         for key in sorted(self.detected_servers or {}):
@@ -2425,7 +2500,7 @@ class ClaudeCode(Adapter):
         if not self._is_app():
             return Pump(proc, bg, self._hand_unprompted)
         if token:
-            INIT_MARKS.add(token, proc)
+            INIT_MARKS.add(token, proc, Launch(self.named, self.caller, self.app_fingerprint))
         pump = Pump(proc, bg, self._hand_unprompted,
                     check=lambda msg: self._init_refusal(msg, session),
                     refused=self._refused_between, token=token)
