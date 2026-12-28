@@ -393,8 +393,8 @@ def test_nothing_told_by_one_asker_reaches_another(w):
 def test_a_link_in_the_save_folder_leads_nowhere(w):
     """The manifest may write in both folders and the person picked one. A link
     of theirs from it to the other is masked in the box, so the agent can take
-    its name, for a folder or for a file. Mutations: go by the path as written
-    in _Saver.one, and follow links in _put."""
+    its name, for a folder or for a file. Two walls, either enough: _Saver.one
+    asks where the path leads, and _put follows no link. Mutation: both out."""
     s, docs = w.save, w.home / "Documents"
     w.spec["changes"] = [{"tool": "edit", "paths": ["~/Pictures/**", "~/Documents/**"]}]
     (s / "sub").mkdir()
@@ -469,8 +469,7 @@ def test_boxes_share_nothing_of_the_kernels(w):
 def test_no_name_kept_back_is_listed(w):
     """Neither other askers' files nor places on a list, there or not. An
     overlay shows its marks in a folder it has only in the upper layer.
-    Mutations: mark `others` in the folder an asker writes in, or drop
-    first_missing."""
+    Mutation: drop first_missing."""
     s = w.save
     w.shared.append("~/Pictures/save/not-yet/tax-fraud/case.txt")
     w.asked("sora", [("a", f"mkdir -p {s}/divorce/lawyer; echo x > {s}/divorce/lawyer/f.txt")])
