@@ -69,6 +69,17 @@ def _value(part, value) -> str:
         return plain(value)
 
 
+def _loose(agent, may) -> list[dict]:
+    """Its rules that let it do more than its settings file does by itself."""
+    if not may:
+        return []
+    import appsettings
+    least, named = hold._defaults(agent.page), hold._named(agent.page)
+    return [{"key": named[p]["key"], "label": appsettings.plain_label(named[p]["label"]),
+             "was": _value(named[p], least[p]), "value": _value(named[p], v)}
+            for p, v in may.items() if hold._looser(p, least[p], v)]
+
+
 def row(agent, entry, choices, judged, page: bool) -> dict:
     """One agent's `hold`. `entry` is its saved approval, `judged` None when
     there is none to hold."""
@@ -79,13 +90,8 @@ def row(agent, entry, choices, judged, page: bool) -> dict:
     if not page:
         return out
     level = entry.get("level")
-    may, rules = hold.powers(agent.page, choices), []
-    if may:
-        import appsettings
-        least, named = hold._defaults(agent.page), hold._named(agent.page)
-        rules = [{"key": named[p]["key"], "label": appsettings.plain_label(named[p]["label"]),
-                  "value": _value(named[p], v)}
-                 for p, v in may.items() if hold._looser(p, least[p], v)]
+    rules = [{k: r[k] for k in ("key", "label", "value")}
+             for r in _loose(agent, hold.powers(agent.page, choices))]
     out.update(digest=judged.digest, level=level if level in hold.LEVELS else "ask", rules=rules,
                changes=[_app_row(r, agent.page) for r in judged.changes])
     return out
@@ -169,7 +175,14 @@ def changes(cfg, now=None) -> list[dict]:
             agent = now.view.listing.get(slot[1])
             who = slot[1]
             name = plain((agent.manifest or {}).get("name") or who, 60) if agent else who
-            for r in more.changes:
+            told = list(more.changes)
+            loose = _loose(agent, now.powers(who)) if agent and any(
+                r["what"] == "approval" and r["power"] == "" and r["was"] is None for r in told) else []
+            for r in loose:
+                out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
+                            "stops": True, "confirm": True,
+                            **_words("app", f"Rule: {r['label']}", r["was"], r["value"])})
+            for r in told:
                 said = _app_row(r, agent.page if agent else None)
                 label = {"approval": "Approval", "level": "Permission level", "files": "Its files",
                          "program": "What it runs on", "tools": "Its tools",

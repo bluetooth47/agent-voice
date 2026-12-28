@@ -199,7 +199,6 @@ Rectangle {
           Flow {
             width: parent.width
             spacing: Style.space(14)
-            visible: box.groups.length > 1 || !box.first
             TextLink {
               objectName: "heldConfirm:" + group.g.who
               visible: box.groups.length > 1 && box.grantsOf(group.g.rows, true).length > 0
@@ -209,6 +208,16 @@ Rectangle {
               foreground: box.s.foreground
               accent: box.s.accent
               onActivated: box.send("confirm", group.g.rows)
+            }
+            // Confirmed by its own switch, beside the whole warning.
+            TextLink {
+              objectName: "heldSwitch:" + group.g.who
+              visible: group.g.rows.some(function(r) { return r.confirm !== true })
+              text: "Read its warning first"
+              accessibleName: "Open the switch that lets your agents ask " + group.g.name + ", and its warning"
+              foreground: box.s.foreground
+              accent: box.s.accent
+              onActivated: box.s.goTo("appagents", group.g.who, "")
             }
             TextLink {
               objectName: "heldUndo:" + group.g.who

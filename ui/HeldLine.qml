@@ -1,0 +1,52 @@
+import QtQuick
+import Quickshell.Io
+import qs.Commons
+
+// On a page whose settings can be held (daemon/hold.py): one line, there only
+// while something of `kinds` (and of `who`, when given) waits for the person,
+// with the way to the list where it is confirmed. What the page's own controls
+// show is what is saved, so this says that some of it does not count yet.
+//
+//   HeldLine { s: page.s; kinds: ["link", "quarantine"] }
+AppNotice {
+  id: line
+
+  // The held rows' `kind`; empty is every kind.
+  property var kinds: []
+  // An agent's id ("main" for the main agent); "" is everybody's. What is for
+  // every agent ("*") is always shown.
+  property string who: ""
+
+  property var held: null
+  readonly property var mine: (held && Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
+    return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0)
+           && (line.who === "" || r.who === line.who || r.who === "*")
+  })
+
+  objectName: "heldLine"
+  words: held === null || mine.length === 0 ? ""
+         : held.state === "first" || held.state === "lost"
+         ? "What is shown here doesn't count until you have confirmed what your agents may do."
+         : "Some of this was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
+  action: "Look at it"
+  onActed: s.goTo("appagents", "", "")
+
+  function read() { if (!reader.running) { reader.out = ""; reader.running = true } }
+  Component.onCompleted: read()
+  Connections {
+    target: line.s.store
+    function onCfgChanged() { again.restart() }
+  }
+  // The daemon needs a moment to have seen a change too.
+  Timer { id: again; interval: 600; onTriggered: line.read() }
+  Process {
+    id: reader
+    property string out: ""
+    command: ["agentvoice", "app", "held", "--json", "--page"]
+    stdout: StdioCollector { onStreamFinished: reader.out = String(text) }
+    // Nothing readable came back: what was read before stays.
+    onRunningChanged: if (!running) Qt.callLater(function() {
+      try { line.held = JSON.parse(reader.out) } catch (e) {}
+    })
+  }
+}

@@ -1,0 +1,58 @@
+{
+ "what": "agentvoice app confirm: one JSON line in, one out (hold.request). tests/test_hold.py runs each.",
+ "requests": [
+  {
+   "op": "about-to",
+   "key": "mainTools",
+   "was": {},
+   "now": {
+    "desktop": "on"
+   }
+  },
+  {
+   "op": "confirm",
+   "grants": [
+    {
+     "id": "link:theo>sora",
+     "digest": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "op": "undo",
+   "grants": [
+    {
+     "id": "tool:main:desktop",
+     "digest": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  }
+ ],
+ "answers": [
+  {
+   "ok": true,
+   "said": ""
+  },
+  {
+   "ok": true,
+   "said": "Confirmed."
+  },
+  {
+   "ok": true,
+   "said": "Undone.",
+   "write": {
+    "mainTools": {}
+   }
+  },
+  {
+   "ok": false,
+   "code": "stale",
+   "why": "It changed since this page read it. Look again, then confirm it."
+  },
+  {
+   "ok": false,
+   "code": "off",
+   "why": "Turn Agent Voice on first: it saves these settings."
+  }
+ ]
+}
