@@ -63,7 +63,7 @@ Rectangle {
   implicitHeight: shown ? inside.implicitHeight + inside.y * 2 : 0
   height: implicitHeight
   radius: Style.cornerRadius
-  color: framed ? Commons.Util.alpha(s.accent, 0.08) : "transparent"
+  color: framed ? Commons.Util.alpha(s.accent, 0.05) : "transparent"
   border.width: framed ? 1 : 0
   border.color: Commons.Util.alpha(s.accent, 0.5)
   Accessible.role: Accessible.AlertMessage
@@ -84,9 +84,11 @@ Rectangle {
     }
     AppText { objectName: "proposalTitle"; s: card.s; font.pixelSize: Style.font.body; font.bold: true; text: card.title }
     AppText {
+      // The words in the text colour, which every theme keeps readable; the
+      // theme's red is too faint on the tint for something this small.
       objectName: "proposalLoosens"
       s: card.s
-      tone: "alert"
+      font.bold: true
       text: card.loosens ? "⚠ This lets " + card.who + " do more than it can now. You are asked twice." : ""
     }
 
@@ -140,7 +142,7 @@ Rectangle {
                 width: row.wide ? row.width * 0.42 : row.width
                 spacing: Style.space(2)
                 AppText { s: card.s; text: String(row.modelData.label) }
-                AppText { s: card.s; tone: "alert"; text: row.modelData.loosens === true ? "⚠ lets it do more" : "" }
+                AppText { s: card.s; font.bold: true; text: row.modelData.loosens === true ? "⚠ lets it do more" : "" }
               }
               Column {
                 id: values
@@ -183,9 +185,9 @@ Rectangle {
     AppText {
       objectName: "proposalWhy"
       s: card.s
-      tone: "alert"
+      font.bold: true
       text: !card.shown ? ""
-            : card.sure ? "Really let " + card.who + " do more than it can now?"
+            : card.sure ? "⚠ Really let " + card.who + " do more than it can now?"
             : !card.s.mayAllow && !card.s.answered ? "It can't be changed from here: " + String(card.request.why || "this card was not handed to the Agent Voice panel") + "."
             : card.s.answerFailed ? card.s.answerNote : ""
     }
