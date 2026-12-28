@@ -1360,6 +1360,7 @@ def test_every_choice_that_is_dropped_is_named_and_one_agents_trouble_drops_no_o
 
 @needs_node
 def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
+    a = _agent()
     A = dict(_entry(1, 1), id="agent-a", level="edits")
     rows = [_granted_row(dict(A, level="ask"), asks={"level": "edits"})]           # Edits is on its way, the listing behind
     got = approve_js("page.s.store.queue = [{ key: 'appAgentApprovals' }]; setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)
@@ -1387,6 +1388,11 @@ def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
     got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; page.savedNow = function() { return page.approvals; };"
                      " setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)
     assert [e["level"] for e in got["puts"][-1][1]] == ["ask"] and got["warning"] == ""
+    # Approved elsewhere and not listed yet: never left out of the list for it.
+    c = {"id": "web-agent", "fingerprint": FINGERPRINT_A, "level": "ask", "listen": True}
+    got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; page.savedNow = function() { return page.approvals.concat([" + json.dumps(c) + "]); };"
+                     " setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows + [a])
+    assert got["puts"] == [] and "Not saved" in got["warning"]
     # A file that cannot be read, or an agent revoked while a write is queued: nothing is guessed, and it is said.
     got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; page.savedNow = function() { return null; };"
                      " setLevel('agent-a', 'edits', 'ask'); leave();", approvals=[A], report_rows=rows)

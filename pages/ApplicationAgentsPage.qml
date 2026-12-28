@@ -452,6 +452,15 @@ Column {
         page.edits = []
         list = []
       }
+      // One approved for the files it has now that the listing does not show yet:
+      // liveList would leave it out, so nothing is sent.
+      if (list.some(function(e) {
+            var r = e ? page.rowOf(e.id) : null
+            return r !== null && r.state === "unapproved" && e.fingerprint === r.fingerprint
+                   && (page.settling === null || page.settling.id !== e.id) })) {
+        out.push(page.notSaved(page.edits) + " Another approval was still being read.")
+        page.edits = []
+      }
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint) { lost.push(x); return }
