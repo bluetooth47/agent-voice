@@ -286,7 +286,7 @@ ShellRoot {
       running: overlay.mode === "clicks" && overlay.store.loaded
       onTriggered: {
         var pg = overlay.appPage()
-        if (!pg || pg.report === null) return
+        if (overlay.done || ((!pg || pg.report === null) && overlay.cstep < 13)) return
         if (overlay.cstep === 0) {
           if (pg.chosen !== "memo-agent") { pg.pick("memo-agent"); return }
           var row = pg.rows.filter(function(r) { return r.id === "memo-agent" })[0]
@@ -326,6 +326,16 @@ ShellRoot {
         } else if (overlay.cstep === 11) {
           overlay.check(overlay.writes.indexOf("agentvoice app remove memo-agent") >= 0, "Remove ran agentvoice app remove memo-agent")
           overlay.check(overlay.named("appcard:memo-agent") !== null, "and the preview's stub moved no folder (it only logs)")
+        } else if (overlay.cstep === 12) {
+          // Left with the second of two choices still waiting its turn.
+          if (pg.waitWhy() !== "" || pg.pendingRevokes().length > 0) { overlay.cstep-- } else {
+            pg.setLevel("memo-agent", "edits", "edits")
+            pg.setLevel("memo-agent", "edits", "ask")
+            overlay.goTo("overview", "", "")
+          }
+        } else if (overlay.cstep === 14) {
+          var kept = overlay.store.cfg.appAgentApprovals.filter(function(e) { return e.id === "memo-agent" })[0]
+          overlay.check(kept && kept.level === "ask" && overlay.folders.appWarning === "", "the last choice is saved though the page was left: " + (kept ? kept.level : "gone") + overlay.folders.appWarning)
           overlay.finishAll()
         }
         overlay.cstep++
