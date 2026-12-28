@@ -9,7 +9,7 @@
 //     --out /tmp/me/p --wait 5 --arg page:item proposal
 //
 // PREVIEW_ARG is WHERE:CARD[:DO]. WHERE: page, prompt. CARD: item (a watch, the
-// contract's own example), plain, loosens, list, long, unverified. DO: nothing,
+// contract's own example), plain, loosens, list, long, odd, unverified. DO: nothing,
 // or yes, first (one click), sure (loosens: the two clicks), no, failed (a yes that is refused),
 // close (the page closed on it), keys (Tab reaches the no and not the yes),
 // other (a card of another kind while the page is open).
@@ -61,6 +61,11 @@ ShellRoot {
         c.changes = [{ key: "lookIn", label: "Look in", was: "", now: "", loosens: false, added: [], removed: ["~/Pictures"] },
                      { key: "neverTouch", label: "Never touch", was: "", now: "", loosens: true,
                        added: ["~/Documents/taxes, 2026"], removed: ["~/Projects/old-client"] }]
+      }
+      if (which === "odd") {
+        c.said = "Put green first, and start quiet hours at ten."
+        c.changes = [{ key: "words", label: "Words it looks for first", was: "", now: "", loosens: false, added: ["green"], removed: [], order: ["green", "red", "blue"] },
+                     { key: "quiet", label: "Quiet from", was: "23:00 to 07:00", now: "22:00 to 07:00", loosens: false, off: "Quiet hours" }]
       }
       if (which === "long") {
         var many = []

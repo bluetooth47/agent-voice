@@ -1397,7 +1397,7 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         if one is None:
             return no("no-item")
         parts, had, rev = settable(ctx.page, per_item=True), one["values"], one["rev"]
-        mark, label = [c.mark, got.mark], one["label"]
+        mark, label = [c.mark, got.mark], _which(one, got.items)
     why = _values_problem(req["values"], parts, ctx, had)
     if why:
         return no("bad-value", why)
@@ -1405,6 +1405,13 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
     if not values:
         return no("bad-value", "They are set that way already.")
     rows = [_change_row(ctx, parts[k], had.get(k), v) for k, v in values.items()]
+    for row in rows:
+        gate = parts[row["key"]].get("needs")
+        if gate and {**had, **values}.get(gate) is not True:
+            row["off"] = parts[gate]["label"]       # saved, and counts for nothing until then
+        if row["was"] == row["now"] and not any(row.get(k) for k in ("added", "removed", "order")):
+            return no("bad-value", f"{row['label']}: what would change can't be shown on a card. "
+                                   "It can be changed on its page.")
     if len(json.dumps([rows, label], ensure_ascii=False)) > PROPOSAL_TEXT_MAX:
         return no("too-big", "That is too much to show on one card. It can be changed on its page.")
     if any(appagents._first_ignorable(t) is not None or not t.isprintable() for t in _strings(rows)):
@@ -1428,20 +1435,48 @@ def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
     if part["part"] in _LISTS:
         # One by one: a name with a comma in it reads as two in `was` and `now`.
         def said(one):
-            return " | ".join(one) if isinstance(one, list) else \
-                one.split("@")[0] if part["part"] == "note-list" else one
-        row["added"] = [said(v) for v in now if v not in was]
+            if isinstance(one, list):       # a table's row, each cell by its column
+                return ", ".join(f"{c['label']}: {json.dumps(v, ensure_ascii=False)}"
+                                 for c, v in zip(part["columns"], one))
+            return one.split("@")[0] if part["part"] == "note-list" else one
+        new = [v for v in now if v not in was]
+        row["added"] = [said(v) for v in new]
         row["removed"] = [said(v) for v in was if v not in now]
+        if [v for v in was if v in now] + new != list(now):
+            row["order"] = [said(v) for v in now]   # not only longer or shorter
     return row
 
 
+def _which(item: dict, live: list) -> str:
+    """The watch a card is about, told apart from every other one: a file by its
+    whole path, and any two that still read alike by their ids."""
+    def said(one):
+        path = one["target"].get("path") if one["kind"] == "file" else None
+        return f"{one['label']} ({path})" if isinstance(path, str) else one["label"]
+    mine = said(item)
+    return f"{mine} ({item['id']})" if sum(said(i) == mine for i in live) > 1 else mine
+
+
 def _place_words(ctx: _Ctx, part: dict, value) -> str:
-    """words(), with an agent's place for notes by the name the page gives it."""
-    if part.get("from") == "note-places":
-        import appreport
-        return next((s["label"] for s in appreport.place_source(ctx.cfg) if s["id"] == value),
-                    words(part, value))
-    return words(part, value)
+    """words() for a card, where two values must never read alike: text in
+    quotes, a choice whose name another shares with its id, a schedule with no
+    days with its time; and an agent's place for notes by its name on the page."""
+    kind, said = part["part"], words(part, value)
+    if kind in ("choice", "menu"):
+        options = part.get("options", ())
+        if part.get("from") == "note-places":
+            import appreport
+            options = appreport.place_source(ctx.cfg)
+        mine = [o["label"] for o in options if o["id"] == value]
+        if not mine:
+            return said
+        return f"{mine[0]} ({value})" if [o["label"] for o in options].count(mine[0]) > 1 \
+            else mine[0]
+    if kind == "text":
+        return f"“{value}”" if value else "nothing"
+    if kind == "schedule" and not value["days"]:
+        return f"never (time kept: {value['at']})"
+    return said
 
 
 def _strings(value):

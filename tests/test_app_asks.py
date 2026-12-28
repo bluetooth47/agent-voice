@@ -592,7 +592,7 @@ def test_one_at_a_time_to_the_same_agent_and_six_a_minute(ask):
         a.begin()
         assert running(d)
         ok, text = a()
-        assert ok is False and "already asking" in text
+        assert ok is False and "question open" in text and "wait" not in text
         d.gate.set()
         a.done()
         d.gate = None

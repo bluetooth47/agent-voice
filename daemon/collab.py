@@ -3862,7 +3862,8 @@ class Runtime:
                     "until it can be heard."), "locked"
         if any(t is not task and t.ask is not None and t.frm == task.frm and t.to == task.to
                and t.parent == task.parent for t in self.board.open()):
-            return f"You are already asking {T}; wait for its answer.", "open-tasks"
+            return (f"You already have a question open with {T}, so this one was not "
+                    f"sent."), "open-tasks"
         stuck = self._stuck_line(task.to)
         return (stuck, "stuck") if stuck else ("", "")
 

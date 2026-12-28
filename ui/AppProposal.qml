@@ -55,6 +55,8 @@ Rectangle {
     function each(verb, list) { for (var i = 0; list && typeof list !== "string" && i < list.length; i++) out.push({ verb: verb, value: String(list[i]) }) }
     each("Remove", row.removed)
     each("Add", row.added)
+    // The new order too, when more changes than the ends of the list.
+    for (var i = 0; row.order && i < row.order.length; i++) out.push({ verb: "Then " + (i + 1), value: String(row.order[i]) })
     return out
   }
 
@@ -124,6 +126,7 @@ Rectangle {
               + (parts.length > 0 ? parts.map(function(p) { return p.verb + " " + p.value }).join(", ")
                                   : "now " + modelData.was + ", then " + modelData.now)
               + (modelData.loosens === true ? ". This lets it do more." : "")
+              + (modelData.off ? ". Has no effect while " + modelData.off + " is off." : "")
 
             Rectangle {
               visible: row.index > 0
@@ -143,6 +146,7 @@ Rectangle {
                 spacing: Style.space(2)
                 AppText { s: card.s; text: String(row.modelData.label) }
                 AppText { s: card.s; font.bold: true; text: row.modelData.loosens === true ? "⚠ lets it do more" : "" }
+                AppText { s: card.s; tone: "dim"; text: row.modelData.off ? "Has no effect while “" + row.modelData.off + "” is off" : "" }
               }
               Column {
                 id: values

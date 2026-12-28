@@ -155,7 +155,7 @@ def test_the_card_has_the_frozen_shape_for_a_watch(talk, tmp_path):
         want = FIX["card"]
         assert set(want) <= set(card)
         assert card["changes"] == want["changes"]
-        assert card["item"] == item["id"] and card["itemLabel"] == item["label"]
+        assert card["item"] == item["id"] and card["itemLabel"] == f"x ({seen})"
         (ok, _), told = t.answer(card)
         assert ok and told["said"] == FIX["answered"]["said"]
         assert set(told["undo"]) == set(FIX["answered"]["undo"])
@@ -185,6 +185,73 @@ def test_a_note_and_a_place_are_named_as_the_page_names_them(talk, monkeypatch):
         note, place = t.card({"mayChange": ["crew-demo@17"], "newNotes": "sora"})["changes"]
     assert note["added"] == ["crew-demo"] and note["removed"] == [] and note["loosens"] is True
     assert (place["was"], place["now"]) == ("Communal", "Sora’s notes")
+
+
+# --- no two changes read alike (Codex's round) ---------------------------------------------------
+
+def _watched(tmp_path, *names):
+    out = []
+    for n in names:
+        (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / n).write_text("x")
+        out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "you")[0])
+    return out
+
+
+def test_two_watches_of_the_same_name_are_told_apart(talk, tmp_path, monkeypatch):
+    one, two = _watched(tmp_path, "one/status.log", "two/status.log")
+    fp = w2.fp(talk.world, WATCHER)
+    said = [appsettings.propose(WATCHER, fp, {"stuckAfter": 20}, i["id"])["itemLabel"]
+            for i in (one, two)]
+    assert said == [f"status.log ({tmp_path}/{n}/status.log)" for n in ("one", "two")]
+    alike = [{**i, "kind": "session", "target": {"program": "codex", "id": "x"}}
+             for i in (one, two)]
+    assert appsettings._which(alike[0], alike) == f"status.log ({one['id']})"
+
+
+def test_a_setting_that_counts_for_nothing_now_says_so(talk, tmp_path):
+    (one,) = _watched(tmp_path, "x")
+    fp = w2.fp(talk.world, WATCHER)
+    (row,) = appsettings.propose(WATCHER, fp, {"quiet": ["22:00", "07:00"]}, one["id"])["rows"]
+    assert row["off"] == "Quiet hours"
+    rows = appsettings.propose(WATCHER, fp, {"quiet": ["22:00", "07:00"], "quietOn": True},
+                               one["id"])["rows"]
+    assert not any("off" in r for r in rows)
+
+
+OPTIONS = [{"id": "a", "label": "Compact"}, {"id": "b", "label": "Compact"},
+           {"id": "c", "label": "Wide"}]
+COLUMNS = [{"id": "n", "label": "Name"}, {"id": "p", "label": "Place"}]
+
+
+@pytest.mark.parametrize("part,values", [
+    ({"part": "text"}, ["", "nothing", "“nothing”", " nothing"]),
+    ({"part": "schedule"}, [{"days": [], "at": "08:00"}, {"days": [], "at": "09:00"},
+                            {"days": ["mon"], "at": "08:00"}]),
+    ({"part": "choice", "options": OPTIONS}, ["a", "b", "c"]),
+    ({"part": "text-list"}, [["red", "blue", "green"], ["blue", "green", "red"], ["red"],
+                             ["red, blue"], ["blue", "red"], ["red", "blue", "red"], []]),
+    ({"part": "table", "columns": COLUMNS}, [[["Ann | Beth", "C"]], [["Ann", "Beth | C"]],
+                                             [['Ann", Place: "C', "D"]], [["Ann", "C"]], []])])
+def test_different_values_never_read_alike(part, values):
+    """From each value to each other one: what the card draws is different."""
+    part = {"key": "k", "label": "K", **part}
+    for was in values:
+        seen = []
+        for now in values:
+            if now == was:
+                continue
+            row = appsettings._change_row(None, part, was, now)
+            lines = [row.get(k) for k in ("removed", "added", "order")]
+            seen.append(json.dumps(lines if any(lines) else [row["was"], row["now"]]))
+        assert len(set(seen)) == len(seen), (was, seen)
+
+
+def test_what_would_read_the_same_is_not_put_on_a_card(talk, monkeypatch):
+    monkeypatch.setattr(appsettings, "_place_words", lambda *a: "same")
+    with Talking(talk) as t:
+        ok, text = t({"answers": 5})
+    assert ok is False and "can't be shown" in text and cards.LOCAL_DESK.summoned == []
 
 
 # --- the agent's words go nowhere -----------------------------------------------------------------
