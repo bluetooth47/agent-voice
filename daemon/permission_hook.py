@@ -155,9 +155,13 @@ APP_TOOLS = {"index_search", "watch_add", "watch_list", "watch_stop", "ask_app",
 #: light a control or put a proposed value on screen and change nothing --
 #: a setting changes only on the person's own click -- and the daemon judges
 #: each (only the Guide's own turn, never over a card or a lock), so they
-#: are allowed at every level, Read-only included.
+#: are allowed at every level, Read-only included. `guide_search` reads a
+#: fixed list of Agent Voice's own guides (guide_search.py). For the Guide
+#: only: nobody else is handed the server, and decide() refuses its names to
+#: any other id.
 TOUR_PREFIX = "mcp__agentvoice-tour__"
-TOUR_TOOLS = {"targets", "show", "clear", "offer", "covered"}
+TOUR_TOOLS = {"targets", "show", "clear", "offer", "covered", "guide_search"}
+TOUR_DENIED = "Only the guide has this tool. Nothing was run."
 
 #: The Guide (walkthrough plan W5): a temporary agent that explains and
 #: points. Held to reading by refusal, never by a question: a card it raised
@@ -4725,9 +4729,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # Its name, its rules and its places were judged above.
         return "allow", ""
 
-    tour = tool_name[len(TOUR_PREFIX):] if tool_name.startswith(TOUR_PREFIX) else ""
-    if tour in TOUR_TOOLS:
-        return "allow", ""
+    if tool_name.startswith(TOUR_PREFIX):
+        if _named() == GUIDE_ID and tool_name[len(TOUR_PREFIX):] in TOUR_TOOLS:
+            return "allow", ""
+        return "deny", TOUR_DENIED
 
     # Allowed wholesale for this conversation, from the prompt. Like
     # "trusted", it covers everything, credentials included -- that is what
