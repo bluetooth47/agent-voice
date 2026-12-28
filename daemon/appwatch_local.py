@@ -7,9 +7,9 @@ import stat
 import struct
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import appsettings
+import callerword
 import paths
 
 
@@ -290,32 +290,42 @@ def spellings(path):
     yield str(here)
 
 
-def path_allowed(cfg, spec, path):
+def caller_word(cfg, by):
+    """Who a watch works for, as sets_for reads it: an application agent that
+    asked brings its own rules, which only a chain word says."""
+    if by == "you":
+        return callerword.PERSON
+    if by == "main":
+        return by                       # the main agent: no rules of its own
+    asker = cfg.agent_by_id(by)
+    if not isinstance(asker, dict):
+        raise Pause("whoever asked for it can't be checked now")
+    return f"{by}+{callerword.PERSON}" if asker.get("kind") == "app" else by
+
+
+def path_allowed(cfg, spec, path, by):
     import apprules
     import exclusions
     import permission_hook
 
-    never = cfg["neverTouch"]
-    if not cfg.settings_readable() or not isinstance(never, list) or any(
-            not isinstance(p, str) or not (p.startswith(("/", "~/")) or p == "~")
-            or (p != "/" and appsettings.path_problem(p)) for p in never):
-        raise Pause("can't read the Never touch list")
-    roots = [*never, str(paths.DATA_DIR), str(paths.CONFIG_DIR)]
-    denied = [Path(f) for p in roots for f in appsettings.forms(p)]
-    rules = spec["settings"]["rules"]
+    # Its own rules, an asking agent's and the shared "never touch" list.
+    sets, why = apprules.sets_for(cfg, spec, caller_word(cfg, by))
+    if why:
+        raise Pause(why)
+    denied = [Path(f) for p in (paths.DATA_DIR, paths.CONFIG_DIR) for f in appsettings.forms(str(p))]
     permission_hook._start_clock()
     for p in dict.fromkeys(spellings(path)):
         inp = {"file_path": p}
         if any(permission_hook.private_store_check("Read", inp)) or any(
                 Path(f).is_relative_to(base) for f in appsettings.forms(p) for base in denied):
-            raise Pause("this file is private or on the Never touch list")
+            raise Pause("this file is private")
         if spec["excludedPaths"] and not exclusions.judge_path(p, spec["ignoreFile"] or None).allowed:
             raise Pause("this file is excluded")
-        if rules:
-            ctx = SimpleNamespace(spec=spec, cwd=os.getcwd(), tool="Read", tool_input=inp,
-                                  opened=lambda path: False)
-            if apprules.judge([rules], "watch", [p], ctx) != "":
-                raise Pause("the file rules do not allow this watch")
+    if any(map(apprules.restricts, sets)):
+        ctx = apprules.Ctx(spec, os.getcwd(), "Read", {"file_path": path})
+        why = apprules.judge(sets, "watch", [path], ctx)
+        if why:
+            raise Pause(f"the file rules do not allow this watch: {why}")
 
 
 def signature(path):

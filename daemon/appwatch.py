@@ -98,8 +98,9 @@ def status(agent_id):
     return {"items": out}
 
 
-def judge(cfg, agent, kind, target=None, read=None):
-    """`read`: this cycle's reading of the agents. Reading one fingerprints its
+def judge(cfg, agent, kind, by, target=None, read=None):
+    """`by`: who asked for the watch, "you" or an agent's id.
+    `read`: this cycle's reading of the agents. Reading one fingerprints its
     files, so it is done once for all its watches; a delivery reads afresh."""
     if read is None:
         spec = cfg.agent_by_id(agent)
@@ -121,8 +122,8 @@ def judge(cfg, agent, kind, target=None, read=None):
         raise Pause("this kind of watch isn't allowed now")
     if kind == "file" and target:
         try:
-            local.bounded(("allowed", target["path"]),
-                          lambda: local.path_allowed(cfg, spec, target["path"]))
+            local.bounded(("allowed", agent, by, target["path"]),
+                          lambda: local.path_allowed(cfg, spec, target["path"], by))
         except Pause:
             raise
         except Exception:
@@ -282,9 +283,9 @@ class Engine:
             if saved.items(agent_id).state != "ok":
                 raise Pause("its list of watches can't be read")
             kind = args["kind"]
-            judge(runtime.Config(), agent_id, kind)
+            judge(runtime.Config(), agent_id, kind, by)
             t = resolve(self, args)
-            pictures = judge(runtime.Config(), agent_id, kind, t)
+            pictures = judge(runtime.Config(), agent_id, kind, by, t)
             if kind == "file":
                 t["initial"] = local.bounded(("info", t["path"]),
                                              lambda: local.file_info(t["path"]))
@@ -342,7 +343,7 @@ class Engine:
             return None
         try:
             item = next(i for i in saved.items(agent_id).items if i["id"] == item_id)
-            judge(runtime.Config(), agent_id, item["kind"], item["target"])
+            judge(runtime.Config(), agent_id, item["kind"], item["by"], item["target"])
             results = [send(self.world, c, "test", "Something needs you")
                        for c in ("desktop", "phone") if item["values"][c]]
             if results and not any(results):
@@ -413,7 +414,7 @@ class Engine:
                 continue
             if item not in saved.items(agent).items:
                 return
-            pictures = judge(runtime.Config(), agent, item["kind"], item["target"])
+            pictures = judge(runtime.Config(), agent, item["kind"], item["by"], item["target"])
             if item["kind"] == "session":
                 sessions.verify(item["target"], m)
             if item["kind"] == "window":
@@ -455,7 +456,7 @@ class Engine:
         try:
             if "cfg" not in cycle:
                 cycle["cfg"] = runtime.Config()
-            pictures = judge(cycle["cfg"], agent, kind, item["target"],
+            pictures = judge(cycle["cfg"], agent, kind, item["by"], item["target"],
                              cycle.setdefault("agents", {}))
             if kind == "window":
                 self.unlocked()
