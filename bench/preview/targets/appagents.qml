@@ -124,6 +124,12 @@ ShellRoot {
       command: ["sh", "-c", "cat \"$PREVIEW_WRITES\" 2>/dev/null"]
       stdout: StdioCollector { onStreamFinished: overlay.writes = text }
     }
+    property string confirms: ""
+    Process {
+      id: confirmsReader
+      command: ["sh", "-c", "cat \"${PREVIEW_WRITES%.writes}.confirms\" 2>/dev/null"]
+      stdout: StdioCollector { onStreamFinished: overlay.confirms = text }
+    }
     property var keys: null
     function key(k) {
       if (!overlay.keys) overlay.keys = Qt.createQmlObject("import QtTest; TestEvent {}", overlay.pageScroll.contentItem)
@@ -324,7 +330,12 @@ ShellRoot {
           overlay.named("remove:memo-agent").confirm()
         } else if (overlay.cstep === 10) {
           writesReader.running = true
+          confirmsReader.running = true
         } else if (overlay.cstep === 11) {
+          // What the daemon was told: the Approve is said to be one, the choices after it are not.
+          var said = overlay.confirms.trim().split("\n").map(function(l) { return JSON.parse(l) }).filter(function(r) { return r.key === "appAgentApprovals" })
+          overlay.check(said.length >= 2 && JSON.stringify(said[0].approve) === '["memo-agent"]', "Approve is announced as an approval of memo-agent: " + JSON.stringify(said.map(function(r) { return r.approve || null })))
+          overlay.check(said.slice(1).every(function(r) { return !("approve" in r) }), "and no choice made after it is")
           overlay.check(overlay.writes.indexOf("agentvoice app remove memo-agent") >= 0, "Remove ran agentvoice app remove memo-agent")
           overlay.check(overlay.named("appcard:memo-agent") !== null, "and the preview's stub moved no folder (it only logs)")
         } else if (overlay.cstep === 12) {

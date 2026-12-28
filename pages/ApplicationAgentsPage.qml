@@ -226,8 +226,9 @@ Column {
     if (keepId !== undefined) {
       var kept = live.filter(function(e) { return e.id === keepId })[0]
       page.settling = { id: keepId, fingerprint: kept ? kept.fingerprint : "", serial: page.listingSerial }
-    }
-    page.s.put("appAgentApprovals", live)
+      // Said to be an approval. No other write is one, whatever it holds.
+      page.s.putApproval(live, keepId)
+    } else page.s.put("appAgentApprovals", live)
     return true
   }
 

@@ -277,9 +277,8 @@ def test_a_server_switched_on_is_asked_about_below_trusted(settings, monkeypatch
     monkeypatch.setattr(hook, "_settings", lambda: ("ask", None))
     settings(sharedTools={"mcp:github": "on:" + FP})
     seen = {}
-    cardhelp.peek(card_desk, seen)
-    monkeypatch.setattr(hook, "TIMEOUT", 0.3)
-    assert hook.decide("mcp__github__create_issue", {"title": "x"})[0] == "deny"   # nobody answered
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
+    assert hook.decide("mcp__github__create_issue", {"title": "x"})[0] == "deny"
     assert seen["tool"] == "mcp__github__create_issue"
 
 

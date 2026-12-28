@@ -152,6 +152,9 @@ VIA_PIECE = {"EndpointEditor": ("endpointUrl", "endpointModel", "endpointIsAgent
 # through AgentFolders' saveAgents. The popup's voice picker is the
 # documented exception (module docstring); its level picker went in M3.
 OUTSIDE_WRITERS: dict[tuple[str, str], set[str]] = {
+    # Approve on the Application agents page, said to be one; its one caller is
+    # held by test_only_an_approve_is_said_to_be_one.
+    ("Settings.qml", "function putApproval"): {"appAgentApprovals"},
     ("Settings.qml", "function assignVoice"): {"voice", "voiceAgents", "field:voice"},
     # One field of one agent's entry, for the tab that names the field
     # (_field_writers reads the field at each call).

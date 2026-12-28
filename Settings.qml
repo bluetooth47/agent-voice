@@ -194,6 +194,9 @@ Item {
   function put(key, value) { store.set(key, value) }
   // What comes out of a file and not from the person's own click (the trash).
   function putFromFile(key, value) { store.set(key, value, true) }
+  // The Approve button of the application agent `id`, and nothing else ever:
+  // this is what makes it an approval (ui/SettingsStore.qml).
+  function putApproval(list, id) { store.set("appAgentApprovals", list, false, [id]) }
   function changed(key) { return !store.isDefault(key) }
   function resetKey(key) { store.reset(key) }
   // The main agent's settings that are kept by program, in three maps

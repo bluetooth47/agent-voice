@@ -50,6 +50,7 @@ def py_size(value) -> int:
 
 WRITE_FORM = re.compile(
     r"""(?:\b(?:put|setter|_bar_set|bar_set|set_setting|write\w*)\s*\(\s*["']appAgentApprovals["']"""
+    r"""|\bset\(\s*["']appAgentApprovals["']"""
     r"""|writes\.append\(\(\s*["']appAgentApprovals["']"""
     r"""|["']set["'][^\n]*["']appAgentApprovals["']"""
     r"""|bar\s+set\s+\S+\s+appAgentApprovals)""")
@@ -59,6 +60,7 @@ WRITE_FORM = re.compile(
 # revoke (which only removes an entry, under its lock), and the preview seed
 # that fills a scratch copy.
 WRITERS = {("pages/ApplicationAgentsPage.qml", "writeApprovals"),
+           ("Settings.qml", "putApproval"),         # the same write, said to be an approval
            ("daemon/runtime.py", "_revoke_locked"),
            ("bench/preview/targets/appagents.seed.py", "entry_of")}   # its module-level code, after entry_of
 
@@ -106,6 +108,36 @@ def test_the_page_writes_the_store_in_one_place_and_every_change_goes_through_it
         assert "writeApprovals" not in p.read_text() and ".put(" not in p.read_text(), p.name
 
 
+def test_only_an_approve_is_said_to_be_one():
+    """The daemon takes a write for an approval only when it is said to be
+    (ui/SettingsStore.qml `approve`): one call, in writeApprovals, and only for
+    the id both Approve paths hand it."""
+    s = scan(PAGE)
+    said = [m.start() for m in re.finditer(r"putApproval\(", s.nocomment)]
+    assert [s.handler_of(p) for p in said] == ["function writeApprovals"]
+    body = function_source(PAGE, "writeApprovals")
+    assert body.index("if (keepId !== undefined) {") < body.index("putApproval(live, keepId)") < body.index('} else page.s.put("appAgentApprovals", live)')
+    keeps = re.findall(r"writeApprovals\(withEntry\(page\.approvals, [\w.]+\), (\S+), \S+\)", s.nocomment)
+    assert keeps == ["a.id", "id"]
+    elsewhere = {str(p.relative_to(ROOT)): len(re.findall(r"putApproval\(|, false, \[", p.read_text()))
+                 for p in [*ROOT.glob("*.qml"), *(ROOT / "pages").glob("*.qml"), *(ROOT / "ui").rglob("*.qml")]}
+    assert {k: n for k, n in elsewhere.items() if n} == {"pages/ApplicationAgentsPage.qml": 1, "Settings.qml": 2}
+
+
+@needs_node
+def test_an_approve_carries_the_agents_id_and_a_choice_carries_none():
+    a = _agent()
+    assert approve_js("approve(page.rows[0]);", [], [a])["approved"] == [a["id"]]
+    e = _entry(1, 1)
+    row = _granted_row(e, asks={"level": "edits"})
+    for act in ("setLevel(page.approvals[0].id, 'edits', 'edits')", "setListen(page.approvals[0].id, false)",
+                "setChoice(page.approvals[0].id, 'program', 'codex')",
+                "page.savedNow = function() { return page.approvals; }; page.edits = [{ id: page.approvals[0].id, key: 'listen', value: false,"
+                " fingerprint: page.approvals[0].fingerprint, at: 0 }]; leave()"):
+        got = approve_js(act + ";", [{**e, "level": "ask"}], [{**row, "granted": {**row["granted"], "level": "ask"}}])
+        assert len(got["puts"]) == 1 and got["approved"] == [], act
+
+
 def test_approving_is_done_only_by_the_approve_button():
     calls = [(p.name, scan(p).handler_of(m.start())) for p in [PAGE, *PIECES]
              for m in re.finditer(r"\bpage\.approve\(", scan(p).nocomment)]
@@ -138,7 +170,7 @@ def approve_js(body: str, approvals=(), report_rows=None, cap=None, attempts=(),
     listing shows."""
     rows = report_rows if report_rows is not None else [_granted_row(e) for e in approvals]
     return run_js(f"""
-var puts = [], changes = [], soon = {{ restart: function() {{}} }};
+var puts = [], approvedIds = [], changes = [], soon = {{ restart: function() {{}} }};
 var page = {{
   capBytes: {cap if cap is not None else page_const("capBytes")},
   hardBytes: {page_const("hardBytes")},
@@ -148,7 +180,8 @@ var page = {{
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
   changing: null, finishing: null, settling: null, edits: [], agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
-  s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
+  s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }},
+        putApproval: function(v, id) {{ puts.push(["appAgentApprovals", v]); approvedIds.push(id); }} }}
 }};
 page.reportOk = page.pollWhy === "";
 page.entryOf = function(id) {{ for (var i = 0; i < page.approvals.length; i++) if (page.approvals[i].id === id) return page.approvals[i]; return null; }};
@@ -157,7 +190,7 @@ function validId(v) {{ return /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 var entryOf = page.entryOf;
 {json.dumps(list(APPROVE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
 {body}
-console.log(JSON.stringify({{ puts: puts, changes: changes, result: typeof result === "undefined" ? null : result, note: page.writeNote, warning: page.s.folders.appWarning }}));
+console.log(JSON.stringify({{ puts: puts, approved: approvedIds, changes: changes, result: typeof result === "undefined" ? null : result, note: page.writeNote, warning: page.s.folders.appWarning }}));
 """)
 
 
