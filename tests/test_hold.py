@@ -548,6 +548,7 @@ def test_an_upgrade_shows_everything_once_and_one_yes_brings_it_back(world):
                                  "level": "trusted", "tools": {"desktop": "on"}}],
             permissions={"claude": "edits"}, crewLinks=[LINK])
     _break("gone")
+    (world.data / "audit.log").unlink()
     top = held_report.top(runtime.Config(), True)
     assert top["state"] == "first" and top["limit"] == hold.LIMIT
     assert ids() == {"agent:theo", "agent:main", "app:file-agent", "app:notes-helper", "level:theo", "tool:theo:desktop",
@@ -559,42 +560,73 @@ def test_an_upgrade_shows_everything_once_and_one_yes_brings_it_back(world):
     assert len(runtime.Config().app_agents()) == 2
 
 
-def test_a_new_install_is_not_asked_about_itself(world):
-    _break("gone")
+def state():
+    return held_report.top(runtime.Config(), True)["state"]
+
+
+def test_a_new_install_is_asked_in_one_line_and_nothing_counts_until_then(world):
+    """As the daemon's first start leaves it, its folders and templates too."""
+    import agentfs
+    _break("folder gone")
+    (world.data / "audit.log").unlink()
     world.values.clear()
     h.write(world)
-    assert waiting() == [] and runtime.Config().notes_write_for("main") is True
-    save(world, projectDir="~/Projects")
-    assert waiting() == [] and hold.load()["grants"]["agent:main"] is True
+    agentfs.migrate(runtime.Config())
+    agentfs.ensure_communal()
+    (world.data / "tool-key").write_bytes(b"k" * 32)
+    (world.data / "stats").mkdir()
+    (world.data / "stats" / "2026-12-28.json").write_text("{}")
+    assert state() == "new" and ids() == {"agent:main"} and limited("main")
+    save(world, projectDir="~/Projects")            # chosen in setup
+    assert state() == "new" and ids() == {"agent:main"} and limited("main")
+    assert confirm()["ok"]
+    c = runtime.Config()
+    assert state() == "ok" and c.notes_write_for("main") and c["projectDir"] == "~/Projects"
 
 
-def test_what_an_agent_gains_by_making_it_look_like_a_new_install(world):
-    """The record deleted and every setting put back to its default: what the
-    main agent then has is what the defaults give, and no more. Its own limits
-    are gone; so is every other agent, which is hard to miss. Whatever is put
-    back afterwards waits."""
+@pytest.mark.parametrize("sign", ["chats/c1.json", "communal/shared-notes/a.md", "agents/theo/role.md",
+                                  "agents/main/notes/a.md", "app-agents/x/choices.json",
+                                  "stats/2026-12-01.json", "tool-key", "audit.log", "unreadable"])
+def test_a_machine_used_before_is_no_new_install(world, sign):
+    _break("folder gone")
+    (world.data / "audit.log").unlink()
+    world.values.clear()
+    h.write(world)
+    assert state() == "new"
+    p = world.data / ("chats" if sign == "unreadable" else sign)
+    if sign == "unreadable":
+        p.mkdir(mode=0)
+    else:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('{"kind":"confirm"}\n' if sign == "audit.log" else "x")
+        if sign == "tool-key" or sign.startswith("stats"):
+            os.utime(p, (time.time() - 3 * 86400,) * 2)
+    assert state() == ("lost" if sign == "audit.log" else "first")
+
+
+def test_putting_everything_back_to_the_defaults_gains_nothing(world):
+    """The person's limits were tighter than the defaults; the record deleted
+    and the defaults put back loosen none of them, and it is not taken for a
+    new install. Mutation: let held_settings.bare make anything count."""
     save(world, voiceAgents=theo(world, level="trusted"), permissions={"claude": "trusted"},
-         crewLinks=[LINK], desktopTools=True, mainNotesWrite="deny", mainChatSearch="off",
-         mainCollaboration="off", mainAcceptsWork=False, mainTools={"omarchySkill": "off"})
+         crewLinks=[LINK], mainNotesWrite="deny", mainChatSearch="off", mainCollaboration="off",
+         mainAcceptsWork=False, mainTools={"omarchySkill": "off", "desktop": "off"})
     before = dict(world.values)
     _break("folder gone")
     world.values.clear()
     h.write(world)
+    assert state() == "lost" and ids() == {"agent:main"}
     c = runtime.Config()
-    assert waiting() == [] and c.all_agents() == [] and c.crew_links() == []
-    assert c.level_for("claude") == "ask" and c.tools_for("main")["desktop"] is False
-    assert (c["projectDir"], c["endpointUrl"], c.launch_for("main")["args"]) == ("", "", ())
-    # The five things gained, each the shipped default.
-    assert (c.notes_write_for("main"), c.chat_search_for("main"), c.collaboration_for("main"),
-            c["mainAcceptsWork"], c.tools_for("main")["omarchySkill"]) == (True, "own", "announce", True, True)
+    assert limited("main") and c["mainAcceptsWork"] is False and c.level_for("claude") == "ask"
+    assert c.tools_for("main")["omarchySkill"] is False
+    (world.data / "audit.log").unlink()             # the log deleted too
+    assert limited("main")
     h.write(world, **before)
-    c = runtime.Config()
-    assert c.agent_by_id("theo")["level"] == "ask" and c.level_for("claude") == "ask"
-    assert c.crew_links() == [] and {"agent:main", "agent:theo", "level:theo"} <= ids()
+    assert {"agent:main", "agent:theo", "level:theo", "link:theo>main"} <= ids()
 
 
-def test_default_settings_hold_nothing(world):
-    assert held_settings.held(dict(runtime.DEFAULTS), {}) == {}
+def test_default_settings_give_the_main_agent_nothing_unconfirmed(world):
+    assert set(held_settings.held(dict(runtime.DEFAULTS), {})) == {"agent:main"}
 
 
 # --- the review of 2026-12-27: each of these got through the first version --------------------------------

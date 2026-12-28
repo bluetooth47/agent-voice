@@ -74,6 +74,9 @@ KINDS = frozenset({
     # who, under which scope, how many hits or exchanges came back and how
     # many bytes, and for a read the chat's id. Never what was searched for.
     "chat_search", "chat_read",
+    # The person confirmed what waited for them (hold.py): how many grants, in
+    # `hits`. Never what they were: that is in the record.
+    "confirm",
     # A Talk on an agent's chip in the popup (ET): "you" once the popup
     # check passed ("?" when it did not), the agent, and the refusal's code.
     "talk",

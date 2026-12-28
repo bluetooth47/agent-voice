@@ -274,12 +274,20 @@ def changes(cfg, now=None) -> list[dict]:
 
 
 def top(cfg, page: bool) -> dict:
-    """The report's own `hold`: `state` first (no record yet), lost (there and
-    not to be used) or ok; `changes`, the one list."""
+    """The report's own `hold`: `state` new (a new install), first (no record,
+    on a machine used before), lost (there was one, or it is not to be used) or
+    ok; `changes`, the one list."""
     state, why = "ok", ""
     try:
-        if hold.load() is None:
-            state = "first"
+        record = hold.load()
+        if held_settings.bare(cfg.saved_values(), record["grants"] if record else {}) \
+                and not hold.used_before():
+            state = "new"
+        elif record is None and hold.confirmed_before():
+            state, why = "lost", "You confirmed this before, and something removed the record of it."
+        elif record is None:
+            state, why = "first", ("There is no record of what you confirmed. That is expected the first "
+                                   "time after this update; otherwise something removed it.")
     except hold.Unreadable as e:
         state, why = "lost", f"Agent Voice's record of what you confirmed can't be used: {e}."
     if not page:
