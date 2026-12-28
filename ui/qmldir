@@ -80,6 +80,7 @@ AppProposal 1.0 AppProposal.qml
 AppAccess 1.0 AppAccess.qml
 AppAlso 1.0 AppAlso.qml
 AppApproval 1.0 AppApproval.qml
+AppAskAnyway 1.0 AppAskAnyway.qml
 AppConfirm 1.0 AppConfirm.qml
 AppDid 1.0 AppDid.qml
 AppHeld 1.0 AppHeld.qml
@@ -87,5 +88,4 @@ AppHero 1.0 AppHero.qml
 AppLast 1.0 AppLast.qml
 AppLinks 1.0 AppLinks.qml
 AppNotice 1.0 AppNotice.qml
-AppSettingsPlain 1.0 AppSettingsPlain.qml
 AppText 1.0 AppText.qml

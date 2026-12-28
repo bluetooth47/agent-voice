@@ -55,7 +55,7 @@ Card {
         }
         Pill {
           objectName: "focused:" + hero.a.id
-          text: hero.page.focusedOnly(hero.a) && hero.a.state !== "refused" ? "Focused" : ""
+          text: hero.page.focusedOnly(hero.a) && hero.page.heldLine(hero.a) === "" && hero.a.state !== "refused" ? "Focused" : ""
           tone: "busy"
           foreground: hero.s.foreground
           accent: hero.s.accent
@@ -79,7 +79,7 @@ Card {
     Column {
       width: hero.split ? parent.width - parent.spacing - Math.floor((parent.width - parent.spacing) * 0.6) : parent.width
       spacing: Style.space(6)
-      AppHeldLine { id: slot; s: hero.s; agent: hero.a; width: parent.width; height: implicitHeight }
+      AppHeldLine { id: slot; s: hero.s; agent: hero.a; full: true; width: parent.width; height: implicitHeight }
       AppHeld {
         s: hero.s
         visible: slot.implicitHeight === 0 && hero.a.state !== "refused"
@@ -87,6 +87,13 @@ Card {
         sharedList: hero.page.sharedListed
       }
       AppText { s: hero.s; tone: "dim"; text: hero.page.runsWords(hero.a) }
+      // What it can't do on the program it runs on: Agent Voice's own lines.
+      AppText {
+        objectName: "limits:" + hero.a.id
+        s: hero.s
+        tone: "dim"
+        text: hero.page.list(hero.a.limits).filter(function(x) { return typeof x === "string" && x !== "" }).join("\n")
+      }
       AppText {
         s: hero.s
         tone: "alert"

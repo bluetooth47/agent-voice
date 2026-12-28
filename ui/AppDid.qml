@@ -2,8 +2,8 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// What a focused agent did, by its program's own report: nothing holds it to
-// its job, so each file, search and command it says it used is listed.
+// What a focused agent did, by its program's own report: it is not held to its
+// job, so each file, search and command it says it used is listed.
 Card {
   id: card
 
