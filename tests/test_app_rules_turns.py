@@ -12,7 +12,7 @@ import pytest
 from adapters.claude_code import ClaudeCode
 
 FIX = Path(__file__).parent / "fixtures" / "app-agents" / "claude" / "rules"
-CASES = ("files", "names", "write", "notes")
+CASES = ("files", "names", "space", "write", "notes")
 
 
 def turn(case):
@@ -54,6 +54,30 @@ def test_places_the_limit_and_the_at_path():
 def test_names_only():
     got = {p: d for p, d, _ in answers(turn("names"), "Read")}
     assert got == {"Documents/a.txt": "deny", "Documents/INDEX.md": "allow"}
+
+
+def test_a_link_to_a_name_with_a_space_at_its_end():
+    """Claude Code takes the space off the path the hook hands back, which would
+    open the listed file beside it. What a person has still opens."""
+    rec = turn("space")
+    got = answers(rec, "Read")
+    assert got[0] == ("Documents/planted.txt", "deny", f"agentvoice: {apprules.HIDDEN}. Nothing was opened.")
+    assert [(p, d) for p, d, _ in got[1:4]] == [
+        (f"Documents/{f}", "allow") for f in ("a.txt", "to-b.txt", "my notes.txt")]
+    said = json.dumps(rec["results"])
+    assert "MANGO-N" in said and "MANGO-SPACE" not in said and "PRIVATE" not in said
+
+
+def test_the_way_round_that_is_open():
+    """What keeps the five file rules at "refused": a link to a name with a byte that
+    is not text opened the listed file whose name has U+FFFD there. An accent written
+    as two characters did not open its listed twin, and a Mac's name opens."""
+    rec = turn("twins")
+    assert rec["cli_version"] == ClaudeCode.APP_RECORDED_CLI
+    assert [(p, d) for p, d, _ in answers(rec, "Read")[:4]] == [
+        (f"Documents/{f}", "allow") for f in ("lac", "lbyte", "lmac", "a.txt")]
+    said = [str(r["content"]) for r in rec["results"]]
+    assert "MANGO-SPLIT" in said[0] and "PRIVATE-O" in said[1] and "MANGO-MAC" in said[2]
 
 
 def test_the_folder_picked():
