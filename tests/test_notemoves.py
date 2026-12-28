@@ -664,7 +664,10 @@ def test_a_move_cut_short_anywhere_is_settled_one_way_or_the_other(at, lands):
     here, there = (ndir("theo") / "garden.md").exists(), (ndir("sora") / "garden.md").exists()
     assert (here, there) == ((True, False) if lands == "back" else (False, True))
     where = "theo" if lands == "back" else "sora"
-    assert meta(where)["garden"] == m
+    there = meta(where)["garden"]
+    if where != "theo":                 # another note, by its stamp
+        assert there.pop("made") > m.pop("made")
+    assert there == m
     assert history_names(where, "garden") == vers
     if lands == "back":
         assert "garden" not in meta("sora")

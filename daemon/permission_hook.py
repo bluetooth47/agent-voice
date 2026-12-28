@@ -4527,6 +4527,32 @@ _GATE_SEEN = None
 _CODE = ""
 
 
+#: What the agent is told beside an allow, "" for nothing. Claude Code hands a
+#: hook's `additionalContext` to the model, and not the reason of an allow (both
+#: tried in a real turn on 2.1.356). Read once, by main().
+_TOLD = ""
+WAITS = ("Saved. Anything in it that lets an agent do more than before does not count yet: it waits "
+         "for the person to confirm it on Agent Voice's own page. Don't say that part is done.")
+
+
+def _told_of_waiting(tool_name, tool_input) -> str:
+    """WAITS, for a change of Agent Voice's settings just allowed on a card,
+    where what loosens waits for a page (hold.py)."""
+    try:
+        if not (Path(__file__).resolve().parent / "hold.py").is_file():
+            return ""
+        settings = [_paths.SHELL_JSON, _paths.config_toml()]
+        if tool_name in PATH_SCOPED:
+            r = _resolved(_edit_target(tool_name, tool_input))
+            return WAITS if any(_under(r, s) for s in settings) else ""
+        spelled = _spellings(settings)
+        return WAITS if any(_BAR_WRITE.search(f) or any(x in f for x in spelled)
+                            for cmd in _shell_commands(tool_name, tool_input) or ()
+                            for f in _command_forms(cmd)) else ""
+    except Exception:  # noqa: BLE001 -- only words: the yes stands as it is
+        return ""
+
+
 def _by(how: str, result: tuple[str, str]) -> tuple[str, str]:
     """`result`, unchanged, noting how it was reached (see _HOW)."""
     global _HOW
@@ -4552,8 +4578,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     """Return (decision, reason). decision is 'allow' or 'deny'. `cwd` is the
     folder the tool runs in as Claude Code reports it (the hook's input),
     None when nobody reported one; only the excluded-paths check reads it."""
-    global _GATE_SEEN, _CODE, _CWD_SEEN
-    _CODE = ""
+    global _GATE_SEEN, _CODE, _CWD_SEEN, _TOLD
+    _CODE = _TOLD = ""
     _CWD_SEEN = cwd
     if isinstance(tool_name, str) and tool_name in SEARCH_REFUSED:
         return "deny", SEARCH_SAID
@@ -4740,7 +4766,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         return _ask(tool_name, tool_input, note=why, announce=True)
     why = orders_write(tool_name, tool_input) or _broad_search(tool_name, tool_input, cwd)
     if why:
-        return _ask(tool_name, tool_input, note=why, session="")
+        said = _ask(tool_name, tool_input, note=why, session="")
+        if said[0] == "allow":
+            _TOLD = _told_of_waiting(tool_name, tool_input)
+        return said
     # The fingerprint key, read: asked at every level, like a write to the
     # orders (E2a review, G1 item 2), since an approval can be forged with it.
     key = [p for p in _paths_in(tool_input) if _key_path(p)]
@@ -5116,13 +5145,15 @@ def _block_now(why: str) -> int:
     return 2
 
 
-def _emit(decision: str, reason: str = "") -> int:
+def _emit(decision: str, reason: str = "", told: str = "") -> int:
     out = {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,
     }}
     if reason:
         out["hookSpecificOutput"]["permissionDecisionReason"] = f"agentvoice: {reason}"
+    if told and decision == "allow":
+        out["hookSpecificOutput"]["additionalContext"] = f"agentvoice: {told}"
     json.dump(out, sys.stdout)
     sys.stdout.write("\n")
     return 0
@@ -5234,7 +5265,7 @@ def main() -> int:
                                       session if isinstance(session, str) else "",
                                       _reported_folder(payload))
         how = _HOW or ("refused" if decision == "deny" else "")
-        code = _emit(decision, reason)
+        code = _emit(decision, reason, _TOLD)
     except BaseException as e:                  # noqa: BLE001 -- see docstring
         decision, how = "deny", "failed"
         try:

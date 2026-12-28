@@ -80,6 +80,7 @@ def test_the_only_places_are_judged_by_where_a_name_leads_too(home, way):
 def test_what_is_beside_a_listed_place_is_let_through(home):
     (home / "taxes2").mkdir()
     (home / "taxes2" / "x").write_text("x")
+    (home / "diary.md.bak").write_text("x")
     for p in (home / "work" / "a.txt", home / "taxes2" / "x", "~/diary.md.bak", "a.txt", "new.txt"):
         assert judge(home, NEVER, "read", p) == "", p
     for p in (home / "work", "a.txt", "~/work/sub/new.txt"):

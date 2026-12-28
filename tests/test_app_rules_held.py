@@ -793,3 +793,23 @@ def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, ar
     assert hook.decide(tool, args, "s")[0] == "asked"
     chosen(world, monkeypatch)
     assert hook.decide(tool, args, "s")[0] == "deny"
+
+
+@pytest.mark.parametrize("tool,args,told", [
+    ("Write", {"file_path": "{shell}", "content": "{}"}, True),
+    ("Bash", {"command": "omarchy bar set duaneoca.agentvoice conversationMode true"}, True),
+    ("Bash", {"command": "echo x > {shell}"}, True), ("Bash", {"command": "ls"}, False),
+    ("Write", {"file_path": "{home}/x", "content": "x"}, False)])
+def test_an_agent_is_told_that_what_it_changed_waits(world, monkeypatch, capsys, tool, args, told):
+    import io
+    monkeypatch.setattr(hook._paths, "SHELL_JSON", world.shell)
+    args = {k: v.replace("{shell}", str(world.shell)).replace("{home}", str(world.home)) for k, v in args.items()}
+    voice(world, monkeypatch)
+    real = hook.Path.is_file
+    monkeypatch.setattr(hook.Path, "is_file", lambda p: p.name == "hold.py" or real(p))
+    for yes in (True, False):
+        monkeypatch.setattr(hook, "ask_card", lambda *a, **k: {"allow": yes})
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": tool, "tool_input": args})))
+        assert hook.main() == 0
+        out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+        assert (out.get("additionalContext") == f"agentvoice: {hook.WAITS}") is (told and yes), out
