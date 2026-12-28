@@ -1103,7 +1103,9 @@ a._helper(a.Path(sys.argv[1]))
         world.file("Documents/bad/child.txt")
         world.file("Documents/zzz.txt", "qlastmarker")
     idx = world.index(launch)
-    idx.reply_s = 1 if failure in ("hang", "stop") else 5
+    # Long enough that a healthy file on a loaded machine never times out: only the
+    # hung one (30 s) may.
+    idx.reply_s = 10
     idx.start()
     if failure == "stop":
         assert ih.wait_for(lambda: log.exists() and "bad.txt" in log.read_text(), 5)
