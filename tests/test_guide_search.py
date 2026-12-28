@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,15 @@ import guide_search  # noqa: E402
 import tour_mcp  # noqa: E402
 
 SENTENCES = {guide_search.NOTHING, guide_search.NO_WORDS, guide_search.FAILED}
+#: The product's own limit, for the test of it.
+TIME_S = guide_search.TIME_S
+
+
+@pytest.fixture(autouse=True)
+def _no_clock(monkeypatch):
+    """What a search finds does not depend on how busy the machine is. The
+    limit itself is tested with a clock of its own (test_the_time_is_capped)."""
+    monkeypatch.setattr(guide_search, "TIME_S", float("inf"))
 
 
 @pytest.fixture
@@ -43,10 +53,20 @@ def test_the_files_are_the_decided_ones_and_ours():
 
 
 def test_it_opens_the_listed_files_and_nothing_else(monkeypatch):
+    """Path.read_text is patched for the whole process, so a thread an earlier
+    test left running would be counted too: those already here are not. One
+    the search started would be."""
     seen = []
     real = Path.read_text
-    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: seen.append(self) or real(self, *a, **k))
-    assert "README.md" in guide_search.search("mute microphone call")
+    others = set(threading.enumerate()) - {threading.current_thread()}
+
+    def read_text(self, *a, **k):
+        if threading.current_thread() not in others:
+            seen.append(self)
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    got = guide_search.search("mute microphone call")
+    assert "README.md" in got, got
     ours = {ROOT / n for n in guide_search.GUIDE_FILES}
     # The settings are matched to what the Guide may light (guide_points).
     assert ours <= set(seen) <= ours | {guide_points.STEPS_JS, guide_points.INDEX_JS}
@@ -119,7 +139,8 @@ def test_no_more_than_the_results_allowed(root):
     assert guide_search.search("pear", root).count("README.md, ") == guide_search.RESULTS_MAX
 
 
-def test_the_time_is_capped(root):
+def test_the_time_is_capped(root, monkeypatch):
+    monkeypatch.setattr(guide_search, "TIME_S", TIME_S)
     ticks = iter(range(0, 10_000, 5))
     assert guide_search.search("pear tree", root, clock=lambda: next(ticks)) == guide_search.FAILED
 
