@@ -3,6 +3,7 @@ every 200 ms in real time, while the index is built, searched and purged in the
 same process: the loop is never more than one frame late."""
 from __future__ import annotations
 
+import os
 import struct
 import sys
 import threading
@@ -25,7 +26,9 @@ def test_the_frame_loop_keeps_up_while_the_index_works(tmp_path, monkeypatch, da
     monkeypatch.setattr(wake_listen.appservices, "start", lambda daemon: None)
 
     world = ih.World(tmp_path, monkeypatch)
-    for i in range(1500):
+    # A bigger number for a timing run by hand.
+    many = int(os.environ.get("AGENTVOICE_INDEX_BENCH_FILES", "1500"))
+    for i in range(many):
         world.file(f"Documents/d{i % 30}/f{i}.txt",
                    f"zqkvload word{i} " + "the quick brown fox jumps " * 400)
     delivered: dict[int, float] = {}
@@ -86,14 +89,14 @@ def test_the_frame_loop_keeps_up_while_the_index_works(tmp_path, monkeypatch, da
             idx = world.index()
             state["phase"] = "build"
             idx.start()
-            assert idx.sync(120)
+            assert idx.sync(900)
             state["phase"] = "search"
             for _ in range(20):
                 ok, text = idx.search(world.call(), {"words": "zqkvload"})
                 assert ok and ".txt" in text, text
             state["phase"] = "purge"
             world.shared(*[f"~/Documents/d{i}" for i in range(20)])
-            assert idx.sync(120)
+            assert idx.sync(900)
         except BaseException as e:  # noqa: BLE001
             state["error"] = e
         finally:
@@ -123,4 +126,5 @@ def test_the_frame_loop_keeps_up_while_the_index_works(tmp_path, monkeypatch, da
     if state["error"]:
         raise state["error"]
     assert len(late) > 3
+    print(f"worst {max(late) * 1000:.1f} ms over {len(late)} frames")
     assert max(late) < FRAME_S, f"worst {max(late) * 1000:.0f} ms over {len(late)} frames"

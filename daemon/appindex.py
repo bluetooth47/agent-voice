@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import heapq
 import inspect
 import json
@@ -203,7 +204,8 @@ def _component(name):
 
 
 def _stamp(s):
-    return [s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino]
+    top = (1 << 63) - 1
+    return [max(-top, min(v, top)) for v in (s.st_mtime_ns, s.st_ctime_ns, s.st_size, s.st_ino)]
 
 
 def _real(fd, expected):
@@ -243,6 +245,7 @@ def _entries(fd, path):
         for e in entries:
             if not _component(e.name):
                 continue
+            # One entry that cannot be looked at is left out, not its folder.
             try:
                 child = os.open(e.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
                 try:
@@ -255,7 +258,7 @@ def _entries(fd, path):
                         yield [e.name, "f", *_stamp(s)]
                 finally:
                     os.close(child)
-            except FileNotFoundError:
+            except OSError:
                 continue
 
 
@@ -265,6 +268,8 @@ def _extract(fd, path, s):
         return "too_big", ""
     if ext and ext not in DOCS | PLAIN:
         return "names_only", ""
+    if ext == "pdf" and not os.path.exists("/usr/bin/pdftotext"):
+        return "no_sandbox", ""             # read again once poppler is there
     with open(f"/proc/self/fd/{fd}", "rb") as f:
         if _stamp(_real(f.fileno(), path)) != _stamp(s):
             return "changed", ""
@@ -290,19 +295,20 @@ def _reply(root, req, page):
         rel, start = req["dir"], req["start"]
         try:
             with _opened(root, rel, True) as (fd, s):
-                key = (rel, *_stamp(s))
-                if not start or page.get("key") != key:
+                if not start or page.get("rel") != rel:
                     page.clear()
                     rows = sorted(e for e in _entries(fd, root / rel)
                                   if e[1] != "d" or e[0] not in SKIP)
                     if _stamp(_real(fd, root / rel)) != _stamp(s):
                         raise OSError
-                    page.update(key=key, rows=rows)
+                    page.update(rel=rel, rows=rows)
                 rows = page["rows"]
                 if start + 500 >= len(rows):
                     page.clear()
             return dict(op=op, dir=rel, entries=rows[start:start+500],
                         more=len(rows) > start+500, error="")
+        except (FileNotFoundError, NotADirectoryError):
+            return dict(op=op, dir=rel, entries=[], more=False, error="gone")
         except OSError:
             return dict(op=op, dir=rel, entries=[], more=False, error="unavailable")
     rel, stamp = req["path"], req["stamp"]
@@ -496,11 +502,19 @@ class _Policy:
         self.refresh()
 
     def refresh(self):
+        """Raises when the lists can't judge at all: that must never pass for
+        "every file is refused", which would empty the index and find nothing."""
         self.checked = None
         self.checks = []
         for spec, sets in self.groups:
             params = spec, str(self.root), self.tool, self.args
-            self.checks.append((_checker(spec, str(self.root)), _judge(sets, *params), sets, params))
+            check, judge = _checker(spec, str(self.root)), _judge(sets, *params)
+            if check(str(self.root)).allowed is not True:
+                raise ValueError
+            why = judge("list", [str(self.root)])
+            if why == getattr(apprules, "SLOW", None) or str(why).startswith("the rules could not be checked"):
+                raise ValueError
+            self.checks.append((check, judge, sets, params))
 
     def allows(self, path, kind="list", walk=False):
         try:
@@ -542,6 +556,7 @@ def _below(root, p):
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path BLOB UNIQUE, mtime_ns INTEGER, ctime_ns INTEGER,
  size INTEGER, inode INTEGER, status TEXT);
+CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL, seconds REAL);
 CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words, content='', contentless_delete=1,
  tokenize='unicode61 remove_diacritics 2');
@@ -599,8 +614,17 @@ def _merge(db, deadline):
     raise TimeoutError
 
 
+def _digest(key):
+    text = json.dumps(key, sort_keys=True, default=lambda o: sorted(map(str, o)))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 class _Restart(Exception):
-    pass
+    """Text could not be removed in time: delete the index and build it again."""
+
+
+class _Changed(Exception):
+    """The settings changed during a scan: start it again, keeping the index."""
 
 
 class _BadPolicy(Exception):
@@ -628,7 +652,7 @@ class Index:
         self._missed = []
         self._done = self._total = self._updated = self._beat = 0
         self._bad_since = self._key = None
-        self._next = 0
+        self._next = self._took = 0
 
     @property
     def root(self):
@@ -780,7 +804,7 @@ class Index:
 
     def _drop(self):
         self._ready = self._whole = False
-        self._done = self._total = self._updated = 0
+        self._done = self._total = self._updated = self._took = 0
         if self._db:
             self._db.close()
             self._db = None
@@ -833,20 +857,30 @@ class Index:
                     self._drop()
                 self._report()
                 self._next = time.time()+600
-                recheck = policy.key != self._key
                 for attempt in range(2):
                     try:
                         if self._db is None:
                             self._db = _connection(self.where, True)
+                        if self._key is None:
+                            self._resume(policy)
                         self._ready = True
+                        recheck = policy.key != self._key
+                        if recheck:         # not whole again until this walk ends
+                            self._whole = False
+                            with self._db:
+                                self._db.execute("DELETE FROM meta")
+                        started = CLOCK()
                         self._scan(policy, recheck)
                         self._key = policy.key
+                        self._remember(policy, CLOCK() - started)
                         break
                     except (sqlite3.DatabaseError, _Restart):
                         self._drop()
                         if attempt:
                             raise
                         policy = self._policy()
+            except _Changed:
+                self._key = None
             except _BadPolicy:
                 self._problem = "The file search settings cannot be read."
                 self._bad_since = self._bad_since or CLOCK()
@@ -872,6 +906,27 @@ class Index:
             self._db = None
         self._ready = False
 
+    def _resume(self, policy):
+        """After a restart with the same settings, the whole index already there
+        is not judged again under the removal deadline. The walk that follows
+        still drops what is refused now, and every answer is judged at the time."""
+        row = self._db.execute("SELECT key,updated,seconds FROM meta WHERE id=1").fetchone()
+        if row and row[0] == _digest(policy.key):
+            self._purge([], CLOCK() + self.purge_s)     # what a crash left unwritten
+            self._key, self._whole = policy.key, True
+            _, self._updated, self._took = row
+            self._total = self._done = self._db.execute(
+                "SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
+
+    def _remember(self, policy, seconds):
+        self._took = seconds
+        # A large home takes a while to walk: walk it less often, not all the time.
+        if self._whole:
+            self._next = self._updated + max(600, 20 * seconds)
+            with self._db:
+                self._db.execute("INSERT OR REPLACE INTO meta VALUES(1,?,?,?)",
+                                 (_digest(policy.key), self._updated, seconds))
+
     def _batch(self, policy):
         if self._quit.is_set():
             raise _Unavailable
@@ -886,7 +941,7 @@ class Index:
         fresh = self._policy()
         if fresh.key != policy.key:
             self._jobs.put(("scan", None))
-            raise _Restart
+            raise _Changed
         return fresh
 
     def _purge(self, ids, deadline):
@@ -930,6 +985,8 @@ class Index:
         folders = [""]
         visited = set()
         failed = False
+        unread = 0
+        seen = set()
         count = 0
         while folders:
             rel = folders.pop()
@@ -940,8 +997,11 @@ class Index:
             start = 0
             while True:
                 reply = self._ask(op="list", dir=rel, start=start)
+                if reply["error"] == "gone" and rel:
+                    break                   # gone since its parent was listed
                 if reply["error"]:
-                    failed = True
+                    failed = failed or not rel
+                    unread += 1
                     for path in list(old):
                         if (not rel or path.startswith(rel + "/")) and policy.allows(self.root / path):
                             if old[path][2] in ("folder", "names_only", "restricted") or policy.allows(self.root / path, "search"):
@@ -952,7 +1012,12 @@ class Index:
                     if count and count % 50 == 0:
                         policy = self._batch(policy)
                     count += 1
+                    if count > 2_000_000:
+                        raise _Unavailable  # a helper that lists for ever
                     path = rel + "/" + name if rel else name
+                    if path in seen:
+                        continue
+                    seen.add(path)
                     if kind == "d":
                         if name in SKIP:
                             continue
@@ -983,7 +1048,8 @@ class Index:
             policy = self._batch(policy)
             with db:
                 for path, stamp, status in pending[i:i+50]:
-                    if not policy.allows(self.root / path):
+                    if not policy.allows(self.root / path) or db.execute(
+                            "SELECT 1 FROM files WHERE path=?", (os.fsencode(path),)).fetchone():
                         continue
                     rowid = db.execute("INSERT INTO files VALUES(?,?,?,?,?,?)",
                                        (os.fsencode(path), *stamp, status)).lastrowid
@@ -1017,12 +1083,11 @@ class Index:
                 policy = self._batch(policy)
             self._report()
             self._quit.wait(self.pause_s)
-        if failed:
+        if unread:
             self._problem = "Some folders could not be listed."
-        else:
+        if not failed:                      # only the home folder itself must be read
             self._whole = True
             self._updated = time.time()
-            self._next = self._updated + 600
         if db.execute("SELECT 1 FROM files WHERE status='no_sandbox' LIMIT 1").fetchone():
             self._problem = "Some documents could only be indexed by name."
 
@@ -1067,7 +1132,7 @@ class Index:
             policy = _Policy(self.root, call, args)
         except Exception:
             return False, "Can't search now: the file search settings cannot be read."
-        if self._whole and not self._busy and time.time()-self._updated > 30:
+        if self._whole and not self._busy and time.time()-self._updated > max(30, 10*self._took):
             done = threading.Event()
             self._jobs.put(("scan", done))
             done.wait(0.2)
@@ -1113,7 +1178,10 @@ class Index:
                     if len(results) == 10:
                         more = True
                         break
-                    date = time.strftime("%Y-%m-%d", time.localtime(s.st_mtime))
+                    try:
+                        date = time.strftime("%Y-%m-%d", time.localtime(s.st_mtime))
+                    except (OSError, OverflowError, ValueError):
+                        date = ""
                     title = "~/" + _escape(rel) + ("/" if folder else "") + "  " + date
                     results.append((title, _escape(r["line"])[:160] if quote else ""))
         except (TimeoutError, sqlite3.OperationalError) as exc:
@@ -1165,7 +1233,8 @@ def _matches(db, words):
     terms = ["names MATCH ?"] if long else []
     if short:
         terms.append("contains_short(name)")
-    params = [" AND ".join(map(quoted, words))]
+    spoken = [w for w in words if any(c.isalnum() for c in w)] or words
+    params = [" AND ".join(map(quoted, spoken))]
     if long:
         params.append(" AND ".join(long))
     yield from db.execute("""

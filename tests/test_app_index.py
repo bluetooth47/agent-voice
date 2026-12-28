@@ -582,3 +582,85 @@ def test_idle_policy_timer_is_shared_with_poll(world, monkeypatch):
     assert ih.wait_for(lambda: calls, 4, idx)
     time.sleep(0.2)
     assert len(calls) == 1 and calls[0] - start >= 1.9
+
+
+# --- what a real home does -----------------------------------------------------
+
+def test_an_unchanged_restart_keeps_the_index_however_long_a_recheck_would_take(world, monkeypatch):
+    for i in range(10):
+        world.file(f"Documents/a{i}.txt", "zqkvkept")
+    idx = world.built()
+    idx.stop()
+    before = (world.where / "index.db").stat().st_ino
+    allows = appindex._Policy.allows
+
+    def slow(self, *a, **kw):
+        time.sleep(0.15)
+        return allows(self, *a, **kw)
+    monkeypatch.setattr(appindex._Policy, "allows", slow)
+    again = world.index()
+    again.purge_s = 1                 # a recheck of all of it would not fit
+    again.start()
+    assert again.sync(60)
+    monkeypatch.setattr(appindex._Policy, "allows", allows)
+    assert (world.where / "index.db").stat().st_ino == before
+    ok, text = search(world, again, "zqkvkept")
+    assert ok and "a0.txt" in text and "Still building" not in text
+
+
+def test_lists_that_cannot_judge_never_look_like_no_files(world, monkeypatch):
+    world.file("Documents/a.txt", "zqkvstill")
+    idx = world.built()
+    refused = lambda ignore, cwd: (lambda path: appindex.exclusions.Verdict(False, "registry"))
+    monkeypatch.setattr(appindex.exclusions, "checker", refused, raising=False)
+    ok, text = search(world, idx, "zqkvstill")
+    assert not ok and "No file" not in text
+    assert idx.sync(60)
+    assert world.on_disk("zqkvstill"), "one bad moment emptied the index"
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root reads everything")
+def test_a_folder_that_cannot_be_read_does_not_stop_the_search(world):
+    world.file("Documents/a.txt", "zqkvopen")
+    world.file("Documents/shut/b.txt", "zqkvshut")
+    shut = world.home / "Documents/shut"
+    shut.chmod(0)
+    try:
+        idx = world.built()
+        ok, text = search(world, idx, "zqkvopen")
+        assert ok and "a.txt" in text and "could not be listed" in text
+    finally:
+        shut.chmod(0o700)
+
+
+def test_an_absurd_date_does_not_stop_the_index(world):
+    p = world.file("Documents/a.txt", "zqkvdated")
+    os.utime(p, ns=(0, 9 * 10**18))
+    q = world.file("Documents/b.txt", "zqkvdated")
+    try:
+        os.utime(q, ns=(0, 10**19))
+    except (OSError, OverflowError):
+        pass                          # this filesystem cannot hold it
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvdated")
+    assert ok and "a.txt" in text and "b.txt" in text
+
+
+def test_a_folder_that_grows_while_listed_repeats_and_skips_nothing(world):
+    for i in range(700):
+        world.file(f"Downloads/f{i:04}.txt")
+    root, page = world.home.resolve(), {}
+    first = appindex._reply(root, {"op": "list", "dir": "Downloads", "start": 0}, page)
+    world.file("Downloads/a-new.txt")
+    rest = appindex._reply(root, {"op": "list", "dir": "Downloads", "start": 500}, page)
+    names = [row[0] for row in first["entries"] + rest["entries"]]
+    assert names == [f"f{i:04}.txt" for i in range(700)]
+    gone = appindex._reply(root, {"op": "list", "dir": "Nowhere", "start": 0}, page)
+    assert gone["error"] == "gone"
+
+
+def test_a_dash_between_words_does_not_hide_a_file(world):
+    world.file("Documents/a.txt", "the zqkvbudget for 2026")
+    idx = world.built()
+    ok, text = search(world, idx, "zqkvbudget - 2026")
+    assert ok and "a.txt" in text
