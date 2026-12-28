@@ -220,7 +220,13 @@ def _unit_argv(unit: str, seconds: int) -> list[str]:
     return ["/usr/bin/systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect",
             f"--unit={unit}", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512", "-p", "LimitFSIZE=1G",
             "-p", f"RuntimeMaxSec={seconds}", "-p", "TimeoutStopSec=2",
-            "-p", "KillMode=control-group", "-p", "NoNewPrivileges=yes", "--"]
+            "-p", "KillMode=control-group", "-p", "NoNewPrivileges=yes",
+            # What no namespace of bubblewrap's divides. The kernel's keyrings
+            # hold text for as long as the login lasts and are one for every
+            # box; a vsock reaches any box, and any virtual machine, here.
+            "-p", "KeyringMode=private", "-p", "SystemCallFilter=~@keyring",
+            "-p", "SystemCallErrorNumber=EPERM", "-p", "SystemCallArchitectures=native",
+            "-p", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK", "--"]
 
 
 def _bwrap_base() -> list[str]:
@@ -229,7 +235,7 @@ def _bwrap_base() -> list[str]:
            "--die-with-parent", "--new-session", "--clearenv",
            "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
-           "--proc", "/proc", "--dev", "/dev"]
+           "--proc", "/proc", "--ro-bind", "/dev/null", "/proc/keys", "--dev", "/dev"]
     for where in ("/tmp", "/run"):
         out += ["--size", str(SCRATCH_BYTES), "--tmpfs", where]
     return out
@@ -444,6 +450,21 @@ class _Clock:
                           f"{ENTRIES_MAX:,} files or {SURVEY_S:g} seconds); pick a smaller folder")
 
 
+def first_missing(folder: str, rel: str) -> str:
+    """`rel`, or the first folder on its way that `folder` does not have. A
+    mark hides a name only in a folder that is there underneath; in one made
+    for the mark alone it would be listed, and tell the name instead."""
+    parts = rel.split("/")
+    for i in range(1, len(parts)):
+        try:
+            if stat.S_ISDIR(os.lstat(os.path.join(folder, *parts[:i])).st_mode):
+                continue
+        except OSError:
+            pass
+        return "/".join(parts[:i])
+    return rel
+
+
 def mask(layer: Path, hidden) -> None:
     """Make `layer`, laid over a folder, hide each of `hidden` by name: an
     overlay's "deleted" mark (a 0:0 character device), which stands whatever
@@ -584,14 +605,16 @@ class _Saver:
             for e in entries:
                 rel = os.path.join(here, e.name)
                 st = e.stat(follow_symlinks=False)
-                if stat.S_ISDIR(st.st_mode):
-                    todo.append(rel)
-                elif stat.S_ISCHR(st.st_mode):
+                if stat.S_ISCHR(st.st_mode):
                     continue        # masked, or deleted in the box: ours stays
+                elif not e.name.isprintable():
+                    self._no(os.path.join(written, rel), "its name can't be shown as it is")
+                elif stat.S_ISDIR(st.st_mode):
+                    todo.append(rel)
                 elif not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
                     self._no(os.path.join(written, rel), "it is not a plain file")
                 else:
-                    self.one(e.path, os.path.join(written, rel))
+                    self.one(e.path, written, rel)
 
     def pictures(self, brain: Path, folder: str, began: float) -> None:
         """agy keeps a picture it made with its chats, not where it was asked
@@ -614,20 +637,30 @@ class _Saver:
         for _, at, ext in sorted(found):
             stem = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(os.path.basename(at))[0])[:60]
             stem = f"{time.strftime('%Y-%m-%d')}-{stem.strip('-') or 'picture'}"
-            to = next((p for p in (os.path.join(folder, stem + (f"-{n}" if n > 1 else "") + ext)
-                                   for n in range(1, 100)) if not os.path.lexists(p)), "")
-            if to:
-                self.one(at, to)
+            name = next((x for x in (stem + (f"-{n}" if n > 1 else "") + ext
+                                     for n in range(1, 100))
+                         if not os.path.lexists(os.path.join(folder, x))), "")
+            if name:
+                self.one(at, folder, name)
             else:
                 self._no(os.path.join(folder, stem + ext), "too many have that name")
 
     def _no(self, path: str, why: str) -> None:
-        self.not_saved.append(f"{path}: {why}")
+        shown = "".join(c if c.isprintable() else "?" for c in path[-300:])
+        self.not_saved.append(f"“{shown}”: {why}")
 
-    def one(self, source: str, to: str) -> None:
-        """Copy `source` to `to`, if it may be there."""
+    def one(self, source: str, folder: str, rel: str) -> None:
+        """Copy `source` to `rel` in `folder`, if it may be there. Judged as it
+        is written and where it really goes, which `_put` then goes to."""
+        to = os.path.join(folder, rel)
         try:
+            real = os.path.realpath(folder)
+            if os.path.realpath(os.path.dirname(to)) != \
+                    os.path.normpath(os.path.join(real, os.path.dirname(rel))):
+                return self._no(to, "there is a link on the way to it")
             why = self.judge.write(to)
+            if not why and real != folder:
+                why = self.judge.read(os.path.join(real, rel))
             if why:
                 return self._no(to, why)
             with _open_plain(source) as f:
@@ -640,7 +673,7 @@ class _Saver:
                 if self.word:
                     self.made.put(to, self.word, _digest(f))
                     f.seek(0)
-                self._put(f, to)
+                self._put(f, real, rel)
             self.saved.append(to)
         except OSError as e:
             self._no(to, e.strerror or "it could not be written")
@@ -651,15 +684,14 @@ class _Saver:
         return not self.word or not os.path.lexists(to) or self.made.is_of(to, self.word)
 
     @staticmethod
-    def _put(f, to: str) -> None:
-        """Beside its place first, then renamed over it, every folder on the
-        way opened from the one above with no link followed. Links the path
-        had when it was judged are resolved first; one put there since is
-        refused."""
-        real = os.path.realpath(os.path.dirname(to))
+    def _put(f, real: str, rel: str) -> None:
+        """Beside its place first, then renamed over it. From the root down,
+        every folder is opened from the one above and none may be a link: `real`
+        has none, and one below it leads out of the folder the person picked,
+        whenever it was put there."""
         at = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            for name in [p for p in real.split("/") if p]:
+            for name in [p for p in (real + "/" + os.path.dirname(rel)).split("/") if p]:
                 try:
                     os.mkdir(name, 0o755, dir_fd=at)
                 except OSError as e:
@@ -669,7 +701,7 @@ class _Saver:
                                  | os.O_CLOEXEC, dir_fd=at)
                 os.close(at)
                 at = deeper
-            name = os.path.basename(to)
+            name = os.path.basename(rel)
             try:
                 st = os.stat(name, dir_fd=at, follow_symlinks=False)
                 if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -1062,17 +1094,22 @@ def _prepare(spec, agent, sets, asker="", grant="") -> Box:
                     write and not is_folder and judge.change(path))
             hidden = survey(folder, refused, clock) \
                 if os.path.isdir(real) and not (write and asker) else []
-            hidden += [rel for rel in named_in(sets, folder)
-                       if judge.read(os.path.join(folder, rel))]
-            hidden += [os.path.relpath(p, folder) for p in others
-                       if p != folder and _under(p, folder)]
+            empty = not os.path.isdir(real) or (write and asker)
             if write and asker:
                 made.copies(asker, folder, low, judge, clock)
-            mask(up, hidden)
+            named = [rel for rel in named_in(sets, folder)
+                     if judge.read(os.path.join(folder, rel))]
+            if not write:       # its own view of where it writes holds only copies
+                named += [os.path.relpath(p, folder) for p in others
+                          if p != folder and _under(p, folder)]
+                # What it may write there has a layer, and marks, of its own.
+                named = [rel for rel in named
+                         if not any(_under(os.path.join(folder, rel), w) for w in writes)]
+            mask(up, hidden + [first_missing(str(low) if empty else real, rel)
+                               for rel in named])
             for inner in (writes if not write else ()):
                 if _under(inner, folder):
                     (up / os.path.relpath(inner, folder)).mkdir(parents=True, exist_ok=True)
-            empty = not os.path.isdir(real) or (write and asker)
             b += ["--overlay-src", str(low) if empty else real]
             if write:
                 b += ["--overlay", str(up), str(work), folder]

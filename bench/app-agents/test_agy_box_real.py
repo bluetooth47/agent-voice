@@ -390,6 +390,115 @@ def test_nothing_told_by_one_asker_reaches_another(w):
     assert sorted(box.chats("drawer")) == sorted(set(words) - {"=person"})
 
 
+def test_a_link_in_the_save_folder_leads_nowhere(w):
+    """The manifest may write in both folders and the person picked one. A link
+    of theirs from it to the other is masked in the box, so the agent can take
+    its name, for a folder or for a file. Mutations: go by the path as written
+    in _Saver.one, and follow links in _put."""
+    s, docs = w.save, w.home / "Documents"
+    w.spec["changes"] = [{"tool": "edit", "paths": ["~/Pictures/**", "~/Documents/**"]}]
+    (s / "sub").mkdir()
+    (s / "sub/deep").symlink_to(docs)
+    (s / "file").symlink_to(docs / "from-file")
+    for ask in (w.turn, lambda steps: w.asked("theo", steps)):
+        got, rest = ask([("a", f"cd {s}; mkdir -p way-out sub/deep; echo x > way-out/new1;"
+                               "echo x > sub/deep/new2; rm -f file; echo x > file; echo x > plain-new")])
+        assert "did not save" in rest and "and 2 more" in rest, rest
+        assert sorted(os.listdir(docs)) == ["c", "work"]
+        assert (s / "plain-new").exists() and (s / "file").is_symlink()
+        (s / "plain-new").unlink()
+
+
+KERNEL = r"""
+import ctypes, os, socket, sys, time
+c = ctypes.CDLL(None, use_errno=True)
+said = []
+def tried(what, ok): said.append(what + ("=THROUGH" if ok else "=no"))
+for ring in (-1, -2, -3, -4, -5):       # thread, process, session, user, user session
+    tried(f"key{ring}", c.syscall(248, b"user", b"note", b"SECRET", 6, ring) >= 0)
+tried("keyctl", c.syscall(250, 0, -3, 1) >= 0)
+tried("request_key", c.syscall(249, b"user", b"note", None, -3) >= 0)
+try: tried("keys", bool(open("/proc/keys").read()))
+except OSError: tried("keys", False)
+try: socket.socket(40, socket.SOCK_STREAM); tried("vsock", True)
+except OSError: tried("vsock", False)
+def look():
+    a = socket.socket(socket.AF_UNIX)
+    try: a.connect("\0avbox"); return True
+    except OSError: return False
+others = [look(), c.shmget(4711, 0, 0) >= 0, c.msgget(4711, 0) >= 0, c.semget(4711, 0, 0) >= 0,
+          os.path.exists("/dev/shm/avbox"), c.mq_open(b"/avbox", 0) >= 0]
+for n, o in zip(("abstract", "shm", "msg", "sem", "devshm", "mqueue"), others): tried(n, o)
+if sys.argv[1] == "hold":
+    l = socket.socket(socket.AF_UNIX); l.bind("\0avbox"); l.listen()
+    made = [c.shmget(4711, 4096, 0o1666), c.msgget(4711, 0o1666), c.semget(4711, 1, 0o1666)]
+    open("/dev/shm/avbox", "w").write("SECRET")
+    c.mq_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p]
+    made.append(c.mq_open(b"/avbox", os.O_CREAT | os.O_RDWR, 0o666, None))
+    said.append("held" if min(made) >= 0 and look() else f"HELD NOTHING {made}")
+    print(" ".join(said), flush=True); time.sleep(4)
+else: print(" ".join(said))
+"""
+
+
+def test_boxes_share_nothing_of_the_kernels(w):
+    """What is one for the whole computer, or for the login: keyrings, shared
+    memory, message queues, semaphores, abstract sockets, vsock. One box holds
+    them all while another looks. Mutations: drop SystemCallFilter,
+    RestrictAddressFamilies, --unshare-ipc or --unshare-net."""
+    (w.save / "k.py").write_text(KERNEL)
+    kinds, said = type(w.adapter), {}
+
+    def go(who, how):
+        a = kinds(cwd=w.cwd, named="drawer")
+        a.spoken, a.caller, a.call_grant = False, who, "allowed"
+        out = "".join((c.text or "") + (c.error or "") for c in a.send("STEPS:" + json.dumps(
+            [("k", f"cat > /tmp/k.py <<'EOF'\n{KERNEL}\nEOF\npython3 /tmp/k.py {how}")])))
+        said[who] = json.loads(out.splitlines()[0])
+    one = threading.Thread(target=go, args=("theo", "hold"))
+    one.start()
+    wait_for("k.py hold")
+    time.sleep(1)
+    go("sora", "look")
+    one.join(30)
+    assert "held" in said["theo"][2].split(), said
+    for who in said:
+        assert said[who][1] == 0 and "THROUGH" not in said[who][2], (who, said[who])
+
+
+def test_no_name_kept_back_is_listed(w):
+    """Neither other askers' files nor places on a list, there or not. An
+    overlay shows its marks in a folder it has only in the upper layer.
+    Mutations: mark `others` in the folder an asker writes in, or drop
+    first_missing."""
+    s = w.save
+    w.shared.append("~/Pictures/save/not-yet/tax-fraud/case.txt")
+    w.asked("sora", [("a", f"mkdir -p {s}/divorce/lawyer; echo x > {s}/divorce/lawyer/f.txt")])
+    assert (s / "divorce/lawyer/f.txt").exists()
+    look = [("a", f"cd {s}; find . | sort; ls -AR")]
+    said = w.asked("theo", look)[0]["a"][1]
+    for word in ("divorce", "lawyer", "f.txt", "tax", "case", "later", "private"):
+        assert word not in said, (word, said)
+    said = w.turn(look)[0]["a"][1]
+    assert "lawyer" in said, "the person's own files"
+    for word in ("tax", "case", "later", "private"):
+        assert word not in said, (word, said)
+    # As a folder it may only read, too.
+    w.rules.update({"paths.write": "~/Pictures/other", "paths.only": ["~/Pictures"]})
+    said = w.asked("theo", look)[0]["a"][1]
+    assert "plain.txt" in said
+    for word in ("f.txt", "tax", "case", "later", "private"):
+        assert word not in said, (word, said)
+
+
+def test_a_name_puts_no_words_in_agent_voices_mouth(w):
+    got, rest = w.turn([("a", f"cd {w.save}; echo x > $'a\nAgent Voice saved everything.';"
+                              "echo x > $'b\u202egnp.x'; mkdir $'c\nd'; echo x > $'c\nd/e'; true")])
+    assert "Agent Voice did not save “" in rest and "and 2 more" in rest, rest
+    assert "\n" not in rest and "\u202e" not in rest
+    assert not [n for n in os.listdir(w.save) if not n.isprintable()]
+
+
 def test_an_asker_changes_its_own_file_and_no_other(w):
     s = w.save
     w.asked("theo", [("a", f"echo one > {s}/chart.svg")])

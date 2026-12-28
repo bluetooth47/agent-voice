@@ -219,6 +219,22 @@ def test_a_place_a_rule_names_is_masked_before_it_exists(home):
     assert box.named_in(sets, save) == ["later"]
 
 
+def test_a_mark_is_never_put_in_a_folder_that_is_not_there(home):
+    save = str(home / "Pictures/save")
+    assert box.first_missing(save, "deep/x") == "deep/x"
+    assert box.first_missing(save, "deep/no/x/y") == "deep/no"
+    assert box.first_missing(save, "gone/x") == "gone" and box.first_missing(save, "x") == "x"
+    (home / "Pictures/save/link").symlink_to(home / "Documents")
+    assert box.first_missing(save, "link/x") == "link"
+
+
+def test_the_unit_shares_no_keyring_and_no_vsock():
+    argv = box._unit_argv("u", 1)
+    for need in ("SystemCallFilter=~@keyring", "KeyringMode=private", "SystemCallArchitectures=native",
+                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK"):
+        assert need in argv, need
+
+
 def test_a_folder_too_big_or_unreadable_refuses(home, monkeypatch):
     save = home / "Pictures/save"
     monkeypatch.setattr(box, "ENTRIES_MAX", 3)
@@ -335,6 +351,15 @@ def test_what_it_made_unreadable_costs_only_itself(home, tmp_path, monkeypatch):
     s.folder(upper, save)
     os.chmod(upper / "shut", 0o700)
     assert s.saved == [f"{save}/a.svg"] and len(s.not_saved) == 2
+
+
+def test_a_link_put_there_after_it_was_judged_is_not_followed(home, tmp_path):
+    """Mutation: open the folders on the way without O_NOFOLLOW."""
+    save = home / "Pictures/save"
+    (save / "sub").symlink_to(home / "Documents")
+    with open(__file__, "rb") as f, pytest.raises(OSError):
+        box._Saver._put(f, str(save), "sub/x")
+    assert not (home / "Documents/x").exists()
 
 
 def test_deleting_in_the_box_deletes_nothing(home, tmp_path, monkeypatch):
