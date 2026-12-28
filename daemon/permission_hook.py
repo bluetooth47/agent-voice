@@ -1443,7 +1443,9 @@ def _folder_search(tool_name: str, tool_input: dict, cwd, t: Path | None) -> str
 
 def _search_pairs(tool_name: str, tool_input: dict, cwd):
     """(folder, globs, type) for each place this search reads from. `globs`
-    None: that one path, or a place the listing from another judges."""
+    None: that one path, or a place the listing from another judges. Each
+    folder it runs in both as written and tidied as Node does it before
+    anything is opened: past a link, `link/..` is two places."""
     glob, kind = tool_input.get("glob"), tool_input.get("type")
     if (glob is not None and not isinstance(glob, str)) or \
             (kind is not None and not isinstance(kind, str)):
@@ -1455,8 +1457,8 @@ def _search_pairs(tool_name: str, tool_input: dict, cwd):
         roots = _search_roots(tool_name, tool_input, folder)
         root = roots[0]
         if tool_name == "Glob":
-            pairs = [(b, [rest] if rest else None) for b, rest in _glob_splits(root, pattern)] \
-                if pattern else [(root, [])]
+            pairs = [(b, [rest] if rest else None) for r in _forms(root)
+                     for b, rest in _glob_splits(r, pattern)] if pattern else [(root, [])]
             kind_here = None
         else:
             pairs = [(root, grep_globs(glob) if glob else [])]
@@ -1731,7 +1733,8 @@ def _linked_search(tool_name: str, tool_input: dict, cwd) -> set[str]:
         sys.modules.setdefault("permission_hook", sys.modules[__name__])
     import exclusions
     end, seen, done = time.monotonic() + SEARCH_BUDGET_S, 0, set()
-    for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
+    for base, globs, kind in ((form, globs, kind) for base, globs, kind in _search_pairs(
+            tool_name, tool_input, cwd) for form in _forms(base)):
         same = (os.path.realpath(base), None if globs is None else tuple(globs), kind)
         if same in done:
             continue                        # the same search from another folder
