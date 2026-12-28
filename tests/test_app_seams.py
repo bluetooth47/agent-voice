@@ -159,7 +159,7 @@ def test_reading_that_asks_for_more_reading_keeps_a_broken_module_out(tmp_path, 
         + TOOL + "raise ValueError")
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(appservices, "MODULES", ("nested_module",))
-    monkeypatch.setattr(apptools, "MODULES", ())
+    monkeypatch.setattr(apptools, "MODULES", ("no_such_module_here",))
     monkeypatch.setattr(appservices, "_loaded", False)
     monkeypatch.setattr(apptools, "_loaded", False)
     appservices._load()
