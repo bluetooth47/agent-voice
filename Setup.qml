@@ -649,12 +649,13 @@ Item {
             fontFamily: setup.s.fontFamily
           }
           // The first yes there is (daemon/hold.py): until it, nothing counts.
-          Loader {
-            width: parent.width
-            active: setup.step === "done"
-            visible: item !== null && item.visible
-            height: item && item.visible ? item.height : 0
-            sourceComponent: Component { HeldHere { s: setup.s } }
+          HeldHere {
+            id: heldHere
+            s: setup.s
+            Connections {
+              target: setup
+              function onStepChanged() { if (setup.step === "done") heldHere.read() }
+            }
           }
           // What next (walkthrough plan): the choices, and nothing
           // started by itself. Setup is left as done either way.
