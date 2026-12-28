@@ -2991,8 +2991,14 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     who = "person" if caller == PERSON_CALLER else "callers"
     if who == "callers" and appagents.is_focused(adapter):
         # Its rules are told, not enforced, so nothing would limit what one
-        # agent could have it do for another: the person only.
-        return AppLaunch("it is focused, not enforced, so only you can use it", code="focused")
+        # agent could have it do for another: the person only, unless they
+        # turned on its own switch with the whole warning before them. Then it
+        # is judged as for the person, who let them.
+        import crew_links
+        why = crew_links.anyway(cfg, agent_id)[2]
+        if why:
+            return AppLaunch(why.rstrip("."), code="focused")
+        who = "person"
     why = appagents.backend_refusal(agent.manifest, adapter, who, spec["level"],
                                     program=program)
     if why:

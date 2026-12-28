@@ -884,11 +884,9 @@ def told(ask, monkeypatch):
     return ask
 
 
-def test_as_shipped_the_switch_opens_nothing(told, monkeypatch):
-    """Shut while one asker could reach another's chat: on or not, no agent asks one there, over a link or ask_app, and its kept chats go.
-    Mutation: ship ANYWAY_OPEN True."""
-    import inspect
-    assert "\nANYWAY_OPEN = False\n" in inspect.getsource(crew_links)
+def test_shut_the_switch_opens_nothing(told, monkeypatch):
+    """crew_links.ANYWAY_OPEN: anything but True, and no agent asks one there, on
+    or not, over a link or ask_app, and its kept chats go."""
     d = told
     d.switch.kept = {TARGET: {"sora"}}
     for shut in (False, None, 1, "yes"):

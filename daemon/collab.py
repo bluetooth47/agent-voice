@@ -909,7 +909,7 @@ REFUSAL_SAID = {
     "init-unasked": "it tried a tool and Agent Voice could not be asked whether what Claude "
                     "Code loaded was checked",
     "not-current": "its approval, its program or who asked does not hold now",
-    "focused": "it is focused, not enforced, so only the person can use it",
+    "focused": "the person has not let agents ask it on Antigravity",
     "choices": "what the person chose for it cannot be used now; its settings page says why",
     "rule-not-held": "its program cannot hold it to one of its rules, so it does not start",
     "not-accepted": "the person has not accepted what Claude Code also reads for it",
@@ -2832,6 +2832,14 @@ class Runtime:
         print(f"  {target}: its chat for {word} "
               + ("was deleted" if why == "" else "could not be deleted; trying again"), flush=True)
 
+    @staticmethod
+    def _has_begun(chunk) -> bool:
+        """Whether a turn on Antigravity is past waiting for its place there: an
+        agent takes one turn at a time, the person's included, and one that waits
+        says so in an aside (`thinking`) and nothing else."""
+        return any(getattr(chunk, k, None) for k in ("session_id", "text", "tool", "activity",
+                                                     "done"))
+
     def _chat_ready(self, task: Task, side) -> bool:
         """Hand `side` what its chat with this caller is begun under, read now.
         False, and nothing may be sent, when an earlier one is still to go."""
@@ -4091,6 +4099,7 @@ class Runtime:
         #: A stop from the signal handler, seen by this thread (fix round 2).
         stopped = threading.Event()
         limit = max(1.0, deadline - t0)
+        begun, gone = False, ("", "")
 
         def cut_now() -> bool:
             # What the watcher looks for, read by this thread (fix round 2,
@@ -4144,6 +4153,15 @@ class Runtime:
             for chunk in asking:
                 if (task.state != "active" or late.is_set() or cut_now()):
                     break
+                if task.let_at and not begun and self._has_begun(chunk):
+                    # Its place came free: until now it only waited, behind
+                    # whoever was there. Judged again as it starts, and the time
+                    # to answer counts from here.
+                    begun = True
+                    gone = self._judged(task)[1:]
+                    if gone[0]:
+                        break
+                    limit = time.monotonic() - t0 + QUESTION_TIMEOUT_S
                 text = getattr(chunk, "text", "")
                 if text and size < TURN_TEXT_MAX:
                     text = str(text)[:TURN_TEXT_MAX - size]
@@ -4188,6 +4206,12 @@ class Runtime:
                 self._audit(task)
             self.publish()
             return False, "The question was stopped."
+        if gone[0]:
+            return give_up("cancelled", *gone, gone[0])
+        if task.let_at and not begun and (late.is_set() or error and not refused):
+            return give_up("failed", f"{T} is busy and didn't get to it in time.", "busy",
+                           f"{T} is busy with someone else's request and didn't get to your "
+                           f"question.")
         if late.is_set():
             # A half-written answer after the time ran out is not an answer.
             return give_up("failed", f"{T} took too long.", "timeout",
@@ -4679,6 +4703,7 @@ class Runtime:
             watcher = threading.Thread(target=watch, name=f"task-watch-{task.id}", daemon=True)
             watcher.start()
             parts, error, waited, refused = [], "", "done", ""
+            begun, gone = False, ("", "")
             try:
                 prompt = fresh_task_prompt(task.frm_label or task.frm, T, task.request, task.brief,
                                            [self.label(a) for a in task.chain],
@@ -4705,6 +4730,12 @@ class Runtime:
                     if task.state != "active" or ended:
                         self._drop_side(side)
                         break
+                    if task.let_at and not begun and self._has_begun(chunk):
+                        begun = True        # its place came free: as in _ask
+                        gone = self._judged(task)[1:]
+                        if gone[0]:
+                            self._drop_side(side)
+                            break
                     text = getattr(chunk, "text", "")
                     if text and size < TURN_TEXT_MAX:
                         text = str(text)[:TURN_TEXT_MAX - size]
@@ -4730,6 +4761,11 @@ class Runtime:
                 if ended[0] == "locked":
                     return "", "cancelled", "The screen locked, so it was stopped.", "locked"
                 return "", "cancelled", "stopped", "stopped"
+            if gone[0]:
+                return "", "cancelled", *gone
+            if task.let_at and not begun and error and not refused:
+                return ("", "failed", f"{T} stayed busy with someone else's request, so it did "
+                        f"not start.", "busy")
             if refused:
                 # XFIX: as in _ask, a fixed sentence chosen by the code.
                 said = refusal_sentence(refused)

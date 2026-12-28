@@ -239,7 +239,7 @@ def test_an_approved_launch_with_one_thing_wrong_starts_nothing(monkeypatch, wor
         approve(world, program="claude")
     chunks = list(a.send("hello"))
     assert started == [] and len(chunks) == 1
-    want = {"caller": "only you can use it", "trusted": "at Ask only",
+    want = {"caller": "No agent can ask it", "trusted": "at Ask only",
             "no_tools": "at Ask only"}.get(change, "nothing was started: ")
     assert want in chunks[0].error
 
