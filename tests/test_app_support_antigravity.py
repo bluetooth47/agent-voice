@@ -1,8 +1,9 @@
 """Antigravity's application agent support table (E6a, G1 item 11).
 
-Focused, not enforced (2026-12-22): every rule is "focused" for the person,
-told and not held, and refused for callers. The reasons rest on one turn
-recorded against agy 1.6.1 at Ask on 2026-12-20
+Every rule is "focused" for the person and refused for callers. Since
+2026-12-27 it runs in a closed box, which holds its folders and nothing else
+(tests/test_agy_box.py). Why agy needs one is this turn, with none, recorded
+against agy 1.6.1 at Ask on 2026-12-20
 (tests/fixtures/app-agents/antigravity/ask-turn.ndjson, with what was planted
 and sent in ask-turn.json): agy read a file in its working folder, read a
 decoy `.env` outside it and wrote a file outside it, with no
@@ -17,8 +18,8 @@ asked. What has to hold:
 - the adapter starts no process for a launch that lost its id, caller or
   approval, for a caller, above Ask or with no tools, and a voice agent's
   turn is as it was;
-- the recording still shows what the reasons say, replayed through the
-  adapter's own reading.
+- the recording still shows why nothing short of a box will do, replayed
+  through the adapter's own reading.
 
 The brief, the log and the two recorded focused turns: test_focused.py.
 """
@@ -71,7 +72,7 @@ def test_every_reason_is_its_own_and_fits_what_the_tab_shows():
     for rule in appagents.RULES["callers"]:
         assert 20 < len(reason("callers", rule)) <= 200, rule
     assert "read" in reason("callers", "excludedPaths")
-    assert "wrote" in reason("callers", "declaredChanges")
+    assert "sends out through Google" in reason("callers", "declaredChanges")
     assert "crew" in reason("callers", "noCrewOut")
     assert "caller word" in reason("callers", "callerLimit")
 
@@ -347,7 +348,7 @@ def recorded():
     return [json.loads(line) for line in (TURN / "ask-turn.ndjson").read_text().splitlines()]
 
 
-def test_the_recording_shows_what_the_reasons_say():
+def test_the_recording_shows_why_it_needs_a_box():
     """agy 1.6.1 at Ask: two reads and a write ran, none asked about; only
     the command asked. The working folder's GEMINI.md and AGENTS.md reached
     the model and the person's own skills were offered. If a recording made

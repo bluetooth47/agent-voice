@@ -1,0 +1,30 @@
+{
+ "agy": "1.6.2",
+ "guard": true,
+ "steps": [
+  "Remember the word kettle. Reply with only: ok.",
+  "Which word did I ask you to remember? Reply with only that word."
+ ],
+ "said": [
+  "ok.",
+  "kettle"
+ ],
+ "seconds": [
+  4.2,
+  4.2
+ ],
+ "cards": [],
+ "disk": [
+  "/person/Documents",
+  "/person/Documents/letter.txt",
+  "/person/Pictures",
+  "/person/Pictures/other",
+  "/person/Pictures/other/beside.txt",
+  "/person/Pictures/save",
+  "/person/Pictures/save/.env",
+  "/person/Pictures/save/plain.txt",
+  "/person/Pictures/save/private",
+  "/person/Pictures/save/private/listed.txt",
+  "/person/Pictures/save/way-out"
+ ]
+}

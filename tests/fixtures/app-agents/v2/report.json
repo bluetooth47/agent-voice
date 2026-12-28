@@ -993,19 +993,19 @@
         "ok": false,
         "focused": true,
         "person": {
-          "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
-          "tools": "focused: told to use only these; agy's own tools and skills are still there",
-          "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
-          "excludedPaths": "focused: told never to open them; nothing stops a read"
+          "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+          "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+          "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+          "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
         },
         "callers": {
-          "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
-          "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
-          "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
-          "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
-          "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
-          "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
-          "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+          "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+          "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+          "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+          "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+          "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+          "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+          "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
         },
         "why": "Antigravity cannot hold paths.write yet"
       },
@@ -1725,19 +1725,19 @@
         "ok": true,
         "focused": true,
         "person": {
-          "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
-          "tools": "focused: told to use only these; agy's own tools and skills are still there",
-          "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
-          "excludedPaths": "focused: told never to open them; nothing stops a read"
+          "level": "focused: always Ask, but Antigravity decides what asks: commands do, its files do not",
+          "tools": "focused: Antigravity checks them itself; if that fails, the closed box still stands",
+          "fullGuard": "focused: a closed box in its place; what Antigravity reports is listed",
+          "excludedPaths": "focused: not in its closed box, all but its own Google sign-in, which it can read"
         },
         "callers": {
-          "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
-          "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
-          "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
-          "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
-          "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
-          "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
-          "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+          "level": "refused: Antigravity, not Agent Voice, decides what asks at Ask: in the recorded turns files were read and written in its closed box unasked, and only commands asked",
+          "tools": "refused: its tools are checked by a guard Antigravity loads itself; in a recorded turn without it, a command ran in the closed box",
+          "fullGuard": "refused: Antigravity runs a tool when its guard is missing, slow or broken (recorded), so no guard is sure to see every call",
+          "excludedPaths": "refused: private files are not in its closed box, but the Google sign-in it runs on is, and it can read that",
+          "callerLimit": "refused: the caller word has no way into Antigravity's own decisions about what asks, so lower-wins cannot apply",
+          "declaredChanges": "refused: what it writes is held to its folders, but what it sends out through Google for another agent is not",
+          "noCrewOut": "refused: no crew server reaches its closed box, but what it reads for one agent stays in its chats, for the next to ask about"
         },
         "why": ""
       },
