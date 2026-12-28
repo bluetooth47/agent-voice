@@ -69,6 +69,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from typing import Iterator
 
 from .base import (
@@ -393,7 +394,7 @@ class Antigravity(Adapter):
     def _asker(self) -> dict:
         """Whose chat this turn is in, for agy_sandbox.prepare."""
         if self.caller == PERSON:
-            return {}
+            return {"asker": "", "grant": ""}
         if not isinstance(self.call_grant, str) or not self.call_grant:
             import agy_sandbox
             raise agy_sandbox.Refused("what lets this agent ask it was not said")
@@ -406,15 +407,41 @@ class Antigravity(Adapter):
         its line in the log is written however it ends."""
         import agy_sandbox
         import focused
-        box = None
+        box = place = None
         did = self._did = focused.Did(self._focus.spec, self._folder(), self._focus_skills())
         try:
+            why = ""
             try:
-                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, self._rule_sets(),
-                                          **self._asker())
+                asked = self._asker()
+                place = agy_sandbox.Place(self.named, asked["asker"])
+                if not place.take():
+                    # Someone else's turn with this agent. Said, so a wait is
+                    # not taken for a hang; to an agent as an aside, since its
+                    # reply is what it is handed.
+                    busy = (f"{self._focus.spec['label']} is busy with someone else's request. "
+                            "This one goes on as soon as that is done.\n\n")
+                    place.release()     # a reader that stops here holds nobody up
+                    yield Chunk(thinking=busy) if place.asker else Chunk(text=busy)
+                    until = time.monotonic() + agy_sandbox.WAIT_S["asker" if place.asker
+                                                                 else "person"]
+                    while not self._cancelled and not place.take():
+                        if time.monotonic() > until:
+                            raise agy_sandbox.Refused("it is still busy with someone else's request")
+                        time.sleep(0.1)
+                    # What was checked before the wait may have changed in it.
+                    why = "" if self._cancelled else self.app_refusal()
+                if not why and not self._cancelled:
+                    box = agy_sandbox.prepare(self._focus.spec, self._focus.agent,
+                                              self._rule_sets(), place, asked["grant"])
             except agy_sandbox.Refused as e:
+                why = f"nothing was started: {e}"
+            except OSError as e:
+                why = f"nothing was started: whether it is busy can't be told ({e.strerror or e})"
+            if box is None and place is not None:
+                place.release()         # before anything is said: a reader may take its time
+            if why:
                 if not self._cancelled:
-                    yield Chunk(error=f"nothing was started: {e}")
+                    yield Chunk(error=why)
                 return
             if self._cancelled:
                 return
@@ -450,12 +477,9 @@ class Antigravity(Adapter):
             self._did = None
             self._box = None
             if box is not None:
-                box.stop()
-                if box.ended():
-                    box.close()
-                else:
-                    # Its folders and its chat's lock stay until it has ended.
-                    threading.Thread(target=box.close_later, daemon=True).start()
+                box.release()
+            elif place is not None:
+                place.release()
             focused.record(self.named, did.items(), words=_keeps_words())
             self._drop_scratch()
 
@@ -591,6 +615,8 @@ class Antigravity(Adapter):
             yield Chunk(error=f"could not start agy: {e}")
             return
         self._launched(argv, proc)
+        if box is not None:
+            box.launched()
         said = Drain(proc.stderr)
         with self._lock:
             self._proc = proc

@@ -140,9 +140,24 @@ class World:
 
             def spec_now(me):
                 self.spec["settings"] = {"rules": self.rules}
+        self.Boxed = Boxed
         self.adapter = Boxed(cwd=self.cwd, named="drawer")
         self.adapter.spoken = False
         self.adapter.caller, self.adapter.last_session = "=person", ""
+
+    def another(self, who, agent="drawer"):
+        """An adapter of its own for a turn beside others, of `agent`."""
+        import runtime
+        spec = {**self.spec, "id": agent, "settings": {"rules": self.rules}}
+        focus = runtime.AppLaunch("", spec, self.agent)
+
+        class Other(self.Boxed):
+            def app_refusal(me):
+                me._focus = focus
+                return ""
+        a = Other(cwd=self.cwd, named=agent)
+        a.spoken, a.caller, a.call_grant = False, who, "allowed"
+        return a
 
     def asked(self, word, steps, grant="allowed") -> tuple[dict, str]:
         """A turn for the caller `word`, as its launch would set it."""
@@ -283,7 +298,7 @@ def test_only_its_chats_outlive_an_answer(w):
     assert got["b"][1].split()[0] == "chat" and "scratch" not in got["b"][1]
     assert "GEMINI.md" not in got["b"][1] and "cannot access" in got["b"][1]
     assert os.listdir(w.cwd) == [], "nothing of it on the disk"
-    assert sorted(os.listdir(box.home_of("drawer"))) == ["state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == [".turn", "state"]
     assert os.listdir(w.tmp / "run/agy-box") == []
 
 
@@ -326,7 +341,7 @@ def test_an_ending_leaves_nothing_running(w, how):
     assert not (w.save / "late.txt").exists() and not any(c.done for c in said)
     if how == "watchdog":
         assert "stopped responding" in said[-1].error
-    assert sorted(os.listdir(box.home_of("drawer"))) == ["state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == [".turn", "state"]
 
 
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
@@ -348,7 +363,7 @@ def test_a_daemon_that_dies_leaves_nothing_running(tmp_path, sig):
         home = tmp_path / "data/app-agents/drawer/agy"
         left = [p.name for p in home.glob("stage-*")]
         assert sig != signal.SIGKILL or len(left) == 1
-        box._sweep("drawer", home, "")
+        box._sweep("drawer", home)
         assert not list(home.glob("stage-*")), "the next start clears what it left"
     finally:
         child.kill()
@@ -443,15 +458,14 @@ else: print(" ".join(said))
 
 def test_boxes_share_nothing_of_the_kernels(w):
     """What is one for the whole computer, or for the login: keyrings, shared
-    memory, message queues, semaphores, abstract sockets, vsock. One box holds
-    them all while another looks. Mutations: drop SystemCallFilter,
+    memory, message queues, semaphores, abstract sockets, vsock. One agent's box
+    holds them all while another agent's looks. Mutations: drop SystemCallFilter,
     RestrictAddressFamilies, --unshare-ipc or --unshare-net."""
     (w.save / "k.py").write_text(KERNEL)
-    kinds, said = type(w.adapter), {}
+    said = {}
 
     def go(who, how):
-        a = kinds(cwd=w.cwd, named="drawer")
-        a.spoken, a.caller, a.call_grant = False, who, "allowed"
+        a = w.another(who, "drawer" if how == "hold" else "painter")
         out = "".join((c.text or "") + (c.error or "") for c in a.send("STEPS:" + json.dumps(
             [("k", f"cat > /tmp/k.py <<'EOF'\n{KERNEL}\nEOF\npython3 /tmp/k.py {how}")])))
         said[who] = json.loads(out.splitlines()[0])
@@ -566,31 +580,69 @@ def test_forgetting_ends_the_turn_under_way(w):
     assert "a" not in said[0][0] and box.chats("drawer") == []
 
 
-def test_askers_and_the_person_at_once(w):
-    """One box does not end another's, and each saves its own."""
-    from adapters.antigravity import Antigravity
-    kinds = type(w.adapter)
-    said = {}
+def test_one_box_at_a_time_the_person_next_and_nothing_left_of_the_first(w, monkeypatch):
+    """Theo's turn is under way, sora's waits, and then the person's comes. Each
+    box writes when it began and when it was done; none may overlap. As each is
+    made, nothing of the one before is there. Mutations: take() always True;
+    drop the person's `first` lock; release the place before the box ended."""
+    order, left, said = [], [], {}
+    made = box._prepare
 
-    def go(who, sh):
-        a = kinds(cwd=w.cwd, named="drawer")
-        assert isinstance(a, Antigravity)
-        a.spoken, a.caller, a.call_grant = False, who, "allowed"
-        said[who] = "".join((c.text or "") + (c.error or "") for c in
-                            a.send("STEPS:" + json.dumps([("x", sh)])))
-    mark = f"sleep 3.{os.getpid()}"
-    each = [threading.Thread(target=go, args=x) for x in (
-        ("=person", f"{mark}; ls {w.save}"), ("theo", f"echo t > {w.save}/theo.txt"),
-        ("sora", f"echo s > {w.save}/sora.txt; ls {w.save}"))]
+    def prepare(*a, **k):
+        b = made(*a, **k)
+        left.append(([x for x in w.units()], sorted(p.name.split("-")[0] for p in
+                     box.home_of("drawer").iterdir() if p.name.startswith("stage")),
+                    len(list((w.tmp / "run/agy-box").iterdir()))))
+        order.append(a[3].asker or "person")
+        return b
+    monkeypatch.setattr(box, "_prepare", prepare)
+
+    def go(who):
+        out = list(w.another(who).send("STEPS:" + json.dumps(
+            [("t", f"date +%s.%N; sleep 2.{os.getpid()}; date +%s.%N; echo x > {w.save}/{len(who)}")])))
+        said[who] = ("".join(c.text for c in out) + "".join(c.thinking for c in out),
+                     [json.loads(x)[2].split() for c in out for x in c.text.splitlines()
+                      if x.startswith("[")][0], any(c.error for c in out))
+    each = [threading.Thread(target=go, args=(who,)) for who in ("theo", "sora", "=person")]
     each[0].start()
-    wait_for(mark)
+    wait_for(f"sleep 2.{os.getpid()}")
     for t in each[1:]:
         t.start()
+        time.sleep(0.4)
     for t in each:
-        t.join(30)
-    assert all("could not" not in x and "did not" not in x for x in said.values()), said
-    assert "theo.txt" not in said["sora"]
-    assert (w.save / "theo.txt").exists() and (w.save / "sora.txt").exists(), said
+        t.join(40)
+    assert order == ["theo", "person", "sora"]
+    assert left == [([], ["stage"], 1)] * 3, "its own stage and room, and no unit"
+    times = [said[who][1] for who in ("theo", "=person", "sora")]
+    assert times[0][1] < times[1][0] and times[1][1] < times[2][0], times
+    assert "is busy with" not in said["theo"][0]
+    assert "is busy with" in said["=person"][0] and "is busy with" in said["sora"][0]
+    assert not any(x[2] for x in said.values())
+    assert {"4", "7"} <= set(os.listdir(w.save))
+
+
+@pytest.mark.parametrize("how", ["stopped", "hung", "nobody reads on"])
+def test_a_turn_that_goes_wrong_frees_the_place(w, how, monkeypatch):
+    """The next one starts within the time limits, whatever the first does."""
+    monkeypatch.setattr(box, "GRACE_S", 1.0)
+    mark = f"sleep 46.{os.getpid()}{len(how)}"
+    first = w.another("theo")
+    first.idle_timeout_s = 60 if how == "stopped" else 2
+    turn = first.send("STEPS:" + json.dumps([("a", "true"), ("b", mark)]))
+    if how == "nobody reads on":
+        while not next(turn).text:
+            pass                        # and never again, nor closed
+    else:
+        threading.Thread(target=lambda: list(turn), daemon=True).start()
+    wait_for(mark)
+    if how == "stopped":
+        first.cancel()
+    t0 = time.monotonic()
+    got = w.asked("sora", [("next", "true")])[0]
+    assert got["next"][0] == 0 and gone(mark, 0.1)
+    assert time.monotonic() - t0 < 20
+    turn.close() if how == "nobody reads on" else None
+    assert w.asked("theo", [("again", "true")])[0]["again"][0] == 0
 
 
 def test_a_box_whose_guard_fails_never_starts_agy(w, monkeypatch):
