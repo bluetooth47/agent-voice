@@ -345,8 +345,13 @@ def open_files():
             with os.scandir(proc / "fd") as entries:
                 for fd in entries:
                     try:
-                        # fdinfo only: a stat would reach into every open
-                        # file's file system, a hung one included.
+                        # The link's text and fdinfo only: a stat would reach
+                        # into every open file's file system, a hung one
+                        # included. Sockets, pipes and devices are no file.
+                        link = os.readlink(fd.path)
+                        if not link.startswith("/") or link.startswith(("/proc/", "/dev/")) \
+                                and not link.startswith("/dev/shm/"):
+                            continue
                         info = dict(line.split(b":", 1) for line in
                                     read(proc / "fdinfo" / fd.name, 65536).splitlines()
                                     if line.startswith((b"flags:", b"ino:")))
