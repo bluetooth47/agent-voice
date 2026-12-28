@@ -46,6 +46,11 @@ Column {
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
+  HeldLine {
+    s: page.s
+    kinds: ["never", "communal", "tool", "skill"]
+    who: "*"
+  }
 
   readonly property string tab: ["who", "preview", "tools", "skills", "notes", "chats"].includes(s.communalTab)
                                 ? s.communalTab : "rules"

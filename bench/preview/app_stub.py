@@ -275,17 +275,12 @@ def marks(got: dict) -> dict:
     return {**got, "changes": out}
 
 
-def brand_new(got: dict) -> dict:
-    """A new install: only the main agent's own rows."""
-    return {**got, "state": "new", "why": "", "changes": [r for r in got["changes"] if r["who"] == "main" and r["kind"] in ("level", "agent")]}
-
-
 def waiting(state: str) -> dict:
     """The list of the case, less what was confirmed or undone since."""
     case = os.environ.get("PREVIEW_HOLD") or "none"
     here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
     got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else \
-        brand_new(json.loads(here.read_text())["first"]) if case == "new" else json.loads(here.read_text())[case]
+        json.loads(here.read_text())[case]
     gone = Path(state + ".held")
     done = json.loads(gone.read_text()) if gone.exists() else []
     got["changes"] = [r for r in got["changes"] if r["id"] not in done]

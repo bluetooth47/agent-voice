@@ -17,10 +17,15 @@ AppNotice {
   // every agent ("*") is always shown.
   property string who: ""
 
+  // On the Overview it speaks of everything, not of what stands on that page.
+  property bool overall: false
+
   property var held: null
   readonly property var mine: (held && Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
     return (line.kinds.length === 0 || line.kinds.indexOf(r.kind) >= 0)
-           && (line.who === "" || r.who === line.who || r.who === "*")
+           && (line.who === "" || r.who === line.who || r.who === "*"
+               // Left out of what every agent gets: one agent's, and set on Communal.
+               || (line.who === "*" && r.kind === "communal"))
   })
 
   // What a control for one of `ids` ("level:sora", "tool:main:desktop") really is
@@ -41,8 +46,8 @@ AppNotice {
   objectName: "heldLine"
   words: held === null || mine.length === 0 ? ""
          : ["first", "lost", "new"].indexOf(held.state) >= 0
-         ? "What is shown here doesn't count until you have confirmed what your agents may do."
-         : "Some of this was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
+         ? (overall ? "Your agents are held back until you confirm what they may do." : "What is shown here doesn't count until you have confirmed what your agents may do.")
+         : (overall ? "Something your agents may do" : "Some of this") + " was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
   action: "Look at it"
   onActed: s.goTo("appagents", "", "")
 
