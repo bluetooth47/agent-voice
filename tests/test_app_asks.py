@@ -609,6 +609,72 @@ def test_the_answer_is_cut_to_the_targets_own_limit(ask):
     assert ok and text.count("B") == 2000
 
 
+def test_a_target_held_while_a_question_waits_is_not_asked(ask, monkeypatch):
+    """What the page did not confirm waits ("Hold and show"): the settings then
+    give no spec for it, as runtime.py leaves a held agent out."""
+    d = ask
+    real, held = runtime.Config._app_spec, []
+    monkeypatch.setattr(runtime.Config, "_app_spec", lambda self, i, *a, **k:
+                        None if i in held else real(self, i, *a, **k))
+    with Asking(d) as a:
+        d.collab.side[TARGET] = (None, None)
+        a.begin()
+        assert _until(lambda: any(t.ask for t in d.collab.board.open()))
+        held.append(TARGET)
+        d.collab.sweep()
+        ok, text = a.done()
+        del d.collab.side[TARGET]
+    assert ok is False and d.built == [] and last(d).state == "cancelled"
+
+
+@pytest.mark.parametrize("point", ["call", "card", "start", "sweep", "delivery"])
+def test_a_link_only_written_in_the_file_is_no_link_at_any_point(ask, monkeypatch, point):
+    """The person took Sora's link to the target away, and something else wrote
+    it back. Config gives the checks what the person confirmed (stood in for
+    here); the file says more. Mutation: read crewLinks from the file."""
+    d = ask
+    confirmed = {("sora", ASKER), ("sora", TARGET)}
+    real = runtime.Config.crew_from
+
+    def crew_from(self, state):
+        got = real(self, state)
+        return crew_links.Crew([e for e in got.links if (e["from"], e["to"]) in confirmed],
+                               got.quarantined, apps=got.apps, held=got.held)
+    monkeypatch.setattr(runtime.Config, "crew_from", crew_from)
+    d.gate = threading.Event()
+
+    def taken():
+        confirmed.discard(("sora", TARGET))         # and the file still has it
+        assert ("sora", TARGET) in {(e["from"], e["to"]) for e in json.loads(
+            d.world.shell.read_text())["bar"]["layout"]["right"][0]["crewLinks"]}
+    if point == "card":
+        STRICTER["origin's link now asks first"](d)
+        monkeypatch.setattr(hook, "ask_card", lambda *a, **k: taken() or {"allow": True})
+    with Asking(d, "sora") as a:
+        if point == "call":
+            taken()
+        if point in ("call", "card"):
+            assert a()[0] is False and d.built == []
+            return
+        if point == "start":
+            d.collab.side[TARGET] = (None, None)
+        a.begin()
+        assert _until(lambda: any(t.ask for t in d.collab.board.open()))
+        if point != "start":
+            assert running(d)
+        taken()
+        if point == "start":
+            time.sleep(0.05)
+            del d.collab.side[TARGET]
+        elif point == "sweep":
+            d.collab.sweep()
+            assert last(d).state == "cancelled" and d.built[0].cancelled
+        d.gate.set()
+        ok, text = a.done()
+    assert ok is False and "Pictures" not in text
+    assert point != "start" or sent(d) == []
+
+
 # --- the judge by itself ----------------------------------------------------------------------------------
 
 def judge(call=None, crew_=None, view=None):

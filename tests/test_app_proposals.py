@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib
 import json
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -605,6 +606,39 @@ def test_an_agent_cannot_put_up_or_answer_a_change_card(talk, runtime_dir, monke
                                             "nonce": card["nonce"], "digest": card["digest"]})
             assert got["permit"]["rc"] == 1 and t.done()[0] is False
     assert file_of(talk) == before
+
+
+@pytest.mark.parametrize("case", ["page", "agent's child", "locked", "nobody", "breaks", "too big"])
+def test_what_the_page_confirms_is_taken_as_a_change_is(runtime_dir, decoy, case):  # noqa: F811
+    """`agentvoice app confirm`: the caller, the lock and the size, then the
+    answer as it is. Mutation: drop `verified` or the lock from Desk.confirm."""
+    import os
+    heard, answer = [], {"ok": True, "value": [1], "why": ""}
+    line = b'{"op": "undo"}' + b" " * (cards.CHANGE_MAX if case == "too big" else 0)
+    (runtime_dir / "line").write_bytes(line + b"\n")
+    who = os.getpid() if case == "agent's child" else decoy
+    with cardhelp.live_desk(runtime_dir, _verifier(runtime_dir, who),
+                            is_locked=lambda: case == "locked") as desk:
+        if case != "nobody":
+            desk.on_confirm = lambda text: heard.append(text) or (
+                1 / 0 if case == "breaks" else answer)
+        got = _fake_shell(runtime_dir, {"change": {
+            "id": "-", "line_file": str(runtime_dir / "line"),
+            "argv": [sys.executable, "-I", "-B", cards.__file__, "confirm"]}})
+    out = json.loads(got["out"])
+    want = {"page": True, "agent's child": "not-page", "locked": "locked", "nobody": "off",
+            "breaks": "failed", "too big": "too-big"}[case]
+    assert (out == answer and got["rc"] == 0) if want is True else \
+        out["code"] == want and got["rc"] == 1
+    assert heard == (['{"op": "undo"}'] if case in ("page", "breaks") else [])
+
+
+def test_the_daemons_desk_hands_it_to_hold(monkeypatch, tmp_path):
+    import types
+    seen = []
+    monkeypatch.setitem(sys.modules, "hold", types.SimpleNamespace(
+        request=lambda raw, actor: seen.append((raw, actor)) or {"ok": True}))
+    assert cards._confirmed("{}") == {"ok": True} and seen == [(b"{}", "page")]
 
 
 def test_accept_has_one_caller():

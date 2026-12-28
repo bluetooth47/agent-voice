@@ -345,6 +345,9 @@ class Desk:
         #: (agent id, request line) -> the answer. Called only for a request
         #: that passed the page's check, unlocked (`change`).
         self.on_change = None
+        #: Who hears what the person confirms on the settings page ("Hold and
+        #: show"): (request line) -> the answer. As `on_change`.
+        self.on_confirm = None
 
     def _locked(self) -> bool:
         try:
@@ -615,13 +618,30 @@ class Desk:
         if self._locked_fresh():
             return {"ok": False, "code": "locked", "why": CHANGE_LOCKED}
         handler = self.on_change
-        if handler is None:
+        return self._handled(f"change {agent_id}", None if handler is None
+                             else (lambda: handler(agent_id, line)))
+
+    def confirm(self, line: str, verified: bool, why: str = "") -> dict:
+        """What the person confirms on the settings page (`agentvoice app
+        confirm`), taken as a change is: from the page the live shell runs, the
+        screen unlocked, asked afresh. The rest is the handler's to judge
+        (hold.request), and its answer goes back as it is."""
+        if not verified:
+            return {"ok": False, "code": "not-page",
+                    "why": "This is confirmed on the Application Agents page only."}
+        if self._locked_fresh():
+            return {"ok": False, "code": "locked", "why": CHANGE_LOCKED}
+        handler = self.on_confirm
+        return self._handled("confirm", None if handler is None else (lambda: handler(line)))
+
+    def _handled(self, what: str, run) -> dict:
+        if run is None:
             return {"ok": False, "code": "off", "why": CHANGE_OFF}
         try:
-            got = handler(agent_id, line)
+            got = run()
         except Exception as e:          # noqa: BLE001 -- never the listener's end
             got = None
-            self.log(f"change {agent_id}: failed ({type(e).__name__})")
+            self.log(f"{what}: failed ({type(e).__name__})")
         return got if isinstance(got, dict) and isinstance(got.get("ok"), bool) else {
             "ok": False, "code": "failed", "why": "It could not be saved. Look again before you "
                                                   "change it."}
@@ -1009,6 +1029,17 @@ class Listener:
                                                   f"not saved ({got.get('code')})")
                               + ("" if ok else f", unchecked: {why}"))
                 return self._send(conn, got)
+            if op == "confirm":
+                line = msg.get("line")
+                if not isinstance(line, str):
+                    return self._send(conn, {"ok": False, "code": "bad-value",
+                                             "why": "That request could not be read."})
+                ok, why = self.verifier.panel(pid, 0, pidfd)
+                got = self.desk.confirm(line, ok, why)
+                self.desk.log("confirm: " + ("done" if got["ok"] else
+                                             f"not done ({got.get('code')})")
+                              + ("" if ok else f", unchecked: {why}"))
+                return self._send(conn, got)
             return self._send(conn, {"error": "not a request"})
         except Exception as e:          # noqa: BLE001 -- never the listener's end
             self.desk.log(f"approval cards: a connection failed ({type(e).__name__})")
@@ -1039,12 +1070,18 @@ def _audit_talk(to: str, verified: bool, code: str) -> None:
         pass
 
 
+def _confirmed(line: str) -> dict:
+    import hold
+    return hold.request(line.encode("utf-8"), "page")
+
+
 def start_desk(is_locked, locked_now=None, log=print, root: Path | None = None) -> Desk:
     """The daemon's desk and its socket, made once at start. Also becomes
     LOCAL_DESK, so the daemon's own questions post to it in-process."""
     global LOCAL_DESK
     desk = Desk(is_locked=is_locked, locked_now=locked_now,
                 log=lambda line: log(f"  {line}", flush=True))
+    desk.on_confirm = _confirmed
     Listener(desk, Verifier(), root).start()
     LOCAL_DESK = desk
     return desk
@@ -1295,13 +1332,14 @@ def _request_line(limit: int, wait: float = 5.0) -> bytes | None:
         return None
 
 
-def _change(agent_id: str) -> int:
-    """`agentvoice app change ID`, run by the settings page: one JSON line in,
-    one out. Exit 0 done, 1 refused, 2 usage. The daemon does all of it; this
-    process is what it checks."""
-    line = _request_line(CHANGE_MAX) if TALK_TO.fullmatch(agent_id) else None
+def _change(agent_id: str | None) -> int:
+    """`agentvoice app change ID`, and `agentvoice app confirm` (None), run by the
+    settings page: one JSON line in, one out. Exit 0 done, 1 refused, 2 usage.
+    The daemon does all of it; this process is what it checks."""
+    line = _request_line(CHANGE_MAX) if agent_id is None or TALK_TO.fullmatch(agent_id) else None
     if line is None:
-        print("usage: agentvoice app change ID   (one JSON request on stdin)", file=sys.stderr)
+        print("usage: agentvoice app change ID | app confirm   (one JSON request on stdin)",
+              file=sys.stderr)
         return 2
     if len(line) > CHANGE_MAX:
         out = {"ok": False, "code": "too-big",
@@ -1311,7 +1349,8 @@ def _change(agent_id: str) -> int:
             text = line.decode("utf-8")
         except UnicodeDecodeError:
             text = ""
-        sent, reply = _request({"op": "change", "id": agent_id, "line": text},
+        sent, reply = _request({"op": "confirm", "line": text} if agent_id is None else
+                               {"op": "change", "id": agent_id, "line": text},
                                wait_s=CHANGE_WAIT_S)
         if reply is not None and isinstance(reply.get("ok"), bool):
             out = reply
@@ -1395,8 +1434,10 @@ def main(argv: list[str]) -> int:
         return 0 if out["ok"] is True else 1
     if len(argv) == 2 and argv[0] == "change":
         return _change(argv[1])
+    if argv == ["confirm"]:
+        return _change(None)
     print("usage: cards.py show [ID] | answer ID allow|allow-session|allow-loosen|deny | "
-          "talk ID | change ID",
+          "talk ID | change ID | confirm",
           file=sys.stderr)
     return 2
 
