@@ -41,13 +41,16 @@ from held_settings import LEVELS
 BYTES_MAX = 8 * 1024 * 1024
 #: How long a write the page said it is about to make may take to arrive.
 ARRIVE_S = 30.0
-LOCK_WAIT_S = 2.0
+LOCK_WAIT_S = 1.0
 #: What of an approval entry is a preference: no power comes with it.
 FREE = ("listen", "model", "effort")
 #: Compared by themselves, not as part of "the same approval".
 APART = ("level", "askAnyway")
-#: Switches that keep an application agent from something while they are off.
-GATES = ("asks.allow", "changes.allow")
+#: What Agent Voice itself does or allows for an application agent, by its
+#: `does`: more when on (or, for a place, when it is not Communal alone).
+GATES = ("asks.allow", "changes.allow", "files.open", "notes.place")
+#: The ones that give it nothing. A test holds the two to be all there are.
+NO_POWER = ("index.rebuild", "notify.test", "watch.list", "files.screen")
 NEVER = "never"
 
 LIMIT = ("This stops a change made behind your back from taking effect unseen. It does not stop "
@@ -195,13 +198,24 @@ def _save(record: dict) -> None:
         os.close(fd)
 
 
-class _Busy(Exception):
-    pass
+_mine = threading.RLock()
 
 
 @contextmanager
 def _locked():
-    """The record's own lock. Taken after appsettings', never before it."""
+    """The record's own lock. Taken after appsettings', never before it.
+
+    Kept by nobody for more than a moment, so one still kept after LOCK_WAIT_S
+    is somebody keeping the person from taking something back, and is passed
+    by. Within the daemon, where nearly every write is made, `_mine` still
+    holds; a file is only ever replaced whole."""
+    with _mine:
+        with _file_locked():
+            yield
+
+
+@contextmanager
+def _file_locked():
     top = _made()
     try:
         fd = os.open(".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -218,7 +232,7 @@ def _locked():
                 break
             except BlockingIOError:
                 if time.monotonic() >= until:
-                    raise _Busy() from None
+                    break
                 time.sleep(0.02)
         yield
     finally:
@@ -286,6 +300,8 @@ def powers(page, choices) -> dict | None:
 
 
 def _looser(power: str, was, now) -> bool:
+    if power == "notes.place":
+        return now != was and now != "communal"
     if power in GATES:
         return was is not True and now is not False
     import appsettings
@@ -439,6 +455,9 @@ _arriving: dict = {}
 #: agent id -> the powers the person's own request just saved, for an agent
 #: the record does not name yet: `start` comes before its approval is written.
 _said_yes: dict = {}
+#: item -> what it was while held when an undo of something else handed the
+#: page a whole setting to write: never the person's, wherever it turns up.
+_handed: dict = {}
 
 
 def _slot_get(record: dict, slot):
@@ -479,13 +498,12 @@ def request(raw, actor) -> dict:
         if isinstance(raw, str):
             raw = appagents._json(raw)
         op = raw.get("op") if isinstance(raw, dict) else None
-        if not isinstance(op, str) or op not in _SHAPES or set(raw) != _SHAPES[op]:
+        if not isinstance(op, str) or op not in _SHAPES or set(raw) - {"file"} != _SHAPES[op] \
+                or ("file" in raw and (op != "about-to" or type(raw["file"]) is not bool)):
             raise ValueError
         return {"confirm": _confirm, "undo": _undo, "about-to": _about_to}[op](raw)
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return _no("bad-value", "That request could not be read, so nothing was changed.")
-    except _Busy:
-        return _no("busy", "Something else is saving. Try again in a moment.")
     except Exception as e:  # noqa: BLE001 -- nothing is claimed as confirmed
         return _no("failed", f"It could not be saved ({type(e).__name__}). Look again.")
 
@@ -567,8 +585,23 @@ def _held_now(now: _Now, record: dict | None) -> dict:
         out[NEVER] = (_digest(NEVER, gone, never), ("never", ""), never, gone)
     grants = record["grants"] if record else {}
     for item, (saved_now, counts, was) in held_settings.held(now.values, grants).items():
-        out[item] = (_digest(item, saved_now, was), ("grants", item), saved_now, (counts, was))
+        mark = (item, saved_now, was)
+        if item.startswith("agent:"):
+            mark += (limits(now.values, item[6:]),)     # what its line in the list says
+        out[item] = (_digest(*mark), ("grants", item), saved_now, (counts, was))
     return out
+
+
+def limits(values: dict, agent_id: str) -> dict:
+    """What an agent is limited to by its own settings, for its line in the
+    list: a limit that has gone is not held, so it has to be seen."""
+    got = held_settings.items(values)
+    return {**{f: got.get(f"field:{agent_id}:{f}") for f in held_settings.NARROWEST},
+            "enabled": got.get(f"field:{agent_id}:enabled", True),
+            "apart": got.get(f"quarantine:{agent_id}", False),
+            "off": sorted(i.split(":", 2)[2] for i, v in got.items() if v == "off"
+                          and i.split(":", 1)[0] in ("tool", "skill")
+                          and held_settings.who(i) == agent_id)}
 
 
 def _asked(req: dict, held: dict) -> list[str] | None:
@@ -614,6 +647,13 @@ def _undo(req: dict) -> dict:
         back = held_settings.lay(values, {i: held[i][3][0] for i in ids
                                           if held[i][1][0] == "grants"})
         write.update({k: v for k, v in back.items() if _canon(v) != _canon(values.get(k))})
+        if write:
+            # The rest of those settings goes back to the page as it is saved,
+            # with whatever else is held in it.
+            with _guard:
+                for i, (_, slot, value, _) in held.items():
+                    if i not in ids and slot[0] == "grants":
+                        _handed.setdefault(i, set()).add(_canon(value))
         if NEVER in ids:
             write["neverTouch"] = values["neverTouch"] + held[NEVER][3]
         apps = [i[4:] for i in ids if i.startswith("app:")]
@@ -638,14 +678,34 @@ def _undo(req: dict) -> dict:
     return {"ok": True, "said": "Undone.", "write": write}
 
 
-def _about_to(req: dict) -> dict:
+def narrowed(raw) -> None:
+    """The same announcement with Agent Voice off, in whatever process: what of
+    it takes something away is recorded, and nothing else, so it does not come
+    back by itself. Never raises."""
+    try:
+        req = appagents._json(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+        if isinstance(req, dict) and req.get("op") == "about-to" and _recorded() is not None:
+            _about_to(req, only_less=True)
+    except Exception:  # noqa: BLE001 -- the daemon sees it when it starts
+        pass
+
+
+def _about_to(req: dict, only_less: bool = False) -> dict:
     """The page is about to save `now` where it had read `was`. What differs
-    is the person's; the rest of what it writes back is not looked at."""
+    is the person's, unless it was held already: that is confirmed in the list
+    and nowhere else. What the page got from a file (`file`: the trash) is the
+    person's only as far as it takes something away."""
     key, was, will = req["key"], req["was"], req["now"]
     if key not in held_settings.GUARDED:
         raise ValueError
     with _locked():
+        now = _Now()
+        begun = _recorded() is None
         record = _for_a_yes()
+        if begun and held_settings.bare(now.values, {}):
+            record["grants"][f"agent:{held_settings.MAIN}"] = True
+        if only_less and key in ("appAgentApprovals", "neverTouch"):
+            return {"ok": True, "said": ""}         # the poll follows these down
         if key == "appAgentApprovals":
             slots, why = _approvals_changed(was, will, record)
             if why:
@@ -658,21 +718,50 @@ def _about_to(req: dict) -> dict:
             kept = [p for p in record["never"] if p in will or p not in before]
             slots = {("never", ""): kept + [p for p in will if p not in kept]}
         else:
-            slots = {("grants", i): v for i, v in _items_changed(key, was, will).items()}
+            slots = _theirs(key, was, will, now, record, only_less or req.get("file") is True)
         changed = {}
         for slot, value in slots.items():
             before = _slot_get(record, slot)
             if _canon(before) != _canon(value):
                 changed[slot] = (json.loads(_canon(before)), value)
                 _slot_set(record, slot, value)
-        if changed:
-            _expect(key, changed)
+        if changed or begun:
+            if changed and not only_less:
+                _expect(key, changed)
             _save(record)
     if key == "appAgentApprovals":
         with _guard:
             for _, agent_id in slots:
                 _said_yes.pop(agent_id, None)
     return {"ok": True, "said": ""}
+
+
+def _theirs(key: str, was, will, now: "_Now", record: dict, only_less: bool) -> dict:
+    """{slot: value} of what this save makes the person's."""
+    grants, out = record["grants"], {}
+    waiting = held_settings.held(now.values, grants)
+    before = {i[6:] for i in held_settings.items({key: was})
+              if i.startswith("agent:")} if was is not None else set()
+    for item, value in _items_changed(key, was, will).items():
+        if item.startswith("agent:"):
+            if value is None:                   # taken out: nothing of it is kept
+                out.update({("grants", i): None for i in grants
+                            if i.split(":", 1)[0] in held_settings.KINDS
+                            and held_settings.who(i) == item[6:]})
+            elif not only_less:
+                out[("grants", item)] = True
+            continue
+        less = not held_settings.count(item, value, grants.get(item))[1]
+        if not less:
+            who = held_settings.who(item)
+            new = key == "voiceAgents" and who not in before
+            with _guard:
+                handed = _canon(value) in _handed.get(item, ())
+            if only_less or new or handed or item in waiting:
+                continue
+        if ("grants", item) not in out:
+            out[("grants", item)] = value
+    return out
 
 
 def _items_changed(key: str, was, will) -> dict:
@@ -683,7 +772,7 @@ def _items_changed(key: str, was, will) -> dict:
         return {}           # what it was cannot be told, so neither what was changed
     before = held_settings.items({} if was is None else {key: was})
     after = held_settings.items({key: will})
-    unsure = held_settings._twice({key: was}) if key == "voiceAgents" else set()
+    unsure = held_settings._unsure({key: was}) if key == "voiceAgents" else set()
     return {i: after.get(i) for i in set(before) | set(after)
             if _canon(before.get(i)) != _canon(after.get(i))
             and held_settings.who(i) not in unsure}
@@ -714,6 +803,8 @@ def _approvals_changed(was, will, record: dict) -> tuple[dict, str]:
         if b.get("level") not in LEVELS:
             raise ValueError
         grant = record["agents"].get(agent_id)
+        now = now or _Now()
+        b = _not_carried(b, now.entry(agent_id), grant)
         if a is not None and _canon(_base(a)) == _canon(_base(b)):
             # Its level or its switch alone. With the rest of it held, that
             # is not what was looked at, so it goes on waiting.
@@ -724,7 +815,6 @@ def _approvals_changed(was, will, record: dict) -> tuple[dict, str]:
                         _set_or_drop(kept["entry"], field, grant["entry"].get(field))
                 out[slot] = kept
             continue
-        now = now or _Now()
         agent = now.view.listing.get(agent_id)
         if agent is None or not agent.ok or agent.fingerprint != b.get("fingerprint"):
             return {}, _STALE
@@ -736,6 +826,20 @@ def _approvals_changed(was, will, record: dict) -> tuple[dict, str]:
             return {}, "Its saved choices were changed outside this page. Confirm or undo that first."
         out[slot] = _grant(b, may)
     return out, ""
+
+
+def _not_carried(b: dict, saved_now: dict | None, grant: dict | None) -> dict:
+    """The entry the page is about to save, without a level or a program that
+    is only there because the page took it over from a held entry."""
+    if saved_now is None:
+        return b
+    had = grant["entry"] if grant else {"level": "ask", "program": ""}
+    b = dict(b)
+    if _rank(saved_now.get("level")) > _rank(had["level"]) and b["level"] == saved_now.get("level"):
+        b["level"] = had["level"]
+    if saved_now.get("program") != had.get("program") and b.get("program") == saved_now.get("program"):
+        b["program"] = had.get("program")
+    return b
 
 
 def _set_or_drop(where: dict, key: str, value) -> None:
@@ -874,6 +978,10 @@ def _tighter(slot, before, after) -> bool:
     where, name = slot
     if where == "never":
         return not _gone(after, before)
+    if where == "grants" and before is None:
+        # Nothing recorded is not "nothing given": a field has its default.
+        return after is not None and not name.startswith("agent:") \
+            and not held_settings.count(name, held_settings.unset(name, after), after)[1]
     if before is None or after is None:
         return before is None and where != "grants" or \
             (where == "grants" and not held_settings.count(name, before, after)[1])

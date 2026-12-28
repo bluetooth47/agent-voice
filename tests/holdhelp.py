@@ -23,6 +23,8 @@ def make(tmp_path, monkeypatch):
     w = h.make(tmp_path, monkeypatch)
     h.write(w, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": "ask"}],
             permissions={"claude": "ask"})
+    assert confirm()["ok"]          # theo and the main agent are known, with nothing granted
+    assert waiting() == []
     return w
 
 

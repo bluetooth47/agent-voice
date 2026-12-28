@@ -5087,8 +5087,11 @@ def _revoke_locked(agent_id, out, err, cfg, setter, refuse) -> int:
                   f"reports; run `agentvoice app revoke {agent_id}` again", file=err)
     import hold
     forgot = hold.forget(agent_id)
-    if forgot:
-        print(f"agentvoice: {agent_id}: {forgot}", file=err)
+    if forgot or hold.recorded_entry(agent_id) is not None:
+        # Its entry is gone, but putting it back would count: not revoked.
+        print(f"agentvoice: {agent_id}: {forgot or 'it is still on the record of what you confirmed'}; "
+              f"run `agentvoice app revoke {agent_id}` again", file=err)
+        return 1
     # Off every note shared with it, whether or not it had an approval, a
     # link or a folder. Not possible: what was revoked stays so, it is said,
     # and _leftover_ids refuses the id until it is.

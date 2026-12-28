@@ -14,8 +14,13 @@ of its own and a plain value:
     communal:ID         true: takes nothing from Communal
 
 `items` reads them from settings, `count` says what one counts for beside what
-is recorded, and `lay` writes values for some of them back into settings. A
-list in here that cannot be read is made unreadable for everybody: whoever
+is recorded, and `lay` writes values for some of them back into settings.
+
+    agent:ID            true: an agent the person knows, with the limits it has
+
+An agent the record does not name has the narrowest of everything: a limit that
+is gone from the settings cannot be seen there, so an agent taken out and put
+back, or a record deleted, must not read as "no limits were set". A list in here that cannot be read is made unreadable for everybody: whoever
 reads it then closes, as before.
 
 Application agents and the shared "never touch" list are hold.py's own.
@@ -40,7 +45,11 @@ FIELDS = (
     ("notesWrite", "mainNotesWrite", ("deny", "allow"), "allow"),
     ("collaboration", "mainCollaboration", ("off", "ask", "announce", "allow"), "announce"),
     ("acceptsWork", "mainAcceptsWork", (False, True), True),
+    ("enabled", None, (False, True), True),
 )
+#: What an agent the record does not know has least of. Not `enabled`: it
+#: still answers, at Ask.
+NARROWEST = ("chatSearch", "notesWrite", "collaboration", "acceptsWork")
 _FIELD = {f: (main, kind, default) for f, main, kind, default in FIELDS}
 _BUILTIN = {"desktop": "desktopTools", "browser": "browserTools",
             "omarchySkill": "omarchySkill", "agentvoiceSkill": "agentvoiceSkill"}
@@ -50,10 +59,10 @@ _ON_BY_DEFAULT = ("omarchySkill", "agentvoiceSkill")
 #: Every setting whose change can wait: the page announces a write to one.
 GUARDED = frozenset({"voiceAgents", "permissions", "crewLinks", "crewQuarantine", "mainTools",
                      "sharedTools", "mainSkillsOff", "communalOff", "appAgentApprovals",
-                     "neverTouch", *_BUILTIN.values(), *(main for _, main, _, _ in FIELDS)})
+                     "neverTouch", *_BUILTIN.values(), *(main for _, main, _, _ in FIELDS if main)})
 #: The fields of a voice agent's entry an item is made of.
 GUARDED_FIELDS = frozenset({"level", "agent", "tools", "skillsOff", *_FIELD})
-KINDS = ("level", "link", "quarantine", "tool", "skill", "field", "communal")
+KINDS = ("agent", "level", "link", "quarantine", "tool", "skill", "field", "communal")
 
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 #: In place of a list that cannot be read: no reader takes it for one.
@@ -80,11 +89,22 @@ def _entries(values: dict) -> list[tuple[str, dict]]:
     return [(_ident(e), e) for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
 
 
-def _twice(values: dict) -> set[str]:
-    """Ids more than one entry claims. Which of them is used depends on more
-    than the id, so none of them has any power (only a hand edit makes one)."""
-    ids = [i for i, _ in _entries(values)]
-    return {i for i in ids if ids.count(i) > 1}
+def _plain_words(entry: dict) -> bool:
+    """Whether everybody reads the same id out of this entry. The page and the
+    daemon each work it out, and trim and split odd spaces differently."""
+    raw, name = entry.get("id"), entry.get("name")
+    if raw not in (None, "") and not (isinstance(raw, str) and _ID.fullmatch(raw)):
+        return False
+    return bool(raw) or (isinstance(name, str) and name.isascii() and name.isprintable())
+
+
+def _unsure(values: dict) -> set[str]:
+    """Ids that name no one agent for certain: more than one entry claims it,
+    or an entry's own words can be read as another. None of them has any power
+    (only a hand edit makes one)."""
+    got = _entries(values)
+    ids = [i for i, _ in got]
+    return {i for i, e in got if ids.count(i) > 1 or not _plain_words(e)}
 
 
 def _field_now(holder: dict, key: str, field: str):
@@ -99,6 +119,8 @@ def _field_now(holder: dict, key: str, field: str):
     if field == "acceptsWork":
         return runtime.accepts_choice(holder, key)
     raw = holder.get(key)
+    if field == "enabled":
+        return raw is not False
     if field == "endpointIsAgent":
         return raw not in (None, False)     # only a plain false is surely less
     if field == "extraArgs":
@@ -133,11 +155,12 @@ def _truth(value) -> bool:
 def items(values: dict) -> dict:
     """{id: value} of every item these settings hold."""
     import crew_links
-    out: dict = {}
-    twice = _twice(values)
+    out: dict = {f"agent:{MAIN}": True}
+    unsure = _unsure(values)
     for agent_id, e in _entries(values):
-        if agent_id in twice:
+        if agent_id in unsure:
             continue
+        out[f"agent:{agent_id}"] = True
         level = e.get("level")
         out[f"level:{agent_id}"] = [_program(e), level if level in LEVELS else "ask"]
         _tools(e.get("tools"), agent_id, out)
@@ -156,7 +179,8 @@ def items(values: dict) -> dict:
             out[f"tool:{ALL}:{tool}"] = "on" if _truth(values[key]) else "off"
     _skills(values.get("mainSkillsOff"), MAIN, out)
     for field, (main, _, _) in _FIELD.items():
-        out[f"field:{MAIN}:{field}"] = _field_now(values, main, field)
+        if main:
+            out[f"field:{MAIN}:{field}"] = _field_now(values, main, field)
     for link in crew_links.parse_links(values.get("crewLinks", []), _MANY)[0] or ():
         out[f"link:{link['from']}>{link['to']}"] = {"allow": link["allow"],
                                                     "askFirst": link["askFirst"]}
@@ -185,6 +209,8 @@ def count(item: str, now, was):
     """(what the item counts for, whether something of it is held). `now` is
     None when the settings do not have it, `was` when the record does not."""
     kind, rest = item.split(":", 1)
+    if kind == "agent":
+        return (True, False) if now and was else (None, bool(now))
     if kind == "level":
         if ":" in rest:                             # the main agent's, by program
             level = LEVELS[min(_rank(now), _rank(was))]
@@ -252,9 +278,7 @@ def there(values: dict) -> set[str]:
     return {MAIN, ALL, *(i for i, _ in _entries(values))}
 
 
-def held(values: dict, recorded: dict) -> dict:
-    """{id: (what is saved, what it counts for, what is recorded)} of every
-    item that is held."""
+def _all_held(values: dict, recorded: dict) -> dict:
     now, here, out = items(values), there(values), {}
     for item in sorted(set(now) | set(recorded)):
         if item.split(":", 1)[0] not in KINDS or not _alive(item, now, here):
@@ -265,13 +289,42 @@ def held(values: dict, recorded: dict) -> dict:
     return out
 
 
+def bare(values: dict, recorded: dict) -> bool:
+    """Whether there is nothing yet to confirm: no record, no agent but the
+    main one, and nothing in the settings but what everybody starts with. A
+    new install, which is not asked about itself."""
+    return not recorded and not _entries(values) and not values.get("appAgentApprovals") \
+        and set(_all_held(values, {})) <= {f"agent:{MAIN}"} \
+        and all(_plain(i, v) for i, v in items(values).items() if not i.startswith("agent:"))
+
+
+def held(values: dict, recorded: dict) -> dict:
+    """{id: (what is saved, what it counts for, what is recorded)} of every
+    item that is held."""
+    return {} if bare(values, recorded) else _all_held(values, recorded)
+
+
+def unknown(values: dict, recorded: dict) -> set[str]:
+    """The agents nobody confirmed that they are there."""
+    if bare(values, recorded):
+        return set()
+    return {i for i in {MAIN, *(i for i, _ in _entries(values))}
+            if recorded.get(f"agent:{i}") is not True}
+
+
 def lowered(values: dict, recorded: dict) -> dict:
     """The record after these settings: down with whatever is tighter there,
     and as it was for what is held."""
     now, here, out = items(values), there(values), {}
-    twice = _twice(values)
+    unsure = _unsure(values)
+    raw = values.get("appAgentApprovals")
+    apps = {e.get("id") for e in raw if isinstance(e, dict)} if isinstance(raw, list) else set()
     for item in set(now) | set(recorded):
-        if item.split(":", 1)[0] not in KINDS or who(item) in twice:
+        if item.startswith("link:"):
+            frm, to = item[5:].split(">", 1)
+            if frm not in here or not (to in here or to in apps):
+                continue            # one end is gone: a link to whoever takes its id is a new one
+        if item.split(":", 1)[0] not in KINDS or who(item) in unsure:
             out[item] = recorded.get(item, now.get(item))
             continue
         if not _alive(item, now, here):
@@ -285,12 +338,19 @@ def lowered(values: dict, recorded: dict) -> dict:
     return {k: v for k, v in out.items() if v is not None}
 
 
+def unset(item: str, value):
+    """What an item with nothing recorded is, in place of `value`: a field has
+    its default; everything else is not there."""
+    kind, rest = item.split(":", 1)
+    return _FIELD[rest.split(":", 1)[1]][2] if kind == "field" else None
+
+
 def _plain(item: str, value) -> bool:
     """Whether this is what it is with nobody having touched it: nothing to
     write down."""
     kind, rest = item.split(":", 1)
     if kind == "field":
-        return value == _FIELD[rest.split(":", 1)[1]][2]
+        return type(value) is type(_FIELD[rest.split(":", 1)[1]][2]) and value == _FIELD[rest.split(":", 1)[1]][2]
     if kind == "level":
         return value == "ask" or (isinstance(value, list) and value[1] == "ask")
     if kind == "tool" and rest.startswith(f"{ALL}:") and rest[len(ALL) + 1:] in _BUILTIN:
@@ -304,10 +364,13 @@ def counting(values: dict, recorded: dict) -> dict:
     """The settings as far as they count. Never raises: what cannot be worked
     out gives nobody anything."""
     try:
-        waiting, twice = held(values, recorded), _twice(values)
+        waiting, unsure = held(values, recorded), _unsure(values)
         out = lay(values, {i: counts for i, (_, counts, _) in waiting.items()})
-        if twice:
-            out["voiceAgents"] = [_powerless(e) if isinstance(e, dict) and _ident(e) in twice else e
+        new = unknown(values, recorded)
+        if new:
+            out = _narrowed(out, new)
+        if unsure:
+            out["voiceAgents"] = [_powerless(e) if isinstance(e, dict) and _ident(e) in unsure else e
                                   for e in out["voiceAgents"]]
         return _closed_lists(out, values)
     except Exception:  # noqa: BLE001 -- closed
@@ -325,14 +388,34 @@ def _closed_lists(out: dict, values: dict) -> dict:
     return out
 
 
+def _narrowed(out: dict, new: set) -> dict:
+    """The settings with every agent in `new` at the narrowest: what a limit
+    that is no longer there might have been."""
+    out = dict(out)
+    shared = out.get("sharedTools")
+    keys = [*_BUILTIN, *(shared if isinstance(shared, dict) else ())]
+
+    def off(tools) -> dict:
+        return dict.fromkeys([*keys, *(tools if isinstance(tools, dict) else ())], "off")
+    least = {f: _FIELD[f][1][0] for f in NARROWEST}
+    if MAIN in new:
+        out.update({_FIELD[f][0]: v for f, v in least.items()}, mainTools=off(out.get("mainTools")),
+                   mainSkillsOff=UNREADABLE)
+    if isinstance(out.get("voiceAgents"), list):
+        out["voiceAgents"] = [
+            {**e, **least, "tools": off(e.get("tools")), "skillsOff": UNREADABLE}
+            if isinstance(e, dict) and _ident(e) in new else e for e in out["voiceAgents"]]
+    return out
+
+
 def _least(kind, default):
     return kind[0] if isinstance(kind, tuple) else default
 
 
 def _powerless(entry: dict) -> dict:
     off = {k: "off" for k in _BUILTIN}
-    return {**entry, "level": "ask", "tools": off,
-            **{f: _least(kind, default) for f, _, kind, default in FIELDS}}
+    return {**entry, "level": "ask", "tools": off, "skillsOff": UNREADABLE,
+            **{f: _least(kind, default) for f, _, kind, default in FIELDS if f != "enabled"}}
 
 
 def nothing(values: dict) -> dict:
@@ -340,7 +423,7 @@ def nothing(values: dict) -> dict:
     out = {**values, "permissions": {}, "crewLinks": UNREADABLE, "crewQuarantine": UNREADABLE,
            "mainTools": {}, "sharedTools": {}, "communalOff": []}
     out.update(dict.fromkeys(_BUILTIN.values(), False))
-    out.update({main: _least(kind, default) for _, main, kind, default in FIELDS})
+    out.update({main: _least(kind, default) for _, main, kind, default in FIELDS if main})
     raw = values.get("voiceAgents")
     if isinstance(raw, list):
         out["voiceAgents"] = [_powerless(e) for e in raw if isinstance(e, dict)]
@@ -361,6 +444,8 @@ def lay(values: dict, wanted: dict) -> dict:
 
     for item, value in wanted.items():
         kind, rest = item.split(":", 1)
+        if kind == "agent":
+            continue                    # nothing in the settings says so
         if kind == "link":
             frm, to = rest.split(">", 1)
             links = own("crewLinks", list)

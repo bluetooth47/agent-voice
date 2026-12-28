@@ -43,6 +43,10 @@ def follower(monkeypatch):
     return f
 
 
+#: What holdhelp.make leaves confirmed: two agents that are known, no more.
+START = {"version": 1, "agents": {}, "never": [], "grants": {"agent:main": True, "agent:theo": True}}
+
+
 def look(f, times=3):
     for _ in range(times):
         f.look()
@@ -61,8 +65,10 @@ def test_a_planted_agent_with_a_forged_approval_does_not_start(world):
     assert r["hold"]["state"] == "held" and r["hold"]["level"] == "trusted"
     assert r["ready"] == {"ok": False, "why": hold.WAITING}
     assert r["held"]["state"] == "no" and {x["held"] for x in r["settings"]["rules"]} == {"no"}
-    assert [(c["id"], c["stops"], c["now"]) for c in waiting()] == \
-        [("app:file-agent", True, "Trusted")]
+    assert {c["id"] for c in waiting()} == {"app:file-agent"}
+    assert {(c["label"], c["now"]) for c in waiting()} >= {
+        ("Approval", "Trusted"), ("Runs on", "Claude Code"), ("May use", "read, edit, index"),
+        ("May change", "~/Documents/INDEX.md")}
 
 
 def test_b_a_changed_agent_resealed_as_approved_does_not_start(world):
@@ -343,14 +349,14 @@ def test_only_the_page_is_heard(world):
     for actor in ("card", "", None, "Page"):
         got = hold.request({"op": "confirm", "grants": [{"id": "tool:*:desktop", "digest": d}]}, actor)
         assert got["code"] == "not-page"
-    assert hold.load() is None
+    assert hold.load() == START
 
 
 def test_a_yes_to_something_else_than_was_drawn_is_stale(world):
     h.write(world, permissions={"claude": "edits"}, desktopTools=True)
     grants = [{"id": r["id"], "digest": r["digest"]} for r in waiting()]
     h.write(world, permissions={"claude": "trusted"})
-    assert page("confirm", grants=grants)["code"] == "stale" and hold.load() is None
+    assert page("confirm", grants=grants)["code"] == "stale" and hold.load() == START
     assert page("undo", grants=grants)["code"] == "stale"
 
 
@@ -361,7 +367,7 @@ def test_a_yes_to_something_else_than_was_drawn_is_stale(world):
     b'{"op": "about-to", "key": "neverTouch", "was": [], "now": "x"}', b"\xff",
     b'{"op": "undo", "op": "confirm", "grants": []}'])
 def test_a_request_that_cannot_be_read_does_nothing(world, bad):
-    assert hold.request(bad, "page")["code"] == "bad-value" and hold.load() is None
+    assert hold.request(bad, "page")["code"] == "bad-value" and hold.load() == START
 
 
 # --- a write that was announced -------------------------------------------------------------------
@@ -458,8 +464,8 @@ def test_a_record_that_cannot_be_used_holds_everything(world, how):
     assert c.agent_by_id("theo")["level"] == "ask" and c.level_for("claude") == "ask"
     assert c.crew_links() == [] and c.tools_for("main")["desktop"] is False
     assert time.monotonic() - began < 2
-    assert ids() == {"app:file-agent", "level:theo", "level:main:claude", "link:theo>main",
-                     "tool:*:desktop"}
+    assert ids() == {"app:file-agent", "agent:theo", "agent:main", "level:theo",
+                     "level:main:claude", "link:theo>main", "tool:*:desktop"}
     assert confirm()["ok"] and waiting() == [] and launch(world, "file-agent").why == ""
 
 
@@ -541,9 +547,10 @@ def test_an_upgrade_shows_everything_once_and_one_yes_brings_it_back(world):
     h.write(world, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude",
                                  "level": "trusted", "tools": {"desktop": "on"}}],
             permissions={"claude": "edits"}, crewLinks=[LINK])
+    _break("gone")
     top = held_report.top(runtime.Config(), True)
     assert top["state"] == "first" and top["limit"] == hold.LIMIT
-    assert ids() == {"app:file-agent", "app:notes-helper", "level:theo", "tool:theo:desktop",
+    assert ids() == {"agent:theo", "agent:main", "app:file-agent", "app:notes-helper", "level:theo", "tool:theo:desktop",
                      "level:main:claude", "link:theo>main"}
     assert runtime.Config().app_agents() == []
     assert confirm()["ok"]
@@ -552,8 +559,223 @@ def test_an_upgrade_shows_everything_once_and_one_yes_brings_it_back(world):
     assert len(runtime.Config().app_agents()) == 2
 
 
+def test_a_new_install_is_not_asked_about_itself(world):
+    _break("gone")
+    world.values.clear()
+    h.write(world)
+    assert waiting() == [] and runtime.Config().notes_write_for("main") is True
+    save(world, projectDir="~/Projects")
+    assert waiting() == [] and hold.load()["grants"]["agent:main"] is True
+
+
 def test_default_settings_hold_nothing(world):
     assert held_settings.held(dict(runtime.DEFAULTS), {}) == {}
+
+
+# --- the review of 2026-12-27: each of these got through the first version --------------------------------
+
+def agents(**theo_has):
+    return [{"name": "theo", "id": "theo", "agent": "claude", "level": "ask", **theo_has},
+            {"name": "sora", "id": "sora", "agent": "claude", "level": "ask"}]
+
+
+def powerless(agent):
+    c = runtime.Config()
+    a = c.agent_by_id(agent)
+    return a["level"] == "ask" and a["projectDir"] == "" and c.chat_search_for(agent) != "all" \
+        and c.tools_for(agent)["browser"] is False
+
+
+POWER = {"level": "trusted", "projectDir": "/", "chatSearch": "all", "tools": {"browser": "on"}}
+
+
+@pytest.mark.parametrize("odd", ["zz\u001c", " theo", "theo\u2003", "THEO", 7])
+def test_1_an_id_two_programs_read_differently_has_no_power(world, odd):
+    save(world, voiceAgents=agents())
+    forged = agents(**POWER)
+    forged[0]["id"] = odd
+    h.write(world, voiceAgents=forged)
+    c = runtime.Config()
+    assert all(a["level"] == "ask" and a["projectDir"] == "" for a in c.all_agents())
+    # The page writes its own reading of the id when Sora's voice is changed.
+    save(world, voiceAgents=[{**forged[0], "id": "theo"}, {**forged[1], "voice": "x"}])
+    assert powerless("theo")
+
+
+def test_2_putting_one_agent_back_confirms_no_other(world):
+    save(world, voiceAgents=agents())
+    honest = world.values["voiceAgents"]
+    forged = agents(**POWER)
+    forged[1]["level"] = "trusted"
+    h.write(world, voiceAgents=forged)
+    write = undo("level:sora")["write"]["voiceAgents"]
+    assert write[1]["level"] == "ask"
+    for now_saved in (forged, honest):          # not read again by the page yet; or turned back
+        h.write(world, voiceAgents=now_saved)
+        assert page("about-to", key="voiceAgents", was=honest, now=write)["ok"]
+        h.write(world, voiceAgents=write)
+        assert powerless("theo") and "level:theo" in ids()
+
+
+def test_3_an_agent_out_of_the_trash_waits_with_all_it_can_do(world):
+    save(world, voiceAgents=agents(notesWrite="deny"))
+    full_list = world.values["voiceAgents"]
+    save(world, voiceAgents=full_list[1:])
+    assert not any("theo" in i for i in hold.load()["grants"])
+    back = [agents(**POWER)[0], full_list[1]]       # edited in the trash; the limit is gone too
+    assert page("about-to", key="voiceAgents", was=full_list[1:], now=back, file=True)["ok"]
+    h.write(world, voiceAgents=back)
+    assert powerless("theo") and runtime.Config().notes_write_for("theo") is False
+    assert "agent:theo" in ids() and "level:theo" in ids()
+    assert confirm()["ok"] and runtime.Config().agent_by_id("theo")["level"] == "trusted"
+
+
+def test_3_a_new_agent_made_on_a_page_starts_with_no_more_than_a_new_one(world):
+    save(world, voiceAgents=[*world.values["voiceAgents"], {"name": "kit", "id": "kit"}])
+    assert waiting() == [] and runtime.Config().notes_write_for("kit") is True
+    save(world, voiceAgents=[*world.values["voiceAgents"], {"name": "ada", "id": "ada", **POWER}])
+    assert powerless("ada") and "level:ada" in ids()
+
+
+def test_4_approving_changed_files_takes_over_no_forged_level_or_program(world):
+    e = approve(world, "file-agent", level="ask")
+    h.write(world, appAgentApprovals=[{**e, "level": "edits", "program": "codex"}])
+    f = world.root / "file-agent" / "instructions.md"
+    f.write_text(f.read_text() + "\n")
+    raw = world.values["appAgentApprovals"][0]
+    # As a page that starts from the saved entry would.
+    assert h.ask(world, "file-agent", "start", confirm=True)["ok"]
+    a = h.agent_now(world, "file-agent")
+    now = [{**raw, "fingerprint": a.fingerprint, "parts": a.parts}]
+    assert page("about-to", key="appAgentApprovals", was=[raw], now=now)["ok"]
+    h.write(world, appAgentApprovals=now)
+    kept = hold.recorded_entry("file-agent")
+    assert kept["level"] == "ask" and kept["program"] == "claude"
+    assert launch(world, "file-agent").why != ""
+
+
+def test_5_a_change_beside_a_held_one_does_not_take_it_along(world):
+    save(world, crewLinks=[{**LINK, "allow": ["ask"]}])
+    forged = [{**world.values["voiceAgents"][0], "level": "trusted"}]
+    more = [{**LINK, "allow": ["ask", "delegate", "message", "pass"]}]
+    h.write(world, voiceAgents=forged, crewLinks=more)
+    save(world, voiceAgents=[{**forged[0], "agent": "codex"}], crewLinks=[{**more[0], "askFirst": False}])
+    c = runtime.Config()
+    assert c.agent_by_id("theo")["level"] == "ask"
+    assert c.crew_links() == [{**LINK, "allow": ["ask"]}]
+    assert ids() == {"level:theo", "link:theo>main"}
+
+
+def test_6_a_limit_turned_back_at_once_does_not_run_out(world, follower):
+    limits = {"mainNotesWrite": "deny", "mainCollaboration": "off", "mainChatSearch": "off",
+              "mainAcceptsWork": False}
+    before = dict(world.values)
+    save(world, **limits)
+    world.values.clear()
+    h.write(world, **before)
+    look(follower)
+    for got in hold._arriving.values():
+        got["until"] = time.monotonic() - 1
+    look(follower)
+    c = runtime.Config()
+    assert len(ids()) == 4 and c.notes_write_for("main") is False
+    assert c.collaboration_for("main") == "off" and c.chat_search_for("main") == "off"
+
+
+def test_7_an_agent_taken_out_and_put_back_comes_back_with_nothing(world, follower):
+    save(world, desktopTools=True, crewLinks=[LINK], voiceAgents=theo(
+        world, notesWrite="deny", collaboration="off", chatSearch="off", acceptsWork=False,
+        skillsOff=["x"], tools={"desktop": "off"}))
+    look(follower)
+    h.write(world, voiceAgents=[])
+    look(follower)
+    h.write(world, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": "ask"}])
+    c = runtime.Config()
+    assert c.notes_write_for("theo") is False and c.collaboration_for("theo") == "off"
+    assert c.chat_search_for("theo") == "off" and c.tools_for("theo")["desktop"] is False
+    assert c.skills_off_for("theo") is None and c.crew_links() == []
+    assert ids() == {"agent:theo", "link:theo>main"}
+
+
+def test_8_somebody_keeping_the_lock_keeps_no_approval(world, monkeypatch):
+    import fcntl
+    monkeypatch.setattr(hold, "LOCK_WAIT_S", 0.1)
+    e = approve(world, "file-agent")
+    with open(hold.folder() / ".lock") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert hold.forget("file-agent") == ""
+        h.write(world, appAgentApprovals=[e])
+        assert launch(world, "file-agent").why == hold.WAITING
+        save(world, permissions={"claude": "edits"})
+    assert runtime.Config().level_for("claude") == "edits"
+
+
+def test_9_a_deleted_record_takes_no_limit_with_it(world):
+    save(world, voiceAgents=theo(world, notesWrite="deny", chatSearch="off"), crewQuarantine=["theo"],
+         mainNotesWrite="deny")
+    _break("gone")
+    h.write(world, voiceAgents=[{"name": "theo", "id": "theo", "agent": "claude", "level": "ask"}],
+            crewQuarantine=[], mainNotesWrite="allow")
+    c = runtime.Config()
+    assert c.notes_write_for("theo") is False and c.chat_search_for("theo") == "off"
+    assert c.notes_write_for("main") is False
+    said = {r["who"]: r["now"] for r in waiting()}
+    assert set(said) == {"main", "theo"} and "notes on" in said["theo"]
+    assert "quarantine" not in said["theo"]
+
+
+def test_10_what_is_taken_away_while_agent_voice_is_off_does_not_come_back(world):
+    save(world, voiceAgents=theo(world, level="trusted"))
+    was = world.values["voiceAgents"]
+    lower = theo(world, level="ask", notesWrite="deny", tools={"desktop": "on"})
+    hold.narrowed(json.dumps({"op": "about-to", "key": "voiceAgents", "was": was, "now": lower}).encode())
+    h.write(world, voiceAgents=was)
+    assert ids() == {"level:theo", "field:theo:notesWrite"}
+    assert "tool:theo:desktop" not in hold.load()["grants"], "and nothing is given that way"
+    before = hold.load()
+    for bad in (b"", b"{", b'{"op": "confirm", "grants": []}', b"[]"):
+        hold.narrowed(bad)
+    assert hold.load() == before
+
+
+def test_11_an_approval_nobody_confirmed_shows_what_it_would_allow(world):
+    h.put(world, "file-agent")
+    forge_choices(world, "file-agent")
+    h.approve(world, "file-agent", program="codex", detected={"mcp:notes": "on:" + "a" * 32})
+    got = {r["label"]: r["now"] for r in waiting()}
+    assert got["Runs on"] == "Codex" and got["Tools found here"] == "Server notes"
+
+
+def test_12_a_link_shows_whose_id_it_reaches(world):
+    save(world, voiceAgents=[*world.values["voiceAgents"],
+                             {"name": "eve", "id": "evil-1", "label": "Sora"}])
+    h.write(world, crewLinks=[{**LINK, "to": "evil-1"}])
+    assert waiting()[0]["label"] == "Link to Sora (evil-1)"
+
+
+def test_13_everything_a_setting_can_do_is_held_or_named_powerless():
+    import re
+    from pathlib import Path
+    src = Path(held_settings.__file__).with_name("appsettings.py").read_text()
+    need = src.split("    need = {", 1)[1].split("}", 1)[0]
+    does = set(re.findall(r'"([a-z]+\.[a-z]+)":', need))
+    assert {"index.rebuild", "files.open", "notes.place"} <= does, "the reading works"
+    assert does == set(hold.GATES) | set(hold.NO_POWER)
+    assert hold._looser("files.open", False, True) and not hold._looser("files.open", True, False)
+    assert hold._looser("notes.place", "communal", "theo") and not hold._looser("notes.place", "theo", "communal")
+
+
+def test_14_an_agent_switched_off_is_not_switched_on_again(world):
+    save(world, voiceAgents=theo(world, enabled=False))
+    h.write(world, voiceAgents=theo(world, enabled=None))
+    assert ids() == {"field:theo:enabled"} and runtime.Config().agent_by_id("theo") is None
+
+
+def test_15_nothing_hides_behind_a_long_value(world):
+    h.write(world, mainExtraArgs=["--x"] * 60 + ["--the-one-that-matters"])
+    assert waiting()[0]["now"].endswith("--the-one-that-matters")
+    h.write(world, mainExtraArgs=["--" + "x" * 3000, "--the-one-that-matters"])
+    assert waiting()[0]["now"].startswith("[")
 
 
 # --- the shared list -----------------------------------------------------------------------------------
@@ -623,7 +845,7 @@ HARMLESS = {
     "which program answers; the level is kept for each program": "mainProgram",
 }
 HARMLESS_FIELDS = {
-    "who it is": "id name label enabled listen",
+    "who it is": "id name label listen",
     "how it sounds": "voice speed narration speakWhenDone",
     "which model, and how long it may take": """model effort endpointModel endpointTimeoutS
         endpointHistoryTurns resume idleTimeoutS workTimeoutS""",

@@ -103,7 +103,9 @@ Item {
     if (defaults && defaults[key] !== undefined) set(key, defaults[key])
   }
 
-  function set(key, value) {
+  // `fromFile`: what is written came out of a file (an agent put back from the
+  // trash), which is not the person's own choosing: what gives more waits.
+  function set(key, value, fromFile) {
     if (unread !== "" && value !== null && typeof value === "object") {
       var why = "Could not save " + key + ": " + unread + "."
       error = why
@@ -124,12 +126,12 @@ Item {
     var q = queue.slice()
     for (var i = 0; i < q.length; i++) {
       if (q[i].key === key) {
-        q[i] = { key: key, value: value, was: q[i].was }
+        q[i] = { key: key, value: value, was: q[i].was, file: q[i].file || fromFile === true }
         queue = q
         return
       }
     }
-    q.push({ key: key, value: value, was: was })
+    q.push({ key: key, value: value, was: was, file: fromFile === true })
     queue = q
     pump()
   }
@@ -178,8 +180,9 @@ Item {
     announcer.out = ""
     announcer.code = -1
     announcer.job = inFlight
-    announcer.line = JSON.stringify({ op: "about-to", key: inFlight.key, was: inFlight.was,
-                                      now: inFlight.value }) + "\n"
+    var say = { op: "about-to", key: inFlight.key, was: inFlight.was, now: inFlight.value }
+    if (inFlight.file) say.file = true
+    announcer.line = JSON.stringify(say) + "\n"
     announcer.running = true
     announceLimit.restart()
   }

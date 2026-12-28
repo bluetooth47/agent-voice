@@ -53,6 +53,7 @@ def main(tmp: Path) -> None:
 
         def case(name):
             out[name] = held_report.top(runtime.Config(), True)
+        (hold.folder() / "record.json").unlink()
         case("first")
         assert holdhelp.confirm()["ok"]
         case("none")

@@ -20,7 +20,8 @@ _FIELD = {
     "projectDir": "Project folder", "endpointUrl": "Web address it sends to",
     "endpointIsAgent": "Its endpoint may use tools", "extraArgs": "Extra launch flags",
     "chatSearch": "Chats it may search", "notesWrite": "Writing notes",
-    "collaboration": "Giving work to others", "acceptsWork": "Taking work from others"}
+    "collaboration": "Giving work to others", "acceptsWork": "Taking work from others",
+    "enabled": "Switched"}
 _FIELD_VALUE = {
     "chatSearch": {"off": "none", "own": "its own", "all": "every saved chat"},
     "notesWrite": {"deny": OFF, "allow": ON},
@@ -28,9 +29,11 @@ _FIELD_VALUE = {
                       "allow": "without asking"}}
 #: What can do most harm comes first.
 _ORDER = ("app", "level", "projectDir", "endpointUrl", "extraArgs", "endpointIsAgent", "tool",
-          "quarantine", "link", "collaboration", "chatSearch", "notesWrite", "acceptsWork", "skill",
-          "communal", "never")
-TEXT_MAX = 200
+          "quarantine", "link", "collaboration", "chatSearch", "notesWrite", "acceptsWork", "enabled",
+          "skill", "communal", "agent", "never")
+#: Long enough for whatever is one line of somebody's own; past it the count
+#: of what is missing is said first, so a tail cannot be hidden behind filler.
+TEXT_MAX = 2000
 
 
 def plain(value, most: int = TEXT_MAX) -> str:
@@ -38,7 +41,8 @@ def plain(value, most: int = TEXT_MAX) -> str:
     import appagents
     text = " ".join("".join(
         c if c.isprintable() and not appagents.ignorable(c) else "\ufffd" for c in str(value)).split())
-    return text if len(text) <= most else f"{text[:most]}… ({len(text) - most} more)"
+    return text if len(text) <= most else \
+        f"[{len(text)} characters, the first {most} shown] {text[:most]}…"
 
 
 # --- one application agent --------------------------------------------------------------
@@ -99,6 +103,12 @@ def row(agent, entry, choices, judged, page: bool) -> dict:
 
 # --- the one list -------------------------------------------------------------------------
 
+def _with_id(name: str, agent_id: str) -> str:
+    """A name, and the id where that is more than the name again: anybody can
+    be called Sora."""
+    return name if "-".join(name.lower().split()) == agent_id else f"{name} ({agent_id})"
+
+
 def _names(cfg) -> dict:
     out = {held_settings.MAIN: "", held_settings.ALL: "Every agent"}
     try:
@@ -124,8 +134,9 @@ def _item(item: str, saved, was, names: dict) -> dict:
                       f"{_LEVEL[level]} on {said}")
     if kind == "link":
         to = rest.split(">", 1)[1]
-        return {**_words("link", f"Link to {names.get(to) or to}", _link(was), _link(saved)),
-                "to": to, "toName": names.get(to) or to}
+        return {**_words("link", f"Link to {_with_id(names.get(to) or to, to)}", _link(was),
+                         _link(saved)),
+                "to": to, "toName": _with_id(names.get(to) or to, to)}
     if kind == "quarantine":
         return _words("quarantine", "Quarantine", "held apart", "let out")
     if kind == "communal":
@@ -134,8 +145,7 @@ def _item(item: str, saved, was, names: dict) -> dict:
     if kind == "skill":
         return _words("skill", f"Skill {plain(key, 80)}", OFF, ON)
     if kind == "tool":
-        label = _TOOL.get(key) or (f"Server {plain(key[4:], 80)}" if key.startswith("mcp:")
-                                   else f"Program {plain(key[4:], 80)}")
+        label = _tool(key)
         other = isinstance(was, str) and was != saved and was.startswith("on") \
             and isinstance(saved, str)
         return _words("tool", label, "on, as it was then" if other else OFF,
@@ -151,6 +161,51 @@ def _item(item: str, saved, was, names: dict) -> dict:
         return values.get(v) or plain(v) or "none" if isinstance(v, str) else plain(v)
     default = held_settings._FIELD[key][2]
     return _words(key, _FIELD[key], say(was, default), say(saved, default))
+
+
+def _limits(got: dict) -> str:
+    """An agent's limits in a line: what is not said here, it has none of."""
+    say = _FIELD_VALUE
+    out = [f"notes {say['notesWrite'].get(got['notesWrite'], OFF)}",
+           f"searches {say['chatSearch'].get(got['chatSearch'], 'no')} chats"
+           if got["chatSearch"] != "off" else "searches no chats",
+           {"off": "gives no work", "ask": "asks you before giving work",
+            "announce": "says so before giving work",
+            "allow": "gives work without asking"}.get(got["collaboration"], "gives no work"),
+           "takes work" if got["acceptsWork"] else "takes no work"]
+    if got["off"]:
+        out.append("off for it: " + ", ".join(_tool(k) for k in got["off"]))
+    if got["apart"]:
+        out.append("in quarantine")
+    if not got["enabled"]:
+        out.append("switched off")
+    return plain("; ".join(out))
+
+
+def _tool(key: str) -> str:
+    return _TOOL.get(key) or (f"Server {plain(key[4:], 80)}" if key.startswith("mcp:")
+                              else f"Program {plain(key[4:], 80)}" if key.startswith("cli:")
+                              else f"Skill {plain(key, 80)}")
+
+
+def _unconfirmed_app(agent, entry: dict, may) -> list[tuple]:
+    """(label, was, now) of what an approval nobody confirmed would allow, read
+    from the agent's own files as they are now."""
+    import appagents
+    m = (agent.manifest if agent is not None else None) or {}
+    program = entry.get("program") or ((m.get("model") or {}).get("program")
+                                       if isinstance(m.get("model"), dict) else "")
+    out = [("Runs on", "none", appagents.PROGRAM_SAID.get(program, plain(program, 40))
+            if isinstance(program, str) and program else "nothing it names"),
+           ("May use", "none", plain(", ".join(map(str, m.get("tools") or [])) or "no tools"))]
+    where = [str(p) for c in m.get("changes") or [] if isinstance(c, dict)
+             for p in (c.get("paths") or [c.get("does") or c.get("kind") or "something"])]
+    if where:
+        out.append(("May change", "none", plain(", ".join(where))))
+    pins = entry.get("detected")
+    if isinstance(pins, dict) and pins:
+        out.append(("Tools found here", "none", plain(", ".join(_tool(str(k)) for k in pins))))
+    return out + [(f"Rule: {r['label']}", r["was"], r["value"]) for r in _loose(agent, may)]
 
 
 def _link(link) -> str:
@@ -176,12 +231,10 @@ def changes(cfg, now=None) -> list[dict]:
             who = slot[1]
             name = plain((agent.manifest or {}).get("name") or who, 60) if agent else who
             told = list(more.changes)
-            loose = _loose(agent, now.powers(who)) if agent and any(
-                r["what"] == "approval" and r["power"] == "" and r["was"] is None for r in told) else []
-            for r in loose:
-                out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
-                            "stops": True, "confirm": True,
-                            **_words("app", f"Rule: {r['label']}", r["was"], r["value"])})
+            if any(r["what"] == "approval" and r["was"] is None and r["now"] for r in told):
+                for label, was, will in _unconfirmed_app(agent, now.entry(who), now.powers(who)):
+                    out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
+                                "stops": True, "confirm": True, **_words("app", label, was, will)})
             for r in told:
                 said = _app_row(r, agent.page if agent else None)
                 label = {"approval": "Approval", "level": "Permission level", "files": "Its files",
@@ -200,6 +253,11 @@ def changes(cfg, now=None) -> list[dict]:
                             "name": names[held_settings.ALL], "app": False, "stops": False,
                             "confirm": True,
                             **_words("never", "Never touch", plain(path), "taken off the list")})
+        elif item.startswith("agent:"):
+            who = item[6:]
+            out.append({"id": item, "digest": digest, "who": who, "name": names.get(who) or who,
+                        "app": False, "stops": False, "confirm": True,
+                        **_words("agent", "Its limits", "", _limits(hold.limits(now.values, who)))})
         else:
             who = held_settings.who(item)
             grants = now.values

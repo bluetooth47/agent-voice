@@ -28,11 +28,11 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask, give work, message, pass you on",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    },
    {
     "id": "link:juno>kit",
@@ -95,6 +95,21 @@
     "toName": "Wren"
    },
    {
+    "id": "agent:juno",
+    "digest": "b158330e0738d5844a1fd3d695cb81f8",
+    "who": "juno",
+    "name": "Juno",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "level:kit",
     "digest": "a9dc4951e95dd4786217532ccbcad6ac",
     "who": "kit",
@@ -118,11 +133,11 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask, give work, message, pass you on, asking you first",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    },
    {
     "id": "link:kit>sora",
@@ -168,6 +183,21 @@
     "now": "ask, give work, message, pass you on, asking you first",
     "to": "wren",
     "toName": "Wren"
+   },
+   {
+    "id": "agent:kit",
+    "digest": "67aa462396ea6ebaead63f2d6f764a58",
+    "who": "kit",
+    "name": "Kit",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
    },
    {
     "id": "level:main:claude",
@@ -410,6 +440,21 @@
     "toName": "Wren"
    },
    {
+    "id": "agent:main",
+    "digest": "be6ad11189cdd77e753d03e21754dac1",
+    "who": "main",
+    "name": "Hazel",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "level:sora",
     "digest": "46a2ebf20166c32f46f078ab98532ca1",
     "who": "sora",
@@ -433,11 +478,11 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask, give work, message, pass you on",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    },
    {
     "id": "link:sora>juno",
@@ -500,6 +545,21 @@
     "toName": "Wren"
    },
    {
+    "id": "agent:sora",
+    "digest": "b6df87c4bb88d2762e9d67adb5010303",
+    "who": "sora",
+    "name": "Sora",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "level:theo",
     "digest": "234c3db87478d9cda7d0b982b7f5a044",
     "who": "theo",
@@ -523,11 +583,11 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask, give work, message, pass you on",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    },
    {
     "id": "link:theo>juno",
@@ -590,8 +650,23 @@
     "toName": "Wren"
    },
    {
+    "id": "agent:theo",
+    "digest": "39652715dac082f8ba978f4c338512ef",
+    "who": "theo",
+    "name": "Theo",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:file-agent",
-    "digest": "a3b5c174c981a57b510be845a5e83754",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -605,8 +680,53 @@
     "toName": ""
    },
    {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May change",
+    "was": "none",
+    "now": "~/Documents/INDEX.md",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "read, edit, index",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:notes-helper",
-    "digest": "889a4bb1de5237c29cd86ae07bede0de",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -620,8 +740,53 @@
     "toName": ""
    },
    {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May change",
+    "was": "none",
+    "now": "something",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "no tools",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:watcher",
-    "digest": "b4bd77b4e4837b56550c29da04fcbb84",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -631,6 +796,36 @@
     "confirm": true,
     "was": "none",
     "now": "Ask first",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:watcher",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "who": "watcher",
+    "name": "Watcher",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "watch",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:watcher",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "who": "watcher",
+    "name": "Watcher",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
     "to": "",
     "toName": ""
    },
@@ -723,6 +918,21 @@
     "now": "ask",
     "to": "theo",
     "toName": "Theo"
+   },
+   {
+    "id": "agent:wren",
+    "digest": "19c7e0e2980db633293d399605b42a8e",
+    "who": "wren",
+    "name": "Wren",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes off; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
    }
   ]
  },
@@ -791,15 +1001,15 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    },
    {
     "id": "app:file-agent",
-    "digest": "56466fd9471283665e950aec18a54df4",
+    "digest": "8f5ee3b3a13a5910816104a41f15a3e1",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -814,7 +1024,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "56466fd9471283665e950aec18a54df4",
+    "digest": "8f5ee3b3a13a5910816104a41f15a3e1",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -858,11 +1068,11 @@
     "stops": false,
     "confirm": true,
     "kind": "link",
-    "label": "Link to Hazel",
+    "label": "Link to Hazel (main)",
     "was": "none",
     "now": "ask",
     "to": "main",
-    "toName": "Hazel"
+    "toName": "Hazel (main)"
    }
   ]
  },
@@ -902,6 +1112,21 @@
     "toName": ""
    },
    {
+    "id": "agent:main",
+    "digest": "be6ad11189cdd77e753d03e21754dac1",
+    "who": "main",
+    "name": "Hazel",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "level:sora",
     "digest": "46a2ebf20166c32f46f078ab98532ca1",
     "who": "sora",
@@ -913,6 +1138,21 @@
     "label": "Permission level",
     "was": "Ask first on Claude Code",
     "now": "Trusted on Claude Code",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "agent:sora",
+    "digest": "b6df87c4bb88d2762e9d67adb5010303",
+    "who": "sora",
+    "name": "Sora",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
     "to": "",
     "toName": ""
    },
@@ -932,8 +1172,23 @@
     "toName": ""
    },
    {
+    "id": "agent:theo",
+    "digest": "39652715dac082f8ba978f4c338512ef",
+    "who": "theo",
+    "name": "Theo",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:file-agent",
-    "digest": "a3b5c174c981a57b510be845a5e83754",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -947,8 +1202,53 @@
     "toName": ""
    },
    {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May change",
+    "was": "none",
+    "now": "~/Documents/INDEX.md",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "read, edit, index",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:file-agent",
+    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "who": "file-agent",
+    "name": "File agent",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:notes-helper",
-    "digest": "889a4bb1de5237c29cd86ae07bede0de",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -962,8 +1262,53 @@
     "toName": ""
    },
    {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May change",
+    "was": "none",
+    "now": "something",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "no tools",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:notes-helper",
+    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "who": "notes-helper",
+    "name": "Notes helper",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
+    "to": "",
+    "toName": ""
+   },
+   {
     "id": "app:watcher",
-    "digest": "b4bd77b4e4837b56550c29da04fcbb84",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -973,6 +1318,36 @@
     "confirm": true,
     "was": "none",
     "now": "Ask first",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:watcher",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "who": "watcher",
+    "name": "Watcher",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "May use",
+    "was": "none",
+    "now": "watch",
+    "to": "",
+    "toName": ""
+   },
+   {
+    "id": "app:watcher",
+    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "who": "watcher",
+    "name": "Watcher",
+    "app": true,
+    "stops": true,
+    "confirm": true,
+    "kind": "app",
+    "label": "Runs on",
+    "was": "none",
+    "now": "Claude Code",
     "to": "",
     "toName": ""
    },

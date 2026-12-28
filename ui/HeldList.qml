@@ -224,6 +224,8 @@ Rectangle {
             }
             TextLink {
               objectName: "heldUndo:" + group.g.who
+              // An agent's own limits are nothing to put back.
+              visible: group.g.rows.some(function(r) { return r.kind !== "agent" })
               text: box.first ? "Take these away" : "Put it back"
               accessibleName: text + ": " + group.g.name
               enabled: !box.busy && box.s.serviceActive
