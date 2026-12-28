@@ -1027,6 +1027,10 @@ def deliveries_text(messages: list, reports: list) -> str:
             shown = fenced(r.get("text", ""), clean_cap(r.get("cap")),
                            more if type(more) is int else 0)
             out += f"{head}\n{shown}\n\n"
+        elif state == "withheld" and r.get("switch"):
+            out += (f"The result of the task you gave {label} (task {r.get('task', '?')}) was "
+                    f"withheld: whether agents may ask it on Antigravity changed since you gave "
+                    f"it.\n\n")
         elif state == "withheld":
             out += (f"The result of the task you gave {label} (task {r.get('task', '?')}) was "
                     f"withheld: the Crew map changed since you gave it, and no longer lets it "
@@ -2754,6 +2758,11 @@ class Runtime:
                                 and task.frm not in crew.quarantined
                                 and code == "no-link")):
             return off, "focused"
+        if needs and not why and task.to in crew.quarantined:
+            # Its chat with this caller would go on, and nothing is resumed into
+            # quarantine: on Antigravity nobody but the person asks it there.
+            return (f"{task.to_label or task.to} is quarantined, so no agent can ask it on "
+                    f"Antigravity."), "quarantined"
         if why or at == task.let_at:
             return why, code
         return (f"Whether agents may ask {task.to_label or task.to} changed after this was asked "
@@ -2777,7 +2786,7 @@ class Runtime:
         gone: the target or its switch, or the asker's link."""
         who = callerword.parse(word)
         needs, at, off = crew_links.anyway(cfg, target)
-        if who is None or not needs or off:
+        if who is None or not needs or off or target in crew.quarantined:
             return True
         if not who[1]:
             return bool(not crew.abilities(who[0], target) or cfg.caller_refusal(who[0])
@@ -2834,11 +2843,16 @@ class Runtime:
 
     @staticmethod
     def _has_begun(chunk) -> bool:
-        """Whether a turn on Antigravity is past waiting for its place there: an
-        agent takes one turn at a time, the person's included, and one that waits
-        says so in an aside (`thinking`) and nothing else."""
+        """Whether a turn on Antigravity has its chat, its words not yet sent."""
         return any(getattr(chunk, k, None) for k in ("session_id", "text", "tool", "activity",
                                                      "done"))
+
+    @classmethod
+    def _has_place(cls, side, chunk) -> bool:
+        """Whether it is past waiting for its agent's place there: an agent takes
+        one turn at a time, the person's included, and one that waits says so in
+        an aside (`thinking`) and nothing else."""
+        return getattr(side, "has_place", False) is True or cls._has_begun(chunk)
 
     @staticmethod
     def _only_waited(chunk) -> bool:
@@ -3738,7 +3752,12 @@ class Runtime:
                           f"yourself.")
         out = f"Task {task.id} is {T}'s"
         out += f", place {pos} in {T}'s queue" if busy else ""
-        if task.fresh:
+        if task.fresh and task.let_at:
+            out += (f". {T} is an application agent on Antigravity: it does it in the chat it "
+                    f"keeps with you alone, which goes on from what you asked it before, at "
+                    f"{T}'s own permission level, with your task and summary (none of this "
+                    f"chat), and says nothing out loud.")
+        elif task.fresh:
             out += (f". {T} is an application agent: it does it on a fresh session of its own, "
                     f"at {T}'s own permission level, with your task and summary alone (none "
                     f"of this chat), and says nothing out loud.")
@@ -4105,7 +4124,7 @@ class Runtime:
         #: A stop from the signal handler, seen by this thread (fix round 2).
         stopped = threading.Event()
         limit = max(1.0, deadline - t0)
-        begun, behind, gone = False, False, ("", "")
+        begun, placed, behind, gone = False, False, False, ("", "")
 
         def cut_now() -> bool:
             # What the watcher looks for, read by this thread (fix round 2,
@@ -4159,21 +4178,22 @@ class Runtime:
             for chunk in asking:
                 if (task.state != "active" or late.is_set() or cut_now()):
                     break
-                if task.let_at and not begun and self._has_begun(chunk):
+                if task.let_at and not placed and self._has_place(side, chunk):
                     # Its place came free: until now it only waited, behind
-                    # whoever was there. Judged again as it starts, and the time
-                    # to answer counts from here.
-                    begun = True
+                    # whoever was there. The time to answer counts from here.
+                    placed = True
+                    limit = time.monotonic() - t0 + QUESTION_TIMEOUT_S
+                if task.let_at and not begun and self._has_begun(chunk):
+                    begun = True            # judged again, as it starts
                     gone = self._judged(task)[1:]
                     if gone[0]:
                         break
-                    limit = time.monotonic() - t0 + QUESTION_TIMEOUT_S
                 text = getattr(chunk, "text", "")
                 if text and size < TURN_TEXT_MAX:
                     text = str(text)[:TURN_TEXT_MAX - size]
                     parts.append(text)
                     size += len(text)
-                behind = behind or bool(getattr(chunk, "thinking", None)) and not begun
+                behind = behind or bool(getattr(chunk, "thinking", None)) and not placed
                 if getattr(chunk, "error", None):
                     error = "error"
                     behind = behind and self._only_waited(chunk)
@@ -4216,7 +4236,7 @@ class Runtime:
             return False, "The question was stopped."
         if gone[0]:
             return give_up("cancelled", *gone, gone[0])
-        if task.let_at and not begun and behind and not refused:
+        if task.let_at and not placed and behind and not refused:
             return give_up("failed", f"{T} is busy and didn't get to it in time.", "busy",
                            f"{T} is busy with someone else's request and didn't get to your "
                            f"question.")
@@ -4711,7 +4731,7 @@ class Runtime:
             watcher = threading.Thread(target=watch, name=f"task-watch-{task.id}", daemon=True)
             watcher.start()
             parts, error, waited, refused = [], "", "done", ""
-            begun, behind, gone = False, False, ("", "")
+            begun, placed, behind, gone = False, False, False, ("", "")
             try:
                 prompt = fresh_task_prompt(task.frm_label or task.frm, T, task.request, task.brief,
                                            [self.label(a) for a in task.chain],
@@ -4738,8 +4758,9 @@ class Runtime:
                     if task.state != "active" or ended:
                         self._drop_side(side)
                         break
+                    placed = placed or self._has_place(side, chunk)
                     if task.let_at and not begun and self._has_begun(chunk):
-                        begun = True        # its place came free: as in _ask
+                        begun = True        # as in _ask
                         gone = self._judged(task)[1:]
                         if gone[0]:
                             self._drop_side(side)
@@ -4772,7 +4793,7 @@ class Runtime:
                 return "", "cancelled", "stopped", "stopped"
             if gone[0]:
                 return "", "cancelled", *gone
-            if task.let_at and not begun and behind and not refused:
+            if task.let_at and not placed and behind and not refused:
                 return ("", "failed", f"{T} stayed busy with someone else's request, so it did "
                         f"not start.", "busy")
             if refused:
@@ -5066,7 +5087,9 @@ class Runtime:
                # keeps that it was asked of one (Task.app, set at the
                # request): with no fingerprint, never handed over.
                "fp": task.fp,
-               "app": bool(task.app or task.fp)}
+               "app": bool(task.app or task.fp),
+               # When the person let agents ask it on Antigravity, as it was.
+               "let_at": task.let_at}
         with self._lock:
             waiting = self.reports.setdefault(task.frm, [])
             waiting.append(rep)
@@ -5117,7 +5140,7 @@ class Runtime:
                   flush=True)
         with self._lock:
             reports = self.reports.pop(me, [])
-        kept = []
+        kept, cfg = [], self._cfg() if reports else None
         for r in reports:
             who = r.get("from") if isinstance(r.get("from"), str) else ""
             moved = ((who in crew.quarantined) != bool(r.get("admitted_quarantined"))
@@ -5131,6 +5154,13 @@ class Runtime:
                 moved = ((r.get("app") is not False and not fp)
                          or bool(self._fp_refusal(Task(id="", kind="delegate", frm=me,
                                                        to=who, fp=fp), crew)[0]))
+            if r.get("state") == "completed" and r.get("app") is not False and not moved:
+                # Its own switch, off since, or off and on again.
+                _needs, at, off = crew_links.anyway(cfg, who)
+                if off or at != r.get("let_at", ""):
+                    print(f"  {p.label or me}: the result of task {r.get('task', '?')} was "
+                          f"withheld: whether agents may ask {who} changed", flush=True)
+                    r = {**r, "state": "withheld", "text": "", "switch": True}
             if r.get("state") == "completed" and (moved or crew_links.refusal(
                     crew, me, who, "delegate", who)[0]):
                 print(f"  {p.label or me}: the result of task {r.get('task', '?')} was "

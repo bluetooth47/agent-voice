@@ -317,7 +317,7 @@ class Antigravity(Adapter):
         person, at Ask, with tools, and when runtime.app_launch_check, read
         fresh before every turn, finds its approval and program hold. Every
         read is inside the try, and anything that raises refuses."""
-        self._focus = None
+        self._focus, self._refusal_code = None, ""
         head = "Antigravity cannot run an application agent, so nothing was started"
         try:
             from runtime import app_launch_check
@@ -333,11 +333,26 @@ class Antigravity(Adapter):
                 return f"{head}: a focused agent runs at Ask only, where its cards are"
             got = app_launch_check(self.named, fingerprint, caller, self)
             if got.why or not isinstance(got.spec, dict):
+                self._refusal_code = got.code
                 return f"{head}: {got.why or 'its approval could not be read'}"
             self._focus = got
             return ""
         except Exception:               # noqa: BLE001 -- the refusal stands without its reason
             return head
+
+    #: The fixed code of the last app_refusal's reason, "" for none.
+    _refusal_code = ""
+    #: Whether the turn under way has its agent's one place (collab.py).
+    has_place = False
+
+    def _refused(self, why: str, said: str = "") -> str:
+        """`why`, app_refusal's, as the turn's error: with its code when an agent
+        asked, which is told by that and never the sentence."""
+        text = f"{said}{why}"
+        if self.caller == PERSON or not self._refusal_code:
+            return text
+        from .claude_code import Refusal
+        return Refusal(self._refusal_code, text)
 
     def _folder(self) -> str:
         """The folder agy works in: in its box, for an application agent."""
@@ -429,7 +444,12 @@ class Antigravity(Adapter):
                             raise agy_sandbox.Refused(agy_sandbox.STILL_BUSY)
                         time.sleep(0.1)
                     # What was checked before the wait may have changed in it.
-                    why = "" if self._cancelled else self.app_refusal()
+                    if not self._cancelled:
+                        self.has_place = True
+                        if place.asker:
+                            yield Chunk()       # nothing to say: its place came free
+                        why = self._refused(self.app_refusal())
+                self.has_place = True
                 if not why and not self._cancelled:
                     box = agy_sandbox.prepare(self._focus.spec, self._focus.agent,
                                               self._rule_sets(), place, asked["grant"])
@@ -464,7 +484,7 @@ class Antigravity(Adapter):
                 # can be long, and what it saves is held to what holds now.
                 why = self.app_refusal()
                 if why:
-                    yield Chunk(error=f"nothing it wrote was saved: {why}")
+                    yield Chunk(error=self._refused(why, "nothing it wrote was saved: "))
                     return
                 try:
                     box.judge_again(self._focus.spec, self._rule_sets())
@@ -484,10 +504,10 @@ class Antigravity(Adapter):
             self._drop_scratch()
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
-        self._cancelled = False
+        self._cancelled = self.has_place = False
         why = self.app_refusal()
         if why:
-            yield Chunk(error=why)
+            yield Chunk(error=self._refused(why))
             return
         if self._focus is not None:
             yield from self._send_focused(text, session_id)

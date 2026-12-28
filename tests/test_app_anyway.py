@@ -26,7 +26,7 @@ from adapters.antigravity import Antigravity
 from adapters.base import Chunk
 from crew import Persona
 from test_app_asks import (ASKER, Asking, _tool, _values, ask, link)  # noqa: F401
-from test_collab import SlowAgent, _until, agents, crew  # noqa: F401
+from test_collab import SlowAgent, _release, _until, agents, crew  # noqa: F401
 from test_focused import FakeBox
 
 WEB = "web-agent"
@@ -156,7 +156,6 @@ def test_a_question_and_a_task_of_one_asker_are_one_chat(agy):
     assert "answer 1" in _tool(d, **QS)["text"]
     got = _tool(d, "delegate", to=WEB, task="and now the older one")
     assert got["ok"], got
-    from test_collab import _release
     _release(d)
     task = next(t for t in d.collab.board.snapshot() if t.kind == "delegate")
     assert _until(lambda: task.state == "completed"), (task.state, task.reason)
@@ -304,7 +303,6 @@ def test_it_is_judged_again_as_its_turn_starts(agy, what):
 
 def test_a_task_that_waited_is_judged_again_too(agy):
     d = agy
-    from test_collab import _release
     mine = _behind_the_person(d)
     assert _tool(d, "delegate", to=WEB, task="x")["ok"]
     _release(d)
@@ -358,9 +356,7 @@ def test_nothing_waits_longer_than_whoever_asked_is_listening():
     import crew_mcp
     import permission_hook
     most = permission_hook.TIMEOUT + 2 * collab.QUESTION_TIMEOUT_S
-    waits = [app_mcp.WAIT_ASK_S] + [v for k, v in vars(crew_mcp).items()
-                                    if k.startswith("WAIT") and isinstance(v, float)]
-    assert most < max(waits) and most < app_mcp.WAIT_ASK_S
+    assert most < app_mcp.WAIT_ASK_S and most < crew_mcp.WAIT_S["ask_agent"]
 
 
 def test_two_agents_on_antigravity_do_not_wait_for_each_other(agy):
@@ -372,7 +368,6 @@ def test_two_agents_on_antigravity_do_not_wait_for_each_other(agy):
 def test_one_that_could_not_start_is_not_said_to_be_busy(agy, monkeypatch, after_a_wait):
     """Not signed in, say: found by running the real box with a made-up sign-in."""
     d = agy
-    from test_collab import _release
     monkeypatch.setattr(Antigravity, "_send_acp",
                         lambda self, text, sid: iter([Chunk(error="it is not signed in")]))
     mine = _behind_the_person(d) if after_a_wait else None
@@ -390,3 +385,92 @@ def test_one_that_could_not_start_is_not_said_to_be_busy(agy, monkeypatch, after
     task = next(t for t in d.collab.board.snapshot() if t.kind == "delegate")
     assert _until(lambda: task.state in collab.DONE)
     assert task.state == "failed" and task.code == "failed" and "busy" not in task.reason
+
+
+# --- what the review found ----------------------------------------------------------------------------
+
+def _finished(d):
+    assert _tool(d, "delegate", to=WEB, task="x")["ok"]
+    _release(d)
+    task = next(t for t in d.collab.board.snapshot() if t.kind == "delegate")
+    assert _until(lambda: task.state in collab.DONE)
+    assert task.state == "completed", task.reason
+
+
+@pytest.mark.parametrize("change, said", [
+    (None, "answer 1"),
+    (_no_switch, "whether agents may ask it on Antigravity changed"),
+    (lambda d: allow(d, "2026-12-28T11:00:00.000Z"),
+     "whether agents may ask it on Antigravity changed"),
+    (lambda d: _values(d, crewLinks=[link("sora", ASKER)]), "withheld: the Crew map"),
+    (lambda d: _values(d, crewQuarantine=[WEB]), "withheld: the Crew map"),
+], ids=["nothing", "off", "off and on", "link", "quarantine"])
+def test_a_finished_tasks_result_is_judged_as_it_is_handed_over(agy, change, said):
+    d = agy
+    _finished(d)
+    if change is not None:
+        change(d)
+        d.collab.sweep()
+    got = d.collab.deliveries(d.collab.persona("sora"))
+    assert said in got and ("answer 1" in got) is (change is None), got
+
+
+def test_quarantined_nobody_asks_it_and_its_chats_go(agy):
+    d = agy
+    assert "answer 1" in _tool(d, **QS)["text"]
+    assert agy_sandbox.chats(WEB) == ["sora"]
+    _values(d, crewQuarantine=[WEB])
+    for way, ok, text in ways(d):
+        assert ok is False and "quarantined" in text, (way, text)
+    d.collab.sweep()
+    assert _until(lambda: agy_sandbox.chats(WEB) == [])
+    _values(d, crewQuarantine=[])
+    d.cfg = runtime.Config()
+    d.collab._rate.clear()
+    d.collab.sweep()
+    got = _tool(d, **QS)
+    assert got["ok"] and "answer 1" in got["text"], "a new chat"
+
+
+@pytest.mark.parametrize("when", ["waits", "runs"])
+def test_switched_off_before_a_look_is_said_to_be_that(agy, monkeypatch, when):
+    """The adapter's own check sees it first: its reason comes with its code."""
+    d = agy
+    monkeypatch.setattr(d.collab, "sweep", lambda *a, **k: None)
+    mine = _behind_the_person(d) if when == "waits" else None
+    d.gate = threading.Event()
+    box = []
+    one = threading.Thread(target=lambda: box.append(_tool(d, **QS)), daemon=True)
+    one.start()
+    waiting(d) if mine else _until(lambda: d.told)
+    _no_switch(d)
+    if mine:
+        mine.release()
+    d.gate.set()
+    one.join(20)
+    assert box and box[0]["ok"] is False
+    assert "has not let agents ask it on Antigravity" in box[0]["text"], box
+
+
+def test_slow_to_start_after_its_wait_is_not_busy(agy, monkeypatch):
+    d = agy
+    monkeypatch.setattr(collab, "QUESTION_TIMEOUT_S", 3.0)
+
+    def slow(self, text, sid):
+        while not self._cancelled:
+            time.sleep(0.02)
+        return
+        yield
+    monkeypatch.setattr(Antigravity, "_send_acp", slow)
+    mine = _behind_the_person(d)
+    with Asking(d) as a:
+        a.begin(**QS)
+        waiting(d)
+        mine.release()
+        ok, text = a.done()
+    assert ok is False and d.boxes and "didn't answer within" in text, text
+
+
+def test_a_task_is_said_to_go_on_in_the_chat_it_does(agy):
+    text = _tool(agy, "delegate", to=WEB, task="x")["text"]
+    assert "goes on from what you asked it before" in text and "fresh session" not in text
