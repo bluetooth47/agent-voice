@@ -207,7 +207,7 @@ Column {
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
-    if (page.waitWhy() !== "" && !(leaving === true && (page.settling !== null || page.unsent("appAgentApprovals")))) return page.waitWhy()
+    if (page.waitWhy() !== "" && !(leaving === true && page.unsent("appAgentApprovals"))) return page.waitWhy()
     if (target !== undefined && !list.some(function(e) { return e.id === target }))
       return "That agent is not shown as approved right now, so nothing is written."
     if (listBytes(list) > page.hardBytes)

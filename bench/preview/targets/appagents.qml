@@ -21,6 +21,7 @@
 //   plain  a seeded agent named with entities ("&lt;b&gt;Example&lt;/b&gt;"): every
 //          Text that shows it, on the tab (its card, an armed Remove) and on
 //          the Crew map (the dropdown opened), must be Text.PlainText.
+//   confirm, saved   the second question, and Saved with its Undo.
 //   change, refused  an agent's own settings, over PREVIEW_APPS (see there).
 //   wake   the "Check the wake phrases" button clicked once: the stub runs
 //          this checkout's `agentvoice app wake-check`. Without
@@ -339,6 +340,16 @@ ShellRoot {
           overlay.finishAll()
         }
         overlay.cstep++
+      }
+    }
+
+    // confirm, saved: one change sent, for a picture of what the page says next.
+    Timer {
+      interval: 5000
+      running: overlay.mode === "confirm" || overlay.mode === "saved"
+      onTriggered: {
+        var sec = overlay.named("appSections")
+        sec.changed(overlay.mode === "confirm" ? { neverTouch: [] } : { limit: 3 }, "", sec.agent.choices.rev)
       }
     }
 

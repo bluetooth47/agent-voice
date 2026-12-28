@@ -1374,6 +1374,10 @@ def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
     got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.pending = { appAgentApprovals: [] };"
                      " setListen('agent-b', false); leave(); var result = page.s.appSettling.id;", approvals=[B], report_rows=[a, _granted_row(B)])
     assert got["result"] == "web-agent" and [(e["id"], e["listen"]) for e in got["puts"][-1][1]] == [("agent-b", False), ("web-agent", True)]
+    # Written already and not listed yet: it may have been revoked since, so nothing is sent.
+    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; setListen('agent-b', false); leave();",
+                     approvals=[B], report_rows=[a, _granted_row(B)])
+    assert len(got["puts"]) == 1 and "Not saved" in got["warning"]
     # A choice for files that were replaced is said, not moved to the new ones.
     got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; setLevel('agent-a', 'edits', 'edits'); page.approvals[0].fingerprint = 'f2';"
                      " setListen('agent-a', false); leave();", approvals=[dict(A, level="ask")], report_rows=rows)
