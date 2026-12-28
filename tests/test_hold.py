@@ -568,6 +568,31 @@ def test_a_new_install_is_not_asked_about_itself(world):
     assert waiting() == [] and hold.load()["grants"]["agent:main"] is True
 
 
+def test_what_an_agent_gains_by_making_it_look_like_a_new_install(world):
+    """The record deleted and every setting put back to its default: what the
+    main agent then has is what the defaults give, and no more. Its own limits
+    are gone; so is every other agent, which is hard to miss. Whatever is put
+    back afterwards waits."""
+    save(world, voiceAgents=theo(world, level="trusted"), permissions={"claude": "trusted"},
+         crewLinks=[LINK], desktopTools=True, mainNotesWrite="deny", mainChatSearch="off",
+         mainCollaboration="off", mainAcceptsWork=False, mainTools={"omarchySkill": "off"})
+    before = dict(world.values)
+    _break("folder gone")
+    world.values.clear()
+    h.write(world)
+    c = runtime.Config()
+    assert waiting() == [] and c.all_agents() == [] and c.crew_links() == []
+    assert c.level_for("claude") == "ask" and c.tools_for("main")["desktop"] is False
+    assert (c["projectDir"], c["endpointUrl"], c.launch_for("main")["args"]) == ("", "", ())
+    # The five things gained, each the shipped default.
+    assert (c.notes_write_for("main"), c.chat_search_for("main"), c.collaboration_for("main"),
+            c["mainAcceptsWork"], c.tools_for("main")["omarchySkill"]) == (True, "own", "announce", True, True)
+    h.write(world, **before)
+    c = runtime.Config()
+    assert c.agent_by_id("theo")["level"] == "ask" and c.level_for("claude") == "ask"
+    assert c.crew_links() == [] and {"agent:main", "agent:theo", "level:theo"} <= ids()
+
+
 def test_default_settings_hold_nothing(world):
     assert held_settings.held(dict(runtime.DEFAULTS), {}) == {}
 

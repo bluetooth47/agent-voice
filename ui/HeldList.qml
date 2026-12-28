@@ -247,7 +247,7 @@ Rectangle {
         id: all
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
-        text: box.busy ? "Saving…" : "Confirm everything listed"
+        text: box.busy ? "Saving…" : box.rows.length === 1 ? "Confirm" : "Confirm everything listed"
         enabled: !box.busy && box.s.serviceActive
         opacity: enabled ? 1 : 0.5
         bordered: true
