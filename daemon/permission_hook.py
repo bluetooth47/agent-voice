@@ -3207,7 +3207,7 @@ _GLOB_CHARS = re.compile(r"[*?\[{]|[!+@]\(")
 PLACE_ARGS = {"Read": ("file_path",), "Write": ("file_path",), "Edit": ("file_path",),
               "MultiEdit": ("file_path",), "NotebookRead": ("notebook_path",),
               "NotebookEdit": ("notebook_path",), "Glob": ("path", "pattern"),
-              "Grep": ("path", "glob"), APP_PREFIX + "folder_list": ("path",)}
+              "Grep": ("path", "glob")}
 TEXT_ARGS = {"Write": ("content",), "Edit": ("old_string", "new_string"),
              "MultiEdit": ("old_string", "new_string"), "NotebookEdit": ("new_source",),
              "Grep": ("pattern",), CREW_PREFIX + "notes_write": ("text",),
