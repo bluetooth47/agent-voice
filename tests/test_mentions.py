@@ -68,6 +68,29 @@ def test_another_agents_words_reach_no_prompt_with_one(text):
         assert "@" in prompt and not bare(prompt), ascii(prompt)
 
 
+def test_an_agents_name_is_no_way_in_either():
+    """Mutation: return `out` as it is from any of the three."""
+    name = "Bot @/etc/passwd"
+    for prompt in (
+            collab.question_prompt(name, name, "q", "c"),
+            collab.fresh_task_prompt(name, name, "t", "b", [name, name]),
+            collab.deliveries_text([{"from_label": name, "text": "m"}],
+                                   [{"label": name, "text": "r", "cap": 4000}, {"label": name, "state": "withheld"},
+                                    {"label": name, "state": "failed", "why": "w"}])):
+        assert "@" in prompt and not bare(prompt), ascii(prompt)
+
+
+def test_the_marks_are_told_once_and_only_where_there_are_some():
+    """An agent copied them into code, and Python refuses them."""
+    code = "@dataclass\nclass P: ..."
+    assert mentions.NOTE in collab.fenced(code, 100) and not bare(mentions.NOTE)
+    assert mentions.NOTE not in collab.fenced("sam@example.com", 100)
+    once = mentions.noted(code)
+    assert once.startswith(mentions.NOTE) and mentions.noted(once) == once
+    assert mentions.noted("sam@example.com") == "sam@example.com"
+    assert mentions.plain("a@\u2060b") == mentions.plain(mentions.plain("a@\u2060b")) == "a\u2060@\u2060b"
+
+
 def test_an_application_agent_and_a_turn_with_no_tools_start_with_it_off(monkeypatch):
     """Mutation: take mentions.OFF out of ClaudeCode._popen_env."""
     monkeypatch.setenv(SWITCH, "0")             # never left to what is inherited
@@ -95,4 +118,4 @@ def test_a_replayed_chat_is_made_plain_and_the_persons_words_are_not():
     tree = ast.parse(inspect.getsource(wake_listen))
     uses = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Assign)
             and "persona.replay +" in ast.unparse(n).replace("(persona.replay) +", "persona.replay +")]
-    assert uses == ["prompt = mentions.plain(persona.replay) + text if persona.replay else text"]
+    assert uses == ["prompt = mentions.noted(persona.replay) + text if persona.replay else text"]

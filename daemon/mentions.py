@@ -23,9 +23,20 @@ OFF = {"CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
 #: longer at the start of a word, where it counts; after it, no path follows.
 JOINER = "\u2060"
 #: Every `@` but one inside an address (`sam@example.com`), which starts no word.
-_AT = re.compile(rf"{JOINER}?(?<![A-Za-z0-9._+-])@{JOINER}?|(?<=[A-Za-z0-9._+-])@{JOINER}?(?![A-Za-z0-9])")
+_AT = re.compile(rf"{JOINER}?(?<![A-Za-z0-9._+-])@{JOINER}?|(?<=[A-Za-z0-9._+-])@(?:{JOINER}|(?![A-Za-z0-9]))")
+#: Said wherever a mark was put: an agent copied one into code, where Python
+#: refuses it (a real turn, in the review of this).
+NOTE = ("[Agent Voice put an invisible mark, U+2060, on each side of an at sign in this text, so that "
+        "no program reads a file by it. The marks are not part of the text: leave them out of "
+        "anything you write, copy or run.]")
 
 
 def plain(text) -> str:
     """`text` with no `@` a program reads as a file. The same however often."""
     return _AT.sub(f"{JOINER}@{JOINER}", str(text or ""))
+
+
+def noted(text) -> str:
+    """`plain`, with NOTE ahead of it when it holds a mark and no note yet."""
+    out = plain(text)
+    return f"{NOTE}\n{out}" if JOINER in out and NOTE not in out else out
