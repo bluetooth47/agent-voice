@@ -218,7 +218,7 @@ def why_not() -> str:
 
 def _unit_argv(unit: str, seconds: int) -> list[str]:
     return ["/usr/bin/systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect",
-            f"--unit={unit}", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512",
+            f"--unit={unit}", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512", "-p", "LimitFSIZE=1G",
             "-p", f"RuntimeMaxSec={seconds}", "-p", "TimeoutStopSec=2",
             "-p", "KillMode=control-group", "-p", "NoNewPrivileges=yes", "--"]
 
@@ -457,6 +457,8 @@ def mask(layer: Path, hidden) -> None:
                 os.mkdir(at, 0o755)
             except FileExistsError:
                 pass
+            if not stat.S_ISDIR(os.lstat(at).st_mode):
+                break
         if not stat.S_ISDIR(os.lstat(at).st_mode):
             continue            # a folder above it is hidden already
         try:
@@ -524,8 +526,9 @@ class Box:
 
     def collect(self) -> tuple[list[str], list[str], list[str]]:
         """(the files saved, why each other one was not, which of the saved
-        ones its picture maker made): what it wrote, copied to the real folders. Only for a turn that finished, once
-        `ended()`. No link is followed on either side."""
+        ones its picture maker made): what it wrote, copied to the real folders.
+        Only for a turn that finished, once `ended()`. No link is followed on
+        either side."""
         word = self.chat.word if self.chat is not None else ""
         out = _Saver(self.judge, self.made, word)
         held = None
@@ -566,8 +569,12 @@ class _Saver:
         todo = [""]
         while todo:
             here = todo.pop()
-            with os.scandir(upper / here) as it:
-                entries = sorted(it, key=lambda e: e.name)
+            try:
+                with os.scandir(upper / here) as it:
+                    entries = sorted(it, key=lambda e: e.name)
+            except OSError:         # it took its own folder's permissions away
+                self._no(os.path.join(written, here), "it could not be read")
+                continue
             for e in entries:
                 rel = os.path.join(here, e.name)
                 st = e.stat(follow_symlinks=False)
@@ -594,8 +601,11 @@ class _Saver:
                         and st.st_mtime >= began and 0 < st.st_size <= PICTURE_MAX:
                     found.append((st.st_mtime, at))
         for _, at in sorted(found)[:10]:
-            with open(os.open(at, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
-                head = f.read(12)
+            try:
+                with _open_plain(at) as f:
+                    head = f.read(12)
+            except OSError:
+                continue
             ext = next((x for m, x in _PICTURES.items() if head.startswith(m)), "")
             if not ext or (ext == ".webp" and head[8:12] != b"WEBP"):
                 continue

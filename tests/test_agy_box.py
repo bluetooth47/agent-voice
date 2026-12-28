@@ -199,7 +199,7 @@ def test_what_may_not_be_seen_is_found_and_masked_by_name(home, tmp_path):
     assert sorted(hidden) == [".env", "deep/secret.key", "listed", "out", "pipe"]
     layer = tmp_path / "layer"
     layer.mkdir()
-    box.mask(layer, hidden + ["not/yet/there"])
+    box.mask(layer, hidden + ["not/yet/there", "listed/deeper/still"])
     for rel in hidden + ["not/yet/there"]:
         st = os.lstat(layer / rel)
         assert stat.S_ISCHR(st.st_mode) and st.st_rdev == 0, rel
@@ -316,6 +316,18 @@ def test_no_link_is_saved_or_followed(home, tmp_path, monkeypatch):
     assert s.saved == [] and len(s.not_saved) == 7, s.not_saved
     assert (outside / "o.txt").read_text() == "private" and secret.read_text() == "private"
     assert os.listdir(outside) == ["o.txt"]
+
+
+def test_what_it_made_unreadable_costs_only_itself(home, tmp_path, monkeypatch):
+    s, upper, save = saver(home, tmp_path, monkeypatch)
+    (upper / "shut").mkdir()
+    (upper / "a.svg").write_text("x")
+    (upper / "b.svg").write_text("x")
+    os.chmod(upper / "b.svg", 0)
+    os.chmod(upper / "shut", 0)
+    s.folder(upper, save)
+    os.chmod(upper / "shut", 0o700)
+    assert s.saved == [f"{save}/a.svg"] and len(s.not_saved) == 2
 
 
 def test_deleting_in_the_box_deletes_nothing(home, tmp_path, monkeypatch):
