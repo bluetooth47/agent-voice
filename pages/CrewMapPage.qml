@@ -264,7 +264,7 @@ Column {
                                        acceptsWork: { "off": false, "on": true } })
   readonly property var leastOf: ({ collaboration: "off", chatSearch: "off", acceptsWork: false })
   readonly property var heldFields: {
-    var out = {}
+    var out = Object.create(null)      // an agent may be called "constructor"
     waiting.mine.forEach(function(r) {
       if (r.kind === "agent") out[r.who] = ""
       else if (page.fieldWords[r.kind] !== undefined) out[r.who + ":" + r.kind] = String(r.was)
@@ -272,8 +272,9 @@ Column {
     return out
   }
   function countsAs(id, field, saved) {
+    if (page.heldFields[id] !== undefined) return page.leastOf[field]
     var was = page.heldFields[id + ":" + field]
-    if (was === undefined) return page.heldFields[id] === undefined ? saved : page.leastOf[field]
+    if (was === undefined) return saved
     var word = page.fieldWords[field][was]
     return word === undefined ? page.leastOf[field] : word
   }
@@ -533,12 +534,17 @@ Column {
     q = q.concat(page.heldApart)
     var got = allowOn(l, from, to, q, page.appIds, page.heldIds)
     if (!got.length) return head + (l.allow.length ? "nothing that may go into quarantine" : "allows nothing")
+    // Questions only, said here as in who it reaches.
+    var other = contextOf(to), asksOnly = other !== null && !page.countsAs(to, "acceptsWork", other.acceptsWork)
+    if (asksOnly) got = got.filter(function(x) { return x !== "delegate" && x !== "pass" })
+    if (!got.length) return head + "nothing, " + labelOf(to) + " takes questions only"
     var level = levelOf(from)
     var who = labelOf(from) + "'s level"
     if (level === "off") return head + "nothing, " + labelOf(from) + "'s collaboration is off"
     var bits = [got.join(", ")]
     if (q.indexOf(to) >= 0) bits.push(labelOf(to) + " is quarantined: the brief alone")
     if (page.appIds.indexOf(to) >= 0 && l.allow.length > got.length) bits.push("only ask and delegate go into an application agent")
+    if (asksOnly) bits.push(labelOf(to) + " takes questions only")
     if (isOff(to)) bits.push(labelOf(to) + " is switched off")
     if (l.askFirst)
       bits.push("asks you first (link" + (trustOf(from) === "trusted" ? "; advisory, " + labelOf(from) + " is Trusted" : "") + ")")

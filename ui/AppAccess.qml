@@ -26,7 +26,8 @@ Card {
   readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
   readonly property string program: hasEntry ? page.plain(entry.program) : ""
   readonly property string level: focusedOnly ? "ask" : hasEntry ? page.grantedLevel(entry, askedLevel) : askedLevel
-  readonly property string stillReach: page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
+  readonly property string stillReach: page.holdState(a) === "held" ? "Nothing reaches it until you confirm what was changed."
+                                       : page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
 
   title: "Access"
   subtitle: "The same four for every application agent."

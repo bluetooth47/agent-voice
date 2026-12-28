@@ -70,12 +70,12 @@ def test_an_agents_field_counts_as_the_report_says_and_an_unconfirmed_agent_as_t
     assert words["acceptsWork"] == {held_report.OFF: False, held_report.ON: True}
     got = run_js(f"""
 var page = {{ fieldWords: {json.dumps(words)}, leastOf: {{ collaboration: "off", chatSearch: "off", acceptsWork: false }},
-  heldFields: {{ "sora:collaboration": "asks you first", "sora:chatSearch": "a word from later", "kit": "" }} }};
+  heldFields: {{ "sora:collaboration": "asks you first", "sora:chatSearch": "a word from later", "kit": "", "kit:chatSearch": "its own" }} }};
 {function_source(CREW, "countsAs")}
 console.log(JSON.stringify([countsAs("sora", "collaboration", "allow"), countsAs("sora", "chatSearch", "all"), countsAs("sora", "acceptsWork", true),
-  countsAs("kit", "collaboration", "allow"), countsAs("kit", "acceptsWork", true), countsAs("theo", "chatSearch", "all")]));
+  countsAs("kit", "collaboration", "allow"), countsAs("kit", "acceptsWork", true), countsAs("theo", "chatSearch", "all"), countsAs("kit", "chatSearch", "all")]));
 """)
-    assert got == ["ask", "off", True, "off", False, "all"]
+    assert got == ["ask", "off", True, "off", False, "all", "off"]
     # The glance, the words of a link and who can reach whom all go by it.
     for fn in ("levelOf", "handsOn", "takesWork", "carriedNow", "searches"):
         assert "countsAs(" in function_source(CREW, fn), fn

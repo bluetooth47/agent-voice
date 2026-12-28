@@ -408,7 +408,7 @@ Column {
   }
   // A yes to that question is for what was drawn then, and is not written once
   // Agent Voice would ask it of something else.
-  property var agreed: ({})        // id -> the question it was a yes to
+  property var agreed: Object.create(null)        // id -> the question it was a yes to
   function outdated(x) {
     if (x.key !== "askAnyway" || x.value === undefined) return false
     var q = page.agreed[x.id]
@@ -558,7 +558,7 @@ Column {
         out.push(page.notSaved(page.edits) + " Another approval was still being read.")
         page.edits = []
       }
-      var begun = {}
+      var begun = Object.create(null)      // an agent may be called "constructor"
       page.edits.forEach(function(x) {
         var e = list.filter(function(o) { return o && o.id === x.id })[0]
         if (!e || e.fingerprint !== x.fingerprint || page.outdated(x)) { lost.push(x); return }
