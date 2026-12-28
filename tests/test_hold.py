@@ -601,7 +601,11 @@ def test_a_machine_used_before_is_no_new_install(world, sign):
         p.write_text('{"kind":"confirm"}\n' if sign == "audit.log" else "x")
         if sign == "tool-key" or sign.startswith("stats"):
             os.utime(p, (time.time() - 3 * 86400,) * 2)
-    assert state() == ("lost" if sign == "audit.log" else "first")
+    try:
+        assert state() == ("lost" if sign == "audit.log" else "first")
+    finally:
+        if sign == "unreadable":
+            p.chmod(0o700)          # or pytest cannot remove it
 
 
 def test_putting_everything_back_to_the_defaults_gains_nothing(world):
