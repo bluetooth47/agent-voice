@@ -4682,18 +4682,21 @@ SEARCH_SAID = ("Agent Voice gives no agent this tool, because what a search woul
 
 ODD_PATH = ("the file it names is not a plain path: no file: address, and no space at an end. "
             "Nothing was run.")
+NOT_TEXT_PATH = ("the name of that file, or of a folder on the way to it, has a character that is not "
+                 "ordinary text, so it could be taken for another file. Nothing was run.")
 #: Tools that take the path of one file.
 _FILE_TOOLS = {"Read", "NotebookRead", *PATH_SCOPED}
 
 
-def _odd_path(tool_name, tool_input) -> bool:
-    """Whether a file tool names a file by anything but a plain path: something
-    with a scheme (`file:` and the like), a control character, or white space
-    at an end. Never decoded: what such a thing stands for depends on who reads
+def _odd_path(tool_name, tool_input) -> str:
+    """Why a file tool may not be given the path it names, "" for a plain one:
+    something with a scheme (`file:` and the like), a control character, white
+    space at an end, or a character that is not text (apprules.is_text). Never
+    decoded: what such a thing stands for depends on who reads
     it, and the tool may not read it as this hook does. Claude Code hands this
     hook a tidied path for Read and Write (2.1.356); this does not count on it."""
     if tool_name not in _FILE_TOOLS or not isinstance(tool_input, dict):
-        return False
+        return ""
     todo = [(k, v) for k, v in tool_input.items()]
     while todo:
         key, value = todo.pop()
@@ -4701,11 +4704,19 @@ def _odd_path(tool_name, tool_input) -> bool:
             todo += value.items()
         elif isinstance(value, (list, tuple)):
             todo += [(key, v) for v in value]
-        elif key in PLACE_KEYS and isinstance(value, str) and (
-                _URL_SCHEME.match(value) or value != value.strip(_JS_SPACE) or value != value.strip()
+        elif key not in PLACE_KEYS or not isinstance(value, str):
+            continue
+        elif not value.isascii() and _not_text(value):
+            return NOT_TEXT_PATH
+        elif (_URL_SCHEME.match(value) or value != value.strip(_JS_SPACE) or value != value.strip()
                 or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)):
-            return True
-    return False
+            return ODD_PATH
+    return ""
+
+
+def _not_text(value: str) -> bool:
+    import apprules
+    return not apprules.is_text(value)
 
 
 def decide(tool_name: str, tool_input: dict, session: str = "",
@@ -4718,8 +4729,9 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     _CWD_SEEN = cwd
     if isinstance(tool_name, str) and tool_name in SEARCH_REFUSED:
         return "deny", SEARCH_SAID
-    if _odd_path(tool_name, tool_input):
-        return "deny", ODD_PATH
+    odd = _odd_path(tool_name, tool_input)
+    if odd:
+        return "deny", odd
     _start_clock()
     tool_input = _as_searched(tool_name, tool_input)
     # First, before anything below can return (E2a, G1 item 9): a process

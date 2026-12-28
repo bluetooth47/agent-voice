@@ -135,6 +135,22 @@ def test_excluded_files_are_never_stored(world):
             .replace(f"“{name}”", "")
 
 
+def test_a_name_that_is_not_text_is_left_out_of_every_answer(world):
+    """Mutation: is_text answering True in apprules."""
+    world.choose(neverTouch=["~/Documents/q\ufffd.txt"], lookIn=["~/Documents"])
+    for i, rel in enumerate(("Documents/q\udcff.txt", "Documents/q\ufffd.txt", "Documents/other\ufffd.txt",
+                             "Documents/d\udcff/x.txt", "Documents/d\ufffd/x.txt")):
+        world.file(rel, f"{LETTERS[i]}zqkvtwin words")
+    world.file("Documents/kept\u00e9.txt", "qkepttwin")
+    idx = world.built()
+    for c in LETTERS[:5]:
+        assert not world.on_disk(f"{c}zqkvtwin")
+        assert "No file" in search(world, idx, f"{c}zqkvtwin")[1]
+    assert "kept\u00e9.txt" in search(world, idx, "qkepttwin")[1]
+    ok, text = idx.folder_list(world.call(), {"path": "~/Documents"})
+    assert ok and "kept\u00e9.txt" in text and "\ufffd" not in text and "other" not in text, text
+
+
 def test_a_judge_that_refuses_everything_stores_and_gives_nothing(tmp_path, monkeypatch):
     world = ih.World(tmp_path, monkeypatch, judge=lambda *a: "refused")
     try:

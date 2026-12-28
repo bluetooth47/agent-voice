@@ -496,13 +496,68 @@ def test_a_path_handed_back_is_a_plain_one(world, monkeypatch, end):
     assert read(world.docs / "link") == HIDDEN
 
 
-@pytest.mark.xfail(strict=True, reason="open: Claude Code reads a byte that is not text, in the path it is handed "
-                                      "back, as U+FFFD (twins-turn.json); waits for the person (PLAN/reports/rules.md)")
-def test_a_path_handed_back_is_text(world, monkeypatch):
-    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes/q\ufffd.txt"], lookIn=["~/Documents"])
+NOT_TEXT = [("the file", "q\udcff.txt", "q\ufffd.txt"), ("a folder", "d\udcff/x.txt", "d\ufffd/x.txt"),
+            ("half a character", "e\udce2\udc82.txt", "e\ufffd.txt")]
+
+
+@pytest.mark.parametrize("who", ["app", "voice"])
+@pytest.mark.parametrize("what,twin,listed", NOT_TEXT, ids=[n[0] for n in NOT_TEXT])
+def test_a_name_that_is_not_text_is_refused(world, monkeypatch, asked, who, what, twin, listed):
+    """Claude Code reads a byte that is not text as U+FFFD, so the twin was opened as
+    the listed file (a real turn showed it). Refused by its own name, through a link
+    to it, and so is the name with U+FFFD in it. Mutations: is_text answering True;
+    either of its two lines out of Judge._path; the _not_text lines out of _odd_path."""
+    if who == "app":
+        chosen(world, monkeypatch, neverTouch=[f"~/Documents/{listed}"], lookIn=["~/Documents"])
+    else:
+        write(world, neverTouch=[f"~/Documents/{listed}"])
+        voice(world, monkeypatch)
+    for f in (twin, listed):
+        (world.docs / f).parent.mkdir(exist_ok=True)
+        (world.docs / f).write_text("x")
+    (world.docs / "file-link").symlink_to(world.docs / twin)
+    (world.docs / "folder-link").symlink_to((world.docs / twin).parent)
+    for asked_as in (world.docs / twin, f"Documents/{twin}", world.docs / listed):
+        for got in (read(asked_as), edit(asked_as)):
+            assert got == ("deny", hook.NOT_TEXT_PATH), asked_as
+    ways = ["file-link"] + (["folder-link/x.txt"] if what == "a folder" else [])
+    for way in ways:
+        for got in (read(world.docs / way), edit(world.docs / way)):
+            assert got[0] == "deny" and apprules.NOT_TEXT in got[1], (way, got)
+    assert not asked and read(world.docs / "plain" / "a.txt")[0] == "allow"
+
+
+@pytest.mark.parametrize("kind", ["read", "list", "write", "watch"])
+def test_the_judge_refuses_such_a_name_for_whoever_asks_it(world, kind):
+    """The index, the watches: they ask the judge, not the hook. The name alone is
+    enough, there or not, a link's to an ordinary file too. Mutation: the line on the
+    path as asked out of Judge._path."""
+    (world.docs / "l\ufffd").symlink_to(world.docs / "plain")
+    for p in ("none\udcff.txt", "none\ufffd/x.txt", "l\ufffd/a.txt"):
+        for folder, path in ((str(world.docs), p), ("/", str(world.docs / p)), (str(world.docs / "d\ufffd"), "x")):
+            assert apprules.judge([{"paths.never": []}], kind, [path],
+                                  apprules.Ctx({"id": "x"}, folder, "")) == apprules.NOT_TEXT, (folder, path)
+
+
+def test_the_answer_tells_nothing_of_what_is_there(world, monkeypatch):
+    """A name that is not text is refused in the same words whether it is there,
+    listed or neither; a link into a listed place as a missing file is."""
+    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes"], lookIn=["~/Documents"])
     (world.docs / "taxes" / "q\udcff.txt").write_text("x")
     (world.docs / "link").symlink_to(world.docs / "taxes" / "q\udcff.txt")
-    assert read(world.docs / "link")[0] == "deny"
+    (world.docs / "here\ufffd.txt").write_text("x")
+    assert {read(world.docs / f) for f in ("taxes/q\udcff.txt", "taxes/none\ufffd", "none\ufffd.txt",
+                                          "here\ufffd.txt")} == {("deny", hook.NOT_TEXT_PATH)}
+    assert read(world.docs / "link") == HIDDEN == read(world.docs / "none.txt")
+
+
+@pytest.mark.parametrize("name", ["caf\u00e9.txt", "\u65e5\u672c.txt", "\U0001f600.txt",
+                                  "my notes.txt", "a\u200db.txt"])
+def test_an_ordinary_name_in_any_language_still_opens(world, monkeypatch, name):
+    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes"], lookIn=["~/Documents"])
+    (world.docs / name).write_text("x")
+    (world.docs / "link").symlink_to(world.docs / name)
+    assert read(world.docs / name)[0] == read(world.docs / "link")[0] == "allow"
 
 
 def test_a_settings_file_that_is_a_link_to_nothing_is_not_an_empty_list(world, monkeypatch):
