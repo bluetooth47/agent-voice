@@ -1,7 +1,7 @@
 {
  "first": {
   "state": "first",
-  "why": "",
+  "why": "There is no record of what you confirmed. That is expected the first time after this update; otherwise something removed it.",
   "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
   "changes": [
    {
@@ -666,7 +666,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -681,7 +681,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -696,7 +696,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -711,7 +711,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -726,7 +726,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -741,7 +741,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -756,7 +756,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -771,7 +771,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -786,7 +786,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -801,7 +801,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -816,7 +816,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -936,6 +936,28 @@
    }
   ]
  },
+ "new": {
+  "state": "new",
+  "why": "",
+  "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
+  "changes": [
+   {
+    "id": "agent:main",
+    "digest": "be6ad11189cdd77e753d03e21754dac1",
+    "who": "main",
+    "name": "Hey Computer",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "agent",
+    "label": "Its limits",
+    "was": "",
+    "now": "notes on; searches its own chats; says so before giving work; takes work",
+    "to": "",
+    "toName": ""
+   }
+  ]
+ },
  "none": {
   "state": "ok",
   "why": "",
@@ -1009,7 +1031,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "8c6a7905ff678e24065489f72b32e2f1",
+    "digest": "12add9b7182f96cccc5a04eaf9cc07d7",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1024,7 +1046,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "8c6a7905ff678e24065489f72b32e2f1",
+    "digest": "12add9b7182f96cccc5a04eaf9cc07d7",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1078,7 +1100,7 @@
  },
  "lost": {
   "state": "lost",
-  "why": "Agent Voice's record of what you confirmed can't be used: JSONDecodeError.",
+  "why": "Agent Voice's record of what you confirmed can't be used: it is damaged, or not one Agent Voice wrote.",
   "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.",
   "changes": [
    {
@@ -1188,7 +1210,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1203,7 +1225,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1218,7 +1240,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1233,7 +1255,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "83c02b516b06b05e3deb66d3d88da39e",
+    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1248,7 +1270,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1263,7 +1285,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1278,7 +1300,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1293,7 +1315,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "7ea46f3cb7d168b069b9247d73cb07b4",
+    "digest": "6c64a013869d1213147e62d3a836e5c0",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1308,7 +1330,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1323,7 +1345,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1338,7 +1360,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "4329b22aead2ea288ce34c88565f9048",
+    "digest": "d528a75191431e09e8f12cd7a506ee87",
     "who": "watcher",
     "name": "Watcher",
     "app": true,

@@ -645,6 +645,11 @@ def _confirm(req: dict) -> dict:
             _, slot, value, _ = held[i]
             _slot_set(record, slot, value)
         _save(record)
+    try:
+        import audit
+        audit.record("confirm", frm="you", to="you", hits=len(ids), wait_s=0.5)
+    except Exception:  # noqa: BLE001 -- a log never fails what it logs
+        pass
     _tell(i[4:] for i in ids if i.startswith("app:"))
     return {"ok": True, "said": "Confirmed."}
 
@@ -689,6 +694,48 @@ def _undo(req: dict) -> dict:
     return {"ok": True, "said": "Undone.", "write": write}
 
 
+#: A first start and an evening of setup leave the key and today's figures.
+_FRESH_S = 24 * 3600
+
+
+def confirmed_before() -> bool:
+    """Whether the audit log has the person confirming anything. One that is
+    there and cannot be read may."""
+    import audit
+    for path in (audit.log_path(), audit.log_path().with_name("audit.log.1")):
+        try:
+            if b'"kind":"confirm"' in path.read_bytes():
+                return True
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def used_before() -> bool:
+    """Whether this Agent Voice was used before today: any chat, note or agent,
+    figures of another day, an older key. Whatever cannot be read is a sign.
+    For the page's words only; nothing counts either way."""
+    data = paths.DATA_DIR
+
+    def names(folder: Path) -> list[str]:
+        try:
+            return [n for n in os.listdir(folder) if not n.startswith(".")]
+        except FileNotFoundError:
+            return []
+    try:
+        if confirmed_before() or names(data / "chats") or names(data / "communal" / "shared-notes") \
+                or names(data / "app-agents") or set(names(data / "agents")) - {"main"} \
+                or names(data / "agents" / "main" / "notes"):
+            return True
+        old = time.time() - _FRESH_S
+        return any(p.exists() and p.stat().st_mtime < old
+                   for p in (data / "tool-key", *(data / "stats" / n for n in names(data / "stats"))))
+    except (OSError, ValueError):
+        return True
+
+
 def narrowed(raw) -> None:
     """The same announcement with Agent Voice off, in whatever process: what of
     it takes something away is recorded, and nothing else, so it does not come
@@ -712,11 +759,8 @@ def _about_to(req: dict, only_less: bool = False) -> dict:
     if key not in held_settings.GUARDED:
         raise ValueError
     with _locked():
-        now = _Now()
         begun = _recorded() is None
         record = _for_a_yes()
-        if begun and held_settings.bare(now.values, {}):
-            record["grants"][f"agent:{held_settings.MAIN}"] = True
         if only_less and key in ("appAgentApprovals", "neverTouch"):
             return {"ok": True, "said": ""}         # the poll follows these down
         less = only_less or req.get("file") is True
@@ -1137,6 +1181,9 @@ class _Follower:
         new = (held & self.seen) - self.told        # there twice, so no change under way
         self.seen = held
         self.told &= held
+        if new and held_settings.bare(now.values, record["grants"] if record else {}) \
+                and not used_before():
+            return                      # a new install: asked where its setup ends
         if new and record is None and not self.opened and self.daemon is not None \
                 and getattr(self.daemon, "locked", True) is False:
             # Nothing is confirmed at all: after an upgrade, or with the record

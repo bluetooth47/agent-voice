@@ -6,6 +6,7 @@ tool switches). For the preview and the contract test.
     python3 -B bench/hold/make_cases.py TMP        TMP: an empty folder
 """
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -54,7 +55,18 @@ def main(tmp: Path) -> None:
         def case(name):
             out[name] = held_report.top(runtime.Config(), True)
         (hold.folder() / "record.json").unlink()
+        (w.data / "audit.log").unlink()
         case("first")
+        kept = dict(w.values)
+        w.values.clear()
+        h.write(w)
+        for f in ("chats", "app-agents"):
+            shutil.rmtree(w.data / f, ignore_errors=True)
+        (w.data / "audit.log").unlink(missing_ok=True)
+        case("new")
+        h.write(w, **kept)
+        for a in ("file-agent", "notes-helper", "watcher"):
+            holdhelp.forge_choices(w, a)
         assert holdhelp.confirm()["ok"]
         case("none")
         holdhelp.save(w, neverTouch=["~/Documents/private"])

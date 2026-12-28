@@ -308,7 +308,9 @@ def there(values: dict) -> set[str]:
     return {MAIN, ALL, *(i for i, _ in _entries(values))}
 
 
-def _all_held(values: dict, recorded: dict) -> dict:
+def held(values: dict, recorded: dict) -> dict:
+    """{id: (what is saved, what it counts for, what is recorded)} of every
+    item that is held."""
     now, here, out = items(values), there(values), {}
     for item in sorted(set(now) | set(recorded)):
         if item.split(":", 1)[0] not in KINDS or not _alive(item, now, here):
@@ -320,24 +322,18 @@ def _all_held(values: dict, recorded: dict) -> dict:
 
 
 def bare(values: dict, recorded: dict) -> bool:
-    """Whether there is nothing yet to confirm: no record, no agent but the
-    main one, and nothing in the settings but what everybody starts with. A
-    new install, which is not asked about itself."""
-    return not recorded and not _entries(values) and not values.get("appAgentApprovals") \
-        and set(_all_held(values, {})) <= {f"agent:{MAIN}"} \
-        and all(_plain(i, v) for i, v in items(values).items() if not i.startswith("agent:"))
-
-
-def held(values: dict, recorded: dict) -> dict:
-    """{id: (what is saved, what it counts for, what is recorded)} of every
-    item that is held."""
-    return {} if bare(values, recorded) else _all_held(values, recorded)
+    """Whether these settings are what a new install has: no agent but the main
+    one, nothing that waits but that agent, and with no record nothing but what
+    everybody starts with. It makes nothing count: a limit the person had set
+    is gone from such settings too. It only says how the page asks."""
+    return not _entries(values) and not values.get("appAgentApprovals") \
+        and set(held(values, recorded)) == {f"agent:{MAIN}"} \
+        and (bool(recorded) or all(_plain(i, v) for i, v in items(values).items()
+                                   if not i.startswith("agent:")))
 
 
 def unknown(values: dict, recorded: dict) -> set[str]:
     """The agents nobody confirmed that they are there."""
-    if bare(values, recorded):
-        return set()
     return {i for i in {MAIN, *(i for i, _ in _entries(values))}
             if recorded.get(f"agent:{i}") is not True}
 
