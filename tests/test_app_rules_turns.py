@@ -69,6 +69,7 @@ def test_the_note_ticked():
 
 
 def test_enforced_is_said_of_what_was_recorded():
+    """The other five are said again once the way round them is closed and the
+    two turns above are recorded with every call made."""
     assert set(ClaudeCode.RULE_SUPPORT) == set(appagents.SETTING_RULES) == set(apprules.RULES)
-    assert set(ClaudeCode.RULE_SUPPORT.values()) == {"enforced"}
-    assert all((FIX / f"{c}-turn.json").is_file() for c in CASES)
+    assert [r for r, v in ClaudeCode.RULE_SUPPORT.items() if v == "enforced"] == ["notes.write"]
