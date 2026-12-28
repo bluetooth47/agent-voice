@@ -20,7 +20,7 @@ from test_app_running import d, world  # noqa: F401
 def _refusing(monkeypatch, d, codes: dict):
     """The launch check refuses each caller with its own code (any caller
     is one the daemon answers to)."""
-    monkeypatch.setattr(d.cfg, "caller_refusal", lambda word: "")
+    monkeypatch.setattr(d.cfg, "caller_refusal", lambda word, target="": "")
 
     def check(agent_id, fingerprint, caller, adapter, cfg=None):
         return runtime.AppLaunch("refused here", code=codes[caller])
