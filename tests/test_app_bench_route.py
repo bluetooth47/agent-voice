@@ -602,7 +602,9 @@ def test_the_between_task_sweep_removes_links_fifos_and_devices_and_keeps_files(
     (s.work / "sub/inner-link").symlink_to(rc)
     s.sweep()
     for folder in (s.logs, s.work, s.data / "agentvoice", s.rundir / "typed"):
-        assert sorted(p.name for p in folder.iterdir() if p.name != "sub") in (
+        # `confirmed` and the audit log: what start() confirmed (bench confirmed.py).
+        own = ("sub", "confirmed", "audit.log", ".audit.lock")
+        assert sorted(p.name for p in folder.iterdir() if p.name not in own) in (
             ["plain.txt"], ["models", "plain.txt"]), folder
     assert list((s.work / "sub").iterdir()) == []
     assert rc.read_text() == "# mine\n" and tmp_path.is_dir()
