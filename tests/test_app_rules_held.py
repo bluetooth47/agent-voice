@@ -363,6 +363,7 @@ CALLS = [("Read", {"file_path": "~/Documents/taxes/sum.txt"}),
          ("Bash", {"command": "echo x > ${HOME}/Documents/taxes/new"}),
          ("Bash", {"command": "tar cf x.tar ~/Documents/t*es"}),
          ("Bash", {"command": "cp --target=~/Documents/taxes a"}),
+         ("Bash", {"command": "cp x ~/Documents/t*es/not-there-yet"}),
          ("Bash", {"command": "ls ~/Documents/{taxes,plain}"}),
          ("Bash", {"command": "cat ~/Documents/taxes/*"}),
          ("Bash", {"command": 'for f in ~/"Documents/taxes"/*; do cat "$f"; done'}),
@@ -751,6 +752,21 @@ def test_a_write_whose_rules_cannot_be_told_is_refused(helper, monkeypatch, why)
     for name in ("list", "fresh"):
         with pytest.raises(notes.NotesError):
             helper.add(name, caller=caller)
+
+
+@pytest.mark.parametrize("tool", ["notes_write", "notes_append"])
+def test_the_notes_server_says_who_it_is_working_for(helper, monkeypatch, tool):
+    """Without the word the store refuses an agent with rules. Mutation: `caller=` out of
+    either call in crew_mcp."""
+    import crew_mcp
+    run_as(helper, monkeypatch, "notes-helper")
+
+    def call(name):
+        base = {"base": 1} if tool == "notes_write" and name != "fresh" else {}
+        return crew_mcp.call(tool, {"scope": "communal", "name": name, "text": "more", **base})
+    assert "list" in call("list") and "fresh" in call("fresh")
+    with pytest.raises(crew_mcp.ToolError, match="not ticked"):
+        call("other")
 
 
 def test_the_hook_says_it_before_anybody_is_asked(helper, monkeypatch, asked):

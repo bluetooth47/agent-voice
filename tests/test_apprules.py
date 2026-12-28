@@ -160,6 +160,10 @@ def test_its_own_folders_pass_the_only_list_and_nobody_elses(home, tmp_path):
     for d in others:
         assert judge(home, ONLY, "read", d / "x", cwd=throwaway), d
     assert judge(home, [{**ONLY[0], "paths.never": [str(mine)]}], "read", mine / "x", cwd=mine)
+    # Nor another agent's, though it were run from there.
+    theirs = work / ".tmp" / ("watcher-" + "b" * 12)
+    theirs.mkdir()
+    assert judge(home, ONLY, "read", theirs / "x", cwd=theirs)
 
 
 def test_a_file_that_is_not_there_is_judged_by_its_neighbours(home):
