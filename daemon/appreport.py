@@ -119,6 +119,14 @@ _PICTURES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\
 PICTURE_MAX = 10 * 1024 * 1024
 
 
+def _saved_at(mtime: float) -> str:
+    """When the file was saved, so that one drawn over the same name reads
+    as another: never how long ago, which changes by itself."""
+    then = time.localtime(mtime)
+    today = then[:3] == time.localtime()[:3]
+    return time.strftime("saved %H:%M:%S" if today else "saved %Y-%m-%d %H:%M:%S", then)
+
+
 def picture_source(folder) -> list[dict]:
     """The newest picture directly in the save folder: a plain file with one
     name, really a PNG, JPEG or WebP, at most 10 MiB. Never an SVG, which can
@@ -138,7 +146,7 @@ def picture_source(folder) -> list[dict]:
                     st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
                     if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= PICTURE_MAX:
                         found.append((st.st_mtime, e.name))
-        for _, name in sorted(found, reverse=True)[:8]:
+        for mtime, name in sorted(found, reverse=True)[:8]:
             f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
             try:
                 head = os.read(f, 12)
@@ -146,7 +154,8 @@ def picture_source(folder) -> list[dict]:
                 os.close(f)
             ext = os.path.splitext(name)[1].lower()
             if head.startswith(_PICTURES[ext]) and (ext != ".webp" or head[8:12] == b"WEBP"):
-                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name)}]
+                return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name),
+                         "note": _saved_at(mtime)}]
     except OSError:
         pass
     finally:
@@ -156,12 +165,22 @@ def picture_source(folder) -> list[dict]:
 
 # --- the program's version ----------------------------------------------------------------
 
+#: How long an answer is kept that the file it came from does not settle: a
+#: script stays the same when what it starts is updated, and a program that
+#: did not answer may do so later.
+VERSION_KEEP_S = 60
+VERSION_WAIT_S = 5
+
+
 def claude_version() -> str:
     """The version of the `claude` that would run, "" when it can't be told.
-    Its own installer keeps each version as a file of that name; any other
-    install is asked once for each binary."""
+    Its own installer keeps each version as a file of that name; a program is
+    asked once, and a script (Omarchy's account switch is one) or one that
+    gave no answer again after VERSION_KEEP_S. Omarchy's first-use installer is
+    never run: that would install Claude Code."""
+    from adapters.base import installed
     exe = shutil.which("claude")
-    if not exe:
+    if not exe or not installed("claude"):
         return ""
     real = os.path.realpath(exe)
     if re.fullmatch(r"\d+\.\d+\.\d+", os.path.basename(real)):
@@ -169,25 +188,38 @@ def claude_version() -> str:
     from paths import RUNTIME_DIR
     try:
         st = os.stat(real)
+        with open(real, "rb") as f:
+            script = f.read(2) == b"#!"
         mark = [real, st.st_ino, st.st_size, st.st_mtime_ns]
         keep = Path(RUNTIME_DIR) / "claude-version.json"
         try:
             got = json.loads(keep.read_text())
-            if got["mark"] == mark:
+            if got["mark"] == mark and isinstance(got["version"], str) and (
+                    (got["version"] and not script)
+                    or 0 <= time.time() - got["at"] < VERSION_KEEP_S):
                 return got["version"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=10, check=True).stdout.decode("utf-8", "replace")
-        m = re.match(r"(\d+\.\d+\.\d+)\b", said)
-        version = m.group(1) if m else ""
+        version = _asked_version(exe)
         keep.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = keep.with_name(f".claude-version.{os.getpid()}")
-        tmp.write_text(json.dumps({"mark": mark, "version": version}))
+        tmp.write_text(json.dumps({"mark": mark, "version": version, "at": time.time()}))
         os.replace(tmp, keep)
         return version
+    except OSError:
+        return ""
+
+
+def _asked_version(exe: str) -> str:
+    try:
+        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=VERSION_WAIT_S, check=True, env={
+                                  **os.environ, "DISABLE_AUTOUPDATER": "1",
+                                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     except (OSError, subprocess.SubprocessError):
         return ""
+    m = re.match(r"(\d+\.\d+\.\d+)\b", said.stdout.decode("utf-8", "replace"))
+    return m.group(1) if m else ""
 
 
 def _of_adapter(program: str, name: str, failed: str) -> str:
@@ -251,9 +283,9 @@ class Reporter:
         # A held agent runs nowhere, so nothing holds it to a rule now either.
         rules = self._rules(page, "held" if judged is not None and not judged.ok else state, why,
                             choices, backend)
-        # With no rule of its own too: a focused agent's program holds it to nothing
-        # when its box can't be made.
-        problem = self._problem(backend["program"]) if backend["focused"] else ""
+        # With no rule of its own too: the launch refuses it on a version its
+        # guard was not tested on, or where no closed box can be made.
+        problem = self._problem(backend["program"]) if state != "refused" else ""
         ready = self._ready(state, why, choices, backend, start_why
                             or next((r["why"] for r in rules if r["why"]), "") or problem)
         held = self._held(state, rules, backend, ready, problem)
@@ -271,7 +303,7 @@ class Reporter:
                         "values": choices.values if self.page else {},
                         "misfit": choices.misfit if self.page else
                         [{"key": x["key"], "why": "it no longer fits"} for x in choices.misfit]},
-            "askAnyway": self._ask_anyway(agent, entry, choices, backend, state),
+            "askAnyway": self._ask_anyway(agent, saved, choices, backend, state),
             "hold": held_report.row(agent, saved, choices, judged, self.page),
             "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
         if self.page and page is not None:
@@ -331,7 +363,7 @@ class Reporter:
 
     def _held(self, state, rules, backend, ready, problem="") -> dict:
         program = backend["program"]
-        shared_held = "enforced" if state != "refused" and appagents.rule_answer(
+        shared_held = "enforced" if state != "refused" and not problem and appagents.rule_answer(
             program, "paths.never") == appagents.ENFORCED else "told"
         if state == "refused":
             got, why = "no", "it is refused"
@@ -347,7 +379,9 @@ class Reporter:
                 f"{said} is told its rules; nothing holds it to them")
         else:
             got, why = "enforced", ""
-        if got == "enforced" and not ready["ok"]:
+        # One not approved yet still says what it would be told; one that is, and
+        # can't start, is held to nothing.
+        if not ready["ok"] and (got == "enforced" or (got == "told" and state == "approved")):
             got, why = "no", ready["why"]
         # The adapter's own words, for the person to read before approving.
         unread = "What this program can't be held to can't be read now."

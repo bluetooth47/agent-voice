@@ -2426,7 +2426,7 @@ def ask_anyway(agent, entry, choices) -> tuple[bool, str, str, str]:
         digest = ""
     at = _yes_at(saved, digest) if digest and agent.approved is True \
         and _confirmed(agent, entry, choices) else ""
-    return bool(at), digest, "" if at or not saved else ASK_ANYWAY_OFF, at
+    return bool(at), digest, "" if at or saved is None else ASK_ANYWAY_OFF, at
 
 
 def _confirmed(agent, entry, choices) -> bool:
@@ -2460,7 +2460,10 @@ def _ask_anyway_digest(agent, entry, choices) -> str:
         return ""
     import runtime
     import tooldetect
-    program, level = runtime.granted_now(entry, agent.manifest)
+    program, _ = runtime.granted_now(entry, agent.manifest)
+    # The level as granted, not the one a focused program comes down to: a
+    # changed one is another yes.
+    level = runtime._granted_level(entry, agent.manifest.get("level"))
     if not is_focused(program):
         return ""
     warning = adapter_for(program).app_disclosure()

@@ -368,7 +368,7 @@ def test_the_launch_hands_the_server_over_only_when_a_tool_is_due(world, monkeyp
 
 
 def test_a_folder_to_list_is_judged_as_a_place(world, monkeypatch):
-    """Mutations: its line in _RULE_KINDS, or in PLACE_ARGS."""
+    """Mutation: its line in _RULE_KINDS."""
     ready(world, "file-agent")
     asked = []
     monkeypatch.setattr(apprules, "judge", lambda rules, kind, paths, ctx: asked.append(
