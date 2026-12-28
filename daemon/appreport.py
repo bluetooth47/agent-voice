@@ -214,8 +214,9 @@ class Reporter:
         text = m or {}
         page = agent.page if agent.ok else None
         choices = appsettings.read(agent.id, page, (agent.parts or {}).get("settings", ""))
+        # As `start` reads them: every entry of its id, one given twice included.
         fresh = choices.state == "missing" and not appsettings.had_choices(
-            [entry] if entry is not None else [])
+            appsettings.entries_for(self.cfg, agent.id))
         if fresh:
             choices.why = "it has no saved choices yet"
         rules = self._rules(page, state, why, choices, backend)

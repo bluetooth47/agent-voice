@@ -757,8 +757,12 @@ def test_an_off_switch_is_remembered_while_it_can_do_nothing(world):
     ({}, True), ({"rules": []}, True), ({"approved": None}, True), ({"approved": {}}, True),
     ({"approved": {"manifest": 2, "settings": "settings.json"}}, True),
     ({"approved": {"manifest": 1}, "rules": [{"key": "a"}]}, True),
-    ({"approved": {"manifest": 1}}, False), ({"approved": {"manifest": 2}, "rules": []}, False),
-    ({"approved": {"manifest": True}}, True)])
+    ({"approved": {"manifest": 1}, "parts": {}}, False),
+    ({"approved": {"manifest": 2}, "rules": [], "parts": {"settings": ""}}, False),
+    ({"approved": {"manifest": 1}}, True),             # its parts hold a settings file
+    ({"approved": {"manifest": 1, "settings": "x.json"}, "parts": {}}, True),
+    ({"approved": {"manifest": 2}, "rules": None, "parts": {}}, True),
+    ({"approved": {"manifest": True}, "parts": {}}, True)])
 def test_only_an_approval_that_plainly_had_no_choices_makes_new_ones(world, over, lost):
     """Mutation: go by the absence of `rules` alone."""
     put(world, "file-agent")
@@ -844,4 +848,111 @@ def test_the_ignore_file_judged_by_is_the_one_approved(world, monkeypatch):
     read = ("Read", {"file_path": str(world.home / "Documents" / "a")})
     assert hook.exclusion_refusal(*read, gate) == ""
     (world.root / "file-agent" / "private-paths").write_text("nothing\n")
-    assert "changed" in hook.exclusion_refusal(*read, gate)
+    assert "not the list that was approved" in hook.exclusion_refusal(*read, gate)
+
+
+def _no_asks(s):
+    s["sections"][1]["parts"].pop()
+
+
+@pytest.mark.parametrize("between", ["same-key", "no-page"])
+def test_an_off_switch_is_remembered_whatever_the_page_does_meanwhile(world, between):
+    """The ability goes and comes back; the switch does not. Mutation: leave
+    _remember_off out of either place."""
+    ready(world, "notes-helper")
+    assert ask(world, "notes-helper", "set", rev=1, values={"useFiles": False})["ok"]
+    if between == "same-key":
+        put(world, "notes-helper", asks=None,
+            page=_page(lambda p, s: p["useFiles"].pop("does")))
+    else:
+        put(world, "notes-helper", asks=None, settings=None)
+    assert ask(world, "notes-helper", "start", confirm=True)["ok"]
+    approve(world, "notes-helper")
+    put(world, "notes-helper", asks=["file-agent"])
+    got = ask(world, "notes-helper", "start")
+    assert got["code"] == "loosens"
+    assert {"key": "off:asks.allow", "label": "Asking other agents", "was": False,
+            "now": None} in got["loosens"]
+    assert ask(world, "notes-helper", "start", confirm=True)["ok"]
+    approve(world, "notes-helper")
+    assert ask(world, "notes-helper", "start")["ok"], "asked again about what was answered"
+
+
+def test_too_big_saves_neither_file(world, monkeypatch):
+    """Mutation: write the choices before the watches are measured."""
+    ready(world, "watcher")
+    for i in range(31):
+        appsettings.add_item("watcher", "file", {"path": f"/{i}" + "x" * 3000}, "you")
+    d = appsettings.items("watcher")
+    for i in d.items:
+        i["rev"] = 9
+    appsettings._save_items("watcher", d.items, [])
+    monkeypatch.setattr(appsettings, "BYTES_MAX", path(world, "watcher", "watches.json")
+                        .stat().st_size)
+    before = {p.name: p.read_bytes() for p in path(world, "watcher").parent.iterdir()}
+    for op in ("start", "reset"):
+        assert ask(world, "watcher", op, confirm=True)["code"] == "too-big"
+        assert {p.name: p.read_bytes() for p in path(world, "watcher").parent.iterdir()} == before
+
+
+def test_a_start_that_is_refused_changes_no_watch(world, watcher):
+    write(world, appAgentApprovals=[])
+    path(world, "watcher").write_text("broken")
+    before = path(world, "watcher", "watches.json").read_bytes()
+    assert ask(world, "watcher", "start")["code"] == "unreadable"
+    assert path(world, "watcher", "watches.json").read_bytes() == before
+
+
+def test_without_a_page_a_start_still_ends_an_old_undo(world, watcher):
+    out = ask(world, "watcher", "stop", item=watcher["id"], rev=1)
+    put(world, "watcher", settings=None)
+    assert ask(world, "watcher", "start", confirm=True)["ok"]
+    approve(world, "watcher")
+    undo = {**out["undo"], "fingerprint": fp(world, "watcher")}
+    assert ask(world, "watcher", "start")["ok"]
+    assert appsettings.change("watcher", json.dumps(undo).encode(), "page")["code"] == "stale"
+
+
+def test_what_cannot_be_looked_at_is_not_replaced(world, monkeypatch):
+    ready(world, "file-agent")
+    monkeypatch.setattr(appsettings, "_identity", lambda *a: "")
+    assert ask(world, "file-agent", "reset")["code"] == "failed"
+    monkeypatch.undo()
+    with pytest.raises(appagents.Refused):
+        appsettings._set_aside("file-agent", "choices.json", "something else")
+
+
+def test_remove_that_cannot_move_the_choices_can_be_run_again(world, monkeypatch):
+    import io
+    ready(world, "file-agent")
+    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
+
+    def setter(key, value):
+        write(world, **{key: value})
+        return ""
+
+    def remove():
+        return runtime.cli_app(["remove", "file-agent"], None, io.StringIO(), io.StringIO(),
+                               setter=setter)
+    real = appsettings.trash
+    monkeypatch.setattr(appsettings, "trash", lambda a: "no")
+    assert remove() == 1 and (world.root / "file-agent").exists()
+    monkeypatch.setattr(appsettings, "trash", real)
+    assert remove() == 0 and not (world.root / "file-agent").exists()
+    assert not path(world).parent.exists()
+
+
+def test_everything_that_refuses_is_asked_again_after_a_yes():
+    """Each check decide() makes for an application agent before a card is in
+    _no_longer too: a new one has to be added there."""
+    import ast
+    import inspect
+
+    def called(fn):
+        tree = ast.parse(inspect.getsource(fn))
+        return {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name)
+                and (n.func.id.endswith(("_refusal", "_check")) or n.func.id in (
+                    "undeclared", "_page_only"))}
+    want = called(hook.decide) - {"guide_refusal"}      # the Guide's own, no application agent
+    assert want <= called(hook._no_longer), want - called(hook._no_longer)

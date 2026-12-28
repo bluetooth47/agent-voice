@@ -1402,6 +1402,20 @@ def _trash_search(tool_name: str, tool_input: dict, cwd=None) -> str:
 
 def _folder_search(tool_name: str, tool_input: dict, cwd, t: Path | None) -> str:
     """_trash_search for the folder `t`; None is the trash."""
+    for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
+        for form in _forms(base):
+            if _in_trash(form) if t is None else _in_folder(form, t):
+                return form
+            if globs is None:
+                continue                    # one path, with no wildcard: not in it
+            if _above_trash(form, t) and _trash_listed(form, globs, kind, t):
+                return form
+    return ""
+
+
+def _search_pairs(tool_name: str, tool_input: dict, cwd):
+    """(folder, globs, type) for each place this search reads from. `globs`
+    None: that one path, or a place the listing from another judges."""
     glob, kind = tool_input.get("glob"), tool_input.get("type")
     if (glob is not None and not isinstance(glob, str)) or \
             (kind is not None and not isinstance(kind, str)):
@@ -1431,14 +1445,7 @@ def _folder_search(tool_name: str, tool_input: dict, cwd, t: Path | None) -> str
                 else:
                     pairs.append((base, None))
         for base, globs in pairs:
-            for form in _forms(base):
-                if _in_trash(form) if t is None else _in_folder(form, t):
-                    return form
-                if globs is None:
-                    continue                # one path, with no wildcard: not in it
-                if _above_trash(form, t) and _trash_listed(form, globs, kind_here, t):
-                    return form
-    return ""
+            yield base, globs, kind_here
 
 
 #: The most places one word may stand for, over every folder it is joined
@@ -1606,19 +1613,25 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # excluded paths:
 #
 #   an application agent    refused, either folder, any way
-#   a voice agent           app-index refused; app-agents a card at every level
+#   a voice agent           reading app-index refused; anything else a card,
+#                           at every level
 #
-# A write to app-index by a voice agent is refused too, not asked: nothing a
-# person could say yes to makes sense there.
+# A file tool's write to app-index by a voice agent is a card, as a write to
+# either folder is. A shell command that names app-index is refused: whether
+# it only writes there cannot be told from its words.
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
               "app-index": "the index of your files",
               "prompts": "what your agents are told, with what you chose for them"}
 #: The modules behind the settings page, named by any agent.
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
+#: Python run by a command, or a script of its own: then a module named in it
+#: may be imported. Read or searched for, it is a word.
+_PYTHON_RUN = re.compile(r"(?:^|[\s;&|(/=])(?:i|b)?(?:python|pypy)[\d.]*(?![\w-])"
+                         r"|(?:^|[;&|(]\s*)\S*/app_mcp\.py")
 _PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"change(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
-_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index)(?=/|$)")
+_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts)(?=/|$)")
 
 
 def _stores() -> list[Path]:
@@ -1636,14 +1649,21 @@ def _second_name(form: str) -> str:
         st = os.stat(form)
     except OSError:
         return ""
+    return _is_second(st, [(d.name, _linked(d)) for d in _stores()]) if st.st_nlink > 1 else ""
+
+
+def _is_second(st, linked) -> str:
+    """Which store of `linked` (name, what _linked gave) the file with this
+    stat is another name for. A store not wholly seen counts as holding it."""
     if st.st_nlink < 2 or not stat.S_ISREG(st.st_mode):
         return ""
-    return next((d.name for d in _stores() if (st.st_dev, st.st_ino) in _linked(d)), "")
+    return next((name for name, held in linked if held is None
+                 or (st.st_dev, st.st_ino) in held), "")
 
 
-def _linked(folder: Path) -> set[tuple[int, int]]:
-    """The files under `folder` that have a second name somewhere. Raises
-    _Unjudged past 4096 entries."""
+def _linked(folder: Path) -> set[tuple[int, int]] | None:
+    """The files under `folder` that have a second name somewhere; None when
+    not all of it could be looked at (an error, more than 4096 entries)."""
     out, seen, todo = set(), 0, [str(folder)]
     while todo:
         try:
@@ -1651,16 +1671,57 @@ def _linked(folder: Path) -> set[tuple[int, int]]:
                 for e in it:
                     seen += 1
                     if seen > 4096:
-                        raise _Unjudged("Agent Voice's private files are too many to check")
+                        return None
                     if e.is_dir(follow_symlinks=False):
                         todo.append(e.path)
                         continue
                     st = e.stat(follow_symlinks=False)
                     if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
                         out.add((st.st_dev, st.st_ino))
+        except FileNotFoundError:
+            continue                        # not there, or gone since
         except OSError:
-            continue
+            return None
     return out
+
+
+def _linked_search(tool_name: str, tool_input: dict, cwd) -> str:
+    """The store a file of which this search would reach under another name,
+    "" for none. Its own files are looked at only when some private file has a
+    second name, or they could not all be seen. Raises _Unjudged when what it
+    would reach cannot be listed."""
+    linked = [(name, held) for name, held in ((d.name, _linked(d)) for d in _stores())
+              if held is None or held]
+    if not linked:
+        return ""
+    end = time.monotonic() + SEARCH_BUDGET_S
+    for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
+        argv = ["rg", "--files", "--hidden", "--no-ignore", "--no-config", "--no-messages", "-0"]
+        for piece in globs or ():
+            argv += ["-g", piece]
+        argv += ["-t", kind] if kind else []
+        root = os.path.realpath(base)
+        if globs is None or not os.path.isdir(root):
+            files = [root]                  # that one path; a folder is no file
+        else:
+            try:
+                got = subprocess.run(argv, cwd=root, capture_output=True,
+                                     timeout=max(0.05, end - time.monotonic()))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                raise _Unjudged("what it would search cannot be listed") from None
+            if got.returncode not in (0, 1):
+                raise _Unjudged("what it would search cannot be listed")
+            files = [os.path.join(root, os.fsdecode(f)) for f in got.stdout.split(b"\0") if f]
+        for i, f in enumerate(files):
+            if i > SEARCH_FILE_CAP or time.monotonic() > end:
+                raise _Unjudged("it searches too much to check")
+            try:
+                name = _is_second(os.stat(f), linked)
+            except OSError:
+                continue
+            if name:
+                return name
+    return ""
 
 
 def _in_folder(form: str, folder: Path) -> bool:
@@ -1685,22 +1746,26 @@ def _store_command(cmd: str, cwd=None) -> str:
             if any(sp in f for sp in spelled) or _names_child(f, [d]):
                 return d.name
     bare = forms[2]
-    words = [(m.group(1), word, word[:m.start()]) for chunk in bare.split()
+    words = [(m.group(1), word[:m.start()]) for chunk in bare.split()
              for word in _SHELL_BREAKS.split(chunk) for m in _STORE_SEGMENT.finditer(word)]
-    if not words:
-        return ""
-    bases = list(_here(cwd))
-    for m in _CD.finditer(bare):
-        grown = [os.path.normpath(t) for t in _shell_expand(m.group(1), bases)]
-        bases = list(dict.fromkeys(bases + grown))
-        if len(bases) > _EXPAND_MOST:
-            raise _Unjudged("its `cd`s name too many folders to judge")
-    for name, _word, folder in words:
-        for got in (_shell_expand(folder, bases) if folder else bases):
-            at = os.path.join(got, name)
-            for d in _stores():
-                if _in_folder(at, d):
-                    return d.name
+    for name, folder in words:
+        try:
+            bases = list(_here(cwd))
+            for m in _CD.finditer(bare):
+                grown = [os.path.normpath(t) for t in _shell_expand(m.group(1), bases)]
+                bases = list(dict.fromkeys(bases + grown))
+                if len(bases) > _EXPAND_MOST:
+                    raise _Unjudged("its `cd`s name too many folders to judge")
+            places = _shell_expand(folder, bases) if folder else bases
+        except _Unjudged:
+            # A folder of that name, somewhere this cannot tell: taken for the
+            # store, but for `prompts`, which is a word any project uses.
+            if name != "prompts":
+                return name
+            continue
+        for d in _stores():
+            if d.name == name and any(_in_folder(os.path.join(got, name), d) for got in places):
+                return name
     return ""
 
 
@@ -1727,10 +1792,10 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
                         return other, (f"this is another name for a file in {STORE_SAID[other]} "
                                        f"({path[:200]})")
         if tool_name in SEARCHES:
+            name = _linked_search(tool_name, tool_input, cwd)
+            if name:
+                return name, f"this search would reach another name for a file in {STORE_SAID[name]}"
             for d in _stores():
-                if _linked(d):
-                    return d.name, (f"a file in {STORE_SAID[d.name]} has a second name somewhere, "
-                                    "so no search can be told not to reach it")
                 where = _folder_search(tool_name, tool_input, cwd, d)
                 if where:
                     return d.name, (f"this search would reach {STORE_SAID[d.name]} from "
@@ -1749,7 +1814,7 @@ def _page_only(tool_name, tool_input) -> str:
     the modules behind it, named in a shell command. "" for anything else."""
     for cmd in _shell_commands(tool_name, tool_input) or ():
         for f in _command_forms(cmd):
-            m = _STORE_MODULES.search(f) or _PAGE_VERBS.search(f)
+            m = _PAGE_VERBS.search(f) or (_PYTHON_RUN.search(f) and _STORE_MODULES.search(f))
             if m:
                 return f"this command names what only you run ({m.group(0)[:60]})"
     return ""
@@ -2991,6 +3056,10 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             if not isinstance(cwd, str) or not cwd.startswith("/") or "\0" in cwd:
                 return "the folder this tool runs in is not a plain absolute path"
             here.append(cwd)
+        if ignore and spec.get("ignoreSha"):
+            # Format 2 approves the ignore file's bytes, so the matcher takes
+            # no others.
+            ignore = exclusions.Approved(ignore, spec["ignoreSha"])
         asks = [(folder, None) for folder in dict.fromkeys(here)]
         if tool_name in exclusions.APP_TOOLS:
             # Agent Voice's own tools: each place one names, judged as a path.
@@ -3010,14 +3079,6 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             rule = v.rule if isinstance(v.rule, str) and v.rule else "?"
             pattern = v.pattern if isinstance(v.pattern, str) else ""
             return f"{reason} (rule {rule}" + (f", pattern {pattern})" if pattern else ")")
-        want = spec.get("ignoreSha")
-        if want:
-            # Format 2 approves the ignore file's bytes: what was just judged by
-            # is held to them, so a list changed since the gate read it is no list.
-            import hashlib
-            with open(ignore, "rb") as f:
-                if hashlib.sha256(f.read(1 << 20)).hexdigest() != want:
-                    return "its list of private paths changed while this was being checked"
         return ""
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
         return f"the excluded-paths check failed ({type(e).__name__}), so nothing was read"
@@ -4551,10 +4612,16 @@ def _no_longer(tool_name, tool_input) -> str:
         return ""
     if gate.refusal:
         return gate.refusal
-    return (tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
-            or exclusion_refusal(tool_name, tool_input, gate, _CWD_SEEN)
-            or rules_refusal(tool_name, tool_input, gate, _CWD_SEEN)
-            or undeclared(tool_name, tool_input, gate))
+    cwd = _CWD_SEEN
+    return (trash_check(tool_name, tool_input, cwd)[0]
+            or private_store_check(tool_name, tool_input, cwd)[1]
+            or _page_only(tool_name, tool_input)
+            or tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
+            or exclusion_refusal(tool_name, tool_input, gate, cwd)
+            or rules_refusal(tool_name, tool_input, gate, cwd)
+            or reach_refusal(tool_name, tool_input, gate, cwd)
+            or plugin_copy_write_refusal(tool_name, tool_input, gate, cwd)
+            or undeclared(tool_name, tool_input, gate) or detected_refusal(tool_name, gate))
 
 
 def _ask(tool_name: str, tool_input: dict, note: str = "",

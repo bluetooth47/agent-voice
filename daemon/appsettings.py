@@ -566,7 +566,7 @@ def _read_saved(agent_id: str, name: str) -> bytes | None:
 def _identity(agent_id, name: str) -> str:
     """What is at a saved file's place now, for one that cannot be read: a
     yes to throwing one away is not a yes to throwing away another. "missing"
-    when nothing is."""
+    when nothing is, "" when it cannot be told, which nothing may be done on."""
     def said(st) -> str:
         return (f"{st.st_dev} {st.st_ino} {st.st_mode} {st.st_nlink} {st.st_size} "
                 f"{st.st_mtime_ns} {st.st_ctime_ns}")
@@ -578,22 +578,38 @@ def _identity(agent_id, name: str) -> str:
         try:
             return "folder " + said(os.lstat(root() / str(agent_id)))
         except (OSError, ValueError):
-            return "no folder"
+            return ""
     try:
         return said(os.stat(name, dir_fd=fd, follow_symlinks=False))
     except FileNotFoundError:
         return "missing"
-    except OSError as e:
-        return f"unreadable {e.errno}"
+    except OSError:
+        return ""
     finally:
         os.close(fd)
 
 
-def _write_saved(agent_id: str, name: str, value: dict) -> None:
-    """A new file renamed over the old. Raises; nothing changes when it does."""
+def _commit(agent_id: str, files: dict) -> None:
+    """Write each of {name: value}, None for one that stays as it is. All are
+    made and measured first, so too big is nothing written."""
+    ready = {name: _measured(v) for name, v in files.items() if v is not None}
+    for name, data in ready.items():
+        _write_bytes(agent_id, name, data)
+
+
+def _measured(value: dict) -> bytes:
     data = _encode(value)
     if len(data) > BYTES_MAX:
         raise _TooBig()
+    return data
+
+
+def _write_saved(agent_id: str, name: str, value: dict) -> None:
+    """A new file renamed over the old. Raises; nothing changes when it does."""
+    _write_bytes(agent_id, name, _measured(value))
+
+
+def _write_bytes(agent_id: str, name: str, data: bytes) -> None:
     fd = _folder(agent_id, create=True)
     tmp = f".{name}.{secrets.token_hex(6)}"
     try:
@@ -621,8 +637,11 @@ def _encode(value) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def _set_aside(agent_id: str, name: str) -> None:
-    """Rename a file to <name>.bad-<time>, whatever it is; never deleted."""
+def _set_aside(agent_id: str, name: str, seen: str | None = None) -> None:
+    """Rename a file to <name>.bad-<time>, whatever it is; never deleted.
+    `seen`: only while it is what _identity said then."""
+    if seen is not None and _identity(agent_id, name) != seen:
+        raise appagents.Refused(f"{name} changed while it was being replaced")
     try:
         fd = _folder(agent_id)
     except FileNotFoundError:
@@ -796,13 +815,13 @@ def _judge(got: Choices, page, page_fp) -> Choices:
                    rules={r: values[p["key"]] for r, p in rule_parts(page).items()})
 
 
-def _save_choices(agent_id, rev: int, page_fp: str, keys: dict, values: dict) -> None:
+def _choices_file(agent_id, rev: int, page_fp: str, keys: dict, values: dict) -> dict:
     d = {"version": 1, "agent": agent_id, "rev": rev, "at": _now(), "page": page_fp,
          "keys": keys, "values": values}
     d["seal"] = _seal(_choices_parts(d), _key())
     if not d["seal"]:
         raise OSError(errno.EACCES, "the key choices are sealed with cannot be read")
-    _write_saved(agent_id, "choices.json", d)
+    return d
 
 
 # --- watches.json --------------------------------------------------------------------------
@@ -868,22 +887,32 @@ def _age(at: str) -> float:
 
 
 def _save_items(agent_id, live: list, stopped: list) -> None:
+    _write_saved(agent_id, "watches.json", _items_file(agent_id, live, stopped))
+
+
+def _items_file(agent_id, live: list, stopped: list) -> dict:
     stopped = [s for s in stopped if 0 <= _age(s["at"]) + 5 <= RESTORE_S + 5][-ITEMS_MAX:]
     at = _now()
     seal = _seal(["watches", 1, agent_id, at, live, stopped], _key())
     if not seal:
         raise OSError(errno.EACCES, "the key watches are sealed with cannot be read")
-    _write_saved(agent_id, "watches.json", {"version": 1, "agent": agent_id, "at": at,
-                                            "items": live, "stopped": stopped, "seal": seal})
+    return {"version": 1, "agent": agent_id, "at": at, "items": live, "stopped": stopped,
+            "seal": seal}
 
 
-def _bump_items(agent_id) -> None:
-    """Every watch's rev up by one, so nothing begun on the old page lands."""
-    got = items(agent_id)
-    if got.state == "ok" and (got.items or got.stopped):
-        _save_items(agent_id, [{**i, "rev": i["rev"] + 1} for i in got.items],
-                    [{**s, "item": {**s["item"], "rev": s["item"]["rev"] + 1}}
-                     for s in got.stopped])
+def _items_after(ctx: "_Ctx") -> dict | None:
+    """watches.json as a `start` or `reset` leaves it, None for no change:
+    every watch's rev up by one, the stopped ones too, so nothing begun on the
+    old page lands. With no approval there were none to keep: a revoke ends
+    every watch, and any still here is one it could not end."""
+    got = items(ctx.id)
+    if got.state != "ok" or not (got.items or got.stopped):
+        return None
+    if not ctx.entries:
+        return _items_file(ctx.id, [], [])
+    return _items_file(ctx.id, [{**i, "rev": i["rev"] + 1} for i in got.items],
+                       [{**s, "item": {**s["item"], "rev": s["item"]["rev"] + 1}}
+                        for s in got.stopped])
 
 
 def plain_label(text) -> str:
@@ -1052,6 +1081,13 @@ def _yes(rev: int, undo=None, said: str = "Saved.") -> dict:
     return {"ok": True, "rev": rev, "undo": undo, "said": said}
 
 
+def entries_for(cfg, agent_id) -> list[dict]:
+    """Every approval entry of this id, as written."""
+    raw = cfg._values.get("appAgentApprovals")
+    return [e for e in raw if isinstance(e, dict) and e.get("id") == agent_id] \
+        if isinstance(raw, list) else []
+
+
 class _Ctx:
     """The agent, its approval and its choices, read now, past every cache.
     `refusal`: why nothing about it can be changed at all."""
@@ -1061,7 +1097,7 @@ class _Ctx:
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
         self.page_fp, self.approved = "", False
-        self.choices, self.entries = NONE, []
+        self.choices, self.entries, self.notes = NONE, [], []
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
             return
@@ -1077,9 +1113,7 @@ class _Ctx:
         self.page = self.agent.page
         self.page_fp = self.agent.parts.get("settings", "")
         self.approved = self.cfg._app_spec(agent_id, view) is not None
-        raw = self.cfg._values.get("appAgentApprovals")
-        self.entries = [e for e in raw if isinstance(e, dict) and e.get("id") == agent_id] \
-            if isinstance(raw, list) else []
+        self.entries = entries_for(self.cfg, agent_id)
         self.choices = read(agent_id, self.page, self.page_fp)
 
     @property
@@ -1137,8 +1171,10 @@ def change(agent_id, request, actor) -> dict:
         req = json.loads(json.dumps(req))
         if req["op"] == "do":
             return _do(agent_id, req)
+        known = _notes_now(agent_id, req)
         with _locked():
             ctx = _Ctx(agent_id)
+            ctx.notes = known
             answer = _early(ctx, req) or {"set": _set, "start": _start, "reset": _reset,
                                           "stop": _stop_op, "restore": _restore}[req["op"]](ctx, req)
     except _Busy:
@@ -1190,45 +1226,54 @@ def _row(key, label, was, now) -> dict:
     return {"key": key, "label": label, "was": was, "now": now}
 
 
-def _values_problem(asked: dict, parts: dict, page, cfg, had: dict) -> str:
+def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict) -> str:
     for key, value in asked.items():
         part = parts.get(key)
         if part is None:
             return "It has no such setting."
-        why = misfit(part, value, page) or _not_there(part, value, cfg, had.get(key))
+        why = misfit(part, value, ctx.page) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
     return ""
 
 
-def _not_there(part, value, cfg, had) -> str:
+def _not_there(part, value, ctx, had) -> str:
     """A note or a place that is not one now. What was chosen before may stay."""
     if part["part"] == "note-list":
-        import appreport
-        _notes_free()
-        known = {s["id"] for s in appreport.note_source(cfg)} | set(had if isinstance(had, list)
+        known = set(ctx.notes) | set(had if isinstance(had, list)
                                                                    else ())
         return "" if set(value) <= known else "one of those notes is not there"
     if part.get("from") == "note-places" and value != had:
         import appreport
-        if value not in {s["id"] for s in appreport.place_source(cfg)}:
+        if value not in {s["id"] for s in appreport.place_source(ctx.cfg)}:
             return "there is no such agent"
     return ""
 
 
-def _notes_free() -> None:
-    """Raises _Busy when the notes stay locked by something else: this holds
-    the lock every settings change waits for, so it does not wait long."""
+def _notes_now(agent_id, req: dict) -> list[str]:
+    """The notes there are, when this request ticks any. Asked before the
+    settings lock is taken, since the notes have a lock of their own that
+    another may hold for long; past LOCK_WAIT_S whoever asked has been told
+    nothing came back, so nothing is saved behind their back: _Busy."""
+    if req["op"] != "set" or not any(isinstance(v, list) and any(
+            isinstance(x, str) and "@" in x for x in v) for v in req["values"].values()):
+        return []
     import agentfs
-    until = time.monotonic() + 1.0
+    import appreport
+    from runtime import Config
+    began = time.monotonic()
     while True:
         try:
             with agentfs._locked(block=False):
-                return
+                break
         except BlockingIOError:
-            if time.monotonic() >= until:
+            if time.monotonic() - began > 1.0:
                 raise _Busy() from None
             time.sleep(0.02)
+    out = [s["id"] for s in appreport.note_source(Config())]
+    if time.monotonic() - began > LOCK_WAIT_S:
+        raise _Busy()
+    return out
 
 
 def _set(ctx: _Ctx, req: dict) -> dict:
@@ -1245,7 +1290,7 @@ def _set(ctx: _Ctx, req: dict) -> dict:
     if req["rev"] != c.rev:
         return no("stale")
     parts = settable(ctx.page)
-    why = _values_problem(req["values"], parts, ctx.page, ctx.cfg, c.values)
+    why = _values_problem(req["values"], parts, ctx, c.values)
     if why:
         return no("bad-value", why)
     loosens = [_row(k, parts[k]["label"], c.values[k], v) for k, v in req["values"].items()
@@ -1258,7 +1303,7 @@ def _set(ctx: _Ctx, req: dict) -> dict:
         return no("stale")          # confirmed something that no longer is so
     keys = {**c.data["keys"], **{k: _was(parts[k]) for k in parts}}
     values = {**c.data["values"], **c.values, **req["values"]}
-    _save_choices(ctx.id, c.rev + 1, ctx.page_fp, keys, values)
+    _commit(ctx.id, {"choices.json": _choices_file(ctx.id, c.rev + 1, ctx.page_fp, keys, values)})
     before = {k: c.values[k] for k in req["values"]}
     fits = not any(misfit(parts[k], v, ctx.page) for k, v in before.items())
     return _yes(c.rev + 1, {"op": "set", "fingerprint": req["fingerprint"], "rev": c.rev + 1,
@@ -1275,7 +1320,7 @@ def _set_item(ctx: _Ctx, req: dict) -> dict:
     if one["rev"] != req["rev"] or "confirm" in req:
         return no("stale")
     parts = settable(ctx.page, per_item=True)
-    why = _values_problem(req["values"], parts, ctx.page, ctx.cfg, one["values"])
+    why = _values_problem(req["values"], parts, ctx, one["values"])
     if why:
         return no("bad-value", why)
     new = {**one, "rev": one["rev"] + 1, "values": {**one["values"], **req["values"]}}
@@ -1415,22 +1460,16 @@ def had_choices(entries: list) -> bool:
     missing file was lost. Not only when it plainly was of format 1, or of an
     agent with no settings file; an entry that does not say so had them."""
     def none(e) -> bool:
-        was = e.get("approved")
-        if not isinstance(was, dict) or e.get("rules"):
+        was, parts = e.get("approved"), e.get("parts")
+        if not isinstance(was, dict) or "settings" in was or e.get("rules", []) != [] \
+                or not isinstance(parts, dict) or parts.get("settings"):
             return False
         return type(was.get("manifest")) is int and (
-            was["manifest"] == 1 and "rules" not in e
-            or was["manifest"] == 2 and "settings" not in was)
+            was["manifest"] == 1 and "rules" not in e or was["manifest"] == 2)
     return not all(map(none, entries))
 
 
 def _start(ctx: _Ctx, req: dict) -> dict:
-    if not ctx.entries:
-        # A first approval, or one after a revoke, which ends every watch: any
-        # still here is one it could not end.
-        got = items(ctx.id)
-        if got.items or got.stopped:
-            _save_items(ctx.id, [], [])
     file = _read_choices(ctx.id)
     if ctx.page is None:
         return _start_without_page(ctx, req, file)
@@ -1440,8 +1479,8 @@ def _start(ctx: _Ctx, req: dict) -> dict:
         if had_choices(ctx.entries):
             return no("missing")
         keys, values = _defaults(ctx.page)
-        _save_choices(ctx.id, 1, ctx.page_fp, keys, values)
-        _bump_items(ctx.id)
+        _commit(ctx.id, {"choices.json": _choices_file(ctx.id, 1, ctx.page_fp, keys, values),
+                         "watches.json": _items_after(ctx)})
         return _yes(1, None, "")
     data = file.data
     if ctx.choices.state == "unreadable":       # sealed, but not for this page's settings
@@ -1454,8 +1493,8 @@ def _start(ctx: _Ctx, req: dict) -> dict:
             return again
     elif "confirm" in req:
         return no("stale")
-    _save_choices(ctx.id, data["rev"] + 1, ctx.page_fp, keys, values)
-    _bump_items(ctx.id)
+    _commit(ctx.id, {"choices.json": _choices_file(ctx.id, data["rev"] + 1, ctx.page_fp, keys,
+                                                   values), "watches.json": _items_after(ctx)})
     return _yes(data["rev"] + 1, None, "")
 
 
@@ -1476,14 +1515,26 @@ def _settled(ctx: _Ctx, data: dict) -> tuple[dict, dict]:
     for key, w in data["keys"].items():
         # Kept and ignored, so a setting that comes back has its value. Never a
         # rule or a switch with a job: those are only ever the page's own.
-        # But a switch that was off over something the agent cannot do for now is
-        # remembered, or the ability would come back switched on and unasked.
-        off = w["does"] in _GATE_SAID and data["values"].get(key) is False \
-            and does_part(ctx.page, w["does"]) is None \
-            and not _still_able(w["does"], ctx.agent.manifest)
-        if key not in keys and not w["rule"] and (off or not w["does"]) and key in data["values"]:
+        if key not in keys and not w["rule"] and not w["does"] and key in data["values"]:
             keys[key], values[key] = w, data["values"][key]
+    _remember_off(ctx, data, keys, values)
     return keys, values
+
+
+def _remember_off(ctx: _Ctx, data: dict, keys: dict, values: dict) -> None:
+    """A switch that was off over something the agent cannot do for now is
+    remembered, or the ability would come back switched on and unasked. Under a
+    name no page's key can have, so nothing on a page takes its place. One that
+    was asked about (the agent can do it) is dropped: that was answered."""
+    was = {w["does"] for k, w in data["keys"].items()
+           if w["does"] in _GATE_SAID and data["values"].get(k) is False}
+    for key in [k for k, w in keys.items() if k.startswith("off:")
+                or (ctx.page is None and w["does"] in _GATE_SAID)]:
+        del keys[key], values[key]
+    for does in was:
+        if not _still_able(does, ctx.agent.manifest):
+            keys[f"off:{does}"] = {"part": "switch", "rule": "", "does": does}
+            values[f"off:{does}"] = False
 
 
 def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
@@ -1493,7 +1544,9 @@ def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
     data = file.data if file.state == "ok" else None
     had = [e["approved"].get("settings") if isinstance(e.get("approved"), dict) else "?"
            for e in ctx.entries]
-    loosens = []
+    # A switch that was off is looked at on every start; the page and its rules
+    # only until the person approved the agent without them.
+    loosens = [x for x in _loosened(ctx, data, {}, {}) if x["was"] is False]
     if any(had) or (not had and file.state != "missing"):
         loosens = [_row("", "Its settings page", next((h for h in had if h and h != "?"), None),
                         None), *_loosened(ctx, data, {}, {})]
@@ -1508,16 +1561,24 @@ def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
     elif "confirm" in req:
         return no("stale")
     if data is None:
+        _commit(ctx.id, {"watches.json": _items_after(ctx)})
         return _yes(0, None, "")
-    _save_choices(ctx.id, data["rev"] + 1, data["page"], data["keys"], data["values"])
-    _bump_items(ctx.id)
+    keys, values = dict(data["keys"]), dict(data["values"])
+    _remember_off(ctx, data, keys, values)
+    _commit(ctx.id, {"choices.json": _choices_file(ctx.id, data["rev"] + 1, data["page"], keys,
+                                                   values), "watches.json": _items_after(ctx)})
     return _yes(data["rev"] + 1, None, "")
 
 
 def _reset(ctx: _Ctx, req: dict) -> dict:
     if ctx.page is None:
         return no("bad-value", "It has no settings of its own.")
+    # What is there is known before it is read, and is still that when it is
+    # moved: a yes is never to throwing away something else.
+    places = _identity(ctx.id, "choices.json"), _identity(ctx.id, "watches.json")
     file = _read_choices(ctx.id)
+    if "" in places:
+        return no("failed", "What is saved for it can't be looked at, so it can't be replaced.")
     data = file.data if file.state == "ok" else None
     keys, values = _defaults(ctx.page)
     loosens = _loosened(ctx, data, keys, values)
@@ -1531,13 +1592,16 @@ def _reset(ctx: _Ctx, req: dict) -> dict:
         return again
     # A file whose rev is not known: past any the page could still hold.
     rev = data["rev"] + 1 if data else int(time.time())
-    # Cut short between the two, the choices are missing: the agent stops.
-    _set_aside(ctx.id, "choices.json")
-    _save_choices(ctx.id, rev, ctx.page_fp, keys, values)
+    new = {"choices.json": _choices_file(ctx.id, rev, ctx.page_fp, keys, values),
+           "watches.json": _items_after(ctx)}
+    for value in new.values():
+        if value is not None:
+            _measured(value)
+    # Cut short from here on, the choices are missing: the agent stops.
+    _set_aside(ctx.id, "choices.json", places[0])
     if watching.state != "ok":
-        _set_aside(ctx.id, "watches.json")
-    else:
-        _bump_items(ctx.id)
+        _set_aside(ctx.id, "watches.json", places[1])
+    _commit(ctx.id, new)
     return _yes(rev, None, "Started again.")
 
 

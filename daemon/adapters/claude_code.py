@@ -563,6 +563,7 @@ class Launch:
     what this turn has used up. Set by _spawn; never from anything the process
     says."""
     __slots__ = ("agent", "caller", "fingerprint", "turn", "_lock", "_lines")
+    program = "claude"
 
     def __init__(self, agent: str, caller: str, fingerprint: str) -> None:
         self.agent, self.caller, self.fingerprint = agent, caller, fingerprint

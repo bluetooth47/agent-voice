@@ -164,6 +164,7 @@ Standard library only, and every failure refuses.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -876,10 +877,23 @@ def _read_bounded(path: str | os.PathLike, cap: int, *,
     return b"".join(chunks)
 
 
+class Approved(str):
+    """The path of an ignore file, with the sha256 of the bytes the person
+    approved: any others are no list, so everything is refused."""
+    sha256 = ""
+
+    def __new__(cls, path: str, sha256: str) -> "Approved":
+        out = super().__new__(cls, path)
+        out.sha256 = sha256
+        return out
+
+
 def _read_ignore(path: str | os.PathLike) -> list[str]:
     """The ignore file's patterns, read as `_read_bounded` reads, at most
     `IGNORE_FILE_MAX` bytes of UTF-8."""
     data = _read_bounded(path, IGNORE_FILE_MAX)
+    if isinstance(path, Approved) and hashlib.sha256(data).hexdigest() != path.sha256:
+        raise _Unusable("it is not the list that was approved")
     try:
         return _parse_ignore(data.decode("utf-8"))
     except UnicodeDecodeError:

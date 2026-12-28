@@ -159,7 +159,7 @@ def _answer(tool, args, pid, marks):
         return False, "Not done: who this agent is working for can't be told."
     cfg = Config()
     why = cfg.caller_refusal(launch.caller)
-    spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint)
+    spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint, launch.program)
     if why or spec is None:
         return False, f"Not done: {why or not_ready}."
     if tool not in due(spec, launch.caller):

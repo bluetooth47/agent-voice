@@ -2967,10 +2967,10 @@ def _app_launch_check(agent_id, fingerprint, caller, adapter, cfg) -> AppLaunch:
     return AppLaunch("", spec, agent, view.home)
 
 
-def app_ready_spec(cfg, agent_id, fingerprint) -> tuple[dict | None, str]:
+def app_ready_spec(cfg, agent_id, fingerprint, program) -> tuple[dict | None, str]:
     """(the spec of the application agent `agent_id`, started under
-    `fingerprint`, "") when it may go on, or (None, why): not approved in that
-    form, its choices not usable, or a rule its program does not hold. One
+    `fingerprint` on `program`, "") when it may go on, or (None, why): not
+    approved in that form, set to run on another program now, its choices not usable, or a rule its program does not hold. One
     reading, so what is checked is what is used. For a process already
     running, at each of its calls; a launch asks the same in app_launch_check."""
     import hmac
@@ -2982,6 +2982,8 @@ def app_ready_spec(cfg, agent_id, fingerprint) -> tuple[dict | None, str]:
     if not isinstance(fingerprint, str) or not hmac.compare_digest(spec["fingerprint"],
                                                                    fingerprint):
         return None, "its files are not the ones it was started with"
+    if spec["agent"] != program:
+        return None, "it is set to run on another program now"
     why = spec["settings"]["why"] or appagents.rules_refusal(spec["agent"],
                                                              spec["settings"]["rules"])
     return (None, why) if why else (spec, "")
@@ -4853,6 +4855,15 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
             if root_fd is None:
                 print(f"{agent_id} had no folder to move", file=out)
                 return 0
+            # What the person chose for it first: if that cannot be moved, the
+            # manifest stays, so this can be run again, and no later agent of
+            # the id starts from what is left.
+            import appsettings
+            left = appsettings.trash(agent_id)
+            if left:
+                print(f"agentvoice: {agent_id} was revoked, but not removed: {left}; run "
+                      f"`agentvoice app remove {agent_id}` again", file=err)
+                return 1
             name = ""
             for _ in range(20):
                 # Right before the move: the name still leads to the folder opened.
@@ -4894,13 +4905,8 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
                 return 1
             import focused
             focused.forget(agent_id)        # what a focused agent did, with it
-            import appsettings
-            left = appsettings.trash(agent_id)
-            if left:
-                print(f"agentvoice: {agent_id} was removed, but {left}. If you add an agent of "
-                      f"that id again, it starts from them", file=err)
             print(f"removed {agent_id}: its folder is now .trash/{name}", file=out)
-            return 1 if left else 0
+            return 0
         finally:
             for fd in (root_fd, agent_fd, trash_fd):
                 if fd is not None:

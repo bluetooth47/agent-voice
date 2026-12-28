@@ -81,6 +81,12 @@ def _load() -> None:
             _loaded = True
 
 
+def _all() -> list:
+    """The services there are, never half of what a module being read adds."""
+    with LOADING:
+        return list(_services)
+
+
 def _call(service, name: str, *args):
     """One service's method: its answer, or None when it has none or broke."""
     try:
@@ -104,7 +110,7 @@ def start(daemon) -> None:
 
 
 def _run(daemon, q) -> None:
-    for s in list(_services):
+    for s in _all():
         _call(s, "start", daemon)
     due = time.monotonic() + POLL_S
     while True:
@@ -112,17 +118,17 @@ def _run(daemon, q) -> None:
             got = q.get(timeout=max(0.0, due - time.monotonic()))
         except queue.Empty:
             due = time.monotonic() + POLL_S
-            for s in list(_services):
+            for s in _all():
                 _call(s, "poll", time.time())
             continue
         if got is None:
-            for s in list(_services):
+            for s in _all():
                 _call(s, "stop")
             return
         if callable(got):
             _guarded(got)
             continue
-        for s in list(_services):
+        for s in _all():
             _call(s, *got)
 
 
@@ -162,7 +168,7 @@ def _guarded(fn) -> None:
 def act(does, agent_id, item) -> tuple[bool, str]:
     """Carry out one `does` now: (done, what to say). Nobody to do it, or one
     that breaks, is a refusal."""
-    for s in list(_services):
+    for s in _all():
         got = _call(s, "act", does, agent_id, item)
         if isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str):
             return got[0] is True, got[1]
@@ -173,7 +179,7 @@ def status(agent_id) -> dict:
     """Every service's words about this agent, for the page."""
     _load()
     out: dict = {}
-    for s in list(_services):
+    for s in _all():
         got = _call(s, "status", agent_id)
         for k, v in got.items() if isinstance(got, dict) else ():
             if isinstance(v, dict):

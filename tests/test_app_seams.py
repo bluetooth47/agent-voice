@@ -126,6 +126,27 @@ def test_a_missing_module_is_passed_over_and_a_broken_one_is_said(tmp_path, monk
     assert appservices._services == [] and apptools._tools == {}
 
 
+def test_nobody_sees_half_of_a_module_being_read(tmp_path, monkeypatch):
+    """Mutation: act over _services without the lock."""
+    reading, go = threading.Event(), threading.Event()
+    half = types.ModuleType("half_gate")
+    half.reading, half.go = reading, go
+    monkeypatch.setitem(sys.modules, "half_gate", half)
+    (tmp_path / "half_module.py").write_text(
+        "import appservices, half_gate\n"
+        "class S:\n    def act(self, *a): return True, 'half'\n"
+        "appservices.register(S())\nhalf_gate.reading.set()\nhalf_gate.go.wait(5)\nraise ValueError")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(appservices, "MODULES", ("half_module",))
+    monkeypatch.setattr(appservices, "_loaded", False)
+    t = threading.Thread(target=appservices._load)
+    t.start()
+    assert reading.wait(5)
+    threading.Timer(0.2, go.set).start()
+    assert appservices.act("index.rebuild", "x", "") == (False, appservices.NOT_BUILT)
+    t.join(5)
+
+
 def test_a_service_that_hangs_does_not_keep_the_daemon_up(monkeypatch):
     held = threading.Event()
 
@@ -334,7 +355,7 @@ def test_a_call_is_answered_for_the_launch_its_process_belongs_to(world, monkeyp
     assert call.lines_left == apptools.LINES_A_TURN
 
 
-@pytest.mark.parametrize("what", ["another-process", "between-turns", "changed-files", "revoked",
+@pytest.mark.parametrize("what", ["another-process", "another-program", "between-turns", "changed-files", "revoked",
                                   "bad-choices", "rule-not-held", "caller-gone", "not-due",
                                   "bad-args", "handler-breaks", "handler-says-nothing", "a-chain"])
 def test_a_call_is_refused(world, monkeypatch, child, what):
@@ -353,6 +374,9 @@ def test_a_call_is_refused(world, monkeypatch, child, what):
     elif what == "changed-files":
         put(world, "file-agent", short="Other")
         approve(world, "file-agent")
+    elif what == "another-program":
+        approve(world, "file-agent", program="codex")
+        monkeypatch.setattr("appagents.rules_refusal", lambda *a: "")
     elif what == "revoked":
         write(world, appAgentApprovals=[])
     elif what == "bad-choices":

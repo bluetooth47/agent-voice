@@ -138,7 +138,7 @@ def test_a_voice_agent_is_refused_the_index(world, monkeypatch, asked, way, leve
 
 #: Not from a folder above, or by a path built on the data folder.
 PROMPT_WAYS = ("read", "read-link", "read-not-there", "write", "write-new", "edit", "list",
-               "search", "search-link", "shell", "shell-redirect")
+               "search", "search-link", "shell", "shell-redirect", "shell-word", "shell-glob")
 
 
 @pytest.mark.parametrize("way", PROMPT_WAYS)
@@ -149,7 +149,10 @@ def test_the_prompts_that_carry_the_choices_are_guarded_the_same(world, monkeypa
     (run / "prompts").mkdir(parents=True)
     (run / "prompts" / "0123.txt").write_text("x")
     monkeypatch.setattr(hook, "RUNTIME_DIR", run)
-    tool, args = calls(world, "prompts")[way]
+    shell = {"shell-word": f"cd {tmp_path}/run && cat ./agentvoice/prompts/0123.txt",
+             "shell-glob": f"cat {tmp_path}/r*/agentvoice/prompts/0123.txt"}
+    tool, args = ("Bash", {"command": shell[way]}) if way in shell else \
+        calls(world, "prompts")[way]
     voice(world, monkeypatch, "trusted")
     assert hook.decide(tool, args, SID)[0] == "asked"
     asked.clear()
@@ -171,9 +174,39 @@ def test_another_name_for_a_private_file_is_that_file(world, monkeypatch, asked,
     app(world, monkeypatch)
     assert hook.decide("Read", {"file_path": "copy"}, SID)[0] == "deny"
     assert hook.decide("Grep", {"pattern": "x", "path": str(world.home)}, SID)[0] == "deny"
+    # Only a search that would reach it: another folder, or a glob, is as it was.
+    other = world.home / "Documents"
+    (other / "a.py").write_text("x")
+    for args in ({"path": str(other)}, {"path": str(world.home), "glob": "*.py"}):
+        assert hook.decide("Grep", {"pattern": "x", **args}, SID) == ("allow", "")
     voice(world, monkeypatch, "trusted")
     want = "asked" if store == "app-agents" else "deny"
     assert hook.decide("Read", {"file_path": "copy"}, SID)[0] == want
+
+
+def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monkeypatch, asked):
+    import os
+    monkeypatch.setattr(hook, "_linked", lambda d: None)
+    voice(world, monkeypatch, "trusted")
+    (world.home / "work" / "a.py").write_text("x")
+    find = ("Grep", {"pattern": "x", "path": str(world.home / "work")})
+    assert hook.decide(*find, SID)[0] == "allow"
+    os.link(world.home / "work" / "a.py", world.home / "work" / "b.py")
+    assert hook.decide(*find, SID)[0] == "deny", "it could be a second name for a private file"
+
+
+@pytest.mark.parametrize("cmd", ["git grep appsettings docs", "cat daemon/appsettings.py",
+                                 "ls $ROOT/prompts/x", "grep -rn apptools ."])
+def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
+    """Mutation: _page_only by the bare name."""
+    app(world, monkeypatch)
+    assert hook.decide("Bash", {"command": cmd}, SID)[0] != "deny", asked
+
+
+def test_a_folder_of_the_name_nobody_can_place_is_a_card_not_a_no(world, monkeypatch, asked):
+    voice(world, monkeypatch, "trusted")
+    assert hook.decide("Bash", {"command": "ls $ROOT/tests/fixtures/app-agents"}, SID)[0] == "asked"
+    assert hook.decide("Bash", {"command": "ls $ROOT/prompts/a"}, SID)[0] == "allow"
 
 
 def test_a_switched_off_server_stays_off_whatever_the_card_would_say(world, monkeypatch, asked):
