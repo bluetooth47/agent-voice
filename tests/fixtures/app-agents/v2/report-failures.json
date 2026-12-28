@@ -12,6 +12,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [],
       "refused": []
     },
@@ -26,6 +27,7 @@
         "state": "unreadable",
         "why": "neverTouch is not a list"
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [],
       "refused": []
     },
@@ -40,6 +42,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "web-agent",
@@ -83,6 +86,7 @@
             "misfit": []
           },
           "askAnyway": null,
+          "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {},
@@ -115,6 +119,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -456,6 +461,7 @@
             "misfit": []
           },
           "askAnyway": null,
+          "hold": {"state": "none", "digest": "", "level": "", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {
@@ -506,6 +512,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -862,6 +869,7 @@
             ]
           },
           "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {
@@ -912,6 +920,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -1251,6 +1260,7 @@
             "misfit": []
           },
           "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {
@@ -1304,6 +1314,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -1656,6 +1667,7 @@
             "misfit": []
           },
           "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "edits", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {
@@ -1708,6 +1720,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -1998,6 +2011,7 @@
             "misfit": []
           },
           "askAnyway": null,
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
           "limits": [
             "Here it opens files you point it at. It doesn't look round folders."
@@ -2045,6 +2059,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -2340,6 +2355,7 @@
             "why": "",
             "open": false
           },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {},
@@ -2385,6 +2401,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -2680,6 +2697,7 @@
             "why": "",
             "open": true
           },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {},
@@ -2725,6 +2743,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -3020,6 +3039,7 @@
             "why": "",
             "open": true
           },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {},
@@ -3065,6 +3085,7 @@
         "state": "ok",
         "why": ""
       },
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -3360,6 +3381,7 @@
             "why": "Something changed since you allowed this, so it is off again.",
             "open": true
           },
+          "hold": {"state": "ok", "digest": "dddddddddddddddddddddddddddddddd", "level": "ask", "rules": [], "changes": []},
           "items": null,
           "limits": [],
           "status": {},

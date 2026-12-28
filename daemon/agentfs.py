@@ -2389,7 +2389,10 @@ def parts_from(texts: dict, me: str, name: str, live: list[dict], off=frozenset(
                                        skills_from(texts, COMMUNAL) if communal_on else [], off))
     except AgentFsError:
         index = ""
-    return {"rules": comm.get("rules.md", ""),
+    import hold
+    waiting = hold.note(me)
+    return {**({"waiting": waiting} if waiting else {}),
+            "rules": comm.get("rules.md", ""),
             "defaults": comm.get("defaults.md", ""),
             "personality": own.get("personality.md", ""),
             "name": name, "roster": roster, "notes": notes or {},
@@ -2896,6 +2899,8 @@ PIECES = {
     "never": ("Never touch", "Communal → Rules & defaults",
               "Told to every agent. The Communal page says what holds them to it."),
     "name": ("Its name", "its name in the settings", "Told to every agent."),
+    "waiting": ("What waits for you", "built in",
+                "Only while a change to it waits for you to confirm it."),
     "personality": ("About it", "personality.md", "Who it is: its name and manner."),
     "instructions": ("Standing instructions", "instructions.md",
                      "From you, for every reply. They win over the communal defaults."),

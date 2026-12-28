@@ -704,6 +704,8 @@ class TestQueryNeverStored:
             env = {**os.environ, "XDG_RUNTIME_DIR": str(run),
                    "XDG_DATA_HOME": str(tmp_path / "xdg"),
                    "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+            import holdhelp
+            holdhelp.confirm_in(env)
             msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
                      "params": {"protocolVersion": "2025-06-18"}},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {

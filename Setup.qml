@@ -648,6 +648,15 @@ Item {
             foreground: setup.s.foreground
             fontFamily: setup.s.fontFamily
           }
+          // The first yes there is (daemon/hold.py): until it, nothing counts.
+          HeldHere {
+            id: heldHere
+            s: setup.s
+            Connections {
+              target: setup
+              function onStepChanged() { if (setup.step === "done") heldHere.read() }
+            }
+          }
           // What next (walkthrough plan): the choices, and nothing
           // started by itself. Setup is left as done either way.
           Text {

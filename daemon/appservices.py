@@ -32,7 +32,7 @@ import threading
 import time
 
 #: Imported by name; one that is not there yet is simply not there.
-MODULES = ("appindex", "appwatch", "app_open")
+MODULES = ("hold", "appindex", "appwatch", "app_open")
 POLL_S = 1.0
 NOT_BUILT = "This Agent Voice can't do that yet"
 

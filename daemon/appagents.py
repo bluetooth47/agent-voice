@@ -2424,8 +2424,20 @@ def ask_anyway(agent, entry, choices) -> tuple[bool, str, str, str]:
         digest = _ask_anyway_digest(agent, entry, choices)
     except Exception:  # noqa: BLE001 -- what can't be told is off
         digest = ""
-    at = _yes_at(saved, digest) if digest and agent.approved is True else ""
+    at = _yes_at(saved, digest) if digest and agent.approved is True \
+        and _confirmed(agent, entry, choices) else ""
     return bool(at), digest, "" if at or saved is None else ASK_ANYWAY_OFF, at
+
+
+def _confirmed(agent, entry, choices) -> bool:
+    """Whether the yes itself was given on the page (hold.judge), and not
+    written into the settings by somebody else."""
+    try:
+        import hold
+        got = hold.judge(agent.id, entry, hold.powers(agent.page, choices))
+        return got.ok and got.ask_anyway
+    except Exception:  # noqa: BLE001 -- off
+        return False
 
 
 def _yes_at(saved, digest: str) -> str:

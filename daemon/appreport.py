@@ -20,6 +20,7 @@ from pathlib import Path
 
 import appagents
 import appsettings
+import hold
 
 
 # --- the shared "never touch" list -----------------------------------------------------
@@ -250,9 +251,15 @@ class Reporter:
             self._kept[name] = fn()
         return self._kept[name]
 
-    def row(self, agent, entry, state: str, why: str, backend: dict, start_why: str) -> dict:
+    def row(self, agent, entry, state: str, why: str, backend: dict, start_why: str,
+            saved=None, judged=None) -> dict:
         """The new keys of one agent's row. `why` is why it is not approved,
-        `start_why` anything else that would stop it for the person."""
+        `start_why` anything else that would stop it for the person. `entry`
+        is its approval as far as it counts, `saved` as it is saved and
+        `judged` what hold.judge said of that."""
+        import held_report
+        if judged is not None and not judged.ok:
+            start_why = start_why or why
         m = agent.manifest if agent.manifest is not None else agent.told
         two = m is not None and appagents.format_of(m) == appagents.FORMAT_2
         text = m or {}
@@ -263,7 +270,9 @@ class Reporter:
             appsettings.entries_for(self.cfg, agent.id))
         if fresh:
             choices.why = "it has no saved choices yet"
-        rules = self._rules(page, state, why, choices, backend)
+        # A held agent runs nowhere, so nothing holds it to a rule now either.
+        rules = self._rules(page, "held" if judged is not None and not judged.ok else state, why,
+                            choices, backend)
         # With no rule of its own too: the launch refuses it on a version its
         # guard was not tested on, or where no closed box can be made.
         problem = self._problem(backend["program"]) if state != "refused" else ""
@@ -284,7 +293,8 @@ class Reporter:
                         "values": choices.values if self.page else {},
                         "misfit": choices.misfit if self.page else
                         [{"key": x["key"], "why": "it no longer fits"} for x in choices.misfit]},
-            "askAnyway": self._ask_anyway(agent, entry, choices, backend, state),
+            "askAnyway": self._ask_anyway(agent, saved, choices, backend, state),
+            "hold": held_report.row(agent, saved, choices, judged, self.page),
             "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
         if self.page and page is not None:
             services = {}
@@ -315,7 +325,9 @@ class Reporter:
     def _ready(state, why, choices, backend, start_why) -> dict:
         ours = {"unreadable": f"its saved choices can't be read ({choices.why})"}.get(
             choices.state, choices.why)
-        first = why if state in ("refused", "unapproved") else ""
+        # Held comes first: it has an approval, and nothing else is worth
+        # saying until the person has looked at it.
+        first = why if state in ("refused", "unapproved") or why == hold.WAITING else ""
         first = first or ours or (why if state != "approved" else "") \
             or (backend["why"] if not backend["ok"] else "") or start_why
         if state != "approved" and not first:
