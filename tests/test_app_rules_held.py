@@ -779,7 +779,8 @@ def test_nor_for_what_does_not_get_there_from_home(broad, asked, command):
     ("Write", {"file_path": "{d}/record.json", "content": "{}"}),
     ("Bash", {"command": "cat {d}/record.json"}), ("Bash", {"command": "cd {data} && cat confirmed/record.json"}),
     ("Bash", {"command": "agentvoice app confirm < x"}), ("Bash", {"command": "agentvoice app held --json"}),
-    ("Bash", {"command": "python3 -m hold"}), ("Bash", {"command": "python3 {repo}/daemon/hold.py"})])
+    ("Bash", {"command": "python3 -m hold"}), ("Bash", {"command": "python3 cards.py confirm"}),
+    ("Bash", {"command": "python3 -c 'import held_settings'"}), ("Bash", {"command": "python3 {repo}/daemon/hold.py"})])
 def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, args):
     """Mutation: DATA/confirmed out of _stores, or the two verbs out of theirs."""
     from app2help import ROOT

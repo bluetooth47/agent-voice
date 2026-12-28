@@ -461,7 +461,8 @@ CREW_WORDS = ("agentvoice pass", "collab.py pass", "agentvoice chats share", "ag
 #: one (the daemon takes it from the settings page alone), however it is run.
 ORDERS_WORDS = ("agentvoice app revoke", "runtime.py app revoke",
                 "agentvoice app remove", "runtime.py app remove",
-                "agentvoice app change", "runtime.py app change", "cards.py change")
+                "agentvoice app change", "runtime.py app change", "cards.py change",
+                "cards.py confirm")
 
 #: Command text that copies a skill into an agent's folder or the communal
 #: one (phase M11): only the person assigns a skill (master plan, 7.3), so
@@ -688,7 +689,7 @@ _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*
 _MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
                      r"crew_mcp|communal_import|rename_ids|cards|try_it|appsettings|apprules|"
                      r"apptools|app_mcp|appservices|appactivity|appreport|appturns|callerword|"
-                     r"appindex|appwatch|appasks|appproposals|app_open|hold)(?![\w.-])")
+                     r"appindex|appwatch|appasks|appproposals|app_open|hold|held_settings|held_report)(?![\w.-])")
 
 
 def _command_forms(cmd: str) -> list[str]:
@@ -724,7 +725,7 @@ _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
 
 #: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
-                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|hold")
+                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|hold|held_settings|held_report")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:
@@ -1523,7 +1524,7 @@ STORE_SAID = {"app-agents": "what you chose for your application agents",
 #: The modules behind the settings page, named by any agent.
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
-_PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
+_PAGE_VERBS = re.compile(r"cards\.py (?:change|confirm)(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
 _STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
 
