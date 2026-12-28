@@ -249,6 +249,7 @@ Rectangle {
         id: all
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
+        width: Math.min(implicitWidth, parent.width)
         text: box.busy ? "Saving…" : box.fresh ? "Confirm" : box.rows.length === 1 ? "Confirm" : "Confirm everything listed"
         accessibleName: box.fresh ? "Confirm: only the main agent, with the usual settings" : text
         enabled: !box.busy && box.s.serviceActive
