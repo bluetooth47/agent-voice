@@ -735,7 +735,7 @@ def test_a_found_tool_is_one_line_with_only_what_needs_reading_under_it():
     src = scan(page).nocomment
     assert "found.modelData.defs.map(function(d) {\n            return (d.source" not in src
     assert src.count("stacked: width > 0 && width < Style.space(440)") == 2
-    assert re.search(r"hint: page\.asked !== null[^\n]*\n\s+: page\.toolAlert\(found\.modelData\)", src) and "help: page.toolHelp(found.modelData)" in src
+    assert re.search(r"hint: page\.asked !== null[^\n]*\n\s+: waiting\.first\([^\n]*, page\.toolAlert\(found\.modelData\)\)", src) and "help: page.toolHelp(found.modelData)" in src
     assert '{ label: "Defined in", value: found.modelData.defs.map' in src     # the confirm keeps it
     if shutil.which("node") is None:
         pytest.skip("node is not installed")

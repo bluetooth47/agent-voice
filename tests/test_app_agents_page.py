@@ -946,7 +946,7 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 # --- changing its settings ------------------------------------------------------------------------
 
 CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
-              "changeReplied", "showSaved", "confirmAsked", "undoDone")
+              "changeReplied", "showSaved", "confirmAsked", "undoDone", "nameOf")
 
 
 def change_js(body: str, rows=None, service=True, **page) -> dict:
@@ -956,7 +956,7 @@ var confirmBox = {{ visible: false, takeFocus: null }}, changeLimit = {{ restart
 var runs = [], refreshes = 0;
 var changer = {{ command: null, line: "", out: "", get running() {{ return false }}, set running(v) {{ if (v) runs.push([changer.command, changer.line]); }} }};
 var page = {{ changing: null, finishing: null, asking: null, done: null, trouble: null, settled: 0, changesDone: 0, offWords: "Turn it on.", heard: null,
-  reportOk: true, job: null, pendingRevokes: function() {{ return []; }},
+  reportOk: true, job: null, pendingRevokes: function() {{ return []; }}, kept: [], keepWords: function(t) {{ page.kept.push(t) }},
   rows: {json.dumps(rows if rows is not None else V2["agents"])}, s: {{ serviceActive: {json.dumps(service)} }},
   rowOf: function(id) {{ return page.rows.filter(function(r) {{ return r.id === id }})[0] || null }},
   refresh: function() {{ refreshes++ }} }};
@@ -966,7 +966,7 @@ Object.assign(page, {json.dumps(page)});
 function reply(text, code) {{ changeReplied(text, code, page.changing); }}
 {body}
 console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, trouble: page.trouble, settled: page.settled,
-  changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
+  kept: page.kept, changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
 """)
 
 
@@ -995,6 +995,14 @@ def test_every_answer_in_the_contract_is_told_to_the_person(name):
         assert got["settled"] == 1
     else:
         assert got["trouble"]["why"] == out["why"] and got["done"] is None and got["settled"] == 1
+
+
+@needs_node
+def test_an_answer_for_an_agent_that_is_not_shown_any_more_is_said_at_the_top():
+    for name, words in (("stale", "Not saved for File agent: It changed since"), ("set-loosens", "Not saved yet for File agent: it asks you")):
+        away = change_js(_send(name) + _reply(name), chosen="watcher")["kept"]
+        assert len(away) == 1 and away[0].startswith(words), away
+        assert change_js(_send(name) + _reply(name), chosen=CHANGE[name]["id"])["kept"] == []
 
 
 @needs_node

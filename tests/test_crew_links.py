@@ -517,6 +517,9 @@ class _Cfg:
     def __getitem__(self, key):
         return self._vals[key]
 
+    def saved(self, key):               # Config.saved: what stands in the file
+        return self._vals[key]
+
 
 def _crew_cli(line, cfg=None, args=("check",)):
     import io
