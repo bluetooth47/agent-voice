@@ -715,3 +715,22 @@ def test_the_tool_is_listed_only_while_it_may_ask(ask):
     assert apptools.due(runtime.Config().agent_by_id(ASKER), "=person") == []
     assert apptools.due(runtime.Config().agent_by_id(TARGET), "=person") == []
     json.dumps(appasks.SCHEMA)
+
+
+def test_the_daemons_own_throwaway_is_built_for_the_chain(ask):
+    """Daemon.side_adapter itself, the launch check included: under the whole
+    caller word, and not at all once it may not be asked. Mutation: leave the
+    target out of the caller check in Daemon._app_side_adapter."""
+    d = ask
+    p = d.collab.persona(TARGET)
+    build = type(d).side_adapter.__get__(d)
+    side = build(p, caller=f"{ASKER}+sora")
+    assert side is not None, d.launch_refusal(TARGET, f"{ASKER}+sora")
+    try:
+        assert side.caller == f"{ASKER}+sora"
+        assert side.app_fingerprint == w2.fp(d.world, TARGET) and side.ephemeral
+    finally:
+        side.cancel()
+    assert build(p, caller=ASKER) is None and build(p, caller=f"{TARGET}+sora") is None
+    _asks_off(d)
+    assert build(p, caller=f"{ASKER}+sora") is None
