@@ -141,7 +141,8 @@ var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange =
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
 var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", sent = [];
 var patience = {{ restart: function() {{}}, stop: function() {{}} }}, praise = patience;
-function changed(v, item, rev) {{ sent.push([v, item, rev]) }}
+// As the frame does: what it said last is gone once a change goes out.
+function changed(v, item, rev) {{ sent.push([v, item, rev]); done = ""; trouble = "" }}
 function acted(does, item) {{ sent.push([does, item]) }}
 function stopped(item, rev) {{ sent.push(["stop", item, rev]) }}
 {fns}
@@ -149,7 +150,7 @@ var LIMIT = {{ key: "limit" }}, ANSWERS = {{ key: "answers" }};
 // The frame saved what was sent last, and the report shows it.
 function save() {{
   var s = sent[sent.length - 1], row = s[1] === "" ? agent.choices : itemRow(s[1]);
-  row.values = Object.assign({{}}, row.values, s[0]); row.rev++;
+  row.values = Object.assign({{}}, row.values, s[0]); row.rev++; done = "Saved.";
 }}
 {body}
 """)
@@ -214,6 +215,19 @@ def test_a_choice_goes_with_the_rev_it_was_begun_on_and_on_from_its_own_saves_on
       drop(); agent.choices.rev = 20; choose(agentId, "", LIMIT, 2, b);
       console.log(JSON.stringify(sent.map(function(s) { return s[2] })));
     """) == [7, 7, 8, 8]
+
+
+@needs_node
+def test_somebody_elses_same_value_is_not_taken_for_a_save_of_its_own():
+    """Refused, while another writer saved just that value: no step of ours, so
+    what was begun before it still goes with the old rev."""
+    assert board_js("""
+      var b = begin("", LIMIT);
+      choose(agentId, "", LIMIT, 4, null); choose(agentId, "", ANSWERS, 1, null); save(); settle();
+      agent.choices.values.answers = 1; agent.choices.rev = 9; trouble = "It changed."; settle();
+      var said = note; choose(agentId, "", { key: "depth" }, "names", b);
+      console.log(JSON.stringify([said, sent.map(function(s) { return s[2] })]));
+    """) == [{"item": "", "key": "answers", "bad": True, "why": "It changed."}, [7, 8, 8]]
 
 
 @needs_node

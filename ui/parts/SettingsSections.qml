@@ -222,7 +222,10 @@ Column {
     if (o === null) { if (queue.length === 0) picks = ({}); return }
     out = null
     patience.stop()
-    var ok = o.set ? Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev : trouble === ""
+    // Its own save only by the frame's word (`done` is this change's, cleared
+    // when it went out): the same value can be somebody else's, saved while
+    // this one was refused.
+    var ok = trouble === "" && (!o.set || (done !== "" && Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev))
     if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
       drop()
