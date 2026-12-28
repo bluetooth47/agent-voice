@@ -146,6 +146,7 @@ Column {
   function writeRefusal(list, target) {
     if (!page.reportOk) return "The list of application agents could not be read just now, so nothing is written."
     if (page.job !== null) return "A revoke is running; try again when it has finished."
+    if (page.settling !== null) return "Saving the approval of " + page.settling.id + "; try again in a moment."
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
@@ -161,8 +162,25 @@ Column {
     var why = writeRefusal(live, target)
     page.writeNote = why
     if (why !== "") return false
+    if (keepId !== undefined) {
+      var kept = live.filter(function(e) { return e.id === keepId })[0]
+      page.settling = { id: keepId, fingerprint: kept ? kept.fingerprint : "", serial: page.listingSerial }
+    }
     page.s.put("appAgentApprovals", live)
     return true
+  }
+
+  // An approval just written: until a listing shows it the agent still reads as
+  // not approved, and any other write would leave its entry out (liveList).
+  property var settling: null      // { id, fingerprint, serial }
+  // The store still has a change of this key to send, or to see come back.
+  function unsent(key) { var p = page.s.store.pending; return !!p && p[key] !== undefined }
+  function settleApproval() {
+    var w = page.settling
+    if (w === null) return
+    var r = page.rowOf(w.id)
+    if ((r !== null && r.state === "approved" && r.approvedFingerprint === w.fingerprint)
+        || (!page.unsent("appAgentApprovals") && page.listingSerial >= w.serial + 3)) page.settling = null
   }
 
   function plain(v) { return typeof v === "string" ? v : "" }
@@ -177,7 +195,11 @@ Column {
     return v === "ask" ? "ask first" : v === "edits" ? "edits" : v === "trusted" ? "trusted" : "unknown"
   }
   function grantedLevel(old, asked) {
-    return old && page.levelsUpTo(asked).indexOf(old.level) >= 0 ? old.level : asked
+    // As the daemon reads it (runtime._granted_level): a saved level that is not
+    // one of ours counts as Ask, never as what is asked for now.
+    if (!old || Object.keys(old).length === 0) return asked
+    if (page.levels.indexOf(old.level) < 0) return "ask"
+    return page.levelsUpTo(asked).indexOf(old.level) >= 0 ? old.level : asked
   }
   // The approvals entry for the agent `a` exactly as the card drew it (G1
   // item 2): the fingerprint, the manifest, its per-file parts and the pins
@@ -252,9 +274,11 @@ Column {
     return writeRefusal(liveList(withEntry(page.approvals, approvalEntry(a, entryOf(a.id), nowText())), a.id), a.id)
   }
   // A version 2 agent's own settings are made, or settled, before its approval
-  // is written (`start`): so is one whose approval held rules that its files no
-  // longer have, which would otherwise be dropped without a second question.
-  function needsStart(a) { return a.format === 2 || page.list(a.approvedRules).length > 0 }
+  // is written (`start`). So is one that was approved as version 2: its rules or
+  // its settings would otherwise go without a second question.
+  function needsStart(a) {
+    return a.format === 2 || page.list(a.approvedRules).length > 0 || (!!a.approved && a.approved.manifest === 2)
+  }
   function approve(a) {
     if (!validId(a.id) || (a.state !== "unapproved" && a.state !== "changed") || approveRefusal(a) !== "") return
     var entry = approvalEntry(a, entryOf(a.id), nowText())
@@ -262,16 +286,19 @@ Column {
     // Frozen as the card shows it now; written by finishApproval once the
     // settings are there.
     page.change(a.id, { op: "start", fingerprint: a.fingerprint },
-                { entry: JSON.parse(JSON.stringify(entry)), before: JSON.stringify(entryOf(a.id)) })
+                { entry: JSON.parse(JSON.stringify(entry)), before: JSON.stringify(entryOf(a.id)),
+                  state: a.state, approvedFingerprint: plain(a.approvedFingerprint) })
   }
   // Its settings were made; the entry waits for a listing begun after that.
   property var finishing: null     // { id, approval }
   // "" when the frozen approval was written, else why not. Everything that
-  // held at the click is asked again: the row still shows the same files and
-  // still waits, and nobody saved another entry for it meanwhile.
+  // held at the click is asked again: the row still shows the same files and the
+  // same earlier approval (revoked elsewhere, it would not), and nobody saved
+  // another entry for it meanwhile.
   function finishApproval(id, frozen) {
     var r = page.rowOf(id)
-    if (r === null || r.fingerprint !== frozen.entry.fingerprint || (r.state !== "unapproved" && r.state !== "changed"))
+    if (r === null || r.fingerprint !== frozen.entry.fingerprint || r.state !== frozen.state
+        || plain(r.approvedFingerprint) !== frozen.approvedFingerprint)
       return "It changed while you were approving it, so nothing was approved. Look at it again."
     if (JSON.stringify(entryOf(id)) !== frozen.before)
       return "Its saved approval changed while you were approving it, so nothing was approved. Look at it again."
@@ -316,6 +343,7 @@ Column {
   // Changes finished. A listing already under way when one finished may show
   // the values from before it, so it is thrown away and read again.
   property int changesDone: 0
+  property bool readAgain: false
   readonly property bool reportOk: report !== null && report.readable === true && pollWhy === ""
   readonly property var rows: report && Array.isArray(report.agents) ? report.agents.filter(function(r) { return r && validId(r.id) }) : []
   readonly property var refusedFolders: report && Array.isArray(report.refused) ? report.refused : []
@@ -323,10 +351,11 @@ Column {
   // An approval whose manifest folder has gone: revoked from here too.
   readonly property var orphans: page.approvals.filter(function(e) {
     if (!e || typeof e !== "object" || !validId(e.id)) return false
-    return page.report !== null && !page.rows.some(function(r) { return r.id === e.id })
+    return page.reportOk && !page.rows.some(function(r) { return r.id === e.id })
   })
   function refresh() {
-    if (lister.running) return
+    if (lister.busy) { page.readAgain = true; return }
+    lister.busy = true
     lister.since = page.changesDone
     lister.code = 0
     lister.running = true
@@ -351,6 +380,9 @@ Column {
     property string out: ""
     property int code: 0
     property int since: 0
+    // From its start until its answer was taken: the answer comes a moment after
+    // the process stops, and a new one must not be started over it.
+    property bool busy: false
     command: page.askPage ? ["agentvoice", "app", "list", "--json", "--page"] : ["agentvoice", "app", "list", "--json"]
     stdout: StdioCollector { onStreamFinished: lister.out = text }
     onExited: function(code) { lister.code = code }
@@ -359,11 +391,17 @@ Column {
   function listed() {
     var text = lister.out
     lister.out = ""
+    lister.busy = false
+    page.listingEnded(text)
+    if (page.readAgain) { page.readAgain = false; page.refresh() }
+  }
+  function listingEnded(text) {
     if (lister.code === 2 && page.askPage) { page.askPage = false; page.refresh(); return }
     // Read again as soon as the change under way has its answer.
     if (page.changing !== null) return
     if (lister.since !== page.changesDone) { page.refresh(); return }
     page.takeListing(text)
+    page.settleApproval()
     var f = page.finishing
     if (f === null) return
     page.finishing = null
@@ -381,6 +419,7 @@ Column {
   Timer { id: soon; interval: 400; onTriggered: page.refresh() }
   Connections {
     target: page.s.store
+    function onFailed(key) { if (key === "appAgentApprovals") page.settling = null }
     function onSaved(key) { if (key === "appAgentApprovals" || key === "crewLinks") soon.restart() }
     function onCfgChanged() { page.reloads = page.reloads + 1 }
   }
@@ -401,14 +440,25 @@ Column {
   function revokeAgent(id) { runRevoke(id, false) }
   function removeAgent(id) { runRevoke(id, true) }
   function runRevoke(id, thenRemove) {
-    if (!validId(id) || revoker.running) return
+    if (!validId(id) || page.job !== null || revoker.running) return
     page.say(id, "")
     page.job = { id: id, remove: thenRemove }
     revoker.said = ""
     revoker.errText = ""
     revoker.launched = false
     revoker.command = thenRemove ? ["agentvoice", "app", "remove", id] : ["agentvoice", "app", "revoke", id]
+    page.startRevoke()
+  }
+  // Not while a list written before it is still on its way: sent after the
+  // revoke, it would put the approval back. The store settles or gives up in
+  // seconds, and no new write starts while there is a job.
+  function startRevoke() {
+    if (page.job === null || revoker.running || page.unsent("appAgentApprovals") || page.unsent("crewLinks")) return
     revoker.running = true
+  }
+  Connections {
+    target: page.s.store
+    function onPendingChanged() { Qt.callLater(page.startRevoke) }
   }
   function revokeDone(code) {
     var j = page.job
@@ -425,11 +475,20 @@ Column {
       page.s.folders.appWarning = (before !== "" ? before + "\n" : "") + (j.remove && code !== 0 ? "Not removed: " : "") +
                                   revoker.said + ". " + revoker.errText
       if (page.s.pageScroll) page.s.pageScroll.contentY = 0
-    } else if (code !== 0 || !revoker.launched) {
-      page.say(j.id, "Not " + (j.remove ? "removed" : "revoked") + ": " + (revoker.errText || "the agentvoice command could not be run") + ".")
+    } else if (code !== 0 && revoker.launched) {
+      // Part of it may be done (the links gone, the approval not): kept at the
+      // top until it was seen, whichever page is open next.
+      var old = page.s.folders.appWarning
+      page.s.folders.appWarning = (old !== "" ? old + "\n" : "") + "Not " + (j.remove ? "removed" : "revoked") + " (" + j.id + "): " +
+                                  (revoker.errText || "agentvoice gave no reason") + "."
+      if (page.s.pageScroll) page.s.pageScroll.contentY = 0
+    } else if (!revoker.launched) {
+      page.say(j.id, "Not " + (j.remove ? "removed" : "revoked") + ": the agentvoice command could not be run.")
     } else {
       page.say(j.id, revoker.said || (j.remove ? "Removed." : "Revoked."))
     }
+    // Read again now: nothing is written until the settings were read after this.
+    page.s.store.reload()
     page.refresh()
   }
   Process {
@@ -580,7 +639,6 @@ Column {
   property bool makeOpen: false
   function pick(id) {
     if (!validId(id)) return
-    if (id !== page.chosen) { page.asking = null; page.done = null; page.trouble = null }
     page.s.appAgent = id
   }
   // [ and ] for the agent before and after, as on the Agents page.
@@ -590,7 +648,16 @@ Column {
     if (n === 0) return false
     var here = page.rows.findIndex(function(r) { return r.id === page.chosen })
     pick(page.rows[(here + (k === Qt.Key_BracketRight ? 1 : -1) + n) % n].id)
+    focusCard()
     return true
+  }
+  // The chosen agent's card takes the keyboard: what had it was the last
+  // agent's, or has gone.
+  function focusCard() {
+    for (var i = 0; i < cardList.count; i++) {
+      var it = cardList.itemAt(i) as AgentRosterCard
+      if (it && it.visible && it.chosen) { it.clicked = true; it.forceActiveFocus(); return }
+    }
   }
   // A link to an agent the listing does not have is said, not answered with
   // another agent.
@@ -605,10 +672,11 @@ Column {
     var h = a.held
     if (h && typeof h === "object")
       return { state: h.state === "enforced" || h.state === "told" ? h.state : "no", why: plain(h.why), shared: plain(h.shared) }
+    if (a.format !== undefined) return { state: "no", why: "Agent Voice did not say", shared: "" }
     if (focusedOnly(a)) return { state: "told", why: "", shared: "" }
     if (a.state !== "approved") return { state: "no", why: a.state === "changed" ? "it changed since you approved it" : "you have not approved it", shared: "" }
     var p = a.backend && a.backend.ok === true ? a.backend.person : null
-    var all = p && Object.keys(p).length > 0 && Object.keys(p).every(function(k) { return p[k] === "enforced" })
+    var all = !!p && ["level", "tools", "fullGuard", "excludedPaths"].every(function(k) { return p[k] === "enforced" })
     return { state: all ? "enforced" : "no", why: all ? "" : plain(a.backend ? a.backend.why : ""), shared: "" }
   }
   readonly property bool sharedListed: !!report && !!report.shared && list(report.shared.neverTouch).length > 0
@@ -634,7 +702,8 @@ Column {
     if (a.state !== "approved") return { word: "waiting", tone: "idle", problem: "Needs your approval" }
     var r = readyOf(a)
     if (!r.ok) return { word: "can't start", tone: "idle", problem: r.why || "It can't start" }
-    var n = itemList(a).length
+    // One that has ended stays on the list until it is stopped.
+    var n = itemList(a).filter(function(i) { return !/^(stopped|finished)/i.test(plain(i.state)) }).length
     return n > 0 ? { word: n + " running", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
   }
   function ruleOf(a, key) {
@@ -658,6 +727,8 @@ Column {
     var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + model : "")
     if (a.state !== "approved") return runs === "" ? "" : "Will run on " + runs + "."
     var from = list(a.links).map(function(l) { return page.who(l.from) })
+    if (from.length > 0 && !focusedOnly(a) && !readyOf(a).ok)
+      return (runs === "" ? "" : "Runs on " + runs + ". ") + "Linked to " + names(from) + ", for when it can start."
     return (runs === "" ? "" : "Runs on " + runs + ". ") +
            (focusedOnly(a) || from.length === 0 ? "Only you can ask it." : names(from) + " can ask it.")
   }
@@ -711,6 +782,9 @@ Column {
     if (typeof v === "number") return v + (p.unit ? " " + p.unit : "")
     var named = list(p.options).concat(list(a.sources ? a.sources[p.key] : []))
     function label(x) { var hit = named.filter(function(o) { return o && o.id === x })[0]; return hit ? String(hit.label) : String(x) }
+    // Agent Voice's own word for the one choice that is a rule: two options an
+    // agent named alike must not read alike.
+    if (p.rule === "files.contents") return label(v) + (v === "names" ? " (never inside files)" : v === "inside" ? " (reads inside files)" : "")
     if (p.part === "time-range" && isList(v)) return list(v).join(" to ")
     if (p.part === "table" && isList(v)) return v.length === 0 ? "None" : list(v).map(function(r) { return list(r).join(" · ") }).join("\n")
     if (isList(v)) return v.length === 0 ? "None" : list(v).map(label).join("\n")
@@ -726,7 +800,16 @@ Column {
   property var asking: null        // { id, request, approval, confirm, why, rows }: a second question
   property var done: null          // { id, said, undo }
   property var trouble: null       // { id, why, code }
+  property var heard: null         // { id, said }: what it was told, or that it listens
   readonly property int changeLimitMs: 20000
+  // "" when a change may be sent now: also one that was asked about, or
+  // undone, a while after it was drawn.
+  function changeRefusal() {
+    if (!page.reportOk) return "The application agents could not be read just now, so nothing is changed."
+    if (page.job !== null || page.pendingRevokes().length > 0) return "A revoke is not finished yet; try again in a moment."
+    if (page.changing !== null || page.finishing !== null || changer.running) return "Still saving the last change; try again in a moment."
+    return page.s.serviceActive ? "" : page.offWords
+  }
   function refuseChange(id, why, code) {
     page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
     page.settled = page.settled + 1
@@ -734,12 +817,15 @@ Column {
   // `approval` is what Approve froze, for a `start` that ends in writing it.
   function change(id, request, approval) {
     if (!validId(id)) return
-    if (page.changing !== null || page.finishing !== null) { page.settled = page.settled + 1; return }
+    var no = page.changeRefusal()
+    if (no !== "") { refuseChange(id, no, "off"); return }
     page.asking = null
     page.done = null
     page.trouble = null
-    if (!page.s.serviceActive) { refuseChange(id, page.offWords, "off"); return }
+    page.heard = null
     page.changing = { id: id, request: request, approval: approval || null }
+    changer.job = page.changing
+    changer.code = -1
     changer.line = JSON.stringify(request) + "\n"
     changer.out = ""
     changer.command = ["agentvoice", "app", "change", id]
@@ -747,15 +833,16 @@ Column {
     changeLimit.restart()
   }
   readonly property string offWords: "Turn Agent Voice on first: only it can save these."
-  function changeReplied(text) {
-    var j = page.changing
-    if (j === null) return
+  // `j` is the change it answers: a late answer to one given up on is not the
+  // next one's.
+  function changeReplied(text, code, j) {
+    if (j === null || page.changing !== j) return
     changeLimit.stop()
     page.changing = null
     page.changesDone = page.changesDone + 1
     var d = null
     try { d = JSON.parse(String(text).trim().split("\n").pop()) } catch (e) { d = null }
-    if (d && d.ok === true) {
+    if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string") {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
       else page.showSaved(j.id, d.said, d.undo)
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
@@ -763,16 +850,17 @@ Column {
       page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm,
                       why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
       page.settled = page.settled + 1
-      Qt.callLater(confirmBox.takeFocus)
+      Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
     } else if (d && d.ok === false) {
       refuseChange(j.id, plain(d.why) || "That was refused.", plain(d.code))
     } else {
-      refuseChange(j.id, "No answer came back, so whether that was saved is not known. What is shown here is read again now.", "failed")
+      refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "failed")
     }
     page.refresh()
   }
   function showSaved(id, said, undo) {
     var ok = undo && typeof undo === "object" && typeof undo.op === "string"
+    page.trouble = null
     page.done = { id: id, said: plain(said) || "Saved.", undo: ok ? undo : null }
   }
   // What each loosened setting was and would be, worded from its own settings
@@ -781,8 +869,8 @@ Column {
     var a = page.rowOf(id)
     return list(rows).map(function(r) {
       var part = (a ? page.partOf(a, r.key) : null) || {}
-      function words(v) { return page.valueWords(a || {}, part, v).split("\n").join(", ") }
-      return { label: plain(r.label) || String(r.key),
+      function words(v) { return page.valueWords(a || {}, part, v) }
+      return { label: (plain(r.label) || String(r.key)) + (part.rule ? " (" + page.ruleSense(part.rule) + ")" : ""),
                was: r.was === null || r.was === undefined ? "not known" : words(r.was),
                now: r.now === null || r.now === undefined ? "gone, it no longer has this setting" : words(r.now) }
     })
@@ -803,16 +891,22 @@ Column {
   Timer {
     id: changeLimit
     interval: page.changeLimitMs
-    onTriggered: { changer.running = false; page.changeReplied("") }
+    onTriggered: { var j = page.changing; changer.running = false; page.changeReplied("", -1, j) }
   }
   Process {
     id: changer
     property string line: ""
     property string out: ""
+    property int code: -1
+    property var job: null
     stdinEnabled: true
+    onExited: function(code) { changer.code = code }
     onStarted: { write(changer.line); changer.line = "" }
     // `running` going false, not onExited: one that never started emits none.
-    onRunningChanged: if (!running) Qt.callLater(function() { page.changeReplied(changer.out) })
+    onRunningChanged: if (!running) {
+      var j = changer.job
+      Qt.callLater(function() { page.changeReplied(changer.out, changer.code, j) })
+    }
     stdout: StdioCollector { onStreamFinished: changer.out = String(text) }
   }
 
@@ -852,7 +946,7 @@ Column {
     teller.start(id, ["agentvoice", "type", id, "--line"], line + "\n", "Asked it. It joins the list once it has found what you mean.")
   }
   function told(j, code, out, err) {
-    if (j.launched && code === 0) { page.trouble = null; page.done = { id: j.id, said: j.ok, undo: null }; return }
+    if (j.launched && code === 0) { page.heard = { id: j.id, said: j.ok }; return }
     var d = null
     try { d = JSON.parse(String(out).trim().split("\n")[0]) } catch (e) { d = null }
     refuseChange(j.id, (d && plain(d.text)) || String(err).trim().split("\n").pop().replace(/^agentvoice: /, "")
@@ -943,15 +1037,17 @@ Column {
   // and the ones that need the person stay in sight.
   Item {
     id: roster
-    objectName: "appRoster"
+    // Where settings search lands for approving, listening and the model: every
+    // one of them starts by choosing an agent.
+    objectName: "appAgentApprovals"
     width: parent.width
     readonly property bool narrow: width < Style.space(500)
     readonly property real gap: Style.space(8)
     readonly property real cardsWidth: narrow ? width : width - makeTile.width - gap
     readonly property int count: page.rows.length
     readonly property int across: Math.max(1, Math.min(Math.max(count, 1), Math.floor((cardsWidth + gap) / (Style.space(narrow ? 150 : 200) + gap))))
-    readonly property real cell: Math.min(narrow || across > 2 ? cardsWidth : Style.space(320), (cardsWidth - gap * (across - 1)) / across)
-    readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(62)))
+    readonly property real cell: (cardsWidth - gap * (across - 1)) / across
+    readonly property int maxRows: Math.max(2, Math.floor((page.s.pageScroll ? page.s.pageScroll.height : Style.space(600)) * 0.4 / Style.space(78)))
     readonly property int room: across * maxRows
     property bool all: false
     readonly property var shown: {
@@ -1000,6 +1096,22 @@ Column {
           line: page.plain(a.short) || page.plain(a.job)
           problem: st.problem
           chosen: page.chosen === a.id
+          footer: Component {
+            Column {
+              visible: height > 0
+              AppHeldLine { id: heldSlot; s: page.s; agent: tile.a; width: parent.width; height: implicitHeight }
+              Pill {
+                text: heldSlot.implicitHeight === 0 && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
+                width: Math.min(implicitWidth, parent.width)
+                tone: "busy"
+                textColor: tile.chosen ? page.s.foreground : toneColor
+                foreground: page.s.foreground
+                accent: page.s.accent
+                urgent: page.s.urgent
+                fontFamily: page.s.fontFamily
+              }
+            }
+          }
           foreground: page.s.foreground
           accent: page.s.accent
           urgent: page.s.urgent
@@ -1083,6 +1195,11 @@ Column {
       onActed: page.undoDone()
     }
     AppNotice {
+      objectName: "appHeard"
+      s: page.s
+      words: page.heard !== null && page.heard.id === agentBox.a.id ? page.heard.said : ""
+    }
+    AppNotice {
       objectName: "appTrouble"
       s: page.s
       tone: "alert"
@@ -1099,6 +1216,7 @@ Column {
       confirmText: page.asking === null ? "" : page.asking.request.op === "reset" ? "Start again" : page.asking.approval ? "Approve anyway" : "Change it anyway"
       onConfirmed: page.confirmAsked()
       onCancelled: page.asking = null
+      onClosed: page.focusCard()
     }
 
     AppAlso { page: page; a: agentBox.a; width: parent.width }
@@ -1126,7 +1244,20 @@ Column {
     }
 
     AppApproval { page: page; a: agentBox.a; width: parent.width; visible: !agentBox.approved }
-    AppAccess { page: page; a: agentBox.a; width: parent.width; visible: page.accessOpen && page.entryOf(agentBox.a.id) !== null }
+    // Built again for each agent: a list just picked from holds its choice for a
+    // few seconds, and must not hold it over another agent's.
+    Loader {
+      readonly property string forId: agentBox.a.id
+      width: parent.width
+      visible: page.accessOpen && page.entryOf(forId) !== null
+      active: visible
+      id: accessLoader
+      onForIdChanged: Qt.callLater(renew)
+      function renew() { active = false; active = Qt.binding(function() { return accessLoader.visible }) }
+      // Inside a component `page: page` would be the new object's own, empty.
+      readonly property var owner: page
+      sourceComponent: AppAccess { page: accessLoader.owner; a: agentBox.a }
+    }
     AppApproval { page: page; a: agentBox.a; width: parent.width; visible: agentBox.approved && page.accessOpen }
 
     // --- its own settings: ui/parts draws them, this page runs what they ask for -------------
@@ -1186,7 +1317,7 @@ Column {
   // --- the tab as a whole: what is approved, and the wake phrases -------------------------------
   Card {
     id: overallCard
-    objectName: "appAgentApprovals"
+    objectName: "appOverall"
     width: parent.width
     title: "Approvals and wake phrases"
     subtitle: page.report === null ? "Reading the application agents…"
@@ -1405,7 +1536,16 @@ Column {
   readonly property var optionalRows: ["May ask", "Watches", "Pictures of windows", "Rules it is held to"]
   function fmtWatches(m) { return m && m.watches && typeof m.watches === "object" ? fmtList(list(m.watches.kinds)) : "none" }
   function fmtPictures(m) { return m && m.watches && m.watches.pictures === true ? "yes, it may look at pictures of the windows it watches" : "none" }
-  function fmtRules(v) { return fmtList(list(v).map(function(r) { return r && r.label })) }
+  // Each on a line, its label being the agent's words, with what kind it is in
+  // Agent Voice's.
+  function fmtRules(v) {
+    return list(v).map(function(r) { return r ? String(r.label) + ": " + page.ruleSense(r.rule) : "" }).join("\n") || "none"
+  }
+  function ruleSense(rule) {
+    return ({ "paths.never": "paths it can't open", "paths.only": "the only paths it can open", "paths.write": "the only folder it can write in",
+              "files.contents": "whether it reads inside files", "files.limit": "how many files it can open",
+              "notes.write": "the only notes it can change" })[rule] || String(rule)
+  }
   function fmtSkills(v) {
     if (!isList(v)) return ""
     if (!v.length) return "none"

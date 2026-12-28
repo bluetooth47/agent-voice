@@ -392,6 +392,7 @@ ShellRoot {
     //   refused    with PREVIEW_APPCHANGE=stale, silent or moved: nothing saved, and why
     property int chstep: 0
     property int settledBefore: 0
+    property var armed: null
     property string sent: ""
     Process {
       id: sentReader
@@ -451,6 +452,8 @@ ShellRoot {
           overlay.check(at !== null && at.objectName === "appConfirmCancel", "and Cancel has the keyboard")
           overlay.key(Qt.Key_Return)
         } else if (overlay.chstep === 4) {
+          var back = overlay.focused()
+          overlay.check(back !== null && back.objectName === "appcard:file-agent", "and the keyboard goes to its card: " + (back ? back.objectName : "nowhere"))
           overlay.check(!overlay.named("appConfirm").visible && row.choices.values.neverTouch.length === 1, "Enter cancels")
           sec.changed({ neverTouch: [] }, "", row.choices.rev)
         } else if (overlay.chstep === 5) {
@@ -478,19 +481,37 @@ ShellRoot {
           overlay.check(sec.item === "w1a2b3c4d", "stopped, the first one's show again")
           sec.added("the download; in\nFirefox")
         } else if (overlay.chstep === 13) {
-          overlay.click("talk:watcher")
+          overlay.check(overlay.wordsOf("appHeard") !== "" && overlay.wordsOf("appSaved") !== "", "asking for a watch says so and keeps the Undo of the last stop")
+          overlay.press(overlay.buttonIn("appSaved"))
         } else if (overlay.chstep === 14) {
-          overlay.check(overlay.wordsOf("appSaved").indexOf("Listening") === 0, "Change it by talking listens")
-          pg.pick("web-agent")
+          overlay.check(pg.itemList(row).some(function(i) { return i.id === "w5e6f7a8b" }), "Undo brings the watch back")
+          overlay.click("talk:watcher")
         } else if (overlay.chstep === 15) {
-          overlay.click("approve:web-agent")
+          overlay.check(overlay.wordsOf("appHeard").indexOf("Listening") === 0, "Change it by talking listens")
+          pg.accessOpen = true
+        } else if (overlay.chstep === 16) {
+          var acc = overlay.named("applisten:watcher")
+          overlay.check(acc !== null && acc.visible && acc.checked === true, "Access is this agent's: its wake phrase is listened for")
+          overlay.armed = overlay.named("remove:watcher")
+          overlay.reveal(overlay.armed)
+          overlay.armed.arm()
         } else if (overlay.chstep === 17) {
+          overlay.check(overlay.armed.armed, "Remove asks")
+          overlay.key(Qt.Key_BracketRight)
+        } else if (overlay.chstep === 18) {
+          overlay.check(pg.chosen === "web-agent" && !overlay.armed.armed, "] goes to the next agent and the question about this one is dropped")
+          var on = overlay.focused()
+          overlay.check(on !== null && on.objectName === "appcard:web-agent", "with the keyboard on its card")
+          pg.accessOpen = false
+        } else if (overlay.chstep === 19) {
+          overlay.click("approve:web-agent")
+        } else if (overlay.chstep === 21) {
           var got = overlay.saved("appAgentApprovals").filter(function(e) { return e.id === "web-agent" })
           overlay.check(got.length === 1 && got[0].fingerprint === "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" && Array.isArray(got[0].rules), "approved after its settings were made: " + JSON.stringify(got[0] ? got[0].rules : null))
           overlay.check(pg.agent.state === "approved", "and it shows as approved")
           sentReader.running = true
           writesReader.running = true
-        } else if (overlay.chstep === 18) {
+        } else if (overlay.chstep === 22) {
           overlay.check(/"op":"start"/.test(overlay.sent), "`start` was sent before the approval")
           overlay.check(overlay.writes.indexOf("Firefox") < 0 && overlay.writes.indexOf("agentvoice type watcher --line") >= 0, "the words for Watcher are never in argv")
           overlay.finishAll()

@@ -24,6 +24,8 @@ Card {
   // Only Agent Voice's own word for it reaches the screen: a level that is not
   // one of ours reads "unknown", whatever the manifest says.
   readonly property string askedLevelLabel: page.levelLabel(card.askedLevel)
+  readonly property string program: hasEntry ? page.plain(entry.program) : ""
+  readonly property string level: focusedOnly ? "ask" : hasEntry ? page.grantedLevel(entry, askedLevel) : askedLevel
   readonly property string stillReach: focusedOnly ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
 
   title: "Access"
@@ -54,14 +56,17 @@ Card {
           showLabel: false
           options: [{ value: "", label: "Its suggestion" + (card.a.asks && card.a.asks.model && card.a.asks.model.program ? " (" + card.a.asks.model.program + ")" : "") }]
                    .concat(card.s.programOptions.filter(function(o) { return o.value !== "omarchy" }))
-          value: card.hasEntry ? card.page.plain(card.entry.program) : ""
+          value: card.program
           foreground: card.s.foreground
           fontFamily: card.s.fontFamily
-          onChanged: function(v) { card.page.setChoice(card.aid, "program", v) }
+          // Omarchy's list drops the binding when it is picked from.
+          onChanged: function(v) { card.page.setChoice(card.aid, "program", v); value = Qt.binding(function() { return card.program }) }
         }
         ModelPicker {
           width: Math.min(implicitWidth, parent.width)
-          models: card.s.agentModelChoices(card.hasEntry ? card.page.plain(card.entry.program) : "", card.hasEntry ? card.page.plain(card.entry.model) : "")
+          // "Other…" opens a box on the Agents page; there is none here.
+          models: card.s.agentModelChoices(card.program || (card.a.asks && card.a.asks.model ? card.page.plain(card.a.asks.model.program) : ""),
+                                           card.hasEntry ? card.page.plain(card.entry.model) : "").filter(function(m) { return m.value !== "__other__" })
           model: card.hasEntry ? card.page.plain(card.entry.model) : ""
           modelPlaceholder: card.suggested.model ? card.suggested.model + " (its suggestion)" : "default model"
           efforts: card.s.effortChoices(card.page.efforts)
@@ -70,7 +75,7 @@ Card {
           foreground: card.s.foreground
           accent: card.s.accent
           fontFamily: card.s.fontFamily
-          onModelCommitted: function(v) { if (v !== "__other__") card.page.setChoice(card.aid, "model", v) }
+          onModelCommitted: function(v) { card.page.setChoice(card.aid, "model", v) }
           onEffortCommitted: function(v) { card.page.setChoice(card.aid, "effort", v) }
         }
       }
@@ -91,10 +96,10 @@ Card {
           width: Math.min(Style.space(230), parent.width)
           showLabel: false
           options: (card.focusedOnly ? ["ask"] : card.page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: card.page.levelLabel(l) } })
-          value: card.focusedOnly ? "ask" : card.hasEntry ? card.page.grantedLevel(card.entry, card.askedLevel) : card.askedLevel
+          value: card.level
           foreground: card.s.foreground
           fontFamily: card.s.fontFamily
-          onChanged: function(v) { card.page.setLevel(card.aid, card.askedLevel, v) }
+          onChanged: function(v) { card.page.setLevel(card.aid, card.askedLevel, v); value = Qt.binding(function() { return card.level }) }
         }
       }
     }

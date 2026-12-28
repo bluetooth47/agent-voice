@@ -117,7 +117,8 @@ def test_approving_is_done_only_by_the_approve_button():
 
 APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry", "alsoLoadsOf", "acceptAlsoLoads", "nowText", "withEntry",
                "approveRefusal", "needsStart", "finishApproval", "isList", "list", "setEntry", "setListen", "setLevel", "setChoice", "approve", "byteLength", "listBytes", "capRefusal",
-               "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals")
+               "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
+               "unsent", "settleApproval")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -144,8 +145,8 @@ var page = {{
   job: {json.dumps(job)}, writeNote: "",
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
-  changing: null, finishing: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
-  s: {{ serviceActive: {json.dumps(service)}, put: function(k, v) {{ puts.push([k, v]); }} }}
+  changing: null, finishing: null, settling: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
+  s: {{ serviceActive: {json.dumps(service)}, store: {{ pending: {{}} }}, put: function(k, v) {{ puts.push([k, v]); }} }}
 }};
 page.reportOk = page.pollWhy === "";
 page.entryOf = function(id) {{ for (var i = 0; i < page.approvals.length; i++) if (page.approvals[i].id === id) return page.approvals[i]; return null; }};
@@ -254,9 +255,12 @@ var page = {{ levels: ["ask", "edits", "trusted"] }};
 {fns("levelsUpTo", "grantedLevel")}
 page.levelsUpTo = levelsUpTo;
 console.log(JSON.stringify([levelsUpTo("ask"), levelsUpTo("edits"), levelsUpTo("trusted"), levelsUpTo("root"),
-  grantedLevel({{level: "trusted"}}, "edits"), grantedLevel({{level: "ask"}}, "edits"), grantedLevel(null, "edits")]));
+  grantedLevel({{level: "trusted"}}, "edits"), grantedLevel({{level: "ask"}}, "edits"), grantedLevel(null, "edits"),
+  grantedLevel({{id: "a", level: "root"}}, "trusted"), grantedLevel({{id: "a"}}, "trusted"), grantedLevel({{}}, "trusted")]));
 """)
-    assert got == [["ask"], ["ask", "edits"], ["ask", "edits", "trusted"], ["ask"], "edits", "ask", "edits"]
+    assert got == [["ask"], ["ask", "edits"], ["ask", "edits", "trusted"], ["ask"], "edits", "ask", "edits",
+                   "ask", "ask", "trusted"], "a saved level that is not one is Ask, as the daemon reads it"
+    assert runtime._granted_level({"level": "root"}, "trusted") == "ask"
     # And setLevel never writes a higher one.
     old = {"id": "web-agent", "fingerprint": "c" * 32, "level": "ask", "listen": True, "at": "t"}
     up = approve_js("setLevel('web-agent', 'edits', 'trusted');", approvals=[old])
@@ -368,22 +372,23 @@ def test_every_write_that_grows_the_list_past_the_cap_is_refused_and_shrinking_o
 
 # --- revoke and remove ----------------------------------------------------------------------------------
 
-REVOKE_FNS = ("validId", "say", "revokeAgent", "removeAgent", "runRevoke", "revokeDone")
+REVOKE_FNS = ("validId", "say", "revokeAgent", "removeAgent", "runRevoke", "startRevoke", "revokeDone", "unsent")
 
 
 def revoke_js(body: str) -> dict:
     return run_js(f"""
 var Qt = {{ callLater: function(f) {{ f(); }} }};
-var refreshes = 0;
+var refreshes = 0, reloads = 0;
 var revoker = {{ running: false, launched: false, command: null, said: "", errText: "" }};
-var page = {{ job: null, notes: {{}}, s: {{ folders: {{ appWarning: "" }} }}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
+var page = {{ job: null, notes: {{}}, s: {{ folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{ reloads++; }} }} }}, attempts: [], listingSerial: 7, reloads: 3, folder: "/home/u/.config/agentvoice/app-agents",
   say: function(id, t) {{ var n = Object.assign({{}}, page.notes); n[id] = t; page.notes = n; }},
   refresh: function() {{ refreshes++; }}, revokeDone: revokeDone }};
 {fns(*REVOKE_FNS)}
+page.startRevoke = startRevoke; page.unsent = unsent;
 function validId(v) {{ return typeof v === "string" && /^[a-z0-9][a-z0-9-]{{0,47}}$/.test(v); }}
 function say(id, t) {{ page.say(id, t); }}
 {body}
-console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, warning: page.s.folders.appWarning, attempts: page.attempts }}));
+console.log(JSON.stringify({{ revoker: revoker.command, job: page.job, notes: page.notes, warning: page.s.folders.appWarning, attempts: page.attempts, running: revoker.running, reloads: reloads }}));
 """)
 
 
@@ -406,7 +411,9 @@ def test_the_page_runs_no_shell_and_moves_no_folder_itself():
 @needs_node
 def test_a_failed_revoke_or_remove_says_so_and_still_guards_the_writes():
     failed = revoke_js("removeAgent('web-agent'); revoker.launched = true; revoker.errText = 'no'; revokeDone(1);")
-    assert "Not removed" in failed["notes"]["web-agent"]
+    # Kept at the top, not on a card that goes with the page: part may be done.
+    assert failed["warning"] == "Not removed (web-agent): no." and failed["notes"]["web-agent"] == ""
+    assert failed["reloads"] == 1, "the settings are read again, or the guard would never let go"
     assert failed["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}], "guarded after a failure too"
     worked = revoke_js("removeAgent('web-agent'); revoker.launched = true; revokeDone(0);")
     assert worked["attempts"] == [{"id": "web-agent", "serial": 7, "reload": 3}] and worked["job"] is None
@@ -491,7 +498,7 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   rows: [{{ id: "agent-a", state: "approved", approvedFingerprint: "x" }}, {{ id: "agent-b", state: "approved", approvedFingerprint: "y" }}],
   approvals: [{{ id: "agent-a" }}, {{ id: "agent-b", listen: true }}], pollWhy: "", reportOk: true, writeNote: "",
   say: function() {{}}, refresh: function() {{}} }};
-var puts = []; page.s = {{ put: function(k, v) {{ puts.push(v); }} }};
+var puts = []; page.settling = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
 {fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
@@ -896,6 +903,7 @@ def test_an_agent_that_goes_back_to_version_1_and_drops_its_rules_still_asks_the
     ({"fingerprint": "d" * 32}, "It changed while"),
     ({"state": "refused"}, "It changed while"),
     ({"state": "approved"}, "It changed while"),
+    ({"approvedFingerprint": "b" * 32}, "It changed while"),
     (None, "It changed while"),
 ])
 def test_the_frozen_approval_is_written_only_while_the_row_is_still_the_one_approved(now, why):
@@ -934,22 +942,25 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 
 # --- changing its settings ------------------------------------------------------------------------
 
-CHANGE_FNS = ("isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
+CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
               "changeReplied", "showSaved", "confirmAsked", "undoDone")
 
 
-def change_js(body: str, rows=None, service=True) -> dict:
+def change_js(body: str, rows=None, service=True, **page) -> dict:
     return run_js(f"""
 var Qt = {{ callLater: function(f) {{}} }};
-var confirmBox = {{ takeFocus: null }}, changeLimit = {{ restart: function() {{}}, stop: function() {{}} }};
+var confirmBox = {{ visible: false, takeFocus: null }}, changeLimit = {{ restart: function() {{}}, stop: function() {{}} }};
 var runs = [], refreshes = 0;
-var changer = {{ command: null, line: "", out: "", set running(v) {{ if (v) runs.push([changer.command, changer.line]); }} }};
-var page = {{ changing: null, finishing: null, asking: null, done: null, trouble: null, settled: 0, changesDone: 0, offWords: "Turn it on.",
+var changer = {{ command: null, line: "", out: "", get running() {{ return false }}, set running(v) {{ if (v) runs.push([changer.command, changer.line]); }} }};
+var page = {{ changing: null, finishing: null, asking: null, done: null, trouble: null, settled: 0, changesDone: 0, offWords: "Turn it on.", heard: null,
+  reportOk: true, job: null, pendingRevokes: function() {{ return []; }},
   rows: {json.dumps(rows if rows is not None else V2["agents"])}, s: {{ serviceActive: {json.dumps(service)} }},
   rowOf: function(id) {{ return page.rows.filter(function(r) {{ return r.id === id }})[0] || null }},
   refresh: function() {{ refreshes++ }} }};
 {fns(*CHANGE_FNS)}
 {json.dumps(list(CHANGE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
+Object.assign(page, {json.dumps(page)});
+function reply(text, code) {{ changeReplied(text, code, page.changing); }}
 {body}
 console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, trouble: page.trouble, settled: page.settled,
   changing: page.changing, changes: page.changesDone, refreshes: refreshes, finished: page.finishing ? [page.finishing.id] : [] }}));
@@ -957,7 +968,7 @@ console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, 
 
 
 def _reply(name: str) -> str:
-    return "changeReplied(" + json.dumps(json.dumps(CHANGE[name]["out"])) + ");"
+    return "reply(" + json.dumps(json.dumps(CHANGE[name]["out"])) + f", {CHANGE[name]['exit']});"
 
 
 def _send(name: str, approval="null") -> str:
@@ -990,29 +1001,44 @@ def test_a_loosening_goes_through_only_with_the_token_and_its_words_are_whole():
         {"key": "neverTouch", "label": "Never touch", "was": ["~/a", "~/b"], "now": []},
         {"key": "folderMap", "label": "Keep your folder map current", "was": False, "now": None},
         {"key": "limit", "label": "Files", "was": None, "now": 5}]}
-    got = change_js(_send("set") + "changeReplied(" + json.dumps(json.dumps(out)) + "); confirmAsked();")
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(out)) + ", 1); confirmAsked();")
     assert json.loads(got["runs"][1][1]) == {**CHANGE["set"]["in"], "confirm": "c" * 32}
-    got = change_js(_send("set") + "changeReplied(" + json.dumps(json.dumps(out)) + ");")
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(out)) + ", 1);")
     assert got["asking"]["why"] == long and len(got["runs"]) == 1
     assert [(r["was"], r["now"]) for r in got["asking"]["rows"]] == [
-        ("~/a, ~/b", "None"), ("Off", "gone, it no longer has this setting"), ("not known", "5")]
+        ("~/a\n~/b", "None"), ("Off", "gone, it no longer has this setting"), ("not known", "5")]
     confirm = UI["AppConfirm.qml"]
     assert "slice(" not in confirm and "elide" not in confirm and "maximumLineCount" not in confirm
     # A token that is not one is a refusal, not a question.
     bad = {**out, "confirm": "yes"}
-    got = change_js(_send("set") + "changeReplied(" + json.dumps(json.dumps(bad)) + ");")
+    got = change_js(_send("set") + "reply(" + json.dumps(json.dumps(bad)) + ", 1);")
     assert got["asking"] is None and got["trouble"] is not None
 
 
 @needs_node
 def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
-    for reply in ("", "not json", "[]", '{"ok": "true"}'):
-        got = change_js(_send("set") + f"changeReplied({json.dumps(reply)});")
+    good = json.dumps(CHANGE["set"]["out"])
+    for reply, code in (("", 1), ("not json", 0), ("[]", 0), ('{"ok": "true"}', 0), ('{"ok": true}', 0),
+                        ('{"ok": true, "rev": "8", "said": "Saved."}', 0), (good, 1), (good, -1)):
+        got = change_js(_send("set") + f"reply({json.dumps(reply)}, {code});")
         assert got["done"] is None and "not known" in got["trouble"]["why"] and got["settled"] == 1, reply
     got = change_js(_send("set") + _send("stop"))
-    assert len(got["runs"]) == 1 and got["settled"] == 1, "the second control goes back"
+    assert len(got["runs"]) == 1 and got["settled"] == 1 and "Still saving" in got["trouble"]["why"]
     got = change_js(_send("set"), service=False)
     assert got["runs"] == [] and got["trouble"]["code"] == "off"
+    for held in ({"reportOk": False}, {"job": {"id": "x"}}, {"finishing": {"id": "x"}}):
+        got = change_js(_send("set"), **held)
+        assert got["runs"] == [] and got["trouble"]["why"] != "" and got["settled"] == 1, held
+        # A question left open, and an Undo, are held by the same guard.
+        got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
+                                                       "approval": None}) + "; confirmAsked();", **held)
+        assert got["runs"] == [], held
+        got = change_js("page.done = " + json.dumps({"id": "file-agent", "undo": CHANGE["set"]["out"]["undo"]}) + "; undoDone();", **held)
+        assert got["runs"] == [], held
+    # An answer to a change given up on is not the next one's.
+    late = change_js(_send("set") + "var old = page.changing; reply('', -1);" + _send("set")
+                     + f"changeReplied({json.dumps(good)}, 0, old);")
+    assert late["done"] is None and late["changing"] is not None
     for bad in ("--all", "../x", "", "a b"):
         assert change_js(f"change({json.dumps(bad)}, {{}}, null);")["runs"] == []
 
@@ -1037,6 +1063,8 @@ def test_the_second_question_is_answered_only_on_its_own_card():
     assert [s.handler_of(m.start()) for m in re.finditer(r"confirm: q\.confirm", s.nocomment)] == ["function confirmAsked"]
     calls = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bconfirmAsked\(", s.nocomment)]
     assert calls == ["onConfirmed"]
+    undos = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bundoDone\(", s.nocomment)]
+    assert undos == ["onActed"]
     c = scan(ROOT / "ui" / "AppConfirm.qml")
     emits = [c.handler_of(m.start()) for m in re.finditer(r"ask\.confirmed\(\)", c.nocomment)]
     assert emits == ["onClicked"]
@@ -1064,12 +1092,13 @@ def test_enforced_is_said_only_when_the_report_says_so():
     odd = [{**V2["agents"][0], "held": {"state": s}} for s in ("Enforced", "", None, "yes", True)]
     assert state_js("heldOf(a).state", odd) == ["no"] * 5
     # From an Agent Voice with no `held`: its support table, every rule of it.
-    old = {k: v for k, v in _v2("old-agent").items() if k != "held"}
+    old = {k: v for k, v in _v2("old-agent").items() if k not in ("held", "format")}
     holes = {**old, "backend": {**old["backend"], "person": {**old["backend"]["person"], "tools": "refused: x"}}}
-    empty = {**old, "backend": {**old["backend"], "person": {}}}
+    empty = {**old, "backend": {**old["backend"], "person": {"tools": "enforced"}}}
+    silent = {**old, "format": 2}
     focused = {**old, "backend": {**old["backend"], "focused": True}}
     waiting = {**old, "state": "unapproved"}
-    assert state_js("heldOf(a).state", [old, holes, empty, focused, waiting]) == ["enforced", "no", "no", "told", "no"]
+    assert state_js("heldOf(a).state", [old, holes, empty, focused, waiting, silent]) == ["enforced", "no", "no", "told", "no", "no"]
     for name, text in UI.items():
         if '"Its rules are enforced"' in text:
             assert name == "AppHeld.qml"
@@ -1082,7 +1111,7 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      state_js("[cardState(a).word, cardState(a).problem !== '']", rows)))
     assert words == {"file-agentapprovedok": ["ready", False], "notes-helperapprovedunreadable": ["can't start", True],
                      "old-agentapprovednone": ["ready", False], "visualizerapprovedok": ["can't start", True],
-                     "watcherapprovedok": ["3 running", False], "web-agentunapprovedmissing": ["waiting", True],
+                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
                      "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
 
@@ -1098,9 +1127,10 @@ def test_a_value_that_could_not_be_read_is_never_shown_as_the_default():
 @needs_node
 def test_one_listing_failing_for_want_of_page_falls_back_and_a_stale_one_is_read_again():
     got = run_js(f"""
-var lister = {{ out: "", code: 0, since: 0 }}, took = [], again = 0, wrote = [];
-var page = {{ askPage: true, changing: null, finishing: null, changesDone: 0, refuseChange: function() {{}}, finishApproval: function(id) {{ wrote.push([id, took.length]); return "" }}, refresh: function() {{ again++ }}, takeListing: function(t) {{ took.push(t) }} }};
-{fns("listed")}
+var lister = {{ out: "", code: 0, since: 0, busy: true }}, took = [], again = 0, wrote = [];
+var page = {{ readAgain: false, settleApproval: function() {{}}, askPage: true, changing: null, finishing: null, changesDone: 0, refuseChange: function() {{}}, finishApproval: function(id) {{ wrote.push([id, took.length]); return "" }}, refresh: function() {{ again++ }}, takeListing: function(t) {{ took.push(t) }} }};
+{fns("listed", "listingEnded")}
+page.listingEnded = listingEnded;
 var out = [];
 function go(o) {{ Object.assign(lister, {{ out: "x", code: 0, since: page.changesDone }}, o); listed(); out.push([took.length, again, page.askPage]); }}
 go({{}});
@@ -1120,3 +1150,94 @@ console.log(JSON.stringify([out, early, wrote]));
     # is read again; one that ended during a change waits for its answer.
     assert got == [[1, 0, True], [1, 1, False], [2, 1, False], [2, 2, False], [2, 2, False],
                    [3, 2, False], [4, 2, False]]
+
+
+@needs_node
+def test_a_new_listing_never_starts_over_the_answer_of_the_last_one():
+    """The answer is taken a moment after the process stops. A refresh in
+    between (a change ended) waits, or the old answer would be read as begun
+    after that change and an approval written from it."""
+    got = run_js(f"""
+var lister = {{ out: "", code: 0, since: 0, busy: false, starts: 0, set running(v) {{ if (v) lister.starts++; }} }}, took = [];
+var page = {{ readAgain: false, askPage: true, changing: null, finishing: null, changesDone: 0,
+  settleApproval: function() {{}}, takeListing: function(t) {{ took.push(t); }} }};
+{fns("refresh", "listed", "listingEnded")}
+page.refresh = refresh; page.listingEnded = listingEnded;
+refresh();                                   // an old poll
+lister.out = "old"; page.changesDone = 1;    // it stopped; a change ended before its answer was taken
+refresh();
+var since = lister.since;
+listed();
+console.log(JSON.stringify({{ starts: lister.starts, since: since, took: took, now: lister.since }}));
+""")
+    assert got == {"starts": 2, "since": 0, "took": [], "now": 1}
+
+
+@needs_node
+def test_a_revoke_waits_for_an_approvals_write_still_on_its_way():
+    """Sent after the revoke, a queued list written before it would put the
+    approval back."""
+    for key in ("appAgentApprovals", "crewLinks"):
+        got = revoke_js(f"page.s.store.pending = {{ {key}: [] }}; revokeAgent('web-agent');")
+        assert got["job"] == {"id": "web-agent", "remove": False} and got["running"] is False, key
+        got = revoke_js(f"page.s.store.pending = {{ {key}: [] }}; revokeAgent('web-agent'); page.s.store.pending = {{}}; startRevoke();")
+        assert got["running"] is True
+    assert "function onPendingChanged() { Qt.callLater(page.startRevoke) }" in SRC
+    # And no list is written while it waits: writeRefusal reads the same job.
+    assert approve_js("setListen('agent-b', false);", approvals=[dict(_entry(2, 1), id="agent-b")], job={"id": "x"})["puts"] == []
+
+
+@needs_node
+def test_nothing_else_is_written_until_an_approval_just_given_is_shown():
+    a, B = _agent(), dict(_entry(2, 1), id="agent-b")
+    rows = [a, _granted_row(B)]
+    got = approve_js("approve(" + json.dumps(a) + "); setListen('agent-b', false); approve(" + json.dumps(a) + ");",
+                     approvals=[B], report_rows=rows)
+    assert len(got["puts"]) == 1 and "Saving the approval of web-agent" in got["note"]
+    shown = [_granted_row({"id": "web-agent", "fingerprint": FINGERPRINT_A}), _granted_row(B)]
+    after = "approve(" + json.dumps(a) + "); page.rows = " + json.dumps(shown) + "; settleApproval(); setListen('agent-b', false);"
+    assert len(approve_js(after, approvals=[B], report_rows=rows)["puts"]) == 2
+    # One that never took lets go after three listings, once the store has nothing to send.
+    never = "approve(" + json.dumps(a) + "); page.listingSerial += 3; settleApproval(); var result = page.settling === null;"
+    assert approve_js(never, approvals=[B], report_rows=rows)["result"] is True
+    assert approve_js("page.s.store.pending = { appAgentApprovals: [] }; " + never, approvals=[B], report_rows=rows)["result"] is False
+
+
+@needs_node
+def test_a_version_2_agent_that_loses_its_settings_file_or_goes_back_to_version_1_asks_first():
+    a = _agent(state="changed", format=1, approvedRules=[], approved={"manifest": 2, "settings": "settings.json"})
+    got = approve_js("approve(" + json.dumps(a) + ");", report_rows=[a])
+    assert got["puts"] == [] and got["changes"][0]["request"]["op"] == "start"
+
+
+@needs_node
+def test_a_revoke_elsewhere_while_it_is_approved_is_not_written_over():
+    a = FAILURES["changed"]["agents"][0]
+    old = {"id": "file-agent", "fingerprint": "a" * 32, "level": "edits", "listen": True}
+    frozen = approve_js("approve(" + json.dumps(a) + ");", approvals=[old], report_rows=[a])["changes"][0]["approval"]
+    call = "var result = finishApproval('file-agent', " + json.dumps(frozen) + ");"
+    assert approve_js(call, approvals=[old], report_rows=[a])["result"] == ""
+    gone = {**a, "state": "unapproved", "approvedFingerprint": ""}
+    got = approve_js(call, approvals=[old], report_rows=[gone])          # the store has not reloaded yet
+    assert got["puts"] == [] and got["result"].startswith("It changed while")
+
+
+@needs_node
+def test_rules_are_told_apart_whatever_their_labels_say():
+    got = run_js(f"""
+var page = {{}};
+{fns("fmtRules", "ruleSense", "list", "isList", "valueWords", "plain")}
+page.ruleSense = ruleSense;
+var part = {{ rule: "files.contents", options: [{{ id: "names", label: "Safe" }}, {{ id: "inside", label: "Safe" }}] }};
+console.log(JSON.stringify([fmtRules([{{ rule: "paths.never", label: "Folders" }}]), fmtRules([{{ rule: "paths.only", label: "Folders" }}]),
+  valueWords({{}}, part, "names"), valueWords({{}}, part, "inside"), fmtRules([])]));
+""")
+    assert got[0] != got[1] and got[2] != got[3] and got[4] == "none"
+
+
+def test_an_armed_question_is_dropped_when_another_agent_is_shown():
+    assert re.search(r"onAidChanged: \{ revoke\.disarm\(\); remove\.disarm\(\)", APPROVAL)
+
+
+def test_a_failed_listing_calls_no_approval_orphaned():
+    assert "return page.reportOk && !page.rows.some" in SRC

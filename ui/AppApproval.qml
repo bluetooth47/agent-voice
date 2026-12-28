@@ -21,6 +21,8 @@ Card {
   readonly property var links: page.list(a.links)
   readonly property string refusal: page.approveRefusal(a)
   property bool tableOpen: false
+  // An armed question is about the agent it was asked of.
+  onAidChanged: { revoke.disarm(); remove.disarm(); tableOpen = false }
 
   title: approved ? "What you approved" : a.state === "changed" ? "It changed since you approved it"
          : a.state === "refused" ? "It can't be used" : "Waiting for your approval"
@@ -94,6 +96,8 @@ Card {
             : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
     }
     TextLink {
+      width: Math.min(implicitWidth, parent.width)
+      wrapMode: Text.Wrap
       text: card.tableOpen ? "Hide what each program enforces" : "Show what each program enforces"
       accessibleName: (card.tableOpen ? "Hide" : "Show") + " the backend table for " + card.aid
       foreground: card.s.foreground
@@ -167,6 +171,8 @@ Card {
       onClicked: card.page.approve(card.a)
     }
     DangerButton {
+      id: revoke
+      questionLines: 8
       objectName: "revoke:" + card.aid
       visible: card.hasEntry
       text: "Revoke"
@@ -179,6 +185,8 @@ Card {
       onConfirmed: card.page.revokeAgent(card.aid)
     }
     DangerButton {
+      id: remove
+      questionLines: 8
       objectName: "remove:" + card.aid
       text: "Remove"
       question: "Remove " + (card.a.name || card.aid) + "? It is revoked, its Crew map links go with it, and its folder moves to the trash."

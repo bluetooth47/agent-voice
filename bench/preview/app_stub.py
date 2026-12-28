@@ -55,6 +55,9 @@ def saved(a: dict) -> dict:
 
 def good(a: dict, rev: int, values: dict) -> None:
     a["choices"] = {"state": "ok", "why": "", "rev": rev, "values": values, "misfit": []}
+    if a["backend"]["focused"] or not a["backend"]["ok"]:
+        a["ready"] = {"ok": a["backend"]["ok"] and not a["settings"]["rules"], "why": a["ready"]["why"]}
+        return
     for r in a["settings"]["rules"]:
         r.update(held="enforced", why="")
     a["held"].update(state="enforced", why="")
@@ -77,6 +80,15 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
 
     def loosens(why, rows):
         return {"ok": False, "code": "loosens", "why": why, "confirm": TOKEN, "loosens": rows}
+    old = {"ok": False, "code": "stale", "why": "It changed since this page read it. Look again, then change it."}
+    if op in ("set", "stop") and "item" in req:
+        it = next((i for v in a["items"].values() for i in v["list"] if i["id"] == req["item"]), None)
+        if it is None:
+            return {"ok": False, "code": "no-item", "why": "That watch has ended."}
+        if it["rev"] != req["rev"]:
+            return old
+    elif op == "set" and req["rev"] != rev:
+        return old
     if op == "set" and "item" in req:
         it = next(i for v in a["items"].values() for i in v["list"] if i["id"] == req["item"])
         was = {k: it["values"][k] for k in req["values"]}
@@ -109,7 +121,15 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
     if op == "stop":
         for v in a["items"].values():
             v["list"] = [i for i in v["list"] if i["id"] != req["item"]]
-        return {"ok": True, "rev": 0, "undo": None, "said": "Stopped watching it."}
+        a.setdefault("_stopped", {})[it["id"]] = {**it, "rev": it["rev"] + 1}
+        return {"ok": True, "rev": 0, "said": f"Stopped watching {it['label']}.",
+                "undo": {"op": "restore", **again, "item": it["id"], "rev": it["rev"] + 1}}
+    if op == "restore":
+        it = a.get("_stopped", {}).pop(req["item"], None)
+        if it is None or it["rev"] != req["rev"]:
+            return old
+        next(iter(a["items"].values()))["list"].append({**it, "rev": it["rev"] + 1})
+        return {"ok": True, "rev": it["rev"] + 1, "undo": None, "said": f"Watching {it['label']} again."}
     return {"ok": True, "rev": 0, "undo": None, "said": "Rebuilding the index." if op == "do" else "Done."}
 
 
@@ -132,6 +152,7 @@ def main() -> int:
         if a["state"] in ("unapproved", "changed") and held.get(a["id"], {}).get("fingerprint") == a["fingerprint"]:
             a.update(state="approved", why="", changed=[], approved=a["manifest"], approvedFingerprint=a["fingerprint"])
             a["granted"] = {**(a["granted"] or {}), "level": held[a["id"]]["level"], "listen": True}
+            a["ready"] = {"ok": a["backend"]["ok"] and a["choices"]["state"] in ("ok", "none"), "why": ""}
     print(json.dumps(doc))
     return 0
 

@@ -16,8 +16,11 @@ Rectangle {
   property string confirmText: "Change it anyway"
   signal confirmed()
   signal cancelled()
+  // It went away with the keyboard on it.
+  signal closed()
 
   function takeFocus() { cancel.forceActiveFocus() }
+  onVisibleChanged: if (!visible && (cancel.activeFocus || go.activeFocus)) closed()
 
   width: parent ? parent.width : 0
   height: visible ? inside.implicitHeight + Style.space(20) : 0
@@ -38,11 +41,14 @@ Rectangle {
     AppText { s: ask.s; font.pixelSize: Style.font.body; font.bold: true; text: ask.words }
     Repeater {
       model: ask.rows
-      delegate: AppText {
+      // One entry a line, so two paths never read as one.
+      delegate: Column {
+        id: row
         required property var modelData
-        s: ask.s
         width: inside.width
-        text: modelData.label + ": " + modelData.was + "  →  " + modelData.now
+        AppText { s: ask.s; font.bold: true; text: row.modelData.label }
+        AppText { s: ask.s; text: "Now:\n" + row.modelData.was.replace(/^/gm, "   ") }
+        AppText { s: ask.s; text: "Then:\n" + row.modelData.now.replace(/^/gm, "   ") }
       }
     }
     Flow {
