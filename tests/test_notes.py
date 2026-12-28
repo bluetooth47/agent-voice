@@ -747,6 +747,9 @@ def test_the_hook_blocks_when_it_cannot_answer():
 def test_the_server_speaks_mcp_over_stdio(tmp_path):
     env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "xdg"),
            "XDG_CONFIG_HOME": str(tmp_path / "cfg"), "XDG_RUNTIME_DIR": str(tmp_path / "run")}
+    # A process of its own, where nothing counts until it is confirmed (hold.py).
+    import holdhelp
+    holdhelp.confirm_in(env)
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
              "params": {"protocolVersion": "2025-06-18"}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},

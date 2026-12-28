@@ -196,7 +196,10 @@ def test_an_unsupported_backend_never_launches(world, monkeypatch):
     """A rule the manifest needs that the table refuses: nothing starts, and
     the refusal names the rule. (The shipped table refuses none the person's
     file agent needs, so the table is set to refuse `tools`.)"""
+    import hold
+    confirmed = hold.judge              # conftest's: undone with the rest
     monkeypatch.undo()
+    monkeypatch.setattr(hold, "judge", confirmed)
     monkeypatch.setattr(ClaudeCode, "APP_SUPPORT", {
         "person": dict(SUPPORTED["person"], tools="refused: not recorded here"),
         "callers": SUPPORTED["callers"]})

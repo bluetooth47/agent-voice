@@ -247,7 +247,7 @@ var saved = null, ops = [], s = {{ voiceAgents: {json.dumps(before)}, page: "age
   visits: 1, focusAgent: "", agentId: function(e) {{ return e.id }}, agentLabel: function(e) {{ return e.id }} }};
 var af = {{ note: {json.dumps(note)}, done: "", trashed: null, resetDone: null, rollback: null, awaitingSave: false,
            warning: "", op: function(a) {{ ops.push(a[0]) }} }};
-function saveAgents(l) {{ saved = l }}
+function saveAgents(l) {{ saved = l }} function saveFromTrash(l) {{ saved = l }}
 {fns}
 var what = {{ verb: {json.dumps(verb)}, id: "a", index: 0, label: "A", name: "a-1234567890123456789",
              entry: entries(-1)[0], from: {json.dumps(there)} }};
@@ -341,7 +341,7 @@ def test_a_list_or_map_is_never_saved_over_settings_that_were_not_read():
     got = run_js(f"""
 var unread = "the settings have not been read yet", error = "", said = [], sent = 0;
 var store = {{ failed: function(k) {{ said.push(k) }} }}, Qt = {{ callLater: function(f) {{ f() }} }};
-var pending = {{}}, waiting = {{}}, queue = [];
+var pending = {{}}, waiting = {{}}, queue = [], view = {{}};
 function rebuild() {{}} function pump() {{ sent++ }}
 {function_source(STORE, "set")}
 set("voiceAgents", [{{id: "x"}}]); set("permissions", {{claude: "ask"}});
