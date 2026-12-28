@@ -1491,13 +1491,11 @@ class ClaudeCode(Adapter):
     asker_launch: "Launch | None" = None
 
     #: Which rules of its settings the hook holds an application agent to here
-    #: (apprules.py). Each has a recorded turn that shows it refusing
-    #: (tests/fixtures/app-agents/claude/rules/). The five about files wait for the
-    #: person: the path the hook hands back (permission_hook._opening) loses white space
-    #: at its end in Claude Code, so a file named `x ` beside a listed `x` opens `x`.
-    RULE_SUPPORT = {**{rule: "refused: a way round it was found and is not closed yet" for rule in (
-        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit")},
-        "notes.write": "enforced"}
+    #: (apprules.py), each with the turn that shows it refusing
+    #: (tests/fixtures/app-agents/claude/rules/).
+    RULE_SUPPORT = {rule: "enforced" for rule in (
+        "paths.never", "paths.only", "paths.write", "files.contents", "files.limit",
+        "notes.write")}
 
     APP_SUPPORT = {
         "person": {

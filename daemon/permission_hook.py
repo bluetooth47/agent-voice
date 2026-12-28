@@ -3247,7 +3247,12 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         if tool_name in _FILE_TOOLS and ends:
             if len(ends) != 1:
                 return "it names more than one file"
-            _OPENS = ends.pop()
+            end = ends.pop()
+            if _odd_path(tool_name, {"file_path": end}):
+                # Claude Code takes white space off the end of the path it is handed
+                # back too, and would open the file beside it.
+                return apprules.Place("its name is not one that can be opened safely")
+            _OPENS = end
         return ""
     except _Unjudged as e:
         return f"{e}, so its rules cannot be applied"

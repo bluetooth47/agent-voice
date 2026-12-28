@@ -485,12 +485,11 @@ def test_what_was_judged_is_what_is_opened(world, monkeypatch, capsys):
     assert "updatedInput" not in run("Read", {"file_path": real}), "nothing is listed: as before"
 
 
-@pytest.mark.xfail(strict=True, reason="open: Claude Code takes white space off the end of the path it is handed "
-                                      "back; the fix waits for the person (PLAN/reports/rules.md)")
 @pytest.mark.parametrize("end", [" ", "\n", "\t"])
 def test_a_path_handed_back_is_a_plain_one(world, monkeypatch, end):
     """`s.txt ` beside a listed `s.txt`, and a link to it: what is handed back is
-    opened as the listed one (a real turn showed it)."""
+    opened as the listed one (a real turn showed it). Mutation: the _odd_path
+    lines out of rules_refusal."""
     chosen(world, monkeypatch, neverTouch=["~/Documents/taxes/sum.txt"], lookIn=["~/Documents"])
     (world.docs / "taxes" / f"sum.txt{end}").write_text("x")
     (world.docs / "link").symlink_to(world.docs / "taxes" / f"sum.txt{end}")
