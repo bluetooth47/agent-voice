@@ -165,6 +165,7 @@ var ENTRIES = [
 {"key": "agentvoiceSkill", "label": "Agent Voice skill", "page": "communal", "tab": "tools", "anchor": "set-agentvoiceSkill", "words": "agent voice skill every agent"},
 {"key": "sharedTools", "label": "Tools found on this machine", "page": "communal", "tab": "tools", "anchor": "sharedToolsList", "words": "mcp servers detected found shared tools cli"},
 {"key": "communalOff", "label": "Who gets Communal", "page": "communal", "tab": "who", "anchor": "communalWho", "words": "communal opt out who gets rules shared"},
+{"key": "neverTouch", "label": "Never touch", "page": "communal", "tab": "rules", "anchor": "communalNever", "words": "never touch private files folders paths off limits forbidden list every agent"},
 {"key": "communalSkills", "label": "Communal skills", "page": "communal", "tab": "skills", "anchor": "communalList", "words": "communal skills shared group every agent remove add search", "when": "the skills have been read"},
 
 {"action": "noteReaders", "label": "Who gets each note", "page": "communal", "tab": "notes", "anchor": "noteGrid", "words": "notes readers share private every agent grid lock who reads"},
