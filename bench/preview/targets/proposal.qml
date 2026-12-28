@@ -113,7 +113,7 @@ ShellRoot {
     Process {
       id: writer
       command: ["sh", "-c", 'printf "%s\\n" "$1" > "$2.card"; printf "%s\\n" "$3" > "$2.permitted"', "sh", JSON.stringify(overlay.card), overlay.base,
-                overlay.deed === "failed" ? '{"ok": false, "text": "It changed since this page read it. Look again, then change it."}'
+                overlay.deed === "failed" ? '{"ok": false, "text": "Its settings changed after this was proposed. Ask it again."}'
                 : '{"ok": true, "text": "Changed 2 settings.", "said": "Changed 2 settings.", "undo": {"op": "set", "fingerprint": "' + "a".repeat(32) + '", "rev": 8, "values": {"answers": 3, "limit": 5}}}']
       running: true
       onExited: if (overlay.place === "prompt") overlay.open('{"mode":"permission","id":"a1b2c3d4e5f6"}')
@@ -194,7 +194,7 @@ ShellRoot {
             var saved = overlay.named("appSaved"), trouble = overlay.named("appTrouble")
             overlay.check(overlay.named("appProposal") === null && overlay.mode === "settings", "the card is gone and the page is not")
             if (overlay.deed === "yes" || overlay.deed === "sure") overlay.check(saved !== null && saved.words === "Changed 2 settings." && saved.action === "Undo", "saved, with Undo")
-            else if (overlay.deed === "failed") overlay.check(trouble !== null && trouble.words.indexOf("Nothing was changed. It changed since") === 0 && saved === null, "why not, and no Undo")
+            else if (overlay.deed === "failed") overlay.check(trouble !== null && trouble.words.indexOf("Nothing was changed. Its settings changed") === 0 && saved === null, "why not, and no Undo")
             else overlay.check(saved === null, "nothing was saved")
           }
           console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")

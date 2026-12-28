@@ -171,6 +171,9 @@ def test_a_list_says_what_comes_and_what_goes(talk):
         assert row["was"] == row["now"] == "~/a, ~/b", "alike in words"
         assert row["added"] == ["~/a, ~/b"] and row["removed"] == ["~/a", "~/b"]
         assert row["loosens"] is True
+    by_hand(d, neverTouch=["~/Documents/taxes", "~/Projects/old-client"])
+    with Talking(d) as t:
+        assert t.card({"neverTouch": ["~/Documents/taxes"]})["changes"] == [FIX["listRow"]]
 
 
 def test_a_note_and_a_place_are_named_as_the_page_names_them(talk, monkeypatch):
@@ -563,7 +566,7 @@ def test_the_page_answers_and_is_given_undo(talk, runtime_dir, decoy, monkeypatc
             by_hand(d, limit=4)
             got = _fake_shell(runtime_dir, {"id": card["id"], "verdict": "allow"})
             said = json.loads(got["permit"]["out"])
-            assert said["ok"] is False and "undo" not in said and "changed" in said["text"]
+            assert said["ok"] is False and "undo" not in said and "Ask it again" in said["text"]
     assert saved(d).values["answers"] == 5
 
 

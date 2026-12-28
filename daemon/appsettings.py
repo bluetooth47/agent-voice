@@ -1321,6 +1321,7 @@ def _set_item(ctx: _Ctx, req: dict) -> dict:
 #: never leaves a part of what it asks for out.
 PROPOSAL_TEXT_MAX = 8000
 _LISTS = ("path-list", "text-list", "note-list", "table")
+_MOVED = no("stale", "Its settings changed after this was proposed. Ask it again.")
 
 
 def propose(agent_id, fingerprint, values, item=None) -> dict:
@@ -1356,12 +1357,12 @@ def accept(agent_id, proposal: dict, loosen: bool) -> dict:
             req = proposal["request"]
             got = _early(ctx, req)
             if got:
-                return got
+                return _MOVED if got["code"] == "stale" else got
             now = _proposal(ctx, req)
             if not now["ok"]:
-                return now if now["code"] in ("missing", "unreadable", "no-item") else no("stale")
+                return now if now["code"] in ("missing", "unreadable", "no-item") else _MOVED
             if not hmac.compare_digest(now["bound"], proposal["bound"]):
-                return no("stale")
+                return _MOVED
             if now["loosens"] and loosen is not True:
                 return no("loosens", "Letting it do more needs a second yes.")
             got = _set(ctx, req)
