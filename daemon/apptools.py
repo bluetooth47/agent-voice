@@ -157,10 +157,10 @@ def answer(tool, args, pid: int, marks=None) -> tuple[bool, str]:
         return False, f"Not done: it could not be checked or carried out ({type(e).__name__})."
 
 
-#: What names files. Their answer is looked at once more before it goes out: a
-#: place put on a list while they were at work is in no answer after that. The
+#: What only reads, and may name files. Their answer is looked at once more before
+#: it goes out: a place put on a list while they were at work is not in it. The
 #: others have done something by then, and saying "not done" would be untrue.
-READS = ("index_search", "folder_list")
+READS = ("index_search", "folder_list", "watch_list")
 
 
 def _held_to(launch) -> tuple[dict | None, list, str]:
@@ -205,13 +205,13 @@ def _answer(tool, args, pid, marks):
                  args)
     if not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str)):
         return False, "Not done: it gave no answer."
-    if marks.launch_for(pid) is not launch or launch.turn != turn:
-        # What it found is for the turn that asked, and that is over.
-        return False, _TURN_OVER
     if tool in READS:
         _, now, why = _held_to(launch)
         if why:
             return False, f"Not done: {why}."
         if now != sets:
             return False, "Not done: what it may look at changed meanwhile. Ask again."
+    if marks.launch_for(pid) is not launch or launch.turn != turn:
+        # What it found is for the turn that asked, and that is over.
+        return False, _TURN_OVER
     return got[0] is True, got[1][:TEXT_MAX]

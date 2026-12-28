@@ -523,6 +523,18 @@ def test_what_changes_while_it_looks_is_in_no_answer(world, monkeypatch, child):
     ok, text = meanwhile(lambda: write(world, appAgentApprovals=[]))
     assert ok is False and "taxes" not in text
     write(world, appAgentApprovals=kept)
+    # The turn that ended while it was looked at again gets nothing either.
+    real, looks = runtime.app_ready_spec, []
+
+    def second(cfg, *a):
+        looks.append(1)
+        if len(looks) == 2:
+            cc.INIT_MARKS.set("t" * 32, False)
+            cc.INIT_MARKS.set("t" * 32, True)
+        return real(cfg, *a)
+    with monkeypatch.context() as m:
+        m.setattr(runtime, "app_ready_spec", second)
+        assert meanwhile(lambda: None) == (False, apptools._TURN_OVER)
     # A tool that has done something says so.
     _launched(world, child)
     monkeypatch.setattr(apptools, "_tools", {})
