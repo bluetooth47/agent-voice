@@ -684,7 +684,8 @@ _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*
 _MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
                      r"crew_mcp|communal_import|rename_ids|cards|try_it|appsettings|apprules|"
                      r"apptools|app_mcp|appservices|appactivity|appreport|appturns|callerword|"
-                     r"appindex|appwatch|appasks|appproposals|app_open)(?![\w.-])")
+                     r"appindex|appwatch\w*|appasks|appproposals|app_open|hold|held_report|"
+                     r"held_settings|agy_guard|agy_sandbox)(?![\w.-])")
 
 
 def _command_forms(cmd: str) -> list[str]:
@@ -720,7 +721,8 @@ _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
 
 #: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
-                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open")
+                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|"
+                "held_report|held_settings|agy_guard|agy_sandbox")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:
@@ -1931,10 +1933,19 @@ def _caller_level(cfg, caller: str) -> str | None:
         import appagents
         import callerword
         who = callerword.parse(caller)
-        if who is None or who[1]:
-            # An application agent asking for someone: the lowest of all three
-            # is the asks box's to work out here. Until then nobody.
+        if who is None:
             return None
+        if who[1]:
+            # An application agent asking for someone: the lower of its own and
+            # that of whoever is behind it (the person adds no limit).
+            spec = cfg.agent_by_id(who[0])
+            if not isinstance(spec, dict) or spec.get("kind") != "app" \
+                    or spec.get("level") not in LEVELS:
+                return None
+            if who[1] == PERSON_CALLER:
+                return spec["level"]
+            behind = _caller_level(cfg, who[1])
+            return None if behind is None else _lower(spec["level"], behind)
         if caller == "main":
             program = agentfs.program_of("main", cfg)
             level = cfg.level_for(program) if program and program != "endpoint" else "ask"
@@ -2004,7 +2015,7 @@ def _app_gate_unguarded() -> AppGate | None:
         return _closed("it was started with no approval fingerprint")
     from runtime import Config
     cfg = Config()
-    why = cfg.caller_refusal(caller)
+    why = cfg.caller_refusal(caller, named)
     if why:
         return _closed(why)
     spec = cfg.agent_by_id(named)

@@ -14,7 +14,8 @@ until they exit. STEPS is JSON:
                     `cat` reads the other end), as a pipeline would
   permit_from_file  give permit its stdin from this file instead of a pipe
   change            {"id", "line_file"}: run `agentvoice app change ID` alone,
-                    with that file's bytes written down its pipe
+                    with that file's bytes written down its pipe; with
+                    "argv", that command instead
 
 It prints what came back as one JSON line.
 """
@@ -28,8 +29,9 @@ out = {}
 if steps.get("change"):
     with open(steps["change"]["line_file"], "rb") as f:
         line = f.read()
-    p = subprocess.Popen([av, "app", "change", steps["change"]["id"]], stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    argv = steps["change"].get("argv") or [av, "app", "change", steps["change"]["id"]]
+    p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE)
     try:
         p.stdin.write(line)
         p.stdin.flush()

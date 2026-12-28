@@ -154,7 +154,7 @@ fi
 real_omarchy=$(command -v omarchy || true)
 : > "$out.writes"
 # A card left by an earlier run is not this run's question (M7).
-rm -f "$out.card" "$out.permit" "$out.talk" "$out.changes"
+rm -f "$out.card" "$out.permitted" "$out.permit" "$out.talk" "$out.changes"
 : > "$out.chats"
 config_env=()
 apply=""
@@ -463,6 +463,8 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
       echo '{"ok": false, "text": "refused, and the question was denied: it was not started by the Omarchy shell"}'
       echo "agentvoice: refused" >&2; exit 1
     fi
+    # A change that was saved (proposal.qml): what the daemon says of it.
+    if [ -f '$out.permitted' ]; then cat '$out.permitted'; exit 0; fi
     echo '{"ok": true, "text": "allowed"}'; exit 0 ;;
   commands)
     # The command table (M24): this checkout's, never the installed build's,

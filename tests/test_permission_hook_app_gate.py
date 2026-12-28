@@ -1084,7 +1084,7 @@ def test_an_edit_while_the_card_is_up_wins_over_its_yes(world, monkeypatch):
 def test_a_failed_caller_lookup_closes_the_gate(world, monkeypatch, how):
     app(world, monkeypatch, caller="theo", level="trusted")
     real = runtime.Config.agent_by_id
-    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda self, word: "")
+    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda self, word, target="": "")
 
     def lookup(self, agent_id):
         if agent_id != "theo":
