@@ -18,6 +18,14 @@ an overlay: its writes land in a layer of our own, and `Box.collect` copies
 what may be saved, judged again file by file, no link followed, once the box
 has ended. A turn that was stopped saves nothing.
 
+**Nothing of one asker reaches another.** Each caller word (`asker`) has a chat
+of its own with the agent, kept in `calls/<word>/` and mounted in that asker's
+boxes alone, so a follow-up works and nobody else's does. In the folders it may
+write, an asker's box shows copies of the files saved for that asker and nothing
+else; the person's box shows everything but the files saved for askers
+(`_Made`). `forget` ends a chat, and one begun under another `grant` is never
+gone on with. Nothing is kept warm: every turn is a new agy in a new box.
+
 Its only way out is a relay that passes HOSTS and nothing else (`run_job`). That
 relay cannot see inside the connection. **Not held**, and said to the person
 in focused.DISCLOSURE: the agent can read the sign-in agy runs on, and what it
@@ -37,6 +45,7 @@ top).
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import os
 import re
@@ -65,6 +74,9 @@ SIGN_IN = ("antigravity-oauth-token-unified", "antigravity-oauth-token-unified-s
 #: the first holds our hooks file, the others are empty; all read-only.
 OWN_FOLDERS = (".agents", ".agent", "_agents")
 INSIDE = "/run/agentvoice"
+#: Its working folder in every box, in memory. One path for all, since agy goes
+#: on with a chat only from the folder it was begun in.
+WORK = "/run/agentvoice-work"
 #: Folders of a machine no agent's own folder may be.
 SYSTEM = {"usr", "etc", "proc", "dev", "sys", "bin", "sbin", "lib", "lib64", "boot", "root", "nix"}
 
@@ -276,7 +288,7 @@ class _Judge:
     the box has a way out to Google), the rules (`apprules`), the declared
     changes (`permission_hook`). What cannot be judged may not."""
 
-    def __init__(self, spec: dict, rule_sets: list, cwd: str):
+    def __init__(self, spec: dict, rule_sets: list, cwd: str = WORK):
         import exclusions
         self.spec, self.sets, self.cwd, self.ex = spec, rule_sets, cwd, exclusions
         self.matcher = exclusions._matcher_or_refusal(spec.get("ignoreFile") or None,
@@ -320,7 +332,7 @@ def _root(path) -> str:
     for spelled in (full, os.path.realpath(full)):
         if spelled == "/" or (home + "/").startswith(spelled + "/"):
             raise Refused(f"{full} is too much to put in its closed box; pick a folder inside it")
-        if spelled.split("/")[1] in SYSTEM or _under(spelled, INSIDE):
+        if spelled.split("/")[1] in SYSTEM or _under(spelled, INSIDE) or _under(spelled, WORK):
             raise Refused(f"{full} is a folder of the system's, so it can't be in its closed box")
     return full
 
@@ -448,12 +460,23 @@ def mask(layer: Path, hidden) -> None:
 class Box:
     """One turn's box: `argv` for Popen, `stop()`, `collect()`, `close()`."""
 
-    def __init__(self, unit, argv, room, stage, saves, judge, brain):
+    def __init__(self, unit, argv, room, stage, saves, judge, brain, made, held, chat, chat_id,
+                 grant):
         self.unit, self.argv = unit, argv
         self.room, self.stage = room, stage
-        self.saves, self.judge, self.brain = saves, judge, brain
+        self.saves, self.judge, self.brain, self.made = saves, judge, brain, made
+        #: An asker's `_Chat` and its id, "" for a new one; None for the person,
+        #: whose chat id the daemon keeps.
+        self.chat, self.chat_id, self.grant = chat, chat_id, grant
+        self.held = held                # the chat's lock, or the person's (_Made)
         self.began = time.time()
         self._over = False          # seen to have ended
+
+    def began_chat(self, chat_id: str) -> None:
+        """agy said which chat this turn is in."""
+        if self.chat is not None and chat_id != self.chat_id:
+            self.chat.keep(self.grant, chat_id)
+            self.chat_id = chat_id
 
     def stop(self) -> None:
         """End the unit, and so everything in it. Returns at once."""
@@ -488,25 +511,40 @@ class Box:
         """(the files saved, why each other one was not, which of the saved
         ones its picture maker made): what it wrote, copied to the real folders. Only for a turn that finished, once
         `ended()`. No link is followed on either side."""
-        out = _Saver(self.judge)
-        for written, upper in self.saves:
-            out.folder(upper, written)
-        written = len(out.saved)
-        if self.saves:
-            out.pictures(self.brain, self.saves[0][0], self.began)
-        return out.saved, out.not_saved, out.saved[written:]
+        word = self.chat.word if self.chat is not None else ""
+        out = _Saver(self.judge, self.made, word)
+        held = None
+        if word and self.saves:
+            try:
+                held = self.made.lock(alone=True, wait_s=self.made.WAIT_S)
+            except OSError:
+                return [], ["what it made: the person was using this agent all the while"], []
+        try:
+            for written, upper in self.saves:
+                out.folder(upper, written)
+            written = len(out.saved)
+            if self.saves:
+                out.pictures(self.brain, self.saves[0][0], self.began)
+            return out.saved, out.not_saved, out.saved[written:]
+        finally:
+            if held is not None:
+                os.close(held)
 
     def close(self) -> None:
         _remove(self.room)
         _remove(self.stage)
+        if self.held is not None:       # last: nothing of it is running
+            os.close(self.held)
+            self.held = None
 
 
 _PICTURES = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
 
 
 class _Saver:
-    def __init__(self, judge):
+    def __init__(self, judge, made, word=""):
         self.judge, self.saved, self.not_saved = judge, [], []
+        self.made, self.word = made, word       # "" is the person
         self.bytes = 0
 
     def folder(self, upper: Path, written: str) -> None:
@@ -563,16 +601,31 @@ class _Saver:
             why = self.judge.write(to)
             if why:
                 return self._no(to, why)
-            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-            with os.fdopen(fd, "rb") as f:
-                size = os.fstat(fd).st_size
+            with _open_plain(source) as f:
+                size = os.fstat(f.fileno()).st_size
                 if len(self.saved) >= SAVE_FILES or self.bytes + size > SAVE_BYTES:
                     return self._no(to, "it wrote too much in one answer")
+                if not self._mine(to):
+                    return self._no(to, "a file with that name is there already")
                 self.bytes += size
+                if self.word:
+                    self.made.put(to, self.word, _digest(f))
+                    f.seek(0)
+                else:
+                    self.made.drop(to)
                 self._put(f, to)
             self.saved.append(to)
         except OSError as e:
             self._no(to, e.strerror or "it could not be written")
+
+    def _mine(self, to: str) -> bool:
+        """Whether nothing is lost by writing `to`: it was shown neither the
+        person's file nor another asker's, so it can't mean to change one."""
+        if not os.path.lexists(to):
+            return True
+        if self.word:
+            return self.made.is_of(to, self.word)
+        return to not in self.made.read()
 
     @staticmethod
     def _put(f, to: str) -> None:
@@ -663,28 +716,270 @@ def _unit_prefix(agent_id: str) -> str:
     return f"agentvoice-agy-{here}-{agent_id}"
 
 
-def _sweep(agent_id: str, home: Path) -> None:
-    """End and remove what a daemon that died left of this agent's."""
-    got = _run(["/usr/bin/systemctl", "--user", "stop", _unit_prefix(agent_id) + ".*.service"])
+def _owner(pid) -> str:
+    """A process by its number and when it began; "" when there is none."""
+    try:
+        return f"{pid}.{Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]}"
+    except (OSError, IndexError):
+        return ""
+
+
+def _sweep(agent_id: str, home: Path, asker: str) -> None:
+    """End and remove what a daemon that died left of this chat's. Boxes of
+    other chats are left alone: several agents may be asking at once."""
+    got = _run(["/usr/bin/systemctl", "--user", "stop", f"{_unit_of(agent_id, asker)}.*.service"])
     if got.returncode != 0:
         raise Refused("what was left of its last closed box could not be ended")
     for old in home.glob("stage-*"):
-        _remove(old)
+        owner = old.name.split("-")[1]
+        if owner != _owner(owner.split(".")[0]):
+            _remove(old)
 
 
-def prepare(spec: dict, agent, cwd: str, shared: list) -> Box:
+def _locked(path: Path, alone: bool, wait_s: float) -> int:
+    """A lock on `path`, as an open file that lets it go when closed (or when
+    this process dies). Raises BlockingIOError when it is not to be had."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    until = time.monotonic() + wait_s
+    while True:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if alone else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() > until:
+                os.close(fd)
+                raise
+            time.sleep(0.05)
+
+
+def _digest(f) -> str:
+    import hashlib
+    return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _open_plain(path):
+    """`path` open for reading, only if it is a file with one name and no link."""
+    f = open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC), "rb")
+    st = os.fstat(f.fileno())
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        f.close()
+        raise OSError(errno.EINVAL, "it is not a plain file")
+    return f
+
+
+class _Made:
+    """The files saved for an agent that asked: {path: [its caller word, or ""
+    once that chat is gone, sha256 as saved]}. Kept from every other chat, the
+    person's own too: what is in one could say what was asked. One changed
+    since is no longer shown to the asker either: the change is somebody
+    else's. A list that cannot be read refuses the start.
+
+    A box sees the person's folders live, so nothing may be saved for an agent
+    while the person's box is up: that box holds `lock` shared for as long as
+    it lasts, and a save for an agent takes it alone."""
+    MAX = 5000
+    WAIT_S = 120.0
+
+    def __init__(self, home: Path):
+        self.at, self.lock_at = home / "made-for-others.json", home / ".saving"
+
+    def lock(self, alone: bool, wait_s: float) -> int:
+        return _locked(self.lock_at, alone, wait_s)
+
+    def read(self) -> dict:
+        try:
+            fd = os.open(self.at, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except FileNotFoundError:
+            return {}
+        with os.fdopen(fd, encoding="utf-8") as f:
+            got = json.load(f)
+        if not isinstance(got, dict) or not all(
+                isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v)
+                for v in got.values()):
+            raise ValueError("not a list of files")
+        return got
+
+    def _write(self, now: dict) -> None:
+        if len(now) > self.MAX:
+            raise OSError(errno.ENOSPC, "too many files were saved for other agents")
+        tmp = self.at.with_name(f".made-{secrets.token_hex(6)}")
+        _write(tmp, json.dumps(now), 0o600)
+        os.replace(tmp, self.at)
+
+    def put(self, path: str, word: str, digest: str) -> None:
+        """Before the file is there, never after. Under the lock, alone."""
+        self._write({p: v for p, v in self.read().items() if os.path.lexists(p)}
+                    | {path: [word, digest]})
+
+    def drop(self, path: str) -> None:
+        """The person's own chat makes a file where one of these once was."""
+        now = self.read()
+        if now.pop(path, None) is not None:
+            self._write(now)
+
+    def nobodys(self, word: str) -> None:
+        """The chat with `word` is gone: a new one is shown none of its files."""
+        now = self.read()
+        if any(v[0] == word for v in now.values()):
+            self._write({p: ["" if v[0] == word else v[0], v[1]] for p, v in now.items()})
+
+    def is_of(self, path: str, word: str) -> bool:
+        """Whether what is at `path` now is what was saved there for `word`."""
+        got = self.read().get(path)
+        if got is None or got[0] != word:
+            return False
+        with _open_plain(path) as f:
+            return _digest(f) == got[1]
+
+    def copies(self, word: str, folder: str, into: Path, judge, clock) -> None:
+        """The files saved for `word` in `folder`, copied into `into`."""
+        for path, (whose, digest) in self.read().items():
+            if whose != word or not _under(path, folder) or path == folder:
+                continue
+            clock.one_more(folder)
+            if judge.write(path):
+                continue
+            try:
+                f = _open_plain(path)
+            except OSError:
+                continue
+            with f:
+                to = into / os.path.relpath(path, folder)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                with open(to, "xb") as o:
+                    shutil.copyfileobj(f, o)
+            with open(to, "rb") as o:
+                same = _digest(o) == digest     # of the copy: nothing changes it now
+            if not same:
+                to.unlink()
+
+
+class _Chat:
+    """One asker's chat with the agent, in `calls/<word>/`: agy's own files of
+    it (`state`), its id, and the `grant` it was begun under. One turn at a
+    time (`lock`)."""
+
+    def __init__(self, agent_id: str, word: str):
+        import callerword
+        import paths
+        # The word is the folder's name, so only one the parser knows, and
+        # never the person's.
+        who = callerword.parse(word)
+        if who is None or who[0] == callerword.PERSON or not _WORD.fullmatch(word):
+            raise Refused("who is asking can't be told")
+        _private(paths.APP_AGENTS_DIR)
+        _private(paths.APP_AGENTS_DIR / agent_id)
+        self.calls = _private(paths.APP_AGENTS_DIR / agent_id / "calls")
+        self.agent_id, self.word = agent_id, word
+        self.folder = self.calls / word
+
+    def lock(self, wait_s: float) -> int:
+        try:
+            return _locked(self.calls / f".lock-{self.word}", True, wait_s)
+        except BlockingIOError:
+            raise Refused("it is still working on what this agent asked before") from None
+
+    def delete(self) -> None:
+        """Under its lock. What it saved is nobody's from now on. Raises when
+        any of it is left."""
+        home = _private(home_of(self.agent_id))
+        made = _Made(home)
+        held = made.lock(alone=True, wait_s=_Made.WAIT_S) if made.at.exists() else None
+        try:
+            if held is not None:
+                made.nobodys(self.word)
+            if os.path.lexists(self.folder):
+                # Out of the way in one step, so half of it is never found.
+                old = self.calls / f".gone-{secrets.token_hex(6)}"
+                os.rename(self.folder, old)
+                _remove(old)
+                if os.path.lexists(old):
+                    raise OSError(errno.ENOTEMPTY, "its chat could not be deleted")
+        finally:
+            if held is not None:
+                os.close(held)
+
+    def open(self, grant: str) -> str:
+        """Its chat id to go on with, "" for a new chat: one begun under any
+        other `grant`, or that cannot be read, is deleted first. Under its lock."""
+        for old in self.calls.glob(".gone-*"):
+            _remove(old)
+        try:
+            with _open_plain(self.folder / "chat.json") as f:
+                got = json.load(f)
+            if got["grant"] == grant and isinstance(got["id"], str):
+                return got["id"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        self.delete()
+        _private(self.folder)
+        self.keep(grant, "")
+        return ""
+
+    def keep(self, grant: str, chat_id: str) -> None:
+        tmp = self.folder / f".chat-{secrets.token_hex(6)}"
+        _write(tmp, json.dumps({"grant": grant, "id": chat_id}), 0o600)
+        os.replace(tmp, self.folder / "chat.json")
+
+
+_WORD = re.compile(r"[a-z0-9][a-z0-9-]{0,63}(?:\+=?[a-z0-9][a-z0-9-]{0,63})?")
+
+
+def forget(agent_id: str, word: str) -> str:
+    """End the chat `word` has with the agent and delete it: the switch went
+    off, the agent was approved again or revoked, or the link is gone. Its box
+    is ended first. "" when none of it is left, else why: then a later call
+    must be refused, which one under another `grant` is by itself."""
+    try:
+        chat = _Chat(agent_id, word)
+        _run(["/usr/bin/systemctl", "--user", "stop", f"{_unit_of(agent_id, word)}.*.service"])
+        held = chat.lock(10)
+        try:
+            chat.delete()
+        finally:
+            os.close(held)
+        return ""
+    except Refused as e:
+        return str(e)
+    except Exception as e:      # noqa: BLE001 -- said, so the call is refused
+        return f"its chat for {word} could not be deleted ({type(e).__name__})"
+
+
+def chats(agent_id: str) -> list[str]:
+    """The caller words the agent has a chat for now."""
+    import paths
+    try:
+        return sorted(n for n in os.listdir(paths.APP_AGENTS_DIR / agent_id / "calls")
+                      if _WORD.fullmatch(n))
+    except FileNotFoundError:
+        return []
+
+
+def _unit_of(agent_id: str, asker: str) -> str:
+    """The start of the name of one chat's units. A caller word holds
+    characters a unit's name does not, so it goes in as a digest."""
+    import hashlib
+    who = "asked-" + hashlib.sha256(asker.encode()).hexdigest()[:12] if asker else "you"
+    return f"{_unit_prefix(agent_id)}.{who}"
+
+
+def prepare(spec: dict, agent, shared: list, asker: str = "",
+            grant: str = "") -> Box:
     """Everything one turn's box needs, made and judged now; or Refused, and
     then nothing may run. `agent`: the appagents.AppAgent this launch's check
-    read, with its skills' bytes. `shared`: the person's list for every agent."""
+    read, with its skills' bytes. `shared`: the person's list for every agent.
+    `asker`: the caller word this turn is for, "" for the person; `grant`: what
+    allows it now (the approval, the switch, the link), whose change ends the
+    chat it has had."""
     try:
-        return _prepare(spec, agent, cwd, shared)
+        return _prepare(spec, agent, shared, asker, grant)
     except Refused:
         raise
     except Exception as e:          # noqa: BLE001 -- no box, no agent
         raise Refused(f"its closed box could not be made ({type(e).__name__})") from None
 
 
-def _prepare(spec, agent, cwd, shared) -> Box:
+def _prepare(spec, agent, shared, asker="", grant="") -> Box:
     import paths
     exe = check()
     agent_id, person = spec["id"], str(Path.home())
@@ -693,22 +988,31 @@ def _prepare(spec, agent, cwd, shared) -> Box:
         raise Refused("Antigravity is not signed in; run agy once in a terminal")
     rules = dict(spec["settings"]["rules"])
     sets = ([rules] if rules else []) + ([{"paths.never": list(shared)}] if shared else [])
-    judge = _Judge(spec, sets, cwd)
+    judge = _Judge(spec, sets)
     writes = writes_to(spec, rules)
     reads = reads_from(spec, rules, writes)
 
     _private(paths.APP_AGENTS_DIR)
     _private(paths.APP_AGENTS_DIR / agent_id)
     home = _private(home_of(agent_id))
-    _sweep(agent_id, home)
+    _sweep(agent_id, home, asker)
+    made = _Made(home)
     tag = secrets.token_hex(6)
     _private(paths.RUNTIME_DIR)
     _private(paths.RUNTIME_DIR / "agy-box")
     room = _private(paths.RUNTIME_DIR / "agy-box" / tag)
-    stage = _private(home / f"stage-{tag}")
+    stage = _private(home / f"stage-{_owner(os.getpid())}-{tag}")
+    held, chat, chat_id = None, None, ""
     try:
+        if asker:
+            chat = _Chat(agent_id, asker)
+            held = chat.lock(5)
+            chat_id = chat.open(grant)
+        else:
+            held = made.lock(alone=False, wait_s=10)
+        kept_back = [] if asker else made.read()    # an asker's view is made of copies
         _guard_files(room, spec, agent.skills)
-        state = _private(home / "state")
+        state = _private((chat.folder if asker else home) / "state")
         b = _bwrap_base() + ["--size", str(SCRATCH_BYTES), "--tmpfs", person]
         for var, value in (("HOME", person), ("PATH", "/usr/bin"), ("LANG", "C.UTF-8"),
                            ("TERM", "dumb"), ("HTTPS_PROXY", "http://127.0.0.1:3128"),
@@ -726,9 +1030,9 @@ def _prepare(spec, agent, cwd, shared) -> Box:
             b += ["--bind", str(_private(state / kept)), f"{source}/{kept}"]
         for f in SIGN_IN:
             b += ["--ro-bind-try", f"{source}/{f}", f"{source}/{f}"]
-        b += ["--size", str(SCRATCH_BYTES), "--tmpfs", cwd]
+        b += ["--size", str(SCRATCH_BYTES), "--tmpfs", WORK]
         for name in OWN_FOLDERS:
-            b += ["--ro-bind", str(room / name), f"{cwd}/{name}"]
+            b += ["--ro-bind", str(room / name), f"{WORK}/{name}"]
         for name in ("ours", "skills", "net"):
             b += ["--ro-bind", str(_private(room / name)), f"{INSIDE}/{name}"]
 
@@ -744,29 +1048,38 @@ def _prepare(spec, agent, cwd, shared) -> Box:
 
             def refused(path, is_folder, write=write):
                 return judge.read(path) or (write and not is_folder and judge.change(path))
-            hidden = survey(folder, refused, clock) if os.path.isdir(real) else []
+            hidden = survey(folder, refused, clock) \
+                if os.path.isdir(real) and not (write and asker) else []
             hidden += [rel for rel in named_in(sets, folder)
                        if judge.read(os.path.join(folder, rel))]
+            hidden += [os.path.relpath(p, folder) for p in kept_back
+                       if p != folder and _under(p, folder)]
+            if write and asker:
+                made.copies(asker, folder, low, judge, clock)
             mask(up, hidden)
             for inner in (writes if not write else ()):
                 if _under(inner, folder):
                     (up / os.path.relpath(inner, folder)).mkdir(parents=True, exist_ok=True)
-            b += ["--overlay-src", real if os.path.isdir(real) else str(low)]
+            empty = not os.path.isdir(real) or (write and asker)
+            b += ["--overlay-src", str(low) if empty else real]
             if write:
                 b += ["--overlay", str(up), str(work), folder]
                 saves.append((folder, up))
             else:
                 b += ["--overlay-src", str(up), "--ro-overlay", folder]
-        b += ["--remount-ro", person, "--chdir", cwd, "--", "/usr/bin/python3", "-I",
+        b += ["--remount-ro", person, "--chdir", WORK, "--", "/usr/bin/python3", "-I",
               f"{INSIDE}/ours/agy_guard.py", "inner", f"{INSIDE}/ours/policy.json",
-              f"{INSIDE}/net/s", f"{cwd}/.agents/hooks.json", "--", exe, "acp"]
+              f"{INSIDE}/net/s", f"{WORK}/.agents/hooks.json", "--", exe, "acp"]
         _write(room / "job.json", json.dumps({"argv": b, "net": str(room / "net"),
                                               "hosts": list(HOSTS)}))
-        unit = f"{_unit_prefix(agent_id)}.{tag}"
+        unit = f"{_unit_of(agent_id, asker)}.{tag}"
         argv = _unit_argv(unit, RUNTIME_MAX_S) + [
             "/usr/bin/python3", "-I", os.path.realpath(__file__), "run", str(room / "job.json")]
-        return Box(unit, argv, room, stage, saves, judge, state / "brain")
+        return Box(unit, argv, room, stage, saves, judge, state / "brain",
+                   made, held, chat, chat_id, grant)
     except BaseException:
+        if held is not None:
+            os.close(held)
         _remove(room)
         _remove(stage)
         raise

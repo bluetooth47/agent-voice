@@ -1,30 +1,37 @@
 import QtQuick
 import qs.Commons
 
-// The one line saying whether an application agent is held to its rules or
-// only told them, for its card, its approval and the Crew map. Reads
-// `agent.held` and nothing else: Agent Voice's word, never the page's guess.
+// What holds an application agent whose program can't hold it to everything
+// (Antigravity), for its card, its approval and the Crew map: the top line,
+// and one short line that opens the whole text. Reads `agent.held` and nothing
+// else: Agent Voice's own words, never the page's. Draws nothing for any other
+// agent, and never says "enforced".
 //
-// `held.disclosure` is what its program cannot be held to (Antigravity): never
-// left out where this says what is held, and shown whole, word for word, with
-// `full` (beside Approve, and at the top of its page). Nothing in it is ever
-// called enforced.
+// `full`: the whole text at once, with nothing to open, where the person is
+// about to accept it.
 Column {
   id: line
 
   required property var s
   required property var agent
   property bool full: false
-  readonly property var held: agent && agent.held && typeof agent.held === "object" ? agent.held : null
-  readonly property string word: held === null ? "" : String(held.state)
-  readonly property string disclosure: held !== null && typeof held.disclosure === "string" ? held.disclosure : ""
+  property bool open: false
+  readonly property var held: agent && agent.held && typeof agent.held === "object" ? agent.held : ({})
+  function words(v) { return typeof v === "string" ? v : "" }
+  readonly property string brief: words(held.brief)
+  readonly property string disclosure: words(held.disclosure)
+  readonly property bool cannot: words(held.state) === "no" && !!agent && agent.state === "approved"
+  readonly property string top: cannot ? "It can't be held to its folders now, so it does not start" : words(held.line)
 
   width: parent ? parent.width : 0
   spacing: Style.space(4)
   visible: disclosure !== "" && agent.state !== "refused"
+  // Another agent's row in the same place starts closed.
+  readonly property string aid: agent && typeof agent.id === "string" ? agent.id : ""
+  onAidChanged: open = false
 
   Row {
-    visible: line.visible
+    visible: line.visible && line.top !== ""
     width: parent.width
     spacing: Style.space(6)
     AppText {
@@ -32,19 +39,27 @@ Column {
       s: line.s
       width: implicitWidth
       tone: "alert"
-      text: line.word === "no" && line.agent.state === "approved" ? "✕" : "▲"
+      text: line.cannot ? "✕" : "▲"
     }
     AppText {
       s: line.s
       width: parent.width - mark.width - parent.spacing
-      text: line.word === "no" && line.agent.state === "approved" ? "It can't be held now, so it does not start."
-            : line.full ? "Held to its folders. The rest is not held:"
-            : "Held to its folders only. It can read your Google sign-in and send out what it reads."
+      text: line.top
     }
+  }
+  TextLink {
+    visible: line.visible && !line.full
+    width: parent.width
+    wrapMode: Text.Wrap
+    text: (line.open ? "▾ " : "▸ ") + (line.brief || "What Antigravity can't be held to")
+    accessibleName: line.brief + (line.open ? " Hide the whole text" : " Show the whole text")
+    foreground: line.s.foreground
+    accent: line.s.accent
+    onActivated: line.open = !line.open
   }
   AppText {
     s: line.s
-    visible: line.full && text !== ""
+    visible: (line.full || line.open) && text !== ""
     text: line.disclosure
   }
 }

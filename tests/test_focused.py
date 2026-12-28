@@ -70,10 +70,13 @@ def test_the_brief_names_private_paths_and_an_unreadable_list_opens_nothing(tmp_
 
 class FakeBox:
     """A box as the adapter uses one, noting what is done with it."""
-    argv = ["the-box"]
+    argv, chat, chat_id = ["the-box"], None, ""
 
     def __init__(self, saved=(), not_saved=(), made=(), ends=True):
         self.log, self.got, self.ends = [], (list(saved), list(not_saved), list(made)), ends
+
+    def began_chat(self, chat_id):
+        pass
 
     def stop(self):
         self.log.append("stop")
@@ -94,7 +97,7 @@ def boxed(monkeypatch, **kw):
     import agy_sandbox
     made = []
 
-    def prepare(spec, agent, cwd, shared):
+    def prepare(spec, agent, shared, **asker):
         made.append(FakeBox(**kw))
         return made[-1]
     monkeypatch.setattr(agy_sandbox, "prepare", prepare)

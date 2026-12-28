@@ -82,6 +82,10 @@ from .listed_models import ListedModels, parse_agy
 MODELS = ListedModels("agy", ["agy", "models"], parse_agy)
 
 
+#: runtime.PERSON_CALLER, held equal by a test.
+PERSON = "=person"
+
+
 class Antigravity(Adapter):
     name = "agy"
     remembers = True          # --conversation <id>, verified across two turns
@@ -178,6 +182,18 @@ class Antigravity(Adapter):
         nothing here holds."""
         import focused
         return focused.DISCLOSURE
+
+    @staticmethod
+    def app_brief() -> str:
+        """The disclosure's one short line, for the card and the Crew map."""
+        import focused
+        return focused.BRIEF
+
+    @staticmethod
+    def app_line() -> str:
+        """The top line, of an agent that may start here."""
+        import focused
+        return focused.LINE
 
     def available(self) -> bool:
         return installed("agy")
@@ -322,6 +338,23 @@ class Antigravity(Adapter):
         except Exception:               # noqa: BLE001 -- the refusal stands without its reason
             return head
 
+    def _folder(self) -> str:
+        """The folder agy works in: in its box, for an application agent."""
+        if self._focus is None:
+            return self.cwd
+        import agy_sandbox
+        return agy_sandbox.WORK
+
+    #: The throwaway working folder a launch for an agent was given. Its box
+    #: has one in memory instead, so this one only has to go.
+    app_scratch = None
+
+    def _drop_scratch(self) -> None:
+        folder, self.app_scratch = self.app_scratch, None
+        if folder is not None:
+            from runtime import remove_app_work
+            remove_app_work(folder, None)
+
     def _focus_skills(self) -> list[tuple[str, str]]:
         """(name, folder) of each skill the approved manifest names: where
         its files, as this turn's check hashed them, are in the box."""
@@ -336,7 +369,22 @@ class Antigravity(Adapter):
             return out
         import focused
         return ([x for x in out if x[0] != "where"]
-                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self.cwd))])
+                + [("brief", focused.brief(self._focus.spec, self._focus_skills(), self._folder()))])
+
+    #: What allows this caller now besides the approval, as whoever launches
+    #: for one words it (the switch, the link): set before a turn. A change of
+    #: it starts a new chat.
+    call_grant: str = ""
+
+    def _asker(self) -> dict:
+        """Whose chat this turn is in, for agy_sandbox.prepare."""
+        if self.caller == PERSON:
+            return {}
+        from runtime import Config
+        at = [e.get("at") for e in Config()._values.get("appAgentApprovals") or ()
+              if isinstance(e, dict) and e.get("id") == self.named]
+        return {"asker": self.caller,
+                "grant": json.dumps([self.app_fingerprint, at, self.call_grant])}
 
     def _send_focused(self, text: str, session_id: str | None) -> Iterator[Chunk]:
         """An application agent's turn: in its closed box, or not at all. What
@@ -345,11 +393,10 @@ class Antigravity(Adapter):
         import agy_sandbox
         import focused
         box = None
-        did = self._did = focused.Did(self._focus.spec, self.cwd, self._focus_skills())
+        did = self._did = focused.Did(self._focus.spec, self._folder(), self._focus_skills())
         try:
             try:
-                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, self.cwd,
-                                          _shared_list())
+                box = agy_sandbox.prepare(self._focus.spec, self._focus.agent, _shared_list(), **self._asker())
             except agy_sandbox.Refused as e:
                 if not self._cancelled:
                     yield Chunk(error=f"nothing was started: {e}")
@@ -357,8 +404,12 @@ class Antigravity(Adapter):
             if self._cancelled:
                 return
             self._box = box
+            if box.chat is not None:
+                session_id = box.chat_id or None    # this asker's own, never one handed in
             done = None
             for chunk in self._send_acp(text, session_id):
+                if chunk.session_id:
+                    box.began_chat(chunk.session_id)
                 if chunk.done:
                     done = chunk        # said once what it wrote is in place
                 else:
@@ -377,6 +428,7 @@ class Antigravity(Adapter):
                 if box.ended():
                     box.close()
             focused.record(self.named, did.items(), words=_keeps_words())
+            self._drop_scratch()
 
     def send(self, text: str, session_id: str | None = None) -> Iterator[Chunk]:
         self._cancelled = False
@@ -486,6 +538,7 @@ class Antigravity(Adapter):
                 self._end(proc, signal.SIGTERM)
             except Exception:
                 pass
+        self._drop_scratch()
 
     def _end(self, proc, sig=signal.SIGKILL) -> None:
         """End `proc`, and with it the box it is only the client of: killing
@@ -567,13 +620,13 @@ class Antigravity(Adapter):
             # A chat agy no longer has (cleaned up, another account) starts
             # a new one rather than failing every turn after it.
             loaded = yield from call("session/load", {
-                "sessionId": session_id, "cwd": self.cwd, "mcpServers": []}, quiet=True)
+                "sessionId": session_id, "cwd": self._folder(), "mcpServers": []}, quiet=True)
             if loaded is not None:
                 sid = session_id
             elif self._cancelled or proc.poll() is not None:
                 return
         if sid is None:
-            made = yield from call("session/new", {"cwd": self.cwd, "mcpServers": []})
+            made = yield from call("session/new", {"cwd": self._folder(), "mcpServers": []})
             if made is None:
                 return
             sid = made.get("sessionId")

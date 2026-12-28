@@ -5,7 +5,7 @@ A program whose support table answers "focused: <what stands in for it>"
 person only, at Ask only, and only in a closed box (agy_sandbox.py). The box is
 the lock on files. This module is what goes with it:
 
-- `DISCLOSURE`: what the box cannot stop, in the words the person reads before
+- `LINE`, `BRIEF`, `DISCLOSURE`: what the box cannot stop, in the words the person reads before
   approving and wherever the page says what is held;
 - `brief(spec, skills, cwd)`: the approved manifest as standing instructions;
 - `Did`: what the program's own stream says a turn did, kept per agent
@@ -52,6 +52,11 @@ DISCLOSURE = (
     "it is connected to Google, so anything it can read could be sent out through Google.\n\n"
     "Which tools it uses is checked by Antigravity itself. If that check does not load, it may "
     "run commands, still inside the box.")
+
+#: The top line, in place of "Its rules are enforced", and the one short line
+#: for its card and the Crew map, which opens DISCLOSURE (the person's words).
+LINE = "Held to its folders only"
+BRIEF = "It can read your Google sign-in, and what it reads could be sent out through Google."
 
 ITEMS_MAX = 40          # kept per agent
 WHAT_MAX = 200          # characters of what each touched

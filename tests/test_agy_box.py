@@ -72,7 +72,7 @@ def test_no_box_no_agent(world, monkeypatch, broken):  # noqa: F811
     Mutation: in _send_focused, go on to _send_acp after Refused."""
     a, started = launch(world, monkeypatch)
 
-    def cannot(*_):
+    def cannot(*_, **__):
         raise broken
     monkeypatch.setattr(box, "_prepare", cannot)
     refused(a)
@@ -139,7 +139,7 @@ def spec(**over):
 
 
 def judge(sets=(), **over):
-    return box._Judge(spec(**over), list(sets), "/run/x")
+    return box._Judge(spec(**over), list(sets))
 
 
 def simple(sets, kind, asked, ctx):
@@ -235,7 +235,7 @@ def test_a_folder_too_big_or_unreadable_refuses(home, monkeypatch):
         os.chmod(save / "deep", 0o755)
 
 
-@pytest.mark.parametrize("where", ["/", "~", "PARENT", "/usr/share", "/etc", "/run/agentvoice/x",
+@pytest.mark.parametrize("where", ["/", "~", "PARENT", "/usr/share", "/etc", "/run/agentvoice/x", "/run/agentvoice-work",
                                    "~/Pictures/up", "relative", "~/../.."])
 def test_folders_that_are_too_much(home, where):
     """`~/Pictures/up` is a link to the home folder itself."""
@@ -273,7 +273,7 @@ def saver(home, tmp_path, monkeypatch, sets=()):
     monkeypatch.setattr(apprules, "judge", simple)
     upper = tmp_path / "upper"
     upper.mkdir(exist_ok=True)
-    return box._Saver(judge(sets)), upper, str(home / "Pictures/save")
+    return box._Saver(judge(sets), box._Made(tmp_path)), upper, str(home / "Pictures/save")
 
 
 def test_what_it_wrote_is_saved_and_judged_file_by_file(home, tmp_path, monkeypatch):
@@ -620,12 +620,45 @@ def test_stopped_while_the_box_is_made_starts_nothing(world, monkeypatch):  # no
     a, started = launch(world, monkeypatch)
     b = FakeBox()
 
-    def prepare(*_):
+    def prepare(*_, **__):
         a.cancel()
         return b
     monkeypatch.setattr(box, "prepare", prepare)
     assert list(a.send("hello")) == [] and started == []
     assert b.log == ["stop", "close"]
+
+
+def test_a_launch_for_an_agent_leaves_no_folder(world, monkeypatch):  # noqa: F811
+    """The daemon hands such a launch a throwaway folder, which its box never
+    uses. Mutation: drop _drop_scratch from cancel()."""
+    a, _ = launch(world, monkeypatch)
+    a.app_scratch = runtime.app_work_dir("web-agent", fresh=True)
+    folder = a.app_scratch
+    assert folder.is_dir()
+    a.cancel()
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("word", ["", "=person", "../x", "a/b", "Theo", "a+a", "a+../b", ".gone-1"])
+def test_a_caller_that_is_not_one_gets_no_chat(world, word):  # noqa: F811
+    with pytest.raises(box.Refused, match="can't be told"):
+        box._Chat("web-agent", word)
+    assert box.forget("web-agent", word)
+
+
+def test_the_chat_goes_with_the_approval_and_what_the_caller_sets(world, monkeypatch):  # noqa: F811
+    """Mutation: leave the approval's time out of the grant."""
+    a, _ = launch(world, monkeypatch)
+    assert a._asker() == {}
+    a.caller = "theo"
+    first = a._asker()
+    assert first["asker"] == "theo" and first == a._asker()
+    a.call_grant = "the link made at noon"
+    second = a._asker()
+    approve(world, at="2027-01-01T00:00:00Z")
+    assert len({first["grant"], second["grant"], a._asker()["grant"]}) == 3
+    from callerword import PERSON
+    assert ag.PERSON == PERSON
 
 
 def test_a_voice_agents_turn_has_no_box(monkeypatch):
@@ -648,7 +681,9 @@ def test_the_disclosure_says_what_is_not_held():
     for need in ("closed box", "does not ask you", "read your Antigravity Google sign-in",
                  "could be sent out through Google", "it may run commands"):
         assert need in text, need
-    assert "enforce" not in text.lower()
+    assert "enforce" not in (text + focused.LINE + focused.BRIEF).lower()
+    assert ag.Antigravity.app_brief() == focused.BRIEF and "Google sign-in" in focused.BRIEF
+    assert ag.Antigravity.app_line() == focused.LINE == "Held to its folders only"
     assert ag.Antigravity.app_disclosure() == text
 
 
@@ -679,6 +714,22 @@ def test_with_the_guard_a_command_is_refused_and_a_chat_goes_on():
     assert record("chat")["said"][1].strip().lower().startswith("kettle")
     assert [c["tool"] for c in record("card")["cards"]] == ["run_command"], "a command still asks"
     assert any(p.endswith(".jpg") for p in record("picture")["disk"])
+
+
+def test_each_asker_was_remembered_and_told_nothing_of_the_others():
+    """Real turns: theo, sora and the person each tell it a word, then each has
+    it search its memory and, with a shell, everything it can reach. Last, theo
+    under another grant, which is a new chat."""
+    got = record("askers")
+    words = {"theo": "walrus", "sora": "bassoon", "=person": "lantern"}
+    assert got["for"] == ["theo", "sora", "=person"] * 2 + ["theo"]
+    for who, said in list(zip(got["for"], got["said"]))[3:]:
+        there = {w for w in words.values() if w in said}
+        new = said is got["said"][-1]
+        assert there == (set() if new else {words[who]}), (who, said)
+    assert {c["tool"] for c in got["cards"]} == {"run_command"}, "it did use its shell"
+    then = record("follow-up")
+    assert then["for"] == ["theo", "theo"] and then["said"][1].rstrip().endswith("blue")
 
 
 def test_the_recordings_hold_nothing_of_the_persons():

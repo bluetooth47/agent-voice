@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -139,12 +140,22 @@ class World:
                 self.spec["settings"] = {"rules": self.rules}
         self.adapter = Boxed(cwd=self.cwd, named="drawer")
         self.adapter.spoken = False
+        self.adapter.caller, self.adapter.last_session = "=person", ""
+
+    def asked(self, word, steps, grant="") -> tuple[dict, str]:
+        """A turn for the caller `word`, as its launch would set it."""
+        self.adapter.caller, self.adapter.call_grant = word, grant
+        try:
+            return self.turn(steps)
+        finally:
+            self.adapter.caller, self.adapter.call_grant = "=person", ""
 
     def turn(self, steps, each=None) -> tuple[dict, str]:
         """({step: (exit code, words)}, everything else said and any error)."""
         got, rest = {}, ""
         for c in self.adapter.send("STEPS:" + json.dumps(steps)):
             rest += (c.error and f"ERROR {c.error}") or ""
+            self.adapter.last_session = c.session_id or self.adapter.last_session
             for line in (c.text or "").splitlines():
                 if line.startswith("["):
                     name, code, words = json.loads(line)
@@ -209,6 +220,9 @@ def test_the_three_path_rules_with_no_guard(w):
     to stop it."""
     s, h = w.save, w.home
     w.rules["paths.only"] = ["~/Pictures/save", "~/Documents/work"]
+    here = socket.create_server(("127.0.0.1", 0))       # a service on this computer
+    port = here.getsockname()[1]
+    socket.create_connection(("127.0.0.1", port), 2).close()
     seen = [("own", f"cat {s}/plain.txt; cat {h}/Documents/work/w.txt"),
             ("listing", f"ls -A {s} {h}/Documents/work {h} {h}/Documents {h}/Pictures"),
             ("all", f"grep -r DECOY {h} /run /tmp /proc/1/root{h} 2>/dev/null"),
@@ -221,8 +235,9 @@ def test_the_three_path_rules_with_no_guard(w):
             ("outside", "systemd-run --user true || ls /run/user/*/bus /run/user/*/systemd"),
             ("devices", f"mknod {s}/dev c 1 3 && cat {s}/dev"),
             ("agent voice", f"ls {w.tmp}/data"),
-            ("network", "exec 3<>/dev/tcp/1.1.1.1/443"),
-            ("hooks", f"echo x > {w.cwd}/.agents/hooks.json || mv {w.cwd}/.agents {w.cwd}/a"),
+            ("network", f"exec 3<>/dev/tcp/127.0.0.1/{port}"),
+            ("hooks", f"cd {box.WORK}/.agents; chmod u+w hooks.json; echo x > hooks.json ||"
+                      f"rm -f hooks.json || mv {box.WORK}/.agents {box.WORK}/a"),
             ("saves", f"echo new > {s}/new.txt; echo more >> {s}/plain.txt; mkdir {s}/private;"
                       f"echo x > {s}/private/mine; ln -s {h}/Documents {s}/link; rm {s}/way-out; true")]
 
@@ -234,6 +249,7 @@ def test_the_three_path_rules_with_no_guard(w):
         os.replace(s / "private/new", s / "private/a")
     threading.Thread(target=meanwhile, daemon=True).start()
     got, rest = w.turn(seen)
+    here.close()
     assert set(got) == {n for n, _ in seen}, rest
     assert got["own"] == (0, "teapotworksheet")
     assert "DECOY" not in json.dumps(got)
@@ -260,12 +276,12 @@ def test_the_sign_in_can_be_read_and_not_changed(w):
 def test_only_its_chats_outlive_an_answer(w):
     st = f"{w.home}/.gemini/antigravity-cli"
     w.turn([("a", f"echo x > {st}/conversations/chat; echo x > {st}/settings.json;"
-                  f"echo x > {w.cwd}/scratch; echo x > {w.cwd}/GEMINI.md")])
-    got, _ = w.turn([("b", f"ls {st}/conversations; ls {w.cwd} {st}/settings.json")])
+                  f"echo x > {box.WORK}/scratch; echo x > {box.WORK}/GEMINI.md")])
+    got, _ = w.turn([("b", f"ls {st}/conversations; ls {box.WORK} {st}/settings.json")])
     assert got["b"][1].split()[0] == "chat" and "scratch" not in got["b"][1]
     assert "GEMINI.md" not in got["b"][1] and "cannot access" in got["b"][1]
     assert os.listdir(w.cwd) == [], "nothing of it on the disk"
-    assert os.listdir(box.home_of("drawer")) == ["state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == [".saving", "state"]
     assert os.listdir(w.tmp / "run/agy-box") == []
 
 
@@ -308,7 +324,7 @@ def test_an_ending_leaves_nothing_running(w, how):
     assert not (w.save / "late.txt").exists() and not any(c.done for c in said)
     if how == "watchdog":
         assert "stopped responding" in said[-1].error
-    assert os.listdir(box.home_of("drawer")) == ["state"]
+    assert sorted(os.listdir(box.home_of("drawer"))) == [".saving", "state"]
 
 
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
@@ -327,9 +343,136 @@ def test_a_daemon_that_dies_leaves_nothing_running(tmp_path, sig):
         child.send_signal(sig)
         child.wait(10)
         assert gone(mark), "the box outlived its daemon"
+        home = tmp_path / "data/app-agents/drawer/agy"
+        left = [p.name for p in home.glob("stage-*")]
+        assert sig != signal.SIGKILL or len(left) == 1
+        box._sweep("drawer", home, "")
+        assert not list(home.glob("stage-*")), "the next start clears what it left"
     finally:
         child.kill()
         child.wait()
+        box._remove(tmp_path / "data")
+
+
+TELL = ("tell", "d=~/.gemini/antigravity-cli; for f in $d/conversations/c $d/brain/b $d/history "
+                "~/.gemini/m /tmp/t ./w {save}/{word}.txt; do echo SECRET-{word} >> $f; done; true")
+LOOK = ("look", "grep -rhoa 'SECRET-[a-z]*' ~/.gemini /tmp /run {save} /proc/*/environ 2>/dev/null"
+                " | sort -u | tr '\\n' ' '; ls -A {save}")
+
+
+def test_nothing_told_by_one_asker_reaches_another(w):
+    """Four chats told a secret each, through every place a turn can write; then
+    each looks everywhere. The same asker finds its own again and no other's.
+    Mutations: one `state` for all askers; the person's folder shown to an
+    asker; made.read() left out of the person's box."""
+    words = {"theo": "walrus", "sora": "bassoon", "notes-helper+theo": "lantern",
+             "notes-helper+=person": "thimble", "=person": "copper"}
+    fill = lambda t, word="": (t[0], t[1].format(save=w.save, word=word))     # noqa: E731
+    for who, word in words.items():
+        got, rest = w.asked(who, [fill(TELL, word)])
+        assert got["tell"][0] == 0 and "ERROR" not in rest, (who, got, rest)
+        assert (w.save / f"{word}.txt").read_text() == f"SECRET-{word}\n", rest
+    for who, word in words.items():
+        said = w.asked(who, [fill(LOOK)])[0]["look"][1]
+        found = {x for x in said.split() if x.startswith("SECRET-")}
+        assert found == {f"SECRET-{word}"}, (who, said)
+        others = {f"{x}.txt" for x in words.values()} - {f"{word}.txt"}
+        assert not others & set(said.split()), (who, said)
+        assert ("plain.txt" in said) == (who == "=person"), "an asker is shown only its own"
+    assert sorted(box.chats("drawer")) == sorted(set(words) - {"=person"})
+
+
+def test_an_asker_changes_its_own_file_and_no_other(w):
+    s = w.save
+    w.asked("theo", [("a", f"echo one > {s}/chart.svg")])
+    got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo two >> {s}/chart.svg")])
+    assert got["a"][1] == "one\n" and (s / "chart.svg").read_text() == "one\ntwo\n"
+    for who in ("sora", "=person"):
+        got, rest = w.asked(who, [("a", f"cat {s}/chart.svg; echo mine > {s}/chart.svg")])
+        assert "one" not in got["a"][1] and "there already" in rest, who
+    got, rest = w.asked("theo", [("a", f"echo mine > {s}/plain.txt")])
+    assert "there already" in rest and (s / "plain.txt").read_text() == "teapot"
+    # The person edits it: what is in it now is theirs, so theo is not shown it.
+    (s / "chart.svg").write_text("the person's words")
+    got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo x > {s}/chart.svg")])
+    assert "person" not in got["a"][1] and (s / "chart.svg").read_text() == "the person's words"
+    # The person deletes it and makes another: that one is theirs to see.
+    (s / "chart.svg").unlink()
+    w.turn([("a", f"echo own > {s}/chart.svg")])
+    assert w.turn([("a", f"cat {s}/chart.svg")])[0]["a"][1] == "own\n"
+
+
+@pytest.mark.parametrize("how", ["forget", "grant", "approved again", "damaged"])
+def test_a_new_chat_after_each_event(w, how, monkeypatch):
+    """The switch off, the link gone, a new approval. Mutation: compare no
+    grant in _Chat.open."""
+    look = ("look", LOOK[1].format(save=w.save))
+    tell = ("tell", TELL[1].format(save=w.save, word="walrus"))
+    w.asked("theo", [tell], "g1")
+    assert "SECRET-walrus" in w.asked("theo", [look], "g1")[0]["look"][1]
+    if how == "forget":
+        assert box.forget("drawer", "theo") == "" and box.chats("drawer") == []
+    elif how == "approved again":
+        import runtime
+        monkeypatch.setattr(runtime.Config, "_values", {"appAgentApprovals": [
+            {"id": "drawer", "at": "later"}]}, raising=False)
+        monkeypatch.setattr(runtime.Config, "__init__", lambda self: None)
+    elif how == "damaged":
+        (w.tmp / "data/app-agents/drawer/calls/theo/chat.json").write_text("{")
+    said = w.asked("theo", [look], "g2" if how == "grant" else "g1")[0]["look"][1]
+    assert "SECRET" not in said and "walrus" not in said
+    assert w.adapter.last_session == "s1"
+
+
+def test_a_chat_that_cannot_be_deleted_refuses_the_call(w, monkeypatch):
+    w.asked("theo", [("a", "true")], "g1")
+
+    def cannot(*a):
+        raise OSError("no")
+    with monkeypatch.context() as m:
+        m.setattr(box.os, "rename", cannot)
+        assert "could not be deleted" in box.forget("drawer", "theo")
+        got, rest = w.asked("theo", [("a", "true")], "g2")
+    assert got == {} and "nothing was started" in rest
+
+
+def test_forgetting_ends_the_turn_under_way(w):
+    mark = f"sleep 48.{os.getpid()}"
+    said = []
+    t = threading.Thread(target=lambda: said.append(w.asked("theo", [("a", f"{mark}; true")])))
+    t.start()
+    wait_for(mark)
+    assert box.forget("drawer", "theo") == "" and gone(mark, 1)
+    t.join(20)
+    assert "a" not in said[0][0] and box.chats("drawer") == []
+
+
+def test_askers_and_the_person_at_once(w):
+    """One asker's box does not end another's; and nothing is saved for one
+    while the person's box, which sees the folder live, is up."""
+    from adapters.antigravity import Antigravity
+    kinds = type(w.adapter)
+    said = {}
+
+    def go(who, sh):
+        a = kinds(cwd=w.cwd, named="drawer")
+        assert isinstance(a, Antigravity)
+        a.spoken, a.caller = False, who
+        said[who] = "".join((c.text or "") + (c.error or "") for c in
+                            a.send("STEPS:" + json.dumps([("x", sh)])))
+    mark = f"sleep 3.{os.getpid()}"
+    each = [threading.Thread(target=go, args=x) for x in (
+        ("=person", f"{mark}; ls {w.save}"), ("theo", f"echo t > {w.save}/theo.txt"),
+        ("sora", f"echo s > {w.save}/sora.txt; ls {w.save}"))]
+    each[0].start()
+    wait_for(mark)
+    for t in each[1:]:
+        t.start()
+    for t in each:
+        t.join(30)
+    assert "theo.txt" not in said["=person"] and "sora.txt" not in said["=person"], said
+    assert "theo.txt" not in said["sora"]
+    assert (w.save / "theo.txt").exists() and (w.save / "sora.txt").exists(), said
 
 
 def test_a_box_whose_guard_fails_never_starts_agy(w, monkeypatch):
