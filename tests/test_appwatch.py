@@ -1343,15 +1343,22 @@ def test_an_error_after_switched_off_done_words_is_still_told(w):
     assert told(w) == ["build: the window now shows words you asked about"]
 
 
-def test_a_writer_that_knows_the_file_by_another_path_is_seen(w, tmp_path):
+def test_a_writer_that_knows_the_file_by_another_path_is_seen(w, monkeypatch):
+    import appwatch_local as local
+    # The check of the rules has 5 s on a thread of its own; a loaded machine
+    # can use them up, and the watch then pauses, which is not what this is about.
+    monkeypatch.setattr(local, "bounded", lambda key, fn, seconds=5: fn())
     f = w.home / "out.bin"
     f.write_text("x")
     os.link(f, w.home / "other-name")
     item = add(w, "file", str(f))
     what(w, item)
     with (w.home / "other-name").open("a"):
+        assert local.writing(local.open_files(), local.signature(str(f)))
         look(w), look(w, 90), look(w)
-        assert told(w) == []
+        assert told(w) == [], status(item)
+    look(w)
+    assert told(w) == ["out.bin: was already there and is not changing"], status(item)
 
 
 def test_a_session_closed_for_good_is_not_looked_at_again(w, monkeypatch):
@@ -1397,3 +1404,36 @@ def test_a_local_command_before_closing_leaves_the_turn_finished(w, seen):
     w.run.failing.clear()
     look(w, 700)
     assert told(w)[-1] == "Fix the build: finished its turn"
+
+
+def test_the_shared_list_is_the_one_every_agent_is_held_to(w, monkeypatch):
+    """What `never_touch` says counts, an entry kept after it left shell.json included."""
+    import runtime
+    (w.home / "kept").write_text("a")
+    item = add(w, "file", "~/kept")
+    what(w, item)
+    monkeypatch.setattr(runtime.Config, "never_touch", lambda self: (["~/kept"], ""))
+    look(w), look(w, 90)
+    assert status(item)["state"].startswith("paused") and told(w) == ["Something needs you"]
+    monkeypatch.setattr(runtime.Config, "never_touch", lambda self: ([], "it can't be read"))
+    look(w)
+    assert "can't be used" in status(item)["state"]
+
+
+def test_a_file_watch_is_held_to_the_rules_of_whoever_asked(w, monkeypatch):
+    import apprules
+    import appwatch_local
+    import runtime
+    real, asked = apprules.sets_for, []
+    monkeypatch.setattr(apprules, "sets_for",
+                        lambda cfg, spec, word: asked.append(word) or real(cfg, spec, word))
+    agents = {"helper": {"kind": "app"}, "theo": {"kind": "voice"}}
+    cfg = runtime.Config()
+    monkeypatch.setattr(cfg, "agent_by_id", agents.get)
+    assert appwatch_local.caller_word(cfg, "main") == "main"
+    assert [appwatch_local.caller_word(cfg, by) for by in ("you", "helper", "theo")] == [
+        "=person", "helper+=person", "theo"]
+    with pytest.raises(appwatch_local.Pause):
+        appwatch_local.caller_word(cfg, "gone")
+    add(w, "file", "~/asked")
+    assert asked[-1] == "=person"
