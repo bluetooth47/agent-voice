@@ -1125,7 +1125,9 @@ def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_t
 
 
 def test_what_a_program_cannot_be_held_to_is_whole_beside_approve_and_at_the_top():
-    assert "AppHeldLine { visible: card.canApprove; s: card.s; agent: card.a; full: true;" in APPROVAL
+    assert "AppHeldLine { id: heldWhole; visible: card.canApprove; s: card.s; agent: card.a; full: true;" in APPROVAL
+    # And drawn here where that line draws nothing.
+    assert "heldWhole.implicitHeight === 0 && card.a.held ? card.page.plain(card.a.held.disclosure)" in APPROVAL
     assert "agent: hero.a; full: true;" in UI["AppHero.qml"]
     assert "full" not in SRC[SRC.index("AppHeldLine {"):].split("}")[0]
     # Approving never carries the switch over from the entry before it.
