@@ -907,6 +907,32 @@ def test_8_a_write_over_somebody_elses_is_not_made(world, monkeypatch):
     assert hold.recorded_entry("file-agent") is None
 
 
+def test_a_small_change_before_the_first_yes_confirms_nothing_beside_it(world):
+    """The page leaves the rest of a saved entry as it is there, forged or not,
+    so all of it rests on the changed field alone being the person's."""
+    pins = {"mcp:forged": "on:" + "a" * 32}
+    h.put(world, "file-agent")
+    forge_choices(world, "file-agent")
+    h.approve(world, "file-agent", detected=pins)
+    h.write(world, voiceAgents=theo(world, level="trusted", tools={"browser": "on"}))
+    _break("gone")
+    for change in ({"listen": False}, {"model": "opus"}, {"level": "ask"}):
+        e = world.values["appAgentApprovals"][0]
+        save(world, appAgentApprovals=[{**e, **change}])
+        assert launch(world, "file-agent").why == hold.WAITING
+        said = {r["label"]: r["now"] for r in waiting() if r["app"]}
+        assert said["Tools found here"] == "Server forged"
+        assert said["Approval"] == ("Ask first" if "level" in change else "Edits")
+        assert hold.recorded_entry("file-agent") is None, "there is no approval for it to be part of"
+    # A voice agent the same way: the level picked is recorded, its tool is not.
+    save(world, voiceAgents=[{**theo(world)[0], "voice": "x"}])
+    assert not any("theo" in i for i in hold.load()["grants"])
+    save(world, voiceAgents=[{**theo(world)[0], "level": "edits"}])
+    got = {i: v for i, v in hold.load()["grants"].items() if "theo" in i}
+    assert got == {"level:theo": ["claude", "edits"]}
+    assert {"agent:theo", "tool:theo:browser"} <= ids() and "level:theo" not in ids()
+
+
 def test_9_a_deleted_record_takes_no_limit_with_it(world):
     save(world, voiceAgents=theo(world, notesWrite="deny", chatSearch="off"), crewQuarantine=["theo"],
          mainNotesWrite="deny")
