@@ -207,7 +207,7 @@ Column {
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
-    if (page.waitWhy() !== "" && !(leaving === true && page.unsent("appAgentApprovals"))) return page.waitWhy()
+    if (page.waitWhy() !== "" && !(leaving === true && page.sending("appAgentApprovals"))) return page.waitWhy()
     if (target !== undefined && !list.some(function(e) { return e.id === target }))
       return "That agent is not shown as approved right now, so nothing is written."
     if (listBytes(list) > page.hardBytes)
@@ -236,8 +236,13 @@ Column {
   // from it while the write is still queued.
   function unsent(key) {
     var t = page.s.store
-    return (!!t.pending && t.pending[key] !== undefined) || (!!t.inFlight && t.inFlight.key === key)
-           || (t.queue || []).some(function(q) { return q.key === key })
+    return page.sending(key) || (!!t.pending && t.pending[key] !== undefined)
+  }
+  // Still to be written, or being written: not yet anything another window
+  // could have answered with a revoke.
+  function sending(key) {
+    var t = page.s.store
+    return (!!t.inFlight && t.inFlight.key === key) || (t.queue || []).some(function(q) { return q.key === key })
   }
   function settleApproval() {
     var w = page.settling
