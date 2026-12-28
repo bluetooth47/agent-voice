@@ -598,9 +598,8 @@ def test_the_cards_chain_is_the_caller_word(world, monkeypatch, card_desk):
                                                             chain=["sora"]), {"sora": "Sora"})
     assert collab.read_origin("file-agent")
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     assert hook.decide("Write", {"file_path": index(world)}, SID)[0] == "deny"
-    t.join(5)
     assert seen["chain"] == "for Theo, for you"
     assert seen["chain"] == collab.chain_text([{"id": "theo", "label": "Theo"}])
     assert (seen["who"], seen["label"], seen["caller"]) == ("file-agent", "File agent", "theo")
@@ -626,18 +625,16 @@ def test_for_the_person_the_chain_is_empty_whatever_the_origin_file_says(world, 
     collab.write_origin("file-agent", types.SimpleNamespace(id="t1", kind="delegate",
                                                             chain=["theo"]), {"theo": "Theo"})
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook.decide("Write", {"file_path": index(world)}, SID)
-    t.join(5)
     assert seen["chain"] == "" and seen["caller"] == "=person"
 
 
 def test_the_main_agent_as_caller_is_named_by_its_name(world, monkeypatch, card_desk):
     file_agent(world, monkeypatch, caller="main", level="ask")
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook.decide("Write", {"file_path": index(world)})
-    t.join(5)
     assert seen["chain"] == "for Hazel, for you"
 
 
@@ -657,9 +654,8 @@ def test_voice_agents_keep_the_origin_files_chain(world, monkeypatch, card_desk)
     collab.write_origin("theo", types.SimpleNamespace(id="t1", kind="delegate", chain=["sora"]),
                         {"sora": "Sora"})
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook.decide("Bash", {"command": "ls"})
-    t.join(5)
     assert seen["chain"] == "for Sora, for you" and seen["caller"] == ""
 
 
@@ -925,9 +921,8 @@ def test_two_callers_sharing_a_label_are_told_apart(world, monkeypatch, card_des
     # The hook words it the same, and so does the card on screen.
     file_agent(world, monkeypatch, caller="theo-2", level="ask")
     seen: dict = {}
-    t = cardhelp.answer_after(card_desk, 0.0, "deny", seen=seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hook.decide("Write", {"file_path": index(world)})
-    t.join(5)
     assert seen["chain"] == "for theo (theo-2), for you"
     assert hook._caller_chain(hook._app_gate()) == seen["chain"]
 

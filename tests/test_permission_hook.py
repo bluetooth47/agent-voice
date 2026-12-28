@@ -221,7 +221,7 @@ def test_the_prompt_says_when_it_truncated(monkeypatch, card_desk):
     """`echo ok` + 400 spaces + `; rm -rf ~/work` displayed as `echo ok`."""
     monkeypatch.setattr(hook, "TIMEOUT", 0.3)
     seen = {}
-    cardhelp.peek(card_desk, seen)
+    cardhelp.answer_when_up(card_desk, "deny", seen=seen)
     hidden = "echo ok" + " " * 400 + "; rm -rf ~/work"
     hook.decide("Bash", {"command": hidden})
     assert seen["truncated"] == len(hidden) - 400
