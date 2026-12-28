@@ -189,10 +189,23 @@ def claude_version() -> str:
         return ""
 
 
+def _of_adapter(program: str, name: str, failed: str) -> str:
+    """What the program's own adapter says by `name`; "" when it has no such
+    thing to say, `failed` when it can't be had."""
+    try:
+        import adapters
+        say = getattr(adapters.REGISTRY.get(program), name, None)
+        said = "" if say is None else say()
+        return said if isinstance(said, str) else failed
+    except Exception:  # noqa: BLE001 -- not known is never "no problem"
+        return failed
+
+
 def version_problem(program: str) -> str:
-    """Why this program's version is not the one its guard was tested on."""
+    """Why no application agent can be held on this program here now: another
+    version than its guard was tested on, or (Antigravity) no closed box."""
     if program != "claude":
-        return ""           # its own adapter holds its version, at launch
+        return _of_adapter(program, "app_problem", "whether it can be held here can't be told")
     from adapters.claude_code import ClaudeCode
     got = claude_version()
     if got and got == ClaudeCode.APP_RECORDED_CLI:
@@ -229,9 +242,12 @@ class Reporter:
         if fresh:
             choices.why = "it has no saved choices yet"
         rules = self._rules(page, state, why, choices, backend)
+        # With no rule of its own too: the launch refuses it on a version its
+        # guard was not tested on, or where no closed box can be made.
+        problem = self._problem(backend["program"]) if state != "refused" else ""
         ready = self._ready(state, why, choices, backend, start_why
-                            or next((r["why"] for r in rules if r["why"]), ""))
-        held = self._held(state, rules, backend, ready)
+                            or next((r["why"] for r in rules if r["why"]), "") or problem)
+        held = self._held(state, rules, backend, ready, problem)
         out = {
             "format": 2 if two else 1,
             "about": text.get("about", text.get("job", "")),
@@ -246,7 +262,8 @@ class Reporter:
                         "values": choices.values if self.page else {},
                         "misfit": choices.misfit if self.page else
                         [{"key": x["key"], "why": "it no longer fits"} for x in choices.misfit]},
-            "items": None, "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
+            "askAnyway": self._ask_anyway(agent, entry, choices, backend, state),
+            "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
         if self.page and page is not None:
             services = {}
             if any(p["part"] in ("status", "job-list") for p in appsettings.parts_of(page)):
@@ -259,6 +276,13 @@ class Reporter:
             import appactivity
             out["last"] = appactivity.read(agent.id)
         return out
+
+    def _ask_anyway(self, agent, entry, choices, backend, state) -> dict | None:
+        """The digest is what turns it on, so only the page is given it."""
+        if state == "refused" or not backend["focused"]:
+            return None
+        on, digest, why, _ = appagents.ask_anyway(agent, entry, choices)
+        return {"on": on, "digest": digest if self.page else "", "why": why}
 
     @staticmethod
     def _ready(state, why, choices, backend, start_why) -> dict:
@@ -285,28 +309,43 @@ class Reporter:
             if not not_held and not backend["ok"]:
                 not_held = backend["why"] or "its program cannot run it"
             if not not_held:
-                not_held = self._once(f"version {program}", lambda: version_problem(program))
+                not_held = self._problem(program)
             out.append({"key": part["key"], "rule": rule, "label": part["label"],
                         "held": "no" if not_held else "enforced", "why": not_held})
         return out
 
-    def _held(self, state, rules, backend, ready) -> dict:
+    def _problem(self, program: str) -> str:
+        return self._once(f"version {program}", lambda: version_problem(program))
+
+    def _held(self, state, rules, backend, ready, problem="") -> dict:
         program = backend["program"]
-        shared_held = "enforced" if state != "refused" and appagents.rule_answer(
+        shared_held = "enforced" if state != "refused" and not problem and appagents.rule_answer(
             program, "paths.never") == appagents.ENFORCED else "told"
         if state == "refused":
             got, why = "no", "it is refused"
-        elif rules:
-            why = next((r["why"] for r in rules if r["held"] != "enforced"), "")
-            got = "no" if why or backend["focused"] else "enforced"
+        elif any(r["held"] != "enforced" for r in rules):
+            got, why = "no", next((r["why"] for r in rules if r["why"]), "")
+        elif backend["focused"] and problem:
+            got, why = "no", problem
         elif backend["focused"] and backend["ok"]:
             said = appagents.PROGRAM_SAID.get(program, program)
-            got, why = "told", f"{said} is told its rules; nothing holds it to them"
+            got, why = "told", (
+                f"{said}'s closed box holds it to its folders; the rest it is told"
+                if shared_held == "enforced" else
+                f"{said} is told its rules; nothing holds it to them")
         else:
             got, why = "enforced", ""
-        if got == "enforced" and not ready["ok"]:
+        # One not approved yet still says what it would be told; one that is, and
+        # can't start, is held to nothing.
+        if not ready["ok"] and (got == "enforced" or (got == "told" and state == "approved")):
             got, why = "no", ready["why"]
-        return {"state": got, "why": why, "shared": shared_held}
+        # The adapter's own words, for the person to read before approving.
+        unread = "What this program can't be held to can't be read now."
+        said = {key: "" if state == "refused" or (key == "line" and not ready["ok"])
+                else self._once(f"{name} {program}", lambda n=name, f=failed: _of_adapter(program, n, f))
+                for key, name, failed in (("line", "app_line", ""), ("brief", "app_brief", unread),
+                                          ("disclosure", "app_disclosure", unread))}
+        return {"state": got, "why": why, "shared": shared_held, **said}
 
     def _items(self, agent_id, page, services, state) -> dict | None:
         job = appsettings.does_part(page, "watch.list")
@@ -353,13 +392,26 @@ def _began(at: str) -> int:
     return int(time.time() - age) if age < 1e10 else 0
 
 
+#: What an agent that opens files but has no index is not able to do on Claude
+#: Code, where the search tools are kept from it (the contract, section 4).
+NO_LOOKING = "Here it opens files you point it at. It doesn't look round folders."
+
+
+def _limits(m, two: bool, state: str, backend: dict) -> list[str]:
+    """What it can't do on the program it runs on, in plain lines."""
+    if not two or state == "refused" or backend["program"] != "claude":
+        return []
+    return [NO_LOOKING] if "read" in m["tools"] and "index" not in m["tools"] else []
+
+
 def _status(page, services) -> dict:
     out = {}
     for part in appsettings.parts_of(page):
         if part["part"] == "status":
             s = services.get(part["does"])
             s = s if isinstance(s, dict) else {"problem": "This Agent Voice has no file index yet."}
-            out[part["key"]] = {"text": appsettings.plain_label(s.get("text") or ""),
+            out[part["key"]] = {"label": appsettings.plain_label(s.get("label") or ""),
+                                "text": appsettings.plain_label(s.get("text") or ""),
                                 "busy": s.get("busy") is True,
                                 "problem": appsettings.plain_label(s.get("problem") or "")}
     return out
