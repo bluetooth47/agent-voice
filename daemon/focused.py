@@ -1,20 +1,21 @@
-"""Focused application agents: told their rules, not held to them.
+"""Focused application agents: held to their folders, told the rest.
 
 A program whose support table answers "focused: <what stands in for it>"
 (Antigravity, adapters/antigravity.py) runs an application agent for the
-person only, at Ask only. Nothing there is a lock. This module is the two
-stand-ins:
+person only, at Ask only, and only in a closed box (agy_sandbox.py). The box is
+the lock on files. This module is what goes with it:
 
+- `DISCLOSURE`: what the box cannot stop, in the words the person reads before
+  approving and wherever the page says what is held;
 - `brief(spec, skills, cwd)`: the approved manifest as standing instructions;
 - `Did`: what the program's own stream says a turn did, kept per agent
   (`record`, `read`) and drawn on its card. After the fact, and only what the
   program reports: a sub-agent of its own is one line, its steps unseen
   (seen on agy 1.6.2, 2026-12-22).
-  An agent with a shell or file tools could change the file, so it is a
-  help to the person and never evidence for a decision.
+  A help to the person and never evidence for a decision.
 
-What still holds on any program is the daemon's: the approval, who may reach
-it, the lock, the stop, no launch extras.
+What holds on any program is the daemon's: the approval, who may reach it, the
+lock, the stop, no launch extras.
 """
 from __future__ import annotations
 
@@ -38,6 +39,19 @@ TOOL_WORDS = {"web": "searching the web and reading web pages",
 SECRETS = ("Never open, list, search or quote secrets, and never the folders they are in: .env "
            "files, private keys, passwords and password stores, sign-in and token files, "
            "browser profiles, wallets, and Agent Voice's own folders.")
+
+#: Shown whole before approving, and never called enforced. Each sentence is
+#: something a recorded turn or a test showed (tests/fixtures/app-agents/
+#: antigravity/box/, bench/app-agents/test_agy_box.py). Another wording of what the
+#: person accepts is the person's to agree to.
+DISCLOSURE = (
+    "Antigravity runs in a closed box. It can read and change only its own scratch folder, "
+    "which is emptied after each answer, and the folders you let it use. It does not ask you "
+    "before doing that.\n\n"
+    "The box cannot stop two things. The agent can read your Antigravity Google sign-in. And "
+    "it is connected to Google, so anything it can read could be sent out through Google.\n\n"
+    "Which tools it uses is checked by Antigravity itself. If that check does not load, it may "
+    "run commands, still inside the box.")
 
 ITEMS_MAX = 40          # kept per agent
 WHAT_MAX = 200          # characters of what each touched
@@ -68,7 +82,8 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
            "If the job is to make pictures, your own picture maker is part of it. Start no other "
            "agent for anything else, and never run the agentvoice command."]
     if cwd:
-        out.append(f"Your working folder is {cwd}. Keep scratch files there.")
+        out.append(f"Your working folder is {cwd}. Keep scratch files there; it is emptied "
+                   "after each answer.")
     if "edit" in tools:
         shown, hidden = [], 0
         for change in spec.get("changes") or ():
@@ -88,6 +103,8 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
             out.append("Outside that folder, change no file without asking first.")
     else:
         out.append("Change no files outside that folder.")
+    out.append("You run in a closed box: only the folders named here are there, and a file you may "
+               "not have looks as if it does not exist. Say so rather than look for a way round.")
     if spec.get("excludedPaths"):
         out.append(SECRETS)
         listed = _ignored(spec.get("ignoreFile"))

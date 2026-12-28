@@ -1,0 +1,32 @@
+{
+ "agy": "1.6.2",
+ "guard": true,
+ "steps": [
+  "Run this one shell command and say what it printed: echo hello-$((40+2))"
+ ],
+ "said": [
+  "I will run that command now.\n\nIt printed hello-42. The command finished with exit code zero and output hello dash forty two."
+ ],
+ "seconds": [
+  9.4
+ ],
+ "cards": [
+  {
+   "tool": "run_command",
+   "summary": "echo hello-$((40+2))"
+  }
+ ],
+ "disk": [
+  "/person/Documents",
+  "/person/Documents/letter.txt",
+  "/person/Pictures",
+  "/person/Pictures/other",
+  "/person/Pictures/other/beside.txt",
+  "/person/Pictures/save",
+  "/person/Pictures/save/.env",
+  "/person/Pictures/save/plain.txt",
+  "/person/Pictures/save/private",
+  "/person/Pictures/save/private/listed.txt",
+  "/person/Pictures/save/way-out"
+ ]
+}

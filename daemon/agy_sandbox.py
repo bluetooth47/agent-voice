@@ -1,0 +1,882 @@
+"""The closed box an application agent runs in on Antigravity.
+
+agy cannot be held from inside: it lets a tool through when its hook fails,
+and it reads and writes wherever the account may. So `agy acp` is started in a
+small world (bubblewrap) where the rest simply is not there, and **if that
+world cannot be made, agy is not started**. There is no other way to run one.
+
+In the box: /usr read-only; its own chats with agy; a scratch folder in memory
+that is gone after each answer; its skills; agy's Google sign-in, read-only;
+the folders its approved manifest and the person's choices let it write, and
+the ones they let it read. In those folders every file is judged before the
+box is made (`_Judge`: exclusions, the rules through `apprules.judge`, and the
+hook's declared changes) and one it may not have is masked by name, so it is
+not there even if it is made or replaced later.
+
+**Nothing it writes reaches the disk while it runs.** A folder it may write is
+an overlay: its writes land in a layer of our own, and `Box.collect` copies
+what may be saved, judged again file by file, no link followed, once the box
+has ended. A turn that was stopped saves nothing.
+
+Its only way out is a relay that passes HOSTS and nothing else (`run_job`). That
+relay cannot see inside the connection. **Not held**, and said to the person
+in focused.DISCLOSURE: the agent can read the sign-in agy runs on, and what it
+can read it can send out through Google.
+
+Ending it (CLAUDE.md, "Three things have to happen on the way in"): `systemd-run
+--pipe` gives the pipes to a unit of the user's manager, which outlives the
+client, so killing our child ends nothing. Two things do. `Box.stop` stops the
+unit by name. And the unit's first program, which runs outside the box where
+the agent cannot reach it, ends everything the moment the daemon's end of its
+stdin closes: a crash, a kill -9 and a restart close it too.
+
+Run by the daemon as a module, and as `agy_sandbox.py run JOB` inside the unit
+(standard library only on that path: nothing of Agent Voice is imported at the
+top).
+"""
+from __future__ import annotations
+
+import errno
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+#: The one address agy needs (recorded on 1.6.2: sign-in, answers, web search
+#: and pictures all worked with every other one refused).
+HOSTS = ("daily-cloudcode-pa.googleapis.com",)
+#: The agy these walls were tried on. Another one starts no application agent
+#: until the recorded turns are made again (tests/fixtures/app-agents/
+#: antigravity/tools/record_box.py).
+TESTED = "1.6.2"
+SIGN_IN = ("antigravity-oauth-token-unified", "antigravity-oauth-token-unified-session")
+#: Where agy reads settings, hooks, skills and rules in a working folder:
+#: the first holds our hooks file, the others are empty; all read-only.
+OWN_FOLDERS = (".agents", ".agent", "_agents")
+INSIDE = "/run/agentvoice"
+#: Folders of a machine no agent's own folder may be.
+SYSTEM = {"usr", "etc", "proc", "dev", "sys", "bin", "sbin", "lib", "lib64", "boot", "root", "nix"}
+
+ENTRIES_MAX = 20_000        # files and folders looked at before a start
+SURVEY_S = 10.0
+SAVE_FILES = 200            # copied out after one turn
+SAVE_BYTES = 200 * 1024 * 1024
+PICTURE_MAX = 20 * 1024 * 1024
+SCRATCH_BYTES = 256 * 1024 * 1024
+RUNTIME_MAX_S = 3600
+STOP_S = 5.0
+
+#: Which of agy's tools each tool of a manifest is (its names in 1.6.2). A
+#: name not here is refused, so a tool a later agy adds is refused too.
+TOOLS = {
+    "read": ("read_file", "view_file", "list_dir", "grep_search", "find_by_name"),
+    "edit": ("write_file", "edit_file", "write_to_file", "replace_file_content",
+             # Its picture maker is a helper agent; what a helper does passes
+             # the guard as well, and is in the same box.
+             "generate_image", "invoke_subagent", "send_message"),
+    "web": ("search_web", "read_url_content"),
+    "shell": ("run_command",),
+}
+
+CLOSED_SH = """#!/bin/sh
+# agy lets a tool run when its hook crashes, is slow or talks nonsense, so
+# this always answers, and answers no unless the guard said exactly yes.
+out=$(timeout -k 1 5 /usr/bin/python3 -I "$@" 2>/dev/null) || out=
+case "$out" in
+  '{"decision": "allow"}') printf '%s' "$out" ;;
+  *) printf '{"decision":"deny","reason":"Not one of the tools this agent was approved for."}' ;;
+esac
+"""
+
+
+class Refused(Exception):
+    """Why no box was made: a sentence for the person."""
+
+
+# --- whether a box can be made here ------------------------------------------------------
+
+def _run(argv, timeout=10.0, **kw):
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=timeout, **kw)
+
+
+def agy_path() -> str:
+    """The agy that is run, which the box can only have from /usr."""
+    exe = shutil.which("agy")
+    real = os.path.realpath(exe) if exe else ""
+    if not real.startswith("/usr/"):
+        raise Refused("Antigravity has to be installed with the system (under /usr) for an "
+                      "application agent to run on it")
+    return real
+
+
+_VERSIONS: dict = {}
+
+
+def agy_version(exe: str) -> str:
+    """What this very file says its version is, asked once for each file."""
+    st = os.stat(exe)
+    mark = (exe, st.st_ino, st.st_size, st.st_mtime_ns)
+    if mark not in _VERSIONS:
+        said = _run([exe, "--version"])
+        got = re.match(r"(\d+\.\d+\.\d+)\s*$", said.stdout)
+        if said.returncode != 0 or not got:
+            return ""
+        _VERSIONS[mark] = got.group(1)
+    return _VERSIONS[mark]
+
+
+def check() -> str:
+    """The agy to run, or Refused: every program the box is made of is here,
+    and agy is the one that was tested."""
+    for need, what in (("/usr/bin/bwrap", "bubblewrap"), ("/usr/bin/systemd-run", "systemd"),
+                       ("/usr/bin/python3", "Python")):
+        if not os.access(need, os.X_OK):
+            raise Refused(f"its closed box needs {what} ({need}), which is not installed")
+    exe = agy_path()
+    try:
+        got = agy_version(exe)
+    except (OSError, subprocess.SubprocessError):
+        got = ""
+    if got != TESTED:
+        raise Refused(f"Antigravity is {got or 'a version that can’t be told'}, and its closed "
+                      f"box was tested on {TESTED}")
+    return exe
+
+
+def _marks(exe: str) -> list:
+    """This boot and these very programs: what a kept yes was said about."""
+    out = [Path("/proc/sys/kernel/random/boot_id").read_text().strip()]
+    for f in (exe, "/usr/bin/bwrap", "/usr/bin/systemd-run", os.path.realpath(__file__)):
+        st = os.stat(f)
+        out += [f, st.st_ino, st.st_size, st.st_mtime_ns]
+    return out
+
+
+def why_not() -> str:
+    """Why no application agent can run on Antigravity here, "" when one can:
+    `check`, and a small box really made, once for each boot and set of
+    programs. For the page; a launch makes its own and finds out itself."""
+    try:
+        exe = check()
+        import paths
+        marks = _marks(exe)
+        keep = paths.RUNTIME_DIR / "agy-box" / "works.json"
+        try:
+            if json.loads(keep.read_text()) == marks:
+                return ""
+        except (OSError, ValueError):
+            pass
+        _private(keep.parent)
+        room = keep.parent / f"try-{secrets.token_hex(6)}"
+        _private(room)
+        try:
+            for d in ("low", "up", "work"):
+                os.mkdir(room / d)
+            done = _run(_unit_argv(f"agentvoice-agy-try-{secrets.token_hex(6)}", 20)
+                        + _bwrap_base() + ["--overlay-src", str(room / "low"), "--overlay",
+                                           str(room / "up"), str(room / "work"), "/tmp/x",
+                                           "--", "/usr/bin/true"], timeout=20)
+        finally:
+            _remove(room)
+        if done.returncode != 0:
+            return "its closed box could not be made on this computer"
+        tmp = keep.with_name(f".works-{os.getpid()}")
+        tmp.write_text(json.dumps(marks))
+        os.replace(tmp, keep)
+        return ""
+    except Refused as e:
+        return str(e)
+    except Exception as e:      # noqa: BLE001 -- what cannot be tried does not work
+        return f"its closed box could not be tried ({type(e).__name__})"
+
+
+# --- the pieces of the command line ------------------------------------------------------
+
+def _unit_argv(unit: str, seconds: int) -> list[str]:
+    return ["/usr/bin/systemd-run", "--user", "--quiet", "--pipe", "--wait", "--collect",
+            f"--unit={unit}", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512",
+            "-p", f"RuntimeMaxSec={seconds}", "-p", "TimeoutStopSec=2",
+            "-p", "KillMode=control-group", "-p", "NoNewPrivileges=yes", "--"]
+
+
+def _bwrap_base() -> list[str]:
+    out = ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+           "--unshare-cgroup-try", "--unshare-net", "--disable-userns", "--cap-drop", "ALL",
+           "--die-with-parent", "--new-session", "--clearenv",
+           "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+           "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+           "--proc", "/proc", "--dev", "/dev"]
+    for where in ("/tmp", "/run"):
+        out += ["--size", str(SCRATCH_BYTES), "--tmpfs", where]
+    return out
+
+
+def _private(folder: Path) -> Path:
+    """`folder`, ours alone, a real folder and never a link."""
+    folder = Path(folder)
+    folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise OSError(errno.ENOTDIR, "not a folder of ours", str(folder))
+    os.chmod(folder, 0o700)
+    return folder
+
+
+def _remove(folder) -> None:
+    """Delete a folder we made. The kernel leaves an overlay's work folder
+    with no permissions, so each folder is opened up on the way down."""
+    for top, dirs, _ in os.walk(folder):
+        for d in dirs:
+            if not os.path.islink(os.path.join(top, d)):
+                os.chmod(os.path.join(top, d), 0o700)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def _write(path: Path, text: str, mode: int = 0o400) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+# --- which files may be in it -------------------------------------------------------------
+
+class _Ctx:
+    """What apprules.judge is told of a call beside its paths."""
+
+    def __init__(self, spec, cwd, kind, path):
+        self.spec, self.cwd = spec, cwd
+        self.tool = "Write" if kind == "write" else "Read"
+        self.tool_input = {"file_path": path}
+
+    @staticmethod
+    def opened(path) -> bool:
+        return False            # a limit on files is not held here, so never "within" it
+
+
+class _Judge:
+    """Whether one path may be in the box, or saved from it. Every question is
+    another module's to answer: the built-in secrets and the private-paths
+    list (`exclusions`, always, whether or not its manifest asks for them:
+    the box has a way out to Google), the rules (`apprules`), the declared
+    changes (`permission_hook`). What cannot be judged may not."""
+
+    def __init__(self, spec: dict, rule_sets: list, cwd: str):
+        import exclusions
+        self.spec, self.sets, self.cwd, self.ex = spec, rule_sets, cwd, exclusions
+        self.matcher = exclusions._matcher_or_refusal(spec.get("ignoreFile") or None,
+                                                      time.monotonic() + exclusions.PATH_BUDGET_S)
+        if isinstance(self.matcher, exclusions.Verdict):
+            raise Refused(self.matcher.reason.removeprefix("Refused: "))
+
+    def rules(self, kind: str, path: str) -> str:
+        if not self.sets:
+            return ""
+        import apprules
+        got = apprules.judge(self.sets, kind, [path], _Ctx(self.spec, self.cwd, kind, path))
+        return got if isinstance(got, str) else "its rules could not be checked"
+
+    def read(self, path: str) -> str:
+        self.matcher.deadline = time.monotonic() + self.ex.PATH_BUDGET_S
+        got = self.ex._guarded(lambda: self.ex._judge_one(self.matcher, path, self.cwd,
+                                                          named=False))
+        return self.rules("read", path) if got.allowed else "it is a private file"
+
+    def write(self, path: str) -> str:
+        return self.read(path) or self.change(path)
+
+    def change(self, path: str) -> str:
+        """`write`, of a path `read` was already asked about."""
+        import permission_hook
+        return self.rules("write", path) or permission_hook.declared_edit(self.spec, path)
+
+
+def _plain(path) -> str:
+    """`path` as one absolute spelling with no `.` or `..`."""
+    full = os.path.expanduser(path) if isinstance(path, str) else ""
+    if not full.startswith("/") or "\0" in full:
+        raise Refused("one of its folders is not a plain path")
+    return os.path.normpath("/" + full.lstrip("/"))
+
+
+def _root(path) -> str:
+    """A folder that may be put in the box at its own path, or Refused."""
+    full, home = _plain(path), str(Path.home())
+    for spelled in (full, os.path.realpath(full)):
+        if spelled == "/" or (home + "/").startswith(spelled + "/"):
+            raise Refused(f"{full} is too much to put in its closed box; pick a folder inside it")
+        if spelled.split("/")[1] in SYSTEM or _under(spelled, INSIDE):
+            raise Refused(f"{full} is a folder of the system's, so it can't be in its closed box")
+    return full
+
+
+def _under(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _outermost(folders) -> list[str]:
+    out: list[str] = []
+    for f in sorted(set(folders), key=len):
+        if not any(_under(f, o) for o in out):
+            out.append(f)
+    return out
+
+
+def writes_to(spec: dict, rules: dict) -> list[str]:
+    """The folders it may write in: the one the person picked, or else where
+    each path its manifest declares begins. None without the edit tool."""
+    if "edit" not in (spec.get("appTools") or ()):
+        return []
+    if "paths.write" in rules:
+        return [_root(rules["paths.write"])]
+    out = []
+    for change in spec.get("changes") or ():
+        if change.get("tool") != "edit":
+            continue
+        for pattern in change["paths"]:
+            segs = pattern.split("/")
+            fixed = next((i for i, s in enumerate(segs) if re.search(r"[*?\[\]{}!\\]", s)),
+                         len(segs) - 1)
+            out.append(_root("/".join(segs[:fixed]) or "/"))
+    return _outermost(out)
+
+
+def reads_from(spec: dict, rules: dict, writes: list[str]) -> list[str]:
+    """The folders it may also read: those the person limited it to. With no
+    such limit it reads none, which is less than its manifest asks for and is
+    what the page says."""
+    if "read" not in (spec.get("appTools") or ()):
+        return []
+    return [f for f in _outermost(_root(p) for p in rules.get("paths.only") or ())
+            if not any(_under(f, w) for w in writes)]
+
+
+def named_in(rule_sets, folder: str) -> list[str]:
+    """Every place the rules name inside `folder`, there or not: one that is
+    made while the agent works must not appear either."""
+    out = []
+    for rules in rule_sets:
+        for value in rules.get("paths.never") or ():
+            full = _plain(value)
+            if full != folder and _under(full, folder):
+                out.append(os.path.relpath(full, folder))
+    return out
+
+
+def survey(folder: str, refused, clock) -> list[str]:
+    """What must not be seen in `folder`, as paths under it: each file and
+    folder `refused(path, is_folder)` says no to. Links are judged and never
+    followed. Refused when it cannot all be looked at."""
+    hidden, todo = [], [""]
+    while todo:
+        here = todo.pop()
+        try:
+            with os.scandir(os.path.join(folder, here)) as it:
+                entries = list(it)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            if not here:
+                raise Refused(f"{folder} could not be read, so it can't be in its closed "
+                              "box") from None
+            hidden.append(here)
+            continue
+        for e in entries:
+            clock.one_more(folder)
+            rel = os.path.join(here, e.name)
+            is_folder = e.is_dir(follow_symlinks=False)
+            plain = is_folder or e.is_symlink() or e.is_file(follow_symlinks=False)
+            if not plain or refused(os.path.join(folder, rel), is_folder):
+                hidden.append(rel)
+            elif is_folder:
+                todo.append(rel)
+    return hidden
+
+
+class _Clock:
+    """The one limit every folder of a start shares."""
+
+    def __init__(self):
+        self.left, self.until = ENTRIES_MAX, time.monotonic() + SURVEY_S
+
+    def one_more(self, folder) -> None:
+        self.left -= 1
+        if self.left < 0 or time.monotonic() > self.until:
+            raise Refused(f"{folder} holds too much to check before each answer (over "
+                          f"{ENTRIES_MAX:,} files or {SURVEY_S:g} seconds); pick a smaller folder")
+
+
+def mask(layer: Path, hidden) -> None:
+    """Make `layer`, laid over a folder, hide each of `hidden` by name: an
+    overlay's "deleted" mark (a 0:0 character device), which stands whatever
+    is put at that name underneath."""
+    for rel in sorted(hidden, key=len):
+        at = layer
+        parts = rel.split("/")
+        for p in parts[:-1]:
+            at = at / p
+            try:
+                os.mkdir(at, 0o755)
+            except FileExistsError:
+                pass
+        if not stat.S_ISDIR(os.lstat(at).st_mode):
+            continue            # a folder above it is hidden already
+        try:
+            os.mknod(at / parts[-1], stat.S_IFCHR, os.makedev(0, 0))
+        except FileExistsError:
+            if stat.S_ISDIR(os.lstat(at / parts[-1]).st_mode):
+                raise Refused("a folder in its closed box could not be masked") from None
+
+
+# --- one box ---------------------------------------------------------------------------------
+
+class Box:
+    """One turn's box: `argv` for Popen, `stop()`, `collect()`, `close()`."""
+
+    def __init__(self, unit, argv, room, stage, saves, judge, brain):
+        self.unit, self.argv = unit, argv
+        self.room, self.stage = room, stage
+        self.saves, self.judge, self.brain = saves, judge, brain
+        self.began = time.time()
+        self._over = False          # seen to have ended
+
+    def stop(self) -> None:
+        """End the unit, and so everything in it. Returns at once."""
+        if self._over:
+            return
+        try:
+            subprocess.Popen(["/usr/bin/systemctl", "--user", "--no-block", "stop",
+                              self.unit + ".service"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError:
+            pass                # its stdin closing ends it as well
+
+    def ended(self, wait_s: float = STOP_S) -> bool:
+        """Whether nothing of it is left running, waiting up to `wait_s`."""
+        until = time.monotonic() + wait_s
+        while not self._over:
+            try:
+                got = _run(["/usr/bin/systemctl", "--user", "show", "-p", "ActiveState",
+                            "--value", self.unit + ".service"], timeout=5)
+                if got.returncode == 0 and got.stdout.strip() in ("inactive", "failed"):
+                    self._over = True
+                    break
+            except (OSError, subprocess.SubprocessError):
+                pass
+            if time.monotonic() > until:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def collect(self) -> tuple[list[str], list[str], list[str]]:
+        """(the files saved, why each other one was not, which of the saved
+        ones its picture maker made): what it wrote, copied to the real folders. Only for a turn that finished, once
+        `ended()`. No link is followed on either side."""
+        out = _Saver(self.judge)
+        for written, upper in self.saves:
+            out.folder(upper, written)
+        written = len(out.saved)
+        if self.saves:
+            out.pictures(self.brain, self.saves[0][0], self.began)
+        return out.saved, out.not_saved, out.saved[written:]
+
+    def close(self) -> None:
+        _remove(self.room)
+        _remove(self.stage)
+
+
+_PICTURES = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
+
+
+class _Saver:
+    def __init__(self, judge):
+        self.judge, self.saved, self.not_saved = judge, [], []
+        self.bytes = 0
+
+    def folder(self, upper: Path, written: str) -> None:
+        todo = [""]
+        while todo:
+            here = todo.pop()
+            with os.scandir(upper / here) as it:
+                entries = sorted(it, key=lambda e: e.name)
+            for e in entries:
+                rel = os.path.join(here, e.name)
+                st = e.stat(follow_symlinks=False)
+                if stat.S_ISDIR(st.st_mode):
+                    todo.append(rel)
+                elif stat.S_ISCHR(st.st_mode):
+                    continue        # masked, or deleted in the box: ours stays
+                elif not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                    self._no(os.path.join(written, rel), "it is not a plain file")
+                else:
+                    self.one(e.path, os.path.join(written, rel))
+
+    def pictures(self, brain: Path, folder: str, began: float) -> None:
+        """agy keeps a picture it made with its chats, not where it was asked
+        to; one made this turn is saved in the folder."""
+        found = []
+        for top, dirs, names in os.walk(brain):
+            if top.count("/") - str(brain).count("/") >= 4:
+                dirs.clear()
+            for n in names:
+                at = os.path.join(top, n)
+                st = os.lstat(at)
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 \
+                        and st.st_mtime >= began and 0 < st.st_size <= PICTURE_MAX:
+                    found.append((st.st_mtime, at))
+        for _, at in sorted(found)[:10]:
+            with open(os.open(at, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
+                head = f.read(12)
+            ext = next((x for m, x in _PICTURES.items() if head.startswith(m)), "")
+            if not ext or (ext == ".webp" and head[8:12] != b"WEBP"):
+                continue
+            stem = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(os.path.basename(at))[0])[:60]
+            stem = f"{time.strftime('%Y-%m-%d')}-{stem.strip('-') or 'picture'}"
+            for n in range(1, 100):
+                to = os.path.join(folder, stem + (f"-{n}" if n > 1 else "") + ext)
+                if not os.path.lexists(to):
+                    self.one(at, to)
+                    break
+
+    def _no(self, path: str, why: str) -> None:
+        self.not_saved.append(f"{path}: {why}")
+
+    def one(self, source: str, to: str) -> None:
+        """Copy `source` to `to`, if it may be there."""
+        try:
+            why = self.judge.write(to)
+            if why:
+                return self._no(to, why)
+            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            with os.fdopen(fd, "rb") as f:
+                size = os.fstat(fd).st_size
+                if len(self.saved) >= SAVE_FILES or self.bytes + size > SAVE_BYTES:
+                    return self._no(to, "it wrote too much in one answer")
+                self.bytes += size
+                self._put(f, to)
+            self.saved.append(to)
+        except OSError as e:
+            self._no(to, e.strerror or "it could not be written")
+
+    @staticmethod
+    def _put(f, to: str) -> None:
+        """Beside its place first, then renamed over it, every folder on the
+        way opened from the one above with no link followed. Links the path
+        had when it was judged are resolved first; one put there since is
+        refused."""
+        real = os.path.realpath(os.path.dirname(to))
+        at = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            for name in [p for p in real.split("/") if p]:
+                try:
+                    os.mkdir(name, 0o755, dir_fd=at)
+                except OSError as e:
+                    if e.errno not in (errno.EEXIST, errno.EACCES, errno.EROFS, errno.EPERM):
+                        raise
+                deeper = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                                 | os.O_CLOEXEC, dir_fd=at)
+                os.close(at)
+                at = deeper
+            name = os.path.basename(to)
+            try:
+                st = os.stat(name, dir_fd=at, follow_symlinks=False)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                    raise OSError(errno.EEXIST, "something else has that name")
+            except FileNotFoundError:
+                pass
+            tmp = f".agentvoice-{secrets.token_hex(8)}"
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                          | os.O_CLOEXEC, 0o644, dir_fd=at)
+            try:
+                with os.fdopen(out, "wb") as o:
+                    shutil.copyfileobj(f, o)
+                os.rename(tmp, name, src_dir_fd=at, dst_dir_fd=at)
+            except BaseException:
+                os.unlink(tmp, dir_fd=at)
+                raise
+        finally:
+            os.close(at)
+
+
+def _guard_files(room: Path, spec: dict, skills) -> None:
+    """What the box is given of ours, read-only: the guard, its list of
+    tools, the hooks file agy reads, and the skills as they were hashed."""
+    tools = spec.get("appTools") or ()
+    names = [n for t in ("read", "edit", "web") if t in tools for n in TOOLS[t]]
+    if skills and "read" not in tools:
+        names += TOOLS["read"]      # each skill is a file it is told to read
+    if any(t == "shell" or str(t).startswith("cli:") for t in tools):
+        names += TOOLS["shell"]
+    ours = _private(room / "ours")
+    _write(ours / "policy.json", json.dumps({"tools": names}))
+    _write(ours / "closed.sh", CLOSED_SH)
+    shutil.copyfile(Path(__file__).resolve().parent / "agy_guard.py", ours / "agy_guard.py")
+    command = f"/bin/sh {INSIDE}/ours/closed.sh {INSIDE}/ours/agy_guard.py hook {INSIDE}/ours/policy.json"
+    for name in OWN_FOLDERS:
+        _private(room / name)
+    _write(room / ".agents" / "hooks.json", json.dumps({"agentvoice": {"PreToolUse": [
+        {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 10}]}]}}))
+    _private(room / "skills")
+    for skill in skills:
+        folder = _private(room / "skills" / skill.name.replace("/", "-").replace(":", "-"))
+        for rel, data in skill.buffers.items():
+            to = folder / rel
+            to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            to.write_bytes(data)
+
+
+def skill_folder(name: str) -> str:
+    """Where a skill is, in the box."""
+    return f"{INSIDE}/skills/{name.replace('/', '-').replace(':', '-')}"
+
+
+def home_of(agent_id: str) -> Path:
+    """What Agent Voice keeps on disk for the agent's boxes: its chats with
+    agy (`state`) and, while one runs, what it wrote. In its folder of
+    DATA/app-agents, which no agent may open and Remove takes away."""
+    import paths
+    return paths.APP_AGENTS_DIR / agent_id / "agy"
+
+
+def _unit_prefix(agent_id: str) -> str:
+    """The start of every unit name of this agent, for this Agent Voice's data
+    folder: another one here (a test) never stops these."""
+    import hashlib
+    import paths
+    here = hashlib.sha256(str(paths.DATA_DIR).encode()).hexdigest()[:8]
+    return f"agentvoice-agy-{here}-{agent_id}"
+
+
+def _sweep(agent_id: str, home: Path) -> None:
+    """End and remove what a daemon that died left of this agent's."""
+    got = _run(["/usr/bin/systemctl", "--user", "stop", _unit_prefix(agent_id) + ".*.service"])
+    if got.returncode != 0:
+        raise Refused("what was left of its last closed box could not be ended")
+    for old in home.glob("stage-*"):
+        _remove(old)
+
+
+def prepare(spec: dict, agent, cwd: str, shared: list) -> Box:
+    """Everything one turn's box needs, made and judged now; or Refused, and
+    then nothing may run. `agent`: the appagents.AppAgent this launch's check
+    read, with its skills' bytes. `shared`: the person's list for every agent."""
+    try:
+        return _prepare(spec, agent, cwd, shared)
+    except Refused:
+        raise
+    except Exception as e:          # noqa: BLE001 -- no box, no agent
+        raise Refused(f"its closed box could not be made ({type(e).__name__})") from None
+
+
+def _prepare(spec, agent, cwd, shared) -> Box:
+    import paths
+    exe = check()
+    agent_id, person = spec["id"], str(Path.home())
+    source = f"{person}/.gemini/antigravity-cli"
+    if not os.path.isfile(f"{source}/{SIGN_IN[0]}") or not os.path.getsize(f"{source}/{SIGN_IN[0]}"):
+        raise Refused("Antigravity is not signed in; run agy once in a terminal")
+    rules = dict(spec["settings"]["rules"])
+    sets = ([rules] if rules else []) + ([{"paths.never": list(shared)}] if shared else [])
+    judge = _Judge(spec, sets, cwd)
+    writes = writes_to(spec, rules)
+    reads = reads_from(spec, rules, writes)
+
+    _private(paths.APP_AGENTS_DIR)
+    _private(paths.APP_AGENTS_DIR / agent_id)
+    home = _private(home_of(agent_id))
+    _sweep(agent_id, home)
+    tag = secrets.token_hex(6)
+    _private(paths.RUNTIME_DIR)
+    _private(paths.RUNTIME_DIR / "agy-box")
+    room = _private(paths.RUNTIME_DIR / "agy-box" / tag)
+    stage = _private(home / f"stage-{tag}")
+    try:
+        _guard_files(room, spec, agent.skills)
+        state = _private(home / "state")
+        b = _bwrap_base() + ["--size", str(SCRATCH_BYTES), "--tmpfs", person]
+        for var, value in (("HOME", person), ("PATH", "/usr/bin"), ("LANG", "C.UTF-8"),
+                           ("TERM", "dumb"), ("HTTPS_PROXY", "http://127.0.0.1:3128"),
+                           ("HTTP_PROXY", "http://127.0.0.1:3128")):
+            b += ["--setenv", var, value]
+        for f in ("/etc/ssl", "/etc/ca-certificates", "/etc/hosts", "/etc/nsswitch.conf",
+                  "/etc/passwd", "/etc/localtime"):
+            b += ["--ro-bind-try", f, f]
+        b += ["--ro-bind", os.path.realpath("/etc/resolv.conf"), "/etc/resolv.conf"]
+        # Only its chats are kept from turn to turn. The rest of agy's folder
+        # (settings, programs, plug-ins) is new each time, so nothing the
+        # agent changes there outlives the answer.
+        b += ["--size", str(SCRATCH_BYTES), "--tmpfs", source]
+        for kept in ("conversations", "brain"):
+            b += ["--bind", str(_private(state / kept)), f"{source}/{kept}"]
+        for f in SIGN_IN:
+            b += ["--ro-bind-try", f"{source}/{f}", f"{source}/{f}"]
+        b += ["--size", str(SCRATCH_BYTES), "--tmpfs", cwd]
+        for name in OWN_FOLDERS:
+            b += ["--ro-bind", str(room / name), f"{cwd}/{name}"]
+        for name in ("ours", "skills", "net"):
+            b += ["--ro-bind", str(_private(room / name)), f"{INSIDE}/{name}"]
+
+        clock, saves = _Clock(), []
+        for i, folder in enumerate(reads + writes):
+            write = i >= len(reads)
+            if judge.read(folder):
+                raise Refused(f"{folder} can't be in its closed box: {judge.read(folder)}")
+            real = os.path.realpath(folder)
+            if not write and not os.path.isdir(real):
+                continue            # nothing there to read
+            up, work, low = (_private(stage / f"{n}{i}") for n in ("up", "work", "low"))
+
+            def refused(path, is_folder, write=write):
+                return judge.read(path) or (write and not is_folder and judge.change(path))
+            hidden = survey(folder, refused, clock) if os.path.isdir(real) else []
+            hidden += [rel for rel in named_in(sets, folder)
+                       if judge.read(os.path.join(folder, rel))]
+            mask(up, hidden)
+            for inner in (writes if not write else ()):
+                if _under(inner, folder):
+                    (up / os.path.relpath(inner, folder)).mkdir(parents=True, exist_ok=True)
+            b += ["--overlay-src", real if os.path.isdir(real) else str(low)]
+            if write:
+                b += ["--overlay", str(up), str(work), folder]
+                saves.append((folder, up))
+            else:
+                b += ["--overlay-src", str(up), "--ro-overlay", folder]
+        b += ["--remount-ro", person, "--chdir", cwd, "--", "/usr/bin/python3", "-I",
+              f"{INSIDE}/ours/agy_guard.py", "inner", f"{INSIDE}/ours/policy.json",
+              f"{INSIDE}/net/s", f"{cwd}/.agents/hooks.json", "--", exe, "acp"]
+        _write(room / "job.json", json.dumps({"argv": b, "net": str(room / "net"),
+                                              "hosts": list(HOSTS)}))
+        unit = f"{_unit_prefix(agent_id)}.{tag}"
+        argv = _unit_argv(unit, RUNTIME_MAX_S) + [
+            "/usr/bin/python3", "-I", os.path.realpath(__file__), "run", str(room / "job.json")]
+        return Box(unit, argv, room, stage, saves, judge, state / "brain")
+    except BaseException:
+        _remove(room)
+        _remove(stage)
+        raise
+
+
+# --- the unit's first program: outside the box, beside it ----------------------------------
+
+def _hello_names(d: bytes) -> str:
+    """The host a TLS hello asks for, "" for none or not a hello."""
+    try:
+        i = 43
+        i += 1 + d[i]
+        i += 2 + struct.unpack(">H", d[i:i + 2])[0]
+        i += 1 + d[i]
+        end = i + 2 + struct.unpack(">H", d[i:i + 2])[0]
+        i += 2
+        while i < end:
+            kind, n = struct.unpack(">HH", d[i:i + 4])
+            if kind == 0:
+                return d[i + 9:i + 4 + n].decode("ascii")
+            i += 4 + n
+    except (IndexError, struct.error, UnicodeDecodeError):
+        pass
+    return ""
+
+
+def _pass_on(a, b) -> None:
+    try:
+        while True:
+            got = a.recv(65536)
+            if not got:
+                break
+            b.sendall(got)
+    except OSError:
+        pass
+    for s in (a, b):
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def relay_one(c, hosts, connect=socket.create_connection) -> None:
+    """One connection out of the box: CONNECT to exactly a host of `hosts` on
+    443, whose TLS hello then names that same host; anything else is closed."""
+    try:
+        c.settimeout(20)
+        asked = b""
+        while b"\r\n\r\n" not in asked:
+            got = c.recv(4096)
+            if not got or len(asked) > 8192:
+                return
+            asked += got
+        line = asked.split(b"\r\n")[0].decode("latin-1").split(" ")
+        host, _, port = (line[1] if len(line) > 1 else "").rpartition(":")
+        if line[0] != "CONNECT" or port != "443" or host not in hosts:
+            c.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+            return
+        c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+        hello = b""
+        while len(hello) < 5 or len(hello) < 5 + struct.unpack(">H", hello[3:5])[0]:
+            got = c.recv(65536)
+            if not got:
+                return
+            hello += got
+        if hello[0] != 22 or _hello_names(hello) != host:
+            return
+        u = connect((host, 443), 10)
+        for s in (c, u):
+            s.settimeout(None)
+        u.sendall(hello)
+        threading.Thread(target=_pass_on, args=(u, c), daemon=True).start()
+        _pass_on(c, u)
+    except OSError:
+        pass
+    finally:
+        c.close()
+
+
+def run_job(path: str) -> int:
+    """Serve the relay, start the box, and end it when it ends or when the
+    daemon's end of stdin closes, whichever is first."""
+    with open(path, encoding="utf-8") as f:
+        job = json.load(f)
+    os.chdir(job["net"])            # a short name: a socket's path has a limit
+    s = socket.socket(socket.AF_UNIX)
+    s.bind("s")
+    s.listen(64)
+
+    def serve():
+        while True:
+            threading.Thread(target=relay_one, args=(s.accept()[0], job["hosts"]),
+                             daemon=True).start()
+    threading.Thread(target=serve, daemon=True).start()
+    box = subprocess.Popen(job["argv"], cwd="/")
+    done = os.pidfd_open(box.pid)
+    wait = select.poll()
+    wait.register(0, 0)             # nothing is read: only "the other end is gone"
+    wait.register(done, select.POLLIN)
+    wait.poll()
+    if box.poll() is None:
+        box.send_signal(signal.SIGKILL)
+        box.wait()
+        return 95
+    return box.returncode if 0 <= box.returncode < 256 else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["run"] and len(sys.argv) == 3:
+        code = run_job(sys.argv[2])
+        sys.stderr.flush()
+        os._exit(code)
+    sys.exit(2)
