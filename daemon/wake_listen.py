@@ -5849,7 +5849,7 @@ class Daemon:
         new_conversation = not self.session_id
         # A continued chat its backend cannot resume: the chat goes ahead of
         # this one request, then the session it starts carries it.
-        prompt = mentions.plain(persona.replay) + text if persona.replay else text
+        prompt = mentions.noted(persona.replay) + text if persona.replay else text
         # collab: messages other agents left it, and the results of tasks it
         # delegated, ahead of everything else, as information (Phase 16).
         # A replay or a task block says whose words follow it; with neither,
