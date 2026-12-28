@@ -79,6 +79,16 @@ def main(tmp: Path) -> None:
         h.write(w, neverTouch=["~/Documents/private"], voiceAgents=settings()["voiceAgents"])
         holdhelp.forge_choices(w, "file-agent")
         case("one")
+        # A saved approval that is of other files than the ones there now.
+        words = w.root / "watcher" / json.loads((w.root / "watcher" / "manifest.json").read_text())["instructions"]
+        was = words.read_text()
+        words.write_text(was + "\nOne more line.\n")
+        other = holdhelp.entry(w, "watcher")
+        words.write_text(was)
+        saved = w.values["appAgentApprovals"]
+        h.write(w, appAgentApprovals=[other if e["id"] == "watcher" else e for e in saved])
+        case("files")
+        h.write(w, appAgentApprovals=saved)
         (hold.folder() / "record.json").write_text("{")
         h.write(w, crewLinks=[], mainTools={}, voiceAgents=settings()["voiceAgents"][:2])
         case("lost")

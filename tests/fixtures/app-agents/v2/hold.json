@@ -666,7 +666,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -681,7 +681,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -696,7 +696,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -711,7 +711,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -726,7 +726,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -741,7 +741,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -756,7 +756,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -771,7 +771,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -786,7 +786,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -801,7 +801,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -816,7 +816,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1031,7 +1031,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "12add9b7182f96cccc5a04eaf9cc07d7",
+    "digest": "528f3334ed2802de90ee5fc2bc34de66",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1046,7 +1046,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "12add9b7182f96cccc5a04eaf9cc07d7",
+    "digest": "528f3334ed2802de90ee5fc2bc34de66",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1095,6 +1095,43 @@
     "now": "ask",
     "to": "main",
     "toName": "Hazel (main)"
+   }
+  ]
+ },
+ "files": {
+  "state": "ok",
+  "why": "",
+  "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.",
+  "changes": [
+   {
+    "id": "link:wren>main",
+    "digest": "ee17a37f0d6c61e03979ca435ad7690a",
+    "who": "wren",
+    "name": "Wren",
+    "app": false,
+    "stops": false,
+    "confirm": true,
+    "kind": "link",
+    "label": "Link to Hazel (main)",
+    "was": "none",
+    "now": "ask",
+    "to": "main",
+    "toName": "Hazel (main)"
+   },
+   {
+    "id": "app:watcher",
+    "digest": "402a921f34c7c352afdc0cf18103aae0",
+    "who": "watcher",
+    "name": "Watcher",
+    "app": true,
+    "stops": true,
+    "confirm": false,
+    "kind": "files",
+    "label": "Approval",
+    "was": "",
+    "now": "It is saved as approved for other files than the ones there now. Approve it again on its card, or put it back.",
+    "to": "",
+    "toName": ""
    }
   ]
  },
@@ -1210,7 +1247,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1225,7 +1262,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1240,7 +1277,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1255,7 +1292,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "a62d58c94d4b5f287c3c08ac07585b1d",
+    "digest": "ac14b3fc16cd28f22f6ec4d5bc203f0d",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1270,7 +1307,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1285,7 +1322,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1300,7 +1337,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1315,7 +1352,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "6c64a013869d1213147e62d3a836e5c0",
+    "digest": "767e9984c36856ea31d981b5a0356f35",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1330,7 +1367,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1345,7 +1382,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1360,7 +1397,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "d528a75191431e09e8f12cd7a506ee87",
+    "digest": "f12b475d8f664ca5bbce295203aaffd8",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
