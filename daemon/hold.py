@@ -53,9 +53,17 @@ GATES = ("asks.allow", "changes.allow", "files.open", "notes.place")
 NO_POWER = ("index.rebuild", "notify.test", "watch.list", "files.screen")
 NEVER = "never"
 
-LIMIT = ("This stops a change made behind your back from taking effect unseen. It does not stop "
-         "an agent that forges Agent Voice's own record of what you confirmed, or one that clicks "
-         "the confirm button itself.")
+LIMIT = ("This catches accidents, careless changes and agents that have no shell: a change made "
+         "behind your back does not take effect unseen. It does not stop a determined Trusted "
+         "agent, which can forge Agent Voice's own record of what you confirmed, or click the "
+         "confirm button itself.")
+#: An approval entry that is of other files than the ones there now: nothing
+#: the list could show would be what a yes to it records.
+OTHER_FILES = ("It is saved as approved for other files than the ones there now. Approve it again "
+               "on its card, or put it back.")
+NO_RECORD = ("the record of what you confirmed was not where Agent Voice keeps it, so nothing "
+             "could be taken off it. A new one was begun. If the old one is put back, this "
+             "approval would count again")
 NOTICE = "Agent Voice is holding a change. Open Application Agents."
 WAITING = "Waiting for you to confirm a change made outside this page"
 
@@ -67,11 +75,14 @@ class Judged:
     """`ok`: the approval counts, at `level` and with `ask_anyway`. `changes`
     is what is held, also when `ok`: a raised level alone leaves the agent
     running at the recorded one. `digest` names exactly this, for a yes."""
-    __slots__ = ("ok", "why", "level", "ask_anyway", "changes", "digest")
+    __slots__ = ("ok", "why", "level", "ask_anyway", "changes", "digest", "fits")
 
     def __init__(self, ok=False, why="", level="ask", ask_anyway=False, changes=(), digest=""):
         self.ok, self.why, self.level = ok, why, level
         self.ask_anyway, self.changes, self.digest = ask_anyway, list(changes), digest
+        #: Whether the entry is of the files there are now (`_held_now` says):
+        #: one that is not is listed and can't be confirmed.
+        self.fits = True
 
 
 class Unreadable(Exception):
@@ -265,14 +276,29 @@ def _file_locked():
 def _set_aside() -> None:
     """A record that cannot be used is kept beside the new one, never deleted."""
     where = folder() / "record.json"
-    if os.path.lexists(where):
-        try:
-            os.chmod(folder(), 0o700)       # one made read-only could not be moved
-        except OSError:
-            pass
+    try:
+        # First: in a folder made read-only it could not be moved, and in one
+        # that can't be searched it would look as if there were none.
+        if stat.S_ISDIR(os.lstat(folder()).st_mode):
+            os.chmod(folder(), 0o700)
+    except OSError:
+        pass
+    if _there(where):
         os.rename(where, folder() / f"record.json.bad-{int(time.time())}-{secrets.token_hex(2)}")
         if _begun:
             _begun[0] = stamp()
+
+
+def _there(path) -> bool:
+    """Whether something is at `path`. What can't be told is there: only a
+    plain "no such file" is a no."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def _for_a_yes() -> dict:
@@ -310,7 +336,7 @@ def _lowered_or_gone(change) -> None:
             _set_aside()
     except FileNotFoundError:
         return
-    if os.path.lexists(folder() / "record.json"):
+    if _there(folder() / "record.json"):
         raise last or OSError("the record could not be set aside")
 
 
@@ -356,11 +382,56 @@ def powers(page, choices) -> dict | None:
     return powers_of(page, choices.values) if choices.state == "ok" else None
 
 
+def _spelled(path: str) -> tuple[str, str]:
+    """A place as it is written and where its links lead now, both absolute."""
+    home = str(Path.home())
+    full = home + path[1:] if path == "~" or path.startswith("~/") else path
+    return os.path.normpath(full), os.path.realpath(full)
+
+
+def _under(path: str, base: str) -> bool:
+    return path == base or path.startswith(base.rstrip("/") + "/")
+
+
+def _kept_out(place: str, by) -> bool:
+    """Whether everything a "never touch" `place` keeps out, `by` keeps out
+    too, and will whichever way a link is turned later: it is there under the
+    same name, or it lies, by its name and by where it leads, inside an entry
+    that is no link and passes through none. An entry that is a link covers
+    what it leads to only until somebody turns it."""
+    n = _spelled(place)[0]
+    if any(_spelled(q)[0] == n for q in by):
+        return True
+    r = _spelled(place)[1]
+    return any(qn == qr and _under(n, qn) and _under(r, qn) for qn, qr in map(_spelled, by))
+
+
+def _kept_in(place: str, within) -> bool:
+    """Whether a "look only in" `place` opens nothing `within` did not, and
+    will not when a link is turned: it is there under the same name, or it is
+    no link, passes through none, and lies inside an entry by name."""
+    n, r = _spelled(place)
+    return any(pn == n or (n == r and _under(n, pn)) for pn in (_spelled(p)[0] for p in within))
+
+
 def _looser(power: str, was, now) -> bool:
+    """Whether `now` gives more than `was`, for the record. Unsure is yes.
+    Places are compared more strictly than the rules themselves do
+    (appsettings.looser, by where links lead at the moment): the record keeps
+    the name, and a link can be turned after it was written down."""
     if power == "notes.place":
         return now != was and now != "communal"
     if power in GATES:
         return was is not True and now is not False
+    try:
+        if power == "paths.never":
+            return not all(_kept_out(p, now) for p in was)
+        if power == "paths.only":
+            return not all(_kept_in(p, was) for p in now)
+        if power == "paths.write":
+            return not _kept_in(now, [was])
+    except Exception:  # noqa: BLE001 -- unsure
+        return True
     import appsettings
     return appsettings.looser(power, was, now)
 
@@ -454,11 +525,10 @@ def recorded_entry(agent_id) -> dict | None:
 # --- the shared list ------------------------------------------------------------------------
 
 def _gone(was: list, entries: list) -> list:
-    import appsettings
     out = []
     for p in was:
         try:
-            if not appsettings.covered(p, entries):
+            if not _kept_out(p, entries):
                 out.append(p)
         except Exception:  # noqa: BLE001 -- unsure: it still counts
             out.append(p)
@@ -574,6 +644,7 @@ class _Now:
         from runtime import Config
         self.cfg = cfg or Config()
         self._view = None
+        self._powers: dict = {}
 
     @property
     def values(self) -> dict:
@@ -598,12 +669,29 @@ class _Now:
         return {i: self.entry(i) for i in ids if ids.count(i) == 1}
 
     def powers(self, agent_id) -> dict | None:
-        import appsettings
-        agent = self.view.listing.get(agent_id)
-        if agent is None or not agent.ok:
-            return None
-        return powers(agent.page, appsettings.read(agent_id, agent.page,
-                                                   (agent.parts or {}).get("settings", "")))
+        """Read once for each agent: a list's rows and the digest a yes to
+        them carries are of one reading, whoever rewrites the file between."""
+        if agent_id not in self._powers:
+            import appsettings
+            agent = self.view.listing.get(agent_id)
+            self._powers[agent_id] = None if agent is None or not agent.ok else powers(
+                agent.page, appsettings.read(agent_id, agent.page,
+                                             (agent.parts or {}).get("settings", "")))
+        got = self._powers[agent_id]
+        return None if got is None else json.loads(_canon(got))
+
+    def fits(self, agent_id, entry) -> bool:
+        """Whether the saved approval `entry` is of the agent's files as they
+        are now, as Approve requires: only then is what the list reads out of
+        those files what a yes to the entry would record."""
+        try:
+            agent = self.view.listing.get(agent_id)
+            return agent is not None and bool(agent.ok) and isinstance(entry, dict) \
+                and agent.fingerprint == entry.get("fingerprint") \
+                and _canon(agent.parts) == _canon(entry.get("parts")) \
+                and _canon(agent.manifest) == _canon(entry.get("approved"))
+        except Exception:  # noqa: BLE001 -- unsure: not confirmable
+            return False
 
     def never_touch(self) -> list | None:
         import appsettings
@@ -633,6 +721,7 @@ def _held_now(now: _Now, record: dict | None) -> dict:
         may = now.powers(agent_id)
         got = judge(agent_id, entry, may)
         if got.changes:
+            got.fits = now.fits(agent_id, entry)
             had = ((record or {"agents": {}})["agents"].get(agent_id) or {"entry": {}})["entry"]
             same = _canon(entry.get("askAnyway")) == _canon(had.get("askAnyway"))
             stays = not any(r["what"] in ("files", "program", "rule") for r in got.changes)
@@ -683,6 +772,8 @@ def _confirm(req: dict) -> dict:
         ids = _asked(req, held)
         if ids is None:
             return _no("stale", _STALE)
+        if any(i.startswith("app:") and not held[i][3].fits for i in ids):
+            return _no("stale", OTHER_FILES)
         record = _for_a_yes()
         for i in ids:
             _, slot, value, _ = held[i]
@@ -785,7 +876,17 @@ def narrowed(raw) -> None:
     back by itself. Never raises."""
     try:
         req = appagents._json(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
-        if isinstance(req, dict) and req.get("op") == "about-to" and _recorded() is not None:
+        if not isinstance(req, dict) or req.get("op") != "about-to":
+            return
+        try:
+            got = load()
+        except Unreadable:
+            # It confirms nothing as it is, but could be made usable again
+            # with what this save takes away still in it.
+            with _mine:
+                _set_aside()
+            return
+        if got is not None:
             _about_to(req, only_less=True)
     except Exception:  # noqa: BLE001 -- the daemon sees it when it starts
         pass
@@ -805,7 +906,7 @@ def _about_to(req: dict, only_less: bool = False) -> dict:
             time.sleep(0.05)
     with _mine:
         _set_aside()
-    if os.path.lexists(folder() / "record.json"):
+    if _there(folder() / "record.json"):
         raise last
     return {"ok": True, "said": ""}
 
@@ -947,9 +1048,7 @@ def _approvals_changed(was, will, record: dict, only_less: bool, approve=()) -> 
         if agent_id in approve:
             now = now or _Now()
             agent = now.view.listing.get(agent_id)
-            if agent is None or not agent.ok or agent.fingerprint != b.get("fingerprint") \
-                    or _canon(agent.parts) != _canon(b.get("parts")) \
-                    or _canon(agent.manifest) != _canon(b.get("approved")):
+            if not now.fits(agent_id, b):
                 return {}, _STALE
             may = now.powers(agent_id)
             if may is None:
@@ -1046,7 +1145,11 @@ def saved(agent_id, now: dict) -> str:
     Why it was not recorded, or "": then the change waits on the page."""
     try:
         with _locked():
-            record = _recorded()
+            try:
+                record = load()
+            except Unreadable:
+                _set_aside()            # or the rules as they were would stand in it
+                record = None
             if record and agent_id in record["agents"]:
                 grant = record["agents"][agent_id]
                 if _canon(grant["powers"]) != _canon(now):
@@ -1069,8 +1172,15 @@ def forget(agent_id) -> str:
     try:
         with _guard:
             _said_yes.pop(agent_id, None)
-        if not os.path.lexists(folder()):
-            return ""
+        if not _there(folder() / "record.json"):
+            if not confirmed_before():
+                return ""               # nothing was ever confirmed: nothing to take off
+            # There was a record, and it is not where it was. Whoever puts it
+            # back puts this approval back with it, so this is not "done".
+            with _locked():
+                if not _there(folder() / "record.json"):
+                    _save({"version": 1, "agents": {}, "never": [], "grants": {}})
+            return NO_RECORD
         # One that cannot be used approves nothing as it is, but could be made
         # usable again: a new one takes its place.
         _lowered_or_gone(lambda record: record["agents"].pop(agent_id, None) is not None)
@@ -1145,6 +1255,7 @@ class _Follower:
         self.opened = False
         self.who: frozenset = frozenset()   # whose changes wait, as last looked
         self.failed = 0                 # lowerings in a row that could not be written
+        self.bad = 0                    # looks in a row that found a record it can't use
 
     def start(self, daemon) -> None:
         self.daemon = daemon
@@ -1163,7 +1274,16 @@ class _Follower:
                 or not isinstance(now.values.get("voiceAgents", []), list):
             self.last = None
             return
-        record = _recorded()
+        try:
+            record, self.bad = load(), 0
+        except Unreadable:
+            # Nothing can be followed down in it, and it could be made usable
+            # again later: seen twice, it is set aside.
+            record, self.bad = None, self.bad + 1
+            if self.bad >= 2:
+                self.bad = 0
+                with _mine:
+                    _set_aside()
         if record is not None:
             want, waits = self.wanted(json.loads(_canon(record)), now)
             # Twice the same, so a file caught between two writes lowers nothing.

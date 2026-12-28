@@ -12,7 +12,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [],
       "refused": []
     },
@@ -27,7 +27,7 @@
         "state": "unreadable",
         "why": "neverTouch is not a list"
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [],
       "refused": []
     },
@@ -42,7 +42,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "web-agent",
@@ -119,7 +119,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -512,7 +512,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -920,7 +920,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "agents": [
         {
           "id": "file-agent",
@@ -1314,7 +1314,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -1720,7 +1720,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -2059,7 +2059,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -2401,7 +2401,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -2743,7 +2743,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {
@@ -3085,7 +3085,7 @@
         "state": "ok",
         "why": ""
       },
-      "hold": {"state": "ok", "why": "", "limit": "This stops a change made behind your back from taking effect unseen. It does not stop an agent that forges Agent Voice's own record of what you confirmed, or one that clicks the confirm button itself.", "changes": []},
+      "hold": {"state": "ok", "why": "", "limit": "This catches accidents, careless changes and agents that have no shell: a change made behind your back does not take effect unseen. It does not stop a determined Trusted agent, which can forge Agent Voice's own record of what you confirmed, or click the confirm button itself.", "changes": []},
       "refused": [],
       "agents": [
         {

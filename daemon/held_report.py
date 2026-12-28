@@ -231,6 +231,14 @@ def changes(cfg, now=None) -> list[dict]:
             who = slot[1]
             name = plain((agent.manifest or {}).get("name") or who, 60) if agent else who
             told = list(more.changes)
+            if not more.fits:
+                # Nothing read out of the files there are now is what a yes to
+                # this entry would record: it is named, and can only be put back
+                # or approved again on its card.
+                out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
+                            "stops": True, "confirm": False,
+                            **_words("files", "Approval", "", hold.OTHER_FILES)})
+                continue
             if any(r["what"] == "approval" and r["was"] is None and r["now"] for r in told):
                 for label, was, will in _unconfirmed_app(agent, now.entry(who), now.powers(who)):
                     out.append({"id": item, "digest": digest, "who": who, "name": name, "app": True,
