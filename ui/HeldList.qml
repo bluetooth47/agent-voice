@@ -28,7 +28,9 @@ Rectangle {
 
   readonly property var rows: held && Array.isArray(held.changes) ? held.changes : []
   readonly property bool first: held !== null && (held.state === "first" || held.state === "lost")
-  readonly property var groups: grouped(rows)
+  // A new install, with nothing on it but the main agent: one line, one button.
+  readonly property bool fresh: held !== null && held.state === "new"
+  readonly property var groups: fresh ? [] : grouped(rows)
   property string trouble: ""
   property string done: ""
   readonly property bool busy: asker.running
@@ -143,7 +145,7 @@ Rectangle {
       s: box.s
       font.pixelSize: Style.font.body
       font.bold: true
-      text: box.first ? "Is this what you allow your agents?"
+      text: box.fresh ? "" : box.first ? "Is this what you allow your agents?"
             : box.groups.length === 1 ? "A change to " + box.groups[0].name + " is waiting for you"
             : "Changes to " + box.groups.length + " agents are waiting for you"
       Accessible.role: Accessible.Heading
@@ -151,13 +153,13 @@ Rectangle {
     }
     AppText {
       s: box.s
-      text: !box.held ? "" : box.held.state === "first"
+      text: !box.held ? "" : box.fresh ? "Only the main agent, with the usual settings." : box.held.state === "first"
             ? "Agent Voice now keeps its own record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Nothing is lost."
             : box.held.state === "lost"
             ? "Agent Voice lost its record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Your settings are still there."
             : "These were not made on Agent Voice's own pages, so they don't count yet."
     }
-    AppText { s: box.s; tone: "dim"; text: box.held && box.held.state === "lost" ? box.plain(box.held.why) : "" }
+    AppText { s: box.s; tone: "dim"; text: box.first ? box.plain(box.held.why) : "" }
 
     Grid {
       id: grid
@@ -247,7 +249,8 @@ Rectangle {
         id: all
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
-        text: box.busy ? "Saving…" : box.rows.length === 1 ? "Confirm" : "Confirm everything listed"
+        text: box.busy ? "Saving…" : box.fresh ? "Confirm" : box.rows.length === 1 ? "Confirm" : "Confirm everything listed"
+        accessibleName: box.fresh ? "Confirm: only the main agent, with the usual settings" : text
         enabled: !box.busy && box.s.serviceActive
         opacity: enabled ? 1 : 0.5
         bordered: true
@@ -265,6 +268,6 @@ Rectangle {
         text: box.s.serviceActive ? "" : "Turn Agent Voice on first: only it can save this."
       }
     }
-    AppText { s: box.s; tone: "dim"; text: box.held ? box.plain(box.held.limit) : "" }
+    AppText { s: box.s; tone: "dim"; text: box.held && !box.fresh ? box.plain(box.held.limit) : "" }
   }
 }

@@ -12,8 +12,8 @@ Visualizer with the switch that lets other agents ask it).
 A stand-in, not the engine: it saves values, asks a second time when a rule is
 loosened, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
-PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `marks`, one of
-nearly every kind on the agents of configs/crew3.json; first, lost,
+PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `new`, or `marks`,
+one of nearly every kind on the agents of configs/crew3.json; first, lost,
 burst, one); `confirm` then empties it or, for an undo, hands back a value to
 write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
 "off" and "silent" are how a page's own save is answered when it is announced.
@@ -275,11 +275,17 @@ def marks(got: dict) -> dict:
     return {**got, "changes": out}
 
 
+def brand_new(got: dict) -> dict:
+    """A new install: only the main agent's own rows."""
+    return {**got, "state": "new", "why": "", "changes": [r for r in got["changes"] if r["who"] == "main" and r["kind"] in ("level", "agent")]}
+
+
 def waiting(state: str) -> dict:
     """The list of the case, less what was confirmed or undone since."""
     case = os.environ.get("PREVIEW_HOLD") or "none"
     here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
-    got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else json.loads(here.read_text())[case]
+    got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else \
+        brand_new(json.loads(here.read_text())["first"]) if case == "new" else json.loads(here.read_text())[case]
     gone = Path(state + ".held")
     done = json.loads(gone.read_text()) if gone.exists() else []
     got["changes"] = [r for r in got["changes"] if r["id"] not in done]

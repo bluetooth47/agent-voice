@@ -28,7 +28,7 @@ AppNotice {
   // stands for the ones under it too ("level:main" for each program's). While
   // nothing at all is confirmed yet, the line above says so once.
   function waits(ids) {
-    if (held === null || held.state === "first" || held.state === "lost") return ""
+    if (held === null || ["first", "lost", "new"].indexOf(held.state) >= 0) return ""
     var hits = (Array.isArray(held.changes) ? held.changes : []).filter(function(r) {
       return r && typeof r.id === "string" && ids.some(function(id) { return r.id === id || r.id.indexOf(id + ":") === 0 })
     })
@@ -40,7 +40,7 @@ AppNotice {
 
   objectName: "heldLine"
   words: held === null || mine.length === 0 ? ""
-         : held.state === "first" || held.state === "lost"
+         : ["first", "lost", "new"].indexOf(held.state) >= 0
          ? "What is shown here doesn't count until you have confirmed what your agents may do."
          : "Some of this was changed outside Agent Voice's own pages. It doesn't count until you confirm it."
   action: "Look at it"
