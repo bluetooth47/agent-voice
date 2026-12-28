@@ -1345,3 +1345,22 @@ def test_word_of_a_pause_waits_for_quiet_hours_to_end(w):
     (w.saved / "watcher" / "choices.json").write_text("{}")
     look(w), look(w)
     assert told(w) == [] and w.run.sent("notify-send") == []
+
+
+@pytest.mark.parametrize("seen", ["busy", "idle"])
+def test_a_local_command_before_closing_leaves_the_turn_finished(w, seen):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant(), turn_over(),
+           {**user("<local-command-caveat>Caveat</local-command-caveat>"), "isMeta": True},
+           user("<command-name>/model</command-name>"),
+           user("<local-command-stdout>Set model</local-command-stdout>"))
+    if seen == "idle":
+        registry(w, p, "idle")
+        w.run.failing.add("notify-phone")
+    end(p)
+    look(w), look(w)
+    w.run.failing.clear()
+    look(w, 700)
+    assert told(w)[-1] == "Fix the build: finished its turn"

@@ -80,10 +80,11 @@ def tail(path, mark, codex):
                 data = data.partition(b"\n")[2]
             # A last line still being written, or cut short by a crash.
             whole = data.rfind(b"\n") + 1
-            # `after`: something that may have begun a turn follows the last
-            # record judged -- a line cut short, or one passed over.
-            after, data = whole < len(data), data[:whole]
-            cut = after
+            # Whether something that may have begun a turn follows the last
+            # record judged: a line cut short, or one passed over.
+            cut, data = whole < len(data), data[:whole]
+            # A command that printed its own output ran here: it began no turn.
+            command = hidden = False
             title, rows, result = "", [], None
             for line in data.splitlines():
                 r = json.loads(line)
@@ -105,12 +106,18 @@ def tail(path, mark, codex):
                     if kind == "custom-title":
                         title = plain_label(r["customTitle"])
                     if kind == "user" and local_command(r):
-                        after = True
+                        text = str((r.get("message") or {}).get("content"))
+                        if text.startswith(("<local-command-stdout>", "<local-command-stderr>")):
+                            command = False
+                        elif text.startswith(("<command-name>", "<local-command-")):
+                            command = True
+                        else:
+                            hidden = True
                         continue
                     if kind in ("assistant", "user") or (
                             kind == "system" and r.get("subtype") == "turn_duration"):
                         rows.append(r)
-                        after = cut
+                        command = hidden = False
             if not offset or length >= 4194304 or result or len(rows) >= 2:
                 break
             length *= 2
@@ -120,7 +127,7 @@ def tail(path, mark, codex):
     # window, with more before it, is a turn still under way.
     if codex and result is None and offset:
         result = "busy"
-    return title, result if codex else outcome(rows), after
+    return title, result if codex else outcome(rows), cut or command or hidden
 
 
 def summary(path, codex=False):
