@@ -126,7 +126,7 @@ def test_a_computer_that_cannot_make_a_box_is_said_so(monkeypatch, tmp_path):
 def test_a_shared_list_that_cannot_be_read_refuses(world, monkeypatch, value):  # noqa: F811
     """Mutation: use [] for a list that cannot be used."""
     a, started = launch(world, monkeypatch, neverTouch=value)
-    assert "no agent may touch" in refused(a)
+    assert "can't be used" in refused(a)
     assert started == []
 
 
@@ -164,6 +164,9 @@ def test_rules_are_asked_of_apprules_and_a_refusal_there_is_one_here(home, monke
     """No copy of the rules here. Until they are built the stub says no to
     every path, so no agent with a rule gets a box."""
     j = judge([{"paths.never": ["~/x"]}])
+    # By either way in: one call, or the same judge kept for many paths.
+    monkeypatch.setattr(apprules, "Judge", lambda sets, ctx: lambda kind, paths: apprules.judge(
+        sets, kind, paths, ctx), raising=False)
     monkeypatch.setattr(apprules, "judge", lambda *a: "no, for a reason")
     assert j.read(str(home / "Pictures")) == "no, for a reason"
     monkeypatch.setattr(apprules, "judge", lambda *a: None)
