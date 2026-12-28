@@ -62,6 +62,8 @@ paths.SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
 def save(entries):
     paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [
         {"id": runtime.PLUGIN_ID, "appAgentApprovals": entries}]}}}))
+    import confirmed            # beside rec_launch; an approval only counts confirmed
+    confirmed.everything()
 
 
 save([])

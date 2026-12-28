@@ -36,6 +36,9 @@ def shell(entries):
     paths.SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
     paths.SHELL_JSON.write_text(json.dumps({"bar": {"layout": {"right": [
         {"id": runtime.PLUGIN_ID, "appAgentApprovals": entries}]}}}))
+    sys.path.insert(0, str(Path(sys.argv[1]).parent / "bench" / "app-agents"))
+    import confirmed
+    confirmed.everything()
 shell([])
 view = runtime.Config().app_view()
 assert len(view.listing.valid()) == n, [a.problems for a in view.listing.agents if a.problems][:2]
