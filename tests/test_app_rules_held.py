@@ -641,7 +641,10 @@ def helper(world, monkeypatch):
                    allowed=lambda: True, caller=caller, **kw)
     world.tick, world.add = tick, add
     tick("list")
-    return world
+    yield world
+    # The folders are the whole run's: nothing of these is left in them.
+    for d in (agentfs.paths.COMMUNAL_DIR, agentfs.paths.AGENTS_DIR):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 @pytest.mark.parametrize("how", [notes.write, notes.append])
