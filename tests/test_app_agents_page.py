@@ -119,7 +119,7 @@ APPROVE_FNS = ("validId", "plain", "levelsUpTo", "grantedLevel", "approvalEntry"
                "approveRefusal", "needsStart", "finishApproval", "isList", "list", "setEntry", "setListen", "setLevel", "setChoice", "approve", "byteLength", "listBytes", "capRefusal",
                "growthRefusal", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals",
                "unsent", "settleApproval", "focusedOnly", "disagreeing", "waitWhy", "shownEntry", "nextEdit",
-               "dropEdits", "notSaved", "names", "leave", "watchDisagreement")
+               "dropEdits", "keepWords", "oddKey", "notSaved", "names", "leave", "watchDisagreement")
 
 
 def _granted_row(e: dict, state="approved", **over) -> dict:
@@ -501,9 +501,9 @@ var page = {{ job: {{ id: "agent-a", remove: true }}, notes: {{}}, attempts: [],
   say: function() {{}}, refresh: function() {{}} }};
 var puts = []; page.settling = null; page.edits = []; page.oddSince = null; page.s = {{ put: function(k, v) {{ puts.push(v); }}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }} }};
 page.entryOf = function(id) {{ return page.approvals.filter(function(e) {{ return e.id === id; }})[0] || null; }};
-{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "disagreeing", "waitWhy")}
+{fns("revokeDone", "growthRefusal", "capRefusal", "byteLength", "listBytes", "rowOf", "shownApproved", "entryMatches", "pendingRevokes", "liveList", "writeRefusal", "writeApprovals", "withEntry", "setEntry", "levelsUpTo", "grantedLevel", "focusedOnly", "unsent", "disagreeing", "waitWhy", "oddKey")}
 page.hardBytes = 120 * 1024; page.capBytes = 112 * 1024; page.levels = ["ask", "edits", "trusted"];
-["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","disagreeing","waitWhy","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
+["growthRefusal","capRefusal","listBytes","rowOf","shownApproved","entryMatches","levelsUpTo","grantedLevel","focusedOnly","unsent","disagreeing","waitWhy","oddKey","pendingRevokes","liveList","writeRefusal","writeApprovals"].forEach(function(n) {{ page[n] = eval(n); }});
 function validId(v) {{ return true; }}
 var entryOf = page.entryOf;
 revokeDone(1);
@@ -1321,7 +1321,7 @@ def test_a_choice_that_cannot_be_saved_in_time_is_dropped_and_said():
                 "page.approvals = [];"):
         got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; setListen('agent-a', false);" + how
                          + " nextEdit(); var result = page.edits.length;", approvals=[A])
-        assert got["puts"] == [] and got["result"] == 0 and got["note"].startswith("Not saved"), how
+        assert got["puts"] == [] and got["result"] == 0 and got["warning"].startswith("Not saved"), how
 
 
 @needs_node
@@ -1350,11 +1350,11 @@ def test_every_choice_that_is_dropped_is_named_and_one_agents_trouble_drops_no_o
     A, B = dict(_entry(1, 1), id="agent-a"), dict(_entry(2, 1), id="agent-b")
     start = "page.s.store.pending = { appAgentApprovals: [] }; setListen('agent-a', false); setListen('agent-b', false);"
     late = approve_js(start + "page.edits.forEach(function(x) { x.at = 0 }); nextEdit();", approvals=[A, B])
-    assert "agent-a and agent-b" in late["note"]
+    assert "agent-a and agent-b" in late["warning"]
     # A given again for other files: its choice goes, and B's is still saved.
     one = approve_js(start + "page.approvals[0].fingerprint = 'f2'; page.rows[0].approvedFingerprint = 'f2'; page.s.store.pending = {}; nextEdit();",
                      approvals=[A, B])
-    assert "agent-a." in one["note"] or one["puts"]
+    assert "agent-a." in one["warning"] and one["note"] == "", "kept, though the next write went well"
     assert [e["listen"] for e in one["puts"][0][1]] == [True, False]
 
 
@@ -1369,6 +1369,15 @@ def test_leaving_the_page_sends_what_was_chosen_and_says_what_is_not_certain():
                          ("page.finishing = { id: 'agent-a' };", "was not approved")):
         assert words in approve_js(state + " leave();", approvals=[A])["warning"], state
     assert "Component.onDestruction: page.leave()" in SRC
+    # An approval still being saved goes with the list, and the next page holds it.
+    a, B = _agent(), dict(_entry(2, 1), id="agent-b")
+    got = approve_js("approve(" + json.dumps(a) + "); page.approvals = puts[0][1]; page.s.store.pending = { appAgentApprovals: [] };"
+                     " setListen('agent-b', false); leave(); var result = page.s.appSettling.id;", approvals=[B], report_rows=[a, _granted_row(B)])
+    assert got["result"] == "web-agent" and [(e["id"], e["listen"]) for e in got["puts"][-1][1]] == [("agent-b", False), ("web-agent", True)]
+    # A choice for files that were replaced is said, not moved to the new ones.
+    got = approve_js("page.s.store.pending = { appAgentApprovals: [] }; setLevel('agent-a', 'edits', 'edits'); page.approvals[0].fingerprint = 'f2';"
+                     " setListen('agent-a', false); leave();", approvals=[dict(A, level="ask")], report_rows=rows)
+    assert [(e["level"], e["listen"]) for e in got["puts"][-1][1]] == [("ask", False)] and "Not saved" in got["warning"]
 
 
 @needs_node
@@ -1376,10 +1385,25 @@ def test_a_lasting_difference_does_not_stop_every_write_and_a_change_of_program_
     bad, B = dict(_entry(1, 1), id="agent-a", model="bad model"), dict(_entry(2, 1), id="agent-b")
     rows = [_granted_row(bad, granted={"level": "ask", "listen": True, "model": ""}), _granted_row(B)]
     body = "watchDisagreement(); setListen('agent-b', false); var first = puts.length;" + \
-           "page.listingSerial += 3; watchDisagreement(); nextEdit(); var result = [first, puts.length];"
-    assert approve_js(body, approvals=[bad, B], report_rows=rows)["result"] == [0, 1]
+           "page.listingSerial += 3; watchDisagreement(); nextEdit(); var unread = puts.length;" + \
+           "page.reloads += 2; nextEdit(); var result = [first, unread, puts.length];"
+    assert approve_js(body, approvals=[bad, B], report_rows=rows)["result"] == [0, 0, 1]
+    # Another difference on the same agent starts the wait again.
+    fresh = body.replace("page.reloads += 2;", "page.reloads += 2; page.rows[0].granted = { level: 'ask', listen: false, model: '' };")
+    assert approve_js(fresh, approvals=[bad, B], report_rows=rows)["result"] == [0, 0, 0]
     # Switched elsewhere from Claude at Edits to a focused program: not the same grant.
     A = dict(_entry(1, 1), id="agent-a", level="edits", program="claude")
     moved = _granted_row(A, asks={"level": "edits"}, backend={"focused": True}, granted={"level": "ask", "listen": True, "model": "", "program": "agy"})
     a = _agent()
     assert approve_js("approve(" + json.dumps(a) + ");", approvals=[A], report_rows=[a, moved])["puts"] == []
+
+
+@needs_node
+def test_a_failed_revoke_of_an_agent_with_a_value_the_daemon_does_not_take_lets_go_in_the_end():
+    A, B = dict(_entry(1, 1), id="agent-a", effort="odd"), dict(_entry(2, 1), id="agent-b")
+    row = _granted_row(A, granted={"level": "ask", "listen": True, "model": "", "effort": ""})
+    ask = "var result = pendingRevokes();"
+    attempt = [{"id": "agent-a", "serial": 10, "reload": 5}]
+    for serial, reloads, held in ((12, 7, True), (15, 6, True), (15, 7, False)):
+        got = approve_js(ask, approvals=[A, B], attempts=attempt, serial=serial, reloads=reloads, report_rows=[row, _granted_row(B)])
+        assert (got["result"] == ["agent-a"]) is held, (serial, reloads)

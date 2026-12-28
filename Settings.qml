@@ -80,6 +80,9 @@ Item {
   // view, which remembers the tab it was opened from.
   // The application agent chosen on their page, by id; "" is the first.
   property string appAgent: ""
+  // Its page's, between two showings of it: an approval written and not yet
+  // seen in a listing.
+  property var appSettling: null
   property string detailsAgent: "main"
   property string detailsTab: "setup"
   property string detailsLastTab: "setup"

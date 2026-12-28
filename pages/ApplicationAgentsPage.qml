@@ -137,6 +137,9 @@ Column {
   function pendingRevokes() {
     return page.attempts.filter(function(at) {
       if (page.listingSerial < at.serial + 2 || page.reloads <= at.reload) return true
+      // Both read again and again since, and still not the same: nothing is on
+      // its way any more (disagreeing() goes on holding what differs).
+      if (page.listingSerial >= at.serial + 5 && page.reloads >= at.reload + 2) return false
       var e = page.entryOf(at.id)
       // With no folder there is no row to agree with, and liveList leaves its
       // entry out of every write anyway.
@@ -164,27 +167,36 @@ Column {
     if (page.settling !== null) return "Saving the approval of " + page.settling.id + "; try again in a moment."
     if (page.unsent("appAgentApprovals")) return "Saving the last change; try again in a moment."
     var odd = page.disagreeing()
-    // The same after three listings, with the settings read again since: neither
+    // The same after three listings, with the settings read twice since: neither
     // is behind, they just differ (a name edited by hand that the daemon does
     // not take), and only a write can mend it.
-    if (page.oddSince !== null && page.oddSince.key === odd.join() && page.listingSerial >= page.oddSince.serial + 3) return ""
+    if (page.oddSince !== null && page.oddSince.key === page.oddKey(odd) && page.listingSerial >= page.oddSince.serial + 3
+        && page.reloads >= page.oddSince.reload + 2) return ""
     return odd.length === 0 ? "" : "Waiting for the saved approval of " + odd.join(", ") + " to be read again; try again in a moment."
   }
-  property var oddSince: null      // { key, serial }: the ids that disagree, and since which listing
+  property var oddSince: null      // { key, serial, reload }: what disagrees, and since when
+  // Which ones, and in what: another difference starts the wait again.
+  function oddKey(ids) {
+    return ids.length === 0 ? "" : JSON.stringify(ids.map(function(id) {
+      var r = page.rowOf(id)
+      return [page.approvals.filter(function(e) { return e && e.id === id }), r ? [r.state, r.approvedFingerprint, r.granted] : null]
+    }))
+  }
   function watchDisagreement() {
-    var key = page.disagreeing().join()
+    var key = page.oddKey(page.disagreeing())
     if (key === "") { page.oddSince = null; return }
     if (page.oddSince === null || page.oddSince.key !== key) {
-      page.oddSince = { key: key, serial: page.listingSerial }
-      page.s.store.reload()
+      page.oddSince = { key: key, serial: page.listingSerial, reload: page.reloads }
     }
-    // Listed again soon, not at the next five seconds.
-    if (page.listingSerial < page.oddSince.serial + 3) soon.restart()
+    // Both read again soon, not at the next five seconds.
+    if (page.listingSerial < page.oddSince.serial + 3 || page.reloads < page.oddSince.reload + 2) { page.s.store.reload(); soon.restart() }
   }
   function liveList(list, keepId) {
     return list.filter(function(e) {
       if (!e || typeof e !== "object" || typeof e.id !== "string") return false
+      // The one approved a moment ago is not listed as approved yet.
       return e.id === keepId || page.shownApproved(e.id)
+             || (page.settling !== null && e.id === page.settling.id && e.fingerprint === page.settling.fingerprint)
     })
   }
   // `leaving`: the last chance to write, so what the store has still to send is
@@ -195,7 +207,7 @@ Column {
     var pending = pendingRevokes()
     if (pending.length > 0)
       return "Waiting to see the result of the revoke or remove of " + pending.join(", ") + "; try again in a moment."
-    if (page.waitWhy() !== "" && !(leaving === true && page.settling === null && page.unsent("appAgentApprovals"))) return page.waitWhy()
+    if (page.waitWhy() !== "" && !(leaving === true && (page.settling !== null || page.unsent("appAgentApprovals")))) return page.waitWhy()
     if (target !== undefined && !list.some(function(e) { return e.id === target }))
       return "That agent is not shown as approved right now, so nothing is written."
     if (listBytes(list) > page.hardBytes)
@@ -373,7 +385,12 @@ Column {
   }
   function dropEdits(gone, why) {
     page.edits = page.edits.filter(function(x) { return gone.indexOf(x) < 0 })
-    page.writeNote = page.notSaved(gone) + " " + why
+    page.keepWords(page.notSaved(gone) + " " + why)
+  }
+  // Said at the top until it was seen, whatever is saved or opened next.
+  function keepWords(text) {
+    var old = page.s.folders.appWarning
+    page.s.folders.appWarning = (old !== "" ? old + "\n" : "") + text
   }
   function notSaved(list) {
     var ids = list.map(function(x) { return x.id }).filter(function(id, i, all) { return all.indexOf(id) === i })
@@ -401,19 +418,31 @@ Column {
   function leave() {
     var out = []
     if (page.edits.length > 0) {
-      var list = page.approvals
+      var list = page.approvals, lost = [], sent = []
       page.edits.forEach(function(x) {
-        var e = page.entryOf(x.id)
-        if (e !== null && e.fingerprint === x.fingerprint) list = withEntry(list, page.shownEntry(x.id))
+        var e = list.filter(function(o) { return o && o.id === x.id })[0]
+        if (!e || e.fingerprint !== x.fingerprint) { lost.push(x); return }
+        var copy = Object.assign({}, e)
+        copy[x.key] = x.value
+        list = withEntry(list, copy)
+        sent.push(x)
       })
-      if (!page.writeApprovals(list, undefined, undefined, true)) out.push(page.notSaved(page.edits) + " " + page.writeNote)
+      if (lost.length > 0) out.push(page.notSaved(lost) + " Its approval changed meanwhile.")
+      if (sent.length > 0 && !page.writeApprovals(list, undefined, undefined, true)) out.push(page.notSaved(sent) + " " + page.writeNote)
       page.edits = []
     }
     if (page.finishing !== null) out.push(page.finishing.id + " was not approved: the page was left before it was finished.")
     if (page.job !== null)
       out.push((page.jobStarted ? "The page was left while " + page.job.id + " was being " + (page.job.remove ? "removed" : "revoked") + "; look whether that was finished."
                                 : page.job.id + " was not " + (page.job.remove ? "removed" : "revoked") + ": the page was left before that started. Do it again."))
-    if (out.length > 0) page.s.folders.appWarning = (page.s.folders.appWarning !== "" ? page.s.folders.appWarning + "\n" : "") + out.join("\n")
+    if (out.length > 0) page.keepWords(out.join("\n"))
+    // The next one of these pages has to hold it too.
+    page.s.appSettling = page.settling
+  }
+  Component.onCompleted: {
+    var w = page.s.appSettling
+    page.s.appSettling = null
+    if (w !== null) page.settling = { id: w.id, fingerprint: w.fingerprint, serial: 0 }
   }
   Component.onDestruction: page.leave()
   Timer {
@@ -529,6 +558,7 @@ Column {
     // A revoke seen through is over: the person's own next change to that agent
     // must not read as its result being unknown again.
     var open = page.pendingRevokes()
+    if (open.length > 0) page.s.store.reload()
     if (open.length < page.attempts.length) page.attempts = page.attempts.filter(function(at) { return open.indexOf(at.id) >= 0 })
     page.settleApproval()
     page.watchDisagreement()
