@@ -390,7 +390,7 @@ def test_the_trash_check_comes_straight_after_the_gate():
     returns = sorted((n for n in ast.walk(fn) if isinstance(n, ast.Return)),
                      key=lambda n: n.lineno)
     early = [ast.unparse(r) for r in returns if r.lineno < calls[0].lineno]
-    assert early == ["return ('deny', SEARCH_SAID)", "return ('deny', ODD_PATH)", "return ('deny', gate.refusal)"]
+    assert early == ["return ('deny', SEARCH_SAID)", "return ('deny', odd)", "return ('deny', gate.refusal)"]
     denials = [r for r in returns if "_trash_denial(trash_why)" in ast.unparse(r)]
     assert len(denials) == 2
     between = [ast.unparse(r) for r in returns

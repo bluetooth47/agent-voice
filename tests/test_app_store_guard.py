@@ -433,6 +433,8 @@ def test_a_check_out_of_time_is_a_refusal(world, monkeypatch, asked):
     monkeypatch.setattr(hook, "PLACES_BUDGET_S", 10.0)
     app(world, monkeypatch)
     hook.decide(*call)
+    # A test that ran the hook's main() in this process leaves its start behind.
+    monkeypatch.setattr(hook, "_HOOK_STARTED", None)
     assert hook._no_longer(*call[:2]) == ""
     monkeypatch.setattr(hook, "_HOOK_STARTED", hook.time.monotonic() - hook.PLACES_LATEST_S)
     assert "too long to check" in hook._no_longer(*call[:2])
