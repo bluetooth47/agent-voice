@@ -3,7 +3,7 @@ agy_guard.py, and the adapter that starts nothing without them).
 
 With nothing but pytest here: what the box is made of, every way it can be
 refused, the guard inside it, the way out, saving, and that every ending ends
-the unit. The box itself, really made: bench/app-agents/test_agy_box.py.
+the unit. The box itself, really made: bench/app-agents/test_agy_box_real.py.
 The recorded turns: tests/fixtures/app-agents/antigravity/box/.
 """
 from __future__ import annotations

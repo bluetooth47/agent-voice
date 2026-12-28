@@ -4,10 +4,10 @@ FAKE agy in it that does whatever it is told: no model turn, no sign-in.
 The fake stands in for the worst agent there could be, one whose guard never
 loaded: every step is a shell command run where agy would run it. What holds
 here is the box alone. Not under tests/, for the reason test_route_sandbox.py
-gives; `python test_agy_box.py` prints why it cannot run here, or nothing.
+gives; `python test_agy_box_real.py` prints why it cannot run here, or nothing.
 
     ~/.local/share/agentvoice/venv/bin/python -m pytest -p no:cacheprovider -q \
-        bench/app-agents/test_agy_box.py
+        bench/app-agents/test_agy_box_real.py
 """
 from __future__ import annotations
 

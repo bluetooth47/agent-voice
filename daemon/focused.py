@@ -42,7 +42,7 @@ SECRETS = ("Never open, list, search or quote secrets, and never the folders the
 
 #: Shown whole before approving, and never called enforced. Each sentence is
 #: something a recorded turn or a test showed (tests/fixtures/app-agents/
-#: antigravity/box/, bench/app-agents/test_agy_box.py). Another wording of what the
+#: antigravity/box/, bench/app-agents/test_agy_box_real.py). Another wording of what the
 #: person accepts is the person's to agree to.
 DISCLOSURE = (
     "Antigravity runs in a closed box. It can read and change only its own scratch folder, "
