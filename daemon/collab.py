@@ -5420,11 +5420,12 @@ class Runtime:
         brief_bytes = len(task.brief.encode("utf-8")) + len(task.request.encode("utf-8"))
         try:
             import audit
-            caller = ""
+            # Ids and nothing else: the asker's and who is behind it.
+            who = ""
             if task.ask is not None:
-                caller = task.word.replace(callerword.PERSON, "you")
+                who = task.word.replace(callerword.PERSON, "you")
             audit.record(kind, frm=frm, to=to, task=tid, state=state,
-                         after=brief_bytes, reason=code, caller=caller)
+                         after=brief_bytes, reason=code, caller=who)
         except Exception:
             pass
 
