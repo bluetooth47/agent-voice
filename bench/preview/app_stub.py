@@ -261,8 +261,8 @@ def marks(got: dict) -> dict:
     marks on the Agents pages and the Crew map."""
     rows = [("level:sora", "Permission level", "Ask first on Claude Code", "Trusted on Claude Code"),
             ("field:sora:projectDir", "Project folder", "none", "/"), ("field:sora:extraArgs", "Extra launch flags", "none", "--verbose"),
-            ("field:sora:notesWrite", "Writes notes", "read only", "on"), ("field:sora:collaboration", "Hands work on", "ask first", "quietly"),
-            ("field:sora:chatSearch", "Chat search", "off", "every chat"), ("tool:sora:desktop", "Desktop tools", "off", "on"),
+            ("field:sora:notesWrite", "Writes notes", "off", "on"), ("field:sora:collaboration", "Hands work on", "asks you first", "without asking"),
+            ("field:sora:chatSearch", "Chat search", "its own", "every saved chat"), ("tool:sora:desktop", "Desktop tools", "off", "on"),
             ("link:sora>hazel", "Link to Hazel", "none", "ask"), ("link:main>sora", "Link to Sora", "ask", "ask, give work"),
             ("quarantine:hazel", "Quarantine", "held apart", "let out")]
     out = []

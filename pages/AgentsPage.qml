@@ -578,6 +578,7 @@ Column {
               s: page.s
               agentId: rosterCard.at < 0 ? "main" : page.s.agentId(page.s.voiceAgents[rosterCard.at] || {})
               at: rosterCard.at
+              held: rosterWaits
             }
             objectName: "roster-" + who.agentId
             width: page.slim ? roster.slimCell : cards.cell
