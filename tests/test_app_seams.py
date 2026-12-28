@@ -88,17 +88,19 @@ def test_a_judge_that_breaks_or_says_nothing_refuses(world, monkeypatch):
     assert ctx.opened("/x") is False, "nothing counts files yet, so none is within a limit"
 
 
-def test_an_application_agent_asking_for_someone_is_refused_everywhere(world, monkeypatch):
+def test_an_application_agent_asking_for_someone_it_may_not_is_refused_everywhere(world, monkeypatch):
+    """File agent names nobody it may ask (test_app_asks.py has what it may)."""
     assert crew_links.asks_refusal(None, None, None)[0]
     ready(world, "file-agent")
     ready(world, "notes-helper")
     cfg = runtime.Config()
-    for word in ("notes-helper+theo", "notes-helper+=person"):
-        assert cfg.caller_refusal(word)
-        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "file-agent", word,
-                                          fp(world, "file-agent")])
+    for word in ("file-agent+theo", "file-agent+=person"):
+        assert cfg.caller_refusal(word) and cfg.caller_refusal(word, "notes-helper")
+        monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "notes-helper", word,
+                                          fp(world, "notes-helper")])
         assert hook.decide("TodoWrite", {})[0] == "deny"
-        assert hook._caller_level(cfg, word) is None
+    assert hook._caller_level(cfg, "gone+theo") is None
+    assert hook._caller_level(cfg, "file-agent+gone") is None
     assert "start nothing" in cfg.caller_refusal("notes-helper")
 
 

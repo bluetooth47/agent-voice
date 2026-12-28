@@ -117,20 +117,31 @@ class Call:
     word its process was started under, `origin` who is behind an application
     agent that asked ("" when nobody is), `spec` the agent as approved now,
     `rule_sets` every set of rules it is held to here, its own first."""
-    __slots__ = ("agent", "caller", "origin", "spec", "rule_sets", "pid", "_who")
+    __slots__ = ("agent", "caller", "origin", "spec", "rule_sets", "pid", "launch", "_marks",
+                 "_turn")
 
-    def __init__(self, agent, caller, origin, spec, rule_sets, pid, who) -> None:
+    def __init__(self, agent, caller, origin, spec, rule_sets, pid, launch, marks, turn) -> None:
         self.agent, self.caller, self.origin = agent, caller, origin
-        self.spec, self.rule_sets, self.pid, self._who = spec, rule_sets, pid, who
+        self.spec, self.rule_sets, self.pid, self.launch = spec, rule_sets, pid, launch
+        self._marks, self._turn = marks, turn
+
+    def live(self) -> bool:
+        """Whether the turn that made this call is still the one under way.
+        False when it can't be told."""
+        try:
+            return (self._marks.launch_for(self.pid) is self.launch
+                    and self.launch.turn == self._turn)
+        except Exception:  # noqa: BLE001
+            return False
 
     @property
     def lines_left(self) -> int:
         """Lines of files this turn may still be shown."""
-        return self._who.lines_left()
+        return self.launch.lines_left()
 
     def take_lines(self, n: int) -> int:
         """Use up to `n` of them: how many it may show."""
-        return self._who.take_lines(n)
+        return self.launch.take_lines(n)
 
 
 def _rule_sets(cfg, spec: dict, who: tuple) -> tuple[list, str]:
@@ -165,7 +176,7 @@ def _answer(tool, args, pid, marks):
     if who is None:
         return False, "Not done: who this agent is working for can't be told."
     cfg = Config()
-    why = cfg.caller_refusal(launch.caller)
+    why = cfg.caller_refusal(launch.caller, launch.agent)
     spec, not_ready = app_ready_spec(cfg, launch.agent, launch.fingerprint, launch.program)
     if why or spec is None:
         return False, f"Not done: {why or not_ready}."
@@ -182,7 +193,8 @@ def _answer(tool, args, pid, marks):
         return False, f"Not done: {wrong[0]}"
     if marks.launch_for(pid) is not launch or launch.turn != turn:
         return False, _TURN_OVER
-    got = handle(Call(launch.agent, launch.caller, who[1], spec, sets, pid, launch), args)
+    got = handle(Call(launch.agent, launch.caller, who[1], spec, sets, pid, launch, marks, turn),
+                 args)
     if not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[1], str)):
         return False, "Not done: it gave no answer."
     if marks.launch_for(pid) is not launch or launch.turn != turn:

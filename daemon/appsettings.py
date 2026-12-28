@@ -1315,6 +1315,142 @@ def _set_item(ctx: _Ctx, req: dict) -> dict:
                              "values": {k: one["values"][k] for k in req["values"]}})
 
 
+# --- a change an agent proposes, for the person to say yes to (appproposals) ----------------------
+
+#: The most one card may have to show. More is changed on the page: a card
+#: never leaves a part of what it asks for out.
+PROPOSAL_TEXT_MAX = 8000
+_LISTS = ("path-list", "text-list", "note-list", "table")
+
+
+def propose(agent_id, fingerprint, values, item=None) -> dict:
+    """What a `set` of `values` would change, with nothing written: {"ok": True,
+    "request", "rows", "loosens", "bound", "name", "itemLabel"}, or a refusal
+    as change() words one. The rows, before and after, are made from the
+    settings file and the saved choices, never from the agent's words. `bound`
+    ties the request to those very rows and that very saved file (accept)."""
+    try:
+        raw = {"op": "set", "fingerprint": fingerprint, "rev": 0, "values": values}
+        req, wrong = parse_request(raw if item is None else {**raw, "item": item})
+        if wrong:
+            return wrong
+        req = json.loads(json.dumps(req))
+        with _locked():
+            ctx = _Ctx(agent_id)
+            return _early(ctx, req) or _proposal(ctx, req)
+    except _Busy:
+        return no("busy")
+    except Exception as e:  # noqa: BLE001 -- unsure: nothing to put on a card
+        return no("failed", f"It could not be checked ({type(e).__name__}).")
+
+
+def accept(agent_id, proposal: dict, loosen: bool) -> dict:
+    """Write a proposal the person said yes to, through the same code as `set`.
+    Called by the daemon alone, from the answer to that proposal's card
+    (cards.Desk.answer); `loosen` is that answer's, true only for the second
+    yes. Everything is worked out again under the lock: unless it comes to the
+    same rows on the same saved file, it is `stale` and nothing is written."""
+    try:
+        with _locked():
+            ctx = _Ctx(agent_id)
+            req = proposal["request"]
+            got = _early(ctx, req)
+            if got:
+                return got
+            now = _proposal(ctx, req)
+            if not now["ok"]:
+                return now if now["code"] in ("missing", "unreadable", "no-item") else no("stale")
+            if not hmac.compare_digest(now["bound"], proposal["bound"]):
+                return no("stale")
+            if now["loosens"] and loosen is not True:
+                return no("loosens", "Letting it do more needs a second yes.")
+            got = _set(ctx, req)
+            if got.get("code") == "loosens" and loosen is True:
+                got = _set(ctx, {**req, "confirm": got["confirm"]})
+    except _Busy:
+        return no("busy")
+    except _TooBig:
+        return no("too-big")
+    except Exception as e:  # noqa: BLE001 -- nothing is claimed as saved
+        return no("failed", f"It could not be saved ({type(e).__name__}). Look again before you "
+                            "change it.")
+    if got["ok"]:
+        n = len(req["values"])
+        got["said"] = "Changed 1 setting." if n == 1 else f"Changed {n} settings."
+        _changed(agent_id)
+    return got
+
+
+def _proposal(ctx: _Ctx, req: dict) -> dict:
+    c = ctx.choices
+    if c.state in ("missing", "unreadable"):
+        return no(c.state)
+    if c.state != "ok":
+        return no("stale", "Its settings can't be changed until you have looked at its page.")
+    parts, had, rev, mark, label = settable(ctx.page), c.values, c.rev, c.mark, ""
+    if "item" in req:
+        got = items(ctx.id)
+        if got.state != "ok":
+            return no("unreadable", "Its list of watches can't be read, so nothing can be changed.")
+        one = next((i for i in got.items if i["id"] == req["item"]), None)
+        if one is None:
+            return no("no-item")
+        parts, had, rev = settable(ctx.page, per_item=True), one["values"], one["rev"]
+        mark, label = [c.mark, got.mark], one["label"]
+    why = _values_problem(req["values"], parts, ctx, had)
+    if why:
+        return no("bad-value", why)
+    values = {k: v for k, v in req["values"].items() if v != had.get(k)}
+    if not values:
+        return no("bad-value", "They are set that way already.")
+    rows = [_change_row(ctx, parts[k], had.get(k), v) for k, v in values.items()]
+    if len(json.dumps([rows, label], ensure_ascii=False)) > PROPOSAL_TEXT_MAX:
+        return no("too-big", "That is too much to show on one card. It can be changed on its page.")
+    if any(appagents._first_ignorable(t) is not None or not t.isprintable() for t in _strings(rows)):
+        return no("bad-value", "One of them holds a character that can't be shown.")
+    request = {**req, "rev": rev, "values": values}
+    bound = _seal(["proposal", 1, ctx.id, request, mark, rows, label], _key())
+    if not bound:
+        return no("failed", "The key its choices are sealed with can't be read.")
+    return {"ok": True, "request": request, "rows": rows, "bound": bound, "name": ctx.name,
+            "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
+
+
+def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
+    """One setting on a change card, before and after in words."""
+    row = {"key": part["key"], "label": part["label"], "was": _place_words(ctx, part, was),
+           "now": _place_words(ctx, part, now),
+           # A switch that lets it ask others or change files counts too, as it
+           # does in `start`: here an agent asks for it, not the person.
+           "loosens": "rule" in part and looser(part["rule"], was, now)
+           or part.get("does") in _GATE_SAID and now is True}
+    if part["part"] in _LISTS:
+        # One by one: a name with a comma in it reads as two in `was` and `now`.
+        def said(one):
+            return " | ".join(one) if isinstance(one, list) else \
+                one.split("@")[0] if part["part"] == "note-list" else one
+        row["added"] = [said(v) for v in now if v not in was]
+        row["removed"] = [said(v) for v in was if v not in now]
+    return row
+
+
+def _place_words(ctx: _Ctx, part: dict, value) -> str:
+    """words(), with an agent's place for notes by the name the page gives it."""
+    if part.get("from") == "note-places":
+        import appreport
+        return next((s["label"] for s in appreport.place_source(ctx.cfg) if s["id"] == value),
+                    words(part, value))
+    return words(part, value)
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for v in value.values() if isinstance(value, dict) else value:
+            yield from _strings(v)
+
+
 def _stop_op(ctx: _Ctx, req: dict) -> dict:
     got = items(ctx.id)
     if got.state != "ok":

@@ -262,10 +262,35 @@ def shown(public: dict) -> dict:
     return {k: v for k, v in public.items() if k != "input"}
 
 
-class _Card:
-    __slots__ = ("id", "public", "digest", "nonce", "deadline", "done", "answer", "stop")
+class Change:
+    """A change an application agent proposes to its own settings, for one card
+    of kind `change` (the app agents v2 contract, section 5). Made by the daemon
+    only (appproposals) and posted in-process: a card that comes over the socket
+    can't be of this kind, whatever it says. `fields` is what the card shows,
+    `apply(loosen)` writes it and answers as appsettings.accept does."""
+    KEYS = ("said", "changes", "item", "itemLabel", "loosens")
+    __slots__ = ("fields", "apply")
 
-    def __init__(self, public: dict, deadline: float, stop=None) -> None:
+    def __init__(self, fields: dict, apply) -> None:
+        self.fields = {k: fields[k] for k in self.KEYS if k in fields}
+        self.apply = apply
+
+
+#: How long the asker waits, past the card's own time, for a yes already taken
+#: to be written: longer than the settings' own lock is waited for.
+APPLY_WAIT_S = 20.0
+_CHANGE_FAILED = "It could not be saved, or may not have been. Look at its page."
+
+
+class _Card:
+    __slots__ = ("id", "public", "digest", "nonce", "deadline", "done", "answer", "stop",
+                 "change", "taken")
+
+    def __init__(self, public: dict, deadline: float, stop=None, change=None) -> None:
+        self.change = change
+        #: A yes to a change was taken, and is being written: nothing else
+        #: settles the card now.
+        self.taken = False
         self.id = public["id"]
         self.public = public
         self.digest = digest_of(shown(public))
@@ -354,10 +379,11 @@ class Desk:
             return True
 
     def post(self, fields, timeout: float | None = None, on_posted=None,
-             stop=None) -> dict | None:
+             stop=None, change: Change | None = None) -> dict | None:
         """Put one card up and wait for its answer: the answer dict, or None
         when nobody answered in time, `stop()` turned true, or it raised.
-        Only `answer.get("allow") is True` is a yes."""
+        Only `answer.get("allow") is True` is a yes. With `change`, a yes is
+        one only once it is written, and carries what came of it as `saved`."""
         timeout = DEFAULT_TIMEOUT if timeout is None else float(timeout)
         if not self.ready:
             return {"allow": False, "reason": NO_SOCKET}
@@ -365,9 +391,11 @@ class Desk:
             return {"allow": False, "reason": LOCKED}
         public = {**clean_fields(fields), "id": uuid.uuid4().hex[:12],
                   "asked_at": time.time(), "timeout": timeout}
+        if change is not None:
+            public.update(change.fields, kind="change")
         # The deadline is fixed before the summon, which can take seconds:
         # the hook's whole wait has to fit inside Claude Code's 60 s.
-        card = _Card(public, self.clock() + timeout, stop)
+        card = _Card(public, self.clock() + timeout, stop, change)
         with self._lock:
             if len(self._cards) >= MAX_PENDING:
                 return {"allow": False, "reason": TOO_MANY}
@@ -414,6 +442,8 @@ class Desk:
         if settled:
             self.log(f"card {card.id} down: {why}")
             return None
+        if card.taken and not card.done.wait(APPLY_WAIT_S):
+            return {"allow": False, "reason": _CHANGE_FAILED}
         return card.answer
 
     def pending(self) -> list[dict]:
@@ -434,6 +464,12 @@ class Desk:
                            key=lambda c: c.public["asked_at"], default=None)
         if card is None:
             return {}
+        if card.change is not None and not verified:
+            # That a card is up and for whom, and nothing it says: any agent
+            # with a shell can ask.
+            return {**{k: card.public[k] for k in ("id", "kind", "who", "label")},
+                    "verified": False,
+                    "why": why or "this was not asked from the Agent Voice panel"}
         out = {**shown(card.public), "digest": card.digest, "verified": bool(verified)}
         if verified:
             out["nonce"] = card.nonce
@@ -442,8 +478,9 @@ class Desk:
         return out
 
     def answer(self, card_id: str, verdict: str, nonce: str = "", digest: str = "",
-               verified: bool = False, why: str = "") -> tuple[bool, str]:
-        """Answer one card. (accepted, what happened).
+               verified: bool = False, why: str = "", tell=None) -> tuple[bool, str]:
+        """Answer one card. (accepted, what happened). For a change that was
+        written, `tell(result)` hears what came of it.
 
         A deny is taken from anyone. An allow must be verified, unlocked,
         for this card's nonce and digest; one that is not settles the card
@@ -501,6 +538,8 @@ class Desk:
                 self.log(f"card {card.id}: an allow was refused ({problem}); denied")
                 return False, f"refused, and the question was denied: {problem}"
             return False, f"no question {card_id} is waiting"
+        if card.change is not None:
+            return self._write(card, verdict == "allow-loosen", tell)
         result = {"allow": True}
         if verdict == "allow-session":
             result["session"] = True
@@ -513,6 +552,31 @@ class Desk:
             return False, "the question had expired"
         self.log(f"card {card.id}: allowed{' for the chat' if verdict == 'allow-session' else ''}")
         return True, "allowed"
+
+    def _write(self, card: _Card, loosen: bool, tell) -> tuple[bool, str]:
+        """A checked yes to a change: the card is taken once, under the lock and
+        in time, then written, then settled with what came of it. `loosen` is
+        the person's second yes, never anything the proposal says."""
+        with self._lock:
+            if self._cards.get(card.id) is not card or card.done.is_set() \
+                    or self.clock() >= card.deadline:
+                return False, "the question had expired"
+            card.taken = True
+            del self._cards[card.id]
+        try:
+            got = card.change.apply(loosen)
+            ok = got["ok"] is True
+            text = str(got["said"] if ok else got["why"])
+        except Exception as e:          # noqa: BLE001 -- never claimed as saved
+            self.log(f"card {card.id}: the change failed ({type(e).__name__})")
+            got, ok, text = {"ok": False, "code": "failed"}, False, _CHANGE_FAILED
+        card.answer = {"allow": True, "saved": got} if ok else \
+            {"allow": False, "reason": text, "saved": got}
+        card.done.set()
+        self.log(f"card {card.id}: " + ("changed" if ok else f"not changed ({got.get('code')})"))
+        if ok and tell is not None:
+            tell(got)
+        return ok, text
 
     def talk(self, agent_id: str, verified: bool, why: str = "") -> tuple[bool, str, str]:
         """A Talk on an agent's chip in the popup (ET): give that agent the
@@ -910,10 +974,12 @@ class Listener:
                 if not (isinstance(cid, str) and CARD_ID.fullmatch(cid)):
                     return self._send(conn, {"ok": False, "text": "not a question id"})
                 ok, why = self.verifier.panel(pid, 0, pidfd)
+                saved: list = []
                 done, text = self.desk.answer(cid, verdict if isinstance(verdict, str) else "",
                                               msg.get("nonce", ""), msg.get("digest", ""),
-                                              verified=ok, why=why)
-                return self._send(conn, {"ok": done, "text": text})
+                                              verified=ok, why=why, tell=saved.append)
+                more = {"said": saved[0]["said"], "undo": saved[0]["undo"]} if saved else {}
+                return self._send(conn, {"ok": done, "text": text, **more})
             if op == "talk":
                 to = msg.get("to")
                 if not (isinstance(to, str) and TALK_TO.fullmatch(to)):
@@ -1284,7 +1350,8 @@ def main(argv: list[str]) -> int:
             sent = {}
         sent, reply = _request({"op": "answer", "id": cid, "verdict": verdict,
                           "nonce": sent.get("nonce", "") if isinstance(sent.get("nonce"), str) else "",
-                          "digest": sent.get("digest", "") if isinstance(sent.get("digest"), str) else ""})
+                          "digest": sent.get("digest", "") if isinstance(sent.get("digest"), str) else ""},
+                               wait_s=CHANGE_WAIT_S)
         if reply is None and not sent:
             out = {"ok": False, "text": "Agent Voice is not running, so nothing was answered"}
         elif reply is None or not isinstance(reply.get("ok"), bool):
@@ -1293,7 +1360,11 @@ def main(argv: list[str]) -> int:
             out = {"ok": None, "text": "no reply came back from Agent Voice"}
         else:
             out = {"ok": reply["ok"], "text": str(reply.get("text") or "")}
-        print(json.dumps({"ok": out["ok"], "text": safe_for_terminal(out["text"])}))
+        more = {}
+        if out["ok"] is True and isinstance(reply, dict) and isinstance(reply.get("said"), str):
+            # A change that was saved: what to say, and how to put it back.
+            more = {"said": safe_for_terminal(reply["said"]), "undo": reply.get("undo")}
+        print(json.dumps({"ok": out["ok"], "text": safe_for_terminal(out["text"]), **more}))
         if out["ok"] is not True:
             print(f"agentvoice: {safe_for_terminal(out['text'])}", file=sys.stderr)
         return 0 if out["ok"] is True else 1

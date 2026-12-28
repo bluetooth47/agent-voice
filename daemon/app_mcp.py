@@ -20,9 +20,11 @@ import desktop_mcp  # noqa: E402  -- the protocol helpers and the stdio loop
 from desktop_mcp import PROTOCOLS, _error, _result  # noqa: E402
 
 VERSION = "0.1"
-#: A question to another agent may take as long as crew_mcp's.
+#: A question to another agent, or a card the person has to read, may take as
+#: long as crew_mcp's.
 WAIT_S = 40.0
 WAIT_ASK_S = 330.0
+SLOW = ("ask_app", "settings_propose")
 
 
 def _words() -> tuple[str, str]:
@@ -44,7 +46,7 @@ def call(name: str, args) -> tuple[bool, str]:
         return False, "There is no such tool."
     import collab
     got = collab.send_call({"id": secrets.token_hex(12), "tool": name, "from": _words()[0],
-                            "args": args}, WAIT_ASK_S if name == "ask_app" else WAIT_S)
+                            "args": args}, WAIT_ASK_S if name in SLOW else WAIT_S)
     if got is None:
         return False, "Agent Voice did not answer, so nothing is known to have been done."
     return got["ok"], got["text"]
