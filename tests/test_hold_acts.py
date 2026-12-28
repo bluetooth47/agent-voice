@@ -325,6 +325,29 @@ def test_every_reader_of_the_shared_list_gets_what_counts(world):
     assert runtime.Config().never_touch() == (["~/Pictures/private", "~/Projects/x"], "")
 
 
+def test_a_place_taken_off_the_list_behind_the_page_is_still_refused_to_a_read(world, monkeypatch):
+    """Through the hook itself, as a voice agent at Trusted with every chat
+    grant: also when the saved list is empty, which is the quick case."""
+    import permission_hook as hook
+    taxes = world.home / "Documents" / "taxes"
+    taxes.mkdir()
+    (taxes / "sum.txt").write_text("x")
+    save(world, voiceAgents=[{**THEO, "level": "trusted"}], neverTouch=["~/Documents/taxes"])
+    monkeypatch.chdir(world.home)
+    monkeypatch.setattr(hook, "granted", lambda s: True)
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude", "theo"])
+
+    def read():
+        return hook.decide("Read", {"file_path": str(taxes / "sum.txt")}, "s", str(world.home))
+    for behind in (["~/Documents/taxes"], ["~/Pictures"], []):
+        h.write(world, neverTouch=behind)
+        got = read()
+        assert got[0] == "deny" and got[1].startswith(hook.RULED), (behind, got)
+    h.write(world, neverTouch=["~/Documents/taxes"])
+    save(world, neverTouch=[])                          # taken off on the page
+    assert read()[0] == "allow"
+
+
 def test_the_shared_list_refuses_when_what_counts_cannot_be_told(world, monkeypatch):
     save(world, neverTouch=["~/Documents/taxes"])
     monkeypatch.setattr(hold, "shared", lambda entries: 1 / 0)
@@ -414,3 +437,47 @@ def test_with_agent_voice_off_the_real_command_only_takes_away(world, runtime_di
     assert hold.load()["grants"].get("level:theo", ["claude", "ask"]) == ["claude", "ask"]
     h.write(world, voiceAgents=[{**THEO, "level": "edits"}])
     assert runtime.Config().agent_by_id("theo")["level"] == "ask", "lowered: it does not come back"
+
+
+# --- the store says it, and only for Approve ----------------------------------------------------------
+
+from test_agents_page import function_source, needs_node, run_js  # noqa: E402
+
+STORE = h.ROOT / "ui" / "SettingsStore.qml"
+
+
+@needs_node
+def test_the_store_names_an_approved_agent_and_never_out_of_a_file():
+    """The store's own `set` and `announce`, run by node: `approve` goes out
+    with the write it was made for, stays when a later change of the same key
+    is joined to it, is left out for an agent that write no longer has, and is
+    never said together with `file`."""
+    got = run_js(f"""
+var unread = "", error = "", pending = {{}}, waiting = {{}}, queue = [], view = {{}}, inFlight = null, sent = [];
+var store = {{ failed: function() {{}} }}, Qt = {{ callLater: function(f) {{ f() }} }};
+var announcer = {{}}, announceLimit = {{ restart: function() {{}} }};
+function rebuild() {{}} function pump() {{}}
+{function_source(STORE, "set")}
+{function_source(STORE, "announce")}
+function go() {{ inFlight = queue.shift(); announce(); sent.push(JSON.parse(announcer.line)); }}
+var A = {{id: "a"}}, B = {{id: "b"}};
+set("appAgentApprovals", [A], false, ["a"]); go();
+set("appAgentApprovals", [A]); go();                                         // a level picked
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [A, B]); go();     // joined
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [B], false, ["b"]); go();
+set("appAgentApprovals", [A], false, ["a"]); set("appAgentApprovals", [A], true); go();  // out of a file
+set("voiceAgents", [], false, ["a"]); go();
+set("appAgentApprovals", [A], false, "a"); go();
+console.log(JSON.stringify(sent.map(function(s) {{ return [s.approve || null, s.file || false] }})))""")
+    assert got == [[["a"], False], [None, False], [["a"], False], [["b"], False], [None, True],
+                   [None, False], [None, False]]
+
+
+def test_no_page_but_the_approve_button_can_pass_it():
+    """Every other save goes through Settings.qml's put and putFromFile, which
+    have no way to say it."""
+    import re
+    src = (h.ROOT / "Settings.qml").read_text()
+    for fn in ("put", "putFromFile"):
+        body = function_source(h.ROOT / "Settings.qml", fn, src)
+        assert re.search(r"store\.set\(key, value(, true)?\)", body), body
