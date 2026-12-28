@@ -362,9 +362,12 @@
         },
         "misfit": []
       },
+      "askAnyway": null,
       "items": null,
+      "limits": [],
       "status": {
         "index": {
+          "label": "",
           "text": "48,210 files, last updated 2 minutes ago",
           "busy": false,
           "problem": ""
@@ -386,7 +389,10 @@
       "held": {
         "state": "enforced",
         "why": "",
-        "shared": "enforced"
+        "shared": "enforced",
+        "line": "",
+        "brief": "",
+        "disclosure": ""
       },
       "ready": {
         "ok": true,
@@ -639,7 +645,9 @@
         "values": {},
         "misfit": []
       },
+      "askAnyway": null,
       "items": null,
+      "limits": [],
       "status": {},
       "sources": {
         "mayChange": [
@@ -669,7 +677,10 @@
       "held": {
         "state": "no",
         "why": "its saved choices can't be read",
-        "shared": "enforced"
+        "shared": "enforced",
+        "line": "",
+        "brief": "",
+        "disclosure": ""
       },
       "ready": {
         "ok": false,
@@ -825,14 +836,19 @@
         "values": {},
         "misfit": []
       },
+      "askAnyway": null,
       "items": null,
+      "limits": [],
       "status": {},
       "sources": {},
       "last": [],
       "held": {
         "state": "enforced",
         "why": "",
-        "shared": "enforced"
+        "shared": "enforced",
+        "line": "",
+        "brief": "",
+        "disclosure": ""
       },
       "ready": {
         "ok": true,
@@ -1126,7 +1142,13 @@
         },
         "misfit": []
       },
+      "askAnyway": {
+        "on": false,
+        "digest": "dddddddddddddddddddddddddddddddd",
+        "why": ""
+      },
       "items": null,
+      "limits": [],
       "status": {},
       "sources": {
         "screen": [
@@ -1144,7 +1166,10 @@
       "held": {
         "state": "no",
         "why": "Antigravity cannot hold paths.write yet",
-        "shared": "told"
+        "shared": "told",
+        "line": "",
+        "brief": "(Antigravity's adapter's own short line.)",
+        "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
       },
       "ready": {
         "ok": false,
@@ -1478,6 +1503,7 @@
         "values": {},
         "misfit": []
       },
+      "askAnyway": null,
       "items": {
         "watches": {
           "state": "ok",
@@ -1595,13 +1621,17 @@
           ]
         }
       },
+      "limits": [],
       "status": {},
       "sources": {},
       "last": [],
       "held": {
         "state": "enforced",
         "why": "",
-        "shared": "enforced"
+        "shared": "enforced",
+        "line": "",
+        "brief": "",
+        "disclosure": ""
       },
       "ready": {
         "ok": true,
@@ -1805,14 +1835,23 @@
         "values": {},
         "misfit": []
       },
+      "askAnyway": {
+        "on": false,
+        "digest": "",
+        "why": ""
+      },
       "items": null,
+      "limits": [],
       "status": {},
       "sources": {},
       "last": [],
       "held": {
         "state": "told",
-        "why": "Antigravity is told its rules; nothing holds it to them",
-        "shared": "told"
+        "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+        "shared": "enforced",
+        "line": "",
+        "brief": "(Antigravity's adapter's own short line.)",
+        "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
       },
       "ready": {
         "ok": false,

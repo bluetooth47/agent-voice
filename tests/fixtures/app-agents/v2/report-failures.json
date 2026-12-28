@@ -1,5 +1,5 @@
 {
-  "about": "Whole answers to `app list --json --page` when something is wrong.",
+  "about": "Whole answers to `app list --json --page` when something is wrong or not done yet: index-building is a file index on its first build, no-looking-round an agent with read and no index on Claude Code, focused-rules-held one on Antigravity whose every rule its closed box holds. held.disclosure stands in for the adapter's words, which change there. ask-anyway-off, -on and -stale are its switch \"Let my agents ask it anyway\", which only the page writes.",
   "cases": {
     "listing-failed": {
       "version": 2,
@@ -82,14 +82,19 @@
             "values": {},
             "misfit": []
           },
+          "askAnyway": null,
           "items": null,
+          "limits": [],
           "status": {},
           "sources": {},
           "last": [],
           "held": {
             "state": "no",
             "why": "it is refused",
-            "shared": "told"
+            "shared": "told",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
           },
           "ready": {
             "ok": false,
@@ -450,9 +455,12 @@
             "values": {},
             "misfit": []
           },
+          "askAnyway": null,
           "items": null,
+          "limits": [],
           "status": {
             "index": {
+              "label": "",
               "text": "48,210 files, last updated 2 minutes ago",
               "busy": false,
               "problem": ""
@@ -474,7 +482,10 @@
           "held": {
             "state": "no",
             "why": "its settings page changed since they were saved",
-            "shared": "enforced"
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
           },
           "ready": {
             "ok": false,
@@ -840,7 +851,7 @@
               ],
               "depth": "inside",
               "answers": 5,
-              "limit": 5,
+              "limit": 30,
               "folderMap": true
             },
             "misfit": [
@@ -850,9 +861,12 @@
               }
             ]
           },
+          "askAnyway": null,
           "items": null,
+          "limits": [],
           "status": {
             "index": {
+              "label": "",
               "text": "48,210 files, last updated 2 minutes ago",
               "busy": false,
               "problem": ""
@@ -874,7 +888,10 @@
           "held": {
             "state": "no",
             "why": "a saved choice no longer fits",
-            "shared": "enforced"
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
           },
           "ready": {
             "ok": false,
@@ -1233,9 +1250,12 @@
             "values": {},
             "misfit": []
           },
+          "askAnyway": null,
           "items": null,
+          "limits": [],
           "status": {
             "index": {
+              "label": "",
               "text": "48,210 files, last updated 2 minutes ago",
               "busy": false,
               "problem": ""
@@ -1257,7 +1277,10 @@
           "held": {
             "state": "no",
             "why": "its saved choices are missing",
-            "shared": "enforced"
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
           },
           "ready": {
             "ok": false,
@@ -1266,6 +1289,2103 @@
         }
       ],
       "refused": []
+    },
+    "index-building": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "file-agent",
+          "name": "File agent",
+          "wakePhrase": "file agent",
+          "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": true,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": "44444444444444444444444444444444"
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "file-agent",
+            "name": "File agent",
+            "wakePhrase": "file agent",
+            "short": "Finds files",
+            "job": "Finds where a file or folder is on this machine and says why, never its contents.",
+            "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+            "say": "File agent, find the lab report that mentions a firewall.",
+            "model": {
+              "program": "claude",
+              "model": "haiku"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit",
+              "index"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "paths",
+                "why each",
+                "what tells them apart"
+              ],
+              "maxChars": 2000
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Documents/INDEX.md"
+                ],
+                "what": "Keeps ~/Documents/INDEX.md current when folders change."
+              }
+            ],
+            "excludedPaths": {
+              "ignoreFile": "private-paths"
+            },
+            "notes": "none"
+          },
+          "granted": {
+            "level": "edits",
+            "listen": true,
+            "program": "claude",
+            "model": "haiku",
+            "effort": ""
+          },
+          "links": [
+            {
+              "from": "main",
+              "allow": [
+                "ask",
+                "delegate"
+              ],
+              "askFirst": false
+            }
+          ],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": {
+            "sentence": "Claude Code also reads its own settings in ~/.claude.",
+            "digest": "99999999999999999999999999999999",
+            "accepted": true
+          },
+          "format": 2,
+          "about": "Finds a file or folder on this computer and tells you where it is and why it matched.",
+          "say": "File agent, find the lab report that mentions a firewall.",
+          "short": "Finds files",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "file-agent",
+              "sections": [
+                {
+                  "title": "Where it may go",
+                  "parts": [
+                    {
+                      "part": "path-list",
+                      "key": "neverTouch",
+                      "label": "Never touch",
+                      "help": "It can't open these, and they stay out of its index.",
+                      "rule": "paths.never",
+                      "default": []
+                    },
+                    {
+                      "part": "path-list",
+                      "key": "lookIn",
+                      "label": "Look in",
+                      "help": "Everywhere else is out of bounds.",
+                      "rule": "paths.only",
+                      "default": [
+                        "~"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "title": "How it searches",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "depth",
+                      "label": "How far it looks",
+                      "options": [
+                        {
+                          "id": "names",
+                          "label": "Names only"
+                        },
+                        {
+                          "id": "inside",
+                          "label": "Names, then inside files"
+                        }
+                      ],
+                      "rule": "files.contents",
+                      "default": "inside"
+                    },
+                    {
+                      "part": "slider",
+                      "key": "answers",
+                      "label": "Most answers it gives",
+                      "min": 1,
+                      "max": 10,
+                      "default": 3
+                    },
+                    {
+                      "part": "slider",
+                      "key": "limit",
+                      "label": "Files it may open per search",
+                      "help": "At the limit it stops and asks you to narrow it down.",
+                      "min": 1,
+                      "max": 20,
+                      "default": 5,
+                      "rule": "files.limit"
+                    }
+                  ]
+                },
+                {
+                  "title": "Its index",
+                  "parts": [
+                    {
+                      "part": "status",
+                      "key": "index",
+                      "label": "Up to date",
+                      "action": "Rebuild",
+                      "does": "index.rebuild"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "folderMap",
+                      "label": "Keep your folder map current",
+                      "help": "Updates INDEX.md in Documents when folders change.",
+                      "default": true,
+                      "does": "changes.allow"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "neverTouch",
+                "rule": "paths.never",
+                "label": "Never touch",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "lookIn",
+                "rule": "paths.only",
+                "label": "Look in",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "depth",
+                "rule": "files.contents",
+                "label": "How far it looks",
+                "held": "enforced",
+                "why": ""
+              },
+              {
+                "key": "limit",
+                "rule": "files.limit",
+                "label": "Files it may open per search",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "neverTouch",
+              "rule": "paths.never",
+              "label": "Never touch"
+            },
+            {
+              "key": "lookIn",
+              "rule": "paths.only",
+              "label": "Look in"
+            },
+            {
+              "key": "depth",
+              "rule": "files.contents",
+              "label": "How far it looks"
+            },
+            {
+              "key": "limit",
+              "rule": "files.limit",
+              "label": "Files it may open per search"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 7,
+            "values": {
+              "neverTouch": [
+                "~/Documents/taxes"
+              ],
+              "lookIn": [
+                "~/Documents",
+                "~/Projects"
+              ],
+              "depth": "inside",
+              "answers": 5,
+              "limit": 5,
+              "folderMap": true
+            },
+            "misfit": []
+          },
+          "askAnyway": null,
+          "items": null,
+          "limits": [],
+          "status": {
+            "index": {
+              "label": "Still building",
+              "text": "12,000 of about 49,000 files so far. It can miss files until this is done.",
+              "busy": true,
+              "problem": ""
+            }
+          },
+          "sources": {},
+          "last": [
+            {
+              "at": 1798380000,
+              "title": "The wiring photo is in Projects/spider-bot/docs.",
+              "facts": [
+                "looked at names only",
+                "opened 0 files"
+              ],
+              "for": "main",
+              "how": "done"
+            }
+          ],
+          "held": {
+            "state": "enforced",
+            "why": "",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "no-looking-round": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "claude",
+            "ok": true,
+            "focused": false,
+            "person": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced"
+            },
+            "callers": {
+              "level": "enforced",
+              "tools": "enforced",
+              "fullGuard": "enforced",
+              "excludedPaths": "enforced",
+              "callerLimit": "enforced",
+              "declaredChanges": "enforced",
+              "noCrewOut": "enforced"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": null,
+          "items": null,
+          "limits": [
+            "Here it opens files you point it at. It doesn't look round folders."
+          ],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "enforced",
+            "why": "",
+            "shared": "enforced",
+            "line": "",
+            "brief": "",
+            "disclosure": ""
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "focused-rules-held": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+              "tools": "focused: told to use only these; agy's own tools and skills are still there",
+              "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+              "excludedPaths": "focused: told never to open them; nothing stops a read"
+            },
+            "callers": {
+              "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+              "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+              "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+              "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+              "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+              "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+              "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": ""
+          },
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-off": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+              "tools": "focused: told to use only these; agy's own tools and skills are still there",
+              "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+              "excludedPaths": "focused: told never to open them; nothing stops a read"
+            },
+            "callers": {
+              "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+              "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+              "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+              "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+              "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+              "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+              "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": ""
+          },
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-on": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+              "tools": "focused: told to use only these; agy's own tools and skills are still there",
+              "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+              "excludedPaths": "focused: told never to open them; nothing stops a read"
+            },
+            "callers": {
+              "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+              "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+              "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+              "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+              "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+              "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+              "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": true,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": ""
+          },
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
+    },
+    "ask-anyway-stale": {
+      "version": 2,
+      "folder": "/home/someone/.config/agentvoice/app-agents",
+      "readable": true,
+      "why": "",
+      "ceiling": 64,
+      "shared": {
+        "neverTouch": [
+          "~/.ssh",
+          "~/Documents/passwords"
+        ],
+        "state": "ok",
+        "why": ""
+      },
+      "refused": [],
+      "agents": [
+        {
+          "id": "visualizer",
+          "name": "Visualizer",
+          "wakePhrase": "picture agent",
+          "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+          "state": "approved",
+          "why": "",
+          "changed": [],
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "approvedFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "asks": {
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "skills": [],
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "excludedPaths": false,
+            "notes": "none",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "model": {
+              "program": "agy"
+            }
+          },
+          "manifest": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "parts": {
+            "manifest": "11111111111111111111111111111111",
+            "instructions": "22222222222222222222222222222222",
+            "skills": {},
+            "settings": "33333333333333333333333333333333",
+            "ignore": ""
+          },
+          "detected": {},
+          "approved": {
+            "manifest": 2,
+            "id": "visualizer",
+            "name": "Visualizer",
+            "wakePhrase": "picture agent",
+            "short": "Draws pictures",
+            "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
+            "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+            "say": "Picture agent, draw how the Agents page is put together.",
+            "model": {
+              "program": "agy"
+            },
+            "level": "edits",
+            "tools": [
+              "read",
+              "edit"
+            ],
+            "instructions": "instructions.md",
+            "reply": {
+              "shape": [
+                "file",
+                "what it shows"
+              ],
+              "maxChars": 600
+            },
+            "settings": "settings.json",
+            "changes": [
+              {
+                "tool": "edit",
+                "paths": [
+                  "~/Pictures/**"
+                ],
+                "what": "Writes picture files in the one folder inside Pictures you picked."
+              }
+            ],
+            "notes": "none"
+          },
+          "granted": {
+            "level": "ask",
+            "listen": true,
+            "program": "agy",
+            "model": "",
+            "effort": ""
+          },
+          "links": [],
+          "backend": {
+            "program": "agy",
+            "ok": true,
+            "focused": true,
+            "person": {
+              "level": "focused: always Ask, and agy decides what asks: the commands and edits it asks about are cards",
+              "tools": "focused: told to use only these; agy's own tools and skills are still there",
+              "fullGuard": "focused: no guard sees its calls; what agy reports is listed on the card afterwards",
+              "excludedPaths": "focused: told never to open them; nothing stops a read"
+            },
+            "callers": {
+              "level": "refused: agy, not Agent Voice, decides what asks at Ask: in the recorded turn a read and a write ran unasked and only the command asked; Trusted asks nothing; there is no Edits level",
+              "tools": "refused: agy loads its own tools and the skills, servers and rules in its own folders and the working folder (recorded: the person's skills, GEMINI.md, AGENTS.md); a launch cannot switch them off",
+              "fullGuard": "refused: only what agy chooses to ask reaches Agent Voice: in the recorded turn two reads and a write never did, and at Trusted nothing does; no per-launch hook, so no fingerprint check per call",
+              "excludedPaths": "refused: reads never reach a guard Agent Voice runs: in the recorded turn agy read a decoy .env outside its folder with no question, so an excluded path cannot be refused",
+              "callerLimit": "refused: the caller word has no way into agy's own decisions: only the questions agy chooses to send reach the adapter (no read, no write in the recorded turn), so lower-wins cannot apply",
+              "declaredChanges": "refused: writes do not reach a guard Agent Voice runs: in the recorded turn agy wrote a file outside its folder at Ask with no question, and at Trusted nothing asks",
+              "noCrewOut": "refused: no crew server is attached, but its commands are unguarded at Trusted (agentvoice type or pass, the crew and typed folders, which Claude Code's hook catches) and its own servers are not controlled"
+            },
+            "why": ""
+          },
+          "did": [],
+          "alsoLoads": null,
+          "format": 2,
+          "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+          "say": "Picture agent, draw how the Agents page is put together.",
+          "short": "Draws pictures",
+          "mayAsk": [],
+          "settings": {
+            "file": "settings.json",
+            "page": {
+              "page": 1,
+              "agent": "visualizer",
+              "sections": [
+                {
+                  "title": "How it draws",
+                  "parts": [
+                    {
+                      "part": "choice",
+                      "key": "style",
+                      "label": "Style",
+                      "options": [
+                        {
+                          "id": "clean",
+                          "label": "Clean"
+                        },
+                        {
+                          "id": "sketch",
+                          "label": "Hand-drawn"
+                        },
+                        {
+                          "id": "theme",
+                          "label": "Match my desktop"
+                        }
+                      ],
+                      "default": "clean"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "detail",
+                      "label": "How much it shows",
+                      "options": [
+                        {
+                          "id": "glance",
+                          "label": "Clear at a glance"
+                        },
+                        {
+                          "id": "full",
+                          "label": "Every detail"
+                        }
+                      ],
+                      "default": "glance"
+                    },
+                    {
+                      "part": "choice",
+                      "key": "type",
+                      "label": "File type",
+                      "options": [
+                        {
+                          "id": "png",
+                          "label": "Picture (PNG)"
+                        },
+                        {
+                          "id": "svg",
+                          "label": "Drawing (SVG)"
+                        },
+                        {
+                          "id": "html",
+                          "label": "Web page (HTML)"
+                        }
+                      ],
+                      "default": "png"
+                    }
+                  ]
+                },
+                {
+                  "title": "Where it goes",
+                  "parts": [
+                    {
+                      "part": "folder",
+                      "key": "saveTo",
+                      "label": "Save folder",
+                      "help": "The only place it may write.",
+                      "rule": "paths.write",
+                      "default": "~/Pictures/agent-visuals"
+                    },
+                    {
+                      "part": "switch",
+                      "key": "open",
+                      "label": "Open it when it's done",
+                      "default": true,
+                      "does": "files.open"
+                    },
+                    {
+                      "part": "menu",
+                      "key": "screen",
+                      "label": "Open it on",
+                      "from": "monitors",
+                      "default": "main",
+                      "needs": "open",
+                      "does": "files.screen"
+                    }
+                  ]
+                }
+              ]
+            },
+            "rules": [
+              {
+                "key": "saveTo",
+                "rule": "paths.write",
+                "label": "Save folder",
+                "held": "enforced",
+                "why": ""
+              }
+            ],
+            "warnings": []
+          },
+          "approvedRules": [
+            {
+              "key": "saveTo",
+              "rule": "paths.write",
+              "label": "Save folder"
+            }
+          ],
+          "choices": {
+            "state": "ok",
+            "why": "",
+            "rev": 1,
+            "values": {
+              "style": "clean",
+              "detail": "glance",
+              "type": "png",
+              "saveTo": "~/Pictures/agent-visuals",
+              "open": true,
+              "screen": "main"
+            },
+            "misfit": []
+          },
+          "askAnyway": {
+            "on": false,
+            "digest": "dddddddddddddddddddddddddddddddd",
+            "why": "Something changed since you allowed this, so it is off again."
+          },
+          "items": null,
+          "limits": [],
+          "status": {},
+          "sources": {
+            "screen": [
+              {
+                "id": "main",
+                "label": "4K screen"
+              },
+              {
+                "id": "DP-5",
+                "label": "Right screen"
+              }
+            ]
+          },
+          "last": [],
+          "held": {
+            "state": "told",
+            "why": "Antigravity's closed box holds it to its folders; the rest it is told",
+            "shared": "enforced",
+            "line": "Held to its folders only",
+            "brief": "(Antigravity's adapter's own short line.)",
+            "disclosure": "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+          },
+          "ready": {
+            "ok": true,
+            "why": ""
+          }
+        }
+      ]
     }
   }
 }

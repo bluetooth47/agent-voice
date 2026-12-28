@@ -4125,6 +4125,18 @@ def _with_clash(agent, voice_ids) -> list[str]:
     return problems
 
 
+def granted_now(entry, manifest: dict) -> tuple[str, str]:
+    """(the program, the level) this approval entry gives the agent, the
+    manifest's own where the person chose none."""
+    import appagents
+    e = entry if isinstance(entry, dict) else {}
+    suggest = manifest.get("model") if isinstance(manifest.get("model"), dict) else {}
+    level = _granted_level(e, manifest.get("level")) if entry is not None else manifest.get("level")
+    program = _person_choice(e, "program", suggest.get("program"),
+                             lambda v: bool(_PROGRAM.fullmatch(v)))
+    return program, appagents.level_on(program, level)
+
+
 def _app_report(cfg: "Config", page: bool = False) -> dict:
     """`app list --json`. `page`: for the settings page, with what only the
     person may see (appreport); any other listing leaves that empty."""
@@ -4174,9 +4186,7 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
         if m is not None:
             e = entry if isinstance(entry, dict) else {}
             suggest = m.get("model") if isinstance(m.get("model"), dict) else {}
-            level = _granted_level(e, m.get("level")) if entry is not None else m.get("level")
-            program = _person_choice(e, "program", suggest.get("program"),
-                                     lambda v: bool(_PROGRAM.fullmatch(v)))
+            program, level = granted_now(entry, m)
             suggest = _suggested_for(suggest, program)
             granted = {
                 "level": level, "listen": listen_choice(e, "listen"),
@@ -4192,7 +4202,6 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
                     "notes": m.get("notes", "none"),
                     "reply": json.loads(json.dumps(m.get("reply", {}))),
                     "model": json.loads(json.dumps(suggest))}
-            level = granted["level"] = appagents.level_on(granted["program"], level)
             backend = _backend(m, granted["program"], level, appsettings.rule_parts(agent.page))
         # G1 item 26 part 4: on Claude Code, the sentence the card shows of
         # what it also reads beside the approved files, the digest Approve

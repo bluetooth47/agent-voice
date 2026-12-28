@@ -559,7 +559,7 @@ def run_app(*args, setter=None):
 
 #: What format 2 added beside them (tests/test_app_report.py holds the shape).
 FORMAT_2_KEYS = {"format", "about", "say", "short", "mayAsk", "approvedRules", "settings",
-                 "choices", "items", "status", "sources", "last", "held", "ready"}
+                 "choices", "askAnyway", "limits", "items", "status", "sources", "last", "held", "ready"}
 AGENT_KEYS = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerprint",
               "approvedFingerprint", "asks", "manifest", "parts", "detected", "approved", "granted",
               "links", "backend", "did", "alsoLoads"}
