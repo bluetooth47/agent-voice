@@ -35,7 +35,6 @@ import os
 import re
 import secrets
 import stat
-import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -46,7 +45,6 @@ import paths
 #: At most this much of a request, or of either saved file.
 BYTES_MAX = 256 * 1024
 LOCK_WAIT_S = 5.0
-NOTES_WAIT_S = 2.0
 ITEMS_MAX = 32
 TARGET_MAX = 4096
 #: How long a stopped watch can be brought back.
@@ -1099,7 +1097,7 @@ class _Ctx:
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
         self.page_fp, self.approved = "", False
-        self.choices, self.entries, self.notes = NONE, [], []
+        self.choices, self.entries = NONE, []
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
             return
@@ -1173,10 +1171,8 @@ def change(agent_id, request, actor) -> dict:
         req = json.loads(json.dumps(req))
         if req["op"] == "do":
             return _do(agent_id, req)
-        known = _notes_now(agent_id, req)
         with _locked():
             ctx = _Ctx(agent_id)
-            ctx.notes = known
             answer = _early(ctx, req) or {"set": _set, "start": _start, "reset": _reset,
                                           "stop": _stop_op, "restore": _restore}[req["op"]](ctx, req)
     except _Busy:
@@ -1242,7 +1238,14 @@ def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict) -> str:
 def _not_there(part, value, ctx, had) -> str:
     """A note or a place that is not one now. What was chosen before may stay."""
     if part["part"] == "note-list":
-        known = set(ctx.notes) | set(had if isinstance(had, list)
+        import appreport
+        import notes
+        try:
+            # Well inside the time others wait for the lock this is called under.
+            there = {s["id"] for s in appreport.notes_now()}
+        except notes.NotesError:
+            raise _Busy() from None
+        known = there | set(had if isinstance(had, list)
                                                                    else ())
         return "" if set(value) <= known else "one of those notes is not there"
     if part.get("from") == "note-places" and value != had:
@@ -1250,26 +1253,6 @@ def _not_there(part, value, ctx, had) -> str:
         if value not in {s["id"] for s in appreport.place_source(ctx.cfg)}:
             return "there is no such agent"
     return ""
-
-
-def _notes_now(agent_id, req: dict) -> list[str]:
-    """The notes there are, when this request ticks any. Asked before the
-    settings lock is taken, since the notes have a lock of their own that
-    another may hold for long: past NOTES_WAIT_S, _Busy."""
-    if req["op"] != "set" or not any(isinstance(v, list) and any(
-            isinstance(x, str) and _NOTE.fullmatch(x) for x in v) for v in req["values"].values()):
-        return []
-    import appreport
-    from runtime import Config
-    got: list = []
-    # On a thread of its own, which is simply left when it takes too long.
-    asking = threading.Thread(target=lambda: got.append(
-        [s["id"] for s in appreport.note_source(Config())]), daemon=True)
-    asking.start()
-    asking.join(NOTES_WAIT_S)
-    if not got:
-        raise _Busy()
-    return got[0]
 
 
 def _set(ctx: _Ctx, req: dict) -> dict:
@@ -1458,9 +1441,9 @@ def had_choices(entries: list) -> bool:
     approval; one that does not say so had them."""
     def none(e) -> bool:
         was, parts = e.get("approved"), e.get("parts")
-        return (isinstance(was, dict) and type(was.get("manifest")) is int
-                and was["manifest"] == 1 and "settings" not in was and "rules" not in e
-                and isinstance(parts, dict) and "settings" not in parts)
+        return ("rules" not in e and appagents.format_of(was) == appagents.FORMAT
+                and appagents.schema_errors(was) == [] and isinstance(parts, dict)
+                and set(parts) == {"manifest", "instructions", "skills"})
     return not all(map(none, entries))
 
 

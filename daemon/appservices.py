@@ -40,6 +40,8 @@ NOT_BUILT = "This Agent Voice can't do that yet"
 LOADING = threading.RLock()
 #: What the module being read has registered so far, None when none is.
 _staged: list | None = None
+#: Whose modules are being read now, by the thread that holds LOADING.
+_reading: set[str] = set()
 _services: list = []
 _loaded = False
 _queue: "queue.SimpleQueue | None" = None
@@ -50,10 +52,24 @@ def _say(what: str) -> None:
     print(f"agentvoice: application agent services: {what}", file=sys.stderr, flush=True)
 
 
-def _loading() -> bool:
-    """Take LOADING, or say no after a while: a module that waits, as it is
-    read, for a thread that also wants what is being read would wait for ever."""
-    return LOADING.acquire(timeout=5.0)
+def load_once(module, names) -> None:
+    """Read `names` for `module` (this one, or apptools) the first time it is
+    asked. Another thread asking meanwhile waits until all of it is there; the
+    thread reading a module goes on with what there was before. After a while
+    the wait ends: a module that waits, as it is read, for a thread that wants
+    what is being read would wait for ever."""
+    if module._loaded or not LOADING.acquire(timeout=5.0):
+        return
+    try:
+        if not module._loaded and module.__name__ not in _reading:
+            _reading.add(module.__name__)
+            try:
+                load_modules(names)
+                module._loaded = True
+            finally:
+                _reading.discard(module.__name__)
+    finally:
+        LOADING.release()
 
 
 def load_modules(names, say=_say) -> None:
@@ -61,13 +77,14 @@ def load_modules(names, say=_say) -> None:
     that fails to import is said and left out. For apptools too."""
     import apptools
     global _staged
+    outer = _staged, apptools._staged       # this may be asked for by a module being read
     for name in names:
         # What it registers is kept to one side until all of it was read, so
         # nobody is handed half of a module, or one that broke.
         _staged, apptools._staged = [], {}
         try:
             importlib.import_module(name)
-            _services.extend(_staged)
+            _services.extend(s for s in _staged if s not in _services)
             apptools._tools.update(apptools._staged)
         except ModuleNotFoundError as e:
             if e.name != name:
@@ -75,7 +92,7 @@ def load_modules(names, say=_say) -> None:
         except Exception as e:  # noqa: BLE001
             say(f"{name} left out ({type(e).__name__})")
         finally:
-            _staged = apptools._staged = None
+            _staged, apptools._staged = outer
 
 
 def register(service) -> None:
@@ -85,15 +102,7 @@ def register(service) -> None:
 
 
 def _load() -> None:
-    global _loaded
-    if _loaded or not _loading():
-        return
-    try:
-        if not _loaded:
-            _loaded = True          # first: a module may ask for this as it is read
-            load_modules(MODULES)
-    finally:
-        LOADING.release()
+    load_once(sys.modules[__name__], MODULES)
 
 
 def _all() -> list:

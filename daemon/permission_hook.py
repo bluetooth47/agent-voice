@@ -1664,8 +1664,14 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
     out, seen, todo = set(), 0, [str(folder)]
     while todo:
         try:
-            with os.scandir(todo.pop()) as it:
-                for e in it:
+            it = os.scandir(todo.pop())
+        except FileNotFoundError:
+            continue                        # no such folder
+        except OSError:
+            return None
+        try:
+            with it as entries:
+                for e in entries:
                     seen += 1
                     if seen > 4096:
                         return None
@@ -1678,8 +1684,6 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
                         continue            # gone since: only this one
                     if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
                         out.add((st.st_dev, st.st_ino))
-        except FileNotFoundError:
-            continue                        # no such folder
         except OSError:
             return None
     return out
@@ -1699,8 +1703,12 @@ def _linked_search(tool_name: str, tool_input: dict, cwd) -> str:
     if __name__ == "__main__":
         sys.modules.setdefault("permission_hook", sys.modules[__name__])
     import exclusions
-    end, seen = time.monotonic() + SEARCH_BUDGET_S, 0
+    end, seen, done = time.monotonic() + SEARCH_BUDGET_S, 0, set()
     for base, globs, kind in _search_pairs(tool_name, tool_input, cwd):
+        same = (os.path.realpath(base), None if globs is None else tuple(globs), kind)
+        if same in done:
+            continue                        # the same search from another folder
+        done.add(same)
         extra = ["--no-ignore", "--no-messages"]
         for piece in globs or ():
             extra += ["-g", piece]
@@ -1825,34 +1833,61 @@ def _page_only(tool_name, tool_input) -> str:
     return ""
 
 
-def _runs_store_module(cmd: str):
+#: Commands that run the one after them, for finding which program a line runs.
+_CARRIERS = {"env", "sudo", "nohup", "nice", "ionice", "time", "timeout", "stdbuf", "setsid",
+             "exec", "command", "builtin", "uv", "uvx", "run", "chronic", "doas"}
+_CARRIED = re.compile(r"-.*|\w+=.*|\d+[smhd]?")
+
+
+def _runs_store_module(cmd: str, depth: int = 0):
     """The module behind the settings page that Python is run with in this
-    command, or None: named in the words of a command that runs Python, or
-    anywhere in it when one reads its program from its input. Read or searched
-    for (`git grep appsettings`), a module's name is a word."""
+    command, or None: the module after `-m`, the script, the code after `-c`,
+    or a program read from its input. A file handed to another tool, and a name
+    read or searched for (`git grep appsettings`), are words."""
     try:
-        commands = [c.words for c in shell_reader.read(cmd) if c.words]
+        commands = [c for c in shell_reader.read(cmd) if c.words]
     except (shell_reader.Unread, RecursionError):
         return _STORE_MODULES.search(cmd)       # not read: any mention
-    for words in commands:
-        if shell_reader._base(words[0]) in shell_reader.TEXT:
+    for c in commands:
+        at = 0
+        while at < len(c.words) and (shell_reader._base(c.words[at]) in _CARRIERS
+                                     or at and _CARRIED.fullmatch(c.words[at])):
+            at += 1
+        if at == len(c.words):
             continue
-        at = next((i for i, w in enumerate(words) if _PYTHON_WORD.fullmatch(w)), None)
-        if at is None:
-            if words[0].endswith(".py") and _STORE_MODULES.search(words[0]):
-                return _STORE_MODULES.search(words[0])
-            continue
-        rest = words[at + 1:]
-        m = next(filter(None, map(_STORE_MODULES.search, rest)), None)
+        program, rest = c.words[at], c.words[at + 1:]
+        m = None
+        if _PYTHON_WORD.fullmatch(program):
+            m = _python_store_module(rest, "\n".join(c.texts) or cmd)
+        elif shell_reader._base(program) in shell_reader.SHELLS and depth < 4:
+            m = next(filter(None, (_runs_store_module(w, depth + 1) for w in rest
+                                   if " " in w)), None)
+        elif program.endswith(".py"):
+            m = _STORE_MODULES.search(shell_reader._base(program))
         if m:
             return m
-        if set(rest) & {"--version", "-V", "--help", "-h"}:
-            continue
-        if "-" in rest or all(w.startswith("-") for w in rest):
-            m = _STORE_MODULES.search(cmd)
-            if m:
-                return m
     return None
+
+
+def _python_store_module(args: list[str], fed: str):
+    """The module of the settings page `python ARGS` runs or imports, or None.
+    `fed`: what it reads when it is given no program."""
+    i = 0
+    while i < len(args):
+        w = args[i]
+        if re.fullmatch(r"-[A-Za-z]*[Vh]+[A-Za-z]*|--version|--help(?:-\w+)?", w):
+            return None
+        m = re.fullmatch(r"-[A-Za-z]*?([cm])(.*)", w, re.S)
+        if m:
+            return _STORE_MODULES.search(m.group(2) or (args[i + 1] if i + 1 < len(args) else ""))
+        if w in ("-X", "-W", "--check-hash-based-pycs"):
+            i += 2
+            continue
+        if w.startswith("-") and w != "-":
+            i += 1
+            continue
+        return _STORE_MODULES.search(fed if w == "-" else shell_reader._base(w))
+    return _STORE_MODULES.search(fed)
 
 
 def _store_denial(why: str) -> tuple[str, str]:

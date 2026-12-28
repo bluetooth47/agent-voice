@@ -16,7 +16,7 @@ import permission_hook as hook
 import pytest
 import runtime
 from adapters.claude_code import ClaudeCode
-from app2help import (V2, approve, ask, agent_now, choices, fp, hold_everything, make, put, raw,
+from app2help import (FIX, V2, approve, ask, agent_now, choices, fp, hold_everything, make, put, raw,
                       ready, write)
 
 CHANGE = json.loads((V2 / "change.json").read_text())["cases"]
@@ -757,7 +757,8 @@ def test_an_off_switch_is_remembered_while_it_can_do_nothing(world):
     ({}, True), ({"rules": []}, True), ({"approved": None}, True), ({"approved": {}}, True),
     ({"approved": {"manifest": 2, "settings": "settings.json"}}, True),
     ({"approved": {"manifest": 1}, "rules": [{"key": "a"}]}, True),
-    ({"approved": {"manifest": 1}, "parts": {}}, False),
+    ("format 1", False), ("format 1 + rules", True), ("format 1 + ignore", True),
+    ("format 1 + asks", True), ({"approved": {"manifest": 1}, "parts": {}}, True),
     ({"approved": {"manifest": 2}, "rules": [], "parts": {"settings": ""}}, True),
     ({"approved": {"manifest": 1}, "parts": {"settings": None}}, True),
     ({"approved": {"manifest": 1}, "parts": None}, True),
@@ -769,6 +770,13 @@ def test_only_an_approval_that_plainly_had_no_choices_makes_new_ones(world, over
     """Mutation: go by the absence of `rules` alone."""
     put(world, "file-agent")
     approve(world, "file-agent", rules=False)
+    if isinstance(over, str):
+        old = json.loads((FIX / "v1" / "file-agent" / "manifest.json").read_text())
+        parts = {"manifest": "a" * 32, "instructions": "b" * 32, "skills": {}}
+        over = {"approved": old, "parts": parts,
+                **({"rules": []} if "rules" in over else {}),
+                **({"parts": {**parts, "ignore": ""}} if "ignore" in over else {}),
+                **({"approved": {**old, "asks": ["web-agent"]}} if "asks" in over else {})}
     write(world, appAgentApprovals=[{**world.values["appAgentApprovals"][0], **over}])
     got = ask(world, "file-agent", "start")
     assert (got.get("code") == "missing") is lost, got
@@ -808,12 +816,19 @@ def test_a_revoke_or_remove_that_leaves_something_says_so(world, watcher, monkey
 
 
 def test_notes_locked_by_something_else_are_busy_not_a_wait(world):
+    import threading
+
     import agentfs
     ready(world, "notes-helper")
+    threads = threading.active_count()
     began = time.monotonic()
     with agentfs._locked():
         got = ask(world, "notes-helper", "set", rev=1, values={"mayChange": ["a@0"]})
-    assert got["code"] == "busy" and time.monotonic() - began < 5
+        ready(world, "web-agent", model={"program": "claude"})
+        # Not a note, whatever it looks like: nothing to wait for.
+        assert ask(world, "web-agent", "set", rev=1, values={"prefer": ["list@42"]})["ok"]
+    assert got["code"] == "busy" and time.monotonic() - began < 8
+    assert threading.active_count() == threads
 
 
 def test_a_yes_to_a_card_does_not_outlive_the_setting_it_was_given_under(world, monkeypatch):
@@ -1008,9 +1023,12 @@ def test_choices_left_with_no_agent_can_be_removed(world, monkeypatch):
     # Its folder deleted by hand, its approval still there.
     shutil.rmtree(world.root / "file-agent")
     assert remove() == 0 and not path(world).parent.exists()
-    # Nothing but the choices.
+    # Nothing but the choices, and a note still shared with it: that first.
     path(world).parent.mkdir(parents=True)
     path(world).write_text("x")
+    monkeypatch.setattr(runtime, "_unshare", lambda a: "still on a list")
+    assert remove() == 1 and path(world).exists()
+    monkeypatch.setattr(runtime, "_unshare", lambda a: "")
     assert remove() == 0 and not path(world).parent.exists()
     assert remove() == 1
 

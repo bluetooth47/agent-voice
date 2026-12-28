@@ -56,16 +56,10 @@ def register(name, due, schema, handle) -> None:
 
 
 def _load() -> None:
-    global _loaded
+    import sys
+
     import appservices
-    if _loaded or not appservices._loading():
-        return
-    try:
-        if not _loaded:
-            _loaded = True
-            appservices.load_modules(MODULES)
-    finally:
-        appservices.LOADING.release()
+    appservices.load_once(sys.modules[__name__], MODULES)
 
 
 def _floor(name: str, spec: dict, word: str) -> bool:

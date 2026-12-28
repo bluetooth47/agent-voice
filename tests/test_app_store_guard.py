@@ -218,6 +218,20 @@ def test_a_store_is_looked_through_whole_or_said_not_to_be(world, monkeypatch):
     assert hook._linked(folder) is None
 
 
+def test_one_search_is_listed_once(world, monkeypatch, asked):
+    """Told of another folder to run in, an absolute search is still one."""
+    import exclusions
+    voice(world, monkeypatch, "trusted")
+    monkeypatch.setattr(hook, "_linked", lambda d: None)
+    asks = []
+    real = exclusions._rg_files
+    monkeypatch.setattr(exclusions, "_rg_files", lambda *a: asks.append(a) or real(*a))
+    (world.home / "work" / "a.py").write_text("x")
+    assert hook.decide("Grep", {"pattern": "x", "path": str(world.home / "work")}, SID,
+                       str(world.home))[0] == "allow"
+    assert len(asks) == 1
+
+
 def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monkeypatch, asked):
     import os
     monkeypatch.setattr(hook, "_linked", lambda d: None)
@@ -232,7 +246,12 @@ def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monke
 @pytest.mark.parametrize("cmd", ["git grep appsettings docs", "cat daemon/appsettings.py",
                                  "ls $ROOT/prompts/x", "grep -rn apptools .",
                                  "git grep -e python -e appsettings docs",
-                                 "git grep appsettings docs && python3 --version"])
+                                 "git grep appsettings docs && python3 --version",
+                                 "git grep appsettings docs && python3 -VV",
+                                 "env git grep -e python -e appsettings docs",
+                                 "python3 -m py_compile daemon/appsettings.py",
+                                 "python3 -m pytest tests/x.py -k appsettings",
+                                 "python3 tool.py daemon/appsettings.py"])
 def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
     """Mutation: _page_only by the bare name."""
     app(world, monkeypatch)
@@ -294,7 +313,9 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "python3 -c 'from daemon.appactivity import read'",
              "python3 -c 'import appsettings as a; a.root()'",
              "python3 -c 'import json, appsettings, os'",
-             "env X=1 python3 -m apprules", "python3 - <<'E'\nimport appsettings\nE",
+             "env X=1 python3 -m apprules", "timeout 5 python3 -Bm daemon.apprules",
+             "python3 -X utf8 -c 'import apprules'", "bash -c 'python3 -m apprules'",
+             "sudo -n uv run python3 daemon/appsettings.py", "python3 - <<'E'\nimport appsettings\nE",
              "echo 'import appsettings' | python3")
 
 

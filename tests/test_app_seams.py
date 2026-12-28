@@ -147,6 +147,44 @@ def test_nobody_sees_half_of_a_module_being_read(tmp_path, monkeypatch):
     t.join(5)
 
 
+TOOL = ("apptools.register('index_search', lambda s, w: True, {'description': 'x', 'inputSchema': "
+        "{'type': 'object', 'additionalProperties': False}}, None)\n")
+
+
+def test_reading_that_asks_for_more_reading_keeps_a_broken_module_out(tmp_path, monkeypatch):
+    """Mutation: _staged back to None after an inner load."""
+    (tmp_path / "nested_module.py").write_text(
+        "import appservices, apptools\nappservices.register('a')\n"
+        "apptools.due({'kind': 'app', 'format': 2}, '=person')\nappservices.register('b')\n"
+        + TOOL + "raise ValueError")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(appservices, "MODULES", ("nested_module",))
+    monkeypatch.setattr(apptools, "MODULES", ())
+    monkeypatch.setattr(appservices, "_loaded", False)
+    monkeypatch.setattr(apptools, "_loaded", False)
+    appservices._load()
+    assert appservices._services == [] and apptools._tools == {}
+
+
+def test_two_asking_at_once_are_told_the_same(world, tmp_path, monkeypatch):
+    """Mutation: say it is loaded before it is."""
+    ready(world, "file-agent")
+    spec = runtime.Config().agent_by_id("file-agent")
+    (tmp_path / "slow_module.py").write_text("import time, apptools\n" + TOOL + "time.sleep(0.4)")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(apptools, "MODULES", ("slow_module",))
+    monkeypatch.setattr(apptools, "_loaded", False)
+    got = []
+    both = [threading.Thread(target=lambda: got.append(apptools.due(spec, "=person")))
+            for _ in range(2)]
+    for t in both:
+        t.start()
+        time.sleep(0.1)
+    for t in both:
+        t.join(5)
+    assert got == [["index_search"]] * 2
+
+
 def test_a_module_that_waits_for_a_thread_as_it_is_read_is_not_a_deadlock(tmp_path, monkeypatch):
     (tmp_path / "waits_module.py").write_text(
         "import threading, appservices\n"
@@ -157,7 +195,7 @@ def test_a_module_that_waits_for_a_thread_as_it_is_read_is_not_a_deadlock(tmp_pa
     monkeypatch.setattr(appservices, "_loaded", False)
     t = threading.Thread(target=appservices._load, daemon=True)
     t.start()
-    t.join(4)
+    t.join(8)
     assert not t.is_alive()
 
 

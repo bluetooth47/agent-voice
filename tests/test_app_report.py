@@ -302,7 +302,7 @@ def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypa
 def test_the_sources(world, monkeypatch):
     hold_everything(monkeypatch)
     ready(world, "notes-helper")
-    monkeypatch.setattr(appreport, "note_source", lambda cfg: [
+    monkeypatch.setattr(appreport, "notes_now", lambda *a: [
         {"id": "a@0", "label": "a"}, {"id": "b@1798300000", "label": "b"}])
     got = row("notes-helper")["sources"]
     assert [x["id"] for x in got["mayChange"]] == ["a@0", "b@1798300000"]
@@ -343,3 +343,12 @@ def test_the_report_never_raises_on_a_broken_saved_file(world, monkeypatch):
     assert got["readable"] and len(got["agents"]) == 6
     assert row("watcher")["items"]["watches"]["state"] == "unreadable"
     assert agent_now(world, "watcher").ok
+
+
+def test_the_notes_there_really_are(world, monkeypatch):
+    import notes
+    monkeypatch.setattr("paths.COMMUNAL_DIR", world.data / "communal")
+    monkeypatch.setattr("paths.AGENTS_DIR", world.data / "agents")
+    notes.write("communal", "shopping-list", "milk", None, reader=notes.PERSON)
+    assert appreport.note_source() == [
+        {"id": "shopping-list@0", "label": "shopping-list", "note": "changed today"}]

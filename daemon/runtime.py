@@ -4851,7 +4851,8 @@ def _remove(agent_id: str, out, err, cfg, setter) -> int:
                 and os.path.lexists(appsettings.root() / agent_id):
             # Only its choices are left, of a Remove that could not finish or a
             # folder deleted by hand.
-            left = appsettings.trash(agent_id)
+            # Whatever a revoke cut short left goes too, or it is run again.
+            left = _still_there(agent_id) or _unshare(agent_id) or appsettings.trash(agent_id)
             if left:
                 return refuse(left)
             print(f"{agent_id} was gone; what you had chosen for it is now in the trash too",

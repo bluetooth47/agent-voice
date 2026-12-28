@@ -60,23 +60,32 @@ def _ago(at) -> str:
     return f"changed {days // 7} weeks ago" if days < 60 else f"changed {days // 30} months ago"
 
 
-def note_source(cfg) -> list[dict]:
-    """The communal notes, each by `name@made`: one note, not one name."""
+NOTES_WAIT_S = 2.0
+
+
+def notes_now(wait_s: float = NOTES_WAIT_S) -> list[dict]:
+    """The communal notes, each by `name@made`: one note, not one name. Waits
+    for the notes' own lock no longer than `wait_s`, then raises."""
+    import notes
+    with notes._locked_within(wait_s):
+        view = notes._Home("communal")
+        rows = [notes._entry_out(name, (meta or {}).get(name), meta is None)
+                | {"made": ((meta or {}).get(name) or {}).get("made", 0)}
+                for _, meta, got in view.parts.values() for name in got]
+    out = {}
+    for n in sorted(rows, key=lambda n: n["name"]):
+        made = n["made"] if type(n["made"]) is int and n["made"] >= 0 else 0
+        note = _ago(n["at"])
+        out.setdefault(f"{n['name']}@{made}", {"id": f"{n['name']}@{made}", "label": n["name"],
+                                               **({"note": note} if note else {})})
+    return list(out.values())
+
+
+def note_source() -> list[dict]:
     try:
-        import notes
-        got = notes.list_notes("communal", reader=notes.PERSON)["notes"]
-    except Exception:  # noqa: BLE001
+        return notes_now()
+    except Exception:  # noqa: BLE001 -- busy, or not to be read: none to tick now
         return []
-    out, seen = [], set()
-    for n in got:
-        made = n.get("made", 0)
-        key = f"{n['name']}@{made if type(made) is int and made >= 0 else 0}"
-        if key in seen:
-            continue
-        seen.add(key)
-        note = _ago(n.get("at"))
-        out.append({"id": key, "label": n["name"], **({"note": note} if note else {})})
-    return out
 
 
 def place_source(cfg) -> list[dict]:
@@ -332,7 +341,7 @@ class Reporter:
             elif kind == "note-places":
                 out[part["key"]] = self._once("places", lambda: place_source(self.cfg))
             elif kind == "note-list":
-                out[part["key"]] = self._once("notes", lambda: note_source(self.cfg))
+                out[part["key"]] = self._once("notes", note_source)
             elif part["part"] == "picture":
                 folder = choices.rules.get("paths.write")
                 out[part["key"]] = picture_source(folder) if folder else []
