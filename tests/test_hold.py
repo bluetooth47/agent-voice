@@ -162,6 +162,7 @@ def test_a_limit_taken_off_still_counts(world, change, item, read):
 
 def test_taking_away_counts_at_once_and_does_not_come_back_by_itself(world, follower):
     full(world)
+    look(follower, 1)
     h.write(world, voiceAgents=theo(world, level="ask", tools={"desktop": "off", "browser": "off"}),
             crewLinks=[])
     c = runtime.Config()
@@ -380,6 +381,16 @@ def test_one_that_never_arrives_goes_back(world, follower):
     look(follower, 2)
     h.write(world, desktopTools=True)
     assert ids() == {"tool:*:desktop"}
+
+
+def test_an_approval_whose_write_never_came_leaves_the_old_one_standing(world, follower):
+    e = approve(world, "file-agent")
+    look(follower, 1)
+    assert page("about-to", key="appAgentApprovals", was=[e], now=[{**e, "at": "2027-01-01T00:00:00Z"}])["ok"]
+    assert launch(world, "file-agent").why == hold.WAITING
+    hold._arriving["appAgentApprovals"]["until"] = time.monotonic() - 1
+    look(follower)
+    assert launch(world, "file-agent").why == "" and hold._arriving == {}
 
 
 def test_a_lowering_that_never_arrives_does_not_give_back(world, follower):

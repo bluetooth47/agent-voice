@@ -9,6 +9,9 @@ report-failures.json (FILE#CASE), or FILE#twenty and FILE#one.
 A stand-in, not the engine: it saves values, asks a second time when a rule's
 list gets shorter, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
+PREVIEW_HOLD=CASE draws the list of what waits from hold.json (first, lost,
+burst, one); `confirm` then empties it or, for an undo, hands back a value to
+write. "refused" as PREVIEW_HOLDANSWER refuses it as stale.
 PREVIEW_APPCHANGE makes every change answer with that code (stale, locked...),
 "silent" with nothing, and "moved" gives the agent other files while its
 `start` runs."""
@@ -135,8 +138,39 @@ def change(doc: dict, agent_id: str, req: dict) -> dict:
     return {"ok": True, "rev": 0, "undo": None, "said": "Rebuilding the index." if op == "do" else "Done."}
 
 
+def waiting(state: str) -> dict:
+    """The list of the case, less what was confirmed or undone since."""
+    case = os.environ.get("PREVIEW_HOLD") or "none"
+    here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
+    got = json.loads(here.read_text())[case]
+    gone = Path(state + ".held")
+    done = json.loads(gone.read_text()) if gone.exists() else []
+    got["changes"] = [r for r in got["changes"] if r["id"] not in done]
+    if done and not got["changes"]:
+        got.update(state="ok", why="")
+    return got
+
+
+def confirm(state: str, req: dict) -> dict:
+    if req["op"] == "about-to":
+        return {"ok": True, "said": ""}
+    if os.environ.get("PREVIEW_HOLDANSWER") == "refused":
+        return {"ok": False, "code": "stale", "why": "It changed since this page read it. Look again, then confirm it."}
+    gone = Path(state + ".held")
+    done = json.loads(gone.read_text()) if gone.exists() else []
+    gone.write_text(json.dumps(done + [g["id"] for g in req["grants"]]))
+    return {"ok": True, "said": "Confirmed."} if req["op"] == "confirm" else \
+        {"ok": True, "said": "Undone.", "write": {"mainTools": {}}}
+
+
 def main() -> int:
     source, state, shell, verb = sys.argv[1:5]
+    if verb == "held":
+        print(json.dumps(waiting(state)))
+        return 0
+    if verb == "confirm":
+        print(json.dumps(confirm(state, json.loads(sys.stdin.readline()))))
+        return 0
     if not Path(state).exists():
         Path(state).write_text(json.dumps(load(source)))
     doc = json.loads(Path(state).read_text())
@@ -149,6 +183,7 @@ def main() -> int:
         Path(state).write_text(json.dumps(doc))
         print(json.dumps(out))
         return 0 if out["ok"] else 1
+    doc["hold"] = waiting(state)
     held = approvals(shell)
     for a in doc["agents"]:
         e = held.get(a["id"])
@@ -159,6 +194,11 @@ def main() -> int:
         if a["state"] in ("unapproved", "changed") and held.get(a["id"], {}).get("fingerprint") == a["fingerprint"]:
             a.update(state="approved", why="", changed=[], approved=a["manifest"], approvedFingerprint=a["fingerprint"])
             a["ready"] = {"ok": a["backend"]["ok"] and a["choices"]["state"] in ("ok", "none"), "why": ""}
+        rows = [r for r in doc["hold"]["changes"] if r["id"] == "app:" + a["id"]]
+        if rows:
+            why = "Waiting for you to confirm a change made outside this page."
+            a["hold"] = {"state": "held", "digest": rows[0]["digest"], "level": "ask", "rules": [], "changes": []}
+            a.update(why=why, ready={"ok": False, "why": why})
     print(json.dumps(doc))
     return 0
 

@@ -280,9 +280,22 @@ def lowered(values: dict, recorded: dict) -> dict:
         # What is held is left as it was confirmed, for an undo to go back to. A
         # link both widened and narrowed keeps what is in both.
         got = recorded.get(item) if wait and not item.startswith("link:") else counts
-        if got is not None:
+        if got is not None and not (item not in recorded and _plain(item, got)):
             out[item] = got
     return {k: v for k, v in out.items() if v is not None}
+
+
+def _plain(item: str, value) -> bool:
+    """Whether this is what it is with nobody having touched it: nothing to
+    write down."""
+    kind, rest = item.split(":", 1)
+    if kind == "field":
+        return value == _FIELD[rest.split(":", 1)[1]][2]
+    if kind == "level":
+        return value == "ask" or (isinstance(value, list) and value[1] == "ask")
+    if kind == "tool" and rest.startswith(f"{ALL}:") and rest[len(ALL) + 1:] in _BUILTIN:
+        return value == ("on" if rest[len(ALL) + 1:] in _ON_BY_DEFAULT else "off")
+    return False
 
 
 # --- writing some of them back ------------------------------------------------------------

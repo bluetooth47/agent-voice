@@ -501,7 +501,10 @@ store.set_current("" if who == "main" else who, sys.argv[1])' "\${3:-}" "\${4:-}
         # its word. Nothing real is asked.
         IFS= read -r line || true
         printf '%s\n' "\$line" >> '$out.confirms'
-        echo '{"ok": true, "said": "Confirmed.", "write": {}}'; exit 0 ;;
+        printf '%s\n' "\$line" | python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' confirm
+        exit \$? ;;
+      held)
+        python3 '$here/app_stub.py' - '$tmp/apps.json' '$tmp/config/omarchy/shell.json' held; exit \$? ;;
       change)
         # An agent's own settings: only ever a file's (PREVIEW_APPS below), with
         # what the page sent kept in <out>.changes. Nothing real is changed.

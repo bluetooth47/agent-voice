@@ -154,9 +154,14 @@ def _made() -> int:
         pass
     fd = os.open(str(folder()), appagents._O_DIR)
     try:
-        if os.fstat(fd).st_uid != os.getuid():
+        st = os.fstat(fd)
+        if st.st_uid != os.getuid():
             raise OSError("the record's folder is not this account's")
-        os.fchmod(fd, 0o700)
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            # Others could write in it, so what is in it is not to be used, and
+            # must not become so by the folder being put right.
+            _set_aside()
+            os.fchmod(fd, 0o700)
         return fd
     except BaseException:
         os.close(fd)
@@ -220,16 +225,20 @@ def _locked():
         os.close(fd)
 
 
+def _set_aside() -> None:
+    """A record that cannot be used is kept beside the new one, never deleted."""
+    where = folder() / "record.json"
+    if os.path.lexists(where):
+        os.rename(where, folder() / f"record.json.bad-{int(time.time())}-{secrets.token_hex(2)}")
+
+
 def _for_a_yes() -> dict:
     """The record a yes is added to. One that cannot be read is set aside,
     never deleted, and a new one begun: everything else in it stays held."""
     try:
         got = load()
     except Unreadable:
-        where = folder() / "record.json"
-        if os.path.lexists(where):
-            os.rename(where, folder() / f"record.json.bad-{int(time.time())}-"
-                                        f"{secrets.token_hex(2)}")
+        _set_aside()
         got = None
     return got or {"version": 1, "agents": {}, "never": [], "grants": {}}
 
@@ -424,7 +433,8 @@ def note(agent_id) -> str:
 # --- what the daemon remembers until a write arrives -----------------------------------
 
 _guard = threading.Lock()
-#: setting -> {"until", "now": what will be written, "slots": {slot: (before, after)}}.
+#: setting -> {"until", "then": what was saved when it was announced, "slots":
+#: {slot: (before, after)}}.
 _arriving: dict = {}
 #: agent id -> the powers the person's own request just saved, for an agent
 #: the record does not name yet: `start` comes before its approval is written.
@@ -656,7 +666,7 @@ def _about_to(req: dict) -> dict:
                 changed[slot] = (json.loads(_canon(before)), value)
                 _slot_set(record, slot, value)
         if changed:
-            _expect(key, will, changed)
+            _expect(key, changed)
             _save(record)
     if key == "appAgentApprovals":
         with _guard:
@@ -735,15 +745,16 @@ def _set_or_drop(where: dict, key: str, value) -> None:
         where[key] = value
 
 
-def _expect(key: str, will, changed: dict) -> None:
+def _expect(key: str, changed: dict) -> None:
+    from runtime import Config
+    then = _canon(Config().saved_values().get(key))
     with _guard:
         old = _arriving.get(key)
         slots = dict(old["slots"]) if old else {}
         for slot, (before, after) in changed.items():
             # Announced again before the first write arrived: back to before both.
             slots[slot] = (slots[slot][0] if slot in slots else before, after)
-        _arriving[key] = {"until": time.monotonic() + ARRIVE_S, "now": _canon(will),
-                          "slots": slots}
+        _arriving[key] = {"until": time.monotonic() + ARRIVE_S, "then": then, "slots": slots}
 
 
 def _defaults(page) -> dict:
@@ -976,20 +987,25 @@ class _Follower:
     def arrived(record: dict, now: _Now) -> set:
         """The slots whose write is still awaited. One that never came goes
         back, in `record`, to what was confirmed before it, unless that gave
-        more."""
+        more. A write that came and was turned back to the very same settings
+        between two looks reads as one that never came: for up to ARRIVE_S."""
         waits: set = set()
         with _guard:
             for key, got in list(_arriving.items()):
-                if _canon(now.values.get(key)) == got["now"]:
-                    del _arriving[key]
+                if _canon(now.values.get(key)) != got["then"]:
+                    del _arriving[key]      # it came, or something else did
                 elif time.monotonic() < got["until"]:
                     waits |= set(got["slots"])
                 else:
-                    del _arriving[key]
-                    for slot, (before, after) in got["slots"].items():
-                        if _canon(_slot_get(record, slot)) == _canon(after) \
-                                and _tighter(slot, before, after):
-                            _slot_set(record, slot, before)
+                    # Kept until a look finds nothing left to take back: the
+                    # record is written only once two looks agree.
+                    back = {s: b for s, (b, after) in got["slots"].items()
+                            if _canon(_slot_get(record, s)) == _canon(after)
+                            and _canon(b) != _canon(after) and _tighter(s, b, after)}
+                    for slot, before in back.items():
+                        _slot_set(record, slot, before)
+                    if not back:
+                        del _arriving[key]
         return waits
 
     def notice(self, now: _Now, record, waits: set) -> None:
