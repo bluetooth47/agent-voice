@@ -1,0 +1,878 @@
+"""The watch engine (the app agents v2 contract, section 12, "watch"): the
+scout's table of what each kind can and can't tell, a restart, a lock, each
+kind, and a phone message with nothing in it but "Something needs you"."""
+from __future__ import annotations
+
+import os
+import json
+import time
+
+import pytest
+
+import appactivity
+import appsettings
+import apptools
+import appwatch
+from app2help import approve, put, write
+from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude, cleanup,
+                          codex, codex_lock, end, engine, event, items, look, record, registry,
+                          setup, sleeper, start_of, status, transcript, turn_over, user,
+                          values, window)
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    world = setup(tmp_path, monkeypatch)
+    yield world
+    cleanup(world)
+
+
+def told(w):
+    return w.run.sent("notify-phone")
+
+
+def what(w, item):
+    """Phone messages that say what happened, so a test can read the event."""
+    values(w, item, phoneText="what")
+
+
+def finish(w, p, **more):
+    record(assistant(), turn_over())
+    registry(w, p, "idle", **more)
+
+
+# --- the phone and the desktop -------------------------------------------------------------
+
+def test_a_phone_message_says_only_that_something_happened(w):
+    p = claude(w, title="Secret client plan")
+    item = add(w, "session", SID)
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == ["Something needs you"]
+    assert w.run.of("notify-phone")[0][0] == ["notify-phone"]
+    desktop = w.run.sent("notify-send")
+    assert len(desktop) == 1 and desktop[0].startswith("Agent Voice")
+    for argv, _ in w.run.calls:
+        assert not any("Secret" in a for a in argv), argv
+    assert item not in items(), "its end was reported"
+    look(w), look(w)
+    assert len(told(w)) == 1
+
+
+def test_it_says_what_happened_only_when_the_person_chose_that(w):
+    p = claude(w, title="Fix <b> the\nbuild")
+    item = add(w, "session", SID)
+    what(w, item)
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == ["Fix b the build: finished its turn"]
+    assert w.run.of("notify-phone")[0][0] == ["notify-phone"], "the text goes on stdin"
+    assert [e["for"] for e in appactivity.read("watcher")] == ["you"]
+
+
+def test_with_no_phone_command_the_page_says_so_and_the_desktop_still_hears(w):
+    w.run.missing.add("notify-phone")
+    p = claude(w)
+    item = add(w, "session", SID)
+    look(w)
+    assert "phone" in cannot(item)
+    finish(w, p)
+    look(w), look(w)
+    assert len(w.run.sent("notify-send")) == 1 and item not in items()
+
+
+def test_a_message_that_did_not_go_is_tried_again_and_the_watch_stays(w):
+    w.run.failing.add("notify-phone")
+    p = claude(w)
+    item = add(w, "session", SID)
+    finish(w, p)
+    look(w), look(w)
+    assert item in items() and "phone" in status(item)["state"]
+    w.run.failing.clear()
+    look(w, 700)
+    assert item not in items()
+    assert len(w.run.sent("notify-send")) == 1, "the desktop is not told twice"
+
+
+def test_quiet_hours_keep_watching_and_tell_at_their_end(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+
+    def at(s):
+        return time.strftime("%H:%M", time.localtime(w.clock.t + s))
+    values(w, item, quietOn=True, quiet=[at(-600), at(1800)])
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == [] and w.run.sent("notify-send") == [] and item in items()
+    w.engine = engine(w)                            # a restart keeps what is waiting
+    look(w, 3600)
+    assert told(w) == ["Something needs you"] and item not in items()
+
+
+def test_a_switch_that_is_off_tells_nothing_and_does_not_drop_the_watch(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    values(w, item, finished=False)
+    finish(w, p)
+    look(w), look(w), look(w)
+    assert told(w) == [] and w.run.sent("notify-send") == []
+    assert item in items() and "finished its turn" in status(item)["state"]
+
+
+def test_the_test_button_reaches_where_the_watch_reports(w):
+    item = add(w, "program", str(sleeper(w).pid))
+    ok, said = w.engine.act("notify.test", "watcher", item)
+    assert ok, said
+    assert len(w.run.of("notify-phone")) == 1 and len(w.run.of("notify-send")) == 1
+
+
+# --- a Claude session ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("error,phrase", [("rate_limit", "stopped: usage limit"),
+                                          ("server_error", "stopped: hit an error")])
+def test_a_limit_or_an_error_is_never_finished(w, error, phrase):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(api_error(error))
+    registry(w, p, "idle")
+    look(w), look(w)
+    assert told(w) == [f"Fix the build: {phrase}"]
+
+
+@pytest.mark.parametrize("tail,phrase", [
+    ([user("[Request interrupted by user]")], "was stopped before it finished"),
+    ([assistant("tool_use"), user("x")], "stopped; can't tell how"),
+    ([assistant()], "stopped; can't tell how"),
+])
+def test_an_unclear_ending_is_stopped(w, tail, phrase):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(*tail)
+    registry(w, p, "idle")
+    look(w), look(w)
+    assert told(w) == [f"Fix the build: {phrase}"]
+
+
+def test_busy_or_a_command_still_running_says_nothing(w):
+    p = claude(w)
+    add(w, "session", SID)
+    record(assistant(), turn_over())
+    registry(w, p, "shell")
+    look(w), look(w)
+    registry(w, p, "a-status-nobody-knows")
+    look(w), look(w)
+    assert told(w) == []
+
+
+@pytest.mark.parametrize("waiting,phrase", [("permission prompt", "needs your permission"),
+                                            ("input needed", "is asking you something"),
+                                            ("something new", "is asking you something")])
+def test_waiting_for_the_person_is_told_once(w, waiting, phrase):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    registry(w, p, "waiting", waiting)
+    look(w), look(w)
+    assert told(w) == [f"Fix the build: {phrase}"]
+    assert item in items(), "it has not ended"
+    registry(w, p, "busy")
+    look(w)
+    registry(w, p, "waiting", waiting)
+    look(w)
+    assert len(told(w)) == 2
+
+
+def test_already_finished_when_the_watch_began_is_said_as_that(w):
+    p = claude(w)
+    finish(w, p)
+    item = add(w, "session", SID)
+    what(w, item)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: had already finished its turn before this watch began"]
+
+
+def test_a_process_that_died_at_work_ended_without_finishing(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    end(p)
+    look(w), look(w)
+    assert told(w) == ["Fix the build: ended without finishing"]
+
+
+def test_a_reused_process_id_is_not_the_same_session(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    registry(w, p, "busy", procStart="1")
+    look(w), look(w)
+    assert told(w) == ["Fix the build: ended without finishing"]
+
+
+def test_a_session_with_nothing_written_is_stuck_once(w):
+    claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    look(w), look(w, 400)
+    assert told(w) == []
+    look(w, 400), look(w, 400)
+    assert len(told(w)) == 1 and "has written nothing for" in told(w)[0]
+
+
+def test_an_unreadable_record_is_cannot_tell_and_never_finished(w):
+    p = claude(w)
+    add(w, "session", SID)
+    transcript().write_bytes(b"\xff\xfe not json\n")
+    registry(w, p, "idle")
+    look(w), look(w), look(w)
+    assert not any("finished its turn" in (m or "") for m in told(w))
+
+
+def test_a_desktop_session_is_watched_by_its_own_id(w):
+    p = sleeper(w)
+    registry(w, p, "busy", hostSessionId="local_abc")
+    record(user())
+    d = w.home / ".config" / "Claude" / "claude-code-sessions" / "a" / "b"
+    d.mkdir(parents=True)
+    (d / "local_abc.json").write_text(json.dumps(
+        {"sessionId": "local_abc", "cliSessionId": SID, "title": "Agents page build"}))
+    item = add(w, "session", "Agents page")
+    assert items()[item]["target"]["id"] == "local_abc"
+    assert items()[item]["label"] == "Agents page build"
+    what(w, item)
+    finish(w, p, hostSessionId="local_abc")
+    look(w), look(w)
+    assert told(w) == ["Agents page build: finished its turn"]
+
+
+def test_several_that_match_are_named_and_none_is_picked(w):
+    claude(w, title="Build one")
+    p = sleeper(w)
+    other = SID.replace("1", "3")
+    registry(w, p, "busy", sid=other)
+    record({"type": "custom-title", "customTitle": "Build two"}, user(), sid=other)
+    ok, text = w.engine.add("watcher", {"kind": "session", "which": "Build"}, "you")
+    assert not ok and "Build one" in text and "Build two" in text
+    assert appsettings.items("watcher").items == []
+
+
+# --- a Codex session -------------------------------------------------------------------------
+
+def test_codex_cannot_say_it_needs_an_answer_and_says_why(w):
+    codex(w)
+    held = codex_lock()
+    item = add(w, "session", THREAD)
+    look(w)
+    got = {c["key"]: c["why"] for c in status(item)["cannot"]}
+    assert "Codex" in got["answer"] and "\n" not in got["answer"]
+    held.close()
+
+
+@pytest.mark.parametrize("kind,more,phrase", [
+    ("task_complete", {}, "finished its turn"),
+    ("task_complete", {"error": {"codex_error_info": "usage_limit_exceeded"}},
+     "stopped: usage limit"),
+    ("task_complete", {"error": {"codex_error_info": "other"}}, "stopped: hit an error"),
+    ("turn_aborted", {}, "was stopped before it finished"),
+])
+def test_how_a_codex_turn_ended(w, kind, more, phrase):
+    codex(w)
+    held = codex_lock()
+    item = add(w, "session", THREAD)
+    what(w, item)
+    look(w)
+    event(kind, turn_id="t1", **more)
+    held.close()
+    look(w), look(w)
+    assert told(w) == [f"Fix the login page: {phrase}"]
+
+
+def test_a_codex_turn_nobody_holds_the_lock_of_ended_without_finishing(w):
+    codex(w)
+    held = codex_lock()
+    item = add(w, "session", THREAD)
+    what(w, item)
+    look(w), look(w)
+    assert told(w) == []
+    held.close()
+    look(w), look(w), look(w)
+    assert told(w) == ["Fix the login page: ended without finishing"]
+
+
+# --- a program ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("exit_status,phrase", [(0, "ended without an error"), (7 << 8, "failed"),
+                                                (9, "was killed"),
+                                                (None, "ended; can't tell how")])
+def test_how_a_program_ended(w, exit_status, phrase):
+    p = sleeper(w)
+    item = add(w, "program", str(p.pid))
+    what(w, item)
+    look(w)
+    w.exits[:] = [exit_status]
+    end(p)
+    look(w)
+    assert told(w) == [f"sleep: {phrase}"]
+
+
+def test_a_program_cannot_ask_for_an_answer(w):
+    item = add(w, "program", str(sleeper(w).pid))
+    look(w)
+    assert "answer" in cannot(item) and "finished" not in cannot(item)
+
+
+def test_the_real_exit_status_reader_never_guesses(w):
+    p = sleeper(w)
+    fd = os.pidfd_open(p.pid)
+    try:
+        assert appwatch.World().exit_status(fd) is None, "it has not ended"
+        end(p)
+        assert appwatch.World().exit_status(fd) in (None, 9)
+    finally:
+        os.close(fd)
+
+
+def test_another_process_with_the_same_id_is_not_the_program_watched(w):
+    p = sleeper(w)
+    boot = open("/proc/sys/kernel/random/boot_id").read().strip()
+    item, why = appsettings.add_item("watcher", "program",
+                                     {"pid": p.pid, "start": "1", "boot": boot,
+                                      "title": "make"}, "you")
+    assert item, why
+    what(w, item["id"])
+    look(w), look(w)
+    assert told(w) == ["make: ended while I wasn't watching; can't tell how"]
+    assert p.poll() is None
+
+
+def test_a_restarted_computer_is_said(w):
+    item, why = appsettings.add_item("watcher", "program",
+                                     {"pid": os.getpid(), "start": start_of(os.getpid()),
+                                      "boot": "another-boot", "title": "make"}, "you")
+    assert item, why
+    what(w, item["id"])
+    look(w)
+    assert told(w) == ["make: stopped: the computer restarted"]
+
+
+def unit(active, result="success", invocation="aaa", load="loaded", status_="0"):
+    return {"LoadState": load, "ActiveState": active, "Result": result,
+            "ExecMainStatus": status_, "InvocationID": invocation}
+
+
+@pytest.mark.parametrize("after,phrase", [
+    (unit("inactive"), "ended without an error"),
+    (unit("failed", "exit-code", status_="1"), "failed"),
+    (unit("failed", "signal", status_="9"), "was killed"),
+    (unit("inactive", load="not-found", invocation=""), "ended; can't tell how"),
+    (unit("active", invocation="bbb"), "ended; can't tell how"),
+])
+def test_how_a_service_ended(w, after, phrase):
+    w.run.units["backup.service"] = unit("active")
+    item = add(w, "program", "backup.service")
+    what(w, item)
+    look(w)
+    assert told(w) == []
+    w.run.units["backup.service"] = after
+    look(w), look(w)
+    assert told(w) == [f"backup.service: {phrase}"]
+
+
+def test_a_service_that_never_was_cannot_be_watched(w):
+    ok, _ = w.engine.add("watcher", {"kind": "program", "which": "nothing.service"}, "you")
+    assert not ok
+
+
+def test_systemctl_that_cannot_answer_says_nothing(w):
+    w.run.units["backup.service"] = unit("active")
+    add(w, "program", "backup.service")
+    w.run.failing.add("systemctl")
+    look(w), look(w)
+    assert told(w) == []
+
+
+# --- a file ---------------------------------------------------------------------------------------
+
+def test_a_download_renamed_into_place_has_arrived(w):
+    d = w.home / "Downloads"
+    d.mkdir()
+    (d / "a.zip.part").write_bytes(b"x" * 10)
+    item = add(w, "file", str(d / "a.zip"))
+    what(w, item)
+    values(w, item, stuck=False)
+    look(w), look(w, 700)
+    assert told(w) == []
+    (d / "a.zip.part").rename(d / "a.zip")
+    look(w), look(w, 90)
+    assert told(w) == ["a.zip: arrived"]
+
+
+def test_a_placeholder_beside_a_part_file_is_not_a_finished_download(w):
+    d = w.home / "Downloads"
+    d.mkdir()
+    (d / "a.zip").write_bytes(b"")
+    (d / "a.zip.part").write_bytes(b"x")
+    item = add(w, "file", str(d / "a.zip"))
+    values(w, item, stuck=False)
+    look(w, 90), look(w, 900), look(w, 900)
+    assert told(w) == []
+
+
+def test_a_file_that_stops_changing_is_never_called_complete(w):
+    f = w.home / "out.log"
+    with f.open("w") as writer:
+        writer.write("a")
+        writer.flush()
+        item = add(w, "file", str(f))
+        what(w, item)
+        look(w), look(w, 90)
+        assert told(w) == [], "somebody still has it open"
+        writer.write("b")
+    look(w), look(w, 90), look(w, 90)
+    assert told(w) == ["out.log: stopped changing"]
+
+
+def test_a_file_held_open_and_unchanged_is_stuck(w):
+    f = w.home / "out.log"
+    with f.open("w") as writer:
+        writer.write("a")
+        writer.flush()
+        item = add(w, "file", str(f))
+        what(w, item)
+        look(w), look(w, 700), look(w, 700)
+    assert len(told(w)) == 1 and "has not changed for" in told(w)[0]
+
+
+def test_a_deleted_file_is_gone_and_a_file_cannot_ask_or_fail(w):
+    f = w.home / "out.log"
+    f.write_text("a")
+    with f.open("a"):
+        item = add(w, "file", str(f))
+        what(w, item)
+        look(w)
+        assert {"answer", "error"} <= cannot(item)
+        f.unlink()
+        look(w), look(w)
+    assert told(w) == ["out.log: is gone"]
+
+
+def test_a_file_on_the_shared_list_is_not_watched(w):
+    (w.home / "private").mkdir()
+    f = w.home / "private" / "keys"
+    f.write_text("a")
+    write(w, neverTouch=["~/private"])
+    ok, why = w.engine.add("watcher", {"kind": "file", "which": str(f)}, "you")
+    assert not ok and why
+
+
+def test_a_file_listed_afterwards_pauses_and_says_why(w):
+    (w.home / "work").mkdir()
+    f = w.home / "work" / "a"
+    f.write_text("a")
+    item = add(w, "file", str(f))
+    link = w.home / "innocent"
+    link.symlink_to(f)
+    linked = add(w, "file", str(link))
+    write(w, neverTouch=["~/work"])
+    f.write_text("changed")
+    look(w), look(w, 900)
+    assert told(w) == []
+    for one in (item, linked):
+        assert status(one)["state"].startswith("paused") and status(one)["tone"] == "problem"
+    write(w, neverTouch="not a list")
+    look(w)
+    assert status(item)["state"].startswith("paused")
+
+
+def test_agent_voices_own_private_files_are_not_watched(w):
+    ok, _ = w.engine.add("watcher", {"kind": "file",
+                                     "which": str(w.saved / "watcher" / "watches.json")}, "you")
+    assert not ok
+
+
+# --- a window ----------------------------------------------------------------------------------
+
+def test_words_that_appear_in_a_window_are_told_and_old_ones_are_not(w):
+    w.run.clients = [window("build")]
+    w.run.text = "$ make\nold words: done already"
+    item = add(w, "window", "build", says_finished=["BUILD SUCCESSFUL"],
+               says_answer=["done already"])
+    what(w, item)
+    look(w)
+    assert told(w) == []
+    w.run.picture, w.run.text = b"png-two", "BUILD SUCCESSFUL in 3s"
+    look(w), look(w)
+    assert told(w) == ["build: the window now shows words you asked about"]
+    assert any(a[:3] == ["grim", "-T", "1800000a"] for a, _ in w.run.calls)
+    assert len(w.run.of("grim")) >= 3, "the first picture of a hidden window is stale"
+
+
+def test_the_same_picture_is_not_read_again(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build", says_finished=["never"])
+    look(w)
+    n = len(w.run.of("tesseract"))
+    look(w), look(w)
+    assert len(w.run.of("tesseract")) == n
+
+
+def test_a_window_cannot_say_it_finished_on_its_own(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build")
+    look(w)
+    assert {"finished", "answer", "error"} <= cannot(item)
+
+
+def test_no_picture_is_ever_taken_without_the_permission(w):
+    put(w, "watcher", watches={"kinds": ["window"], "pictures": False})
+    approve(w, "watcher")
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_finished=["SUCCESS"])
+    look(w), look(w, 900)
+    assert w.run.of("grim") == [] and w.run.of("tesseract") == []
+    assert "stuck" in cannot(item)
+    what(w, item)
+    w.run.clients = [window("build: SUCCESS")]
+    look(w)
+    assert told(w) == ["build: the window now shows words you asked about"]
+
+
+def test_a_window_that_closed(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build")
+    what(w, item)
+    look(w)
+    w.run.clients = []
+    look(w), look(w)
+    assert told(w) == ["build: the window closed"]
+
+
+def test_hyprland_not_answering_is_not_a_closed_window(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build")
+    w.run.failing.add("hyprctl")
+    look(w), look(w)
+    assert told(w) == []
+
+
+def test_a_window_that_has_not_changed_is_stuck(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build")
+    what(w, item)
+    look(w), look(w, 700), look(w, 700)
+    assert len(told(w)) == 1 and "has not changed for" in told(w)[0]
+
+
+# --- the lock ------------------------------------------------------------------------------------
+
+def looks_at_windows(w):
+    return len(w.run.of("grim")) + len(w.run.of("hyprctl")) + len(w.run.of("tesseract"))
+
+
+@pytest.mark.parametrize("how", ["asked", "told"])
+def test_locked_windows_pause_and_the_rest_carry_on(w, how):
+    w.run.clients = [window("build")]
+    watched = add(w, "window", "build", says_finished=["SUCCESS"])
+    p = claude(w)
+    add(w, "session", SID)
+    look(w)
+    if how == "asked":
+        w.lock[0] = True
+    else:
+        w.engine.set_locked(True)
+    before = looks_at_windows(w)
+    w.run.picture, w.run.text = b"png-two", "SUCCESS"
+    w.run.clients = [window("build SUCCESS")]
+    finish(w, p)
+    look(w), look(w), look(w, 900)
+    assert looks_at_windows(w) == before
+    assert told(w) == ["Something needs you"], "the session carried on"
+    assert "locked" in status(watched)["state"]
+    w.lock[0] = False
+    w.engine.set_locked(False)
+    look(w)
+    assert len(told(w)) == 2
+
+
+def test_a_lock_that_cannot_be_told_keeps_the_last_answer(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build")
+    look(w)
+    w.lock[0] = True
+    look(w)
+    w.lock[0] = None
+    n = len(w.run.of("hyprctl"))
+    look(w)
+    assert len(w.run.of("hyprctl")) == n
+
+
+# --- judged every time, and after a restart ------------------------------------------------------
+
+@pytest.mark.parametrize("undo", ["revoked", "edited", "kind", "choices"])
+def test_a_watch_that_may_not_go_on_pauses_and_says_why(w, undo):
+    p = claude(w)
+    item = add(w, "session", SID)
+    if undo == "revoked":
+        write(w, appAgentApprovals=[])
+    elif undo == "edited":
+        (w.root / "watcher" / "instructions.md").write_text("something else")
+    elif undo == "kind":
+        put(w, "watcher", watches={"kinds": ["file"], "pictures": False})
+        approve(w, "watcher")
+    else:
+        (w.saved / "watcher" / "choices.json").write_text("{}")
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == []
+    assert item in items()
+    assert status(item)["state"].startswith("paused") and status(item)["tone"] == "problem"
+
+
+def test_an_unreadable_list_is_said_once_and_never_replaced(w):
+    add(w, "program", str(sleeper(w).pid))
+    f = w.saved / "watcher" / "watches.json"
+    f.write_text("{broken")
+    look(w), look(w), look(w)
+    assert f.read_text() == "{broken"
+    assert appsettings.items("watcher").state == "unreadable"
+    assert len(w.run.sent("notify-send")) == 1 and told(w) == []
+    ok, why = w.engine.add("watcher", {"kind": "program", "which": str(os.getpid())}, "you")
+    assert not ok and "can't be read" in why
+
+
+def test_a_restart_tells_what_happened_meanwhile_once(w):
+    p = claude(w)
+    add(w, "session", SID)
+    q = sleeper(w)
+    program = add(w, "program", str(q.pid))
+    what(w, program)
+    look(w)
+    finish(w, p)
+    end(q)
+    w.engine = engine(w)
+    look(w), look(w)
+    assert sorted(told(w)) == ["Something needs you",
+                               "sleep: ended while I wasn't watching; can't tell how"]
+    w.engine = engine(w)
+    look(w), look(w)
+    assert len(told(w)) == 2
+
+
+def test_a_stopped_watch_reports_nothing(w):
+    p = sleeper(w)
+    item = add(w, "program", str(p.pid))
+    ok, _ = w.engine.stop("watcher", item, None)
+    assert ok
+    end(p)
+    look(w), look(w)
+    assert told(w) == []
+
+
+def test_an_agent_stops_only_what_it_asked_for(w):
+    item = add(w, "program", str(sleeper(w).pid), by="you")
+    ok, _ = w.engine.stop("watcher", item, "theo")
+    assert not ok and item in items()
+
+
+def test_one_look_breaking_does_not_stop_the_others(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build")
+    p = claude(w)
+    add(w, "session", SID)
+
+    def boom(argv, **kw):
+        if argv[0] == "hyprctl":
+            raise RuntimeError("boom")
+        return w.run(argv, **kw)
+    w.engine.world.run = boom
+    finish(w, p)
+    look(w), look(w)
+    assert told(w) == ["Something needs you"]
+
+
+def test_status_after_the_daemon_stopped_does_not_claim_to_be_watching(w):
+    claude(w)
+    item = add(w, "session", SID)
+    w.clock.t -= 3600
+    w.engine.poll()
+    assert "working" not in appwatch.status("watcher")["items"][item].get("state", "")
+
+
+# --- the tools ------------------------------------------------------------------------------------
+
+def test_the_three_tools_are_registered(w):
+    apptools._load()
+    assert {"watch_add", "watch_list", "watch_stop"} <= set(apptools._tools)
+    assert set(apptools.due(__import__("runtime").Config().agent_by_id("watcher"), "=person")) \
+        >= {"watch_add", "watch_list", "watch_stop"}
+
+
+def test_lock_during_capture_discards_picture(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_answer=["approve"])
+    look(w)
+    before = len(w.run.of("tesseract"))
+
+    def lock_after_grim(argv, **kw):
+        result = w.run(argv, **kw)
+        if argv[0] == "grim":
+            w.engine.set_locked(True)
+        return result
+
+    w.engine.world.run = lock_after_grim
+    w.run.picture, w.run.text = b"new", "approve"
+    look(w)
+    assert "locked" in status(item)["state"]
+    assert len(w.run.of("tesseract")) == before and not told(w)
+
+
+def test_window_identity_after_compositor_restart(w, monkeypatch):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build")
+    look(w)
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "another")
+    w.run.clients = []
+    look(w)
+    assert "paused" in status(item)["state"] and not told(w)
+    w.run.clients = [window("build", stable="ab32")]
+    look(w)
+    assert status(item)["tone"] == "active"
+    w.run.clients = []
+    look(w)
+    assert len(told(w)) == 1
+
+
+def test_middle_link_on_never_touch_is_enough(w):
+    private = w.home / "private"
+    private.mkdir()
+    (private / "link").symlink_to(w.home / "ok")
+    public = w.home / "public"
+    public.symlink_to(private / "link")
+    write(w, neverTouch=["~/private"])
+    ok, _ = w.engine.add("watcher", {"kind": "file", "which": str(public)}, "you")
+    assert not ok
+
+
+def test_pending_file_rechecked_before_each_send(w):
+    path = w.home / "log"
+    path.write_text("a")
+    item = add(w, "file", str(path))
+    look(w)
+
+    def deny_after_desktop(argv, **kw):
+        result = w.run(argv, **kw)
+        if argv[0] == "notify-send":
+            write(w, neverTouch=["~/log"])
+        return result
+
+    w.engine.world.run = deny_after_desktop
+    look(w, 90)
+    assert not told(w) and status(item)["state"].startswith("paused")
+    write(w, neverTouch=[])
+    look(w)
+    assert len(told(w)) == 1 and item not in items()
+
+
+def test_sidechain_cannot_finish_the_main_turn(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(dict(assistant(), isSidechain=True), dict(turn_over(), isSidechain=True))
+    registry(w, p, "idle")
+    look(w), look(w)
+    assert told(w) == ["Fix the build: stopped; can't tell how"]
+
+
+def test_retry_survives_restart_and_never_repeats_desktop(w):
+    p = sleeper(w)
+    item = add(w, "program", str(p.pid))
+    w.run.failing.add("notify-phone")
+    end(p)
+    look(w)
+    assert item in items()
+    w.engine = engine(w)
+    w.run.failing.clear()
+    look(w, 700)
+    assert len(w.run.of("notify-send")) == 1 and item not in items()
+
+
+def test_window_word_that_appears_before_the_first_poll(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build", says_finished=["done"])
+    w.run.picture, w.run.text = b"second picture", "done"
+    look(w)
+    assert told(w) == ["Something needs you"]
+
+
+def test_the_ten_second_hold_restarts_after_a_busy_status(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    what(w, item)
+    record(assistant(), turn_over())
+    registry(w, p, "idle")
+    look(w)
+    registry(w, p, "busy")
+    look(w)
+    registry(w, p, "idle")
+    look(w)
+    assert not told(w)
+    look(w)
+    assert told(w) == ["Fix the build: finished its turn"]
+
+
+def test_an_old_pending_answer_cannot_report_a_silenced_end(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    values(w, item, finished=False)
+    w.run.failing.add("notify-phone")
+    registry(w, p, "waiting", "permission prompt")
+    look(w)
+    finish(w, p)
+    w.run.failing.clear()
+    look(w), look(w)
+    assert len(told(w)) == 1 and item in items()
+    assert "finished" in status(item)["state"]
+
+
+def test_a_non_due_watch_does_no_work(w, monkeypatch):
+    import runtime
+    claude(w)
+    add(w, "session", SID)
+    look(w)
+    monkeypatch.setattr(runtime, "Config", lambda: pytest.fail("no settings due"))
+    monkeypatch.setattr(appsettings, "items", lambda *a: pytest.fail("unchanged list"))
+    look(w, 1)
+
+
+def test_corrupt_memory_cannot_supply_a_message(w):
+    claude(w)
+    item = add(w, "session", SID)
+    look(w)
+    state_file = w.saved / "watcher" / "watch-state.json"
+    state_file.write_text('{"items":{')
+    assert appwatch.status("watcher") == {"items": {}}
+    w.engine = engine(w)
+    look(w)
+    assert not told(w) and item in items()
+
+
+def test_two_settling_files_share_one_process_walk(w, monkeypatch):
+    import appwatch_local
+    calls = []
+    scan = appwatch_local.open_files
+
+    def counted():
+        calls.append(True)
+        return scan()
+
+    monkeypatch.setattr(appwatch_local, "open_files", counted)
+    for name in ("one", "two"):
+        path = w.home / name
+        path.write_text("a")
+        add(w, "file", str(path))
+    look(w)
+    assert not calls
+    look(w, 90)
+    assert len(calls) == 1 and len(told(w)) == 2

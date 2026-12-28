@@ -1,0 +1,320 @@
+"""Read the programs' own records. Cache conclusions, never conversation text."""
+import json
+import os
+import re
+import sqlite3
+from contextlib import closing
+from functools import lru_cache
+from pathlib import Path
+
+from appsettings import plain_label
+from appwatch_local import Pause, boot, process, read, signature, stuck
+
+DONE = "finished its turn"
+OLD = "had already finished its turn before this watch began"
+LIMIT = "stopped: usage limit"
+ERROR = "stopped: hit an error"
+INTERRUPTED = "was stopped before it finished"
+LOST = "ended without finishing"
+UNKNOWN = "stopped; can't tell how"
+ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+
+
+def claude_home():
+    return Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def codex_home():
+    return Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+
+
+def desktops():
+    config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return config / "Claude/claude-code-sessions"
+
+
+def outcome(rows):
+    if not rows:
+        return None
+    last = rows[-1]
+    duration = last["type"] == "system"
+    if duration and len(rows) >= 2:
+        last = rows[-2]
+    if last["type"] == "assistant":
+        if type(last.get("isApiErrorMessage", False)) is not bool:
+            raise ValueError
+        if last.get("isApiErrorMessage"):
+            return LIMIT if last.get("error") == "rate_limit" else ERROR
+        if duration and last["message"].get("stop_reason") == "end_turn":
+            return DONE
+    if last["type"] == "user":
+        content = last["message"]["content"]
+        if isinstance(content, list):
+            content = " ".join(c.get("text", "") for c in content)
+        if content.startswith("[Request interrupted by user"):
+            return INTERRUPTED
+    return UNKNOWN
+
+
+@lru_cache(maxsize=256)
+def tail(path, mark, codex):
+    size = mark[2]
+    with path.open("rb") as f:
+        length = 65536
+        while True:
+            offset = max(0, size - length)
+            f.seek(offset)
+            data = f.read(length)
+            if offset:
+                data = data.partition(b"\n")[2]
+            title, rows, result = "", [], None
+            for line in data.splitlines():
+                r = json.loads(line)
+                kind = r["type"]
+                if codex:
+                    if kind != "event_msg":
+                        continue
+                    payload = r["payload"]
+                    event = payload["type"]
+                    if event == "task_started":
+                        result = "busy"
+                    elif event == "turn_aborted":
+                        result = INTERRUPTED
+                    elif event == "task_complete":
+                        err = payload.get("error")
+                        result = DONE if err is None else (
+                            LIMIT if err.get("codex_error_info") == "usage_limit_exceeded" else ERROR)
+                elif not r.get("isSidechain"):
+                    if kind == "custom-title":
+                        title = plain_label(r["customTitle"])
+                    if kind in ("assistant", "user") or (
+                            kind == "system" and r.get("subtype") == "turn_duration"):
+                        rows.append(r)
+            if not offset or length >= 4194304 or result or len(rows) >= 2:
+                break
+            length *= 2
+    if list(mark) != signature(path):
+        raise ValueError
+    return title, result if codex else outcome(rows)
+
+
+def summary(path, codex=False):
+    mark = signature(path)
+    if not mark:
+        raise ValueError
+    title, result = tail(path, tuple(mark), codex)
+    return title, result, mark
+
+
+def transcript(sid):
+    if not ID.fullmatch(sid):
+        raise ValueError
+    path, = (claude_home() / "projects").glob(f"*/{sid}.jsonl")
+    return path
+
+
+def registries():
+    for path in (claude_home() / "sessions").glob("*.json"):
+        try:
+            r = json.loads(read(path))
+            if path.stem == str(int(r["pid"])) and ID.fullmatch(r["sessionId"]):
+                yield r
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+
+
+def desktop(path):
+    d = json.loads(read(path, 1048576))
+    if d["sessionId"] != path.stem or not ID.fullmatch(d["cliSessionId"]):
+        raise ValueError
+    return d
+
+
+def threads(sid=None):
+    db = codex_home() / "state_5.sqlite"
+    sql = "SELECT id, rollout_path, title, name FROM threads "
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=.5)) as conn:
+        rows = conn.execute(sql + "WHERE id=?", (sid,)) if sid else conn.execute(
+            sql + "ORDER BY updated_at_ms DESC LIMIT 10000")
+        for key, name, title, alias in rows:
+            if ID.fullmatch(key):
+                yield key, Path(name), plain_label(alias or title or key), plain_label(title or "")
+
+
+def sessions():
+    by_cli = {}
+    for path in desktops().glob("*/*/local_*.json"):
+        try:
+            d = desktop(path)
+            cli = d["cliSessionId"]
+            by_cli[cli] = dict(program="claude", id=path.stem, title=plain_label(d.get("title") or cli),
+                               cli=cli, aliases=[cli, *d.get("priorCliSessionIds", [])],
+                               desktop=str(path))
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    for r in registries():
+        sid = r["sessionId"]
+        host = r.get("hostSessionId") or ""
+        if host.startswith("local_") and sid not in by_cli:
+            continue
+        t = by_cli.setdefault(sid, dict(program="claude", id=sid, cli=sid))
+        t.update(pid=int(r["pid"]), start=str(r.get("procStart")), boot=boot())
+    for sid, t in by_cli.items():
+        try:
+            path = transcript(sid)
+            title, result, mark = summary(path)
+            t.setdefault("title", title or sid)
+            t["record"] = str(path)
+            if t.get("pid"):
+                r = json.loads(read(claude_home() / "sessions" / f"{t['pid']}.json"))
+                t["last"] = r["status"]
+            if t.get("last", "idle") == "idle" and result:
+                t["already"] = mark
+            yield t
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    try:
+        for sid, path, title, alias in threads():
+            yield dict(program="codex", id=sid, title=title, aliases=[alias], record=str(path))
+    except (sqlite3.Error, OSError):
+        return
+
+
+def prepare(t):
+    if t["program"] == "codex":
+        _, result, mark = summary(Path(t["record"]), True)
+        if result and result != "busy":
+            t["already"] = mark
+
+
+def held(sid):
+    try:
+        s = (codex_home() / "thread-writer-locks" / (sid + ".lock")).stat()
+    except FileNotFoundError:
+        return False
+    for line in read("/proc/locks", 4194304).splitlines():
+        fields = line.split()
+        if fields[1] == b"->":
+            continue
+        major, minor, inode = fields[5].split(b":")
+        if int(inode) == s.st_ino and os.makedev(int(major, 16), int(minor, 16)) == s.st_dev:
+            return True
+    return False
+
+
+def ending(result, old):
+    if result == DONE:
+        return "finished", OLD if old else DONE
+    key = "error" if result in (ERROR, LIMIT) else "stopped"
+    if old:
+        return key, "had already stopped" + (result[7:] if result.startswith("stopped") else "")
+    return key, result
+
+
+def codex(world, item, m):
+    t = item["target"]
+    (_, path, _, _), = threads(t["id"])
+    if str(path) != t["record"]:
+        raise Pause("the thread record changed")
+    _, result, mark = summary(path, True)
+    if not result:
+        raise ValueError
+    if result != "busy":
+        return ending(result, mark == t.get("already"))
+    if held(t["id"]):
+        m.pop("free", None)
+    elif m.get("free") == mark:
+        return "stopped", LOST
+    else:
+        m["free"] = mark
+    return stuck(world, item, m, mark, "has written nothing")
+
+
+def claude_record(t, m):
+    cli = t["cli"]
+    if "desktop" in t:
+        cli = desktop(Path(t["desktop"]))["cliSessionId"]
+        if cli != m.get("cli"):
+            m.clear()
+            m["cli"] = cli
+        matches = [r for r in registries() if r["sessionId"] == cli
+                   and r.get("hostSessionId") == t["id"]]
+        if matches:
+            r, = matches
+            m.update(pid=int(r["pid"]), start=str(r["procStart"]), boot=boot())
+        elif cli != t["cli"] and not m.get("pid"):
+            return cli, None
+    pid = m.get("pid", t.get("pid"))
+    if not pid:
+        return cli, None
+    proc = process(pid)
+    gone = (not proc or proc[0] != m.get("start", t.get("start"))
+            or boot() != m.get("boot", t.get("boot")))
+    try:
+        r = json.loads(read(claude_home() / "sessions" / f"{pid}.json"))
+    except FileNotFoundError:
+        if gone:
+            return cli, None
+        raise
+    if r["sessionId"] != cli or int(r["pid"]) != pid:
+        raise Pause("the session identity changed")
+    if not str(r["procStart"]).isdecimal():
+        raise ValueError
+    if gone or str(r["procStart"]) != proc[0]:
+        return cli, None
+    return cli, r
+
+
+def session(world, item, m):
+    t = item["target"]
+    if t["program"] == "codex":
+        return codex(world, item, m)
+    cli, r = claude_record(t, m)
+    path = Path(t["record"]) if cli == t["cli"] else transcript(cli)
+    _, result, mark = summary(path)
+    status = r["status"] if r else "gone"
+    if status not in ("idle", "gone") or result != DONE:
+        m.pop("hold", None)
+    if r:
+        m["last"] = status
+    if status != "busy":
+        m.pop("changed", None)
+    if status == "waiting":
+        return "answer", ("needs your permission" if r.get("waitingFor") == "permission prompt"
+                          else "is asking you something")
+    if status == "busy":
+        helpers = path.with_suffix("") / "subagents"
+        stamps = [signature(p) for p in sorted(helpers.glob("*.jsonl"))]
+        return stuck(world, item, m, [mark, hash_stamps(stamps)], "has written nothing")
+    if status not in ("idle", "gone") or not result:
+        raise ValueError
+    if result == DONE:
+        hold = [mark, status, r.get("statusUpdatedAt") if r else None]
+        if m.get("hold") != hold or m.get("began", 0) > world.mono():
+            m.update(hold=hold, began=world.mono())
+        if world.mono() - m["began"] < 10:
+            return None
+    elif status == "gone" and result not in (LIMIT, ERROR):
+        return "stopped", (LOST if m.get("last", t.get("last")) in ("busy", "waiting", "shell")
+                           else "was closed")
+    return ending(result, mark == t.get("already"))
+
+
+def hash_stamps(stamps):
+    import hashlib
+    return hashlib.sha256(str(stamps).encode()).hexdigest()
+
+
+def verify(t, m):
+    """An event may have waited for hours. Check its owner before delivery."""
+    if t["program"] == "codex":
+        (_, path, _, _), = threads(t["id"])
+        if str(path) != t["record"]:
+            raise Pause("the thread record changed")
+    elif "desktop" in t:
+        if desktop(Path(t["desktop"]))["cliSessionId"] != m.get("cli", t["cli"]):
+            raise Pause("the desktop session has changed turns")
+    else:
+        if signature(t["record"]) is None:
+            raise Pause("the session record changed")
+        claude_record(t, m)

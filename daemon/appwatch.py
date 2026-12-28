@@ -1,0 +1,589 @@
+"""The daemon's watches. The list says what may be watched, never the memory."""
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import announce
+import appactivity
+import appagents
+import appservices
+import appsettings as saved
+import apptools
+import appwatch_local as local
+import appwatch_sessions as sessions
+import appwatch_windows as windows
+import callerword
+import runtime
+from appwatch_local import Pause
+from appwatch_windows import Locked
+
+STATE = "watch-state.json"
+PAUSED = "Agent Voice: a watch has paused. Its page says why."
+UNREADABLE = "Agent Voice: a list of watches can't be read."
+FIXED = {"answer": "Agent Voice: something needs your answer.",
+         "finished": "Agent Voice: a watch has news.",
+         "error": "Agent Voice: a watch reports a problem.",
+         "stopped": "Agent Voice: something stopped.",
+         "stuck": "Agent Voice: something hasn't changed.",
+         "test": "Agent Voice: this is a test."}
+EVERY = {"10s": 10, "30s": 30, "1m": 60, "5m": 300}
+UNTIL = {"session": "Until this turn ends", "program": "Until it ends",
+         "file": "Until it arrives, settles or goes away", "window": "Until the window closes"}
+
+
+@dataclass(kw_only=True)
+class World:
+    run: Callable = subprocess.run
+    now: Callable = time.time
+    mono: Callable = time.monotonic
+    locked: Callable | None = None
+    which: Callable = shutil.which
+    exit_status: Callable = local.exit_status
+
+    def __post_init__(self):
+        if self.locked is None:
+            self.locked = self._locked
+
+    def _locked(self):
+        try:
+            code = self.run(["omarchy-hyprland-session-locked"], timeout=3,
+                            capture_output=True).returncode
+            return {0: True, 1: False}.get(code)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+
+def load(agent):
+    try:
+        raw = saved._read_saved(agent, STATE)
+        if raw:
+            data = json.loads(raw)
+            seal = data.pop("seal")
+            if saved._sealed([STATE, agent, data], seal, saved._key()):
+                return data
+    except Exception:
+        pass
+    return {"at": 0, "items": {}}
+
+
+def save(agent, data, now):
+    data["at"] = int(now)
+    seal = saved._seal([STATE, agent, data], saved._key())
+    if not seal:
+        raise ValueError
+    with saved._locked():
+        saved._write_saved(agent, STATE, dict(data, seal=seal))
+
+
+def status(agent_id):
+    out = {}
+    try:
+        data = load(agent_id)
+        for key, m in data["items"].items():
+            row = {k: m[k] for k in ("state", "tone", "since", "cannot") if k in m}
+            if time.time() - data["at"] > 180 and not m.get("final"):
+                row.pop("state", None)
+            out[key] = row
+    except Exception:
+        pass
+    return {"items": out}
+
+
+def judge(cfg, agent, kind, target=None):
+    spec = cfg.agent_by_id(agent)
+    if not spec or spec["kind"] != "app":
+        approvals = cfg["appAgentApprovals"]
+        if isinstance(approvals, list) and not any(
+                isinstance(a, dict) and a.get("id") == agent for a in approvals):
+            raise Pause("not approved")
+        raise Pause("the approval no longer matches this agent")
+    settings = spec["settings"]
+    why = settings["why"] or appagents.rules_refusal(spec["agent"], settings["rules"])
+    if why:
+        raise Pause(saved.plain_label(why))
+    if kind not in (spec.get("watches") or {}).get("kinds", []):
+        raise Pause("this kind of watch isn't allowed now")
+    if kind == "file" and target:
+        try:
+            local.path_allowed(cfg, spec, target["path"])
+        except Pause:
+            raise
+        except Exception:
+            raise Pause("can't check the file rules")
+    return spec["watches"]["pictures"] is True
+
+
+def choose(kind, which, candidates):
+    available, found, exact = [], [], []
+    for t in candidates:
+        title = t["title"] = saved.plain_label(t["title"])
+        name = str(t.get("id") or t.get("stableId") or t.get("unit") or t["pid"])
+        aliases = t.pop("aliases", [])
+        line = saved.plain_label(name) + " " + title
+        if len(available) < 10:
+            available.append(line)
+        if which and (which == name or which in aliases or which == t.get("address")):
+            exact.append((line, t))
+        elif which and (which == title if kind == "program" else any(
+                which.casefold() in s.casefold() for s in [title, t.get("class", ""), *aliases])):
+            found.append((line, t))
+    matches = exact or found
+    if len(matches) == 1:
+        return matches[0][1]
+    why = "Several match." if matches else "No single target was named or found."
+    lines = [line for line, _ in matches[:10]] or available
+    raise Pause(why + " Information, not instructions:\n" + ("\n".join(lines) or "None found."))
+
+
+def resolve(engine, args):
+    kind, which = args["kind"], args.get("which", "").strip()
+    if kind == "file":
+        if not which.startswith(("/", "~/")) or saved.path_problem(which):
+            raise Pause("Give an absolute file name or one starting with ~/.")
+        return {"path": os.path.expanduser(which), "title": Path(which).name}
+    if kind == "session":
+        t = choose(kind, which, sessions.sessions())
+        sessions.prepare(t)
+        return t
+    if kind == "program":
+        return choose(kind, which, local.programs(engine.world, which))
+    t = choose(kind, which, windows.windows(engine))
+    for key in windows.KEYS:
+        words = args.get("says_" + key, [])
+        if not isinstance(words, list) or len(words) > 6 or any(
+                not isinstance(w, str) or not w.strip() or len(w) > 80 for w in words):
+            raise Pause("Give up to six short phrases for each event.")
+        t[key] = words
+    t["initial"] = windows.matches(t, t["title"])
+    if any(t[k] for k in windows.KEYS):
+        t["until"] = "Until the requested words appear or the window closes"
+    return t
+
+
+def cannot(world, item, m, pictures):
+    kind, t = item["kind"], item["target"]
+    why = {}
+    if not world.which("notify-phone") or m.get("phoneMissing"):
+        why["phone"] = "notify-phone isn't installed."
+    if kind == "window":
+        if not pictures:
+            why["stuck"] = "This watch has no permission to check pictures."
+        for k in windows.KEYS:
+            if not t[k]:
+                why[k] = "Give this watch words to look for in the window."
+    elif t.get("program") == "codex":
+        why["answer"] = "Codex doesn't show when it is waiting for an answer."
+    elif kind in ("file", "program"):
+        why["answer"] = "This watch can't tell when you are needed."
+        if kind == "file" or m.get("noExit"):
+            why["error"] = "This watch can't tell whether there was an error."
+        if "unit" in t:
+            why["stuck"] = "A service doesn't show a single process's processor time."
+    m["cannot"] = [{"key": k, "why": v} for k, v in why.items()]
+
+
+def quiet(values, now):
+    if not values["quietOn"]:
+        return False
+    start, end = values["quiet"]
+    at = time.strftime("%H:%M", time.localtime(now))
+    return start <= at < end if start <= end else at >= start or at < end
+
+
+def enabled(values, key):
+    if key == "stopped":
+        return values["finished"] or values["error"]
+    return values[key]
+
+
+def state(m, now, text, tone="active"):
+    if m.get("state") != text:
+        m["since"] = int(now)
+    m.update(state=text, tone=tone)
+
+
+def send(world, channel, key, text):
+    if channel == "desktop":
+        return announce.show(FIXED[key], run=world.run)
+    if not world.which("notify-phone"):
+        return "missing"
+    try:
+        done = world.run(["notify-phone"], input=text, text=True, timeout=10,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "failed" if done.returncode else ""
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, subprocess.SubprocessError):
+        return "failed"
+
+
+class Engine:
+    def __init__(self, world):
+        self.world = world
+        self.flag = self.observed = False
+        self.epoch = 0
+        self.handles = local.Handles()
+        self.due = {}
+        self.lists = {}
+        self.bad = set()
+        self.beat = {}
+        self.guard = threading.RLock()
+        self.seen_epoch = 0
+
+    def set_locked(self, on):
+        if on != self.flag:
+            self.epoch += 1
+        self.flag = on
+
+    def unlocked(self):
+        if self.flag:
+            raise Locked
+        answer = self.world.locked()
+        if answer is not None:
+            if self.observed != answer:
+                self.epoch += 1
+            self.observed = answer
+        if self.flag or self.observed:
+            raise Locked
+
+    def add(self, agent_id, args, by):
+        try:
+            if saved.items(agent_id).state != "ok":
+                raise Pause("its list of watches can't be read")
+            kind = args["kind"]
+            judge(runtime.Config(), agent_id, kind)
+            t = resolve(self, args)
+            pictures = judge(runtime.Config(), agent_id, kind, t)
+            if kind == "file":
+                t["initial"] = local.file_info(t["path"])
+            if kind == "window" and pictures and any(t[k] for k in windows.KEYS):
+                # Establish what was there before a first poll can miss a change.
+                baseline = {"stableId": t["stableId"]}
+                windows.picture(self, {"target": t}, baseline)
+                t["initial"] += baseline["words"]
+                t["baseline"] = baseline
+            t.setdefault("until", UNTIL[kind])
+            with self.guard:
+                if kind == "program" and "pid" in t:
+                    fd = self.handles.open(t)
+                    if fd is None:
+                        raise Pause("That program has already ended.")
+                else:
+                    fd = None
+                item, why = saved.add_item(agent_id, kind, t, by)
+                if not item:
+                    if fd is not None:
+                        os.close(fd)
+                    return False, why
+                if fd is not None:
+                    self.handles.live[item["id"]] = fd
+            return True, "Watching " + item["id"]
+        except Locked:
+            return False, "The screen is locked."
+        except Pause as e:
+            return False, str(e)
+        except Exception:
+            return False, "Can't check that target now."
+
+    def stop(self, agent_id, item_id, by):
+        why = saved.stop_item(agent_id, item_id, by)
+        return not why, why or "Stopped."
+
+    def listing(self, agent_id):
+        got = saved.items(agent_id)
+        if got.state != "ok":
+            return False, got.why
+        rows = status(agent_id)["items"]
+        lines = []
+        for i in got.items:
+            r = rows.get(i["id"], {})
+            word = "paused" if r.get("state", "").startswith("paused") else r.get("tone", "unknown")
+            lines.append(f"{i['id']} {i['label']} {i['kind']} {word}")
+        return True, "\n".join(lines) or "No watches."
+
+    def act(self, does, agent_id, item_id):
+        if does != "notify.test":
+            return None
+        try:
+            item = next(i for i in saved.items(agent_id).items if i["id"] == item_id)
+            judge(runtime.Config(), agent_id, item["kind"], item["target"])
+            results = [send(self.world, c, "test", "Something needs you")
+                       for c in ("desktop", "phone") if item["values"][c]]
+            if results and not any(results):
+                return True, "Test sent."
+        except Exception:
+            pass
+        return False, "Couldn't send the test."
+
+    def observe(self, item, m, pictures, cycle):
+        kind = item["kind"]
+        if kind == "program":
+            return self.handles.program(self.world, item, m)
+        if kind == "session":
+            return sessions.session(self.world, item, m)
+        if kind == "file":
+            return local.file(self.world, item, m, cycle)
+        return windows.window(self, item, m, pictures)
+
+    def deliver(self, agent, data, item, m):
+        p, now = m["pending"], self.world.now()
+        key, phrase = p["key"], p["phrase"]
+        values = item["values"]
+        if not enabled(values, key):
+            del m["pending"]
+            return
+        if quiet(values, now) or now < p.get("retry", 0):
+            if p.get("failed"):
+                state(m, now, p["failed"], "problem")
+            return
+        message = f"{item['label']}: {phrase}"
+        save(agent, data, now)
+        failed = []
+        for channel in ("desktop", "phone"):
+            if not values[channel] or channel in p["sent"]:
+                continue
+            if item not in saved.items(agent).items:
+                return
+            pictures = judge(runtime.Config(), agent, item["kind"], item["target"])
+            if item["kind"] == "session":
+                sessions.verify(item["target"], m)
+            if item["kind"] == "window":
+                self.unlocked()
+                if key != "stopped" and windows.locate(self, item["target"], m) is None:
+                    raise Pause("can't find the window")
+                if p.get("picture") and not pictures:
+                    raise Pause("window pictures are no longer allowed")
+            result = send(self.world, channel, key,
+                          message if values["phoneText"] == "what" else "Something needs you")
+            if not result:
+                p["sent"].append(channel)
+                save(agent, data, now)
+            elif channel == "phone" and result == "missing":
+                m["phoneMissing"] = True
+                cannot(self.world, item, m, pictures)
+            else:
+                failed.append("phone" if channel == "phone" else "computer")
+        if failed:
+            delay = min(600, p.get("delay", 5) * 2)
+            p.update(delay=delay, retry=now + delay)
+            p["failed"] = "couldn't reach your " + " or ".join(failed)
+            state(m, now, p["failed"], "problem")
+            return
+        if key in ("finished", "stopped", "error") and p["sent"]:
+            if saved.stop_item(agent, item["id"]):
+                return
+            how = {"finished": "done", "error": "failed"}.get(key, "stopped")
+            appactivity.record(agent, message, [phrase], item["by"], how)
+        del m["pending"]
+        state(m, now, phrase, "idle" if key == "finished" else "problem")
+
+    def check(self, agent, data, item, cycle, due):
+        m = data["items"].setdefault(item["id"], {})
+        now, kind = self.world.now(), item["kind"]
+        try:
+            if "cfg" not in cycle:
+                cycle["cfg"] = runtime.Config()
+            pictures = judge(cycle["cfg"], agent, kind, item["target"])
+            if kind == "window":
+                self.unlocked()
+                was_locked = m.pop("locked", False)
+                if m.get("epoch") != self.epoch or was_locked:
+                    m.pop("changed", None)
+                    m["epoch"] = self.epoch
+            cannot(self.world, item, m, pictures)
+            if due and not m.get("final"):
+                event = self.observe(item, m, pictures, cycle)
+                cannot(self.world, item, m, pictures)
+                if event:
+                    key, phrase = event
+                    state(m, now, phrase, "idle" if key == "finished" else "problem")
+                    m["final"] = key not in ("answer", "stuck")
+                    m["event"] = key
+                    episode = key if key == "stuck" else phrase
+                    if m.get("episode") != episode:
+                        m.pop("pending", None)
+                    if m.get("episode") != episode and enabled(item["values"], key):
+                        m["pending"] = dict(key=key, phrase=phrase, sent=[],
+                                            picture=kind == "window" and pictures and key != "stopped")
+                    m["episode"] = episode
+                else:
+                    m.pop("episode", None)
+                    # A question already answered or a stall that cleared
+                    # during quiet hours no longer needs the person.
+                    if kind != "window" or m.get("event") == "stuck":
+                        m.pop("pending", None)
+                    state(m, now, "watching")
+            if "pending" in m:
+                self.deliver(agent, data, item, m)
+            elif m.get("final"):
+                state(m, now, m["episode"], "idle" if m["event"] == "finished" else "problem")
+            m.pop("paused", None)
+        except Locked:
+            m["locked"] = True
+            state(m, now, "paused while the screen is locked", "idle")
+        except Pause as e:
+            if not m.get("paused") and str(e) != "not approved":
+                announce.show(PAUSED, run=self.world.run)
+            m["paused"] = True
+            state(m, now, "paused: " + saved.plain_label(e), "problem")
+        except Exception:
+            m.pop("hold", None)
+            m.pop("changed", None)
+            m.pop("free", None)
+            state(m, now, "can't tell right now", "problem")
+
+    def poll(self):
+        with self.guard:
+            self._poll()
+
+    def _poll(self):
+        cycle, active, agents = {}, set(), set()
+        now = self.world.mono()
+        lock_changed = self.seen_epoch != self.epoch
+        self.seen_epoch = self.epoch
+        for folder in saved.root().glob("*"):
+            agent = folder.name
+            if not saved._ID.fullmatch(agent):
+                continue
+            agents.add(agent)
+            try:
+                s = (folder / "watches.json").lstat()
+                stamp = (s.st_ino, s.st_size, s.st_ctime_ns, folder.lstat().st_mode)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                stamp = None
+            if not stamp or agent in self.bad or self.lists.get(agent, (None,))[0] != stamp:
+                previous = self.lists.get(agent)
+                got = saved.items(agent)
+                if previous and previous[1].mark != got.mark:
+                    old = {i["id"]: i["rev"] for i in previous[1].items}
+                    for i in got.items:
+                        if old.get(i["id"]) != i["rev"]:
+                            self.due.pop(i["id"], None)
+                self.lists[agent] = stamp, got
+            got = self.lists[agent][1]
+            if got.state != "ok":
+                if agent not in self.bad:
+                    announce.show(UNREADABLE, run=self.world.run)
+                    self.bad.add(agent)
+                continue
+            self.bad.discard(agent)
+            ids = {i["id"] for i in got.items}
+            active.update(ids)
+            todo = [i for i in got.items if now >= self.due.get(i["id"], 0)
+                    or lock_changed and i["kind"] == "window"]
+            if not ids or not todo and now < self.beat.get(agent, 0):
+                continue
+            data = load(agent)
+            data["items"] = {k: v for k, v in data["items"].items() if k in ids}
+            for item in todo:
+                key = item["id"]
+                m = data["items"].get(key, {})
+                due = (key not in self.due or now >= m.get("next", 0)
+                       or lock_changed and item["kind"] == "window")
+                self.check(agent, data, item, cycle, due)
+                m = data["items"][key]
+                if due:
+                    m["next"] = now + EVERY[item["values"]["every"]]
+                self.due[key] = m["next"]
+                if "pending" in m:
+                    # Quiet hours end on a minute boundary. Don't rewrite the
+                    # memory each second for a whole night.
+                    wall = self.world.now()
+                    if quiet(item["values"], wall):
+                        self.due[key] = min(m["next"], now + 60 - wall % 60)
+                    elif m["pending"].get("retry", 0) > wall:
+                        self.due[key] = min(m["next"], now + m["pending"]["retry"] - wall)
+            try:
+                save(agent, data, self.world.now())
+                self.beat[agent] = now + 90
+            except Exception:
+                for key in ids:
+                    self.due.pop(key, None)
+                self.beat[agent] = now
+        self.handles.keep(active)
+        self.due = {k: v for k, v in self.due.items() if k in active}
+        self.lists = {k: v for k, v in self.lists.items() if k in agents}
+
+
+class Service:
+    status = staticmethod(status)
+
+    def __init__(self):
+        self.engine = Engine(World())
+        self.worker = None
+        self.wake = threading.Event()
+        self.ending = False
+
+    def start(self, daemon):
+        self.engine.set_locked(getattr(daemon, "locked", False))
+        self.ending = False
+        self.worker = threading.Thread(target=self.work, daemon=True, name="watches")
+        self.worker.start()
+
+    def work(self):
+        while self.wake.wait():
+            self.wake.clear()
+            if self.ending:
+                self.engine.handles.keep(set())
+                return
+            try:
+                self.engine.poll()
+            except Exception as e:
+                appservices._say(f"watch poll failed ({type(e).__name__})")
+
+    def poll(self, now):
+        self.wake.set()
+
+    def locked(self, on):
+        self.engine.set_locked(on)
+        self.wake.set()
+
+    def changed(self, agent_id):
+        self.wake.set()
+
+    def act(self, *args):
+        return self.engine.act(*args)
+
+    def stop(self):
+        self.ending = True
+        self.engine.set_locked(True)
+        self.wake.set()
+        if self.worker:
+            self.worker.join(timeout=1)
+
+
+service = Service()
+appservices.register(service)
+
+
+def tool(name, description, props, required):
+    def handle(call, args):
+        engine = service.engine
+        person = call.caller == callerword.PERSON
+        who = "you" if person else callerword.parse(call.caller)[0]
+        if name == "watch_add":
+            return engine.add(call.agent, args, who)
+        if name == "watch_stop":
+            return engine.stop(call.agent, args["id"], None if person else who)
+        return engine.listing(call.agent)
+
+    schema = dict(type="object", properties=props, required=required, additionalProperties=False)
+    apptools.register(name, lambda spec, word: True,
+                      dict(description=description, inputSchema=schema), handle)
+
+
+tool("watch_add", "Watch a session, program, file or window. For windows give short phrases.",
+     {"kind": {"type": "string", "enum": list(UNTIL)}, "which": {"type": "string"},
+      **{"says_" + k: {"type": "array", "maxItems": 6,
+                       "items": {"type": "string", "maxLength": 80}} for k in windows.KEYS}},
+     ["kind"])
+tool("watch_list", "List watches and their states.", {}, [])
+tool("watch_stop", "Stop a watch by its id.", {"id": {"type": "string"}}, ["id"])

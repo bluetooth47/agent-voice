@@ -1,0 +1,315 @@
+"""Things a watch can learn from this machine without touching its target."""
+import fcntl
+import os
+import re
+import stat
+import struct
+from pathlib import Path
+from types import SimpleNamespace
+
+import appsettings
+import paths
+
+
+class Pause(Exception):
+    """Something must be put right before this watch may look again."""
+
+
+def read(path, limit=65536):
+    with open(path, "rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError
+    return data
+
+
+def command(world, argv, data=None):
+    result = world.run(argv, input=data, capture_output=True, timeout=8)
+    if result.returncode or len(result.stdout) > 32 << 20:
+        raise ValueError
+    return result.stdout
+
+
+def boot():
+    return read("/proc/sys/kernel/random/boot_id").decode().strip()
+
+
+def process(pid):
+    try:
+        raw = read(f"/proc/{int(pid)}/stat").decode(errors="replace")
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    name, fields = raw.rsplit(")", 1)
+    fields = fields.split()
+    if fields[0] in ("X", "Z"):
+        return None
+    return fields[19], name.partition("(")[2], int(fields[11]) + int(fields[12])
+
+
+def exit_info(fd):
+    info = bytearray(64)
+    struct.pack_into("=Q", info, 0, 8)
+    fcntl.ioctl(fd, 0xC040FF0B, info)
+    return info
+
+
+def exit_status(fd):
+    try:
+        info = exit_info(fd)
+        if struct.unpack_from("=Q", info)[0] & 8:
+            return struct.unpack_from("=i", info, 60)[0]
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def unit(world, name):
+    if not re.fullmatch(r"[A-Za-z0-9_:@.-]{1,247}\.service", name):
+        raise Pause("invalid service name")
+    out = command(world, ["systemctl", "--user", "show",
+                         "--property=LoadState,ActiveState,Result,ExecMainStatus,InvocationID",
+                         "--", name])
+    return dict(line.split("=", 1) for line in out.decode().splitlines())
+
+
+def programs(world, which):
+    if which.endswith(".service"):
+        u = unit(world, which)
+        if u["LoadState"] == "loaded" and u["InvocationID"] and u["ActiveState"] in (
+                "activating", "active", "reloading", "deactivating"):
+            yield dict(unit=which, invocation=u["InvocationID"], title=which)
+        return
+    here = boot()
+    for p in Path("/proc").iterdir():
+        if not p.name.isdecimal():
+            continue
+        try:
+            proc = process(p.name)
+            if proc:
+                yield dict(pid=int(p.name), start=proc[0], boot=here, title=proc[1])
+        except OSError:
+            continue
+
+
+UNCLEAR = "stopped", "ended; can't tell how"
+SUCCESS = "finished", "ended without an error"
+
+
+def service(world, target):
+    u = unit(world, target["unit"])
+    if u["LoadState"] != "loaded" or u["InvocationID"] != target["invocation"]:
+        return UNCLEAR
+    if u["ActiveState"] not in ("inactive", "failed"):
+        return None
+    if u["Result"] in ("signal", "core-dump"):
+        return "error", "was killed"
+    if u["ActiveState"] == "failed" or u["Result"] in (
+            "exit-code", "timeout", "watchdog", "oom-kill", "resources", "protocol"):
+        return "error", "failed"
+    return SUCCESS if u["Result"] == "success" and u["ExecMainStatus"] == "0" else UNCLEAR
+
+
+class Handles:
+    def __init__(self):
+        self.live = {}
+
+    def keep(self, ids):
+        for key in self.live.keys() - ids:
+            os.close(self.live.pop(key))
+
+    def __del__(self):
+        self.keep(set())
+
+    @staticmethod
+    def open(target):
+        try:
+            fd = os.pidfd_open(target["pid"])
+        except ProcessLookupError:
+            return None
+        try:
+            p = process(target["pid"])
+            if p and p[0] == target["start"] and boot() == target["boot"]:
+                return fd
+        except Exception:
+            os.close(fd)
+            raise
+        os.close(fd)
+        return None
+
+    def program(self, world, item, memory):
+        t, key = item["target"], item["id"]
+        if "unit" in t:
+            return service(world, t)
+        if boot() != t["boot"]:
+            return "stopped", "stopped: the computer restarted"
+        pid = t["pid"]
+        if key not in self.live:
+            fd = self.open(t)
+            if fd is None:
+                return "stopped", "ended while I wasn't watching; can't tell how"
+            self.live[key] = fd
+        if world.exit_status is exit_status and "noExit" not in memory:
+            try:
+                exit_info(self.live[key])
+                memory["noExit"] = False
+            except OSError:
+                memory["noExit"] = True
+        p = process(pid)
+        if p and p[0] == t["start"]:
+            return stuck(world, item, memory, p[2], "has used no processor")
+        code = world.exit_status(self.live[key])
+        if code is None:
+            memory["noExit"] = True
+            return UNCLEAR
+        if os.WIFSIGNALED(code):
+            return "error", "was killed"
+        if os.WIFEXITED(code):
+            return SUCCESS if code == 0 else ("error", "failed")
+        return UNCLEAR
+
+
+def elapsed(world, memory, signature):
+    now = world.mono()
+    if memory.get("signature") != signature or not 0 <= memory.get("changed", -1) <= now:
+        memory.update(signature=signature, changed=now)
+        memory.pop("episode", None)
+    return now - memory["changed"]
+
+
+def stuck(world, item, memory, signature, words):
+    minutes = int(elapsed(world, memory, signature) // 60)
+    if minutes >= item["values"]["stuckAfter"]:
+        return "stuck", f"{words} for {minutes} min"
+
+
+def spellings(path):
+    # realpath alone misses a forbidden directory on the way to an allowed one.
+    yield path
+    pending = list(reversed(Path(path).parts[1:]))
+    here = Path("/")
+    hops = 0
+    while pending:
+        part = pending.pop()
+        if part == "/":
+            here = Path("/")
+        elif part == "..":
+            here = here.parent
+        else:
+            here /= part
+            try:
+                mode = here.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(mode):
+                hops += 1
+                if hops > 40:
+                    raise Pause("too many links")
+                dest = here.readlink()
+                here = here.parent
+                pending.extend(reversed(dest.parts))
+                yield str(here.joinpath(*reversed(pending)))
+    yield str(here)
+
+
+def path_allowed(cfg, spec, path):
+    import apprules
+    import exclusions
+    import permission_hook
+
+    never = cfg["neverTouch"]
+    if not cfg.settings_readable() or not isinstance(never, list) or any(
+            not isinstance(p, str) or not (p.startswith(("/", "~/")) or p == "~")
+            or (p != "/" and appsettings.path_problem(p)) for p in never):
+        raise Pause("can't read the Never touch list")
+    roots = [*never, str(paths.DATA_DIR), str(paths.CONFIG_DIR)]
+    denied = [Path(f) for p in roots for f in appsettings.forms(p)]
+    rules = spec["settings"]["rules"]
+    for p in dict.fromkeys(spellings(path)):
+        inp = {"file_path": p}
+        if any(permission_hook.private_store_check("Read", inp)) or any(
+                Path(f).is_relative_to(base) for f in appsettings.forms(p) for base in denied):
+            raise Pause("this file is private or on the Never touch list")
+        if spec["excludedPaths"] and not exclusions.judge_path(p, spec["ignoreFile"] or None).allowed:
+            raise Pause("this file is excluded")
+        if rules:
+            ctx = SimpleNamespace(spec=spec, cwd=os.getcwd(), tool="Read", tool_input=inp,
+                                  opened=lambda path: False)
+            if apprules.judge([rules], "watch", [p], ctx) != "":
+                raise Pause("the file rules do not allow this watch")
+
+
+def signature(path):
+    try:
+        s = os.stat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(s.st_mode):
+        raise Pause("this isn't a regular file")
+    return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns]
+
+
+def file_info(path):
+    return [signature(path), *(signature(path + ext)
+                              for ext in (".part", ".crdownload", ".partial"))]
+
+
+def open_files():
+    # Share one walk. Only read fdinfo for files that might have settled.
+    found = {}
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            with os.scandir(proc / "fd") as entries:
+                for fd in entries:
+                    try:
+                        s = fd.stat()
+                    except (FileNotFoundError, PermissionError, ProcessLookupError):
+                        continue
+                    if stat.S_ISREG(s.st_mode):
+                        found.setdefault((s.st_dev, s.st_ino), []).append((proc, fd.name))
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+    return found
+
+
+def writing(files, main):
+    for proc, fd in files.get(tuple(main[:2]), ()):
+        try:
+            flags = read(proc / "fdinfo" / fd, 4096).split(b"flags:", 1)[1]
+            if int(flags.split()[0], 8) & 3:
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def file(world, item, memory, cycle):
+    t = item["target"]
+    current = file_info(t["path"])
+    main, *parts = current
+    before = memory.get("file", t.get("initial", [None]))
+    memory["file"] = current
+    if current != before:
+        memory["moved"] = True
+    if any(parts):
+        memory["download"] = True
+    if not main:
+        if memory.get("missing"):
+            return "stopped", "is gone"
+        memory["missing"] = bool(before[0])
+    else:
+        memory["missing"] = False
+        if main[2] and not any(parts):
+            if (memory.get("download") or any(before[1:])) and before[0] != main:
+                return "finished", "arrived"
+            memory.pop("download", None)
+            if elapsed(world, memory, current) >= 60:
+                if "open" not in cycle:
+                    cycle["open"] = open_files()
+                if not writing(cycle["open"], main) and file_info(t["path"]) == current:
+                    return "finished", ("stopped changing" if memory.get("moved")
+                                        else "was already there and is not changing")
+    return stuck(world, item, memory, current, "has not changed")
