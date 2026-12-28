@@ -718,12 +718,9 @@ _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                            r"(?:revoke|remove|change)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
 
 
-#: One of the modules behind the application agents' settings run by name (a
-#: module that is imported is shell_reader's to see).
+#: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
                 "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open")
-_STORE_RUN = re.compile(r"\b(?:python|pypy)[\d.]*(?: -\S+)* (?:\S*/)?(?:" + _STORE_NAMES
-                        + r")\.py(?![\w-])")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:
@@ -776,6 +773,10 @@ def _command_orders(cmd: str) -> str:
     if frag:
         return ("this command changes which application agents are approved, and "
                 f"their links ({frag})")
+    m = _runs_store_module(cmd)
+    if m:
+        return ("this command runs what keeps your choices for application agents "
+                f"({m.group(0)[:80]})")
     for f in forms[1:]:
         m = _BAR_WRITE.search(f) or _ORDERS_VERBS.search(f)
         if m:
@@ -784,10 +785,6 @@ def _command_orders(cmd: str) -> str:
         if _INSTRUCTION_WORD.search(f) and any(sp in f for sp in _instruction_spellings()):
             return ("this command could write instructions an application agent's program "
                     "reads, where it starts")
-        m = _STORE_RUN.search(f)
-        if m:
-            return ("this command runs what keeps your choices for application agents "
-                    f"({m.group(0)[:80]})")
         child = _names_child(f, _orders_dirs())
         if child:
             return f"this command touches what the agents are told ({child})"
@@ -1632,30 +1629,28 @@ _STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts)(?=/|$)")
 
 
 def _stores() -> list[Path]:
-    """The two folders, and the one the programs' own prompts are handed over
+    """The most guarded first: a call that reaches two is judged by that one. The two folders, and the one the programs' own prompts are handed over
     in (adapters/base.prompt_file): an application agent's ends with what the
     person chose for it."""
     return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, RUNTIME_DIR / "prompts"]
 
 
-def _second_name(form: str) -> str:
-    """The store that holds the file `form` under another name too ("" when
-    none does): a hard link has no path that leads back. Only a file with more
+def _second_name(form: str) -> list[str]:
+    """The stores that hold the file `form` under another name too: a hard link has no path that leads back. Only a file with more
     than one name is looked for."""
     try:
         st = os.stat(form)
     except OSError:
-        return ""
-    return _is_second(st, [(d.name, _linked(d)) for d in _stores()]) if st.st_nlink > 1 else ""
+        return []
+    return _is_second(st, [(d.name, _linked(d)) for d in _stores()]) if st.st_nlink > 1 else []
 
 
-def _is_second(st, linked) -> str:
-    """Which store of `linked` (name, what _linked gave) the file with this
+def _is_second(st, linked) -> list[str]:
+    """Which stores of `linked` (name, what _linked gave) the file with this
     stat is another name for. A store not wholly seen counts as holding it."""
     if st.st_nlink < 2 or not stat.S_ISREG(st.st_mode):
-        return ""
-    return next((name for name, held in linked if held is None
-                 or (st.st_dev, st.st_ino) in held), "")
+        return []
+    return [name for name, held in linked if held is None or (st.st_dev, st.st_ino) in held]
 
 
 def _linked(folder: Path) -> set[tuple[int, int]] | None:
@@ -1689,15 +1684,16 @@ def _linked(folder: Path) -> set[tuple[int, int]] | None:
     return out
 
 
-def _linked_search(tool_name: str, tool_input: dict, cwd) -> str:
-    """The store a file of which this search would reach under another name,
-    "" for none. Its own files are looked at only when some private file has a
+def _linked_search(tool_name: str, tool_input: dict, cwd) -> set[str]:
+    """The stores a file of which this search would reach under another name.
+    Its own files are looked at only when some private file has a
     second name, or they could not all be seen. Raises _Unjudged when what it
     would reach cannot be listed."""
     linked = [(name, held) for name, held in ((d.name, _linked(d)) for d in _stores())
               if held is None or held]
     if not linked:
-        return ""
+        return set()
+    out: set[str] = set()
     # The bounded listing of the excluded-paths check, which needs this very
     # module's lists: handed it, as exclusion_refusal does.
     if __name__ == "__main__":
@@ -1727,14 +1723,12 @@ def _linked_search(tool_name: str, tool_input: dict, cwd) -> str:
             if time.monotonic() > end:
                 raise _Unjudged("it searches too much to check")
             try:
-                name = _is_second(os.stat(f), linked)
+                out.update(_is_second(os.stat(f), linked))
             except FileNotFoundError:
                 continue
             except OSError:
                 raise _Unjudged("a file it would search cannot be looked at") from None
-            if name:
-                return name
-    return ""
+    return out
 
 
 def _in_folder(form: str, folder: Path) -> bool:
@@ -1752,12 +1746,19 @@ def _store_command(cmd: str, cwd=None) -> str:
     reading of its words, as every check of a command here is."""
     if "\0" in cmd:
         return ""
+    found = _store_words(cmd, cwd)
+    return next((d.name for d in _stores() if d.name in found), "")
+
+
+def _store_words(cmd: str, cwd) -> set[str]:
+    """Every store a command names."""
+    out = set()
     forms = [_norm_slashes(f) for f in _command_forms(cmd)]
     for d in _stores():
         spelled = _spellings([d])
-        for f in forms:
-            if any(sp in f for sp in spelled) or _names_child(f, [d]):
-                return d.name
+        if any(sp in f for f in forms for sp in spelled) or any(_names_child(f, [d])
+                                                                for f in forms):
+            out.add(d.name)
     bare = forms[2]
     words = [(m.group(1), word[:m.start()]) for chunk in bare.split()
              for word in _SHELL_BREAKS.split(chunk) for m in _STORE_SEGMENT.finditer(word)]
@@ -1774,12 +1775,12 @@ def _store_command(cmd: str, cwd=None) -> str:
             # A folder of that name, somewhere this cannot tell: taken for the
             # store, but for `prompts`, which is a word any project uses.
             if name != "prompts":
-                return name
+                out.add(name)
             continue
-        for d in _stores():
-            if d.name == name and any(_in_folder(os.path.join(got, name), d) for got in places):
-                return name
-    return ""
+        if any(d.name == name and _in_folder(os.path.join(got, name), d)
+               for d in _stores() for got in places):
+            out.add(name)
+    return out
 
 
 def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
@@ -1792,6 +1793,7 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
             name = _store_command(cmd, cwd)
             if name:
                 return name, f"this command names {STORE_SAID[name]}"
+        found: dict[str, str] = {}
         folders = _here(cwd)
         for path in _places(tool_name, tool_input):
             for folder in folders:
@@ -1799,22 +1801,22 @@ def private_store_check(tool_name, tool_input, cwd=None) -> tuple[str, str]:
                 for form in _forms(at):
                     for d in _stores():
                         if _in_folder(form, d):
-                            return d.name, f"this reaches {STORE_SAID[d.name]} ({path[:200]})"
-                    other = _second_name(form)
-                    if other:
-                        return other, (f"this is another name for a file in {STORE_SAID[other]} "
-                                       f"({path[:200]})")
+                            found.setdefault(d.name, f"this reaches {STORE_SAID[d.name]} "
+                                                     f"({path[:200]})")
+                    for other in _second_name(form):
+                        found.setdefault(other, f"this is another name for a file in "
+                                                f"{STORE_SAID[other]} ({path[:200]})")
         if tool_name in SEARCHES:
-            name = _linked_search(tool_name, tool_input, cwd)
-            if name:
-                return name, f"this search would reach another name for a file in {STORE_SAID[name]}"
+            for name in _linked_search(tool_name, tool_input, cwd):
+                found.setdefault(name, "this search would reach another name for a file in "
+                                       + STORE_SAID[name])
             for d in _stores():
                 where = _folder_search(tool_name, tool_input, cwd, d)
                 if where:
-                    return d.name, (f"this search would reach {STORE_SAID[d.name]} from "
-                                    f"{where[:200]}; search a narrower folder, or give a glob "
-                                    "or type its files do not match")
-        return "", ""
+                    found.setdefault(d.name, f"this search would reach {STORE_SAID[d.name]} from "
+                                             f"{where[:200]}; search a narrower folder, or give a "
+                                             "glob or type its files do not match")
+        return next(((d.name, found[d.name]) for d in _stores() if d.name in found), ("", ""))
     except _Unjudged as e:
         return "?", f"{e}, so whether it reaches Agent Voice's private files cannot be told"
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
@@ -1837,6 +1839,39 @@ def _page_only(tool_name, tool_input) -> str:
 _CARRIERS = {"env", "sudo", "nohup", "nice", "ionice", "time", "timeout", "stdbuf", "setsid",
              "exec", "command", "builtin", "uv", "uvx", "run", "chronic", "doas"}
 _CARRIED = re.compile(r"-.*|\w+=.*|\d+[smhd]?")
+#: Shells, and what reads its own words as a command.
+_EVALS = {"eval", "source", "."}
+
+
+def _carried(words: list[str]) -> list[str]:
+    """`words` from the program they run on, the commands that only carry it
+    taken off. An option of theirs with a word of its own (`env -u X`, `sudo -u
+    root`) is passed over by looking for a program known here first."""
+    at = 0
+    while at < len(words) and (shell_reader._base(words[at]) in _CARRIERS
+                               or at and _CARRIED.fullmatch(words[at])):
+        at += 1
+    if at and at < len(words) and words[at - 1].startswith("-"):
+        known = next((i for i in range(at, len(words)) if _known_program(words[i])), at)
+        at = known
+    return words[at:]
+
+
+def _known_program(word: str) -> bool:
+    base = shell_reader._base(word)
+    return bool(_PYTHON_WORD.fullmatch(word)) or base in shell_reader.SHELLS \
+        or base in shell_reader.TEXT or base in _EVALS or base.endswith(".py")
+
+
+def _fed(c) -> str:
+    """What a command reads on its input, as far as the line says: its here-
+    documents, the files it is redirected from, and the words, files and here-
+    documents of everything piped into it."""
+    out, seen = [*c.texts, *c.targets], 0
+    while c.before is not None and seen < 64:
+        c, seen = c.before, seen + 1
+        out += [*_carried(c.words)[1:], *c.texts, *c.targets]
+    return "\n".join(out)
 
 
 def _runs_store_module(cmd: str, depth: int = 0):
@@ -1849,28 +1884,23 @@ def _runs_store_module(cmd: str, depth: int = 0):
     except (shell_reader.Unread, RecursionError):
         return _STORE_MODULES.search(cmd)       # not read: any mention
     for c in commands:
-        at = 0
-        while at < len(c.words) and (shell_reader._base(c.words[at]) in _CARRIERS
-                                     or at and _CARRIED.fullmatch(c.words[at])):
-            at += 1
-        if at == len(c.words):
+        words = _carried(c.words)
+        if not words:
             continue
-        program, rest = c.words[at], c.words[at + 1:]
-        m = None
+        program, rest = words[0], words[1:]
+        base, m = shell_reader._base(program), None
         if _PYTHON_WORD.fullmatch(program):
-            # What it reads with no program of its own: a here-document, or what
-            # some command of this line writes out.
-            m = _python_store_module(rest, "\n".join(c.texts) or "\n".join(
-                " ".join(o.words[1:]) for o in commands
-                if shell_reader._base(o.words[0]) in ("echo", "printf", "cat")))
-        elif shell_reader._base(program) in shell_reader.SHELLS and depth < 4:
+            m = _python_store_module(rest, _fed(c))
+        elif base in shell_reader.SHELLS | _EVALS and depth < 4:
             # `-c TEXT` alone is a command; what follows it is that one's data.
             i = next((i for i, w in enumerate(rest) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)),
                      len(rest))
-            if i + 1 < len(rest):
-                m = _runs_store_module(rest[i + 1], depth + 1)
+            text = " ".join(rest) if base == "eval" else \
+                rest[i + 1] if i + 1 < len(rest) else \
+                "" if any(not w.startswith("-") for w in rest) else _fed(c)
+            m = _runs_store_module(text, depth + 1) if text else None
         elif program.endswith(".py"):
-            m = _STORE_MODULES.search(shell_reader._base(program))
+            m = _STORE_MODULES.search(base)
         if m:
             return m
     return None
@@ -1882,14 +1912,17 @@ def _python_store_module(args: list[str], fed: str):
     i = 0
     while i < len(args):
         w = args[i]
-        if re.fullmatch(r"-[A-Za-z]*[Vh]+[A-Za-z]*|--version|--help(?:-\w+)?", w):
-            return None
-        m = re.fullmatch(r"-[A-Za-z]*?([cm])(.*)", w, re.S)
+        # An option with a value of its own first, joined to it or not: the
+        # letters of `-Xfaulthandler` are not options.
+        m = re.fullmatch(r"-[bBdEiIOPqsSuvx]*([XW])(.*)", w, re.S)
+        if m or w == "--check-hash-based-pycs":
+            i += 1 if m and m.group(2) else 2
+            continue
+        m = re.fullmatch(r"-[bBdEiIOPqsSuvx]*([cm])(.*)", w, re.S)
         if m:
             return _STORE_MODULES.search(m.group(2) or (args[i + 1] if i + 1 < len(args) else ""))
-        if w in ("-X", "-W", "--check-hash-based-pycs"):
-            i += 2
-            continue
+        if re.fullmatch(r"-[A-Za-z]*[Vh?][A-Za-z]*|--version|--help(?:-\w+)?", w):
+            return None
         if w.startswith("-") and w != "-":
             i += 1
             continue

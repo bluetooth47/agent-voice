@@ -218,6 +218,26 @@ def test_a_store_is_looked_through_whole_or_said_not_to_be(world, monkeypatch):
     assert hook._linked(folder) is None
 
 
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_call_that_reaches_both_is_judged_by_the_index(world, monkeypatch, asked, level):
+    """Mutation: go by the first store found."""
+    import os
+    voice(world, monkeypatch, level)
+    mine, index = world.saved / "file-agent" / "choices.json", world.data / "app-index" / "index.db"
+    (world.home / "both").mkdir()
+    for f in (mine, index):
+        os.link(f, world.home / "both" / f.name)
+    monkeypatch.chdir(world.data)
+    for tool, args in (
+            ("Read", {"x": str(mine), "file_path": str(index)}),
+            ("Grep", {"x": str(mine), "path": str(index.parent), "pattern": "x"}),
+            ("Grep", {"path": str(world.home / "both"), "pattern": "x"}),
+            ("Bash", {"command": "cat app-agents/file-agent/choices.json app-index/index.db"}),
+            ("Bash", {"command": "cat $X/app-agents/a $X/app-index/b"})):
+        assert hook.decide(tool, args, SID)[0] == "deny", (tool, args)
+    assert asked == []
+
+
 def test_one_search_is_listed_once(world, monkeypatch, asked):
     """Told of another folder to run in, an absolute search is still one."""
     import exclusions
@@ -255,7 +275,11 @@ def test_a_store_too_large_to_look_through_stops_no_ordinary_search(world, monke
                                  "bash -c 'echo \"$1\"' _ 'appsettings.py is a file'",
                                  "bash -c 'printf %s \"$1\"' _ 'python appsettings.py'",
                                  "git grep appsettings docs && python3 < check.py",
-                                 "git grep appsettings docs; echo 'print(42)' | python3"])
+                                 "git grep appsettings docs; echo 'print(42)' | python3",
+                                 "echo 'appsettings.py is a file' && python3 < check.py",
+                                 "echo 'appsettings is a module'; echo 'print(42)' | python3",
+                                 "cat docs/appsettings.md > /dev/null && python3 < check.py",
+                                 "printf '%s' appsettings && python3 - < check.py"])
 def test_an_application_agents_ordinary_commands_are_as_they_were(world, monkeypatch, asked, cmd):
     """Mutation: _page_only by the bare name."""
     app(world, monkeypatch)
@@ -320,6 +344,19 @@ PAGE_ONLY = ("agentvoice app change file-agent", "agentvoice app 'change' file-a
              "env X=1 python3 -m apprules", "timeout 5 python3 -Bm daemon.apprules",
              "python3 -X utf8 -c 'import apprules'", "bash -c 'python3 -m apprules'",
              "bash -lc 'python3 -m apprules' _ x",
+             "python3 < daemon/appsettings.py", "command echo 'import appsettings' | python3",
+             "env echo 'import appsettings' | python3", "head -n 99 daemon/appsettings.py | python3",
+             "sed '' daemon/appsettings.py | tee x | python3 -",
+             "(true; echo 'import appsettings') | python3",
+             "echo 'import appsettings' |\npython3",
+             "python3 -X utf8 -Wonce -m appsettings",
+             "python3 -W ignore -Xfaulthandler daemon/appsettings.py",
+             "env -u FOO python3 -W ignore -m appsettings", "python3 -X utf8 -m appsettings",
+             "python3 -Xfaulthandler -c 'import appsettings'", "python3 -Ximporttime -m appsettings",
+             "python3 -Wmodule -m appsettings", "bash <<'EOF'\npython3 -m appsettings\nEOF",
+             "bash <<< 'python3 -m appsettings'", "echo 'python3 -m appsettings' | bash",
+             "eval 'python3 -m appsettings'", "sudo -u root python3 -m appsettings",
+             "cat <<'EOF' | python3\nimport appsettings\nEOF",
              "sudo -n uv run python3 daemon/appsettings.py", "python3 - <<'E'\nimport appsettings\nE",
              "echo 'import appsettings' | python3")
 

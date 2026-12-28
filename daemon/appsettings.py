@@ -1455,7 +1455,8 @@ def had_choices(entries: list) -> bool:
                 and isinstance(parts, dict)
                 and set(parts) == {"manifest", "instructions", "skills"}
                 and mark(parts["manifest"]) and mark(parts["instructions"])
-                and isinstance(parts["skills"], dict) and all(map(mark, parts["skills"].values())))
+                and isinstance(parts["skills"], dict) and all(map(mark, parts["skills"].values()))
+                and set(parts["skills"]) == {s["name"] for s in was.get("skills", [])})
     return not all(map(none, entries))
 
 
