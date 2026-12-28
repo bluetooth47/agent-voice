@@ -666,7 +666,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -681,7 +681,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -696,7 +696,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -711,7 +711,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -726,7 +726,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -741,7 +741,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -750,13 +750,13 @@
     "kind": "app",
     "label": "May change",
     "was": "none",
-    "now": "something",
+    "now": "notes",
     "to": "",
     "toName": ""
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -771,7 +771,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -786,7 +786,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -801,7 +801,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -816,7 +816,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1009,7 +1009,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "8f5ee3b3a13a5910816104a41f15a3e1",
+    "digest": "623ed138c529063b134e80cefb0cc7ea",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1024,7 +1024,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "8f5ee3b3a13a5910816104a41f15a3e1",
+    "digest": "623ed138c529063b134e80cefb0cc7ea",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1188,7 +1188,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1203,7 +1203,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1218,7 +1218,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1233,7 +1233,7 @@
    },
    {
     "id": "app:file-agent",
-    "digest": "b142775d0514e63b2fb0eff7ab28a48e",
+    "digest": "5cea23b7af10c25390cf12a5a329b812",
     "who": "file-agent",
     "name": "File agent",
     "app": true,
@@ -1248,7 +1248,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1263,7 +1263,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1272,13 +1272,13 @@
     "kind": "app",
     "label": "May change",
     "was": "none",
-    "now": "something",
+    "now": "notes",
     "to": "",
     "toName": ""
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1293,7 +1293,7 @@
    },
    {
     "id": "app:notes-helper",
-    "digest": "fdb48f7a83e83617c20bed27da2bc8da",
+    "digest": "10a9780a28ce957050d49ca4140f9713",
     "who": "notes-helper",
     "name": "Notes helper",
     "app": true,
@@ -1308,7 +1308,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1323,7 +1323,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,
@@ -1338,7 +1338,7 @@
    },
    {
     "id": "app:watcher",
-    "digest": "c0dd067d3b43d7629708200f318427d9",
+    "digest": "1b2f7458dc17eefd260d1fa41e7f46fc",
     "who": "watcher",
     "name": "Watcher",
     "app": true,

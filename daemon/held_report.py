@@ -199,7 +199,7 @@ def _unconfirmed_app(agent, entry: dict, may) -> list[tuple]:
             if isinstance(program, str) and program else "nothing it names"),
            ("May use", "none", plain(", ".join(map(str, m.get("tools") or [])) or "no tools"))]
     where = [str(p) for c in m.get("changes") or [] if isinstance(c, dict)
-             for p in (c.get("paths") or [c.get("does") or c.get("kind") or "something"])]
+             for p in (c.get("paths") or [c.get("tool") or "something it doesn't name"])]
     if where:
         out.append(("May change", "none", plain(", ".join(where))))
     pins = entry.get("detected")
