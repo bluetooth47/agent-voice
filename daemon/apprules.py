@@ -215,11 +215,11 @@ class _Place:
                     raise Unseen("it names a place by a handle, which can't be checked")
                 forms[os.path.normpath("/" + s.lstrip("/"))] = None
             ends[os.path.normpath("/" + end.lstrip("/"))] = None
-        if len(ends) > 1 and not entry:
+        there = [(e, st) for e in ends for st in [_stat(e)] if st is not None]
+        if len(there) > 1 and not entry:
             raise Unseen("the place it names can be read as two different ones")
-        self.forms, self.end = list(forms), next(iter(ends))
-        self.folded = {_fold(f) for f in forms}
-        self.st = _stat(self.end)
+        self.end, self.st = there[0] if there else (next(iter(ends)), None)
+        self.forms, self.folded = list(forms), {_fold(f) for f in forms}
 
 
 # --- the judge --------------------------------------------------------------------------------
@@ -384,8 +384,22 @@ class Judge:
             if kind == "write":
                 self._writes(place)
         if kind == "read" or kind == "write" and self.ctx.tool in SHOWING:
+            for place in places:
+                self._neighbours(kind, place)
             for end in {p.end: p for p in places}.values():
                 self._opens(end)            # last: it counts
+
+    def _neighbours(self, kind, place: _Place) -> None:
+        """For a file that is not there: what Claude Code would name, or open,
+        in its place. (A format 2 agent is refused it before it gets here.)"""
+        if place.st is not None or not (self.never or self.only):
+            return
+        import exclusions
+        found = exclusions._suggested(place.forms[0], self.cwd, self.until, kind == "read")
+        if isinstance(found, exclusions.Verdict):
+            raise Unseen("what is beside it can't be looked at")
+        for one in found:
+            self._path(one)
 
     def _note(self) -> None:
         ticks = ticked(self.sets)

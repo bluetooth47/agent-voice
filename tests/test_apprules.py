@@ -141,6 +141,18 @@ def test_its_own_folders_pass_the_only_list_and_nobody_elses(home, tmp_path):
     assert judge(home, [{**ONLY[0], "paths.never": [str(mine)]}], "read", mine / "x", cwd=mine)
 
 
+def test_a_file_that_is_not_there_is_judged_by_its_neighbours(home):
+    """Claude Code answers with "Did you mean diary.md?", or opens a screenshot
+    spelled another way. Mutation: Judge._neighbours returning at once."""
+    assert judge(home, NEVER, "read", "~/diary.txt")
+    assert judge(home, NEVER, "write", "~/diary", tool="Edit")
+    assert judge(home, NEVER, "write", "~/diary.txt", tool="Write") == "", "it makes the file"
+    shot = [{"paths.never": ["~/Shot 1\u202fPM.png"]}]
+    (home / "Shot 1\u202fPM.png").write_text("x")
+    assert judge(home, shot, "read", "~/Shot 1 PM.png")
+    assert judge(home, ONLY, "read", "~/work/new.txt") == ""
+
+
 def test_a_folder_that_holds_a_listed_place_is_not_read(home):
     assert judge(home, NEVER, "read", home) and not judge(home, NEVER, "list", home)
 

@@ -688,7 +688,7 @@ _FOUND = re.compile(r"\$\(\s*(?:command\s+-v|which|type\s+-[pP])\s+([\w./-]+)\s*
 _MODULE = re.compile(r"(?<![\w-])-[A-Za-z]*m ?(?:\w+\.)*(agentfs|notemoves|skillscan|"
                      r"crew_mcp|communal_import|rename_ids|cards|try_it|appsettings|apprules|"
                      r"apptools|app_mcp|appservices|appactivity|appreport|appturns|callerword|"
-                     r"appindex|appwatch|appasks|appproposals|app_open)(?![\w.-])")
+                     r"appindex|appwatch|appasks|appproposals|app_open|hold)(?![\w.-])")
 
 
 def _command_forms(cmd: str) -> list[str]:
@@ -719,12 +719,12 @@ _BAR_WRITE = re.compile(r"(?:\bbar set\b|setBarWidget).*duaneoca\.agentvoice")
 #: The verbs that change which application agents are approved, as the CLI,
 #: as runtime.py, and as the module (`python3 -m runtime app revoke`).
 _ORDERS_VERBS = re.compile(r"(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                           r"(?:revoke|remove|change)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
+                           r"(?:revoke|remove|change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
 
 
 #: The modules behind the application agents' settings (_runs_store_module).
 _STORE_NAMES = ("appsettings|apprules|apptools|app_mcp|appservices|appactivity|appreport|"
-                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open")
+                "appturns|callerword|appindex|appwatch\\w*|appasks|appproposals|app_open|hold")
 
 
 def _names_child(form: str, dirs: list[Path]) -> str:
@@ -1518,20 +1518,22 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
               "app-index": "the index of your files",
-              "prompts": "what your agents are told, with what you chose for them"}
+              "prompts": "what your agents are told, with what you chose for them",
+              "confirmed": "Agent Voice's record of what you confirmed"}
 #: The modules behind the settings page, named by any agent.
 _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
 _PAGE_VERBS = re.compile(r"cards\.py change(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
-                         r"change(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
-_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts)(?=/|$)")
+                         r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))")
+_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
 
 
 def _stores() -> list[Path]:
     """The most guarded first: a call that reaches two is judged by that one. The two folders, and the one the programs' own prompts are handed over
     in (adapters/base.prompt_file): an application agent's ends with what the
-    person chose for it."""
-    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, RUNTIME_DIR / "prompts"]
+    person chose for it. And the record of what the person confirmed."""
+    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "confirmed",
+            RUNTIME_DIR / "prompts"]
 
 
 def _second_name(form: str, folders=None) -> list[str]:
@@ -1651,8 +1653,8 @@ def _store_words(cmd: str, cwd) -> set[str]:
             places = _shell_expand(folder, bases) if folder else bases
         except _Unjudged:
             # A folder of that name, somewhere this cannot tell: taken for the
-            # store, but for `prompts`, which is a word any project uses.
-            if name != "prompts":
+            # store, but for two words any project uses.
+            if name not in ("prompts", "confirmed"):
                 out.add(name)
             continue
         if any(d.name == name and _in_folder(os.path.join(got, name), d)
