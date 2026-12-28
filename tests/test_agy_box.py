@@ -798,7 +798,12 @@ def busy(world, monkeypatch, then=None, **values):  # noqa: F811
 
 
 def test_a_turn_that_waits_says_so_and_goes_on(world, monkeypatch):  # noqa: F811
-    out, boxes = busy(world, monkeypatch, lambda a, other: other.release())
+    def then(a, other):
+        other.release()
+        sora = box.Place("web-agent", "sora")
+        assert sora.take(), "nobody reads on yet, so it holds nobody up"
+        sora.release()
+    out, boxes = busy(world, monkeypatch, then)
     assert "is busy with someone else's request" in out[0].text and "Web" in out[0].text
     assert out[-1].done and len(boxes) == 1
 

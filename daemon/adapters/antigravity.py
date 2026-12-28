@@ -420,6 +420,7 @@ class Antigravity(Adapter):
                     # reply is what it is handed.
                     busy = (f"{self._focus.spec['label']} is busy with someone else's request. "
                             "This one goes on as soon as that is done.\n\n")
+                    place.release()     # a reader that stops here holds nobody up
                     yield Chunk(thinking=busy) if place.asker else Chunk(text=busy)
                     until = time.monotonic() + agy_sandbox.WAIT_S["asker" if place.asker
                                                                  else "person"]
