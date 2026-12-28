@@ -10,7 +10,7 @@ import appreport
 import appsettings
 import pytest
 import runtime
-from app2help import (FIX, V2, agent_now, approve, ask, hold_everything, make, put, ready,
+from app2help import (BOX_SAID, FIX, V2, agent_now, agy_box, approve, ask, hold_everything, make, put, ready,
                       write)
 
 REPORT = json.loads((V2 / "report.json").read_text())
@@ -93,7 +93,8 @@ def test_a_good_agent_says_enforced_and_ready(world, monkeypatch):
     everyone(world, monkeypatch)
     r = row("file-agent")
     assert r["state"] == "approved" and r["choices"]["state"] == "ok"
-    assert r["held"] == {"state": "enforced", "why": "", "shared": "enforced"}
+    assert r["held"] == {"state": "enforced", "why": "", "shared": "enforced", "line": "",
+                         "brief": "", "disclosure": ""}
     assert r["ready"] == {"ok": True, "why": ""} and r["backend"]["ok"]
     assert [x["held"] for x in r["settings"]["rules"]] == ["enforced"] * 4
     assert r["approvedRules"][0] == {"key": "neverTouch", "rule": "paths.never",
@@ -142,7 +143,8 @@ def test_an_unapproved_agents_rules_are_not_called_held(world, monkeypatch):
     assert {x["held"] for x in r["settings"]["rules"]} == {"no"}
 
 
-def test_antigravity_with_a_rule_is_not_ready_and_without_one_is_told(world):
+def test_antigravity_with_a_rule_is_not_ready_and_without_one_is_told(world, monkeypatch):
+    agy_box(monkeypatch, box=False)
     put(world, "visualizer")
     ask(world, "visualizer", "start")
     approve(world, "visualizer", program="agy")
@@ -152,10 +154,54 @@ def test_antigravity_with_a_rule_is_not_ready_and_without_one_is_told(world):
     assert r["settings"]["rules"] == want["settings"]["rules"]
     assert r["backend"]["why"] == want["backend"]["why"]
     put(world, "web-agent")
-    r = row("web-agent")
     want = next(a for a in REPORT["agents"] if a["id"] == "web-agent")
+    assert want["state"] == "unapproved" and want["held"]["disclosure"], "read before approving"
+    assert row("web-agent")["held"]["why"].endswith("nothing holds it to them")
+    agy_box(monkeypatch)
+    r = row("web-agent")
     for key in ("held", "ready", "choices", "state", "why"):
         assert r[key] == want[key], key
+
+
+def test_antigravitys_box_holds_the_rules_or_nothing_starts(world, monkeypatch):
+    """Mutations: leave the box's problem out of _ready, out of _held or out
+    of version_problem; let one that raises pass."""
+    agy_box(monkeypatch)
+    put(world, "visualizer")
+    ask(world, "visualizer", "start")
+    approve(world, "visualizer", program="agy")
+    put(world, "web-agent")
+    ask(world, "web-agent", "start")
+    approve(world, "web-agent", program="agy")
+    want = _case("focused-rules-held")
+    r = row("visualizer")
+    for key in ("held", "ready", "backend"):
+        assert r[key] == want[key], key
+    assert r["settings"]["rules"] == want["settings"]["rules"]
+    assert row("web-agent")["held"]["state"] == "told" and row("web-agent")["ready"]["ok"]
+
+    def broken():
+        raise OSError
+    for problem, why in ((lambda: "its closed box can't be made here", "its closed box can't be made here"),
+                         (broken, "whether it can be held here can't be told"),
+                         (lambda: None, "whether it can be held here can't be told")):
+        agy_box(monkeypatch, problem)
+        for agent in ("visualizer", "web-agent"):
+            r = row(agent)
+            assert r["ready"] == {"ok": False, "why": why}, agent
+            assert r["held"]["state"] == "no" and r["held"]["why"] == why, agent
+            assert r["held"]["disclosure"] == BOX_SAID
+            assert r["held"]["line"] == ""
+    agy_box(monkeypatch, said=broken)
+    assert "can't be read" in row("web-agent")["held"]["disclosure"]
+    agy_box(monkeypatch)
+    put(world, "web-agent", page=lambda s: s.update(agent="x"))
+    r = row("web-agent")
+    assert r["state"] == "refused" and r["askAnyway"] is None
+    assert r["held"]["disclosure"] == r["held"]["brief"] == r["held"]["line"] == ""
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    assert row("file-agent")["held"]["disclosure"] == ""
 
 
 def _case(name):
@@ -188,6 +234,9 @@ def test_the_failure_shapes(world, monkeypatch):
     d["seal"] = appsettings._seal(appsettings._choices_parts(d), appsettings._key())
     file.write_text(json.dumps(d))
     check("misfit", row("file-agent"))
+    # The saved value, never the default in its place.
+    assert row("file-agent")["choices"]["values"]["limit"] == 30
+    assert _case("misfit")["choices"]["values"]["limit"] == 30
     file.write_bytes(good)
 
     ask(world, "file-agent", "set", rev=1, values={"limit": 4})
@@ -280,7 +329,8 @@ def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypa
 
     class Service:
         def status(self, agent_id):
-            return {"index.rebuild": {"text": "48,210 <b>files", "busy": True},
+            return {"index.rebuild": {"label": "Still <b>building", "text": "48,210 <b>files",
+                                      "busy": True},
                     "items": {item["id"]: {"state": "no change for 8 min", "tone": "idle",
                                            "since": 5, "cannot": [
                                                {"key": "phone", "why": "No phone."},
@@ -291,12 +341,48 @@ def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypa
             raise RuntimeError
     monkeypatch.setattr(appservices, "_services", [Broken(), Service()])
     assert row("file-agent")["status"] == {
-        "index": {"text": "48,210 b files", "busy": True, "problem": ""}}
+        "index": {"label": "Still b building", "text": "48,210 b files", "busy": True,
+                  "problem": ""}}
     got = row("watcher")["items"]["watches"]["list"][0]
     assert got["state"] == "no change for 8 min" and got["since"] == 5
     assert got["cannot"] == [{"key": "phone", "why": "No phone."}] and got["where"] == ["desktop"]
     monkeypatch.setattr(appservices, "_services", [])
-    assert row("file-agent")["status"]["index"]["problem"]
+    none = row("file-agent")["status"]["index"]
+    assert none["problem"] and none["label"] == ""
+
+
+def test_an_index_still_building_is_the_example(world, monkeypatch):
+    import appservices
+    hold_everything(monkeypatch)
+    ready(world, "file-agent")
+    want = _case("index-building")
+
+    class Service:
+        def status(self, agent_id):
+            return {"index.rebuild": {k: v for k, v in want["status"]["index"].items()
+                                      if k != "problem"}}
+    monkeypatch.setattr(appservices, "_services", [Service()])
+    r = row("file-agent")
+    assert r["status"] == want["status"] and r["limits"] == want["limits"] == []
+
+
+def test_what_it_cannot_do_is_said_of_the_program_it_runs_on(world, monkeypatch):
+    """Mutations: drop any one of the four conditions in _limits."""
+    everyone(world, monkeypatch)
+    assert {a["id"]: a["limits"] for a in report()["agents"]} == {
+        a["id"]: a["limits"] for a in REPORT["agents"]}, "Antigravity, an index, format 1"
+    approve(world, "visualizer", program="claude")
+    want = _case("no-looking-round")
+    r = row("visualizer")
+    for key in ("limits", "held", "ready", "backend"):
+        assert r[key] == want[key], key
+    assert row("visualizer", page=False)["limits"] == want["limits"]
+    old = json.loads((world.root / "old-agent" / "manifest.json").read_text())
+    (world.root / "old-agent" / "manifest.json").write_text(json.dumps({**old, "tools": ["read"]}))
+    assert row("old-agent")["limits"] == [], "a format 1 agent keeps its search tools"
+    put(world, "visualizer", page=lambda s: s.update(agent="x"))
+    r = row("visualizer")
+    assert r["state"] == "refused" and r["limits"] == [] and r["about"]
 
 
 def test_the_sources(world, monkeypatch):
@@ -352,3 +438,117 @@ def test_the_notes_there_really_are(world, monkeypatch):
     notes.write("communal", "shopping-list", "milk", None, reader=notes.PERSON)
     assert appreport.note_source() == [
         {"id": "shopping-list@0", "label": "shopping-list", "note": "changed today"}]
+
+
+# --- "Let my agents ask it anyway" ---------------------------------------------------------------
+
+AT = "2026-12-27T21:15:00.123Z"
+
+
+def test_the_switch_for_other_agents_is_off_until_that_very_yes(world, monkeypatch):
+    """Mutations: leave any one thing out of the digest; drop the check of the
+    approval, of the choices, of the warning, or of the digest itself."""
+    import appagents
+    import tooldetect
+    agy_box(monkeypatch)
+    put(world, "visualizer")
+    ask(world, "visualizer", "start")
+
+    def yes(**over):
+        approve(world, "visualizer", program="agy", **over)
+
+    def now():
+        got = row("visualizer")["askAnyway"]
+        return {**got, "digest": "d" * 32 if got["digest"] else ""}
+    yes()
+    assert now() == _case("ask-anyway-off")["askAnyway"]
+    digest = row("visualizer")["askAnyway"]["digest"]
+    assert row("visualizer", page=False)["askAnyway"] == {"on": False, "digest": "", "why": ""}
+    kept = {"digest": digest, "at": AT}
+    yes(askAnyway=kept)
+    assert now() == _case("ask-anyway-on")["askAnyway"]
+    assert row("visualizer", page=False)["askAnyway"]["on"] is True
+    stale = _case("ask-anyway-stale")["askAnyway"]
+
+    for bad in (True, 1, digest, [digest], {"digest": digest}, {"at": AT}, {**kept, "x": 1},
+                {**kept, "digest": "0" * 32}, {**kept, "digest": digest + "0"}, {**kept, "digest": 7},
+                *({**kept, "at": at} for at in ("", 7, None, "yesterday", "2026-12-27", AT + "x",
+                                                "2026-12-27T21:15:00Z", "2026-02-31T21:15:00.123Z"))):
+        yes(askAnyway=bad)
+        assert now() == stale, bad
+    yes(askAnyway=kept)
+    # A word of the warning, and a warning that can't be read.
+    agy_box(monkeypatch, said=lambda: BOX_SAID + ".")
+    assert now() == stale
+    for said in (lambda: "", lambda: None, lambda: 1 / 0):
+        agy_box(monkeypatch, said=said)
+        assert now() == {**stale, "digest": ""}
+    agy_box(monkeypatch)
+    assert now()["on"]
+    # No key.
+    with monkeypatch.context() as m:
+        m.setattr(tooldetect, "tool_key", lambda: None)
+        a, entry = agent_now(world, "visualizer"), world.values["appAgentApprovals"][0]
+        a.approved = True
+        assert appagents.ask_anyway(a, entry, appsettings.Choices("ok"))[0] is False
+    # A rule's value; back again it is the same yes.
+    r = row("visualizer")
+    was = r["choices"]["values"]["saveTo"]
+    ask(world, "visualizer", "set", rev=r["choices"]["rev"], values={"saveTo": "~/Pictures/other"},
+        confirm=True)
+    assert row("visualizer")["choices"]["values"]["saveTo"] != was
+    assert now() == stale
+    ask(world, "visualizer", "set", rev=row("visualizer")["choices"]["rev"], values={"saveTo": was},
+        confirm=True)
+    assert now()["on"]
+    # The choices lost, the level, the program, a file, a second entry.
+    file = world.saved / "visualizer" / "choices.json"
+    good = file.read_bytes()
+    file.unlink()
+    assert now() == {**stale, "digest": ""}
+    file.write_bytes(good)
+    file.chmod(0o600)
+    approve(world, "visualizer", program="claude", askAnyway=kept)
+    assert row("visualizer")["askAnyway"] is None
+    yes(askAnyway=kept)
+    entry = world.values["appAgentApprovals"]
+    write(world, appAgentApprovals=entry + entry)
+    assert row("visualizer")["askAnyway"]["on"] is False
+    write(world, appAgentApprovals=entry)
+    assert now()["on"]
+    text = world.root / "visualizer" / "instructions.md"
+    text.write_text(text.read_text() + "x")
+    assert now() == stale
+    approve(world, "visualizer", program="agy")
+    assert now() == _case("ask-anyway-off")["askAnyway"], "Approve writes an entry without it"
+
+
+def test_the_switch_covers_the_program_the_level_and_the_agent(monkeypatch):
+    import appagents
+    import tooldetect
+    seen = []
+    agy_box(monkeypatch)
+    monkeypatch.setattr(tooldetect, "tool_key", lambda: b"k" * 32)
+    monkeypatch.setattr(tooldetect, "fingerprint", lambda parts, key: seen.append(parts) or "a" * 32)
+    monkeypatch.setattr(runtime, "granted_now", lambda e, m: ("agy", "ask"))
+    a = appagents.AppAgent("drawer", None, manifest={}, fingerprint="f" * 32, approved=True)
+    good = appsettings.Choices("ok", rules={"paths.write": "~/x"})
+    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good) == (
+        True, "a" * 32, "", AT)
+    assert seen == [["ask-anyway", 1, "drawer", "f" * 32, "agy", "ask", {"paths.write": "~/x"}, BOX_SAID]]
+    for state in ("missing", "unreadable", "old", "misfit"):
+        assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, appsettings.Choices(state)) == (
+            False, "", appagents.ASK_ANYWAY_OFF, "")
+    a.approved = False
+    assert appagents.ask_anyway(a, {"askAnyway": {"digest": "a" * 32, "at": AT}}, good)[0] is False
+    for args in ((None, None, None), (a, 7, good), (a, {}, None)):
+        assert appagents.ask_anyway(*args)[0] is False
+
+
+def test_the_switch_is_no_setting(world, monkeypatch):
+    agy_box(monkeypatch)
+    put(world, "visualizer")
+    ask(world, "visualizer", "start")
+    approve(world, "visualizer", program="agy")
+    got = ask(world, "visualizer", "set", rev=1, values={"askAnyway": True})
+    assert got["ok"] is False and row("visualizer")["askAnyway"]["on"] is False

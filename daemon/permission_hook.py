@@ -147,8 +147,8 @@ CREW_CHATS = {"chats_search", "chats_read"}
 #: its name, its rules and its places have been judged: each was approved with
 #: the manifest, and the daemon judges every call again from its own records.
 APP_PREFIX = "mcp__agentvoice-app__"
-APP_TOOLS = {"index_search", "watch_add", "watch_list", "watch_stop", "ask_app",
-             "settings_propose"}
+APP_TOOLS = {"index_search", "folder_list", "watch_add", "watch_list", "watch_stop",
+             "ask_app", "settings_propose"}
 
 #: The Guide's point-at tools (tour_mcp.py, walkthrough plan W4), by the
 #: name Claude Code gives them. Kept in step with tour_mcp by a test. They
@@ -3114,7 +3114,8 @@ RULED = "a rule you set"
 _RULE_KINDS = {"Read": "read", "NotebookRead": "read", "Glob": "list", "Grep": "search",
                **{t: "write" for t in PATH_SCOPED},
                **{CREW_PREFIX + t: "note" for t in CREW_WRITES},
-               APP_PREFIX + "index_search": "search", APP_PREFIX + "watch_add": "watch"}
+               APP_PREFIX + "index_search": "search", APP_PREFIX + "folder_list": "list",
+               APP_PREFIX + "watch_add": "watch"}
 
 
 class _RuleCtx:
@@ -3206,7 +3207,7 @@ _GLOB_CHARS = re.compile(r"[*?\[{]|[!+@]\(")
 PLACE_ARGS = {"Read": ("file_path",), "Write": ("file_path",), "Edit": ("file_path",),
               "MultiEdit": ("file_path",), "NotebookRead": ("notebook_path",),
               "NotebookEdit": ("notebook_path",), "Glob": ("path", "pattern"),
-              "Grep": ("path", "glob")}
+              "Grep": ("path", "glob"), APP_PREFIX + "folder_list": ("path",)}
 TEXT_ARGS = {"Write": ("content",), "Edit": ("old_string", "new_string"),
              "MultiEdit": ("old_string", "new_string"), "NotebookEdit": ("new_source",),
              "Grep": ("pattern",), CREW_PREFIX + "notes_write": ("text",),

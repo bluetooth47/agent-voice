@@ -142,6 +142,25 @@ def hold_everything(monkeypatch):
     monkeypatch.setattr(ClaudeCode, "RULE_SUPPORT", {r: "enforced" for r in RULES})
 
 
+#: What FIX has where the adapter's own words go.
+BOX_SAID = "(Antigravity's adapter's own words: what its closed box does not hold it to.)"
+
+
+def agy_box(monkeypatch, problem=lambda: "", said=lambda: BOX_SAID, box=True):
+    """Antigravity as its box has it: the three path rules held. With `box`
+    False, as it was before: none."""
+    from adapters.antigravity import Antigravity
+    no = "refused: Antigravity cannot hold {} yet"
+    monkeypatch.setattr(Antigravity, "RULE_SUPPORT", {
+        r: "enforced" if box and r.startswith("paths.") else no.format(r) for r in RULES})
+    monkeypatch.setattr(Antigravity, "app_problem", staticmethod(problem), raising=False)
+    monkeypatch.setattr(Antigravity, "app_disclosure", staticmethod(said), raising=False)
+    monkeypatch.setattr(Antigravity, "app_line", staticmethod(lambda: "Held to its folders only"),
+                        raising=False)
+    monkeypatch.setattr(Antigravity, "app_brief",
+                        staticmethod(lambda: "(Antigravity's adapter's own short line.)"), raising=False)
+
+
 def changed(case):
     """A case of bad.json or warn.json: the good file with one change."""
     value = json.loads((GOOD / case["agent"] / case["file"]).read_text())

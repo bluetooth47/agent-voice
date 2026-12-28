@@ -11,7 +11,8 @@ import time
 WRITERS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path",
            "NotebookEdit": "notebook_path"}
 READERS = {"Read": "file_path", "NotebookRead": "notebook_path"}
-SEARCHES = ("Glob", "Grep", "mcp__agentvoice-app__index_search")
+SEARCHES = ("Glob", "Grep", "mcp__agentvoice-app__index_search",
+            "mcp__agentvoice-app__folder_list")
 KEPT = 4096         # characters of the reply its title is made from
 
 
