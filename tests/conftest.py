@@ -252,6 +252,20 @@ def _app_init_checked(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_hook_run_yet(monkeypatch):
+    """The hook is one process per tool call, and main() notes when it began:
+    what is asked must be answered, and the checks after a card done, inside
+    Claude Code's 60 s. A test that runs main() here left that time behind,
+    so in a long run any later test on the same worker was a hook that began
+    minutes ago: no time to ask, "it takes too long to check", a denial. It
+    failed tests of an allow, and passed tests of a denial for the wrong
+    reason, by which tests its worker had run and how long before. Each test
+    starts with no hook run begun; one about the time sets its own."""
+    monkeypatch.setattr(_hook, "_HOOK_STARTED", None)
+    monkeypatch.setattr(_hook, "_places_until", None)
+
+
+@pytest.fixture(autouse=True)
 def _own_init_marks(monkeypatch):
     """HPC: each test gets init marks of its own, closed after it. The
     daemon's are one module-global InitMarks, and the first real
