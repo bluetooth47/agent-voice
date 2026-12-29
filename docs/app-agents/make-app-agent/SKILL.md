@@ -31,7 +31,7 @@ Do one at a time. Don't write the agent's instructions properly before step 9.
 
 **1. Ask first.** Read [limits.md](limits.md) before you ask, so you don't offer
 what can't be done. Then five questions, on one page the person can see (a small
-HTML file in your own project folder, opened with `xdg-open`, or a list if you can't; if you
+HTML file in your own project folder, opened with `xdg-open FILE &`, or a list if you can't; if you
 can look at the screen, make sure it is in front), each with your own guess so
 they can just say yes:
 

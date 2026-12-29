@@ -14,7 +14,7 @@ are on every page by themselves. Don't add them.
 | one of two to six | `choice` | `files.contents`: may it look inside files |
 | one of many | `menu` | |
 | a number by feel, or exactly | `slider`, `number` | `files.limit`: files it may open in one turn |
-| files and folders | `path-list` | `paths.never`, `paths.only` |
+| files and folders (places, not patterns: `*` is just a character) | `path-list` | `paths.never`, `paths.only` |
 | one folder | `folder` | `paths.write`: the only place it may write |
 | short entries, such as names | `text-list` | |
 | one line of text | `text` | |

@@ -27,8 +27,8 @@ It runs only on the one version of Claude Code it was tested with.
 
 **Only one agent may have the `index` tool for now** (the one that finds files by name or
 by the words in them). With two, each finds only what *both* are allowed to see: give a
-second one "Look in: Pictures" and the first may find nothing at all. If another agent
-has it already, leave `index` out and let yours ask that agent, through `asks`. The
+second one "Look in: Pictures" and the first may find nothing at all. If another agent there
+has it already, approved or not, leave `index` out and let yours ask that agent, through `asks`. The
 check says so when it sees two.
 
 **The index covers the home folder only,** without hidden folders, build folders and other
@@ -37,7 +37,8 @@ drives. Searches match whole words as they are written.
 **`read` opens a file it is given the path of.** It doesn't look for files, and it can't see what is
 in a folder. An agent whose job is "go through everything in this folder" has two ways: ask
 the agent that has the index (it gives a few paths at a time, not a whole folder), or work from one file
-that lists their paths, kept by the person. Say which, and what it will miss.
+that lists their paths, kept by the person. If the names can be told beforehand (`week-01.md`, `week-02.md`), it can also just try them. Say which, and
+what it will miss.
 
 **It reaches the person by answering, and by files it saves.** It can't send mail or a message, and
 it can't print. (Only an agent that watches something can have Agent Voice tell the person on screen or on
@@ -49,6 +50,9 @@ for every command.
 
 **A site can't be blocked.** "Never use this site" is a preference: the search is
 done elsewhere.
+
+**It remembers the chat while the person is talking to it,** so it can ask a question and wait for the answer.
+What it must know next week it has to save.
 
 **It can't be made quicker, cheaper or cleverer than its model.** Small model, narrow job.
 It has no timer of its own: a schedule on its page is only told to it, and nothing

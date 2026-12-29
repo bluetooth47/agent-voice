@@ -40,12 +40,14 @@ means nothing outside. `bench/try/try.py` in Agent Voice's own folder does this:
 
 It opens a window with a pretend desktop, made-up files and the draft waiting to be approved.
 It lends that window the person's Claude sign-in for a short time and uses their quota,
-so **ask before you start it.** The person does the approving and the asking in there:
+so **ask before you start it**, or give the person the command. It needs a sign-in with an hour left;
+if it says there isn't, using Claude Code once renews it. Write them the steps on one page. The person does the approving and the asking in there:
 
 1. Read the card and approve it (and File agent, if yours asks it). Does it tell enough to say yes?
 2. Press Esc, click the microphone at the top right, open "Application agents", pick it, type the example
    sentence and press Enter. The answer comes in the same place. Is it right, in the right order, short
-   enough? (The files in there are made up, and yours aren't among them: ask about those.)
+   enough? (The files in there are made up, yours can't be added. There are
+   notes in Documents (school, house, trips, recipes) and Projects/garden: pick a question about those.)
 3. Ask it for something it has to refuse. Does it say why?
 4. Change one rule and ask again. Does it hold?
 5. Look at "What it did last" on its page. Files it saves in there are gone when the window closes, so

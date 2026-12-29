@@ -42,7 +42,11 @@ not listed is refused.
 
 **`excludedPaths`**: put it in for any agent with `read` or `index`, even as `{}`. Keys,
 passwords and private files are then refused. Only `read`, `edit`, `web`, `index` and
-`watch` go with it. An `ignoreFile` adds patterns, one a line, as in `.gitignore`.
+`watch` go with it. An `ignoreFile` adds patterns, one a line, as in `.gitignore`: `labs/` shuts every
+folder of that name. It isn't on the page, so tell the person what is in it.
+
+**`notes`**: the shared notes all agents use: `none`, `read` or `write`. For what only this agent has to
+remember, give it a file in a folder of its own instead, with `edit`.
 
 **`asks`**: ids of application agents it may ask a question. Only when the job needs it.
 
