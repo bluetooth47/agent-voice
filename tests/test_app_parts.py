@@ -223,12 +223,22 @@ def test_a_second_question_stands_under_the_setting_it_is_about_and_its_answer_i
 
 
 @needs_node
+def test_an_answer_that_never_came_is_not_worded_as_a_refusal():
+    assert board_js("""
+      choose(agentId, "", LIMIT, 9, null); trouble = "No clear answer came back."; unsure = true; settle();
+      console.log(JSON.stringify([note.bad, note.unsure]));
+    """) == [True, True]
+    slot = (PARTS / "PartSlot.qml").read_text()
+    assert '(row.note.unsure === true ? "" : "Not changed. ") + row.note.why' in slot
+
+
+@needs_node
 def test_a_refused_or_asked_about_pick_goes_back_and_drops_what_waited():
     assert board_js("""
       choose(agentId, "", LIMIT, 9, null); choose(agentId, "", ANSWERS, 1, null);
       var waited = queue.length; trouble = "It changed."; settle();
       console.log(JSON.stringify([waited, shown("", LIMIT), shown("", ANSWERS), note, sent.length, queue.length]));
-    """) == [1, 5, 5, {"item": "", "key": "limit", "bad": True, "why": "It changed."}, 1, 0]
+    """) == [1, 5, 5, {"item": "", "key": "limit", "bad": True, "unsure": False, "why": "It changed."}, 1, 0]
     # A second question is no refusal: the old value stands and nothing is said here.
     assert board_js("""
       choose(agentId, "", LIMIT, 9, null); settle();
@@ -283,7 +293,7 @@ def test_somebody_elses_same_value_is_not_taken_for_a_save_of_its_own():
       agent.choices.values.answers = 1; agent.choices.rev = 9; trouble = "It changed."; settle();
       var said = note; choose(agentId, "", { key: "depth" }, "names", b);
       console.log(JSON.stringify([said, sent.map(function(s) { return s[2] })]));
-    """) == [{"item": "", "key": "answers", "bad": True, "why": "It changed."}, [7, 8, 8]]
+    """) == [{"item": "", "key": "answers", "bad": True, "unsure": False, "why": "It changed."}, [7, 8, 8]]
 
 
 @needs_node
