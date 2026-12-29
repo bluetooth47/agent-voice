@@ -105,28 +105,35 @@ ShellRoot {
       border.color: root.line
       Column {
         id: things
+        property bool open: false
         anchors { left: parent.left; top: parent.top; margins: 16 }
         spacing: 14
-        Words { text: "Things to watch (pretend)"; font.bold: true }
-        Job { label: "download"; name: "download"; about: "“download”: ~/Downloads/holiday-photos.zip arrives" }
-        Job { label: "build"; name: "build"; about: "“build”: a program that ends well" }
-        Job { label: "tests"; name: "tests"; about: "“tests”: a program that ends with an error" }
-        Job {
-          label: "render"; name: "render"
-          about: "“render”: a window that shows PICTURE FINISHED at the end"
-          command: ["foot", "--app-id=try-render", "--title=Render", "--font=monospace:size=18", "/opt/try/jobs/render"]
-        }
-        Row {
-          spacing: 12
-          Press {
-            width: 150 * root.zoom
-            label: "Claude Code"
-            // Floating, at the size try.py gives it: beside this and the phone.
-            onPressed: Quickshell.execDetached(["foot", "--app-id=try-claude", "--title=Claude Code", "--font=monospace:size=" + Math.round(9 * root.zoom),
-                                                "--working-directory=" + Quickshell.env("HOME") + "/Projects/garden",
-                                                "claude", "--model", "haiku", "--permission-mode", "default"])
+        // Closed to begin with: a theme that lets light through shows what is
+        // behind the settings.
+        Press { label: things.open ? "Hide the things to watch" : "Things to watch (pretend)"; onPressed: things.open = !things.open }
+        Column {
+          visible: things.open
+          spacing: 14
+          Job { label: "download"; name: "download"; about: "“download”: ~/Downloads/holiday-photos.zip arrives" }
+          Job { label: "build"; name: "build"; about: "“build”: a program that ends well" }
+          Job { label: "tests"; name: "tests"; about: "“tests”: a program that ends with an error" }
+          Job {
+            label: "render"; name: "render"
+            about: "“render”: a window that shows PICTURE FINISHED at the end"
+            command: ["foot", "--app-id=try-render", "--title=Render", "--font=monospace:size=18", "/opt/try/jobs/render"]
           }
-          Words { width: 330 * root.zoom; text: "Opens a real session in a terminal here, in ~/Projects/garden" }
+          Row {
+            spacing: 12
+            Press {
+              width: 150 * root.zoom
+              label: "Claude Code"
+              // Floating, at the size try.py gives it: beside this and the phone.
+              onPressed: Quickshell.execDetached(["foot", "--app-id=try-claude", "--title=Claude Code", "--font=monospace:size=" + Math.round(9 * root.zoom),
+                                                  "--working-directory=" + Quickshell.env("HOME") + "/Projects/garden",
+                                                  "claude", "--model", "haiku", "--permission-mode", "default"])
+            }
+            Words { width: 330 * root.zoom; text: "Opens a real session in a terminal here, in ~/Projects/garden" }
+          }
         }
       }
     }

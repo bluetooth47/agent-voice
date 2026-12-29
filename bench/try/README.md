@@ -33,7 +33,7 @@ leaves it out: every page works and no agent answers.
 so the daemon's check on who approves passes for the reason it does on the desktop.
 A locked or unreadable screen refuses there too.
 
-**Things to watch** (`play/`, `jobs/`). A panel at the bottom left, behind the settings, starts
+**Things to watch** (`play/`, `jobs/`). A button at the bottom left, behind the settings, opens a panel that starts
 a pretend download, a program that ends well, one that fails, and a window that says when it is
 done: about three minutes each, as often as you like. "Claude Code" opens a real session in a
 terminal, on the same sign-in. None of it is part of Agent Voice, and it can approve nothing.
