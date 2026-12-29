@@ -712,7 +712,7 @@ def test_the_wake_check_runs_only_on_demand_and_its_result_goes_when_the_phrases
     expr = re.search(r"readonly property var wakeShown: (.*)", SRC).group(1).replace("wakeResult", "page.wakeResult").replace("wakeKey", "page.wakeKey").replace("phraseKey", "page.phraseKey")
     SHOWN_EXPR = expr
     got = run_js(f"""
-var page = {{ phraseKey: JSON.stringify(["theo", "hazel"]), wakeResult: null, wakeKey: "" }};
+var page = {{ dropStaleQuestion: function() {{}}, phraseKey: JSON.stringify(["theo", "hazel"]), wakeResult: null, wakeKey: "" }};
 var waker = {{ asked: JSON.stringify(["theo", "hazel"]), out: "" }};
 {fns("takeWake", "wakeFindings", "list", "isList")}
 page.list = list;
@@ -1070,6 +1070,43 @@ def test_a_question_goes_with_the_state_it_was_asked_of():
         assert got["asking"] is None and got["trouble"]["code"] == "stale" and len(got["runs"]) == 1, then
     # A listing that failed says nothing of it.
     assert change_js(ask + "page.reportOk = false; page.rows = []; dropStaleQuestion();")["asking"] is not None
+
+
+@needs_node
+def test_a_question_is_not_lost_to_another_agents_revoke():
+    reply, other, same = _reply("set-loosens"), 'page.job = { id: "watcher" };', 'page.job = { id: "file-agent" };'
+    assert change_js(_send("set") + other + reply)["asking"] is not None
+    assert change_js(_send("set") + same + reply)["asking"] is None
+    # Pressed meanwhile, nothing is sent, why is said, and it is still there after.
+    got = change_js(_send("set") + reply + other + "confirmAsked();")
+    assert got["asking"] is not None and len(got["runs"]) == 1 and "revoke" in got["trouble"]["why"]
+    got = change_js(_send("set") + reply + other + "confirmAsked(); page.job = null; confirmAsked();")
+    assert got["asking"] is None and len(got["runs"]) == 2
+
+
+@needs_node
+def test_what_is_not_known_is_never_called_not_saved():
+    away = change_js(_send("set") + "reply('', -1);", chosen="watcher")["kept"]
+    assert len(away) == 1 and away[0].startswith("For File agent: No clear answer") and "Not saved" not in away[0]
+    # A refusal without its reason is no clear answer either.
+    assert change_js(_send("set") + "reply('{\"ok\": false}', 1);")["trouble"]["code"] == "unknown"
+
+
+@needs_node
+def test_a_good_listing_after_a_failed_one_drops_a_question_that_is_out_of_date():
+    row = {"id": "file-agent", "state": "approved", "fingerprint": "b"}
+    good = json.dumps(json.dumps({"agents": [row], "refused": []}))
+    got = run_js(f"""
+var page = {{ reportText: "", report: null, pollWhy: "it failed", settled: 0, listingSerial: 0, reportOk: false,
+  asking: {{ id: "file-agent", state: "approved", request: {{ fingerprint: "a" }} }}, refused: [],
+  rowOf: function() {{ return page.report.agents[0] }} }};
+function refuseChange(id, why, code) {{ page.refused.push([id, code]) }}
+{fns("takeListing", "dropStaleQuestion")}
+page.dropStaleQuestion = function() {{ page.reportOk = page.report !== null && page.pollWhy === ""; dropStaleQuestion() }};
+takeListing({good});
+console.log(JSON.stringify([page.asking, page.refused]));
+""")
+    assert got == [None, [["file-agent", "stale"]]]
 
 
 def test_the_card_says_what_approving_switches_on_and_whose_it_is():

@@ -671,6 +671,9 @@ Column {
       // The same answer leaves everything drawn as it is.
       if (String(text) !== page.reportText) { page.reportText = String(text); page.report = d }
       page.pollWhy = ""
+      // Here and not only when the rows change: they do while the last failure
+      // still stands, and nothing is dropped on one.
+      page.dropStaleQuestion()
       page.settled = page.settled + 1
       page.listingSerial = page.listingSerial + 1
     } else {
@@ -1111,7 +1114,7 @@ Column {
   function nameOf(id) { var r = page.rowOf(id); return r !== null && plain(r.name) !== "" ? plain(r.name) : id }
   function refuseChange(id, why, code) {
     // Its own page is not the one that shows: said at the top, until seen.
-    if (id !== page.chosen && validId(id)) page.keepWords("Not saved for " + page.nameOf(id) + ": " + String(why).slice(0, 400))
+    if (id !== page.chosen && validId(id)) page.keepWords((code === "unknown" ? "For " : "Not saved for ") + page.nameOf(id) + ": " + String(why).slice(0, 400))
     page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
     page.settled = page.settled + 1
   }
@@ -1153,7 +1156,7 @@ Column {
         && (d.undo === null || (typeof d.undo === "object" && ["set", "restore"].indexOf(d.undo.op) >= 0))) {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
       else page.showSaved(j.id, d.said, d.undo, j.about)
-    } else if (d && d.code === "loosens" && page.job !== null) {
+    } else if (d && d.code === "loosens" && page.job !== null && page.job.id === j.id) {
       refuseChange(j.id, "Nothing was changed: a revoke was asked for meanwhile.", "failed")
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
       // `why` is drawn whole: it can end in what else stops with a yes.
@@ -1162,8 +1165,8 @@ Column {
       if (j.id !== page.chosen) page.keepWords("Not saved yet for " + page.nameOf(j.id) + ": it asks you a second time first. Go back to it to answer.")
       page.settled = page.settled + 1
       Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
-    } else if (d && d.ok === false) {
-      refuseChange(j.id, plain(d.why) || "That was refused.", plain(d.code))
+    } else if (d && d.ok === false && plain(d.why) !== "") {
+      refuseChange(j.id, plain(d.why), plain(d.code))
     } else {
       refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "unknown")
     }
@@ -1206,6 +1209,9 @@ Column {
   function confirmAsked() {
     var q = page.asking
     if (q === null) return
+    // Something else is under way: it stays, to be answered in a moment.
+    var wait = page.changeRefusal()
+    if (wait !== "") { refuseChange(q.id, wait, "off"); return }
     // Answered once, whatever comes of it.
     page.asking = null
     var r = page.rowOf(q.id)
