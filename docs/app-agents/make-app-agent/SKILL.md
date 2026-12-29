@@ -31,7 +31,7 @@ old format. Don't copy it.)
 Do one at a time. Don't write the agent's instructions properly before step 9.
 
 **1. Ask first.** Read [limits.md](limits.md) before you ask, so you don't offer
-what can't be done. Then five questions, on one page the person can see (a small
+what can't be done, and [watching.md](watching.md) too if it is to wait for something and tell the person. Then five questions, on one page the person can see (a small
 HTML file in your own project folder, opened with `xdg-open FILE &`, or a list if you can't; if you
 can look at the screen, make sure it is in front), each with your own guess so
 they can just say yes:
@@ -48,8 +48,8 @@ suggest the first.
 
 **2. List its settings.** Read [settings.md](settings.md) first, so that you offer parts there
 are. A few words each, on one page. Leave out what never
-changes. Mark each one *rule* (Agent Voice stops the agent going past it) or
-*preference* (the agent is only told). Ask what to add, drop or change.
+changes. Mark each one *rule* (Agent Voice stops the agent going past it),
+*preference* (the agent is only told) or *done by Agent Voice* (the agent has no part in it). Ask what to add, drop or change.
 
 **3. Write the first draft.** In a folder of your own, `app-agent-drafts/ID/`,
 named for the agent's id, never in Agent Voice's folder: `manifest.json`
@@ -64,7 +64,7 @@ person is asked to approve (there its rules are "not held now": nothing is, befo
 a label that promises more than its setting does.
 
 **5. Show it.** Run it again with `--show`. Say in one breath: what is made up,
-**what you added that they didn't ask for**, and which settings are only told to
+**what you added that they didn't ask for**, the model and level you chose, and which settings are only told to
 the agent. Then ask what they would change.
 
 **6. Change it and show it again** until they say it is right.

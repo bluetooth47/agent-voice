@@ -4857,6 +4857,9 @@ def _worth_knowing(agent, installed) -> list[str]:
     if said:
         out.append(f"its instructions name {said[0]}, which it is not given: to look for files it has "
                    "index_search and folder_list, from the index tool")
+    if "window" in (m.get("watches") or {}).get("kinds", ()) and "says_" not in (agent.instructions or ""):
+        out.append("it may watch windows, and its instructions never say to give watch_add the words to look for "
+                   "(says_finished, says_answer, says_error): without them a window only tells when it closes")
     return out
 
 

@@ -8,7 +8,7 @@ one. What the schema doesn't tell you:
 **`id`** is for good: approvals, links and saved choices hang on it. The folder has the
 same name.
 
-**`job`** is read by other agents, who use it to decide whether to ask. Write it as the
+**`job`** (at most 120 characters) is read by other agents, who use it to decide whether to ask. Write it as the
 kind of request it takes and what comes back ("Finds where a file is on this machine
 and says why"), not as a title. An agent whose job its callers can do themselves is
 seldom asked.
@@ -26,7 +26,7 @@ it (begin with its wake phrase, no quotation marks), and a few words for its car
 | `index` | `index_search`, `folder_list` | only one agent may have it for now |
 | `edit` | writes files | list where in `changes` |
 | `web` | searches the web, reads pages | |
-| `watch` | `watch_add`, `watch_list`, `watch_stop` | needs `watches`; `pictures` is a permission of its own, so ask |
+| `watch` | `watch_add`, `watch_list`, `watch_stop` | needs `watches`; read [watching.md](watching.md) |
 | `shell`, `desktop`, `browser`, `mcp:NAME`, `cli:NAME` | as they are named | no rule about places can be held beside one |
 
 An empty list is an agent that only talks. Any agent with `asks` gets `ask_app`.

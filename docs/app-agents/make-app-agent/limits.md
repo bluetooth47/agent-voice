@@ -42,7 +42,7 @@ what it will miss.
 
 **It reaches the person by answering, and by files it saves.** It can't send mail or a message, and
 it can't print. (Only an agent that watches something can have Agent Voice tell the person that it happened: on screen, or
-on their phone if they have that set up and switched it on.)
+on their phone if they have that set up and switched it on: [watching.md](watching.md).)
 
 **A shell can't be held to places.** An agent with `shell` can have no rule about files
 or folders, and can't have `read` beside it. Another agent asking it brings up a card

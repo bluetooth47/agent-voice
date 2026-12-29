@@ -29,6 +29,7 @@ are on every page by themselves. Don't add them.
 
 **Labels** say what happens, in the person's words. `help` is one short line, only when the label
 leaves a question. Three or four boxes of two to four settings read well.
+`"wide": true` on a box gives it the whole width, for a list with long lines.
 
 **`needs`** names a switch: the setting shows only while it is on. A rule can't have one.
 
@@ -38,7 +39,7 @@ can loosen it with one more click.
 ## A rule, or only told
 
 A setting is a preference unless the file says otherwise: the agent reads it, and nothing
-stops it. (An `info` line sets nothing.) To have it held, the part needs `"rule"`, with one of the six names above. No other
+stops it. (An `info` line sets nothing, and what Agent Voice does itself, below, is neither.) To have it held, the part needs `"rule"`, with one of the six names above. No other
 rules exist; if the person wants one, say it can only be told.
 
 The check lists what every setting comes to, and names the rule you could add. Go

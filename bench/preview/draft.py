@@ -118,6 +118,7 @@ def with_samples(report: dict, now: float) -> dict:
     """What only an agent that runs has: a status, notes, screens, watches, what
     it did last. Each says it is a sample."""
     import appsettings
+    import appwatch
     doc = copy.deepcopy(report)
     a = doc["agents"][0]
     page = a["settings"]["page"]
@@ -141,9 +142,9 @@ def with_samples(report: dict, now: float) -> dict:
             kinds = (a["manifest"].get("watches") or {}).get("kinds") or ["file"]
             a["items"] = {p["key"]: {"state": "ok", "why": "", "list": [
                 {"id": f"w{n}a2b3c4d", "rev": 1, "label": f"{SAMPLE}: a {kind}", "kind": kind,
-                 "until": "Until it finishes", "state": ("working", "no change for 8 min")[n - 1],
+                 "until": appwatch.UNTIL[kind], "state": ("working", "no change for 8 min")[n - 1],
                  "tone": ("active", "idle")[n - 1], "since": int(now) - 2400 * n, "by": "you",
-                 "where": ["desktop"], "values": dict(values), "cannot": []}
+                 "where": [k for k in ("desktop", "phone") if values[k]], "values": dict(values), "cannot": []}
                 for n, kind in enumerate((kinds * 2)[:2], 1)]}}
     a["last"] = [{"at": int(now) - 1500, "title": f"{SAMPLE}: what it answered last stands here.",
                   "facts": [], "for": "you", "how": "done"}]
@@ -164,6 +165,10 @@ def as_state(doc: dict, state: str) -> dict:
         return doc
     if state == "switched":
         values.update({p["key"]: not p["default"] for p in parts if p["part"] == "switch"})
+        kept = [p for s in a["settings"]["page"]["sections"] if "for" in s for p in s["parts"] if p["part"] == "switch"]
+        for item in (i for v in (a["items"] or {}).values() for i in v["list"]):
+            item["values"].update({p["key"]: not p["default"] for p in kept})
+            item["where"] = [k for k in ("desktop", "phone") if item["values"][k]]
     a.update(state="approved", why="", changed=[], approved=a["manifest"], approvedFingerprint=a["fingerprint"],
              approvedRules=[{k: r[k] for k in ("key", "rule", "label")} for r in a["settings"]["rules"]])
     a["choices"] = {"state": "ok", "why": "", "rev": 1, "values": values, "misfit": []}
@@ -221,7 +226,7 @@ def picture(scratch: Path, doc: dict, name: str) -> tuple[list[Path], str]:
 
 def pictures(scratch: Path, doc: dict, only) -> int:
     switches = any(p["part"] == "switch" for s in doc["agents"][0]["settings"]["page"]["sections"]
-                   if "for" not in s for p in s["parts"])
+                   for p in s["parts"])
     names = [n for n in PICTURES if (not only or n in only) and (n != "switched" or switches)]
     with ThreadPoolExecutor(3) as pool:
         made = list(pool.map(lambda n: picture(scratch, doc, n), names))
