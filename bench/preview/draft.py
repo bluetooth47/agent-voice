@@ -223,6 +223,11 @@ def pictures(scratch: Path, doc: dict, only) -> int:
     switches = any(p["part"] == "switch" for s in doc["agents"][0]["settings"]["page"]["sections"]
                    if "for" not in s for p in s["parts"])
     names = [n for n in PICTURES if (not only or n in only) and (n != "switched" or switches)]
+    if not switches and (not only or "switched" in only):
+        print("No picture with the switches the other way: the agent itself has none. Those kept for each thing "
+              "in its list show once one is clicked: use --show.")
+    if not names:
+        return 1
     with ThreadPoolExecutor(3) as pool:
         made = list(pool.map(lambda n: picture(scratch, doc, n), names))
     for name, (got, why) in zip(names, made):

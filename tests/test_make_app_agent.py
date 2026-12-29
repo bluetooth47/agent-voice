@@ -436,3 +436,15 @@ def test_a_save_folder_is_offered_its_rule_only_where_it_fits(world):
         got = check(h.put(world, "visualizer", page=free(default)))
         assert got["ok"], got
         assert any("paths.write" in s["says"] for s in got["settings"]) == offered, default
+
+
+def test_a_picture_there_is_no_reason_for_is_said_and_is_no_success(draft, world, tmp_path, monkeypatch, capsys):
+    """Watcher's switches all belong to a watch, so none of the page's turn."""
+    drew = []
+    monkeypatch.setattr(draft, "picture", lambda scratch, doc, name: drew.append(name) or ([tmp_path / name], ""))
+    doc = drawn(draft, h.GOOD / "watcher", tmp_path)
+    assert draft.pictures(tmp_path, doc, ["switched"]) == 1
+    said = capsys.readouterr().out
+    assert not drew and "No picture" in said and "Nothing was approved" not in said
+    assert draft.pictures(tmp_path, doc, None) == 0
+    assert sorted(drew) == ["approval", "narrow", "page"] and "No picture" in capsys.readouterr().out
