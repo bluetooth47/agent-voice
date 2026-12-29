@@ -3150,8 +3150,10 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             pattern = v.pattern if isinstance(v.pattern, str) else ""
             why = f"{reason} (rule {rule}" + (f", pattern {pattern})" if pattern else ")")
             # For where the place is; a check that could not judge says so.
-            settled = place is not None and rule not in ("too-slow", "error", "?", exclusions.REGISTRY) \
-                and not (rule == exclusions.IGNORE_FILE and not v.path)
+            # A match names what it matched; "input" is a path nobody can follow
+            # (a link to itself, a folder that can't be opened), which the
+            # daemon answers as a missing one too.
+            settled = place is not None and (bool(v.path) or rule == "input")
             return _place(why) if settled else why
         return ""
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
@@ -3212,15 +3214,17 @@ def _hides(tool_name, gate) -> bool:
 
 def _looked_denial(tool_name, tool_input) -> tuple[str, str]:
     """A refusal for where a place is, of a call that looks for files through
-    the daemon: denied, in the very words the daemon has for a place that is not
+    the daemon: denied, in the words the daemon has for a place that is not
     there (appindex; a test holds the two equal), with no rule, pattern or
-    list named. The audit line says which it was."""
+    list named. The audit line says which it was. Only the words: Claude Code
+    marks a hook's refusal as one, so an agent can still tell that a path is
+    private (or that a link leads somewhere private), and no more."""
     global _CODE
     _CODE = PRIVATE_CODE
     given = tool_input if isinstance(tool_input, dict) else {}
 
     def shown(key):
-        return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(given.get(key, "")))
+        return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(given.get(key, ""))[:512])
     if tool_name == APP_PREFIX + "folder_list":
         return "deny", f"Can't list {shown('path')}: there is no such folder here."
     return "deny", f"No file matches \u201c{shown('words')}\u201d."
@@ -3958,7 +3962,7 @@ def reach_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
                     for form in _forms(at(path, folder)):
                         kind = _reach_kind(form)
                         if kind:
-                            return f"{who}, and this reaches {kind}"
+                            return _place(f"{who}, and this reaches {kind}")
                 if tool_name in SEARCHES:
                     for base in _search_roots(tool_name, tool_input, folder or os.getcwd()):
                         for form in _forms(base):
@@ -4842,7 +4846,7 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # that names a place, at every level, before anything can allow.
         why = reach_refusal(tool_name, tool_input, gate, cwd)
         if why:
-            if looks:
+            if looks and _is_place(why):
                 return _looked_denial(tool_name, tool_input)
             return _hidden_denial() if hides else _reach_denial(why)
         # Where its skills are copied (SK round 1): never written by it, its

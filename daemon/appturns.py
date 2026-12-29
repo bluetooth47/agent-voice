@@ -40,7 +40,7 @@ def _watched(agent, stream, cfg):
             if chunk.text and len(text) < KEPT:
                 text += chunk.text
             if chunk.activity:
-                before, text = text or before, ""
+                before, text = text if text.strip() else before, ""
                 name, given = chunk.activity.get("name"), chunk.activity.get("input") or {}
                 path = given.get(WRITERS.get(name) or READERS.get(name) or "")
                 calls[chunk.activity.get("id")] = (name, path if isinstance(path, str) else "")

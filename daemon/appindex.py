@@ -296,6 +296,12 @@ def _fold(text):
                    if not unicodedata.combining(c))
 
 
+def _spoken(words):
+    """Each word once; punctuation standing alone ("report - firewall") is none."""
+    words = list(dict.fromkeys(words))
+    return [w for w in words if any(c.isalnum() for c in w)] or words
+
+
 def _reply(root, req, page):
     op = req["op"]
     if op == "list":
@@ -336,7 +342,7 @@ def _reply(root, req, page):
         status, text = "gone", ""
     out = dict(op=op, path=rel, stamp=stamp, status=status)
     if op == "line":
-        words = [_fold(w) for w in req["words"]]
+        words = [_fold(w) for w in _spoken(req["words"])]
         # The line that says most, a word the name doesn't hold counting first:
         # for "lab firewall" in lab-07.md, not its title but the firewall.
         news = {w for w in words if w not in _fold(rel)}
@@ -1600,8 +1606,7 @@ def _matches(db, words):
         return
     def quoted(w):
         return '"' + w.replace('"', '""') + '"'
-    # Punctuation standing alone ("report - firewall") is not a word.
-    spoken = [w for w in words if any(c.isalnum() for c in w)] or words
+    spoken = _spoken(words)
     long = [quoted(w) for w in spoken if len(w) >= 3]
     short = [w.casefold() for w in spoken if len(w) < 3]
     db.create_function("contains_short", 1, lambda s: all(w in s.casefold() for w in short))

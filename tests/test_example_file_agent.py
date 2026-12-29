@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sys
 import types
 
 import pytest
@@ -268,7 +269,7 @@ def test_any_other_place_goes_on_to_the_daemon(running, place):
 def test_a_check_that_cannot_judge_says_so_and_still_refuses(running, monkeypatch):
     """Broken lists are no missing folder: the person has to hear of them."""
     import exclusions
-    for rule in ("too-slow", "error", exclusions.REGISTRY, ""):
+    for rule in ("too-slow", "error", exclusions.REGISTRY, exclusions.HOMES, exclusions.SIGN_INS, ""):
         monkeypatch.setattr(exclusions, "judge_path", lambda *a, r=rule: exclusions.Verdict(
             False, rule=r, reason="It took too long."))
         decision, why = hook.decide(LIST, {"path": "~/Documents"})
@@ -276,6 +277,23 @@ def test_a_check_that_cannot_judge_says_so_and_still_refuses(running, monkeypatc
     monkeypatch.setattr(exclusions, "judge_path", lambda *a: 1 / 0)
     decision, why = hook.decide(LIST, {"path": "~/Documents"})
     assert decision == "deny" and "failed" in why
+
+
+def test_out_of_reach_is_a_place_and_a_broken_check_is_not(running, monkeypatch):
+    """For another agent. Found in review: a check that failed was told as "no
+    such folder" too, and written down as a private place."""
+    h.write(running, crewLinks=[{"from": "theo", "to": "file-agent", "allow": ["ask"],
+                                 "askFirst": False}])
+    monkeypatch.setattr("sys.argv", [*sys.argv[:3], "theo", sys.argv[4]])
+    monkeypatch.setattr(hook, "_reach_kind", lambda form: "a saved chat" if "chats" in str(form) else "")
+    gate = hook._app_gate()
+    assert not gate.refusal, gate.refusal
+    assert hook._is_place(hook.reach_refusal(LIST, {"path": "~/Documents/chats"}, gate))
+    decision, why = hook.decide(LIST, {"path": "~/Documents/chats"})
+    assert decision == "deny" and "no such folder" in why
+    monkeypatch.setattr(hook, "_reach_kind", lambda form: 1 / 0)
+    decision, why = hook.decide(LIST, {"path": "~/Documents"})
+    assert decision == "deny" and "could not be checked" in why and hook._CODE != "private-place"
 
 
 def test_the_words_change_and_no_decision_does(running, monkeypatch):

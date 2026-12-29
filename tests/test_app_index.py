@@ -563,6 +563,9 @@ def test_the_line_shown_is_the_one_that_says_the_most(world):
     world.file("Documents/lab-07.md", "# Lab 7\n\nA zqkvwall was set up.\n")
     idx = world.built()
     assert "zqkvwall was set up" in search(world, idx, "lab zqkvwall")[1]
+    world.file("Documents/zqkvtwo.md", "- a bullet\n\nthe zqkvother\n")
+    assert idx.sync(20)
+    assert "the zqkvother" in search(world, idx, "zqkvtwo - zqkvother")[1]
 
 
 def test_name_then_newest(world):
