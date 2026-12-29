@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -221,15 +222,31 @@ def pictures(scratch: Path, doc: dict, only) -> int:
     return 0 if all(got for got, _ in made) else 1
 
 
+def close_earlier(agent_id: str) -> None:
+    """End the windows this command opened for the same draft before: two of
+    them, one out of date, look alike."""
+    for note in Path(tempfile.gettempdir()).glob(f"agentvoice-draft-{agent_id}.*/window.pid"):
+        try:
+            if note.stat().st_uid != os.getuid():
+                continue
+            pid = int(note.read_text())
+            if str(note.parent / "window").encode() in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
+                os.kill(pid, signal.SIGTERM)
+        except (OSError, ValueError):
+            continue
+
+
 def show(scratch: Path, doc: dict) -> int:
     """The window, left open when this returns."""
     if not os.environ.get("WAYLAND_DISPLAY"):
         raise Stop("no window: there is no desktop to open it on")
     a = doc["agents"][0]
+    close_earlier(a["id"])
     (scratch / "window.json").write_text(json.dumps(as_state(doc, "approved")))
     cmd, env = preview(scratch, "window", a["id"], WINDOW, ["--wait", "4", "--keep"], {"HEADLESS_WINDOW": "1"})
     with open(scratch / "window-out.log", "wb") as log:
         proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    (scratch / "window.pid").write_text(str(proc.pid))
     until = time.monotonic() + 20
     while time.monotonic() < until and proc.poll() is None:
         if (scratch / "window.png").is_file():      # its first picture: the page is up

@@ -34,7 +34,13 @@ check says so when it sees two.
 **The index covers the home folder only,** without hidden folders, build folders and other
 drives. Searches match whole words as they are written.
 
-**`read` opens a file it is given the path of. It doesn't look for files.**
+**`read` opens a file it is given the path of.** It doesn't look for files, and it can't see what is
+in a folder. An agent whose job is "go through everything in this folder" has two ways: ask
+the agent that has the index (it gives a few paths at a time, not a whole folder), or work from one file
+that lists them, kept by the person. Say which, and what it will miss.
+
+**It reaches the person by answering, and by files it saves.** It can't send mail, a message or
+anything to their phone, and it can't print.
 
 **A shell can't be held to places.** An agent with `shell` can have no rule about files
 or folders, and can't have `read` beside it. Another agent asking it brings up a card
@@ -50,3 +56,8 @@ starts it at that hour.
 **When another agent asks it,** only the changes listed in its manifest are possible, the
 lower of the two agents' levels counts, and it starts with an empty chat each time. An
 agent that was asked by an application agent can't ask a third.
+
+**When it asks another** (`asks`), that needs no link on the Crew map when the person started it. The
+other one has to be installed and approved, and answers within its own rules *and* those of
+the one asking: with "Look only in Recipes" on yours, it is told of nothing outside Recipes. It answers
+as it is set up to: if its page says "Most answers: 3", yours gets three.

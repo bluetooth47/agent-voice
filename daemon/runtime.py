@@ -4811,6 +4811,10 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
             have = {a.id for a in cfg.app_view().listing.agents}
             warnings += [f"asks names {a}, which is not installed" for a in m.get("asks", [])
                          if a not in have]
+            approvals = cfg._values.get("appAgentApprovals", [])
+            warnings += [f"asks names {a.id}, which waits to be approved: until it is, nothing can ask it"
+                         for a in installed if a.id in m.get("asks", [])
+                         and not appagents.is_approved(a, approvals)]
             warnings += _worth_knowing(agent, installed)
             if agent.page is not None:
                 import appindex

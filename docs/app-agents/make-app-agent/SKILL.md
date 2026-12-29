@@ -15,7 +15,7 @@ Three commands decide things. This text only explains.
 |---|---|
 | `agentvoice app check FOLDER` | says what is wrong, what is worth knowing, and what each setting comes to |
 | `agentvoice app draw FOLDER` | makes pictures of its page, drawn as the real one is, with sample content |
-| `agentvoice app draw FOLDER --show` | opens that page in a window the person can click in; nothing in it is saved |
+| `agentvoice app draw FOLDER --show` | opens that page in a window the person can click in, in place of an earlier one; nothing in it is saved |
 
 None of them approves, installs or runs the agent. If `agentvoice app draw` is
 not known here, Agent Voice is older than this skill: say so and stop.
@@ -31,7 +31,8 @@ Do one at a time. Don't write the agent's instructions properly before step 9.
 
 **1. Ask first.** Read [limits.md](limits.md) before you ask, so you don't offer
 what can't be done. Then five questions, on one page the person can see (a small
-HTML file you open for them, or a list if you can't), each with your own guess so
+HTML file in your own project folder, opened with `xdg-open`, or a list if you can't; if you
+can look at the screen, make sure it is in front), each with your own guess so
 they can just say yes:
 
 - its job in one line, and a sentence they would say to it;
@@ -40,18 +41,19 @@ they can just say yes:
 - who may ask it: only them, or other agents too;
 - which other application agents it needs to ask.
 
-Leave out what they already told you. If the job is really two jobs, say so and
+Leave out what they already told you. From the first answer on, write each decision in
+`app-agent-drafts/decisions.md`: the date, what, and why. If the job is really two jobs, say so and
 suggest the first.
 
-**2. List its settings.** A few words each, on one page. Leave out what never
+**2. List its settings.** Read [settings.md](settings.md) first, so that you offer parts there
+are. A few words each, on one page. Leave out what never
 changes. Mark each one *rule* (Agent Voice stops the agent going past it) or
 *preference* (the agent is only told). Ask what to add, drop or change.
 
 **3. Write the first draft.** In a folder of your own, `app-agent-drafts/ID/`,
 named for the agent's id, never in Agent Voice's folder: `manifest.json`
 ([manifest.md](manifest.md)), `settings.json` ([settings.md](settings.md)) and, for
-now, one sentence in `instructions.md`. Keep `decisions.md` beside the `ID` folder,
-not in it. Run the check until it finds no problem, then read every "worth
+now, one sentence in `instructions.md`. Run the check until it finds no problem, then read every "worth
 knowing" line and the list of what each setting comes to: each has to be what you
 agreed in step 2.
 
@@ -64,15 +66,15 @@ a label that promises more than its setting does.
 **what you added that they didn't ask for**, and which settings are only told to
 the agent. Then ask what they would change.
 
-**6. Change it and show it again** until they say it is right. Write each decision
-in `decisions.md` as it is made: the date, what, and why.
+**6. Change it and show it again** until they say it is right.
 
 **7. Whose setting is it?** If the agent keeps a list of things it runs, go through
 the settings one by one and ask: for the whole agent, or for each thing in the
 list? If it keeps no list, every setting is the whole agent's: go on.
 
-**8. If a part is missing,** see "A missing part" in [settings.md](settings.md). Use
-the closest one meanwhile. Nobody builds a new part before the person says yes.
+**8. If a part is missing,** at any step so far, see "A missing part" in
+[settings.md](settings.md). Use the closest one meanwhile. Nobody builds a new part before the
+person says yes.
 
 **9. Build it** from that same settings file. Write the instructions
 ([instructions.md](instructions.md)), run the check again, and draw it once more if a

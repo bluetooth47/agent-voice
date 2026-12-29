@@ -20,8 +20,10 @@ are on every page by themselves. Don't add them.
 | one line of text | `text` | |
 | small rows, such as who is who | `table` | |
 | which of the shared notes | `note-list` | `notes.write`: the only notes it may change |
-| from and to; days and a time | `time-range`, `schedule` | |
-| a line to read; a state with a button | `info`; `status` | |
+| from and to | `time-range` | |
+| days of the week (a row of buttons) with a time | `schedule` | |
+| a line to read (short, with a second line in `help`) | `info` | |
+| how the index is doing, with Rebuild | `status` | |
 | the newest picture it made | `picture` | |
 | things it is running | `job-list` | |
 
@@ -36,12 +38,16 @@ can loosen it with one more click.
 ## A rule, or only told
 
 A setting is a preference unless the file says otherwise: the agent reads it, and nothing
-stops it. To have it held, the part needs `"rule"`, with one of the six names above. No other
+stops it. (An `info` line sets nothing.) To have it held, the part needs `"rule"`, with one of the six names above. No other
 rules exist; if the person wants one, say it can only be told.
 
 The check lists what every setting comes to, and names the rule you could add. Go
 through that list with the person, and ask about each "only told" one that sounds like
 a promise.
+
+`paths.only` holds for writing as well, so the save folder has to lie inside it. The save
+folder has to be *inside* a folder the manifest's `changes` declares: `~/Documents/plans/weeks` with
+`~/Documents/plans/**`.
 
 ## What Agent Voice does itself
 
@@ -70,11 +76,13 @@ ones there are.
 
 ## A missing part
 
-Look at the table again first: most wishes fit a part that is there. If none does:
+Look at the table again first: most wishes fit a part that is there. A part that fits but shows
+something the person doesn't want counts as missing too. Then:
 
 1. Use the closest one, so that the page works, and say what it can't do.
 2. Write `part-request.md` beside the draft: what the person wants to set, why no part
    does it, one example of its value, and what the agent does with it.
-3. Show it to the person. On a yes it goes to a coding agent who works on Agent Voice.
+3. Show it to the person. On a yes, hand it to a coding agent who works on Agent Voice if
+   you can reach one; if not, tell the person where the file is, to pass on.
    Never build it yourself as part of this, and never write a part name that isn't in the table: that
    setting would be missing from the page, and the agent wouldn't be told of it.

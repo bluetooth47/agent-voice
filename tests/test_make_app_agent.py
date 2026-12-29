@@ -300,3 +300,68 @@ def test_the_command_runs_the_drawing_and_says_when_it_is_not_there(world, monke
     monkeypatch.setattr(agentvoice_skill, "source_root", lambda: tmp_path)
     assert runtime.cli_app(["draw", "/x/y"], sys.stdin, sys.stdout, sys.stderr) == 1
     assert "not in this install" in capsys.readouterr().err
+
+
+def test_a_save_folder_that_does_not_fit_is_met_with_one_that_would(world):
+    folder = h.put(world, "visualizer")
+    f = folder / "settings.json"
+    page = json.loads(f.read_text())
+    part = next(p for s in page["sections"] for p in s["parts"] if p.get("rule") == "paths.write")
+    tree = next(p for c in json.loads((folder / "manifest.json").read_text())["changes"]
+                if c["tool"] == "edit" for p in c["paths"])
+    part["default"] = tree.removesuffix("/**")
+    f.write_text(json.dumps(page))
+    said = " ".join(check(folder)["problems"])
+    fits = re.search(r"itself: (\S+) fits", said)
+    assert fits, said
+    part["default"] = fits[1]
+    f.write_text(json.dumps(page))
+    assert check(folder)["ok"]
+
+
+def test_a_place_it_writes_that_it_may_not_go_to_is_said(world):
+    got = check(h.put(world, "file-agent", page=lambda s: s["sections"][0]["parts"][1].update(
+        default=["~/Projects"])))
+    assert any("INDEX.md is not in it" in w and "could not write" in w for w in got["warnings"])
+
+
+def test_an_agent_it_asks_that_waits_for_approval_is_said(world):
+    h.put(world, "file-agent")
+    folder = h.put(world, "notes-helper")
+    assert any("file-agent, which waits to be approved" in w for w in check(folder)["warnings"])
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+    assert not any("file-agent" in w for w in check(folder)["warnings"])
+
+
+def test_a_number_about_something_else_is_offered_no_file_rule(world):
+    def people(s):
+        s["sections"][1]["parts"][2].pop("rule")
+        s["sections"][1]["parts"].append({"part": "number", "key": "people", "label": "How many we are",
+                                          "min": 1, "max": 9, "default": 2})
+    got = check(h.put(world, "file-agent", page=people))
+    assert "add" not in comes_to(got, "people") and "files.limit" in comes_to(got, "limit")
+
+
+def test_a_second_window_takes_the_place_of_the_first(draft, monkeypatch, tmp_path):
+    """Only one of this draft's own: another program that got the number is let be."""
+    monkeypatch.setattr(draft.tempfile, "gettempdir", lambda: str(tmp_path))
+    ended = []
+    monkeypatch.setattr(draft.os, "kill", lambda pid, sig: ended.append(pid))
+    import subprocess
+    for name, arg in (("agentvoice-draft-dinner.a", None), ("agentvoice-draft-dinner.b", "other"),
+                      ("agentvoice-draft-lunch.c", None)):
+        (tmp_path / name).mkdir()
+    procs = {n: subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", a])
+             for n, a in (("agentvoice-draft-dinner.a", str(tmp_path / "agentvoice-draft-dinner.a/window")),
+                          ("agentvoice-draft-dinner.b", "other"),
+                          ("agentvoice-draft-lunch.c", str(tmp_path / "agentvoice-draft-lunch.c/window")))}
+    try:
+        for n, p in procs.items():
+            (tmp_path / n / "window.pid").write_text(str(p.pid))
+        draft.close_earlier("dinner")
+        assert ended == [procs["agentvoice-draft-dinner.a"].pid]
+    finally:
+        for p in procs.values():
+            p.kill()
+            p.wait()

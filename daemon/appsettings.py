@@ -182,6 +182,9 @@ def explain(page, can_hold) -> list[dict]:
     return out
 
 
+_ABOUT_FILES = re.compile(r"file|open|read|document|page", re.I)
+
+
 def _could(p: dict, page) -> str:
     """The line that would make Agent Voice hold this setting, "" when there is
     none: a rule left off is no mistake the check can see, only one it can ask about."""
@@ -195,7 +198,8 @@ def _could(p: dict, page) -> str:
         "path-list": [("rule", "paths.never", files or changes, "it must stay out of these places"),
                       ("rule", "paths.only", files or changes, "it must stay inside these places")],
         "folder": [("rule", "paths.write", changes, "it may only write in this folder")],
-        "slider": [("rule", "files.limit", files, "this is how many files it may open in one turn")],
+        "slider": [("rule", "files.limit", files and _ABOUT_FILES.search(p["label"]),
+                    "this is how many files it may open in one turn")],
         "note-list": [("rule", "notes.write", manifest.get("notes") == "write" and "shell" not in tools,
                        "it may only change these notes")],
         "switch": [("does", "changes.allow", changes, "off must stop it changing files"),
@@ -212,6 +216,13 @@ def places_worth_saying(page, tools, skipped=()) -> list[str]:
     """What the places a page starts with leave out, for whoever writes it:
     one that is not there, and one the index never looks in."""
     out = []
+    rules = rule_parts(page)
+    if "paths.only" in rules:
+        only = rules["paths.only"]
+        kept = [p for p in _edit_paths(getattr(page, "manifest", None)) if "*" not in p]
+        kept += [rules["paths.write"]["default"]] if "paths.write" in rules else []
+        out += [f"{only['key']}: {one[:80]} is not in it, and that rule holds for writing too, so it "
+                "could not write there" for one in kept if not covered(one, only["default"])]
     for p in parts_of(page):
         if p["part"] not in ("path-list", "folder"):
             continue
@@ -315,7 +326,7 @@ def _part_rules(p: dict, section: dict, raw: dict, page: Page, manifest: dict, t
     if "default" in p and not out:
         why = misfit(p, p["default"], page)
         if why:
-            out.append(f"its default does not fit: {why}")
+            out.append(f"its default does not fit: {why}{_which_folder(p, manifest)}")
     if "needs" in p:
         scope = [q for s in raw["sections"] if s.get("for") == section.get("for")
                  for q in s["parts"]]
@@ -340,6 +351,17 @@ def _part_rules(p: dict, section: dict, raw: dict, page: Page, manifest: dict, t
         if why:
             out.append(f"{does} {why}")
     return out
+
+
+def _which_folder(p: dict, manifest) -> str:
+    """What would fit, for a save folder that does not."""
+    trees = [x for x in _edit_paths(manifest) if x.endswith("/**")]
+    if p.get("rule") != "paths.write":
+        return ""
+    if not trees:
+        return ". An edit change has to declare a folder first, as in ~/Documents/plans/**"
+    return (f". It has to be a folder inside one that changes declares, not that one itself: "
+            f"{trees[0][:-3]}/saved fits {trees[0]}")
 
 
 def _watch_settings() -> str:
