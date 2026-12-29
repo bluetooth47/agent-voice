@@ -31,6 +31,7 @@ Column {
         width: Math.min(implicitWidth, who.width)
         text: who.page.who(modelData.from)
         tone: "busy"
+        tooltip: "It can ask it, and give it work."
         textColor: who.page.s.foreground
         foreground: who.page.s.foreground
         accent: who.page.s.accent
@@ -41,7 +42,7 @@ Column {
   AppText {
     s: who.page.s
     tone: who.links.length > 0 && !who.even ? "" : "dim"
-    text: who.even ? "Each can ask it, and give it work." : who.links.length > 0
+    text: who.even ? "" : who.links.length > 0
           ? (who.personOnly && who.approved ? "Linked, but counting for nothing " + who.there + ": "
              : who.approved ? "Linked to it: " : "Linked, but counting for nothing until you approve it again: ") + who.page.linkedWords(who.a) + "."
           : who.personOnly ? "Only you can use it: a link counts for nothing " + who.there + "."

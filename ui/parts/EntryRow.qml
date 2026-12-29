@@ -22,9 +22,9 @@ Rectangle {
   radius: Style.cornerRadius
   color: "transparent"
   border.width: fixed ? 0 : 1
-  border.color: Qt.rgba(slot.s.foreground.r, slot.s.foreground.g, slot.s.foreground.b, 0.13)
+  border.color: Qt.rgba(slot.s.foreground.r, slot.s.foreground.g, slot.s.foreground.b, 0.1)
 
-  DashedFrame { visible: entry.fixed; tint: Qt.rgba(entry.slot.s.foreground.r, entry.slot.s.foreground.g, entry.slot.s.foreground.b, 0.16) }
+  DashedFrame { visible: entry.fixed; tint: Qt.rgba(entry.slot.s.foreground.r, entry.slot.s.foreground.g, entry.slot.s.foreground.b, 0.13) }
 
   AppText {
     id: text

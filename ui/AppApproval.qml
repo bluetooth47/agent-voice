@@ -21,6 +21,9 @@ Card {
   readonly property var links: page.list(a.links)
   readonly property string refusal: page.approveRefusal(a)
   property bool tableOpen: false
+  // Once approved this is a record, one press away; until then all of it shows.
+  property bool recordOpen: false
+  readonly property bool whole: !approved || recordOpen
   // Set while the first list at the top still waits: one filled button at a time.
   property bool second: false
   // What it asks for, and in one line what it does not. A thing that was
@@ -31,7 +34,7 @@ Card {
     return { rows: all.filter(function(r) { return !none(r) }), none: all.filter(none).map(function(r) { return r.label.toLowerCase() }) }
   }
   // An armed question is about the agent it was asked of.
-  onAidChanged: { revoke.disarm(); remove.disarm(); tableOpen = false }
+  onAidChanged: { revoke.disarm(); remove.disarm(); tableOpen = false; recordOpen = false }
 
   title: approved ? "What you approved" : a.state === "changed" ? "It changed since you approved it"
          : a.state === "refused" ? "It can't be used" : "Waiting for your approval"
@@ -51,8 +54,19 @@ Card {
   // Two columns where there is room: what it asks for, and beside it what the
   // answer rests on. All of it is always there; nothing here folds away but the
   // table of programs.
+  TextLink {
+    objectName: "record:" + card.aid
+    visible: card.approved
+    font.pixelSize: Style.font.bodySmall
+    text: card.recordOpen ? "▾ Hide what it asks for" : "▸ Show what it asks for, and what else is read"
+    accessibleName: (card.recordOpen ? "Hide" : "Show") + " what you approved for " + card.aid
+    foreground: card.s.foreground
+    accent: card.s.accent
+    onActivated: card.recordOpen = !card.recordOpen
+  }
   Flow {
     id: halves
+    visible: card.whole
     width: parent.width
     spacing: Style.space(24)
     readonly property bool two: width >= Style.space(620)

@@ -18,7 +18,7 @@ ActionButton {
     radius: Style.cornerRadius
     color: button.primary ? button.accent : Commons.Color.background
     border.width: button.primary ? 0 : 1
-    border.color: Qt.rgba(button.ink.r, button.ink.g, button.ink.b, 0.3)
+    border.color: Qt.rgba(button.ink.r, button.ink.g, button.ink.b, 0.25)
   }
   // The keyboard's place: the button's own ring can't be seen on the fill.
   Rectangle {

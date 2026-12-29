@@ -47,13 +47,12 @@ Card {
       objectName: "appmodel:" + card.aid
       s: card.s
       label: "Runs on"
-      note: "Left as it is, it runs on what it was made for. A change here needs no new approval."
       warning: card.page.heldWas(card.a, "program")
-      Flow {
+      Column {
         width: parent.width
-        spacing: Style.space(8)
+        spacing: Style.space(6)
         Dropdown {
-          width: Math.min(Style.space(230), parent.width)
+          width: parent.width
           showLabel: false
           options: [{ value: "", label: card.a.asks && card.a.asks.model && card.a.asks.model.program ? card.s.programLabel(card.page.plain(card.a.asks.model.program)) + ", as it suggests" : "Its suggestion" }]
                    .concat(card.s.programOptions.filter(function(o) { return o.value !== "omarchy" }))
@@ -109,7 +108,7 @@ Card {
     AppField {
       s: card.s
       label: "Wake phrase"
-      note: (card.listening ? "" : "Not listening for it. ") + card.stillReach
+      note: card.listening && card.page.holdState(card.a) !== "held" ? "" : (card.listening ? "" : "Not listening for it. ") + card.stillReach
       Item {
         width: parent.width
         height: phrase.height

@@ -31,6 +31,8 @@ Column {
   required property var s
 
   spacing: Style.space(12)
+  // Clear of the line under the window's own title.
+  topPadding: Style.space(6)
 
   // --- what is saved -------------------------------------------------------------
   readonly property var approvals: {
@@ -1435,7 +1437,7 @@ Column {
           tone: st.tone
           line: page.plain(a.short) || page.plain(a.job)
           // What only waits for an answer is no fault: its state says it.
-          problem: st.asks === true ? "" : st.problem
+          problem: st.asks === true || (a.state === "approved" && page.heldOf(a).state === "no" && a.held && page.plain(a.held.disclosure) !== "") ? "" : st.problem
           chosen: page.chosen === a.id
           footer: Component {
             Column {
@@ -1472,14 +1474,14 @@ Column {
     ActionButton {
       id: makeTile
       objectName: "makeOne"
-      width: roster.narrow ? implicitWidth : Math.max(Style.space(76), implicitWidth)
+      width: roster.narrow ? roster.width : Math.max(Style.space(76), implicitWidth)
       height: roster.narrow ? implicitHeight : cards.count > 0 ? cards.tallest(-1) : Style.space(54)
       x: roster.narrow ? 0 : roster.width - width
       y: roster.narrow ? cards.implicitHeight + roster.gap : 0
       text: "+ Make one"
       bordered: false
       selected: page.makeShown
-      DashedFrame { tint: Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.26) }
+      DashedFrame { tint: Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.2) }
       tooltipText: "How to add an application agent"
       foreground: page.s.foreground
       accent: page.s.accent
