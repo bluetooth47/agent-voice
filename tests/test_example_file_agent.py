@@ -291,6 +291,9 @@ def test_out_of_reach_is_a_place_and_a_broken_check_is_not(running, monkeypatch)
     assert hook._is_place(hook.reach_refusal(LIST, {"path": "~/Documents/chats"}, gate))
     decision, why = hook.decide(LIST, {"path": "~/Documents/chats"})
     assert decision == "deny" and "no such folder" in why
+    monkeypatch.setattr(hook, "_reach_kind", lambda form: hook.REACH_UNSURE)
+    decision, why = hook.decide(LIST, {"path": "~/Documents"})
+    assert decision == "deny" and "cannot be told apart" in why
     monkeypatch.setattr(hook, "_reach_kind", lambda form: 1 / 0)
     decision, why = hook.decide(LIST, {"path": "~/Documents"})
     assert decision == "deny" and "could not be checked" in why and hook._CODE != "private-place"
@@ -322,3 +325,12 @@ def test_the_words_change_and_no_decision_does(running, monkeypatch):
     # Read keeps the words it had.
     assert "no file there" in hook.decide("Read", {"file_path": str(
         running.home / "Documents" / "private" / "x")})[1]
+
+
+def test_what_the_index_says_is_not_cut_in_the_middle():
+    """"It can miss files until this is d": the page drew the first 80 characters."""
+    import appreport
+    long = "Still building: 12,000 of about 49,000 files so far. It can miss files until this is done."
+    page, _, _ = appsettings.load_page((FOLDER / "settings.json").read_bytes(), MANIFEST)
+    got = appreport._status(page, {"index.rebuild": {"text": long, "problem": long}})
+    assert got["index"]["text"] == long == got["index"]["problem"]

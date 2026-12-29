@@ -3649,6 +3649,10 @@ def _plugin_copy_not_mine(p: Path) -> bool:
                 and all(c in "0123456789abcdef" for c in digest))
 
 
+#: _reach_kind could not look: a refusal, but not one for where the place is.
+REACH_UNSURE = "a place that cannot be told apart from Agent Voice's crew folders"
+
+
 def _reach_kind(path: str) -> str:
     """Which of them `path` is in, in words ("" when none). Unsure is in."""
     try:
@@ -3665,7 +3669,7 @@ def _reach_kind(path: str) -> str:
             return TRANSCRIPTS_SAID
         return ""
     except (OSError, ValueError, RuntimeError):
-        return "a place that cannot be told apart from Agent Voice's crew folders"
+        return REACH_UNSURE
 
 
 def _holds_reach(path: str) -> str:
@@ -3962,7 +3966,8 @@ def reach_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
                     for form in _forms(at(path, folder)):
                         kind = _reach_kind(form)
                         if kind:
-                            return _place(f"{who}, and this reaches {kind}")
+                            why = f"{who}, and this reaches {kind}"
+                            return why if kind == REACH_UNSURE else _place(why)
                 if tool_name in SEARCHES:
                     for base in _search_roots(tool_name, tool_input, folder or os.getcwd()):
                         for form in _forms(base):
