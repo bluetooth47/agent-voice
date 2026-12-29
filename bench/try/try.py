@@ -21,6 +21,7 @@ import glob
 import json
 import os
 import re
+import resource
 import shutil
 import signal
 import stat
@@ -114,20 +115,26 @@ def open_up(dev, ino, path):
     fd = scratch_pin._pinned(dev, ino, path)
     if fd is None:
         return
-    todo = [fd]
-    while todo:
-        fd = todo.pop()
-        try:
-            os.fchmod(fd, 0o700)
-            for name in os.listdir(fd):
-                if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
-                    at = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
-                    try:
-                        os.chmod(f"/proc/self/fd/{at}", 0o700)
-                        todo.append(os.open(f"/proc/self/fd/{at}", os.O_RDONLY | os.O_DIRECTORY))
-                    finally:
-                        os.close(at)
-        finally:
+    os.fchmod(fd, 0o700)
+    open_, left = [fd], [os.listdir(fd)]        # one descriptor for each level down
+    try:
+        while open_:
+            if not left[-1]:
+                os.close(open_.pop())
+                left.pop()
+                continue
+            name = left[-1].pop()
+            if not stat.S_ISDIR(os.stat(name, dir_fd=open_[-1], follow_symlinks=False).st_mode):
+                continue
+            at = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=open_[-1])
+            try:
+                os.chmod(f"/proc/self/fd/{at}", 0o700)
+                open_.append(os.open(f"/proc/self/fd/{at}", os.O_RDONLY | os.O_DIRECTORY))
+            finally:
+                os.close(at)
+            left.append(os.listdir(open_[-1]))
+    finally:
+        for fd in open_:
             os.close(fd)
 
 
@@ -165,8 +172,8 @@ def make_folder(pipe):
 
 def others():
     """Try-outs of this account already there: (path, pid, start, dev, ino).
-    One killed before it wrote whose it is has pid 0, once it is a minute old."""
-    for path in glob.glob(f"/tmp/{PREFIX}*"):
+    Only a folder named as scratch_pin names one, with its `owner` in it."""
+    for path in glob.glob(f"/tmp/{PREFIX}????????"):
         try:
             st = os.stat(path, follow_symlinks=False)
             if st.st_uid != os.getuid() or not stat.S_ISDIR(st.st_mode):
@@ -176,9 +183,14 @@ def others():
         try:
             pid, since = map(int, Path(path, "owner").read_text().split())
         except (OSError, ValueError):
-            if time.time() - st.st_mtime < 60:
-                continue
-            pid = since = 0
+            # Killed in the instant after it was made: it is empty then, and
+            # rmdir takes nothing else.
+            if time.time() - st.st_mtime > 60:
+                try:
+                    os.rmdir(path)
+                except OSError:
+                    pass
+            continue
         yield path, pid, since, st.st_dev, st.st_ino
 
 
@@ -188,7 +200,7 @@ def stop():
         found = True
         if since and started(pid) == since:
             os.kill(pid, signal.SIGTERM)
-        for _ in range(400 if since else 0):        # its janitor clears up
+        for _ in range(400):        # its janitor clears up
             if not os.path.exists(path):
                 break
             time.sleep(0.1)
@@ -492,6 +504,8 @@ def start(args):
 
 
 def main():
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))    # a deep tree to clear
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("what", nargs="?", choices=("start", "stop", "ask"), default="start")
     ap.add_argument("--no-sign-in", action="store_true",
