@@ -37,6 +37,7 @@ def steady(monkeypatch):
                         lambda key, fn, seconds=5: bounded(key, fn, 60 if seconds == 5 else seconds))
     appwatch_local._hung.clear()
     appwatch_sessions.tail.cache_clear()
+    appwatch_sessions._named.clear(), appwatch_sessions._been.clear()
 
     def said(where, real):
         def call(*args, **kw):
@@ -1507,6 +1508,7 @@ def test_every_rule_for_a_watched_file_counts_for_a_chat(w, tmp_path):
     for odd in ("Projects", 7, ["/tmp"], "~/Projects"):
         registry(w, p, cwd=odd)
         assert not ok(), odd
+    appwatch.sessions._been.clear()
     registry(w, p, cwd=str(w.home / "Projects"))
     assert ok()
 
@@ -1532,6 +1534,9 @@ def test_a_running_watch_pauses_when_its_chat_moves_or_the_rule_comes(w):
     assert ok and item in text and "paused" in text, "it can still be stopped"
     assert "Fix the build" not in text and "folder" not in text, "why is for the page"
     registry(w, p)
+    look(w)
+    assert status(item)["state"].startswith("paused"), "it was there"
+    write(w, neverTouch=[])
     look(w)
     assert status(item)["state"] == "watching"
 
@@ -1598,6 +1603,38 @@ def test_a_chat_that_ever_moved_there_is_not_there(w, how):
     assert "Divorce" in listed()
     moved(w, how, str(shut))
     assert "Divorce" not in listed()
+
+
+def test_where_its_process_was_is_not_forgotten_when_that_ends(w):
+    """The project folder itself was moved: only the process said so."""
+    shut = w.home / "Documents/private"
+    shut.mkdir()
+    claude(w, title="Divorce letter")
+    item = add(w, "session", SID)
+    moved(w, "its process", str(shut))
+    write(w, neverTouch=["~/Documents/private"])
+    look(w)
+    assert status(item)["state"] == "paused: " + appwatch.SHUT
+    before = len(told(w))
+    record(assistant(), turn_over())
+    w.procs[-1].kill(), w.procs[-1].wait()
+    look(w), look(w)
+    assert "Divorce" not in w.engine.listing("watcher")[1] and len(told(w)) == before
+
+
+def test_the_list_holds_a_chat_to_the_rules_of_whoever_asked_for_it(w, monkeypatch):
+    """Two watches of one chat: the one an agent asked for, whose rules shut the folder."""
+    claude(w)
+    mine, theirs = add(w, "session", SID), add(w, "session", SID, by="theo")
+    real = appwatch.local.path_allowed
+
+    def allowed(cfg, spec, path, by):
+        if by == "theo":
+            raise appwatch.Pause("the file rules do not allow this watch: x")
+        return real(cfg, spec, path, by)
+    monkeypatch.setattr(appwatch.local, "path_allowed", allowed)
+    lines = {line.split()[0]: line for line in w.engine.listing("watcher")[1].splitlines()}
+    assert "Fix the build" in lines[mine] and "Fix the build" not in lines[theirs]
 
 
 def test_a_folder_named_inside_what_was_said_is_not_the_chats(w):

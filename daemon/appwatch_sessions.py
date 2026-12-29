@@ -225,6 +225,11 @@ def folders_in(path, codex=False):
     return found
 
 
+#: Where each chat was seen to be, while the daemon runs: a process that ended, or a
+#: record since deleted, says no more where that was.
+_been: dict = {}
+
+
 def folders(t, rows=None):
     """Every folder a chat is known to be, or to have been, in: what its records
     say, all of them, and what the programs say of it now. None known, or a
@@ -259,7 +264,11 @@ def folders(t, rows=None):
     found = {f for f in found if f}
     if not found or not all(isinstance(f, str) and f.startswith("/") for f in found):
         raise Pause(NOWHERE)
-    return found
+    while len(_been) > 4096:
+        _been.pop(next(iter(_been)), None)
+    key = t["program"], t["id"]
+    _been[key] = _been.get(key, frozenset()) | found
+    return _been[key]
 
 
 def sessions():
