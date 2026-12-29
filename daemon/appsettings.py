@@ -129,7 +129,7 @@ def _load_page(raw, manifest):
         return None, ["its format cannot be read, so it cannot be checked"], []
     wrong = appagents._errors(value, schema, schema)
     if wrong:
-        return None, wrong[:8], []
+        return None, [_name_part(w, value) for w in wrong[:8]], []
     page, notes = Page(value), []
     page["sections"] = [dict(s) for s in value["sections"]]
     for section in page["sections"]:
@@ -138,6 +138,47 @@ def _load_page(raw, manifest):
     # Judged with the unknown parts as they came, so a rule on one refuses.
     wrong = _page_rules(value, page, manifest)
     return (None, wrong[:8], notes) if wrong else (page, [], notes)
+
+
+_AT = re.compile(r"^sections\[(\d+)\]\.parts\[(\d+)\]")
+
+
+def _name_part(why: str, value) -> str:
+    """A reason that says only `sections[1].parts[2]`, with that part's own key
+    in front: nobody counts boxes."""
+    at = _AT.match(why)
+    try:
+        key = value["sections"][int(at[1])]["parts"][int(at[2])]["key"]
+        return f"{key}: {why}" if _KEY.fullmatch(key) else why
+    except (TypeError, KeyError, IndexError):
+        return why
+
+
+def explain(page, can_hold) -> list[dict]:
+    """What each setting comes to, for whoever is writing the file: the check
+    is otherwise silent about a rule left off, and a setting that looks like a
+    limit is then only words to the agent. `can_hold(rule)` is "" or why the
+    program can't."""
+    out = []
+    for section in page["sections"]:
+        for p in section["parts"]:
+            if p["part"] not in KNOWN_PARTS:
+                continue
+            if "rule" in p:
+                why = can_hold(p["rule"])
+                how, says = "rule", f"a rule, {p['rule']}: " + (
+                    f"NOT held, so the agent would not start ({why})" if why
+                    else "Agent Voice holds the agent to it")
+            elif "does" in p:
+                how, says = "does", f"done by Agent Voice itself ({p['does']})"
+            elif "for" in section:
+                how, says = "item", "kept for each item in the list, used by Agent Voice"
+            elif p["part"] in VALUE_PARTS:
+                how, says = "told", "only told to the agent, nothing holds it to this"
+            else:
+                how, says = "shown", "shown on the page, nothing to set"
+            out.append({"key": p["key"], "label": p.get("label", p["key"]), "how": how, "says": says})
+    return out
 
 
 def _known_part(part: dict, notes: list) -> dict:
@@ -915,11 +956,11 @@ def _items_after(ctx: "_Ctx") -> dict | None:
                         for s in got.stopped])
 
 
-def plain_label(text) -> str:
+def plain_label(text, most: int = 80) -> str:
     """One plain line, at most 80: what a list, a card and a phone may show."""
     out = "".join(c if c.isprintable() and not appagents.ignorable(c) and c not in "<>`" else " "
                   for c in str(text)[:400])
-    return " ".join(out.split())[:80].strip()
+    return " ".join(out.split())[:most].strip()
 
 
 def _label_of(kind: str, target: dict) -> str:
@@ -1308,7 +1349,23 @@ def _set(ctx: _Ctx, req: dict) -> dict:
     before = {k: c.values[k] for k in req["values"]}
     fits = not any(misfit(parts[k], v, ctx.page) for k, v in before.items())
     return _yes(c.rev + 1, {"op": "set", "fingerprint": req["fingerprint"], "rev": c.rev + 1,
-                            "values": before} if fits else None)
+                            "values": before} if fits else None, _said(parts, before, req["values"]))
+
+
+def _said(parts: dict, before: dict, values: dict) -> str:
+    """"Saved.", and which of the places just added is not there: one slip of
+    the finger in "Never touch" protects nothing and looks as if it did. For the
+    page only; a proposal's answer says how many settings changed."""
+    gone = []
+    for k, v in values.items():
+        if parts[k]["part"] in ("path-list", "folder"):
+            had = before[k] if isinstance(before[k], list) else [before[k]]
+            gone += [p for p in (v if isinstance(v, list) else [v])
+                     if p not in had and not os.path.lexists(os.path.expanduser(p))]
+    if not gone:
+        return "Saved."
+    more = f" (and {len(gone) - 1} more)" if len(gone) > 1 else ""
+    return f"Saved. There is nothing at {plain_label(gone[0])}{more} now, so check how it is written."
 
 
 def _set_item(ctx: _Ctx, req: dict) -> dict:

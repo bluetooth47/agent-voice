@@ -34,11 +34,13 @@ def _watched(agent, stream, cfg):
     text, error, refused, finished = "", False, False, False
     calls: dict[str, tuple[str, str]] = {}
     wrote, read, searched = [], set(), 0
+    before = ""         # what it said before its last tool: "I'll look for it"
     try:
         for chunk in stream:
             if chunk.text and len(text) < KEPT:
                 text += chunk.text
             if chunk.activity:
+                before, text = text if text.strip() else before, ""
                 name, given = chunk.activity.get("name"), chunk.activity.get("input") or {}
                 path = given.get(WRITERS.get(name) or READERS.get(name) or "")
                 calls[chunk.activity.get("id")] = (name, path if isinstance(path, str) else "")
@@ -63,7 +65,7 @@ def _watched(agent, stream, cfg):
         finally:
             how = ("refused" if refused else "failed" if error else
                    "done" if finished else "stopped")
-            _note(agent, cfg, began, how, wrote, text,
+            _note(agent, cfg, began, how, wrote, text if text.strip() else before,
                   _count(searched, "searched once", "searched {} times")
                   + _count(len(read), "opened 1 file", "opened {} files")
                   + _count(len(set(wrote)), "changed 1 file", "changed {} files"))

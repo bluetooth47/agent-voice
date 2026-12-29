@@ -397,9 +397,12 @@ def test_the_trash_check_comes_straight_after_the_gate():
                if denials[0].lineno < r.lineno < denials[1].lineno]
     assert between and all(r.startswith(("return _hidden_denial()", "return _not_given_denial(", "return _excluded_denial(",
                                          "return _reach_denial(", "return _ruled_denial(",
-                                         "return _store_denial(", "return ('deny',"))
+                                         "return _store_denial(", "return _looked_denial(",
+                                         "return ('deny',"))
                            for r in between), between
     assert hook._trash_denial("x")[0] == "deny"
+    for tool in ("folder_list", "index_search"):
+        assert hook._looked_denial(hook.APP_PREFIX + tool, {})[0] == "deny"
 
 
 # --- G1 round 1 -----------------------------------------------------------------------

@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+# No systemd in the box. For the file index's helper only: runs the command it
+# was given as it was given, which is the helper's own bubblewrap sandbox. What
+# is missing is systemd's part: the low priority and the memory limit.
+[[ " $* " == *" --unit=agentvoice-index-helper "* ]] || { echo "try: systemd-run is not available here" >&2; exit 1; }
+while (( $# )); do
+  case $1 in
+    -p) shift 2 ;;
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+[[ ${1:-} == bwrap ]] || exit 1
+exec "$@"

@@ -296,6 +296,12 @@ def _fold(text):
                    if not unicodedata.combining(c))
 
 
+def _spoken(words):
+    """Each word once; punctuation standing alone ("report - firewall") is none."""
+    words = list(dict.fromkeys(words))
+    return [w for w in words if any(c.isalnum() for c in w)] or words
+
+
 def _reply(root, req, page):
     op = req["op"]
     if op == "list":
@@ -336,14 +342,18 @@ def _reply(root, req, page):
         status, text = "gone", ""
     out = dict(op=op, path=rel, stamp=stamp, status=status)
     if op == "line":
-        words = [_fold(w) for w in req["words"]]
-        out["line"] = ""
+        words = [_fold(w) for w in _spoken(req["words"])]
+        # The line that says most, a word the name doesn't hold counting first:
+        # for "lab firewall" in lab-07.md, not its title but the firewall.
+        news = {w for w in words if w not in _fold(rel)}
+        out["line"], best = "", (0, 0)
         for line in text.splitlines():
             folded = _fold(line)
-            pos = next((folded.find(w) for w in words if w in folded), -1)
-            if pos >= 0:
+            here = {w for w in words if w in folded}
+            if here and (len(here & news), len(here)) > best:
+                best = len(here & news), len(here)
+                pos = min(folded.find(w) for w in here & news or here)
                 out["line"] = line[max(0, pos-40):][:160]
-                break
     else:
         out["text"] = text
     return out
@@ -1596,20 +1606,40 @@ def _matches(db, words):
         return
     def quoted(w):
         return '"' + w.replace('"', '""') + '"'
-    long = [quoted(w) for w in words if len(w) >= 3]
-    short = [w.casefold() for w in words if len(w) < 3]
+    spoken = _spoken(words)
+    long = [quoted(w) for w in spoken if len(w) >= 3]
+    short = [w.casefold() for w in spoken if len(w) < 3]
     db.create_function("contains_short", 1, lambda s: all(w in s.casefold() for w in short))
     terms = ["names MATCH ?"] if long else []
     if short:
         terms.append("contains_short(name)")
-    spoken = [w for w in words if any(c.isalnum() for c in w)] or words
     params = [" AND ".join(map(quoted, spoken))]
     if long:
         params.append(" AND ".join(long))
+    # "report firewall": one word in the name, the other in the text. Counted as
+    # found by its text, so it is only answered where the text may be shown.
+    mixed = ""
+    if len(spoken) > 1:
+        db.create_function("contains_word", 2, lambda s, w: w in s.casefold())
+        each = []
+        for w in spoken:
+            if len(w) >= 3:
+                each.append("SELECT rowid FROM names WHERE names MATCH ?")
+                params.append(quoted(w))
+            else:
+                each.append("SELECT rowid FROM names WHERE contains_word(name, ?)")
+                params.append(w.casefold())
+            each[-1] = f"SELECT rowid FROM (SELECT rowid FROM body WHERE body MATCH ? UNION {each[-1]})"
+            params.insert(-1, quoted(w))
+        mixed = f"""
+          UNION ALL SELECT rowid, 1, 0 FROM ({" INTERSECT ".join(each)} EXCEPT
+            SELECT rowid FROM names WHERE {" AND ".join(terms)})"""
+        if long:
+            params.append(params[1])
     yield from db.execute("""
         WITH hits AS (
           SELECT rowid AS id, 1 AS b, 0 AS n FROM body WHERE body MATCH ?
-          UNION ALL SELECT rowid, 0, 1 FROM names WHERE """ + " AND ".join(terms) + """
+          UNION ALL SELECT rowid, 0, 1 FROM names WHERE """ + " AND ".join(terms) + mixed + """
         )
         SELECT path, mtime_ns, ctime_ns, size, inode, status, max(b), max(n) FROM hits JOIN files ON files.rowid=id
         GROUP BY id ORDER BY max(n) DESC, mtime_ns DESC, id
@@ -1618,14 +1648,20 @@ def _matches(db, words):
 
 service = Index()
 appservices.register(service)
-schema = {"description": "Find files and folders by name or words in files.",
+schema = {"description": "Find files and folders. Every word given has to be in the path or in the "
+                         "file's text, as written there (in the text, punctuation is not looked at): a few "
+                         "telling words, not a sentence. At most "
+                         "10 answers, names first, then newest.",
           "inputSchema": {"type": "object", "required": ["words"], "additionalProperties": False,
                           "properties": {"words": {"type": "string", "minLength": 1, "maxLength": 200},
-                                         "inside": {"type": "string", "maxLength": 1000}}}}
+                                         "inside": {"type": "string", "maxLength": 1000,
+                                                    "description": "Only in this folder, such as "
+                                                                   "~/Documents/school."}}}}
 apptools.register("index_search", lambda spec, caller: True, schema, service.search)
 if "folder_list" in apptools.NAMES:
     apptools.register("folder_list", lambda spec, caller: True,
-                      {"description": "List one folder in your home.",
+                      {"description": "The names in one folder of the home folder, one level, at most 200. "
+                                      "A folder's name ends with /.",
                        "inputSchema": {"type": "object", "required": ["path"],
                                        "properties": {"path": {"type": "string"}},
                                        "additionalProperties": False}}, service.folder_list)

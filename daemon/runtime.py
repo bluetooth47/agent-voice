@@ -4488,6 +4488,10 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
             print(json.dumps(got, ensure_ascii=False), file=out)
         elif got["ok"]:
             print(plain(f"{got['id']}: no problems found (nothing was approved)"), file=out)
+            if got.get("settings"):
+                print("What each setting on its page comes to:", file=out)
+            for s in got.get("settings", ()):
+                print(plain(f"  {s['label']} ({s['key']}): {s['says']}"), file=out)
         else:
             for p in got["problems"]:
                 print(plain(f"{got['id'] or rest[0][:80]}: {p}"), file=out)
@@ -4730,8 +4734,9 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
     """`app check PATH`: the manifest folder at PATH (or the folder of the
     manifest.json named), read and checked as the daemon would read it,
     against the voice agents and the application agents there are; nothing
-    approved, nothing written. {"ok", "id", "problems", "warnings"}: a
-    warning is worth knowing and refuses nothing."""
+    approved, nothing written. {"ok", "id", "problems", "warnings", "settings"}:
+    a warning is worth knowing and refuses nothing; `settings` is what each
+    setting comes to on the program the manifest suggests."""
     import appagents
     try:
         p = Path(where).expanduser()
@@ -4757,7 +4762,7 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
     finally:
         os.close(root_fd)
     problems = list(agent.problems)
-    warnings = []
+    warnings, settings = [], []
     if agent.ok:
         appagents._claims([agent.id], {agent.id: agent}, (), taken)
         problems = list(agent.problems)
@@ -4782,7 +4787,17 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
             here = {a.id for a in cfg.app_view().listing.agents}
             warnings += [f"asks names {a}, which is not installed" for a in m.get("asks", [])
                          if a not in here]
-    return {"ok": not problems, "id": agent.id[:48], "problems": problems, "warnings": warnings}
+            if agent.page is not None:
+                import appsettings
+                answer = {r: appagents.rule_answer(m["model"]["program"], r)
+                          for r in appagents.SETTING_RULES}
+                settings = appsettings.explain(agent.page, lambda r: "" if answer[r]
+                                               == appagents.ENFORCED else answer[r][len(appagents.REFUSED):])
+                warnings += [f"on {m['model']['program']}, the program it suggests, it would not start: "
+                             f"{s['label']} is {s['says']}" for s in settings
+                             if s["how"] == "rule" and "NOT held" in s["says"]]
+    return {"ok": not problems, "id": agent.id[:48], "problems": problems, "warnings": warnings,
+            "settings": settings}
 
 
 #: How long `app revoke` waits for another revoke to finish before it

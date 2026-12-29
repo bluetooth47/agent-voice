@@ -1,0 +1,5 @@
+#!/usr/bin/bash
+# Nothing is sent: what would have been is written to /run/try-box/notices.log.
+name=${0##*/} text="$*"
+[[ $name == notify-phone ]] && text="$text $(head -c 2000)"
+printf '%s %s %s\n' "$(date +%T)" "$name" "$text" >> /run/try-box/notices.log

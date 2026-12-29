@@ -450,9 +450,9 @@ def _status(page, services) -> dict:
             s = services.get(part["does"])
             s = s if isinstance(s, dict) else {"problem": "This Agent Voice has no file index yet."}
             out[part["key"]] = {"label": appsettings.plain_label(s.get("label") or ""),
-                                "text": appsettings.plain_label(s.get("text") or ""),
+                                "text": appsettings.plain_label(s.get("text") or "", 300),
                                 "busy": s.get("busy") is True,
-                                "problem": appsettings.plain_label(s.get("problem") or "")}
+                                "problem": appsettings.plain_label(s.get("problem") or "", 300)}
     return out
 
 

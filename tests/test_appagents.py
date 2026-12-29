@@ -225,7 +225,7 @@ MALFORMED = {
     "not UTF-8": (_WEB.replace(b"Web agent", b"Web \xff agent"), "cannot be read as JSON"),
     "a byte-order mark": (b"\xef\xbb\xbf" + _WEB, "cannot be read as JSON"),
     "nested ten thousand deep": (b"[" * 4000 + b"]" * 4000, "manifest"),
-    "a list": (b"[]", "must be a object"),
+    "a list": (b"[]", "must be an object"),
     "no reply": (json.dumps({k: v for k, v in json.loads(_WEB).items()
                              if k != "reply"}).encode(), "missing reply"),
 }

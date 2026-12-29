@@ -354,7 +354,9 @@ def test_the_name_check_comes_first_after_the_gate():
     assert [ast.unparse(r) for r in early] == [
         "return ('deny', SEARCH_SAID)", "return ('deny', odd)", "return ('deny', gate.refusal)",
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
-        "return _hidden_denial() if hides else _store_denial(store_why)"]
+        "return _looked_denial(tool_name, tool_input)",         # the same, in other words
+        "return _hidden_denial() if hides else _store_denial(store_why)",
+        "return _looked_denial(tool_name, tool_input)"]
 
 
 # --- who is not judged by name -----------------------------------------------------------------

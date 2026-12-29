@@ -179,7 +179,10 @@ REASONS = frozenset({"", "denied", "locked", "stale", "unreadable-record",
                      "not-panel", "muted", "lent", "gone",
                      # ET fix round 1: a target that is not an agent id, an
                      # application agent not approved as it is now.
-                     "bad-id", "not-approved"}) | APP_REFUSALS
+                     "bad-id", "not-approved",
+                     # a private or hidden place, where the agent was only
+                     # told there is nothing (permission_hook._looked_denial)
+                     "private-place"}) | APP_REFUSALS
 
 
 #: The most a refusal's line waits for the lock when its caller asked to

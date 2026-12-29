@@ -428,6 +428,8 @@ def test_the_check_comes_straight_after_the_gate():
         "return ('deny', SEARCH_SAID)", "return ('deny', gate.refusal)", "return ('deny', odd)", "return _hidden_denial()",
         "return _hidden_denial() if hides else _store_denial(store_why)",
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
+        # the trash's and the stores' again, for a search: denials in other words
+        "return _looked_denial(tool_name, tool_input)", "return _looked_denial(tool_name, tool_input)",
         "return _not_given_denial(why)"]
 
 

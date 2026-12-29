@@ -368,8 +368,8 @@ def test_a_folder_to_list_is_judged_as_a_place(world, monkeypatch):
     name, place = hook.APP_PREFIX + "folder_list", str(world.home / "Documents")
     assert hook.decide(name, {"path": place}) == ("allow", "")
     assert asked and asked[0] == ("list", [])
-    assert hook.decide(name, {"path": str(world.home / "Documents" / "a.kdbx")})[1].startswith(
-        hook.EXCLUDED)
+    kept = str(world.home / "Documents" / "a.kdbx")
+    assert hook.decide(name, {"path": kept}) == ("deny", f"Can't list {kept}: there is no such folder here.")
     assert hook.decide(name, {"path": 7})[0] == "deny"
     assert hook.decide(name, {"path": str(world.data / "app-index")})[0] == "deny"
 
@@ -391,7 +391,7 @@ def test_the_hook_passes_a_due_tool_with_no_card_and_no_other(world, monkeypatch
             assert hook.decide(hook.APP_PREFIX + name, words)[0] == "deny", name
     # A private path is private to it too, whatever names it.
     kept = {"words": "x", "inside": str(world.home / "Documents" / "a.kdbx")}
-    assert hook.decide(hook.APP_PREFIX + "index_search", kept)[1].startswith(hook.EXCLUDED)
+    assert hook.decide(hook.APP_PREFIX + "index_search", kept) == ("deny", "No file matches \u201cx\u201d.")
     # Judged by the rules first: the stub, or a rule, still refuses it.
     monkeypatch.setattr(apprules, "judge", lambda *a: "never")
     assert hook.decide(hook.APP_PREFIX + "index_search", words)[0] == "deny"
@@ -785,14 +785,18 @@ def test_a_turn_is_noted_with_what_it_really_wrote(world, monkeypatch):
     noted = []
     monkeypatch.setattr(appservices, "turn_over", lambda *a: noted.append(a))
     cfg = types.SimpleNamespace(get_bool=lambda k: True)
-    lines = [Chunk(text="Found it. "), _use("Read", "/a", 1), Chunk(tool_done="1"),
+    lines = [Chunk(text="I'll look for it."), _use("Read", "/a", 1), Chunk(tool_done="1"),
              _use("Write", "/w", 2), Chunk(tool_done="2"),
              _use("Write", "/refused", 3), Chunk(tool_done="3", tool_failed=True),
-             _use("Write", "/never-answered", 4), Chunk(text="More."), Chunk(done=True)]
+             _use("Write", "/never-answered", 4), Chunk(text="Found it. "), Chunk(text="More."),
+             Chunk(done=True)]
     assert list(appturns.watched(_agent("theo"), iter(lines), cfg)) == lines
     agent_id, _began, how, wrote, title, facts, who = noted.pop()
     assert (agent_id, how, wrote, title, who) == ("file-agent", "done", ["/w"], "Found it.", "theo")
     assert facts == ["opened 1 file", "changed 1 file"]
+    blank = [Chunk(text="\n\n"), _use("Read", "/b", 9), Chunk(done=True)]
+    list(appturns.watched(_agent(), iter([*lines[:3], *blank]), cfg))
+    assert noted.pop()[4] == "I'll look for it.", "all it said, when nothing came after its tools"
     cfg = types.SimpleNamespace(get_bool=lambda k: False)
     list(appturns.watched(_agent(), iter(lines), cfg))
     assert noted.pop()[4] == "Answered", "words of a reply kept while chats are not"
