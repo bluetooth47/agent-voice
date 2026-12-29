@@ -1027,3 +1027,20 @@ def test_an_agent_is_told_that_what_it_changed_waits(world, monkeypatch, capsys,
         assert hook.main() == 0
         out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
         assert (out.get("additionalContext") == f"agentvoice: {hook.WAITS}") is (told and yes), out
+
+
+def test_look_in_at_a_private_place_opens_nothing_there(world, monkeypatch, asked):
+    """"Change it by talking" may propose it and the person may say yes: the private list
+    and the shared "never touch" list still win, as written and through a link."""
+    import app2help
+    app2help.put(world, "file-agent", excludedPaths={})
+    (world.home / ".ssh").mkdir()
+    (world.home / ".ssh" / "id_rsa").write_text("x")
+    (world.docs / "way").symlink_to(world.home / ".ssh")
+    chosen(world, monkeypatch, lookIn=["~/.ssh", "~/Documents/way", "~/Documents/plain", "~/Documents/taxes"])
+    assert read(world.docs / "plain" / "b.txt")[0] == "allow", "or this shows nothing"
+    write(world, neverTouch=["~/Documents/taxes"])
+    run_as(world, monkeypatch, "file-agent")
+    for p in (world.home / ".ssh" / "id_rsa", world.docs / "way" / "id_rsa", world.docs / "taxes" / "sum.txt"):
+        assert read(p) == HIDDEN, p
+    assert not asked

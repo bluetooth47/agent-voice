@@ -3603,6 +3603,16 @@ TEXT_ARGS = {"Write": ("content",), "Edit": ("old_string", "new_string"),
 #: such an argument is judged as every other text is.
 NAME_ARGS = {APP_PREFIX + "ask_app": ("to",)}
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+#: The watch tools' names, for the same reason: "session", "build" and a watch's id
+#: were read as files in the agent's own folder, so none with excluded paths
+#: could watch anything. What each kind of watch takes `which` for: a file's
+#: path, or part of a title, a process's name. The daemon opens nothing by
+#: the last (appwatch.resolve), and judges a chat by its folder itself.
+_WATCH_ID = re.compile(r"w[0-9a-f]{8}")
+_WATCH_KINDS = ("session", "program", "window")
+_WATCH_WORDS = ("says_error", "says_finished", "says_answer")
+#: What makes a text more than a plain name: then it is judged as a place.
+_PATHLIKE = re.compile(r"[/\\$]|\A\s*[~.]|[^\S ]|[\x00-\x1f\x7f-\x9f]")
 #: Argument names that name a place whatever the tool (HPA): at any depth,
 #: one of these, or one of the tool's PLACE_ARGS, that is not plain text
 #: refuses, as a top-level one always did -- `{"edits": [{"file_path": 7}]}`
@@ -3887,6 +3897,41 @@ def _file_url_path(value: str) -> str | None:
     return unquote("/" + rest.lstrip("/"))
 
 
+def _watch_names(tool_name: str, tool_input: dict) -> frozenset:
+    """The arguments of a call that name a watch, what to watch or what to set,
+    and are no places. Only for a call of exactly the known arguments, each of its own type; for any
+    other none, and all of it is judged as it stands."""
+    if type(tool_input) is not dict:
+        return frozenset()
+    if tool_name == APP_PREFIX + "watch_stop":
+        one = tool_input.get("id")
+        return frozenset({"id"} if len(tool_input) == 1 and type(one) is str and _WATCH_ID.fullmatch(one) else ())
+    if tool_name == APP_PREFIX + "settings_propose":
+        # `values` is what it proposes for its own settings, a path to shut as much as a
+        # word of a menu: TEXT_ARGS says so, and it holds one level down as well. The
+        # daemon holds each to the settings file, opens none, and the person answers.
+        if not {*tool_input} <= {"values", "item"} or type(tool_input.get("values")) is not dict:
+            return frozenset()
+        one = tool_input.get("item", "w00000000")
+        return frozenset({"values", "item"} if type(one) is str and _WATCH_ID.fullmatch(one) else ())
+    if tool_name != APP_PREFIX + "watch_add" or not {*tool_input} <= {"kind", "which", *_WATCH_WORDS}:
+        return frozenset()
+    kind, which = tool_input.get("kind"), tool_input.get("which", "")
+    said = {k: tool_input[k] for k in _WATCH_WORDS if k in tool_input}
+    if type(which) is not str or not all(type(v) is list and len(v) <= 6 and all(type(w) is str for w in v)
+                                         for v in said.values()):
+        return frozenset()
+    if kind == "file":
+        return frozenset({"kind"})
+    if type(kind) is not str or kind not in _WATCH_KINDS:
+        return frozenset()
+
+    def plain(text) -> bool:
+        return len(text) <= _PLACE_MAX and not _PATHLIKE.search(text) and _file_url_path(text) is None
+    return frozenset({"kind"} | ({"which"} if plain(which) else set())
+                     | {k for k, v in said.items() if all(map(plain, v))})
+
+
 def _places(tool_name: str, tool_input: dict) -> list[str]:
     """Every text argument of this call that could name a place (see
     PLACE_ARGS), a `file:` URL as the path a browser would open too, but for a
@@ -3904,6 +3949,7 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
     named = PLACE_ARGS.get(tool_name, ())
     searched = set(named) if tool_name in SEARCHES else set()
     names = NAME_ARGS.get(tool_name, ())
+    watched = _watch_names(tool_name, tool_input)
     place_keys = (set(named) | set(PLACE_KEYS)) - texts
     shaped = place_keys | {"url", "paths"}
     found: list[str] = []
@@ -3913,6 +3959,8 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
         visited[0] += 1
         if depth > _MAX_DEPTH or visited[0] > _MAX_NODES:
             raise _Unjudged("its input is too large to check")
+        if depth == 1 and key in watched:
+            return
         if depth and key in place_keys and not isinstance(value, str):
             raise _Unjudged(f"its {str(key)[:64]} is not text")
         if isinstance(value, dict):

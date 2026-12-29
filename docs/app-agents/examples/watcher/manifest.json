@@ -1,0 +1,6 @@
+{"manifest":2,"id":"watcher","name":"Watcher","wakePhrase":"watcher","short":"Tells you when it's done",
+"job":"Watches a named chat, program, file or window and tells the person when it ends or needs them.",
+"about":"Watches something for you and tells you when it finishes, gets stuck, needs your answer or errors.","say":"Watcher, tell me when the build in Claude Desktop is done.",
+"model":{"program":"claude","model":"haiku"},"level":"ask","tools":["watch"],
+"watches":{"kinds":["session","program","file","window"],"pictures":true},
+"instructions":"instructions.md","settings":"settings.json","reply":{"shape":["what is watched","limits"],"maxChars":600},"excludedPaths":{},"notes":"none"}

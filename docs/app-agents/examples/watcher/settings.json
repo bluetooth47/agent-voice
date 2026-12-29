@@ -1,0 +1,168 @@
+{
+ "page": 1,
+ "agent": "watcher",
+ "sections": [
+  {
+   "title": "What it is watching",
+   "wide": true,
+   "parts": [
+    {
+     "part": "job-list",
+     "key": "jobs",
+     "label": "Watching now",
+     "does": "watch.list",
+     "add": "Watch something",
+     "stop": "Stop",
+     "empty": "Nothing is being watched."
+    },
+    {
+     "part": "info",
+     "key": "titles",
+     "label": "A window's title can name a private file.",
+     "help": "Watcher sees the title of a window you ask for. Your phone names it only if you choose that."
+    },
+    {
+     "part": "info",
+     "key": "chats",
+     "label": "A chat from a private folder might rarely still be named.",
+     "help": "Watcher doesn't show a chat's messages, but its name, or a terminal's window title, can repeat words from one."
+    }
+   ]
+  },
+  {
+   "title": "Tell me when it",
+   "for": "jobs",
+   "parts": [
+    {
+     "part": "switch",
+     "key": "finished",
+     "label": "Finishes",
+     "default": true
+    },
+    {
+     "part": "switch",
+     "key": "answer",
+     "label": "Needs my answer",
+     "default": true
+    },
+    {
+     "part": "switch",
+     "key": "error",
+     "label": "Hits an error",
+     "default": true
+    },
+    {
+     "part": "switch",
+     "key": "stuck",
+     "label": "Gets stuck",
+     "default": true
+    },
+    {
+     "part": "slider",
+     "key": "stuckAfter",
+     "label": "Stuck after nothing for",
+     "min": 1,
+     "max": 60,
+     "default": 10,
+     "unit": "min",
+     "needs": "stuck"
+    }
+   ]
+  },
+  {
+   "title": "How to tell me",
+   "for": "jobs",
+   "parts": [
+    {
+     "part": "switch",
+     "key": "desktop",
+     "label": "On this computer",
+     "default": true
+    },
+    {
+     "part": "switch",
+     "key": "phone",
+     "label": "On my phone",
+     "default": true
+    },
+    {
+     "part": "choice",
+     "key": "phoneText",
+     "label": "What my phone says",
+     "needs": "phone",
+     "default": "that",
+     "options": [
+      {
+       "id": "that",
+       "label": "Something needs you"
+      },
+      {
+       "id": "what",
+       "label": "Name and what happened"
+      }
+     ]
+    },
+    {
+     "part": "button",
+     "key": "test",
+     "label": "Check it reaches me",
+     "action": "Send a test",
+     "does": "notify.test"
+    }
+   ]
+  },
+  {
+   "title": "Quiet hours",
+   "for": "jobs",
+   "parts": [
+    {
+     "part": "switch",
+     "key": "quietOn",
+     "label": "Quiet hours",
+     "default": false,
+     "help": "Every message waits until they end."
+    },
+    {
+     "part": "time-range",
+     "key": "quiet",
+     "label": "From, to",
+     "default": [
+      "23:00",
+      "07:00"
+     ],
+     "needs": "quietOn"
+    }
+   ]
+  },
+  {
+   "title": "Looking",
+   "for": "jobs",
+   "parts": [
+    {
+     "part": "choice",
+     "key": "every",
+     "label": "How often it looks",
+     "default": "30s",
+     "options": [
+      {
+       "id": "10s",
+       "label": "10 sec"
+      },
+      {
+       "id": "30s",
+       "label": "30 sec"
+      },
+      {
+       "id": "1m",
+       "label": "1 min"
+      },
+      {
+       "id": "5m",
+       "label": "5 min"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

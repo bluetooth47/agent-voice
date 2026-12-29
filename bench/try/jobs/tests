@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+# A pretend program that works for three minutes and then fails.
+for (( i = 0; i < ${1:-180}; i++ )); do sleep 1; done
+exit 1

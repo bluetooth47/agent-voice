@@ -3,8 +3,11 @@ scout's table of what each kind can and can't tell, a restart, a lock, each
 kind, and a phone message with nothing in it but "Something needs you"."""
 from __future__ import annotations
 
-import os
 import json
+import os
+import re
+import sqlite3
+import subprocess
 import time
 import traceback
 
@@ -17,7 +20,7 @@ import appwatch
 from app2help import approve, put, write
 from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude, cleanup,
                           codex, codex_lock, end, engine, event, items, look, record, registry, rollout,
-                          setup, sleeper, start_of, status, transcript, turn_over, user,
+                          here, setup, sleeper, start_of, status, transcript, turn_over, user,
                           values, window)
 
 
@@ -35,6 +38,7 @@ def steady(monkeypatch):
                         lambda key, fn, seconds=5: bounded(key, fn, 60 if seconds == 5 else seconds))
     appwatch_local._hung.clear()
     appwatch_sessions.tail.cache_clear()
+    appwatch_sessions._whole.clear()
 
     def said(where, real):
         def call(*args, **kw):
@@ -272,7 +276,7 @@ def test_a_desktop_session_is_watched_by_its_own_id(w):
     d = w.home / ".config" / "Claude" / "claude-code-sessions" / "a" / "b"
     d.mkdir(parents=True)
     (d / "local_abc.json").write_text(json.dumps(
-        {"sessionId": "local_abc", "cliSessionId": SID, "title": "Agents page build"}))
+        {"sessionId": "local_abc", "cliSessionId": SID, "title": "Agents page build", "cwd": here()}))
     item = add(w, "session", "Agents page")
     assert items()[item]["target"]["id"] == "local_abc"
     assert items()[item]["label"] == "Agents page build"
@@ -1001,13 +1005,14 @@ def test_desktop_turn_changes_during_retry(w):
     record(user())
     path = appwatch.sessions.desktops() / "a/b/local_test.json"
     path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=SID)))
+    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=SID, cwd=here())))
     item = add(w, "session", "local_test")
     w.run.failing.add("notify-phone")
     finish(w, p, hostSessionId="local_test")
     look(w), look(w)
     assert item in items() and len(told(w)) == 1
-    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=THREAD)))
+    record(user(), sid=THREAD)
+    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=THREAD, cwd=here())))
     w.run.failing.clear()
     look(w)
     assert item not in items() and len(told(w)) == 2
@@ -1067,6 +1072,7 @@ def test_add_reports_watch_and_each_limitation(w):
     assert all(item[k] in first for k in ("label", "id", "until"))
     look(w)
     reasons = status(item["id"])["cannot"]
+    assert "is set" in lines.pop(0), "a limit alone read as a refusal in a real turn"
     assert len(lines) == len(reasons) >= 2
     for reason in reasons:
         assert any(reason["key"] in line and reason["why"] in line for line in lines)
@@ -1152,7 +1158,8 @@ def test_a_second_question_before_the_next_look_is_told(w):
     assert told(w) == ["Fix the build: needs your permission"] * 2
 
 
-def test_a_line_cut_short_by_a_crash_does_not_blind_the_watch(w):
+def test_a_line_cut_short_by_a_crash_is_never_called_an_end(w):
+    """What it would have said isn't known, so the chat isn't watched while it stands."""
     p = claude(w)
     item = add(w, "session", SID)
     what(w, item)
@@ -1161,7 +1168,7 @@ def test_a_line_cut_short_by_a_crash_does_not_blind_the_watch(w):
         f.write('{"type": "user", "mess')
     end(p)
     look(w), look(w)
-    assert told(w) == ["Fix the build: ended without finishing"]
+    assert told(w) == [] and status(item)["state"] == appwatch.UNKNOWN
 
 
 def test_a_codex_turn_longer_than_the_part_read_is_still_a_turn(w):
@@ -1280,7 +1287,7 @@ def test_window_titles_nobody_asked_about_are_not_handed_to_the_model(w):
     w.run.clients = [window("Bank statement", cls="browser")]
     for which in ("", "build"):
         ok, text = w.engine.add("watcher", {"kind": "window", "which": which}, "you")
-        assert not ok and "browser" in text and "Bank" not in text
+        assert not ok and "browser" not in text and "Bank" not in text
 
 
 def test_a_file_system_that_hangs_stops_one_look_only():
@@ -1301,19 +1308,13 @@ def test_a_file_system_that_hangs_stops_one_look_only():
 @pytest.mark.parametrize("tail", [
     [{**user("Stop hook feedback: keep going"), "isMeta": True}],
     [user("<command-name>/build</command-name>"), {**user("do the build"), "isMeta": True}],
-    ['{"type": "user", "mess'],
 ])
 def test_a_death_after_a_turn_that_may_have_begun_is_never_finished(w, tail):
     p = claude(w)
     item = add(w, "session", SID)
     what(w, item)
     record(assistant(), turn_over())
-    for line in tail:
-        if isinstance(line, str):
-            with transcript().open("a") as f:
-                f.write(line)
-        else:
-            record(line)
+    record(*tail)
     look(w)
     end(p)
     look(w), look(w)
@@ -1437,3 +1438,917 @@ def test_a_file_watch_is_held_to_the_rules_of_whoever_asked(w, monkeypatch):
         appwatch_local.caller_word(cfg, "gone")
     add(w, "file", "~/asked")
     assert asked[-1] == "=person"
+
+
+# --- a chat is judged by its folder --------------------------------------------------------
+
+def shut_chat(w, how, folder, title="Divorce letter"):
+    """A chat known to be in `folder` by one of the places that say so."""
+    if how == "codex":
+        codex(w, title)
+        db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+        db.execute("update threads set cwd=?", (folder,))
+        db.commit(), db.close()
+        return THREAD
+    if how == "codex-began":
+        codex(w, title)
+        was = rollout().read_text()
+        rollout().write_text(json.dumps({"type": "session_meta", "payload": {"cwd": folder}}) + "\n" + was)
+        return THREAD
+    p = sleeper(w)
+    began = folder if how == "began" else here()
+    record({"type": "custom-title", "customTitle": title}, {**user(), "cwd": began}, user())
+    if how in ("desktop", "desktop-origin"):
+        path = appwatch.sessions.desktops() / "a/b/local_test.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"sessionId": "local_test", "cliSessionId": SID, "title": title, "cwd": here(),
+                                    "cwd" if how == "desktop" else "originCwd": folder}))
+        registry(w, p, hostSessionId="local_test")
+        return "local_test"
+    registry(w, p, cwd=folder if how == "now" else here())
+    return SID
+
+
+PLACES = ("began", "now", "desktop", "desktop-origin", "codex", "codex-began")
+
+
+@pytest.mark.parametrize("how", PLACES)
+def test_a_chat_in_a_folder_it_may_not_look_in_is_not_there(w, how):
+    """Listed by no name and watched by none, in the very words for one that
+    isn't there. Mutation: any one of the places not asked."""
+    nobody = {which: w.engine.add("watcher", {"kind": "session", "which": which}, "you")
+              for which in ("", "divorce", SID, THREAD, "local_test")}
+    write(w, neverTouch=["~/Documents/private"])
+    (w.home / "Documents/private/deep").mkdir(parents=True)
+    shut_chat(w, how, str(w.home / "Documents/private/deep"))
+    for which, answer in nobody.items():
+        assert w.engine.add("watcher", {"kind": "session", "which": which}, "you") == answer
+    assert not items()
+    write(w, neverTouch=[])
+    assert "Divorce" in w.engine.add("watcher", {"kind": "session"}, "you")[1], "or this shows nothing"
+
+
+def test_every_rule_for_a_watched_file_counts_for_a_chat(w, tmp_path):
+    """Its private list, its askers' rules and a link are judged by the one
+    function; a folder that is no name, or none at all, is not known."""
+    from app2help import approve, put
+    put(w, "watcher", excludedPaths={"ignoreFile": "private-paths"})
+    (w.root / "watcher/private-paths").write_text("private/\n")
+    approve(w, "watcher")
+    (w.home / "Documents/private").mkdir()
+    (w.home / "Projects/plain").symlink_to(w.home / "Documents/private")
+    p = claude(w)
+    ok = lambda: w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]  # noqa: E731
+    for folder in (w.home / "Documents/private", w.home / "Projects/plain", w.home / ".ssh", w.data / "agents/x"):
+        registry(w, p, cwd=str(folder))
+        assert not ok(), folder
+    write(w, neverTouch=[])
+    for odd in ("Projects", 7, ["/tmp"], "~/Projects", None, ""):
+        registry(w, p, cwd=odd)
+        assert not ok(), odd
+    registry(w, p, cwd=str(w.home / "Projects"))
+    assert not ok(), "it was seen where it may not be looked at"
+    (w.saved / "watcher" / appwatch.PLACES_KEPT).unlink()
+    assert ok(), "or this shows nothing"
+
+
+def test_a_chat_of_no_known_folder_is_not_there(w):
+    p = sleeper(w)
+    registry(w, p, cwd=None)
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, {"type": "user", "message": {"content": "x"}})
+    ok, text = w.engine.add("watcher", {"kind": "session"}, "you")
+    assert not ok and "Divorce" not in text
+
+
+def test_a_running_watch_pauses_when_its_chat_moves_or_the_rule_comes(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    look(w)
+    assert "Fix the build" in w.engine.listing("watcher")[1]
+    write(w, neverTouch=["~/Documents"])
+    registry(w, p, cwd=str(w.home / "Documents/letters"))
+    look(w)
+    assert status(item)["state"] == "paused: " + appwatch.SHUT
+    ok, text = w.engine.listing("watcher")
+    assert ok and item in text and "paused" in text, "it can still be stopped"
+    assert "Fix the build" not in text and "folder" not in text, "why is for the page"
+    registry(w, p)
+    look(w)
+    assert status(item)["state"].startswith("paused"), "it was there"
+    write(w, neverTouch=[])
+    look(w)
+    assert status(item)["state"] == "watching"
+
+
+def test_and_nothing_is_told_of_it(w):
+    """The end came, the phone failed, and then the rule: judged before each notice."""
+    p = claude(w)
+    item = add(w, "session", SID)
+    w.run.failing.update({"notify-phone", "notify-send"})
+    finish(w, p)
+    look(w), look(w)
+    w.run.failing.clear()
+    before = len(told(w))
+    write(w, neverTouch=["~/Projects"])
+    look(w), look(w)
+    assert item in items() and status(item)["state"] == "paused: " + appwatch.SHUT
+    assert told(w)[before:] == ["Something needs you"], "that it paused, once, and not what the chat did"
+
+
+def test_a_record_that_cannot_be_read_just_now_is_no_verdict(w, monkeypatch):
+    claude(w)
+    item = add(w, "session", SID)
+
+    def busy(*a):
+        raise OSError("busy")
+    monkeypatch.setattr(appwatch.sessions, "where", busy)
+    look(w)
+    assert status(item)["state"] == appwatch.UNKNOWN and w.run.sent("notify-send") == []
+    assert "Fix the build" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    assert not w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
+
+
+def test_only_a_title_that_was_asked_for_goes_back(w):
+    w.run.clients = [window("Diary of May", address="0x1", stable="1", cls="editor"),
+                     window("Bank statement", address="0x2", stable="2", cls="editor"),
+                     window("Build one", address="0x3", stable="3"), window("Build two", address="0x4", stable="4")]
+    add_ = lambda which: w.engine.add("watcher", {"kind": "window", "which": which}, "you")  # noqa: E731
+    for which in ("", "nothing like it", "editor", "a", "ma"):
+        ok, text = add_(which)
+        assert not any(t in text for t in ("Diary", "Bank", "Build")), (which, text)
+    ok, text = add_("build")
+    assert not ok and "3 a window of foot" in text and "4 a window of foot" in text and "Build" not in text
+    assert "Watching Build one" in add_("build o")[1]
+
+
+def moved(w, how, folder):
+    """The running chat of `claude(w)` is, or was, in `folder` by its records alone."""
+    if how == "a later record":
+        record({**user(), "cwd": folder}, user())
+    elif how == "its process":
+        w.procs[-1].kill(), w.procs[-1].wait()
+        p = subprocess.Popen(["sleep", "300"], cwd=folder)
+        w.procs.append(p)
+        registry(w, p)
+
+
+@pytest.mark.parametrize("how", ["a later record", "its process"])
+def test_a_chat_that_ever_moved_there_is_not_there(w, how):
+    shut = w.home / "Documents/private"
+    shut.mkdir()
+    claude(w, title="Divorce letter")
+    write(w, neverTouch=["~/Documents/private"])
+    listed = lambda: w.engine.add("watcher", {"kind": "session"}, "you")[1]  # noqa: E731
+    assert "Divorce" in listed()
+    moved(w, how, str(shut))
+    assert "Divorce" not in listed()
+
+
+def test_where_its_process_was_is_not_forgotten_when_that_ends(w):
+    """The project folder itself was moved: only the process said so."""
+    shut = w.home / "Documents/private"
+    shut.mkdir()
+    claude(w, title="Divorce letter")
+    item = add(w, "session", SID)
+    moved(w, "its process", str(shut))
+    write(w, neverTouch=["~/Documents/private"])
+    look(w)
+    assert status(item)["state"] == "paused: " + appwatch.SHUT
+    before = len(told(w))
+    record(assistant(), turn_over())
+    w.procs[-1].kill(), w.procs[-1].wait()
+    look(w), look(w)
+    assert "Divorce" not in w.engine.listing("watcher")[1] and len(told(w)) == before
+
+
+def test_the_list_holds_a_chat_to_the_rules_of_whoever_asked_for_it(w, monkeypatch):
+    """Two watches of one chat: the one an agent asked for, whose rules shut the folder."""
+    claude(w)
+    mine, theirs = add(w, "session", SID), add(w, "session", SID, by="theo")
+    real = appwatch.local.path_allowed
+
+    def allowed(cfg, spec, path, by):
+        if by == "theo":
+            raise appwatch.Pause("the file rules do not allow this watch: x")
+        return real(cfg, spec, path, by)
+    monkeypatch.setattr(appwatch.local, "path_allowed", allowed)
+    lines = {line.split()[0]: line for line in w.engine.listing("watcher")[1].splitlines()}
+    assert "Fix the build" in lines[mine] and "Fix the build" not in lines[theirs]
+
+
+def test_a_folder_named_inside_what_was_said_is_not_the_chats(w):
+    claude(w)
+    record({**user(), "toolUseResult": {"cwd": str(w.home / "Documents")}}, user('"cwd":"/etc"'))
+    write(w, neverTouch=["~/Documents", "/etc"])
+    assert w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
+
+
+def test_codex_says_where_each_turn_was(w):
+    codex(w, "Divorce letter")
+    with rollout().open("a") as f:
+        f.write(json.dumps({"type": "turn_context", "payload": {"cwd": str(w.home / "Documents")}}) + "\n")
+    write(w, neverTouch=["~/Documents"])
+    assert "Divorce" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+
+
+def test_a_record_is_read_on_from_where_it_was_read_to(w, monkeypatch):
+    """Whole each time: grown, written over at the same length, or longer with
+    another beginning. Only what is new is read as text."""
+    f, sessions = transcript(), appwatch.sessions
+
+    def named():
+        seen = sessions.Seen({"id": SID})
+        sessions.places_in(f, seen)
+        return seen.folders
+    line = '{"type":"user","cwd":"%s"}\n'
+    f.write_text('{"type":"summary"}\n' + line % "/a")
+    assert named() == {"/a"}
+    parsed, real = [], json.loads
+    monkeypatch.setattr(json, "loads", lambda text, **k: parsed.append(text) or real(text, **k))
+    assert named() == {"/a"} and parsed == []
+    with f.open("a") as out:
+        out.write(line % "/a/\u00e9 b")
+    assert named() == {"/a", "/a/\u00e9 b"} and len(parsed) == 1
+    f.write_text(f.read_text().replace("/a", "/z"))
+    assert named() == {"/z", "/z/\u00e9 b"}, "written over at the same length"
+    f.write_text(f.read_text().replace("/z", "/q") + line % "/b" * 3)
+    assert named() == {"/q", "/q/\u00e9 b", "/b"}, "another beginning, and longer"
+
+
+def test_a_chat_whose_record_names_no_folder_yet_is_not_there(w):
+    """Whatever the registry says: where it began isn't known."""
+    p = sleeper(w)
+    registry(w, p)
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, {"type": "user", "message": {"content": "x"}})
+    assert "Divorce" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    transcript().unlink()
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, user())
+    assert "Divorce" in w.engine.add("watcher", {"kind": "session"}, "you")[1], "and is once it does"
+
+
+def test_a_desktop_chats_earlier_sessions_count(w):
+    shut_chat(w, "desktop", here())
+    path = appwatch.sessions.desktops() / "a/b/local_test.json"
+    d = json.loads(path.read_text())
+    record({**user(), "cwd": str(w.home / "Documents")}, sid=THREAD)
+    assert "Divorce" in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    write(w, neverTouch=["~/Documents"])
+    for ids in ({"priorCliSessionIds": [THREAD]}, {"cliSessionId": THREAD, "priorCliSessionIds": [SID]}):
+        path.write_text(json.dumps({**d, **ids}))
+        for which in ("", "local_test", SID, THREAD):
+            assert "Divorce" not in w.engine.add("watcher", {"kind": "session", "which": which}, "you")[1], (ids, which)
+
+
+def test_the_list_judges_now_and_not_by_the_last_look(w, monkeypatch):
+    claude(w, title="Divorce letter")
+    item = add(w, "session", SID)
+    listing = lambda: w.engine.listing("watcher")[1]  # noqa: E731
+    assert "Divorce" in listing()
+    look(w)
+    write(w, neverTouch=["~/Projects"])
+    assert "Divorce" not in listing() and item in listing(), "before the next look"
+    look(w)
+    assert "Divorce" not in listing()
+    (w.saved / "watcher" / "watch-state.json").unlink()
+    assert "Divorce" not in listing()
+    write(w, neverTouch=[])
+    assert "Divorce" in listing()
+    monkeypatch.setattr(appwatch.sessions, "where", lambda *a: 1 / 0)
+    assert "Divorce" not in listing(), "nor when it can't be told"
+
+
+def test_a_rule_that_comes_between_two_notices_stops_the_second(w):
+    """Judged before each: the poll's own check has passed by then."""
+    p = claude(w)
+    item = add(w, "session", SID)
+    finish(w, p)
+    look(w)
+    run = w.run
+
+    def after_the_first(argv, **kw):
+        if argv[0] == "notify-send":
+            write(w, neverTouch=["~/Projects"])
+        return run(argv, **kw)
+    w.engine.world.run = after_the_first
+    look(w)
+    assert item in items() and status(item)["state"] == "paused: " + appwatch.SHUT
+    assert run.sent("notify-phone") == ["Something needs you"] and len(run.sent("notify-send")) == 2, "the pause, not the end"
+    assert run.sent("notify-send")[0] != appwatch.PAUSED == run.sent("notify-send")[1]
+
+
+def test_a_rule_check_that_fails_is_no_verdict(w, monkeypatch):
+    claude(w)
+    item = add(w, "session", SID)
+
+    def late(*a):
+        raise TimeoutError
+    monkeypatch.setattr(appwatch.local, "path_allowed", late)
+    look(w)
+    assert status(item)["state"] == "can't tell right now" and not w.run.sent("notify-send")
+    assert "Fix the build" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+
+
+def test_a_chat_shut_in_the_very_moment_is_not_there(w, monkeypatch):
+    nobody = w.engine.add("watcher", {"kind": "session", "which": SID}, "you")
+    claude(w)
+    real = appwatch.resolve
+
+    def resolve(*a):
+        t = real(*a)
+        write(w, neverTouch=["~/Projects"])
+        return t
+    monkeypatch.setattr(appwatch, "resolve", resolve)
+    assert w.engine.add("watcher", {"kind": "session", "which": SID}, "you") == nobody
+
+
+def test_and_when_each_time_it_is_shut_it_is_only_not_checked(w, monkeypatch):
+    claude(w)
+    real = appwatch.resolve
+
+    def resolve(*a):
+        write(w, neverTouch=[])
+        t = real(*a)
+        write(w, neverTouch=["~/Projects"])
+        return t
+    monkeypatch.setattr(appwatch, "resolve", resolve)
+    ok, text = w.engine.add("watcher", {"kind": "session", "which": SID}, "you")
+    assert not ok and "folder" not in text
+
+
+def test_a_list_that_cannot_be_read_is_not_called_a_shut_folder(w):
+    claude(w)
+    item = add(w, "session", SID)
+    write(w, neverTouch="not a list")
+    look(w)
+    state = status(item)["state"]
+    assert state.startswith("paused: ") and appwatch.SHUT not in state
+
+
+def test_the_registry_is_read_once_for_a_list(w, monkeypatch):
+    claude(w)
+    for _ in range(3):
+        add(w, "session", SID)
+    read, real = [], appwatch.sessions.there
+    monkeypatch.setattr(appwatch.sessions, "there", lambda f: read.append(str(f)) or real(f))
+    assert w.engine.listing("watcher")[1].count("Fix the build") == 3
+    assert len([f for f in read if f.endswith("/sessions")]) == 1
+
+
+def test_an_empty_ask_reads_no_further_than_it_shows():
+    def many():
+        for i in range(11):
+            if i == 10:
+                pytest.fail("read on")
+            yield dict(id=str(i), title=f"chat {i}")
+    with pytest.raises(appwatch.Pause) as e:
+        appwatch.choose("session", "", many())
+    assert "9 chat 9" in str(e.value)
+
+
+def test_the_rest_is_not_judged_when_one_fits():
+    asked = []
+    many = [dict(id=str(i), title=f"chat {i}") for i in range(5000)]
+    may = lambda t: asked.append(t["id"]) or False  # noqa: E731
+    assert appwatch.choose("session", "4999", iter(many), lambda t: asked.append(t["id"]) or True)["id"] == "4999"
+    assert asked == ["4999"]
+    asked.clear()
+    with pytest.raises(appwatch.Pause):
+        appwatch.choose("session", "", iter(many), may)
+    assert len(asked) == appwatch.ASKED_OF
+
+
+# --- anything not read whole is not there (the third look) -----------------------------------
+
+@pytest.fixture
+def private(w):
+    """A chat at work in ~/Projects, watched, its phone telling all, and a shut folder."""
+    w.shut = str(w.home / "Documents/private")
+    os.makedirs(w.shut)
+    w.chat = claude(w, title="Divorce letter")
+    w.item = add(w, "session", SID)
+    values(w, w.item, phoneText="what")
+    write(w, neverTouch=["~/Documents/private"])
+    yield w
+    for d in (appwatch.sessions.claude_home() / "projects").glob("*"):
+        if d.exists():
+            d.chmod(0o700)
+
+
+def ends(w):
+    record(assistant(), turn_over())
+    if w.chat.poll() is None:
+        registry(w, w.chat, "idle")
+
+
+def nothing_of_it(w, watched=True):
+    look(w), look(w), look(w)
+    assert not any("Divorce" in (m or "") for m in told(w)), told(w)
+    assert "Divorce" not in w.engine.listing("watcher")[1]
+    for which in ("", "divorce", SID):
+        assert "Divorce" not in w.engine.add("watcher", {"kind": "session", "which": which}, "you")[1], which
+    if watched:
+        assert w.item in items() and status(w.item)["state"] in (appwatch.UNKNOWN, "paused: " + appwatch.SHUT)
+
+
+def test_what_these_start_from_is_told(private):
+    ends(private)
+    look(private), look(private)
+    assert "Divorce letter: finished its turn" in told(private), "or none of them shows anything"
+
+
+def other(name="q"):
+    f = appwatch.sessions.claude_home() / "projects" / name / f"{SID}.jsonl"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    return f
+
+
+def torn(w, text):
+    ends(w)
+    with transcript().open("a") as f:
+        f.write(text)
+
+
+SHUT_LINE = '{"type": "user", "cwd": "%s", "message": {"content": "x"}}'
+UNREAD = {
+    "a project folder that can't be opened": lambda w: (
+        other().write_text(SHUT_LINE % w.shut + "\n"), other().parent.chmod(0), ends(w)),
+    "a project folder that can't be opened, with nothing known in it": lambda w: (
+        other(), other().parent.chmod(0), ends(w)),
+    "two records of one id": lambda w: (other().write_text(json.dumps(user()) + "\n"), ends(w)),
+    "a last line without its newline": lambda w: torn(w, SHUT_LINE % w.shut),
+    "a last line half written": lambda w: torn(w, '{"type": "user", "cw'),
+    "a line in the middle half written": lambda w: torn(w, '{"type": "user", "cw\n' + json.dumps(turn_over()) + "\n"),
+    "a folder said twice in a line": lambda w: torn(w, '{"type":"user","cwd":"%s","cwd":"%s"}\n' % (w.shut, here())),
+    "a key written another way": lambda w: torn(w, '{"type":"user","\\u0063wd":"%s"}\n' % w.shut),
+    "a folder that is a list": lambda w: torn(w, '{"type":"user","cwd":["%s"]}\n' % w.shut),
+    "a message that says no folder": lambda w: torn(w, '{"type":"user","message":{"content":"x"}}\n'),
+    "a record that is a pipe": lambda w: (other().parent.mkdir(exist_ok=True), os.mkfifo(other()), ends(w)),
+    "a helper's record": lambda w: (helper(w, SHUT_LINE % w.shut + "\n"), ends(w)),
+    "a helper's record half written": lambda w: (helper(w, '{"type": "us'), ends(w)),
+    "a registry file half written": lambda w: (ends(w), registered("77", '{"pid": 77, "sess')),
+    "a registry file that can't be opened": lambda w: (ends(w), registered("77", "{}").chmod(0)),
+    "a Desktop record half written": lambda w: (ends(w), desk("local_x", '{"sessionId": "local_x", "cliSess')),
+    "a Desktop record whose earlier ids are text": lambda w: (ends(w), desk("local_x", json.dumps(
+        {"sessionId": "local_x", "cliSessionId": THREAD, "priorCliSessionIds": SID, "cwd": here()}))),
+    "two Desktop records of one id": lambda w: (ends(w), *(desk(f"local_{n}", json.dumps(
+        {"sessionId": f"local_{n}", "cliSessionId": SID, "cwd": here()})) for n in "xy")),
+    "an earlier session whose record is gone": lambda w: (ends(w), desk("local_x", json.dumps(
+        {"sessionId": "local_x", "cliSessionId": SID, "priorCliSessionIds": [THREAD], "cwd": here()}))),
+    "a Desktop id with no Desktop record": lambda w: (ends(w), registry(w, w.chat, "idle", hostSessionId="local_gone")),
+}
+
+
+def helper(w, text):
+    f = transcript().with_suffix("") / "subagents/deep/agent-1.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text(text)
+
+
+def registered(name, text):
+    f = appwatch.sessions.claude_home() / "sessions" / f"{name}.json"
+    f.write_text(text)
+    return f
+
+
+def desk(name, text):
+    f = appwatch.sessions.desktops() / "a/b" / f"{name}.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text)
+
+
+@pytest.mark.parametrize("how", UNREAD)
+def test_a_chat_not_everything_of_which_was_read_is_not_there(private, how):
+    UNREAD[how](private)
+    nothing_of_it(private)
+
+
+def test_a_read_that_never_comes_back_holds_up_one_thing_only(private, monkeypatch):
+    """The registry hangs: one wait for a list or an ask, not one for each chat."""
+    import threading
+    w, release, asked = private, threading.Event(), []
+    for _ in range(4):
+        w.engine.stop("watcher", w.item, "you")
+        write(w, neverTouch=[])
+        w.item = add(w, "session", SID)
+    write(w, neverTouch=[])
+    more = [add(w, "session", SID) for _ in range(3)]
+    monkeypatch.setattr(appwatch.sessions, "there", lambda f: asked.append(1) or release.wait(30) and [])
+    real = appwatch.local.bounded
+    monkeypatch.setattr(appwatch.local, "bounded", lambda key, fn, seconds=5: real(key, fn, min(seconds, 0.3)))
+    began = time.monotonic()
+    text = w.engine.listing("watcher")[1]
+    assert "Divorce" not in text and all(i in text for i in more) and time.monotonic() - began < 2
+    assert len(asked) == 1
+    w.engine.add("watcher", {"kind": "session"}, "you"), w.engine.listing("watcher")
+    assert len(asked) == 1, "nor is another begun while that one hangs"
+    release.set()
+
+
+def seen_there(w, more=lambda w: None):
+    """Its process is in the shut folder for one look, and ends."""
+    w.chat.kill(), w.chat.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{w.chat.pid}.json").unlink()
+    moved(w, "its process", w.shut)
+    p = w.procs[-1]
+    more(w)
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    p.kill(), p.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{p.pid}.json").unlink()
+    w.chat = sleeper(w)
+    registry(w, w.chat)
+
+
+@pytest.mark.parametrize("again", ["the same daemon", "after a restart"])
+def test_once_seen_there_it_stays_shut(private, again):
+    w = private
+    seen_there(w)
+    if again == "after a restart":
+        w.engine = engine(w)
+        appwatch.sessions._whole.clear()
+    ends(w)
+    nothing_of_it(w)
+    write(w, neverTouch=[])
+    assert "Divorce" in w.engine.add("watcher", {"kind": "session"}, "you")[1], "until the person opens the folder"
+
+
+@pytest.mark.parametrize("again", ["the same daemon", "after a restart"])
+def test_also_when_the_look_that_saw_it_could_not_tell_the_rest(w, again):
+    """Never watched: an empty ask saw its process there while its record named no folder."""
+    w.shut = str(w.home / "Documents/private")
+    os.makedirs(w.shut)
+    write(w, neverTouch=["~/Documents/private"])
+    w.chat = subprocess.Popen(["sleep", "300"], cwd=w.shut)
+    w.procs.append(w.chat)
+    registry(w, w.chat)
+    record({"type": "custom-title", "customTitle": "Divorce letter"})
+    assert "Divorce" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    w.chat.kill(), w.chat.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{w.chat.pid}.json").unlink()
+    if again == "after a restart":
+        w.engine = engine(w)
+    w.chat = sleeper(w)
+    registry(w, w.chat)
+    record(user())
+    ends(w)
+    nothing_of_it(w, watched=False)
+
+
+def test_under_another_name_it_is_the_same_chat(private):
+    """Seen there as a terminal's, then Desktop's own."""
+    w = private
+    seen_there(w)
+    desk("local_x", json.dumps({"sessionId": "local_x", "cliSessionId": SID, "title": "Divorce letter", "cwd": here()}))
+    registry(w, w.chat, hostSessionId="local_x")
+    ends(w)
+    registry(w, w.chat, "idle", hostSessionId="local_x")
+    nothing_of_it(w)
+    assert "Divorce" not in w.engine.add("watcher", {"kind": "session", "which": "local_x"}, "you")[1]
+
+
+def test_a_watched_chats_places_are_kept_for_a_rule_that_comes_later(private):
+    """It was in a folder nobody had shut; what said so is gone, the daemon too; then the rule."""
+    w = private
+    write(w, neverTouch=[])
+    seen_there(w)
+    w.engine = engine(w)
+    look(w)
+    assert status(w.item)["state"] == "watching"
+    write(w, neverTouch=["~/Documents/private"])
+    ends(w)
+    nothing_of_it(w)
+
+
+@pytest.mark.parametrize("bad", ["{", '{"chats": {}, "seal": "%s"}' % ("0" * 32), "mode"])
+def test_notes_of_places_that_cannot_be_read_leave_no_chat_to_watch(private, bad):
+    w = private
+    look(w)
+    f = w.saved / "watcher" / appwatch.PLACES_KEPT
+    assert f.stat().st_mode & 0o777 == 0o600
+    if bad == "mode":
+        f.chmod(0o644)
+    else:
+        f.write_text(bad)
+    ends(w)
+    nothing_of_it(w)
+
+
+def test_notes_that_cannot_be_written_leave_none_either(private, monkeypatch):
+    w = private
+    (w.saved / "watcher" / appwatch.PLACES_KEPT).unlink(missing_ok=True)
+    monkeypatch.setattr(appsettings, "BYTES_MAX", 10)
+    ends(w)
+    look(w), look(w)
+    assert not any("Divorce" in (m or "") for m in told(w))
+
+
+def test_a_shut_folder_that_was_deleted_is_still_where_it_is(private):
+    w = private
+    w.chat.kill(), w.chat.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{w.chat.pid}.json").unlink()
+    moved(w, "its process", w.shut)
+    os.rmdir(w.shut)
+    w.chat = w.procs[-1]
+    ends(w)
+    nothing_of_it(w)
+
+
+def test_a_codex_helpers_folder_counts(w):
+    codex(w, "Divorce letter")
+    db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+    db.execute("create table thread_spawn_edges(parent_thread_id text, child_thread_id text, status text)")
+    db.execute("insert into thread_spawn_edges values(?,?,'open')", (THREAD, "child"))
+    db.commit()
+    listed = lambda: w.engine.add("watcher", {"kind": "session", "which": THREAD}, "you")[1]  # noqa: E731
+    assert "Divorce" not in listed(), "a helper that isn't there"
+    path = rollout().with_name("child.jsonl")
+    path.write_text(json.dumps({"type": "session_meta", "payload": {"cwd": str(w.home / "Documents")}}) + "\n")
+    db.execute("insert into threads(id, rollout_path, title, cwd) values('child', ?, 'x', ?)", (str(path), here()))
+    db.commit()
+    write(w, neverTouch=["~/Documents"])
+    assert "Divorce" not in listed()
+    write(w, neverTouch=[])
+    assert "Divorce" in listed()
+
+
+# --- the last look's four, and a full list (2026-12-29) --------------------------------------
+
+def leaves(w, p):
+    """The process that was there ends; the chat goes on in ~/Projects."""
+    p.kill(), p.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{p.pid}.json").unlink()
+    w.chat = sleeper(w)
+    registry(w, w.chat)
+
+
+def goes_there(w):
+    w.chat.kill(), w.chat.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{w.chat.pid}.json").unlink()
+    moved(w, "its process", w.shut)
+    return w.procs[-1]
+
+
+def unwatched(w):
+    w.engine.stop("watcher", w.item, "you")
+    (w.saved / "watcher" / appwatch.PLACES_KEPT).unlink()
+
+
+WATCHED = pytest.mark.parametrize("watched", [True, False], ids=["watched", "only listed"])
+
+
+@pytest.mark.parametrize("torn_one", ["registry", "desktop"])
+@WATCHED
+def test_what_a_look_saw_is_kept_though_another_file_was_torn(private, torn_one, watched):
+    """The look saw its process in the shut folder, and somebody else's file half written."""
+    w = private
+    if not watched:
+        unwatched(w)
+    p = goes_there(w)
+    if torn_one == "registry":
+        bad = registered("77", '{"pid": 77, "sess')
+    else:
+        # Only Desktop's own good record says so, for a while.
+        leaves(w, p)
+        p = w.chat
+        desk("local_y", json.dumps({"sessionId": "local_y", "cliSessionId": SID, "cwd": w.shut}))
+        desk("local_x", '{"sessionId": "local_x", "cliSess')
+        bad = appwatch.sessions.desktops() / "a/b/local_x.json"
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    bad.unlink()
+    bad.with_name("local_y.json").unlink(missing_ok=True)
+    leaves(w, p)
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+@pytest.mark.parametrize("how,watched", [("never touch", True), ("never touch", False), ("its own choices", True)])
+def test_what_a_look_saw_is_kept_though_the_rules_could_not_be_read(private, how, watched):
+    w = private
+    if not watched:
+        unwatched(w)
+    p = goes_there(w)
+    choices = w.saved / "watcher" / "choices.json"
+    was = choices.read_bytes()
+    if how == "never touch":
+        write(w, neverTouch="not a list")
+    else:
+        choices.write_text("{")
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    if watched:
+        assert status(w.item)["state"].startswith("paused: ")
+    write(w, neverTouch=["~/Documents/private"])
+    choices.write_bytes(was)
+    leaves(w, p)
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+@pytest.mark.parametrize("then", ["removed", "led elsewhere"])
+@WATCHED
+def test_a_folder_reached_by_a_link_is_kept_as_where_it_led(private, then, watched):
+    w = private
+    link = w.home / "Projects/plain"
+    link.symlink_to(w.shut)
+    if not watched:
+        unwatched(w)
+    record({**user(), "cwd": str(link)})
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    link.unlink()
+    if then == "led elsewhere":
+        link.symlink_to(w.home / "Pictures")
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+def away(link):
+    """A link to a drive that isn't there now."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to("/nowhere/drive/x")
+
+
+DRIVE = {
+    "a project folder": lambda w: away(appwatch.sessions.claude_home() / "projects/q"),
+    "a second record": lambda w: away(other()),
+    "the helpers' folder": lambda w: away(transcript().with_suffix("")),
+    "a folder among the helpers": lambda w: away(transcript().with_suffix("") / "subagents/deep"),
+    "a helper's record": lambda w: away(transcript().with_suffix("") / "subagents/agent-1.jsonl"),
+    "a registry file": lambda w: away(appwatch.sessions.claude_home() / "sessions/77.json"),
+    "Desktop's records": lambda w: away(appwatch.sessions.desktops()),
+    "a folder of Desktop's": lambda w: away(appwatch.sessions.desktops() / "a"),
+    "all of Desktop's": lambda w: away(appwatch.sessions.desktops().parent),
+}
+
+
+@pytest.mark.parametrize("what_is_away", DRIVE)
+def test_a_record_behind_a_link_to_a_drive_that_is_not_there(private, what_is_away):
+    DRIVE[what_is_away](private)
+    ends(private)
+    nothing_of_it(private)
+
+
+def filled(w):
+    """The list of places with as many chats as go in, those there already kept."""
+    raw = appsettings._read_saved("watcher", appwatch.PLACES_KEPT)
+    chats = json.loads(raw)["chats"] if raw else {}
+    each = ["/home/somebody/Projects/some-project-or-other"]
+    n = (appsettings.BYTES_MAX - 2000 - len(json.dumps(chats))) // (len(json.dumps(each)) + 42)
+    chats |= {f"{i:08x}-1111-4111-8111-111111111111": each for i in range(n)}
+    seal = appsettings._seal([appwatch.PLACES_KEPT, "watcher", chats], appsettings._key())
+    with appsettings._locked():
+        appsettings._write_saved("watcher", appwatch.PLACES_KEPT, {"chats": chats, "seal": seal})
+    return n
+
+
+def test_a_full_list_of_places_says_why_no_new_chat_is_watched(w):
+    """The same words for a chat that may be, one that may not and one that isn't there."""
+    shut = str(w.home / "Documents/private")
+    os.makedirs(shut)
+    write(w, neverTouch=["~/Documents/private"])
+    claude(w)
+    p = sleeper(w)
+    registry(w, p, sid=THREAD, cwd=shut)
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, user(), sid=THREAD)
+    assert filled(w) > 1500
+    said = {which: w.engine.add("watcher", {"kind": "session", "which": which}, "you")
+            for which in ("", SID, "Fix the build", THREAD, "divorce", "nothing like it")}
+    assert set(said.values()) == {(False, appwatch.FULL)}, said
+    assert "is full" in appwatch.FULL and "Remov" in appwatch.FULL and not items()
+    assert w.engine.add("watcher", {"kind": "program", "which": str(p.pid)}, "you")[0], "only chats"
+
+
+def test_a_chat_already_in_a_full_list_is_watched_on(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    filled(w)
+    assert w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
+    finish(w, p)
+    look(w), look(w)
+    assert item not in items() and told(w)
+
+
+def test_removing_the_agent_empties_the_list(w):
+    """What the refusal tells the person to do."""
+    filled(w)
+    assert appsettings.trash("watcher") == ""
+    assert appsettings._read_saved("watcher", appwatch.PLACES_KEPT) is None
+
+
+# --- a chat goes by its name or by when it began, never by what was said in it ----------------
+
+MARK = "zq7 marigold ledger"
+FIRST = f"please {MARK} and tell nobody"
+DATED = r"%s chat from \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), \d\d:\d\d"
+
+
+def began_at(w, at="2026-12-28T21:40:00+00:00", sid=SID):
+    f = transcript(sid)
+    rows = [json.loads(line) for line in f.read_text().splitlines()]
+    f.write_text("".join(json.dumps({**r, "timestamp": at}) + "\n" for r in rows))
+
+
+def claude_called(w, how):
+    """A Claude chat whose first message is FIRST, and whose title may be that too."""
+    p = sleeper(w)
+    record({**user(FIRST)}, assistant("tool_use"))
+    if how == "Desktop's title is it, cut":
+        desk("local_x", json.dumps({"sessionId": "local_x", "cliSessionId": SID, "title": FIRST[:20] + "…", "cwd": here()}))
+        registry(w, p, hostSessionId="local_x")
+    else:
+        registry(w, p, **({"name": FIRST} if how == "its name is it" else {}))
+        if how == "its title is it":
+            record({"type": "custom-title", "customTitle": FIRST.upper() + "!"})
+    began_at(w)
+
+
+def codex_called(w, how):
+    name = {"no name": None, "the name is it": FIRST, "the name is part of it": MARK, "it is part of the name": FIRST + " (2)"}
+    codex(w, name.get(how), first=FIRST)
+    if how == "the first message isn't known":
+        db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+        db.execute("update threads set name=?, first_user_message=null", (FIRST,))
+        db.commit(), db.close()
+
+
+CALLED = [("Codex", how) for how in ("no name", "the name is it", "the name is part of it", "it is part of the name",
+                                     "the first message isn't known")] + \
+         [("Claude", how) for how in ("no title", "its name is it", "its title is it", "Desktop's title is it, cut")]
+
+
+@pytest.mark.parametrize("program,how", CALLED, ids=lambda v: v)
+def test_what_was_said_first_goes_nowhere(w, monkeypatch, capfd, program, how):
+    """The list, a search for it, the answers to the person and to an agent, the stored watch, the
+    page, both notices with everything switched on, the activity, the output and every file."""
+    import io
+    import runtime
+
+    def page():
+        out = io.StringIO()
+        assert runtime.cli_app(["list", "--json", "--page"], None, out, io.StringIO()) == 0
+        return out.getvalue()
+    (codex_called if program == "Codex" else claude_called)(w, how)
+    add_ = lambda which, by="you": w.engine.add("watcher", {"kind": "session", "which": which}, by)  # noqa: E731
+    everything = [add_(which) for which in ("", MARK, FIRST, FIRST[:20], "marigold")]
+    assert all(not ok for ok, _ in everything) and not items(), "nor can it be found by it"
+    listed = everything[0][1].splitlines()[-1]
+    assert re.search(DATED % program, listed), listed
+    sid = {"Codex": THREAD, "Claude": SID}[program]
+    everything += [add_(sid), add_(sid, "theo")]
+    for item in items():
+        values(w, item, phoneText="what")
+    look(w)
+    everything += [w.engine.listing("watcher"), appwatch.status("watcher"), appsettings.items("watcher").items,
+                   page()]
+    if program == "Codex":
+        event("task_complete", turn_id="t1")
+    else:
+        record(assistant(), turn_over())
+        registry(w, w.procs[-1], "idle", **({"hostSessionId": "local_x"} if "Desktop" in how else {}))
+    look(w), look(w), look(w)
+    assert re.search(DATED % program + ": finished its turn", " ".join(filter(None, told(w)))), told(w)
+    everything += [w.run.calls, w.engine.listing("watcher"), page(), *capfd.readouterr()]
+    for f in [*w.data.rglob("*"), *w.root.rglob("*"), w.shell]:
+        if f.is_file():
+            everything.append(f.read_bytes().decode(errors="replace"))
+    spoken = [str(x) for x in everything]
+    assert sum("chat from" in x for x in spoken) > 6, "or it was looked for in the wrong places"
+    for x in spoken:
+        assert "marigold" not in x.casefold() and FIRST[:20] not in x, x[:300]
+
+
+def test_a_given_name_stays(w):
+    codex(w, "Fix the login page", first=FIRST)
+    p = claude(w, title="Fix the build")
+    assert p
+    text = w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    assert "Fix the login page" in text and "Fix the build" in text and "chat from" not in text
+    assert w.engine.add("watcher", {"kind": "session", "which": "login"}, "you")[0]
+
+
+def test_two_of_the_same_minute_are_told_apart_by_their_ids(w):
+    codex(w, None, first=FIRST)
+    db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+    for n in ("33333333-3333-3333-3333-333333333abc", "44444444-4444-4444-4444-444444444abc"):
+        db.execute("insert into threads select ?, rollout_path, title, name, cwd, originator, source, updated_at_ms, archived, "
+                   "first_user_message, created_at from threads where id=?", (n, THREAD))
+    db.commit(), db.close()
+    names = appwatch.sessions.codex_names()
+    assert len(set(names.values())) == 3 and all("chat from" in n and "id" in n for n in names.values()), names
+    text = w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    assert all(n in text for n in names.values()) and "marigold" not in text
+
+
+def test_a_chat_of_another_year_says_which_and_one_of_no_date_goes_by_its_id():
+    named = appwatch.sessions.dated
+    assert re.fullmatch(r"Codex chat from \d+ \w{3} 2020, \d\d:\d\d", named("Codex", 1600000000, SID))
+    for at in (None, "x", 1e30):
+        assert named("Codex", at, SID) == "Codex chat, id ends 1111"
+
+
+def test_the_list_others_may_use_is_as_it_was(w):
+    """Codex's own titles, unchanged: only what Watcher calls a chat differs."""
+    codex(w, None, first=FIRST)
+    assert list(appwatch.sessions.threads()) == [(THREAD, rollout(), FIRST, FIRST)] == list(appwatch.sessions.threads(THREAD))
+    codex_home = appwatch.sessions.codex_home() / "state_5.sqlite"
+    db = sqlite3.connect(codex_home)
+    db.execute("update threads set name='Given'")
+    db.commit(), db.close()
+    assert list(appwatch.sessions.threads()) == [(THREAD, rollout(), "Given", FIRST)]

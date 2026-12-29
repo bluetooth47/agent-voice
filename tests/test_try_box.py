@@ -175,8 +175,30 @@ def test_a_kept_log_is_never_what_a_link_leads_to(box, tmp_path):
     (root / "box/other.log").symlink_to(secret)
     os.mkfifo(root / "box/notices.log")
     (root / "box/shell.log").write_text("fine")
+    # Where they go: an earlier run's file, a link in its place, and a pipe nobody reads.
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "other").write_text("mine")
+    (tmp_path / "kept" / "shell.log").symlink_to(tmp_path / "other")
+    os.mkfifo(tmp_path / "kept" / "daemon.log")
     box.keep_logs(root, tmp_path / "kept")
+    assert (tmp_path / "other").read_text() == "mine"
+    (tmp_path / "kept" / "daemon.log").unlink(missing_ok=True)
     assert [f.name for f in (tmp_path / "kept").iterdir()] == ["shell.log"]
+    assert not (tmp_path / "kept" / "shell.log").is_symlink()
+
+
+def test_only_the_launcher_is_stopped_by_a_number(box, tmp_path):
+    """A number and a start time in /tmp name any process: it has to be this script."""
+    note = tmp_path / "try.py"
+    note.write_text("import time; time.sleep(60)")
+    ours = subprocess.Popen([sys.executable, "-IB", str(note)])
+    other = subprocess.Popen(["tail", "-f", str(note)], stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(0.3)
+        assert box.launcher(ours.pid) and not box.launcher(other.pid) and not box.launcher(2 ** 22 + 1)
+    finally:
+        for p in (ours, other):
+            p.kill(), p.wait()
 
 
 def test_the_way_out_leads_to_one_address(box):
@@ -221,3 +243,134 @@ def test_a_wide_folder_needs_no_descriptor_for_each(box, tmp_path):
         box.open_up(st.st_dev, st.st_ino, str(tmp_path / "wide"))
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, was)
+
+
+def _stand_in(name, tmp_path, *args, stdin=""):
+    """One of bin/'s scripts, its folders those of `tmp_path`."""
+    script = (TRY / "bin" / name).read_text().replace("/run/try-host", str(tmp_path)) \
+        .replace("/run/try-box", str(tmp_path))
+    return subprocess.run(["bash", "-c", script, name, *args], capture_output=True, text=True,
+                          input=stdin)
+
+
+needs_jq = pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+
+
+@needs_jq
+def test_the_windows_are_told_as_hyprland_tells_them(box, monkeypatch, tmp_path):
+    monkeypatch.setattr(box, "inner_pid", lambda pid: {900: 12}.get(pid))
+    full = "503c5bb2d54e45b7e4d0c9cdfa739502"
+    tree = {"id": 1, "nodes": [{"id": 2, "nodes": [], "floating_nodes": [
+        {"id": 5, "pid": 900, "app_id": "try-render", "name": "Render \"x\"",
+         "foreign_toplevel_identifier": full}]},
+        {"id": 6, "pid": 901, "name": "outside the box", "foreign_toplevel_identifier": "f" * 32}]}
+    (tmp_path / "windows").write_text(json.dumps(box.windows_of(tree)))
+    got = json.loads(_stand_in("hyprctl", tmp_path, "clients", "-j").stdout)
+    assert got == [{"address": "0x5", "class": "try-render", "title": "Render \"x\"", "pid": 12,
+                    "stableId": full[-16:]}]
+    os.utime(tmp_path / "windows", (time.time() - 60,) * 2)
+    assert _stand_in("hyprctl", tmp_path, "clients", "-j").returncode == 1, "an old list is none"
+    assert _stand_in("hyprctl", tmp_path, "dispatch", "exec", "x").returncode == 1
+    assert _stand_in("grim", tmp_path, "-T", "0" * 16, "-").returncode == 1
+
+
+def test_a_process_outside_a_box_has_no_number_in_one(box):
+    assert box.inner_pid(os.getpid()) is None or os.path.exists("/.dockerenv")
+    assert box.inner_pid(None) is None and box.inner_pid(2 ** 30) is None
+
+
+@needs_jq
+def test_the_pretend_phone_gets_the_exact_text(tmp_path):
+    text = "“a b.zip” arrived; $(id) \\n <b>"
+    assert _stand_in("notify-phone", tmp_path, stdin=text).returncode == 0
+    assert _stand_in("notify-phone", tmp_path, "-t", "Hi", "two", "words").returncode == 0
+    got = [json.loads(line) for line in (tmp_path / "phone.log").read_text().splitlines()]
+    assert [(m["title"], m["text"]) for m in got] == [("", text), ("Hi", "two words")]
+    assert text in (tmp_path / "notices.log").read_text()
+
+
+def test_the_box_is_not_given_the_window_programs_own_socket(box, tmp_path):
+    cmd, fds = box.box_command(tmp_path, tmp_path / "sway/wayland-1", None)
+    for fd in fds:
+        os.close(fd)
+    under = [source for _, source, _ in _mounts(cmd) if "/sway" in source]
+    assert under == [str(tmp_path / "sway/wayland-1")]
+    assert not any("sway.sock" in word or word == "SWAYSOCK" for word in cmd)
+
+
+def test_a_test_and_the_persons_own_do_not_see_each_other(box):
+    made = [Path(tempfile.mkdtemp(prefix=p, dir="/tmp")) for p in (box.PREFIX, box.TEST_PREFIX)]
+    try:
+        for folder in made:
+            (folder / "owner").write_text("1 1\n")
+        mine = [path for path, *_ in box.others()]
+        box.PREFIX = box.TEST_PREFIX
+        tests = [path for path, *_ in box.others()]
+        assert str(made[0]) in mine and str(made[1]) not in mine
+        assert str(made[1]) in tests and str(made[0]) not in tests
+    finally:
+        for folder in made:
+            shutil.rmtree(folder)
+
+
+def test_the_copy_never_locks_itself():
+    """It has no password to unlock with."""
+    assert json.loads((TRY / "shell.json").read_text())["idle"] == {"screensaver": 0, "lock": 0}
+
+
+@pytest.mark.parametrize("job, code", [("build", 0), ("tests", 1), ("download", 0)])
+def test_the_things_to_watch_end_as_they_say_and_again(tmp_path, job, code):
+    (tmp_path / "Downloads").mkdir()
+    for _ in range(2):
+        got = subprocess.run([str(TRY / "jobs" / job), "1"], env={**os.environ, "HOME": str(tmp_path)})
+        assert got.returncode == code
+        left = [f.name for f in (tmp_path / "Downloads").iterdir()]
+        assert left == (["holiday-photos.zip"] if job == "download" else [])
+
+
+def _look(box, monkeypatch, tmp_path, picture="theme/backgrounds/a.png", **files):
+    me, copy = tmp_path / "me", tmp_path / "copy"
+    now = me / ".local/state/omarchy/current"
+    for d in (now / "theme/backgrounds", me / ".config/omarchy", me / ".local/state/agentvoice",
+              me / "Pictures", copy / ".local/state/omarchy/current", copy / ".config/omarchy",
+              copy / ".local/state/agentvoice"):
+        d.mkdir(parents=True)
+    said = {".local/state/omarchy/current/theme/colors.toml": 'accent = "#ff0000"\n',
+            ".local/state/omarchy/current/theme/CLAUDE.md": "PRIVATE",
+            ".config/omarchy/shell.toml": '[font]\nbase-size = 10\n[other]\nkey = "PRIVATE"\n',
+            ".config/omarchy/shell.json": "PRIVATE",
+            ".local/state/agentvoice/window.json":
+                '{"version": 1, "width": 2786, "height": 1780, "text": 170, "more": "PRIVATE"}', **files}
+    for name, text in said.items():
+        (me / name).write_text(text)
+    (now / "theme/backgrounds/a.png").write_text("picture")
+    (me / "Pictures/family.png").write_text("PRIVATE")
+    (now / "background").symlink_to(now / picture if picture.startswith("theme") else me / picture)
+    monkeypatch.setattr(Path, "home", lambda: me)
+    for name in ("XDG_STATE_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    box.look(copy, True)
+    return copy, {str(f.relative_to(copy)): f.read_text() for f in copy.rglob("*") if f.is_file()}
+
+
+def test_the_copy_looks_like_the_persons_and_holds_no_more(box, monkeypatch, tmp_path):
+    copy, got = _look(box, monkeypatch, tmp_path)
+    now = ".local/state/omarchy/current/"
+    assert got == {now + "theme/colors.toml": 'accent = "#ff0000"\n', now + "background": "picture",
+                   now + "background.png": "picture",
+                   ".config/omarchy/shell.toml": "[font]\nbase-size = 10\n",
+                   ".local/state/agentvoice/window.json":
+                       '{"version": 1, "width": 2786, "height": 1780, "text": 170}'}
+
+
+def test_a_picture_of_the_persons_own_stays_out(box, monkeypatch, tmp_path):
+    _, got = _look(box, monkeypatch, tmp_path, picture="Pictures/family.png")
+    assert not any("background" in name for name in got) and "PRIVATE" not in "".join(got.values())
+
+
+@pytest.mark.parametrize("odd", ["", "[", '[font]\nbase-size = "PRIVATE"\n', "font = 3\n"])
+def test_sizes_that_make_no_sense_are_left_out(box, monkeypatch, tmp_path, odd):
+    _, got = _look(box, monkeypatch, tmp_path, **{
+        ".config/omarchy/shell.toml": odd, ".local/state/agentvoice/window.json":
+        '{"version": 1, "width": "PRIVATE", "height": 1, "text": 1}'})
+    assert ".config/omarchy/shell.toml" not in got and "PRIVATE" not in "".join(got.values())

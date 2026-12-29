@@ -18,6 +18,10 @@
 What the person chose on the page is added below it as "label: value", so name a setting
 by its label and say what to do with it. For a preference this sentence is all there is.
 
+Any agent with a settings page also gets `settings_propose`: when the person asks it to change one of
+its settings, it proposes the change and they answer on screen. So never tell it that it can't change
+them; tell it to propose, only when the person asks, and that nothing has changed until they say yes.
+
 Things that went wrong before:
 
 - *It was told to look with a tool it doesn't have.* It has only what `tools` brings, under the
@@ -52,6 +56,13 @@ if it says there isn't, using Claude Code once renews it. Write them the steps o
 4. Change one rule and ask again. Does it hold?
 5. Look at "What it did last" on its page. Files it saves in there are gone when the window closes, so
    ask it to say what it wrote.
+
+**An agent that watches** has things to watch in there: after Esc, "Things to watch" at the bottom left opens a panel that starts a download, a program that
+ends well, one that fails, and a window that ends on certain words, each about three minutes and as often as you like. "Claude Code"
+beside them opens a real session, which can be found once it has been sent a message. Notices show in that window: the computer's as they
+would look, the phone's on a pretend phone with its exact text. So the steps are: start one, ask
+it to watch that, wait for the notice, look at the list
+on its page, change a setting of one watch, ask for something it can't watch. A locked screen and a restart can't be tried there.
 
 Only Claude Code answers in there, and no web pages, wake words, tool servers or skills from this computer work.
 Say what couldn't be tried. If they would rather not, tell them it hasn't been tried, and that the first

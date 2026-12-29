@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +41,9 @@ import tree             # noqa: E402
 import way_out          # noqa: E402
 
 PREFIX = "voice-try."
+#: One drawn on no screen is a test: a kind apart, so that a test neither
+#: keeps the person from starting theirs nor stops it.
+TEST_PREFIX = "voice-try-test."
 #: The home folder inside the box. A path the real machine does not have, so
 #: nothing written down in there can name a real place.
 HOME = "/home/try"
@@ -192,7 +196,18 @@ def others():
                 except OSError:
                     pass
             continue
-        yield path, pid, since, st.st_dev, st.st_ino
+        yield path, pid, since if launcher(pid) else 0, st.st_dev, st.st_ino
+
+
+def launcher(pid):
+    """Whether a process is this script, from whichever checkout: a number written
+    down in /tmp is not enough to stop one by."""
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    script = next((a for a in argv[1:] if not a.startswith(b"-")), b"")
+    return os.path.basename(argv[0]).startswith(b"python") and os.path.basename(script) == b"try.py"
 
 
 def stop():
@@ -212,7 +227,8 @@ def stop():
         else:
             say("stopped, and its copies are gone")
     if not found:
-        say("nothing is running")
+        test = PREFIX != TEST_PREFIX and glob.glob(f"/tmp/{TEST_PREFIX}????????")
+        say("nothing is running" + (", but a test is: add --headless to stop that" if test else ""))
     return 1 if failed else 0
 
 
@@ -222,14 +238,16 @@ def keep_logs(root, folder):
     folder.mkdir(parents=True, exist_ok=True)
     for name, called in (("box.log", "box.log"), ("sway/log", "sway.log"),
                          ("box/daemon.log", "daemon.log"), ("box/shell.log", "shell.log"),
-                         ("box/notices.log", "notices.log")):
+                         ("box/notices.log", "notices.log"), ("box/play.log", "play.log")):
         try:
             fd = os.open(root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
             continue
         with open(fd, "rb") as src:
             if stat.S_ISREG(os.fstat(fd).st_mode) and os.fstat(fd).st_nlink == 1:
-                with open(folder / called, "wb") as out:
+                (folder / called).unlink(missing_ok=True)       # an earlier run's, and nothing it leads to
+                to = os.open(folder / called, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with open(to, "wb") as out:
                     shutil.copyfileobj(src, out)
 
 
@@ -263,7 +281,8 @@ def sign_in():
         return None, "Claude's sign-in could not be read"
     if left < SIGN_IN_MIN:
         return None, (f"Claude's sign-in has {max(0, int(left))} minutes left and this needs "
-                      f"{SIGN_IN_MIN}. Use Claude Code once, which renews it, then start again")
+                      f"{SIGN_IN_MIN}. Claude Code renews it only near its end: wait until those "
+                      "minutes are over, use Claude Code once, then start again")
     return json.dumps({"claudeAiOauth": keep}).encode(), f"{int(left)} minutes"
 
 
@@ -289,7 +308,7 @@ def copy_code(app):
         shutil.copy2(REPO / name, app / name, follow_symlinks=False)
 
 
-def lay_out(root, draft=None):
+def lay_out(root, draft=None, mine=False):
     home = root / "home"
     data = home / ".local/share/agentvoice"
     app = data / "app"
@@ -306,8 +325,8 @@ def lay_out(root, draft=None):
     # does not know and will not start an application agent with.
     (home / ".local/bin/claude").symlink_to("/usr/lib/claude-code/claude")
     (home / ".config/omarchy/plugins/duaneoca.agentvoice").symlink_to(inside)
-    shutil.copytree(app / "docs/app-agents/examples/file-agent",
-                    home / ".config/agentvoice/app-agents/file-agent")
+    for name in ("file-agent", "watcher"):
+        shutil.copytree(app / "docs/app-agents/examples" / name, home / ".config/agentvoice/app-agents" / name)
     if draft is not None:
         # In place of the example when it is a new version of it. A link is copied
         # as one, and Agent Voice refuses it there.
@@ -315,17 +334,78 @@ def lay_out(root, draft=None):
         shutil.rmtree(to, ignore_errors=True)
         shutil.copytree(draft, to, symlinks=True)
     shutil.copy(HERE / "shell.json", home / ".config/omarchy/shell.json")
-    (home / ".local/state/omarchy/current/theme").symlink_to("/usr/share/omarchy/themes/tokyo-night")
+    look(home, mine)
     # First-run setup and the tour have been seen, or they would cover the page.
     for name, seen in (("setup", "done"), ("tour", "done")):
         (home / f".local/state/agentvoice/{name}.json").write_text(json.dumps({"status": seen}))
     # Claude Code's own first-run questions, answered as on any machine in use.
-    (home / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True}))
+    (home / ".claude.json").write_text(json.dumps({
+        "hasCompletedOnboarding": True,
+        "projects": {f"{HOME}/Projects/garden": {"hasTrustDialogAccepted": True}}}))
     tree.make(home)
     for d in ("host", "box"):
         (root / d).mkdir()
     for d in (home / ".config/agentvoice", data, home / ".local/state/agentvoice", home / ".claude"):
         d.chmod(0o700)
+
+
+# --- how it looks ---------------------------------------------------------------
+
+LOOK_MAX = 256 * 1024
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def look(home, mine):
+    """Dress the copy as the person's own shell is: their theme's colours and its
+    picture, the shell's text size, and the settings window's size and text
+    size. Only read, and only that: sizes are taken as numbers, never as the file
+    they stand in. What can't be read stays as Omarchy ships it."""
+    to = home / ".local/state/omarchy/current"
+    stock = Path("/usr/share/omarchy/themes/tokyo-night")
+    if not mine:
+        (to / "theme").symlink_to(stock)
+        return
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+    def text(path):
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(LOOK_MAX + 1)
+            return raw.decode() if len(raw) <= LOOK_MAX else ""
+        except (OSError, ValueError):
+            return ""
+
+    theme = state / "omarchy/current/theme"
+    if text(theme / "colors.toml"):
+        (to / "theme").mkdir()
+        for name in ("colors.toml", "shell.toml"):
+            if text(theme / name):
+                (to / "theme" / name).write_text(text(theme / name))
+        try:
+            # The theme's own picture. One chosen from anywhere else is the
+            # person's, and stays out.
+            picture = (state / "omarchy/current/background").resolve(strict=True)
+            if picture.is_relative_to(theme.resolve()) and picture.suffix.lower() in PICTURES:
+                shutil.copyfile(picture, to / ("background" + picture.suffix.lower()))
+                (to / "background").symlink_to("background" + picture.suffix.lower())
+        except (OSError, RuntimeError):
+            pass
+    else:
+        (to / "theme").symlink_to(stock)
+    try:
+        size = tomllib.loads(text(config / "omarchy/shell.toml")).get("font", {}).get("base-size")
+        if type(size) is int and 1 <= size <= 99:
+            (home / ".config/omarchy/shell.toml").write_text(f"[font]\nbase-size = {size}\n")
+    except (ValueError, AttributeError):
+        pass
+    try:
+        kept = json.loads(text(state / "agentvoice/window.json"))
+        kept = {k: kept[k] for k in ("version", "width", "height", "text")}
+        if all(type(v) is int and 0 <= v <= 99999 for v in kept.values()):
+            (home / ".local/state/agentvoice/window.json").write_text(json.dumps(kept))
+    except (ValueError, KeyError, TypeError):
+        pass
 
 
 # --- the window and the box ----------------------------------------------------
@@ -355,7 +435,11 @@ def window(root, size):
     """sway: one window on the desktop, or none at all with `size`."""
     rt = root / "sway"
     rt.mkdir(mode=0o700)
-    lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none"]
+    lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none",
+             'for_window [app_id="try-claude"] floating enable, resize set width 70 ppt height 50 ppt, '
+             "move position 8 ppt 5 ppt",
+             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 20 ppt, '
+             "move position 36 ppt 57 ppt"]
     env = {"PATH": "/usr/bin", "HOME": str(rt), "XDG_RUNTIME_DIR": str(rt), "LANG": "C.UTF-8",
            "SWAYSOCK": str(rt / "sway.sock")}
     if size:
@@ -386,6 +470,45 @@ def window_open(root):
         return any(o.get("active") for o in json.loads(got.stdout))
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
+
+
+def inner_pid(pid):
+    """A process's number as the box sees it; None when it isn't in one."""
+    try:
+        found = re.search(r"^NSpid:\t(.*)$", Path(f"/proc/{int(pid)}/status").read_text(), re.M)
+        numbers = found[1].split()
+        return int(numbers[-1]) if len(numbers) > 1 else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def windows_of(tree):
+    """The windows in sway's tree, in the words of `hyprctl clients`."""
+    todo, found = [tree], []
+    while todo:
+        node = todo.pop()
+        todo += [*node.get("nodes", ()), *node.get("floating_nodes", ())]
+        full = node.get("foreign_toplevel_identifier")
+        pid = inner_pid(node.get("pid")) if full else None
+        if pid:
+            found.append({"address": hex(node["id"]), "class": node.get("app_id") or "",
+                          "title": node.get("name") or "", "pid": pid,
+                          "stableId": full[-16:], "full": full})
+    return found
+
+
+def tell_windows(root):
+    """Which windows are open, for the box to read. It is not given sway's own
+    socket: that would run programs outside it for whoever asks."""
+    try:
+        got = subprocess.run(["/usr/bin/swaymsg", "-s", str(root / "sway/sway.sock"), "-t",
+                              "get_tree", "-r"], capture_output=True, timeout=5)
+        said = json.dumps(windows_of(json.loads(got.stdout)))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return                          # the file grows old, which reads as no answer
+    tmp = root / "host/.windows"
+    tmp.write_text(said)
+    tmp.replace(root / "host/windows")
 
 
 def box_command(root, display, token):
@@ -437,6 +560,7 @@ def start(args):
         say("one is running already. Stop it first: bench/try/try.py stop")
         return 1
     for tool in ("bin/bwrap", "bin/sway", "bin/swaymsg", "bin/quickshell", "bin/git",
+                 "bin/dbus-daemon", "bin/socat", "bin/jq",
                  "lib/claude-code/claude"):
         if not os.path.exists(f"/usr/{tool}"):
             say(f"{tool} is not installed")
@@ -461,7 +585,7 @@ def start(args):
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, leave)
         (root / "owner").write_text(f"{os.getpid()} {started(os.getpid())}\n")
-        lay_out(root, args.agent)
+        lay_out(root, args.agent, args.look == "mine")
         locked = tell_lock(root, None)
         sway, display = window(root, args.headless)
         way_out.open_at(str(root / "host/way-out"))
@@ -476,9 +600,11 @@ def start(args):
         while True:
             time.sleep(0.5)
             locked = tell_lock(root, locked)
+            tell_windows(root)
             if not ready and (root / "box/ready").exists():
                 ready = True
-                say("ready. Close the window, press Ctrl+C here, or run: bench/try/try.py stop")
+                say("ready. Close the window, press Ctrl+C here, or run: bench/try/try.py stop"
+                    + (" --headless" if args.headless else ""))
                 if args.headless:
                     say(f"folder {root}")
             if box.poll() is not None:
@@ -517,17 +643,24 @@ def main():
     ap.add_argument("what", nargs="?", choices=("start", "stop", "ask"), default="start")
     ap.add_argument("--no-sign-in", action="store_true",
                     help="leave Claude signed out: every page works, no agent answers")
-    ap.add_argument("--headless", metavar="WxH", help="draw on no screen at all (for tests)")
+    ap.add_argument("--headless", metavar="WxH", nargs="?", const="1600x1000",
+                    help="draw on no screen at all: a test, which stop and ask reach only with this")
     ap.add_argument("--keep-logs", metavar="FOLDER", help="copy the logs there at the end")
     ap.add_argument("--agent", metavar="FOLDER", type=Path,
                     help="a draft of an application agent, to wait for approval in the copy")
+    ap.add_argument("--look", choices=("mine", "plain"),
+                    help="your theme and text sizes, or Omarchy's own (the usual for --headless)")
     args = ap.parse_args()
+    args.look = args.look or ("plain" if args.headless else "mine")
     if args.agent is not None:
         args.agent = Path(os.path.abspath(args.agent.expanduser()))
         if args.agent.is_symlink() or not (args.agent / "manifest.json").is_file():
             ap.error("--agent takes a folder with a manifest.json in it, not a link to one")
     if args.headless and not re.fullmatch(r"\d+x\d+", args.headless):
         ap.error("--headless takes WxH")
+    if args.headless:
+        global PREFIX
+        PREFIX = TEST_PREFIX
     return {"start": lambda: start(args), "stop": stop, "ask": ask}[args.what]()
 
 

@@ -817,3 +817,114 @@ def test_accept_has_one_caller():
              if "appsettings.accept(" in p.read_text() or "import accept" in p.read_text()]
     assert found == ["appproposals.py"]
     assert "accept" not in (daemon.parent / "bin" / "agentvoice").read_text()
+
+
+def test_an_unknown_key_is_answered_with_the_ones_there_are(talk, tmp_path):
+    """The agent is told its settings by their labels only, and those of a watch
+    not at all: without this it could never propose one."""
+    now = appsettings.read(FILE, w2.agent_now(talk.world, FILE).page,
+                           w2.agent_now(talk.world, FILE).parts.get("settings", ""))
+    finger = w2.fp(talk.world, FILE)
+    why = appsettings.propose(FILE, finger, {"most": 5})["why"]
+    assert all(f"{k} = " in why for k in now.values) and "1 to" in why and '"names"' in why
+    assert "watch_list" not in why
+    finger = w2.fp(talk.world, WATCHER)
+    why = appsettings.propose(WATCHER, finger, {"quietHours": True})["why"]
+    assert "watch_list" in why and "quietOn" not in why
+    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "you")[0]["id"]
+    why = appsettings.propose(WATCHER, finger, {"quietHours": True}, item)["why"]
+    assert all(f"{k} = " in why for k, (part, _) in appsettings.WATCH_KEYS.items() if part != "button")
+    assert '"that"' in why and "leave item out" not in why
+    assert appsettings.propose(WATCHER, finger, {"quietOn": True}, item)["ok"]
+
+
+# --- what is proposed is text to the hook, so the daemon alone holds it -------------------------------
+
+@pytest.mark.parametrize("agent,values", [
+    (FILE, {"nothing": 1}), (FILE, {"answers": 5, "nothing": "x"}), (FILE, {"file_path": "/etc/passwd"}),
+    (FILE, {"answers": "5"}), (FILE, {"answers": True}), (FILE, {"answers": 5.5}), (FILE, {"answers": None}),
+    (FILE, {"answers": 0}), (FILE, {"answers": 10 ** 9}), (FILE, {"folderMap": "yes"}), (FILE, {"folderMap": 1}),
+    (FILE, {"depth": "everything"}), (FILE, {"depth": ["names"]}), (FILE, {"depth": {"id": "names"}}),
+    (FILE, {"neverTouch": "~/a"}), (FILE, {"neverTouch": [7]}), (FILE, {"neverTouch": ["a"]}),
+    (FILE, {"neverTouch": ["~/a/../b"]}), (FILE, {"neverTouch": ["~/" + "x" * 5000]}),
+    (FILE, {"neverTouch": [f"~/{i}" for i in range(5000)]}), (FILE, {"neverTouch": ["~/a\u202eb"]}),
+    ("visualizer", {"saveTo": "~/Documents"}), ("visualizer", {"saveTo": "/etc"}), ("visualizer", {"saveTo": ["~/Pictures"]}),
+    (FILE, {}), (FILE, [["answers", 5]]), (FILE, "answers"), (FILE, None)], ids=lambda v: str(v)[:40])
+def test_what_does_not_fit_is_refused_before_there_is_a_card(talk, agent, values):
+    if agent == "visualizer":
+        got = appsettings_only(talk, agent, values)
+        assert not got["ok"]
+        return
+    before = file_of(talk, agent)
+    with Talking(talk, agent) as t:
+        ok, _ = t(values)
+    assert ok is False and cards.LOCAL_DESK.summoned == [] and file_of(talk, agent) == before
+
+
+def appsettings_only(d, agent, values):
+    if agent not in d.crew:
+        w2.ready(d.world, agent)
+    return appsettings.propose(agent, w2.fp(d.world, agent), values)
+
+
+def places(d, base):
+    """One of each under `base`: there, a link to a private place, a link to nothing, missing."""
+    top = d.world.home / base
+    top.mkdir(parents=True, exist_ok=True)
+    (d.world.home / ".ssh").mkdir(exist_ok=True)
+    (top / "there").mkdir()
+    (top / "link").symlink_to(d.world.home / ".ssh")
+    (top / "broken").symlink_to(d.world.home / "gone")
+    return [f"~/{base}/{n}" for n in ("there", "link", "broken", "missing")]
+
+
+@pytest.mark.parametrize("verdict", ["deny", "allow"])
+def test_the_agent_learns_nothing_of_a_place_it_proposes(talk, verdict):
+    """There, private, a link or missing: a card each time, and the same words back."""
+    some = [*places(talk, "Documents/some"), "~/.ssh", "~/.ssh/id_rsa", "/etc/shadow", "/nowhere"]
+    said, flags = set(), []
+    for one in some:
+        with Talking(talk) as t:
+            card = t.card({"neverTouch": [one]})
+            flags.append("missing" in card["changes"][0])
+            t.answer(card, verdict)
+            said.add(t.done())
+        by_hand(talk, neverTouch=[])
+    assert len(said) == 1, said
+    assert True in flags and False in flags, "the card is where the person sees it"
+
+
+def test_nor_where_a_link_in_its_own_folder_leads(talk):
+    """The one place it may write: a link out of it brings up a card as any folder does,
+    and the person's yes changes nothing."""
+    agent = "visualizer"
+    w2.ready(talk.world, agent)
+    area = appsettings._edit_paths(w2.agent_now(talk.world, agent).manifest)[0][2:-3]
+    finger = w2.fp(talk.world, agent)
+    before = file_of(talk, agent)
+    got = {one: appsettings.propose(agent, finger, {"saveTo": one}) for one in places(talk, area)}
+    assert all(g["ok"] for g in got.values()), got
+    ends = {one.rsplit("/", 1)[1]: appsettings.accept(agent, g, True)["ok"] for one, g in got.items()
+            if one.endswith(("/link", "/broken"))}
+    assert ends == {"link": False, "broken": False} and file_of(talk, agent) == before
+
+
+def test_nor_where_its_own_folder_leads(talk):
+    """~/Pictures a link: a guess at the far side reads like any place outside."""
+    agent = "visualizer"
+    w2.ready(talk.world, agent)
+    (talk.world.home / "Pictures").rmdir()
+    (talk.world.home / "Hidden/target").mkdir(parents=True)
+    (talk.world.home / "Pictures").symlink_to(talk.world.home / "Hidden/target")
+    finger = w2.fp(talk.world, agent)
+    got = [appsettings.propose(agent, finger, {"saveTo": f"~/Hidden/{one}/agent-visuals/x"}) for one in ("target", "other")]
+    assert got[0] == got[1] and not got[0]["ok"]
+
+
+def test_a_yes_that_could_not_be_kept_says_no_place_to_the_agent(talk, monkeypatch):
+    monkeypatch.setattr(appsettings, "accept", lambda *a: appsettings.no("bad-value", "~/secret leads to /etc"))
+    with Talking(talk) as t:
+        card = t.card({"answers": 5})
+        (ok, text), _ = t.answer(card)
+        assert ok is False and "~/secret" in text, "the person is told"
+        assert "secret" not in t.done()[1]

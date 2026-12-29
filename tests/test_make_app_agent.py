@@ -48,7 +48,7 @@ def test_an_agent_can_be_given_it():
 
 
 def test_it_is_short_and_every_file_is_reached_from_the_main_one():
-    assert len(TEXTS["SKILL.md"]) < 7000 and len(ALL) < 24000
+    assert len(TEXTS["SKILL.md"]) < 7000 and len(ALL) < 27500
     assert {f"{n}.md" for n in re.findall(r"\]\((\w+)\.md\)", TEXTS["SKILL.md"])} == set(TEXTS) - {"SKILL.md"}
     for link in re.findall(r"\]\(([^)#]+)\)", ALL):
         assert (SKILL / link).is_file(), link
@@ -79,7 +79,49 @@ def test_every_part_rule_and_action_it_names_is_one_there_is_and_none_is_missing
 
 def test_the_tools_it_names_are_the_ones_agents_get():
     named = set(re.findall(r"`([a-z]+_[a-z]+)`", ALL))
-    assert named == set(apptools.NAMES) - {"settings_propose"}
+    words = {n for n in named if n.startswith("says_")}
+    assert named - words == set(apptools.NAMES)
+    import appwatch
+    assert words == {f"says_{k}" for k in appwatch.windows.KEYS}
+
+
+def test_what_it_says_of_watching_is_what_the_engine_does():
+    """The kinds, what each can't tell, and who may choose a telling phone message."""
+    import appwatch
+    said = TEXTS["watching.md"]
+    row = {k: next(line for line in said.splitlines() if line.startswith(f"| `{k}`")) for k in appsettings.KINDS}
+
+    def cannot(target, kind, pictures=True, **m):
+        appwatch.cannot(appwatch.World(which=lambda _: "/x"), {"kind": kind, "target": target}, m, pictures)
+        return {c["key"] for c in m["cannot"]}
+    none = {k: [] for k in appwatch.windows.KEYS}
+    assert cannot({"program": "claude"}, "session") == set()
+    assert cannot({"program": "codex"}, "session") == {"answer"} and "Claude only" in row["session"]
+    assert cannot({"path": "/x"}, "file") == {"answer", "error"} and "Never an error or a question" in row["file"]
+    assert cannot(none, "window") == set(none) and "words it was given" in row["window"]
+    assert "stuck" in cannot(none, "window", pictures=False) and "with `pictures`, that nothing" in row["window"]
+    page = json.loads((h.GOOD / "watcher/settings.json").read_text())
+    phone = next(p for s in page["sections"] for p in s["parts"] if p["key"] == "phoneText")
+    assert appsettings._watch_part({**phone, "default": "what"}) and "Only they can choose that" in said
+
+
+def test_files_without_the_private_list_are_worth_knowing(world):
+    """Watching a file counts: the watch engine refuses private ones only with it."""
+    def said(folder):
+        return any("no excludedPaths" in w for w in check(folder)["warnings"])
+    assert said(h.put(world, "watcher"))
+    assert not said(h.put(world, "watcher", excludedPaths={}))
+    assert not said(h.put(world, "watcher", watches={"kinds": ["program"], "pictures": False}))
+    assert not said(h.put(world, "file-agent"))
+
+
+def test_a_window_watch_without_words_is_worth_knowing(world):
+    folder = h.put(world, "watcher")
+    text = folder / "instructions.md"
+    text.write_text("Watch what you are asked to.\n")
+    assert any("words to look for" in w for w in check(folder)["warnings"])
+    text.write_text("For a window give says_finished the words that will stand there.\n")
+    assert not any("words to look for" in w for w in check(folder)["warnings"])
 
 
 def test_what_it_says_each_program_holds_is_so():
@@ -281,6 +323,16 @@ def test_the_switched_picture_turns_every_switch(draft, world, tmp_path):
     assert draft.as_state(doc, "switched")["agents"][0]["choices"]["values"]["folderMap"] is False
 
 
+def test_the_settings_of_a_watch_are_switched_too_and_say_where_it_tells(draft, world, tmp_path):
+    doc = drawn(draft, h.GOOD / "watcher", tmp_path)
+    items = {s: draft.as_state(doc, s)["agents"][0]["items"]["watches"]["list"] for s in ("approved", "switched")}
+    assert all(i["values"]["finished"] and not i["values"]["quietOn"] for i in items["approved"])
+    assert all(i["where"] == ["desktop", "phone"] for i in items["approved"])
+    assert all(i["values"]["quietOn"] and not i["values"]["finished"] for i in items["switched"])
+    assert all(i["where"] == [] for i in items["switched"])
+    assert [[c["key"] for c in i["cannot"]] for i in items["approved"]] == [[], ["answer"]], "a chat, and a program"
+
+
 def test_only_what_the_manifest_names_is_copied_and_no_link_followed(draft, world, tmp_path):
     folder = tmp_path / "d" / "file-agent"
     shutil.copytree(DOCS / "examples/file-agent", folder)
@@ -439,10 +491,13 @@ def test_a_save_folder_is_offered_its_rule_only_where_it_fits(world):
 
 
 def test_a_picture_there_is_no_reason_for_is_said_and_is_no_success(draft, world, tmp_path, monkeypatch, capsys):
-    """Watcher's switches all belong to a watch, so none of the page's turn."""
     drew = []
     monkeypatch.setattr(draft, "picture", lambda scratch, doc, name: drew.append(name) or ([tmp_path / name], ""))
     doc = drawn(draft, h.GOOD / "watcher", tmp_path)
+    assert draft.pictures(tmp_path, doc, ["switched"]) == 0 and drew == ["switched"], "a watch's switches turn too"
+    capsys.readouterr(), drew.clear()
+    for box in doc["agents"][0]["settings"]["page"]["sections"]:
+        box["parts"] = [p for p in box["parts"] if p["part"] != "switch"]
     assert draft.pictures(tmp_path, doc, ["switched"]) == 1
     said = capsys.readouterr().out
     assert not drew and "No picture" in said and "Nothing was approved" not in said

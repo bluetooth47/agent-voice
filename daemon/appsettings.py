@@ -67,7 +67,7 @@ WATCH_KEYS = {"finished": ("switch", True), "answer": ("switch", True), "error":
               "phoneText": ("choice", "that"), "quietOn": ("switch", False),
               "quiet": ("time-range", ["23:00", "07:00"]), "every": ("choice", "30s"),
               "test": ("button", None)}
-WATCH_OPTIONS = {"phoneText": {"that", "what"}, "every": {"10s", "30s", "1m", "5m"}}
+WATCH_OPTIONS = {"phoneText": ("that", "what"), "every": ("10s", "30s", "1m", "5m")}
 KINDS = ("session", "program", "file", "window")
 
 _KEY = re.compile(r"[a-z][A-Za-z0-9]{0,31}")
@@ -369,8 +369,8 @@ def _which_folder(p: dict, manifest) -> str:
 
 
 def _watch_settings() -> str:
-    return ", ".join(f"{key} ({part}{': ' + ' '.join(sorted(WATCH_OPTIONS[key])) if key in WATCH_OPTIONS else ''})"
-                     for key, (part, _) in WATCH_KEYS.items())
+    more = {k: ": " + " ".join(v) for k, v in WATCH_OPTIONS.items()} | {"stuckAfter": " in minutes"}
+    return ", ".join(f"{key} ({part}{more.get(key, '')})" for key, (part, _) in WATCH_KEYS.items())
 
 
 def _watch_part(p: dict) -> list[str]:
@@ -380,8 +380,8 @@ def _watch_part(p: dict) -> list[str]:
     if p["part"] != want[0]:
         return [f"has to be a {want[0]}"]
     ids = {o["id"] for o in p.get("options", ())}
-    if p["key"] in WATCH_OPTIONS and not ids <= WATCH_OPTIONS[p["key"]]:
-        return [f"has an option a watch does not; the ids are {', '.join(sorted(WATCH_OPTIONS[p['key']]))}"]
+    if p["key"] in WATCH_OPTIONS and not ids <= set(WATCH_OPTIONS[p["key"]]):
+        return [f"has an option a watch does not; the ids are {', '.join(WATCH_OPTIONS[p['key']])}"]
     if p["key"] == "phoneText" and p["default"] == "what":
         return ["only the person may choose what a phone message says"]
     if "does" in p and p["key"] != "test":
@@ -445,15 +445,16 @@ def _value_schema(kind: str) -> dict:
                 if s["properties"]["part"].get("const") == kind and "default" in s["properties"])
 
 
-def misfit(part: dict, value, page=None) -> str:
-    """Why `value` does not fit `part` ("" when it does)."""
+def misfit(part: dict, value, page=None, links=True) -> str:
+    """Why `value` does not fit `part` ("" when it does). Without `links`, a
+    folder is judged as written only: for an answer an agent reads."""
     try:
-        return _misfit(part, value, page)
+        return _misfit(part, value, page, links)
     except Exception as e:  # noqa: BLE001 -- what cannot be judged does not fit
         return f"it cannot be checked ({type(e).__name__})"
 
 
-def _misfit(part, value, page) -> str:
+def _misfit(part, value, page, links) -> str:
     kind = part["part"]
     if kind == "menu" and "from" in part:
         rx = _MONITOR if part["from"] == "monitors" else _ID
@@ -487,7 +488,7 @@ def _misfit(part, value, page) -> str:
             if why:
                 return why
         if part.get("rule") == "paths.write":
-            return folder_problem(value, getattr(page, "manifest", None))
+            return folder_problem(value, getattr(page, "manifest", None), links)
     if kind in ("text", "text-list"):
         for one in value if kind == "text-list" else [value]:
             if appagents._first_ignorable(one) is not None:
@@ -522,7 +523,7 @@ def covered(path: str, by) -> bool:
     return all(any(_at_or_under(f, b) for b in bases) for f in forms(path))
 
 
-def folder_problem(folder: str, manifest) -> str:
+def folder_problem(folder: str, manifest, links=True) -> str:
     """Why a `paths.write` folder is not strictly inside what the declared
     edit changes cover, as written and where links lead ("" when it is)."""
     home = str(Path.home())
@@ -530,16 +531,16 @@ def folder_problem(folder: str, manifest) -> str:
         "~" + folder[len(home):] if _at_or_under(folder, home) else "")
     if not text.startswith("~/") or "*" in text:
         return "the folder has to be inside your home folder, with no * in its name"
-    why = appagents.edit_path_refusal(text + "/**")
+    why = appagents.edit_path_refusal(text + "/**") if links else ""
     if why:
         return why
-    for f in forms(folder):
-        if not any(_inside_pattern(f, p) for p in _edit_paths(manifest)):
+    for f in forms(folder) if links else (os.path.normpath(os.path.expanduser(folder)),):
+        if not any(_inside_pattern(f, p, links) for p in _edit_paths(manifest)):
             return "the folder is outside what the agent was approved to change"
     return ""
 
 
-def _inside_pattern(folder: str, pattern: str) -> bool:
+def _inside_pattern(folder: str, pattern: str, links=True) -> bool:
     """`folder` strictly inside the tree `pattern` (ending in /**) declares."""
     if not pattern.endswith("/**"):
         return False
@@ -552,7 +553,7 @@ def _inside_pattern(folder: str, pattern: str) -> bool:
     rest = tuple(segs[len(fixed):])
     base = os.path.join(str(Path.home()), *fixed)
     tgt = appagents._parts(folder)
-    for prefix in {os.path.normpath(base), os.path.realpath(base)}:
+    for prefix in {os.path.normpath(base), os.path.realpath(base) if links else os.path.normpath(base)}:
         top = appagents._parts(prefix) + rest
         if "ancestor" in appagents._reach(top, tgt) \
                 and "exact" in appagents._reach(top + ("**",), tgt):
@@ -1351,12 +1352,12 @@ def _row(key, label, was, now) -> dict:
     return {"key": key, "label": label, "was": was, "now": now}
 
 
-def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict) -> str:
+def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict, links=True) -> str:
     for key, value in asked.items():
         part = parts.get(key)
         if part is None:
             return "It has no such setting."
-        why = misfit(part, value, ctx.page) or _not_there(part, value, ctx, had.get(key))
+        why = misfit(part, value, ctx.page, links) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
     return ""
@@ -1554,7 +1555,10 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
             return no("no-item")
         parts, had, rev = settable(ctx.page, per_item=True), one["values"], one["rev"]
         mark, label = [c.mark, got.mark], _which(one, got.items)
-    why = _values_problem(req["values"], parts, ctx, had)
+    if not req["values"].keys() <= parts.keys():
+        return no("bad-value", _keys_there_are(ctx.page, parts, "item" in req))
+    # Where a link leads is for the person's card and page: the agent is not told.
+    why = _values_problem(req["values"], parts, ctx, had, links=False)
     if why:
         return no("bad-value", why)
     values = {k: v for k, v in req["values"].items() if v != had.get(k)}
@@ -1591,6 +1595,25 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         return no("failed", "The key its choices are sealed with can't be read.")
     return {"ok": True, "request": request, "rows": rows, "bound": bound, "name": ctx.name,
             "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
+
+
+def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
+    """For the agent alone, which is told its settings by their labels: the keys
+    to propose with, and what each takes. From its own approved settings file."""
+    def takes(p):
+        if p["part"] in ("choice", "menu") and "options" in p:
+            return " or ".join(json.dumps(o["id"]) + f" ({o['label']})" for o in p["options"])
+        return {"switch": "true or false", "slider": f"{p.get('min')} to {p.get('max')}",
+                "number": f"{p.get('min')} to {p.get('max')}", "time-range": 'as ["23:00", "07:00"]',
+                "folder": "a path", "path-list": "a list of paths, all of them",
+                "text-list": "a list, all of it"}.get(p["part"], p["part"])
+    said = "It has no such setting" + (" for one watch" if per_item else "")
+    if parts:
+        said += ". The keys are: " + "; ".join(f"{k} = {p['label']}, {takes(p)}" for k, p in parts.items())
+    if settable(page, per_item=not per_item):
+        said += (". Others are the whole agent's: leave item out" if per_item
+                 else ". Others are kept for each watch: give item, its id from watch_list")
+    return said + "."
 
 
 def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:

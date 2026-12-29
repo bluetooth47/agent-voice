@@ -21,8 +21,8 @@ SCHEMA = {
     "description": (
         "Propose a change to your own settings, when the person has just asked you for one. "
         "They see each setting before and after and say yes or no on screen; nothing changes "
-        "until they do. Use the keys and values of your settings page. Give `item` to change "
-        "the settings of one watch."),
+        "until they do. A key that isn't one is answered with the keys there are and what each "
+        "takes, so try the likeliest. Give `item`, its id, to change the settings of one watch."),
     "inputSchema": {
         "type": "object", "additionalProperties": False, "required": ["values"],
         "properties": {
@@ -142,7 +142,8 @@ def handle(call, args: dict) -> tuple[bool, str]:
     if answer.get("allow") is True and answer.get("saved", {}).get("ok") is True:
         return True, f"The person said yes. {answer['saved']['said']}"
     if "saved" in answer:
-        return False, f"The person said yes, but nothing was changed: {answer['reason']}"
+        # The page showed them why. It can be about a place, which is not the agent's to know.
+        return False, "The person said yes, but nothing was changed. Their page says why."
     return False, "The person did not say yes, so nothing was changed. Don't propose it again."
 
 
