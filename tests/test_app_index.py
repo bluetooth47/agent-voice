@@ -1088,12 +1088,13 @@ def test_unlistable_root(world, monkeypatch):
     assert not ok and "could not" in text and "hold none" not in text
 
 
-@pytest.mark.parametrize("failure", ["exit", "hang", "garbage", "list", "alone", "all", "stop"])
+@pytest.mark.parametrize("failure", ["exit", "raise", "hang", "garbage", "list", "alone", "all", "stop"])
 def test_one_broken_request(world, failure):
     import sys
     log = world.w.tmp / "requests"
     code = f"""
-import os, sys, time
+import ctypes, os, sys, time
+ctypes.CDLL(None).prctl(4, 0)  # PR_SET_DUMPABLE: a red run dumps no core
 sys.path.insert(0, {os.path.dirname(appindex.__file__)!r})
 import appindex as a
 reply = a._reply
@@ -1106,6 +1107,7 @@ def intercept(root, req, page):
             or ({failure!r} == 'all' and req['op'] == 'read')):
         if {failure!r} in ('hang', 'stop'): time.sleep(30)
         if {failure!r} == 'garbage': return {{}}
+        if {failure!r} == 'raise': raise RuntimeError  # through the helper's own ending
         os._exit(1)  # dies at once, with no interpreter shutdown around the read
     return reply(root, req, page)
 a._reply = intercept

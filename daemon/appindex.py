@@ -374,12 +374,12 @@ def _helper(root):
             requests.put(json.loads(inp.read(n)))
         requests.put(None)
 
-    threading.Thread(target=watch, daemon=True).start()
-    threading.Thread(target=listen, daemon=True).start()
     # listen is usually still inside a read of stdin here, and an interpreter that
     # shuts down around that read aborts. So every way out is os._exit.
     code = 1
     try:
+        threading.Thread(target=watch, daemon=True).start()
+        threading.Thread(target=listen, daemon=True).start()
         page = {}
         while req := requests.get():
             sys.stdout.buffer.write(_frame(_reply(root, req, page)))
