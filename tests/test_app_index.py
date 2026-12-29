@@ -537,6 +537,34 @@ def test_changed_directory_is_not_purged(world, monkeypatch):
     assert idx.sync(10) and not purges and not status(idx)["problem"]
 
 
+def test_words_may_be_split_between_the_name_and_the_text(world):
+    """What people ask for: "the report that mentions a firewall". And found by its
+    text, so with names only it is not found."""
+    world.file("Documents/lab-07-report.md", "we set up a zqkvwall\n")
+    world.file("Documents/other.md", "a zqkvwall and no r-word\n")
+    world.file("Documents/a-report.md", "nothing\n")
+    idx = world.built()
+    for words in ("report zqkvwall", "zqkvwall report", "07 zqkvwall"):
+        ok, text = search(world, idx, words)
+        assert ok and "lab-07-report.md" in text and "other.md" not in text, words
+        assert "a-report.md" not in text and "we set up" in text
+    names = {"files.contents": "names"}
+    for words in ('report " 07', "report - lab"):       # found by its name alone, so under names only too
+        assert "lab-07" in idx.search(world.call(names), {"words": words})[1], words
+    ok, text = search(world, idx, "report zqkvwall zqkvno")
+    assert ok and ".md" not in text
+    call = world.call(names)
+    ok, text = idx.search(call, {"words": "report zqkvwall"})
+    assert ok and "lab-07" not in text
+    assert "lab-07" in idx.search(call, {"words": "report 07"})[1]
+
+
+def test_the_line_shown_is_the_one_that_says_the_most(world):
+    world.file("Documents/lab-07.md", "# Lab 7\n\nA zqkvwall was set up.\n")
+    idx = world.built()
+    assert "zqkvwall was set up" in search(world, idx, "lab zqkvwall")[1]
+
+
 def test_name_then_newest(world):
     for i, name in enumerate(("matchfirst", "matchsecond", "bodyfirst", "bodysecond")):
         p = world.file("Documents/" + name + ".txt", "match")

@@ -642,7 +642,7 @@ def test_check_validates_a_folder_and_approves_nothing(world, tmp_path):
     before = world.shell.read_text()
     code, out, _ = run_app("check", str(drafts / "web-agent"), "--json")
     assert code == 0 and json.loads(out) == {"ok": True, "id": "web-agent",
-                                                   "problems": [], "warnings": []}
+                                                   "problems": [], "warnings": [], "settings": []}
     assert world.shell.read_text() == before and cfg().app_agents() == []
     m = json.loads((drafts / "web-agent" / "manifest.json").read_text())
     m["id"] = "guide"

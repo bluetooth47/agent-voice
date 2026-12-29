@@ -82,9 +82,18 @@ def handle(message) -> dict | None:
 
 
 def servers(program: str, agent: str, caller: str, fingerprint: str) -> dict:
-    """This server's entry under `mcpServers`."""
+    """This server's entry under `mcpServers`.
+
+    `alwaysLoad`: Claude Code puts these few tools in the prompt with their
+    schemas from the start. Left to itself it holds a server's tools back behind
+    ToolSearch, which is refused to an agent with excluded paths, so the
+    agent saw a name, guessed the arguments, and was refused. It is on this one
+    server only, in the config file Agent Voice writes: no flag or variable
+    a person adds reaches it, ENABLE_TOOL_SEARCH included. Claude Code also
+    waits for the server before the first turn."""
     return {apptools.SERVER: {"type": "stdio", "command": sys.executable, "args": [
-        str(Path(__file__).resolve())] + desktop_mcp._who(program, agent, caller, fingerprint)}}
+        str(Path(__file__).resolve())] + desktop_mcp._who(program, agent, caller, fingerprint),
+        "alwaysLoad": True}}
 
 
 if __name__ == "__main__":

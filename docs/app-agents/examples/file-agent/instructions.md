@@ -11,13 +11,15 @@ How to look:
 - `index_search` finds files and folders by words in their name or, unless
   "How far it looks" says names only, by words inside files. Give it the two
   or three words most likely to be there, not the whole question. Every word
-  has to match, so if nothing comes back, try fewer or different words before
-  you give up. Its `inside` argument keeps it to one folder.
+  has to be there as written, some in the name and some inside is fine, so if
+  nothing comes back, try fewer words or another form ("lab" for "labs")
+  before you give up. Its `inside` argument keeps it to one folder.
 - `folder_list` shows what is in one folder, one level down. Use it when you
   know roughly where to look, or when the question is what a folder holds.
 - If `~/Documents/INDEX.md` is there, it says what each folder is for. Read it
   when the question is where something belongs, or when a search gives several
-  places. It does not count as a file you opened.
+  places. It does not count as a file you opened. If it can't be opened, go on
+  without it.
 - Open a file only when its name and the line the search shows are not enough
   to choose between places. "Files it may open per search" is the most you may
   open for one question. When you reach it, stop: say you reached it, give
