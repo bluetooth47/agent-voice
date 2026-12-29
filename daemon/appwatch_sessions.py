@@ -1,8 +1,10 @@
 """Read the programs' own records. Cache conclusions, never conversation text."""
+import hashlib
 import json
 import os
 import re
 import sqlite3
+import stat
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -17,7 +19,6 @@ ERROR = "stopped: hit an error"
 INTERRUPTED = "was stopped before it finished"
 LOST = "ended without finishing"
 UNKNOWN = "stopped; can't tell how"
-NOWHERE = "can't tell which folder this chat is in"
 ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 
 
@@ -180,95 +181,284 @@ def threads(sid=None):
                 yield key, Path(name), plain_label(alias or title or key), plain_label(title or "")
 
 
-#: What each record has named so far: {(path, device, inode): (read up to, folders, its time then)}.
-#: A record only grows, so each part is read once.
-_named: dict = {}
-_CWD = re.compile(rb'(?<!\\)"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
-#: A longer line than this is no record of theirs.
-_LINE_MAX = 64 << 20
+# --- where a chat has been -----------------------------------------------------------------
+#
+# One rule: a chat may be watched only when everything that says where it has been was
+# read whole. What isn't opened, isn't finished, is half written, names no folder or
+# fits two chats raises here, and the chat is then not there for the agent. What was
+# found before that stays in `seen`: a shut folder counts however the rest ends.
+
+class Unknown(Exception):
+    """Not everything that says where a chat has been could be read whole."""
 
 
-def folders_in(path, codex=False):
-    """Every folder a record was ever written in: a chat can move to another.
-    Empty when it names none yet. A folder named inside what was said or done
-    there is no such name: only a record's own `cwd` is."""
-    mark = signature(path)
-    if not mark:
-        raise ValueError
-    key = (str(path), *mark[:2])
-    at, found, then = _named.get(key, (0, frozenset(), None))
-    if at > mark[2] or at == mark[2] and then != mark[3]:
-        at, found = 0, frozenset()              # written anew: it only ever grows
-    seen = {f.encode() for f in found}
-    with path.open("rb") as f:
-        f.seek(at)
+class Seen:
+    """The ids a chat goes by, the folders it was in, and whether that is all."""
+
+    def __init__(self, target):
+        self.ids, self.folders, self.sure = {target["id"]}, set(), True
+
+    def add(self, folder):
+        if isinstance(folder, str) and folder.startswith("/") and "\0" not in folder:
+            self.folders.add(folder)
+        else:
+            self.sure = False
+
+    def tried(self, read, *args):
+        """What `read` gives, or None and not sure any more. The rest is looked at
+        all the same: a shut folder found there counts."""
+        try:
+            return read(*args)
+        except Exception:
+            self.sure = False
+
+
+def there(folder):
+    """What a folder holds, [] when it isn't there. Not Path.glob, which passes
+    over what it may not open."""
+    try:
+        with os.scandir(folder) as entries:
+            return list(entries)
+    except FileNotFoundError:
+        return []
+
+
+def whole(path, limit):
+    """A small file, all of it: a plain file that didn't change meanwhile."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    with open(fd, "rb") as f:
+        s = os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode) or s.st_size > limit:
+            raise Unknown
+        data = f.read(limit + 1)
+        if len(data) != s.st_size or stamp(os.fstat(fd)) != stamp(s):
+            raise Unknown
+    return data
+
+
+def stamp(s):
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
+def once(pairs):
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise Unknown                   # said twice: which one counts is anyone's guess
+    return out
+
+
+#: Records read to their end: {path: (stamp, digest of all of it, its folders)}.
+_whole: dict = {}
+
+
+def places_in(path, seen, codex=False):
+    """Put every folder a record names into `seen`, read to its very end, and say
+    whether it named any. What was read before is not read as text again, only
+    checked to be the same bytes."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    with open(fd, "rb") as f:
+        s = os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode):
+            raise Unknown
+        now, old = stamp(s), _whole.get(str(path))
+        if old and old[0] == now:
+            seen.folders |= old[2]
+            return bool(old[2])
+        size, at, found, digest = s.st_size, 0, set(), hashlib.sha256()
+        if old and old[0][:2] == now[:2] and old[0][2] <= size:
+            while at < old[0][2] and (part := f.read(min(1 << 20, old[0][2] - at))):
+                digest.update(part)
+                at += len(part)
+            if digest.digest() == old[1]:
+                found = set(old[2])
+            else:
+                at, digest = 0, hashlib.sha256()        # written anew
+                f.seek(0)
         rest = b""
-        while chunk := f.read(1 << 20):
-            rest += chunk
-            whole = rest.rfind(b"\n") + 1
-            if len(rest) - whole > _LINE_MAX:
-                raise ValueError
-            for line in rest[:whole].splitlines():
-                if all(m in seen for m in _CWD.findall(line)):
-                    continue                    # almost every line: none, or one that is known
-                got = json.loads(line)
-                if codex:
-                    got = got.get("payload") if got.get("type") in ("session_meta", "turn_context") else None
-                cwd = got.get("cwd") if isinstance(got, dict) else None
-                if cwd:
-                    found = found | {cwd}
-                    seen.add(str(cwd).encode())
-            at, rest = at + whole, rest[whole:]
-            while len(_named) > 4096:
-                _named.pop(next(iter(_named)), None)
-            _named[key] = at, found, mark[3]
-    return found
+        while at < size and (part := f.read(min(1 << 20, size - at))):
+            digest.update(part)
+            at += len(part)
+            *lines, rest = (rest + part).split(b"\n")
+            for line in filter(None, lines):
+                folder = place_of(line, codex)
+                if folder is not None and folder not in found:
+                    found.add(folder)
+                    seen.add(folder)
+            if len(rest) > 64 << 20:
+                raise Unknown
+        if rest or at != size:
+            raise Unknown               # a last line that isn't finished
+    while len(_whole) >= 4096:
+        _whole.pop(next(iter(_whole)), None)
+    _whole[str(path)] = now, digest.digest(), frozenset(found)
+    seen.folders |= found
+    return bool(found)
 
 
-#: Where each chat was seen to be, while the daemon runs: a process that ended, or a
-#: record since deleted, says no more where that was.
-_been: dict = {}
-
-
-def folders(t, rows=None):
-    """Every folder a chat is known to be, or to have been, in: what its records
-    say, all of them, and what the programs say of it now. None known, or a
-    record that names none: a Pause, and nobody may watch it. `rows`: gives
-    the registry, read once for a whole request."""
-    codex = t["program"] == "codex"
+def place_of(line, codex):
+    """The folder one line says it was written in, None when it is of a kind that
+    doesn't say. A folder named inside what was said or done there is no such name."""
+    r = json.loads(line, object_pairs_hook=once if line.count(b"cwd") > 1 or b"\\u" in line else None)
+    if not isinstance(r, dict) or not isinstance(r.get("type"), str):
+        raise Unknown
+    says = r["type"] in ("user", "assistant")
     if codex:
-        with closing(connect()) as conn:
-            (record, *found), = conn.execute("SELECT rollout_path, cwd FROM threads WHERE id=?", (t["id"],))
-        records = [Path(record)]
-    else:
-        found, ids = [], [t["cli"]]
-        if "desktop" in t:
-            d = desktop(Path(t["desktop"]))
-            ids = [d["cliSessionId"], *(d.get("priorCliSessionIds") or [])]
-            found += [d.get("cwd"), d.get("originCwd")]
-        if not all(isinstance(i, str) and ID.fullmatch(i) for i in ids):
-            raise ValueError
-        records = [p for i in ids for p in (claude_home() / "projects").glob(f"*/{i}.jsonl")]
-        for r in rows() if rows else registries():
-            if r["sessionId"] in ids:
-                found.append(r.get("cwd"))
-                proc = process(r["pid"])
-                if proc and proc[0] == str(r.get("procStart")):
-                    # Where it is even when the folder itself was moved.
-                    found.append(os.readlink(f"/proc/{int(r['pid'])}/cwd"))
-    for record in records:
-        named = folders_in(record, codex)
-        if not named:
-            raise Pause(NOWHERE)
-        found += named
-    found = {f for f in found if f}
-    if not found or not all(isinstance(f, str) and f.startswith("/") for f in found):
-        raise Pause(NOWHERE)
-    while len(_been) > 4096:
-        _been.pop(next(iter(_been)), None)
-    key = t["program"], t["id"]
-    _been[key] = _been.get(key, frozenset()) | found
-    return _been[key]
+        says = r["type"] in ("session_meta", "turn_context")
+        r = r.get("payload") if says else {}
+        if not isinstance(r, dict):
+            raise Unknown
+    if "cwd" not in r and not says:
+        return None
+    if not isinstance(r.get("cwd"), str) or not r["cwd"].startswith("/"):
+        raise Unknown
+    return r["cwd"]
+
+
+class Evidence:
+    """What the programs say of all their chats, read once for a request and
+    whole: one file of it that can't be read may be about any chat."""
+
+    def __init__(self):
+        self.got = {}
+
+    def once(self, what, read):
+        if what not in self.got:
+            self.got[what] = read()
+        return self.got[what]
+
+    def registry(self):
+        def read():
+            rows = []
+            for e in there(claude_home() / "sessions"):
+                if not e.name.endswith(".json"):
+                    continue
+                r = json.loads(whole(e.path, 1 << 20), object_pairs_hook=once)
+                host = r.get("hostSessionId") or ""
+                if e.name != f"{int(r['pid'])}.json" or not ID.fullmatch(r["sessionId"]) \
+                        or not isinstance(host, str) or not str(r["procStart"]).isdecimal():
+                    raise Unknown
+                rows.append((int(r["pid"]), str(r["procStart"]), r["sessionId"], host, r.get("cwd")))
+            return rows
+        return self.once("registry", read)
+
+    def desktop(self):
+        def read():
+            out = []
+            for a in there(desktops()):
+                for b in there(a.path) if a.is_dir() else ():
+                    for e in there(b.path) if b.is_dir() else ():
+                        if not (e.name.startswith("local_") and e.name.endswith(".json")):
+                            continue
+                        d = json.loads(whole(e.path, 16 << 20), object_pairs_hook=once)
+                        cli, prior = d.get("cliSessionId"), d.get("priorCliSessionIds")
+                        ids = [*([] if cli is None else [cli]), *([] if prior is None else prior)]
+                        if d["sessionId"] != e.name[:-5] or not isinstance(prior, (list, type(None))) or not all(
+                                isinstance(i, str) and ID.fullmatch(i) for i in ids):
+                            raise Unknown
+                        out.append((d["sessionId"], frozenset(ids), d.get("cwd"), d.get("originCwd")))
+            return out
+        return self.once("desktop", read)
+
+    def projects(self):
+        return self.once("projects", lambda: [e.path for e in there(claude_home() / "projects") if e.is_dir()])
+
+
+def where(t, seen, evidence=None):
+    """Put every folder a chat is or ever was in into `seen`, and return only when
+    everything that says so was read whole."""
+    evidence = evidence or Evidence()
+    seen.tried(codex_where if t["program"] == "codex" else claude_where, t, seen, evidence)
+    if not seen.sure or not seen.folders:
+        raise Unknown
+
+
+def claude_where(t, seen, evidence):
+    rows, known = seen.tried(evidence.registry) or [], seen.tried(evidence.desktop) or []
+    chats, desks = {t["cli"]}, {t["id"]: None} if "desktop" in t else {}
+    while True:                         # one id leads to the next
+        before = len(chats) + len(desks)
+        for d in known:
+            if d[0] in desks or d[1] & chats:
+                desks[d[0]] = d
+                chats |= d[1]
+        for _, _, sid, host, _ in rows:
+            if sid in chats or host in desks:
+                chats.add(sid)
+                if host.startswith("local_"):
+                    desks.setdefault(host, None)
+        if len(chats) + len(desks) == before:
+            break
+    seen.ids |= chats | set(desks)
+    for d in desks.values():
+        if d is None or not (d[2] or d[3]):
+            seen.sure = False           # Desktop has it, and its own record isn't there or says no folder
+            continue
+        for folder in d[2:]:
+            if folder is not None:
+                seen.add(folder)
+    running = 0
+    for pid, start, sid, _, cwd in rows:
+        if sid not in chats:
+            continue
+        seen.add(cwd)
+        proc = seen.tried(process, pid)
+        if proc and proc[0] == start:
+            running += 1
+            # Where it is, even when the folder itself was moved or is gone.
+            link = seen.tried(os.readlink, f"/proc/{pid}/cwd")
+            seen.add(link)
+            seen.add(link and link.removesuffix(" (deleted)"))
+    for sid in sorted(chats):
+        files = [f"{folder}/{sid}" for folder in seen.tried(evidence.projects) or []
+                 if seen.tried(is_there, f"{folder}/{sid}.jsonl")]
+        for file in files:
+            if not seen.tried(places_in, file + ".jsonl", seen):
+                seen.sure = False
+            seen.tried(helpers, file, seen)
+        if len(files) != 1:
+            seen.sure = False
+    # Two of what should be one: which is meant isn't known.
+    if len(desks) > 1 or running > 1:
+        seen.sure = False
+
+
+def is_there(path):
+    try:
+        os.stat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def helpers(folder, seen):
+    """What the helpers it started say, theirs included."""
+    for e in there(folder):
+        if e.is_dir():
+            seen.tried(helpers, e.path, seen)
+        elif e.name.endswith(".jsonl"):
+            seen.tried(places_in, e.path, seen)
+
+
+def codex_where(t, seen, evidence):
+    with closing(connect()) as conn:
+        has = conn.execute("SELECT 1 FROM sqlite_master WHERE name='thread_spawn_edges'").fetchone()
+        todo, done = [t["id"]], set()
+        while todo:                     # a helper is a thread of its own
+            sid = todo.pop()
+            if sid in done:
+                continue
+            done.add(sid)
+            seen.ids.add(sid)
+            for record, cwd in conn.execute("SELECT rollout_path, cwd FROM threads WHERE id=?", (sid,)):
+                seen.add(cwd)
+                if not seen.tried(places_in, record, seen, True):
+                    seen.sure = False
+                break
+            else:
+                seen.sure = False
+            if has:
+                todo += [c for c, in conn.execute(
+                    "SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id=?", (sid,))]
 
 
 def sessions():
@@ -463,7 +653,6 @@ def session(world, item, m):
 
 
 def hash_stamps(stamps):
-    import hashlib
     return hashlib.sha256(str(stamps).encode()).hexdigest()
 
 

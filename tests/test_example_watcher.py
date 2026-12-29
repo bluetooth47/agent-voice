@@ -50,7 +50,7 @@ def test_every_setting_belongs_to_one_watch_and_none_is_for_all():
     made, wanted = parts(PAGE, True), parts(DESIGN, True)
     assert set(made) == set(wanted) == set(appsettings.WATCH_KEYS)
     for key, p in made.items():
-        same = ("part", "needs", "does") if key == "quiet" else ("part", "needs", "does", "default")
+        same = ("part", "needs", "does", "default")
         assert {k: p.get(k) for k in same} == {k: wanted[key].get(k) for k in same}, key
 
 

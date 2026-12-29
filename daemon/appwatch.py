@@ -30,6 +30,9 @@ LOST = "Agent Voice: a watch can't tell what is happening. Its page shows which.
 LOST_S = 600
 #: A chat is judged by its folder, as a file in it would be.
 PLACES = ("this file is ", "the file rules do not allow")
+#: Where chats were, by id: every place of one that is watched, else the shut ones.
+PLACES_KEPT = "chat-places.json"
+UNKNOWN = "can't tell every folder this chat was in, so it isn't watched now"
 SHUT = "this chat is in a folder it may not look in"
 UNREADABLE = "Agent Voice: a list of watches can't be read."
 FIXED = {"answer": "Agent Voice: something needs your answer.",
@@ -132,50 +135,95 @@ def judge(cfg, agent, kind, by, target=None, read=None):
         except Exception:
             raise Pause("can't check the file rules")
     if kind == "session" and target:
-        why = chat_refusal(cfg, agent, spec, target, by)
+        why = Chats(cfg, agent, spec).refusal(target, by, keep=True)
         if why:
             raise Pause(why)
     return spec["watches"]["pictures"] is True
 
 
-def chat_refusal(cfg, agent, spec, target, by, known=None, rows=None):
-    """Why a chat may not be watched, "" when it may: any folder it is in is
-    judged as a file in it is. `known`: verdicts of this same request. Raises when a
-    record can't be read just now, which is no verdict."""
-    known = {} if known is None else known
-    try:
-        found = local.bounded(("folders", target["program"], target["id"]), lambda: sessions.folders(target, rows))
-    except Pause as e:
-        return str(e)
-    for folder in found:
-        if folder not in known:
-            try:
-                local.bounded(("allowed", agent, by, folder),
-                              lambda: local.path_allowed(cfg, spec, os.path.join(folder, "chat"), by))
-                known[folder] = ""
-            except Pause as e:
-                # The reason is for the page: a list that can't be read is not a folder shut.
-                known[folder] = SHUT if str(e).startswith(PLACES) else str(e)
-        if known[folder]:
-            return known[folder]
-    return ""
+class Chats:
+    """Whether a chat may be watched, for one request: every folder it is or ever
+    was in is judged as a file in it is. `Unknown` when that isn't all known, and
+    then too it may not be. A shut folder it was once seen in is written down with
+    the chat, so it counts when nothing says so any more, a restart later included."""
 
+    def __init__(self, cfg, agent, spec=None):
+        self.cfg, self.agent = cfg, agent
+        self.spec = spec or cfg.agent_by_id(agent)
+        self.evidence, self.verdicts, self.stuck = sessions.Evidence(), {}, False
 
-def may_watch(cfg, agent, by):
-    """Whether a chat may be listed or chosen; unsure is no. For one request."""
-    spec, known, read = cfg.agent_by_id(agent), {}, []
-
-    def rows():                 # on the thread that may hang, and once
-        if not read:
-            read.append(list(sessions.registries()))
-        return read[0]
-
-    def may(target):
+    def refusal(self, target, by, keep=False):
+        """"" or why not. `keep`: it is being watched, so all its places are
+        written down: a rule may shut one of them later."""
+        if self.stuck:
+            raise sessions.Unknown              # one read hangs: no other is begun
+        seen, sure = sessions.Seen(target), True
         try:
-            return not chat_refusal(cfg, agent, spec, target, by, known, rows)
+            local.bounded(("chats",), lambda: sessions.where(target, seen, self.evidence))
+        except TimeoutError:
+            self.stuck, sure = True, False
         except Exception:
-            return False
-    return may
+            sure = False
+        # Copies: a read that hangs may still be adding to them.
+        ids, now = seen.ids.copy(), seen.folders.copy()
+        kept = self.kept(ids)
+        shut = {f for f in now | kept if self.shut(f, by)}
+        new = (now if keep else shut) - kept
+        if new:
+            self.write_down(ids, new)
+        if shut:
+            return SHUT
+        if not sure:
+            raise sessions.Unknown
+        return ""
+
+    def may(self, by):
+        def ask(target):
+            try:
+                return not self.refusal(target, by)
+            except Exception:
+                return False
+        return ask
+
+    def shut(self, folder, by):
+        key = by, folder
+        if key not in self.verdicts:
+            try:
+                local.bounded(("allowed", self.agent, by, folder), lambda: local.path_allowed(
+                    self.cfg, self.spec, os.path.join(folder, "chat"), by))
+                self.verdicts[key] = False
+            except Pause as e:
+                if not str(e).startswith(PLACES):
+                    raise                       # the rules can't be read: said as that
+                self.verdicts[key] = True
+        return self.verdicts[key]
+
+    def notes(self):
+        raw = saved._read_saved(self.agent, PLACES_KEPT)
+        if raw is None:
+            return {}
+        d = json.loads(raw)
+        if not saved._sealed([PLACES_KEPT, self.agent, d["chats"]], d["seal"], saved._key()):
+            raise sessions.Unknown
+        return d["chats"]
+
+    def kept(self, ids):
+        try:
+            notes = self.notes()
+            return {f for i in ids for f in notes.get(i, ())}
+        except Exception:
+            raise sessions.Unknown from None
+
+    def write_down(self, ids, folders):
+        with saved._locked():
+            notes = self.notes()
+            for i in ids:
+                notes[i] = sorted({*notes.get(i, ()), *folders})
+            seal = saved._seal([PLACES_KEPT, self.agent, notes], saved._key())
+            if not seal:
+                raise sessions.Unknown
+            # Too big to write raises: then none may be watched, and none is forgotten.
+            saved._write_saved(self.agent, PLACES_KEPT, {"chats": notes, "seal": seal})
 
 
 #: How many are named to choose from, and how many are looked at for that.
@@ -250,7 +298,7 @@ def resolve(engine, args, may):
         return {"path": os.path.expanduser(which), "title": Path(which).name}
     if kind == "session":
         # Thousands of records, and one may lie on a drive that hangs.
-        t = local.bounded(("chats", which), lambda: choose(kind, which, sessions.sessions(), may), 20)
+        t = local.bounded(("choose",), lambda: choose(kind, which, sessions.sessions(), may), 20)
         sessions.prepare(t)
         return t
     if kind == "program":
@@ -370,11 +418,11 @@ class Engine:
             cfg = runtime.Config()
             judge(cfg, agent_id, kind, by)
             for last in (False, False, True):
-                t = resolve(self, args, may_watch(cfg, agent_id, by))
+                t = resolve(self, args, Chats(cfg, agent_id).may(by))
                 try:
                     pictures = judge(runtime.Config(), agent_id, kind, by, t)
                     break
-                except Pause:
+                except (Pause, sessions.Unknown):
                     # A chat shut in this very moment is looked for again, and is
                     # not there: the agent is not told that it was.
                     if kind != "session":
@@ -429,14 +477,14 @@ class Engine:
         if got.state != "ok":
             return False, got.why
         rows, cfg = status(agent_id)["items"], runtime.Config()
-        lines, may = [], {}
+        lines, chats = [], Chats(cfg, agent_id)
         for i in got.items:
             r = rows.get(i["id"], {})
             word = "paused" if r.get("state", "").startswith("paused") else r.get("tone", "unknown")
             # A chat is judged now, not by the last look: one it may not look at
             # any more keeps its id here and loses its name.
             shown = i["label"]
-            if i["kind"] == "session" and not may.setdefault(i["by"], may_watch(cfg, agent_id, i["by"]))(i["target"]):
+            if i["kind"] == "session" and not chats.may(i["by"])(i["target"]):
                 shown = "-"
             lines.append(f"{i['id']} {shown} {i['kind']} {word}")
         return True, "\n".join(lines) or "No watches."
@@ -613,11 +661,11 @@ class Engine:
             if str(e) != "not approved":
                 self.note(item, m, "paused", PAUSED)
             state(m, now, "paused: " + saved.plain_label(e), "problem")
-        except Exception:
+        except Exception as e:
             m.pop("hold", None)
             m.pop("changed", None)
             m.pop("free", None)
-            state(m, now, "can't tell right now", "problem")
+            state(m, now, UNKNOWN if isinstance(e, sessions.Unknown) else "can't tell right now", "problem")
             if now - m.setdefault("lost", int(now)) >= LOST_S:
                 self.note(item, m, "lost_told", LOST)
 

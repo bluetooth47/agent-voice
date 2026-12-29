@@ -121,7 +121,7 @@
      "key": "quiet",
      "label": "From, to",
      "default": [
-      "22:00",
+      "23:00",
       "07:00"
      ],
      "needs": "quietOn"

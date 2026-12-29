@@ -187,7 +187,7 @@ def turn_over():
 
 
 def api_error(error="rate_limit"):
-    return {"type": "assistant", "isApiErrorMessage": True, "error": error,
+    return {"type": "assistant", "cwd": here(), "isApiErrorMessage": True, "error": error,
             "message": {"stop_reason": "stop_sequence", "content": []}}
 
 
