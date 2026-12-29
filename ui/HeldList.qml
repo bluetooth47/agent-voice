@@ -25,6 +25,13 @@ Rectangle {
   // The report's `hold`: { state, why, limit, changes }.
   property var held: null
   signal settled()
+  // As the Application Agents page draws its boxes; off, as setup always had it.
+  property bool raised: false
+  component Words: AppText {
+    s: box.s
+    font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
+    lineHeight: box.raised ? 1.12 : 1
+  }
 
   readonly property var rows: held && Array.isArray(held.changes) ? held.changes : []
   readonly property bool first: held !== null && (held.state === "first" || held.state === "lost")
@@ -130,22 +137,21 @@ Rectangle {
   // Whether there is something to answer; `visible` is also the parent's word.
   readonly property bool wanted: rows.length > 0 || trouble !== "" || (held !== null && held.state === "lost" && plain(held.why) !== "")
   visible: wanted
-  height: wanted ? inside.implicitHeight + Style.space(30) : 0
+  height: wanted ? inside.implicitHeight + inside.y * 2 : 0
   radius: Style.cornerRadius
-  color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.05)
+  color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, raised ? 0.05 : 0.06)
   border.width: 1
-  border.color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.4)
+  border.color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, raised ? 0.4 : 0.55)
 
   Column {
     id: inside
-    x: Style.space(15)
-    y: Style.space(15)
+    x: Style.space(box.raised ? 15 : 14)
+    y: Style.space(box.raised ? 15 : 12)
     width: parent.width - x * 2
     spacing: Style.space(10)
 
-    AppText {
-      s: box.s
-      font.pixelSize: Style.font.subtitle
+    Words {
+      font.pixelSize: box.raised ? Style.font.subtitle : Style.font.body
       font.bold: true
       text: box.fresh ? "" : box.first ? "Is this what you allow your agents?"
             : box.groups.length === 1 ? "A change to " + box.groups[0].name + " is waiting for you"
@@ -153,15 +159,14 @@ Rectangle {
       Accessible.role: Accessible.Heading
       Accessible.name: text
     }
-    AppText {
-      s: box.s
+    Words {
       text: !box.held ? "" : box.fresh ? "Only the main agent, with the usual settings." : box.held.state === "first"
             ? "Agent Voice now keeps its own record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Nothing is lost."
             : box.held.state === "lost"
             ? "Agent Voice lost its record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Your settings are still there."
             : "These were not made on Agent Voice's own pages, so they don't count yet."
     }
-    AppText { s: box.s; tone: "dim"; text: box.first ? box.plain(box.held.why) : "" }
+    Words { tone: "dim"; text: box.first ? box.plain(box.held.why) : "" }
 
     Grid {
       id: grid
@@ -183,8 +188,8 @@ Rectangle {
           Flow {
             width: parent.width
             spacing: Style.space(6)
-            AppText { s: box.s; width: Math.min(implicitWidth, group.width); font.bold: true; text: group.g.name }
-            AppText { s: box.s; tone: "dim"; width: Math.min(implicitWidth, group.width); text: box.sameWord(group.g) ? "" : group.g.who }
+            Words { width: Math.min(implicitWidth, group.width); font.bold: true; text: group.g.name }
+            Words { tone: "dim"; width: Math.min(implicitWidth, group.width); text: box.sameWord(group.g) ? "" : group.g.who }
             Pill {
               text: group.g.stops ? "Not started" : group.g.trusted ? "Trusted" : ""
               tone: "alert"
@@ -196,7 +201,7 @@ Rectangle {
           }
           Repeater {
             model: group.g.lines.length
-            delegate: AppText {
+            delegate: Words {
               required property int index
               readonly property var l: group.g.lines[index] || ({ kind: "", label: "", was: "", now: "", many: [] })
               s: box.s
@@ -207,7 +212,7 @@ Rectangle {
             width: parent.width
             spacing: Style.space(14)
             TextLink {
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
               objectName: "heldConfirm:" + group.g.who
               visible: box.groups.length > 1 && box.grantsOf(group.g.rows, true).length > 0
               text: "Confirm only this"
@@ -219,7 +224,7 @@ Rectangle {
             }
             // Confirmed by its own switch, beside the whole warning.
             TextLink {
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
               objectName: "heldSwitch:" + group.g.who
               visible: group.g.rows.some(function(r) { return r.confirm !== true && r.kind !== "files" })
               text: "Read its warning first"
@@ -230,7 +235,7 @@ Rectangle {
             }
             // Approved for other files than there are now: only its card can.
             TextLink {
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
               objectName: "heldCard:" + group.g.who
               visible: group.g.rows.some(function(r) { return r.kind === "files" })
               text: "Open its card"
@@ -240,7 +245,7 @@ Rectangle {
               onActivated: box.s.goTo("appagents", group.g.who, "")
             }
             TextLink {
-              font.pixelSize: Style.font.bodySmall
+              font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
               objectName: "heldUndo:" + group.g.who
               // An agent's own limits are nothing to put back.
               visible: group.g.rows.some(function(r) { return r.kind !== "agent" })
@@ -256,14 +261,16 @@ Rectangle {
       }
     }
 
-    AppText { s: box.s; tone: "alert"; text: box.trouble; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+    Words { tone: "alert"; text: box.trouble; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
     Flow {
       width: parent.width
       spacing: Style.space(12)
       visible: box.rows.length > 0
       AppButton {
         id: all
-        primary: true
+        primary: box.raised
+        dressed: box.raised
+        selected: !box.raised
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
         width: Math.min(implicitWidth, parent.width)
@@ -276,14 +283,13 @@ Rectangle {
         fontFamily: box.s.fontFamily
         onClicked: box.send("confirm", box.rows)
       }
-      AppText {
-        s: box.s
+      Words {
         width: Math.min(implicitWidth, parent.width)
         height: Math.max(implicitHeight, all.visible ? all.height : 0)
         verticalAlignment: Text.AlignVCenter
         text: box.s.serviceActive ? "" : "Turn Agent Voice on first: only it can save this."
       }
     }
-    AppText { s: box.s; tone: "dim"; text: box.held && !box.fresh ? box.plain(box.held.limit) : "" }
+    Words { tone: "dim"; text: box.held && !box.fresh ? box.plain(box.held.limit) : "" }
   }
 }

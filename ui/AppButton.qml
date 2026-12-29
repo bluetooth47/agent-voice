@@ -9,11 +9,15 @@ ActionButton {
   id: button
 
   property bool primary: false
+  // Off: Omarchy's own button, for a piece that is drawn on other pages too.
+  property bool dressed: true
+  bordered: !dressed
   property color ink: Commons.Color.foreground
 
   foreground: primary ? Commons.Color.background : ink
   Rectangle {
     z: -1
+    visible: button.dressed
     anchors.fill: parent
     radius: Style.cornerRadius
     color: button.primary ? button.accent : Commons.Color.background

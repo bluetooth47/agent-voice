@@ -1113,7 +1113,8 @@ Column {
     page.settled = page.settled + 1
   }
   // `approval` is what Approve froze, for a `start` that ends in writing it.
-  function change(id, request, approval) {
+  // `about`: the setting it is of, { item, key }, handed back with the answer.
+  function change(id, request, approval, about) {
     if (!validId(id)) return
     var row = page.rowOf(id)
     var no = page.changeRefusal()
@@ -1126,7 +1127,7 @@ Column {
     // Another agent's refusal stays until it is seen there.
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.heard = null
-    page.changing = { id: id, request: request, approval: approval || null, state: row.state }
+    page.changing = { id: id, request: request, approval: approval || null, state: row.state, about: about || null }
     changer.job = page.changing
     changer.code = -1
     changer.line = JSON.stringify(request) + "\n"
@@ -1148,12 +1149,12 @@ Column {
     if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string"
         && (d.undo === null || (typeof d.undo === "object" && ["set", "restore"].indexOf(d.undo.op) >= 0))) {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
-      else page.showSaved(j.id, d.said, d.undo)
+      else page.showSaved(j.id, d.said, d.undo, j.about)
     } else if (d && d.code === "loosens" && page.job !== null) {
       refuseChange(j.id, "Nothing was changed: a revoke was asked for meanwhile.", "failed")
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
       // `why` is drawn whole: it can end in what else stops with a yes.
-      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state,
+      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state, about: j.about || null,
                       why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
       if (j.id !== page.chosen) page.keepWords("Not saved yet for " + page.nameOf(j.id) + ": it asks you a second time first. Go back to it to answer.")
       page.settled = page.settled + 1
@@ -1165,9 +1166,9 @@ Column {
     }
     page.refresh()
   }
-  function showSaved(id, said, undo) {
+  function showSaved(id, said, undo, about) {
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
-    page.done = { id: id, said: plain(said) || "Saved.", undo: undo || null }
+    page.done = { id: id, said: plain(said) || "Saved.", undo: undo || null, about: about || null }
   }
   // What each loosened setting was and would be, worded from its own settings
   // file. No `now` is a setting its new page no longer has, never an empty value.
@@ -1192,14 +1193,15 @@ Column {
   function confirmAsked() {
     var q = page.asking
     if (q === null) return
+    // Answered once, whatever comes of it.
+    page.asking = null
     var r = page.rowOf(q.id)
     // Approved, revoked or changed since: it was asked of another state.
     if (r === null || r.state !== q.state) {
-      page.asking = null
       refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
-    } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval)
+    } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval, q.about)
   }
-  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null) }
+  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null, page.done.about) }
   Timer {
     id: changeLimit
     interval: page.changeLimitMs
@@ -1305,6 +1307,7 @@ Column {
     words: heldList.done
     HeldList {
       id: heldList
+      raised: true
       s: page.s
       held: page.report !== null && page.report.hold ? page.report.hold : null
       onSettled: { page.s.store.reload(); soon.restart() }
@@ -1524,8 +1527,8 @@ Column {
     readonly property var a: page.agent !== null ? page.agent : ({ id: "", name: "", state: "refused", why: "", links: [], did: [], asks: null, backend: null })
     readonly property string choiceWord: page.choiceState(a)
     readonly property bool approved: a.state === "approved"
-    readonly property var question: page.asking === null || page.asking.id !== a.id ? null
-        : { words: page.asking.why, rows: page.asking.rows,
+    readonly property var question: page.asking === null || page.asking.id !== a.id || page.asking.request.fingerprint !== a.fingerprint ? null
+        : { about: page.asking.about || null, words: page.asking.why, rows: page.asking.rows,
             confirmText: page.asking.request.op === "reset" ? "Start again" : page.asking.approval ? "Approve anyway" : "Change it anyway" }
     objectName: "app-agent-" + a.id
     width: parent.width
@@ -1651,6 +1654,7 @@ Column {
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
       telling: teller.running
+      doneAbout: page.done !== null && page.done.id === agentBox.a.id ? page.done.about || null : null
       canUndo: page.done !== null && page.done.id === agentBox.a.id && page.done.undo !== null
       onUndoWanted: page.undoDone()
       question: agentBox.question
@@ -1660,14 +1664,14 @@ Column {
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
         if (item !== "") r.item = item
-        page.change(agentBox.a.id, r, null)
+        page.change(agentBox.a.id, r, null, sections.about())
       }
       onActed: function(does, item) {
         var r = { op: "do", fingerprint: agentBox.a.fingerprint, does: does }
         if (item !== "") r.item = item
-        page.change(agentBox.a.id, r, null)
+        page.change(agentBox.a.id, r, null, sections.about())
       }
-      onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null) }
+      onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null, sections.about()) }
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
       onLost: function(id, labels) {
@@ -1953,7 +1957,8 @@ Column {
   }
   function fmtExcluded(v) {
     var on = v === true || (v !== null && typeof v === "object")
-    return on ? "refuses secret paths (a built-in list, plus its own ignore file)" : "no excluded paths"
+    // Its own file only where the manifest names one.
+    return !on ? "no excluded paths" : "refuses secret paths (a built-in list" + (v !== true && plain(v.ignoreFile) !== "" ? ", plus its own ignore file" : "") + ")"
   }
   function fmtReply(v) {
     if (!v || typeof v !== "object") return ""
@@ -1977,7 +1982,7 @@ Column {
       ["Watches", page.fmtWatches(a.manifest), w ? page.fmtWatches(w) : null],
       ["Pictures of windows", page.fmtPictures(a.manifest), w ? page.fmtPictures(w) : null],
       ["Rules it is held to", page.fmtRules(a.settings ? a.settings.rules : []), w ? page.fmtRules(a.approvedRules) : null],
-      ["Secrets", page.fmtExcluded(k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
+      ["Secrets", page.fmtExcluded(a.manifest && a.manifest.excludedPaths ? a.manifest.excludedPaths : k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
       ["Notes", plain(k.notes), w ? plain(w.notes) || "none" : null],
       ["Replies", page.fmtReply(k.reply), w ? page.fmtReply(w.reply) : null],
       ["Suggested model", page.fmtModel(k.model), w ? page.fmtModel(w.model) : null]

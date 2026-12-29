@@ -44,7 +44,7 @@ AppNotice {
   }
 
   objectName: "heldLine"
-  size: Style.font.caption
+  raised: false
   words: held === null || mine.length === 0 ? ""
          : ["first", "lost", "new"].indexOf(held.state) >= 0
          ? (overall ? "Your agents are held back until you confirm what they may do." : "What is shown here doesn't count until you have confirmed what your agents may do.")

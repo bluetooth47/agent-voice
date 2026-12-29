@@ -1042,6 +1042,42 @@ def test_an_answer_for_an_agent_that_is_not_shown_any_more_is_said_at_the_top():
 
 
 @needs_node
+def test_an_answer_comes_back_with_the_setting_it_is_of():
+    """So a question or an Undo stands by its setting though another agent was
+    looked at meanwhile (ui/parts/SettingsSections)."""
+    about = {"item": "", "key": "limit"}
+    send = f"change('file-agent', {json.dumps(CHANGE['set']['in'])}, null, {json.dumps(about)});"
+    away = {"chosen": "watcher"}
+    assert change_js(send + _reply("set"), **away)["done"]["about"] == about
+    asked = change_js(send + _reply("set-loosens"), **away)
+    assert asked["asking"]["about"] == about
+    got = change_js(send + _reply("set-loosens") + "confirmAsked();" + _reply("set"))
+    assert got["done"]["about"] == about and got["asking"] is None
+    got = change_js(send + _reply("set") + "undoDone();")
+    assert got["changing"]["about"] == about
+    # One of no setting (Start again, Approve) carries none.
+    assert change_js(_send("reset") + _reply("reset"))["asking"]["about"] is None
+
+
+def test_the_card_says_what_approving_switches_on_and_whose_it_is():
+    """An example to say can differ from the wake phrase, and approving listens
+    for that one by default: both, and the id, are on the card."""
+    assert "Once approved, saying “" in APPROVAL and "card.a.wakePhrase" in APPROVAL and "card.page.listenOf(card.aid)" in APPROVAL
+    assert '{ label: "Id", asks: aid' in APPROVAL
+    # Folded away only once it is approved.
+    assert "readonly property bool whole: !approved || recordOpen" in APPROVAL and "visible: card.whole" in APPROVAL
+
+
+@needs_node
+def test_the_card_names_an_ignore_file_only_where_there_is_one():
+    # `asks.excludedPaths` is only yes or no; the manifest says which.
+    got = state_js("fmtExcluded(a.v)", [{"v": v} for v in ({}, {"ignoreFile": "private-paths"}, True, None, False)])
+    assert ["ignore file" in g for g in got] == [False, True, False, False, False]
+    assert ["built-in list" in g for g in got] == [True, True, True, False, False]
+    assert "page.fmtExcluded(a.manifest && a.manifest.excludedPaths ?" in SRC
+
+
+@needs_node
 def test_a_loosening_goes_through_only_with_the_token_and_its_words_are_whole():
     long = "This throws it all away. " * 30 + "Its list of watches can't be read either, so those watches will stop."
     out = {**CHANGE["reset"]["out"], "why": long, "loosens": [
@@ -1088,6 +1124,8 @@ def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
         got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
                                                        "state": "approved", "approval": None}) + "; confirmAsked();", rows=[{**_v2("file-agent"), **now}])
         assert got["runs"] == [] and got["trouble"] is not None, now
+        # And the question is spent: a refusal never leaves it there to press again.
+        assert got["asking"] is None, now
     # An answer to a change given up on is not the next one's.
     late = change_js(_send("set") + "var old = page.changing; reply('', -1);" + _send("set")
                      + f"changeReplied({json.dumps(good)}, 0, old);")
@@ -1118,7 +1156,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
     # At the top of the box, or under the setting it is about (ui/parts/PartSlot).
     assert calls == ["onConfirmed", "onQuestionConfirmed"]
     slot = scan(ROOT / "ui/parts/PartSlot.qml")
-    assert [slot.handler_of(m.start()) for m in re.finditer(r"\banswer\(true\)", slot.nocomment)] == ["onConfirmed"]
+    assert [slot.handler_of(m.start()) for m in re.finditer(r"\banswer\([^)]*true\)", slot.nocomment)] == ["onConfirmed"]
     board = scan(ROOT / "ui/parts/SettingsSections.qml")
     assert [board.handler_of(m.start()) for m in re.finditer(r"(?<!signal )\bquestionConfirmed\(", board.nocomment)] == ["function answer"]
     undos = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bundoDone\(", s.nocomment)]
@@ -1131,7 +1169,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 
 # --- what the page says about it -------------------------------------------------------------------
 
-STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
+STATE_FNS = ("fmtExcluded", "isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
              "itemList", "cardState", "valueWords", "personOnly", "heldLine", "holdState")
 
 

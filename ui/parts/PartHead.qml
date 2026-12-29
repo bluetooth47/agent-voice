@@ -78,7 +78,7 @@ Item {
   Row {
     id: mark
     objectName: "saved:" + head.slot.key
-    readonly property string said: head.slot.note !== null && !head.slot.note.bad ? head.slot.note.why.replace(/\.$/, "") : ""
+    readonly property string said: head.slot.note !== null && !head.slot.note.bad ? head.slot.note.why.split(/\.\s/)[0].replace(/\.$/, "") : ""
     readonly property bool shown: said !== "" || tardy.slow
     readonly property real natural: word.natural + (undo.visible ? undo.implicitWidth + spacing : 0)
     readonly property real wordsEnd: named.implicitWidth + (tag.visible ? tag.implicitWidth + words.spacing : 0) + words.spacing
@@ -124,7 +124,9 @@ Item {
       accessibleName: "Undo: " + head.label + ". " + mark.said
       foreground: head.s.foreground
       accent: head.s.accent
-      onActivated: head.slot.board.undo()
+      onActivated: head.slot.board.undo(head.slot.item, head.slot.key)
+      // Gone with the keyboard on it: back to the setting itself.
+      onVisibleChanged: if (!visible && activeFocus) Qt.callLater(head.slot.giveBack)
     }
   }
   // Only when it takes a while: most saves are over before it is read.

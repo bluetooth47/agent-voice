@@ -251,7 +251,12 @@ def test_the_buttons_that_confirm_are_danger_buttons():
                 anyway = path.name == "AppAskAnyway.qml" and re.match(
                     r"\s*\{ var q = anyway\.question; anyway\.question = null; anyway\.said = anyway\.page\.allowAskAnyway\(q\) \}\n",
                     s.src[m.end():])
-                if not anyway and not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
+                # Under a setting (ui/parts/PartSlot) it goes up through the board's
+                # answer(), which only sends it on to that same function, and
+                # only for the setting that was asked about.
+                slot = path.name == "PartSlot.qml" and re.match(
+                    r"\s*\{ room\.yes = true; row\.board\.answer\(row\.item, row\.key, true\) \}\n", s.src[m.end():])
+                if not anyway and not slot and not re.match(r"\s*page\.confirmAsked\(\)\n", s.src[m.end():]):
                     wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} AppConfirm doing something else")
             elif el != "DangerButton":
                 wrong.append(f"{path.relative_to(ROOT)}:{s.lineno(m.start())} on {el}")

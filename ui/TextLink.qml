@@ -31,6 +31,8 @@ Text {
   font.underline: hover.containsMouse || activeFocus
 
   activeFocusOnTab: visible && enabled
+  // Hidden, it keeps the keyboard if it had it, and must not work.
+  Keys.enabled: visible
   Keys.onReturnPressed: link.activated()
   Keys.onEnterPressed: link.activated()
   Keys.onSpacePressed: link.activated()

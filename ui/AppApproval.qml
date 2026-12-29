@@ -31,7 +31,8 @@ Card {
   readonly property var asked: {
     var all = a.asks ? page.askRows(a) : []
     function none(r) { return r.asks === "none" && !r.differs }
-    return { rows: all.filter(function(r) { return !none(r) }), none: all.filter(none).map(function(r) { return r.label.toLowerCase() }) }
+    var called = a.asks ? [{ label: "Id", asks: aid, was: "", differs: false }] : []
+    return { rows: called.concat(all.filter(function(r) { return !none(r) })), none: all.filter(none).map(function(r) { return r.label.toLowerCase() }) }
   }
   // An armed question is about the agent it was asked of.
   onAidChanged: { revoke.disarm(); remove.disarm(); tableOpen = false; recordOpen = false }
@@ -73,7 +74,9 @@ Card {
     Column {
       width: halves.two ? Math.floor((halves.width - halves.spacing) * 0.58) : halves.width
       spacing: Style.space(7)
-      // --- what it asks for, against what was approved -----------------------------------
+  AppText { s: card.s; tone: "dim"; text: card.a.state === "refused" ? "Its folder: " + card.aid : "" }
+
+  // --- what it asks for, against what was approved -----------------------------------
       AppText { s: card.s; visible: !!card.a.asks && text !== card.a.about; text: card.page.plain(card.a.job) }
       AppText {
         s: card.s
@@ -185,11 +188,17 @@ Card {
         AppText { s: card.s; tone: "dim"; text: card.canApprove ? "Approving also accepts these." : "You accepted these." }
       }
       AppLinks { page: card.page; a: card.a; visible: !card.hasEntry && card.links.length > 0 }
+      // What approving switches on beside what it asks for.
+      AppText {
+        objectName: "wakes:" + card.aid
+        s: card.s
+        text: !card.canApprove || card.page.plain(card.a.wakePhrase) === "" ? ""
+              : card.page.listenOf(card.aid) ? "Once approved, saying “" + card.a.wakePhrase + "” wakes it." : "Its wake phrase, “" + card.a.wakePhrase + "”, is not listened for."
+      }
       AppText {
         s: card.s
         tone: "dim"
-        text: !card.hasEntry && card.a.state !== "refused"
-              ? "Once approved, you choose under Access what it runs on and whether its wake phrase is listened for." : ""
+        text: !card.hasEntry && card.a.state !== "refused" ? "You can turn that off under Access, and choose there what it runs on." : ""
       }
     }
   }

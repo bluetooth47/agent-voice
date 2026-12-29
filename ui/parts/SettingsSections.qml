@@ -32,14 +32,18 @@ Column {
   // or that it is saved. Said again beside the setting it was about.
   property string trouble: ""
   property string done: ""
+  property var doneAbout: null
+  readonly property var saved: done !== "" && doneAbout ? { item: doneAbout.item, key: doneAbout.key, bad: false, why: done } : null
   // Whether the frame can put the last change back; asked for with `undoWanted`.
   property bool canUndo: false
   // The second question the frame has for this agent, or null: { words, rows,
   // confirmText }. Drawn under the setting it is about, so what is above and
   // beside it stays where it is; the frame draws it when it is about none.
+  // `about`, here and in `doneAbout`, is the { item, key } it is of: it goes out
+  // with the change and comes back with its answer, so an answer that comes
+  // after another agent was looked at still finds its setting.
   property var question: null
-  property var asked: null      // { item, key }: whose question it is
-  onQuestionChanged: if (question === null) asked = null
+  readonly property var asked: question !== null && question.about ? question.about : null
   readonly property bool saysQuestion: question !== null && asked !== null && stands(asked.item, asked.key)
   // The frame is still handing over the last thing it was told to watch.
   property bool telling: false
@@ -48,7 +52,7 @@ Column {
   readonly property bool saysTrouble: note !== null && note.bad && note.why === trouble && stands(note.item, note.key)
   // So is a save, from the moment it goes out: the frame's own line would push
   // the page down under the pointer, and let it up again.
-  readonly property bool saysDone: out !== null ? stands(out.item, out.key) : note !== null && !note.bad && note.why === done && stands(note.item, note.key)
+  readonly property bool saysDone: out !== null ? stands(out.item, out.key) : saved !== null && stands(saved.item, saved.key)
 
   // rev: of the values the control was showing when the person began.
   // item "" is the agent itself.
@@ -64,7 +68,6 @@ Column {
   signal questionCancelled()
 
   spacing: Style.space(12)
-  onDoneChanged: if (done === "" && note !== null && !note.bad) note = null
 
   // --- the file ----------------------------------------------------------------------
   readonly property string agentId: agent && agent.id ? String(agent.id) : ""
@@ -146,7 +149,7 @@ Column {
   property var picks: ({})
   property var queue: []        // { item, key, value, began }
   property var out: null        // { set, item, key, value, rev }
-  property var note: null       // { item, key, bad, why }
+  property var note: null       // { item, key, bad, why }: a refusal
   // Saves of its own, `item + "\n" + rev` -> the rev each made. What was begun
   // before one of those goes on from it; anybody else's change is not in here,
   // so the old rev goes along and the daemon refuses it.
@@ -234,21 +237,22 @@ Column {
     patience.restart()
     stopped(id, rev)
   }
-  // The last change put back: answered beside the same setting.
-  function undo() {
-    if (!canAct || note === null || note.bad) return
-    out = { set: false, item: note.item, key: note.key }
+  // Whose change is out, for the frame to hand back with the answer.
+  function about() { return out === null ? null : { item: out.item, key: out.key } }
+  // The last change put back: only by the setting it was of, and answered there.
+  function undo(id, key) {
+    if (!canAct || saved === null || saved.item !== id || saved.key !== key) return
+    out = { set: false, item: id, key: key }
     note = null
     patience.restart()
     undoWanted()
   }
-  function answer(yes) {
-    if (!saysQuestion) return
-    var a = asked
+  // The answer to the question under setting `key`, and to no other.
+  function answer(id, key, yes) {
+    if (!saysQuestion || asked.item !== id || asked.key !== key) return
     if (!yes) { questionCancelled(); return }
     if (!canAct) return
-    // What came of it is said beside the same setting.
-    out = { set: false, item: a.item, key: a.key }
+    out = { set: false, item: id, key: key }
     note = null
     patience.restart()
     questionConfirmed()
@@ -268,12 +272,10 @@ Column {
     if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
       drop()
-      if (question !== null && trouble === "") asked = { item: o.item, key: o.key }
       if (trouble !== "") note = { item: o.item, key: o.key, bad: true, why: trouble }
       return
     }
     if (o.set && !queue.some(function(q) { return q.item === o.item && q.key === o.key })) dropPick(o.item, o.key)
-    if (done !== "" && queue.length === 0) { note = { item: o.item, key: o.key, bad: false, why: done } }
     next()
   }
   // No answer at all, and no report either: longer than the frame waits.

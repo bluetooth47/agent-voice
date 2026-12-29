@@ -128,7 +128,7 @@ def test_a_picture_is_a_named_file_and_never_a_drawing():
 
 # --- between the click and the answer --------------------------------------------------------------
 
-FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "undo", "answer", "drop", "settle", "revNow", "stands")
+FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "undo", "answer", "about", "drop", "settle", "revNow", "stands")
 
 
 def board_js(body: str, agent: str = "file-agent"):
@@ -139,18 +139,21 @@ var Values = (function() {{ {VALUES}
   return {{ same: same, plain: plain }} }})();
 var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
-var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", question = null, asked = null, sent = [];
-Object.defineProperty(globalThis, "saysQuestion", {{ get: function() {{ return question !== null && asked !== null && stands(asked.item, asked.key) }} }});
+var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", question = null, doneAbout = null, sent = [];
+function derive(name, get) {{ Object.defineProperty(globalThis, name, {{ get: get }}) }}
+derive("asked", function() {{ return question !== null && question.about ? question.about : null }});
+derive("saved", function() {{ return done !== "" && doneAbout ? {{ item: doneAbout.item, key: doneAbout.key, bad: false, why: done }} : null }});
+derive("saysQuestion", function() {{ return question !== null && asked !== null && stands(asked.item, asked.key) }});
 var patience = {{ restart: function() {{}}, stop: function() {{}} }};
 // As the frame does: what it said last is gone once a change goes out.
-function changed(v, item, rev) {{ sent.push([v, item, rev]); done = ""; trouble = "" }}
+function changed(v, item, rev) {{ sent.push([v, item, rev]); done = ""; doneAbout = about(); trouble = "" }}
 var losses = [];
 function lost(id, labels) {{ losses.push([id, labels]) }}
 function acted(does, item) {{ sent.push([does, item]) }}
 function stopped(item, rev) {{ sent.push(["stop", item, rev]) }}
-function questionConfirmed() {{ sent.push(["yes"]); question = null; asked = null }}
-function questionCancelled() {{ sent.push(["no"]); question = null; asked = null }}
-function undoWanted() {{ sent.push(["undo"]); done = "" }}
+function questionConfirmed() {{ sent.push(["yes"]); doneAbout = about(); question = null }}
+function questionCancelled() {{ sent.push(["no"]); question = null }}
+function undoWanted() {{ sent.push(["undo"]); done = ""; doneAbout = about() }}
 {fns}
 var LIMIT = {{ key: "limit" }}, ANSWERS = {{ key: "answers" }};
 // The frame saved what was sent last, and the report shows it.
@@ -168,8 +171,8 @@ def test_a_pick_shows_at_once_and_stays_when_it_is_saved():
       choose(agentId, "", LIMIT, 3, null);
       var a = [shown("", LIMIT), savedValue("", "limit"), sent.length];
       done = "Saved."; save(); settle();
-      console.log(JSON.stringify([a, shown("", LIMIT), Object.keys(picks).length, note.bad, sent]));
-    """) == [[3, 5, 1], 3, 0, False, [[{"limit": 3}, "", 7]]]
+      console.log(JSON.stringify([a, shown("", LIMIT), Object.keys(picks).length, saved.key, sent]));
+    """) == [[3, 5, 1], 3, 0, "limit", [[{"limit": 3}, "", 7]]]
 
 
 @needs_node
@@ -183,12 +186,15 @@ def test_a_save_and_its_undo_are_said_beside_the_setting_all_the_way_so_nothing_
       var a = [says()];
       choose(agentId, "", LIMIT, 3, null); a.push(says());
       save(); a.push(says()); settle(); a.push(says());
-      undo(); a.push(says(), sent.length); undo(); a.push(sent.length);
-      done = "Saved."; settle(); a.push(says(), note.key);
+      // Not by a link left behind at another setting.
+      undo("", "answers"); a.push(sent.length);
+      undo("", "limit"); a.push(says(), sent.length); undo("", "limit"); a.push(sent.length);
+      done = "Saved."; settle(); a.push(says(), saved.key);
       // One that is not on the page has no place for it: the page says it.
-      note = {{ item: "", key: "gone", bad: false, why: "Saved." }}; a.push(says());
+      doneAbout = {{ item: "", key: "gone" }}; a.push(says());
+      doneAbout = null; a.push(says());
       console.log(JSON.stringify(a));
-    """) == [False, True, True, True, True, 2, 2, True, "limit", False]
+    """) == [False, True, True, True, 1, True, 2, 2, True, "limit", False, False]
     page = (BOARD.parents[2] / "pages/ApplicationAgentsPage.qml").read_text()
     assert "&& !sections.saysDone ? page.done.said" in page
     # And in the head it takes no room: it is laid over it, not in its column.
@@ -202,16 +208,18 @@ def test_a_second_question_stands_under_the_setting_it_is_about_and_its_answer_i
     assert board_js("""
       var a = [];
       choose(agentId, "", LIMIT, 9, null);
-      question = { words: "More?", rows: [], confirmText: "Yes" }; settle();
+      question = { words: "More?", about: about() }; settle();
       a.push(asked, saysQuestion, shown("", LIMIT), out);
-      answer(false); a.push(sent[sent.length - 1], out); answer(true); a.push(sent.length);
+      // An answer from any other setting is none.
+      answer("", "answers", true); answer("w", "limit", true); a.push(sent.length);
+      answer("", "limit", false); a.push(sent[sent.length - 1], out); answer("", "limit", true); a.push(sent.length);
       choose(agentId, "", LIMIT, 9, null);
-      question = { words: "More?", rows: [], confirmText: "Yes" }; settle(); answer(true);
-      a.push(sent[sent.length - 1], out.key); done = "Saved."; settle(); a.push(note.key, note.bad);
+      question = { words: "More?", about: about() }; settle(); answer("", "limit", true);
+      a.push(sent[sent.length - 1], out.key); done = "Saved."; settle(); a.push(saved.key, note);
       // One the frame asks by itself (Approve, Start again) is about no setting.
-      question = { words: "All of it?", rows: [], confirmText: "Yes" }; settle(); a.push(saysQuestion);
+      done = ""; question = { words: "All of it?", about: null }; settle(); a.push(saysQuestion);
       console.log(JSON.stringify(a));
-    """) == [{"item": "", "key": "limit"}, True, 5, None, ["no"], None, 2, ["yes"], "limit", "limit", False, False]
+    """) == [{"item": "", "key": "limit"}, True, 5, None, 1, ["no"], None, 2, ["yes"], "limit", "limit", None, False]
 
 
 @needs_node

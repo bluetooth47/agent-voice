@@ -16,6 +16,7 @@ Column {
   required property var agent
   property bool full: false
   property int size: Style.font.caption
+  readonly property real leading: size === Style.font.caption ? 1 : 1.12
   property bool open: false
   readonly property var held: agent && agent.held && typeof agent.held === "object" ? agent.held : ({})
   function words(v) { return typeof v === "string" ? v : "" }
@@ -39,6 +40,7 @@ Column {
       id: mark
       s: line.s
       font.pixelSize: line.size
+      lineHeight: line.leading
       width: implicitWidth
       tone: "alert"
       text: line.cannot ? "✕" : "▲"
@@ -46,6 +48,7 @@ Column {
     AppText {
       s: line.s
       font.pixelSize: line.size
+      lineHeight: line.leading
       width: parent.width - mark.width - parent.spacing
       text: line.topLine
     }
@@ -64,6 +67,7 @@ Column {
   AppText {
     s: line.s
     font.pixelSize: line.size
+    lineHeight: line.leading
     visible: (line.full || line.open) && text !== ""
     text: line.disclosure
   }

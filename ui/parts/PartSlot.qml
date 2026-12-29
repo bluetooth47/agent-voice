@@ -33,12 +33,14 @@ Column {
   readonly property real strength: board.faded ? 0.7 : 1
   readonly property bool canAct: board.canAct
   readonly property bool waiting: settable && board.pickOf(item, key) !== null && (board.starting || !Values.same(board.savedValue(item, key), value))
-  readonly property var note: board.note !== null && board.note.item === item && board.note.key === key ? board.note : null
+  readonly property var note: board.note !== null && board.note.item === item && board.note.key === key ? board.note
+                              : board.saved !== null && board.saved.item === item && board.saved.key === key ? board.saved : null
   // Refused: what was typed for it comes back to be put right.
   readonly property bool refused: note !== null && note.bad
 
   // It asks a second time before this one is changed.
   readonly property bool questioned: board.saysQuestion && board.asked.item === item && board.asked.key === key
+  readonly property bool sent: board.out !== null && board.out.item === item && board.out.key === key
   // Answered: the keyboard goes back to the setting, unless it has gone on.
   onQuestionedChanged: if (!questioned) Qt.callLater(row.giveBack)
   function giveBack() {
@@ -139,10 +141,12 @@ Column {
   AppText {
     objectName: "note:" + row.key
     s: row.s
-    tone: "alert"
+    tone: row.refused ? "alert" : ""
     // Saved is said in the setting's own head (PartHead), where it moves nothing.
-    text: row.refused ? "Not changed. " + row.note.why : ""
-    Accessible.role: Accessible.AlertMessage
+    // All there is to say after that, such as a path that is not there, is here.
+    text: row.note === null ? "" : row.refused ? "Not changed. " + row.note.why : more(row.note.why)
+    function more(why) { var end = why.search(/\.\s/); return end < 0 ? "" : why.slice(end + 1).trim() }
+    Accessible.role: row.refused ? Accessible.AlertMessage : Accessible.StaticText
     Accessible.name: text
   }
   StayPut {
@@ -150,7 +154,8 @@ Column {
     property bool yes: false
     s: row.s
     showing: row.questioned
-    words: !yes ? "Nothing was changed." : row.refused ? "Not changed." : "Changed."
+    // Only what Agent Voice has answered: while it is out, that it is.
+    words: !yes ? "Nothing was changed." : row.sent ? "Saving…" : row.refused ? "That was refused. Why is above." : row.note !== null ? "Changed." : "No answer came back. What shows here is what is saved."
     Loader {
       width: parent.width
       active: row.questioned
@@ -162,8 +167,8 @@ Column {
         words: row.board.question !== null ? row.board.question.words : ""
         rows: row.board.question !== null ? row.board.question.rows : []
         confirmText: row.board.question !== null ? row.board.question.confirmText : ""
-        onConfirmed: { room.yes = true; row.board.answer(true) }
-        onCancelled: { room.yes = false; row.board.answer(false) }
+        onConfirmed: { room.yes = true; row.board.answer(row.item, row.key, true) }
+        onCancelled: { room.yes = false; row.board.answer(row.item, row.key, false) }
       }
     }
   }
