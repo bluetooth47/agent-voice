@@ -1349,7 +1349,23 @@ def _set(ctx: _Ctx, req: dict) -> dict:
     before = {k: c.values[k] for k in req["values"]}
     fits = not any(misfit(parts[k], v, ctx.page) for k, v in before.items())
     return _yes(c.rev + 1, {"op": "set", "fingerprint": req["fingerprint"], "rev": c.rev + 1,
-                            "values": before} if fits else None)
+                            "values": before} if fits else None, _said(parts, before, req["values"]))
+
+
+def _said(parts: dict, before: dict, values: dict) -> str:
+    """"Saved.", and which of the places just added is not there: one slip of
+    the finger in "Never touch" protects nothing and looks as if it did. For the
+    page only; a proposal's answer says how many settings changed."""
+    gone = []
+    for k, v in values.items():
+        if parts[k]["part"] in ("path-list", "folder"):
+            had = before[k] if isinstance(before[k], list) else [before[k]]
+            gone += [p for p in (v if isinstance(v, list) else [v])
+                     if p not in had and not os.path.lexists(os.path.expanduser(p))]
+    if not gone:
+        return "Saved."
+    more = f" (and {len(gone) - 1} more)" if len(gone) > 1 else ""
+    return f"Saved. There is nothing at {plain_label(gone[0])}{more} now, so check how it is written."
 
 
 def _set_item(ctx: _Ctx, req: dict) -> dict:

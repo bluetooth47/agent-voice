@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import types
 
 import pytest
 
@@ -148,3 +149,158 @@ def test_its_own_tools_are_in_the_prompt_from_the_start(world, tmp_path, monkeyp
     why = hook.exclusion_refusal("ToolSearch", {"query": "select:x"}, hook.AppGate(
         spec=runtime.Config().agent_by_id("file-agent"), caller="=person"))
     assert "cannot be checked against excluded paths" in why
+
+
+def test_two_real_turns_show_what_the_mark_does(world, tmp_path, monkeypatch):
+    """The same launch and the same question twice. Marked, and with
+    ENABLE_TOOL_SEARCH=true in its environment: it searches at once. Unmarked:
+    it goes through ToolSearch, is refused, and never searches. The init lists
+    exactly the same tools and servers either way, and is judged good."""
+    turns = json.loads((h.FIX / "claude" / "tools" / "up-front.json").read_text())
+    marked, bare = turns["as_launched"], turns["unmarked"]
+    own = "mcp__agentvoice-app__"
+    assert marked["servers"] == {"agentvoice-app": {"alwaysLoad": True}}
+    assert bare["servers"] == {"agentvoice-app": {"alwaysLoad": None}}
+    assert marked["ENABLE_TOOL_SEARCH"] == "true"
+    assert [c["name"] for c in marked["calls"]] == [own + "index_search"] * 2
+    assert not any(r["is_error"] for r in marked["results"])
+    assert "lab-07-report.md" in marked["results"][0]["text"]
+    assert [c["name"] for c in bare["calls"]] == ["ToolSearch", "Read"]
+    assert "cannot be checked against excluded paths" in bare["results"][0]["text"]
+    for key in ("tools", "mcp_servers", "agents", "plugins", "skills", "slash_commands"):
+        assert marked["init"][key] == bare["init"][key], key
+    assert marked["tools_flag"] == bare["tools_flag"] and marked["strict"] and bare["strict"]
+    given = set(marked["init"]["tools"])
+    assert given - {own + t for t in ("index_search", "folder_list", "settings_propose")} \
+        <= set(marked["tools_flag"].split(","))
+    h.hold_everything(monkeypatch)
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+    a = cc.ClaudeCode(cwd=str(tmp_path))
+    a.named, a.caller, a.app_fingerprint = "file-agent", "=person", h.fp(world, "file-agent")
+    a.app_skill_roots = (None, None)
+    a._app_take(runtime.Config().agent_by_id("file-agent"), None)
+    assert marked["init"]["claude_code_version"] == cc.ClaudeCode.APP_RECORDED_CLI
+    assert a._init_judged(marked["init"]) == ""
+
+
+def test_a_place_that_is_not_there_is_said_when_it_is_added(world, monkeypatch):
+    """Typed as /Documents/house, "Never touch" said enforced and Saved, and the
+    lease in ~/Documents/house was found all the same (the try-out)."""
+    h.hold_everything(monkeypatch)
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+
+    def add(*places):
+        got = h.ask(world, "file-agent", "set", values={"neverTouch": list(places)},
+                    rev=h.choices(world, "file-agent").rev)
+        assert got["ok"], got
+        return got["said"]
+    assert add("~/Documents") == "Saved."
+    assert "nothing at /Documents/house now" in add("~/Documents", "/Documents/house")
+    assert add("~/Documents", "/Documents/house", "~/Pictures") == "Saved.", "said once, when added"
+    assert "(and 1 more)" in add("~/Documents", "/Documents/house", "~/Pictures", "~/a", "~/b")
+
+
+# --- a private place is answered like one that is not there -----------------------------------------
+
+LIST, SEARCH = "mcp__agentvoice-app__folder_list", "mcp__agentvoice-app__index_search"
+
+
+@pytest.fixture
+def running(world, monkeypatch):
+    """The hook of the approved agent, for the person."""
+    h.hold_everything(monkeypatch)
+    (world.home / "Documents" / "private").mkdir()
+    (world.home / "Documents" / "house").mkdir()
+    (world.home / "Documents" / "link").symlink_to(world.home / "Documents" / "private")
+    (world.home / ".ssh").mkdir()
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+    assert h.ask(world, "file-agent", "set", rev=1,
+                 values={"neverTouch": ["~/Documents/house"]})["ok"]
+    monkeypatch.setattr("sys.argv", ["permission_hook.py", "claude", "file-agent", "=person",
+                                     h.fp(world, "file-agent")])
+    monkeypatch.chdir(world.tmp)
+    return world
+
+
+PRIVATE = ("~/Documents/private", "~/Documents/private/", "~/Documents/private/deep",
+           "~/Documents/link", "~/Documents/house/../private", "~/.ssh", "~/Documents/a.kdbx",
+           "~/Documents/.env")
+
+
+def daemon_says(w, tool, args):
+    """The daemon's own words, from the same settings."""
+    import appindex
+    idx = appindex.Index(root=w.home, where=w.data / "app-index")
+    spec = runtime.Config().agent_by_id("file-agent")
+    call = types.SimpleNamespace(agent="file-agent", caller="=person", origin="", spec=spec,
+                                 rule_sets=[spec["settings"]["rules"]], take_lines=lambda n: n)
+    assert tool == LIST
+    ok, text = idx.folder_list(call, args)
+    assert ok is False
+    return text
+
+
+@pytest.mark.parametrize("place", PRIVATE)
+def test_a_private_folder_is_answered_in_the_daemons_words_for_a_missing_one(running, place):
+    """A real turn: File agent told the person "the private folder is excluded by
+    this agent's ignore file", pattern and all, and of the others that there is
+    no such folder. Mutation: leave _looked_denial out of the excluded paths."""
+    decision, why = hook.decide(LIST, {"path": place})
+    assert decision == "deny" and hook._CODE == "private-place"
+    missing = daemon_says(running, LIST, {"path": "~/Documents/nowhere"})
+    assert why == missing.replace("~/Documents/nowhere", place)
+    assert daemon_says(running, LIST, {"path": place}) == why, "the daemon refuses it as well"
+    decision, why = hook.decide(SEARCH, {"words": "walrus", "inside": place})
+    assert (decision, why) == ("deny", "No file matches “walrus”.")
+    for word in ("excluded", "ignore", "pattern", "rule", "private-paths"):
+        assert word not in why
+
+
+@pytest.mark.parametrize("place", ["~/Documents/nowhere", "~/Documents/house", "~/Documents", "~"])
+def test_any_other_place_goes_on_to_the_daemon(running, place):
+    assert hook.decide(LIST, {"path": place})[0] == "allow"
+    assert hook.decide(SEARCH, {"words": "x", "inside": place})[0] == "allow"
+
+
+def test_a_check_that_cannot_judge_says_so_and_still_refuses(running, monkeypatch):
+    """Broken lists are no missing folder: the person has to hear of them."""
+    import exclusions
+    for rule in ("too-slow", "error", exclusions.REGISTRY, ""):
+        monkeypatch.setattr(exclusions, "judge_path", lambda *a, r=rule: exclusions.Verdict(
+            False, rule=r, reason="It took too long."))
+        decision, why = hook.decide(LIST, {"path": "~/Documents"})
+        assert decision == "deny" and "no such folder" not in why, rule
+    monkeypatch.setattr(exclusions, "judge_path", lambda *a: 1 / 0)
+    decision, why = hook.decide(LIST, {"path": "~/Documents"})
+    assert decision == "deny" and "failed" in why
+
+
+def test_the_words_change_and_no_decision_does(running, monkeypatch):
+    """Every place, with each check in turn made to say why: refused before,
+    refused still. The checks themselves are untouched, so it is enough that
+    whatever one of them refuses is denied."""
+    from pathlib import Path
+    data = str(Path(running.data))
+    places = [*PRIVATE, "~/Documents/nowhere", "~/Documents", "~", "/etc", "/", "", " ", "\n",
+              "~root", "file:///etc/passwd", data, data + "/app-index", data + "/app-agents",
+              data + "/confirmed", "x" * 5000, "~/Documents/\x1b[31m"]
+    gate = hook._app_gate()
+    refused = 0
+    for tool, key in ((LIST, "path"), (SEARCH, "inside")):
+        for p in places:
+            args = {key: p, **({"words": "x"} if tool == SEARCH else {})}
+            before = (hook.trash_check(tool, args, None)[0]
+                      or hook.private_store_check(tool, args, None)[1]
+                      or hook.exclusion_refusal(tool, args, gate, None)
+                      or hook.rules_refusal(tool, args, gate, None)
+                      or hook.reach_refusal(tool, args, gate, None))
+            got = hook.decide(tool, args)[0]
+            assert got == ("deny" if before else "allow"), (tool, p, before)
+            refused += bool(before)
+    assert refused > 20
+    # Read keeps the words it had.
+    assert "no file there" in hook.decide("Read", {"file_path": str(
+        running.home / "Documents" / "private" / "x")})[1]

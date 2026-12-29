@@ -3148,7 +3148,11 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             # never `v.path` or `v.record`, which can name the file kept back.
             rule = v.rule if isinstance(v.rule, str) and v.rule else "?"
             pattern = v.pattern if isinstance(v.pattern, str) else ""
-            return f"{reason} (rule {rule}" + (f", pattern {pattern})" if pattern else ")")
+            why = f"{reason} (rule {rule}" + (f", pattern {pattern})" if pattern else ")")
+            # For where the place is; a check that could not judge says so.
+            settled = place is not None and rule not in ("too-slow", "error", "?", exclusions.REGISTRY) \
+                and not (rule == exclusions.IGNORE_FILE and not v.path)
+            return _place(why) if settled else why
         return ""
     except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
         return f"the excluded-paths check failed ({type(e).__name__}), so nothing was read"
@@ -3173,6 +3177,8 @@ _RULE_KINDS = {"Read": "read", "NotebookRead": "read", "Glob": "list", "Grep": "
 #: Agent Voice's own, which judge each thing they find in the daemon: here
 #: only that the rules can be read.
 _LOOKS_ITSELF = {APP_PREFIX + "index_search", APP_PREFIX + "folder_list"}
+#: The audit's word for a refusal the agent is told less about (audit.REASONS).
+PRIVATE_CODE = "private-place"
 #: The file tools that say something of a file that is there, or of its
 #: neighbours when it is not.
 _OPENERS = {"Read", "NotebookRead", "Edit", "MultiEdit", "NotebookEdit"}
@@ -3186,12 +3192,38 @@ def _as_the_module() -> None:
         sys.modules.setdefault("permission_hook", sys.modules[__name__])
 
 
+def _place(why: str) -> str:
+    import apprules
+    return apprules.Place(why)
+
+
+def _is_place(why) -> bool:
+    import apprules
+    return isinstance(why, apprules.Place)
+
+
 def _hides(tool_name, gate) -> bool:
     """Whether a refusal of this call must not tell a private file from one
     that is not there: a file tool of an agent that finds files only through
     Agent Voice (every one not of format 1)."""
     return (gate is not None and isinstance(gate.spec, dict) and tool_name in _OPENERS
             and gate.spec.get("format") != 1)
+
+
+def _looked_denial(tool_name, tool_input) -> tuple[str, str]:
+    """A refusal for where a place is, of a call that looks for files through
+    the daemon: denied, in the very words the daemon has for a place that is not
+    there (appindex; a test holds the two equal), with no rule, pattern or
+    list named. The audit line says which it was."""
+    global _CODE
+    _CODE = PRIVATE_CODE
+    given = tool_input if isinstance(tool_input, dict) else {}
+
+    def shown(key):
+        return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(given.get(key, "")))
+    if tool_name == APP_PREFIX + "folder_list":
+        return "deny", f"Can't list {shown('path')}: there is no such folder here."
+    return "deny", f"No file matches \u201c{shown('words')}\u201d."
 
 
 def _hidden_denial() -> tuple[str, str]:
@@ -4761,7 +4793,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
     # gets, the orders' question, a grant and the level.
     trash_why, trash_unsure = trash_check(tool_name, tool_input, cwd)
     hides = _hides(tool_name, gate)
+    looks = gate is not None and tool_name in _LOOKS_ITSELF
     if trash_why and not trash_unsure:
+        if looks:
+            return _looked_denial(tool_name, tool_input)
         return _hidden_denial() if hides else _trash_denial(trash_why)
     # What the person chose for their application agents, and the index of
     # their files: here for the same reasons, whoever asked and at every level.
@@ -4772,6 +4807,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         store = "app-agents"                # a write there is asked about, a read never
     if store_why and (gate is not None or store == "app-index"):
         if not (gate is not None and store == "?"):
+            if looks:
+                return _looked_denial(tool_name, tool_input)
             return _hidden_denial() if hides else _store_denial(store_why)
     if gate is not None:
         # Its tool by name (the person's addition, 2026-12-20), before anything
@@ -4791,6 +4828,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # caller alike, at every level, Trusted included.
         why = exclusion_refusal(tool_name, tool_input, gate, cwd)
         if why:
+            if looks and _is_place(why):
+                return _looked_denial(tool_name, tool_input)
             return _hidden_denial() if hides else _excluded_denial(why)
         # The rules the person set, the same way: they only narrow.
         why = rules_refusal(tool_name, tool_input, gate, cwd)
@@ -4803,6 +4842,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         # that names a place, at every level, before anything can allow.
         why = reach_refusal(tool_name, tool_input, gate, cwd)
         if why:
+            if looks:
+                return _looked_denial(tool_name, tool_input)
             return _hidden_denial() if hides else _reach_denial(why)
         # Where its skills are copied (SK round 1): never written by it, its
         # own copy included, whoever asked and at every level.
