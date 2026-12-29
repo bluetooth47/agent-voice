@@ -225,19 +225,22 @@ def event(kind, **more):
         f.write(json.dumps({"type": "event_msg", "payload": {"type": kind, **more}}) + "\n")
 
 
-def codex(w, title="Fix the login page"):
+def codex(w, title="Fix the login page", first="please look at why nobody can sign in"):
+    """`title`: the name it was given. Codex's own title is its first message."""
     rollout().parent.mkdir(parents=True, exist_ok=True)
     # A real one begins with this, and says where.
     rollout().write_text(json.dumps({"type": "session_meta", "payload": {"cwd": here()}}) + "\n")
     db = sqlite3.connect(codex_home() / "state_5.sqlite")
     db.execute("create table threads(id text, rollout_path text, title text, name text, "
-               "cwd text, originator text, source text, updated_at_ms integer, archived integer)")
-    db.execute("insert into threads values(?,?,?,?,?,?,?,?,0)",
-               (THREAD, str(rollout()), title, None, str(w.home), "codex-tui", "cli",
-                int(w.clock.t * 1000)))
+               "cwd text, originator text, source text, updated_at_ms integer, archived integer, "
+               "first_user_message text, created_at integer)")
+    db.execute("insert into threads values(?,?,?,?,?,?,?,?,0,?,?)",
+               (THREAD, str(rollout()), first, title, str(w.home), "codex-tui", "cli",
+                int(w.clock.t * 1000), first, int(w.clock.t)))
     db.commit()
     db.close()
     event("task_started", turn_id="t1")
+    event("user_message", message=first)
 
 
 def codex_lock():

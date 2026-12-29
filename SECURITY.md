@@ -219,6 +219,12 @@ person and for other agents asking. Codex, Gemini and Copilot enforce none
 of the rules and the endpoint adapter has no table, so an application agent
 is refused on all of them and nothing below applies to them.
 
+**Watching.** An agent that watches is judged by the file rules for a file, and for a coding chat by every folder the
+chat's records say it was in; when those can't all be read, the chat isn't there for it. A chat from a private folder might rarely
+still be named: when a place was never seen, or nothing says it any more. A Claude chat's title can say what it is
+about; the messages themselves are never shown. The title of a window that matches what was asked for goes to the agent, and
+can name a private file: no rule about places holds for it.
+
 **Held to its folders only (Antigravity).** An application agent may also run
 on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:
 bubblewrap in a unit of its own). In the box are its own chats, a scratch

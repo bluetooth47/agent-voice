@@ -5,12 +5,15 @@ import os
 import re
 import sqlite3
 import stat
+import time
+from collections import Counter
 from contextlib import closing
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
 from appsettings import plain_label
-from appwatch_local import Pause, boot, process, read, signature, stuck
+from appwatch_local import Pause, boot, process, read, signature, spellings, stuck
 
 DONE = "finished its turn"
 OLD = "had already finished its turn before this watch began"
@@ -220,7 +223,24 @@ def there(folder):
         with os.scandir(folder) as entries:
             return list(entries)
     except FileNotFoundError:
+        absent(folder)
         return []
+
+
+def absent(path):
+    """What isn't there is no evidence only when no link on the way to it leads
+    nowhere: a drive that is away may hold it."""
+    for p in (Path(path), *Path(path).parents):
+        if p.is_symlink() and not p.exists():
+            raise Unknown
+
+
+def is_folder(entry):
+    """Whether it leads to a folder. Gone, or a link to nowhere: Unknown."""
+    try:
+        return stat.S_ISDIR(entry.stat().st_mode)
+    except FileNotFoundError:
+        raise Unknown from None
 
 
 def whole(path, limit):
@@ -315,11 +335,17 @@ def place_of(line, codex):
 
 
 class Evidence:
-    """What the programs say of all their chats, read once for a request and
-    whole: one file of it that can't be read may be about any chat."""
+    """What the programs say of all their chats, read once for a request. One file
+    of it that can't be read may be about any chat: `torn`. The rest still counts."""
 
     def __init__(self):
-        self.got = {}
+        self.got, self.torn = {}, False
+
+    def tried(self, read, *args):
+        try:
+            return read(*args)
+        except Exception:
+            self.torn = True
 
     def once(self, what, read):
         if what not in self.got:
@@ -327,40 +353,42 @@ class Evidence:
         return self.got[what]
 
     def registry(self):
+        def row(e):
+            r = json.loads(whole(e.path, 1 << 20), object_pairs_hook=once)
+            host = r.get("hostSessionId") or ""
+            if e.name != f"{int(r['pid'])}.json" or not ID.fullmatch(r["sessionId"]) \
+                    or not isinstance(host, str) or not str(r["procStart"]).isdecimal():
+                raise Unknown
+            return int(r["pid"]), str(r["procStart"]), r["sessionId"], host, r.get("cwd")
+
         def read():
-            rows = []
-            for e in there(claude_home() / "sessions"):
-                if not e.name.endswith(".json"):
-                    continue
-                r = json.loads(whole(e.path, 1 << 20), object_pairs_hook=once)
-                host = r.get("hostSessionId") or ""
-                if e.name != f"{int(r['pid'])}.json" or not ID.fullmatch(r["sessionId"]) \
-                        or not isinstance(host, str) or not str(r["procStart"]).isdecimal():
-                    raise Unknown
-                rows.append((int(r["pid"]), str(r["procStart"]), r["sessionId"], host, r.get("cwd")))
-            return rows
+            found = [self.tried(row, e) for e in self.tried(there, claude_home() / "sessions") or []
+                     if e.name.endswith(".json")]
+            return [r for r in found if r]
         return self.once("registry", read)
 
     def desktop(self):
+        def one(e):
+            d = json.loads(whole(e.path, 16 << 20), object_pairs_hook=once)
+            cli, prior = d.get("cliSessionId"), d.get("priorCliSessionIds")
+            ids = [*([] if cli is None else [cli]), *([] if prior is None else prior)]
+            if d["sessionId"] != e.name[:-5] or not isinstance(prior, (list, type(None))) or not all(
+                    isinstance(i, str) and ID.fullmatch(i) for i in ids):
+                raise Unknown
+            return d["sessionId"], frozenset(ids), d.get("cwd"), d.get("originCwd")
+
         def read():
-            out = []
-            for a in there(desktops()):
-                for b in there(a.path) if a.is_dir() else ():
-                    for e in there(b.path) if b.is_dir() else ():
-                        if not (e.name.startswith("local_") and e.name.endswith(".json")):
-                            continue
-                        d = json.loads(whole(e.path, 16 << 20), object_pairs_hook=once)
-                        cli, prior = d.get("cliSessionId"), d.get("priorCliSessionIds")
-                        ids = [*([] if cli is None else [cli]), *([] if prior is None else prior)]
-                        if d["sessionId"] != e.name[:-5] or not isinstance(prior, (list, type(None))) or not all(
-                                isinstance(i, str) and ID.fullmatch(i) for i in ids):
-                            raise Unknown
-                        out.append((d["sessionId"], frozenset(ids), d.get("cwd"), d.get("originCwd")))
-            return out
+            found = [self.tried(one, e) for a in self.folders(desktops()) for b in self.folders(a)
+                     for e in self.tried(there, b) or []
+                     if e.name.startswith("local_") and e.name.endswith(".json")]
+            return [d for d in found if d]
         return self.once("desktop", read)
 
+    def folders(self, top):
+        return [e.path for e in self.tried(there, top) or [] if self.tried(is_folder, e)]
+
     def projects(self):
-        return self.once("projects", lambda: [e.path for e in there(claude_home() / "projects") if e.is_dir()])
+        return self.once("projects", lambda: self.folders(claude_home() / "projects"))
 
 
 def where(t, seen, evidence=None):
@@ -368,12 +396,16 @@ def where(t, seen, evidence=None):
     everything that says so was read whole."""
     evidence = evidence or Evidence()
     seen.tried(codex_where if t["program"] == "codex" else claude_where, t, seen, evidence)
-    if not seen.sure or not seen.folders:
+    # And where each leads: a link can be taken away, or be led elsewhere, later.
+    for folder in list(seen.folders):
+        for one in seen.tried(lambda: list(spellings(folder))) or []:
+            seen.add(one)
+    if not seen.sure or evidence.torn or not seen.folders:
         raise Unknown
 
 
 def claude_where(t, seen, evidence):
-    rows, known = seen.tried(evidence.registry) or [], seen.tried(evidence.desktop) or []
+    rows, known = evidence.registry(), evidence.desktop()
     chats, desks = {t["cli"]}, {t["id"]: None} if "desktop" in t else {}
     while True:                         # one id leads to the next
         before = len(chats) + len(desks)
@@ -409,7 +441,7 @@ def claude_where(t, seen, evidence):
             seen.add(link)
             seen.add(link and link.removesuffix(" (deleted)"))
     for sid in sorted(chats):
-        files = [f"{folder}/{sid}" for folder in seen.tried(evidence.projects) or []
+        files = [f"{folder}/{sid}" for folder in evidence.projects()
                  if seen.tried(is_there, f"{folder}/{sid}.jsonl")]
         for file in files:
             if not seen.tried(places_in, file + ".jsonl", seen):
@@ -427,13 +459,14 @@ def is_there(path):
         os.stat(path)
         return True
     except (FileNotFoundError, NotADirectoryError):
+        absent(path)
         return False
 
 
 def helpers(folder, seen):
     """What the helpers it started say, theirs included."""
     for e in there(folder):
-        if e.is_dir():
+        if seen.tried(is_folder, e):
             seen.tried(helpers, e.path, seen)
         elif e.name.endswith(".jsonl"):
             seen.tried(places_in, e.path, seen)
@@ -461,15 +494,142 @@ def codex_where(t, seen, evidence):
                     "SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id=?", (sid,))]
 
 
+# --- what a chat is called ------------------------------------------------------------------
+#
+# Never by what was said in it. Codex calls a chat by its first message, and what else
+# may do so isn't written down anywhere, so a name counts only when the chat's first
+# messages are known and it is no part of them. Any other chat goes by when it began.
+
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def bare(text):
+    return "".join(c for c in str(text).casefold() if c.isalnum())
+
+
+def is_name(name, said):
+    """Whether `name` is surely no message: `said`, the first ones, are known and
+    neither holds the other, capitals and signs aside."""
+    name, said = bare(name or ""), [bare(m) for m in said]
+    return bool(name) and any(said) and not any(m and (name in m or m in name) for m in said)
+
+
+@lru_cache(maxsize=4096)
+def named_so(name, records, codex, column):
+    """is_name against the beginning of each record. Unsure is no. Only the answer
+    is kept, not what was read. `records`: ((path, device, inode), ...)."""
+    said = [column] if column else []
+    try:
+        for path, *_ in records:
+            here = first_said(path, codex)
+            if not here:
+                return False
+            said += here
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, Unknown):
+        return False
+    return is_name(name, said)
+
+
+def beginning(path):
+    """The records a chat's file begins with: 64 KB of them, or 4 MB."""
+    for limit in (1 << 16, 1 << 22):
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        with open(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise Unknown
+            data = f.read(limit)
+        yield [json.loads(line) for line in data[:data.rfind(b"\n") + 1].splitlines() if line]
+
+
+def first_said(path, codex):
+    """What the person said in it at first."""
+    for rows in beginning(path):
+        said = []
+        for r in rows:
+            if codex:
+                p = r.get("payload") if r.get("type") == "event_msg" else None
+                got = p.get("message") if isinstance(p, dict) and p.get("type") == "user_message" else ""
+            else:
+                got = (r.get("message") or {}).get("content") if r.get("type") == "user" else ""
+            if isinstance(got, list):
+                got = " ".join(c["text"] for c in got if isinstance(c, dict) and isinstance(c.get("text"), str))
+            if isinstance(got, str) and bare(got):
+                said.append(got)
+        if said:
+            return said
+    return []
+
+
+def dated(program, at, sid):
+    """`at`: seconds, when it began; None when that isn't known."""
+    try:
+        t = time.localtime(float(at))       # None would be now
+    except (TypeError, ValueError, OverflowError, OSError):
+        return f"{program} chat, id ends {sid[-4:]}"
+    year = "" if t.tm_year == time.localtime().tm_year else f" {t.tm_year}"
+    return f"{program} chat from {t.tm_mday} {MONTHS[t.tm_mon - 1]}{year}, {t.tm_hour:02}:{t.tm_min:02}"
+
+
+def told_apart(chats):
+    """[(id, name, dated)] as {id: name}: two of the same minute get the end of their ids."""
+    names, count = {}, Counter(name for _, name, is_date in chats if is_date)
+    for sid, name, is_date in chats:
+        if is_date and count[name] > 1:
+            tails = [other[-4:] for other, n, d in chats if d and n == name]
+            name += f", id ends {sid[-4:]}" if tails.count(sid[-4:]) == 1 else f", id {sid}"
+        names[sid] = name
+    return names
+
+
+def codex_names():
+    """What Watcher calls each Codex chat: {id: name}. `threads` gives Codex's own titles."""
+    with closing(connect()) as conn:
+        have = {c[1] for c in conn.execute("PRAGMA table_info(threads)")}
+        want = [c if c in have else f"NULL AS {c}" for c in ("name", "first_user_message", "created_at")]
+        rows = conn.execute(f"SELECT id, rollout_path, {', '.join(want)} FROM threads").fetchall()
+    chats = []
+    for sid, record, name, first, at in rows:
+        if not ID.fullmatch(sid):
+            continue
+        try:
+            sure = bool(name) and first is not None and named_so(name, records_of([record]), True, first)
+        except (Pause, OSError, TypeError, ValueError):
+            sure = False
+        chats.append((sid, name if sure else dated("Codex", at or None, sid), not sure))
+    return told_apart(chats)
+
+
+def records_of(paths):
+    out = []
+    for p in paths:
+        mark = signature(p)
+        out.append((str(p), *(mark[:2] if mark else (0, 0))))
+    return tuple(out)
+
+
+def claude_name(t):
+    """(its title, or when it began; whether it is the second)."""
+    try:
+        records = records_of([transcript(i) for i in t.pop("all")])
+        if named_so(t["title"], records, False, ""):
+            return t["title"], False
+        began = [datetime.fromisoformat(r["timestamp"]).timestamp() for record in records
+                 for r in next(beginning(record[0])) if isinstance(r.get("timestamp"), str)]
+        return dated("Claude", min(began, default=None), t["id"]), True
+    except (OSError, ValueError, TypeError, AttributeError, Unknown, Pause):
+        pass
+    return dated("Claude", None, t["id"]), True
+
+
 def sessions():
     by_cli = {}
     for path in desktops().glob("*/*/local_*.json"):
         try:
             d = desktop(path)
             cli = d["cliSessionId"]
-            by_cli[cli] = dict(program="claude", id=path.stem, title=plain_label(d.get("title") or cli),
-                               cli=cli, aliases=[cli, *d.get("priorCliSessionIds", [])],
-                               desktop=str(path))
+            prior = list(d.get("priorCliSessionIds") or [])
+            by_cli[cli] = dict(program="claude", id=path.stem, title=plain_label(d.get("title") or ""),
+                               cli=cli, aliases=[cli, *prior], desktop=str(path), all=[cli, *prior])
         except (OSError, ValueError, TypeError, KeyError):
             continue
     for r in registries():
@@ -477,10 +637,11 @@ def sessions():
         host = r.get("hostSessionId") or ""
         if host.startswith("local_") and sid not in by_cli:
             continue
-        t = by_cli.setdefault(sid, dict(program="claude", id=sid, cli=sid))
+        t = by_cli.setdefault(sid, dict(program="claude", id=sid, cli=sid, all=[sid]))
         t.update(pid=int(r["pid"]), start=str(r.get("procStart")), boot=boot(), last=r.get("status"))
         if "desktop" not in t:
-            t["title"] = plain_label(r.get("name") or "") or sid
+            t["title"] = plain_label(r.get("name") or "")
+    ready = []
     for sid, t in by_cli.items():
         try:
             path = transcript(sid)
@@ -490,12 +651,18 @@ def sessions():
             t["record"] = str(path)
             if t.get("last", "idle") == "idle" and result:
                 t["already"] = mark
-            yield t
+            ready.append((t, *claude_name(t)))
         except (ValueError, OSError, KeyError, TypeError):
             continue
+    names = told_apart([(t["id"], name, is_date) for t, name, is_date in ready])
+    for t, _, _ in ready:
+        t["title"] = names[t["id"]]
+        yield t
     try:
-        for sid, path, title, alias in threads():
-            yield dict(program="codex", id=sid, title=title, aliases=[alias], record=str(path))
+        names = codex_names()
+        for sid, path, _, _ in threads():
+            if sid in names:
+                yield dict(program="codex", id=sid, title=names[sid], aliases=[], record=str(path))
     except (sqlite3.Error, OSError):
         return
 

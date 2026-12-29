@@ -9,7 +9,7 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
 
 | Kind | Found by | What it can tell |
 |---|---|---|
-| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One that is or ever was in a folder the agent may not look in is not there for it, nor is one whose record isn't whole: before its first message, cut off by a crash, or with an earlier part deleted | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
+| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its name. One that is or ever was in a folder the agent may not look in is not there for it, nor is one whose record isn't whole: before its first message, cut off by a crash, or with an earlier part deleted | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
 | `program` | process name, number, or a user service ending in `.service` | that it ended; whether it went well, where the system says so; that it uses no processor, which can also be waiting |
 | `file` | its full path, one file and not a folder | that a download arrived, or a file stopped changing for a minute, stopped growing, or is gone. Never an error or a question |
 | `window` | part of its title, or its app. The agent is told the title of the one window that fits, when three letters of it or more were asked for | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
@@ -19,6 +19,11 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
   often missed, so a session is watched as `session`, not as its window.
 - **A window's title can name a private file,** and no rule about places holds for it. When windows are among the kinds, say so
   on the page, in an `info` line.
+- **A chat from a private folder might rarely still be named,** when nothing says any more that it was there. A Claude chat's title can say
+  what it is about; the messages themselves are never shown. When chats are among the kinds, say that on the page too.
+- **What a chat is called:** a Claude chat by its title, a Codex chat by the name it was given. One without a sure name is "Codex chat from
+  28 Dec, 21:40", and it can't be found by what was said in it.
+- **The list of which folders chats were in can fill up,** after some 1,800 chats. New ones can't be watched then, and the answer says so.
 - **While the screen is locked** windows pause; the other kinds carry on.
 - **What can't be told is said:** `watch_add` answers with it, and the page shows it in place of that switch.
 - **A watch ends** when its end has been told, or the person or the agent stops it. A question or being stuck doesn't end it.

@@ -32,6 +32,10 @@ LOST_S = 600
 PLACES = ("this file is ", "the file rules do not allow")
 #: Where chats were, by id: every place of one that is watched, else the shut ones.
 PLACES_KEPT = "chat-places.json"
+#: Room left for the chats already in that list to be seen in one more place.
+ROOM = 16 * 1024
+FULL = ("No new chat can be watched: the list of which folders chats were in is full. Chats already in it still "
+        "can. Removing this agent and adding it again empties the list.")
 UNKNOWN = "can't tell every folder this chat was in, so it isn't watched now"
 SHUT = "this chat is in a folder it may not look in"
 UNREADABLE = "Agent Voice: a list of watches can't be read."
@@ -120,6 +124,12 @@ def judge(cfg, agent, kind, by, target=None, read=None):
                 isinstance(a, dict) and a.get("id") == agent for a in approvals):
             raise Pause("not approved")
         raise Pause("the approval no longer matches this agent")
+    looked = None
+    if kind == "session" and target:
+        # Before its settings and the rules are asked for: they may not be readable now,
+        # and where the chat was seen has to be written down all the same.
+        chats = Chats(cfg, agent, spec)
+        looked = chats.look(target, keep=True)
     settings = spec["settings"]
     why = settings["why"] or appagents.rules_refusal(spec["agent"], settings["rules"])
     if why:
@@ -135,7 +145,7 @@ def judge(cfg, agent, kind, by, target=None, read=None):
         except Exception:
             raise Pause("can't check the file rules")
     if kind == "session" and target:
-        why = Chats(cfg, agent, spec).refusal(target, by, keep=True)
+        why = chats.refusal(target, by, looked)
         if why:
             raise Pause(why)
     return spec["watches"]["pictures"] is True
@@ -152,9 +162,10 @@ class Chats:
         self.spec = spec or cfg.agent_by_id(agent)
         self.evidence, self.verdicts, self.stuck = sessions.Evidence(), {}, False
 
-    def refusal(self, target, by, keep=False):
-        """"" or why not. `keep`: it is being watched, so all its places are
-        written down: a rule may shut one of them later."""
+    def look(self, target, keep=False):
+        """(its ids, every place it is or was in, whether that is all). `keep`: it is
+        being watched, so all of them are written down before anything is judged:
+        a rule may shut one later, or not be readable now."""
         if self.stuck:
             raise sessions.Unknown              # one read hangs: no other is begun
         seen, sure = sessions.Seen(target), True
@@ -167,12 +178,30 @@ class Chats:
         # Copies: a read that hangs may still be adding to them.
         ids, now = seen.ids.copy(), seen.folders.copy()
         kept = self.kept(ids)
-        shut = {f for f in now | kept if self.shut(f, by)}
-        new = (now if keep else shut) - kept
-        if new:
-            self.write_down(ids, new)
-        if shut:
+        if keep:
+            self.write_down(ids, now - kept)
+        return ids, now, kept, sure
+
+    def refusal(self, target, by, looked=None):
+        """"" or why not. `looked`: what `look` gave, when it was looked at before."""
+        ids, now, kept, sure = looked or self.look(target)
+        shut, wrong = set(), None
+        for folder in now | kept:
+            try:
+                if self.shut(folder, by):
+                    shut.add(folder)
+            except Exception as e:              # can't be judged now: it counts as one to remember
+                shut.add(folder)
+                wrong = wrong or e
+                if isinstance(e, TimeoutError):
+                    self.stuck, shut = True, now | kept
+                    break
+        if not looked:
+            self.write_down(ids, shut - kept)
+        if any(self.verdicts.get((by, f)) for f in shut):
             return SHUT
+        if wrong:
+            raise wrong
         if not sure:
             raise sessions.Unknown
         return ""
@@ -210,11 +239,21 @@ class Chats:
     def kept(self, ids):
         try:
             notes = self.notes()
-            return {f for i in ids for f in notes.get(i, ())}
+            new = self.full() and not ids & notes.keys()
         except Exception:
             raise sessions.Unknown from None
+        if new:
+            raise Pause(FULL)
+        return {f for i in ids for f in notes.get(i, ())}
+
+    def full(self):
+        """Whether no chat can be added to the list of places. Chats in it go on."""
+        raw = saved._read_saved(self.agent, PLACES_KEPT)
+        return raw is not None and len(raw) > saved.BYTES_MAX - ROOM
 
     def write_down(self, ids, folders):
+        if not folders:
+            return
         with saved._locked():
             notes = self.notes()
             for i in ids:
@@ -418,7 +457,14 @@ class Engine:
             cfg = runtime.Config()
             judge(cfg, agent_id, kind, by)
             for last in (False, False, True):
-                t = resolve(self, args, Chats(cfg, agent_id).may(by))
+                chats = Chats(cfg, agent_id)
+                try:
+                    t = resolve(self, args, chats.may(by))
+                except Pause:
+                    # Said whatever was asked for, there or not: it tells nothing of a chat.
+                    if kind == "session" and chats.full():
+                        raise Pause(FULL) from None
+                    raise
                 try:
                     pictures = judge(runtime.Config(), agent_id, kind, by, t)
                     break
@@ -427,6 +473,8 @@ class Engine:
                     # not there: the agent is not told that it was.
                     if kind != "session":
                         raise
+                    if chats.full():
+                        raise Pause(FULL) from None
                     if last:
                         raise ValueError from None
                     cfg = runtime.Config()

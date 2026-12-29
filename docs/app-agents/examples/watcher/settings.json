@@ -20,6 +20,12 @@
      "key": "titles",
      "label": "A window's title can name a private file.",
      "help": "Watcher sees the title of a window you ask for. Your phone names it only if you choose that."
+    },
+    {
+     "part": "info",
+     "key": "chats",
+     "label": "A chat from a private folder might rarely still be named.",
+     "help": "A Claude chat's title can say what it is about. The messages themselves are never shown."
     }
    ]
   },

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import time
@@ -1829,7 +1830,8 @@ def private(w):
     write(w, neverTouch=["~/Documents/private"])
     yield w
     for d in (appwatch.sessions.claude_home() / "projects").glob("*"):
-        d.chmod(0o700)
+        if d.exists():
+            d.chmod(0o700)
 
 
 def ends(w):
@@ -2066,3 +2068,287 @@ def test_a_codex_helpers_folder_counts(w):
     assert "Divorce" not in listed()
     write(w, neverTouch=[])
     assert "Divorce" in listed()
+
+
+# --- the last look's four, and a full list (2026-12-29) --------------------------------------
+
+def leaves(w, p):
+    """The process that was there ends; the chat goes on in ~/Projects."""
+    p.kill(), p.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{p.pid}.json").unlink()
+    w.chat = sleeper(w)
+    registry(w, w.chat)
+
+
+def goes_there(w):
+    w.chat.kill(), w.chat.wait()
+    (appwatch.sessions.claude_home() / "sessions" / f"{w.chat.pid}.json").unlink()
+    moved(w, "its process", w.shut)
+    return w.procs[-1]
+
+
+def unwatched(w):
+    w.engine.stop("watcher", w.item, "you")
+    (w.saved / "watcher" / appwatch.PLACES_KEPT).unlink()
+
+
+WATCHED = pytest.mark.parametrize("watched", [True, False], ids=["watched", "only listed"])
+
+
+@pytest.mark.parametrize("torn_one", ["registry", "desktop"])
+@WATCHED
+def test_what_a_look_saw_is_kept_though_another_file_was_torn(private, torn_one, watched):
+    """The look saw its process in the shut folder, and somebody else's file half written."""
+    w = private
+    if not watched:
+        unwatched(w)
+    p = goes_there(w)
+    if torn_one == "registry":
+        bad = registered("77", '{"pid": 77, "sess')
+    else:
+        # Only Desktop's own good record says so, for a while.
+        leaves(w, p)
+        p = w.chat
+        desk("local_y", json.dumps({"sessionId": "local_y", "cliSessionId": SID, "cwd": w.shut}))
+        desk("local_x", '{"sessionId": "local_x", "cliSess')
+        bad = appwatch.sessions.desktops() / "a/b/local_x.json"
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    bad.unlink()
+    bad.with_name("local_y.json").unlink(missing_ok=True)
+    leaves(w, p)
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+@pytest.mark.parametrize("how,watched", [("never touch", True), ("never touch", False), ("its own choices", True)])
+def test_what_a_look_saw_is_kept_though_the_rules_could_not_be_read(private, how, watched):
+    w = private
+    if not watched:
+        unwatched(w)
+    p = goes_there(w)
+    choices = w.saved / "watcher" / "choices.json"
+    was = choices.read_bytes()
+    if how == "never touch":
+        write(w, neverTouch="not a list")
+    else:
+        choices.write_text("{")
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    if watched:
+        assert status(w.item)["state"].startswith("paused: ")
+    write(w, neverTouch=["~/Documents/private"])
+    choices.write_bytes(was)
+    leaves(w, p)
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+@pytest.mark.parametrize("then", ["removed", "led elsewhere"])
+@WATCHED
+def test_a_folder_reached_by_a_link_is_kept_as_where_it_led(private, then, watched):
+    w = private
+    link = w.home / "Projects/plain"
+    link.symlink_to(w.shut)
+    if not watched:
+        unwatched(w)
+    record({**user(), "cwd": str(link)})
+    look(w), w.engine.add("watcher", {"kind": "session"}, "you")
+    link.unlink()
+    if then == "led elsewhere":
+        link.symlink_to(w.home / "Pictures")
+    ends(w)
+    nothing_of_it(w, watched=watched)
+
+
+def away(link):
+    """A link to a drive that isn't there now."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to("/nowhere/drive/x")
+
+
+DRIVE = {
+    "a project folder": lambda w: away(appwatch.sessions.claude_home() / "projects/q"),
+    "a second record": lambda w: away(other()),
+    "the helpers' folder": lambda w: away(transcript().with_suffix("")),
+    "a folder among the helpers": lambda w: away(transcript().with_suffix("") / "subagents/deep"),
+    "a helper's record": lambda w: away(transcript().with_suffix("") / "subagents/agent-1.jsonl"),
+    "a registry file": lambda w: away(appwatch.sessions.claude_home() / "sessions/77.json"),
+    "Desktop's records": lambda w: away(appwatch.sessions.desktops()),
+    "a folder of Desktop's": lambda w: away(appwatch.sessions.desktops() / "a"),
+    "all of Desktop's": lambda w: away(appwatch.sessions.desktops().parent),
+}
+
+
+@pytest.mark.parametrize("what_is_away", DRIVE)
+def test_a_record_behind_a_link_to_a_drive_that_is_not_there(private, what_is_away):
+    DRIVE[what_is_away](private)
+    ends(private)
+    nothing_of_it(private)
+
+
+def filled(w):
+    """The list of places with as many chats as go in, those there already kept."""
+    raw = appsettings._read_saved("watcher", appwatch.PLACES_KEPT)
+    chats = json.loads(raw)["chats"] if raw else {}
+    each = ["/home/somebody/Projects/some-project-or-other"]
+    n = (appsettings.BYTES_MAX - 2000 - len(json.dumps(chats))) // (len(json.dumps(each)) + 42)
+    chats |= {f"{i:08x}-1111-4111-8111-111111111111": each for i in range(n)}
+    seal = appsettings._seal([appwatch.PLACES_KEPT, "watcher", chats], appsettings._key())
+    with appsettings._locked():
+        appsettings._write_saved("watcher", appwatch.PLACES_KEPT, {"chats": chats, "seal": seal})
+    return n
+
+
+def test_a_full_list_of_places_says_why_no_new_chat_is_watched(w):
+    """The same words for a chat that may be, one that may not and one that isn't there."""
+    shut = str(w.home / "Documents/private")
+    os.makedirs(shut)
+    write(w, neverTouch=["~/Documents/private"])
+    claude(w)
+    p = sleeper(w)
+    registry(w, p, sid=THREAD, cwd=shut)
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, user(), sid=THREAD)
+    assert filled(w) > 1500
+    said = {which: w.engine.add("watcher", {"kind": "session", "which": which}, "you")
+            for which in ("", SID, "Fix the build", THREAD, "divorce", "nothing like it")}
+    assert set(said.values()) == {(False, appwatch.FULL)}, said
+    assert "is full" in appwatch.FULL and "Remov" in appwatch.FULL and not items()
+    assert w.engine.add("watcher", {"kind": "program", "which": str(p.pid)}, "you")[0], "only chats"
+
+
+def test_a_chat_already_in_a_full_list_is_watched_on(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    filled(w)
+    assert w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
+    finish(w, p)
+    look(w), look(w)
+    assert item not in items() and told(w)
+
+
+def test_removing_the_agent_empties_the_list(w):
+    """What the refusal tells the person to do."""
+    filled(w)
+    assert appsettings.trash("watcher") == ""
+    assert appsettings._read_saved("watcher", appwatch.PLACES_KEPT) is None
+
+
+# --- a chat goes by its name or by when it began, never by what was said in it ----------------
+
+MARK = "zq7 marigold ledger"
+FIRST = f"please {MARK} and tell nobody"
+DATED = r"%s chat from \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), \d\d:\d\d"
+
+
+def began_at(w, at="2026-12-28T21:40:00+00:00", sid=SID):
+    f = transcript(sid)
+    rows = [json.loads(line) for line in f.read_text().splitlines()]
+    f.write_text("".join(json.dumps({**r, "timestamp": at}) + "\n" for r in rows))
+
+
+def claude_called(w, how):
+    """A Claude chat whose first message is FIRST, and whose title may be that too."""
+    p = sleeper(w)
+    record({**user(FIRST)}, assistant("tool_use"))
+    if how == "Desktop's title is it, cut":
+        desk("local_x", json.dumps({"sessionId": "local_x", "cliSessionId": SID, "title": FIRST[:20] + "…", "cwd": here()}))
+        registry(w, p, hostSessionId="local_x")
+    else:
+        registry(w, p, **({"name": FIRST} if how == "its name is it" else {}))
+        if how == "its title is it":
+            record({"type": "custom-title", "customTitle": FIRST.upper() + "!"})
+    began_at(w)
+
+
+def codex_called(w, how):
+    name = {"no name": None, "the name is it": FIRST, "the name is part of it": MARK, "it is part of the name": FIRST + " (2)"}
+    codex(w, name.get(how), first=FIRST)
+    if how == "the first message isn't known":
+        db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+        db.execute("update threads set name=?, first_user_message=null", (FIRST,))
+        db.commit(), db.close()
+
+
+CALLED = [("Codex", how) for how in ("no name", "the name is it", "the name is part of it", "it is part of the name",
+                                     "the first message isn't known")] + \
+         [("Claude", how) for how in ("no title", "its name is it", "its title is it", "Desktop's title is it, cut")]
+
+
+@pytest.mark.parametrize("program,how", CALLED, ids=lambda v: v)
+def test_what_was_said_first_goes_nowhere(w, monkeypatch, capfd, program, how):
+    """The list, a search for it, the answers to the person and to an agent, the stored watch, the
+    page, both notices with everything switched on, the activity, the output and every file."""
+    import io
+    import runtime
+
+    def page():
+        out = io.StringIO()
+        assert runtime.cli_app(["list", "--json", "--page"], None, out, io.StringIO()) == 0
+        return out.getvalue()
+    (codex_called if program == "Codex" else claude_called)(w, how)
+    add_ = lambda which, by="you": w.engine.add("watcher", {"kind": "session", "which": which}, by)  # noqa: E731
+    everything = [add_(which) for which in ("", MARK, FIRST, FIRST[:20], "marigold")]
+    assert all(not ok for ok, _ in everything) and not items(), "nor can it be found by it"
+    listed = everything[0][1].splitlines()[-1]
+    assert re.search(DATED % program, listed), listed
+    sid = {"Codex": THREAD, "Claude": SID}[program]
+    everything += [add_(sid), add_(sid, "theo")]
+    for item in items():
+        values(w, item, phoneText="what")
+    look(w)
+    everything += [w.engine.listing("watcher"), appwatch.status("watcher"), appsettings.items("watcher").items,
+                   page()]
+    if program == "Codex":
+        event("task_complete", turn_id="t1")
+    else:
+        record(assistant(), turn_over())
+        registry(w, w.procs[-1], "idle", **({"hostSessionId": "local_x"} if "Desktop" in how else {}))
+    look(w), look(w), look(w)
+    assert re.search(DATED % program + ": finished its turn", " ".join(filter(None, told(w)))), told(w)
+    everything += [w.run.calls, w.engine.listing("watcher"), page(), *capfd.readouterr()]
+    for f in [*w.data.rglob("*"), *w.root.rglob("*"), w.shell]:
+        if f.is_file():
+            everything.append(f.read_bytes().decode(errors="replace"))
+    spoken = [str(x) for x in everything]
+    assert sum("chat from" in x for x in spoken) > 6, "or it was looked for in the wrong places"
+    for x in spoken:
+        assert "marigold" not in x.casefold() and FIRST[:20] not in x, x[:300]
+
+
+def test_a_given_name_stays(w):
+    codex(w, "Fix the login page", first=FIRST)
+    p = claude(w, title="Fix the build")
+    assert p
+    text = w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    assert "Fix the login page" in text and "Fix the build" in text and "chat from" not in text
+    assert w.engine.add("watcher", {"kind": "session", "which": "login"}, "you")[0]
+
+
+def test_two_of_the_same_minute_are_told_apart_by_their_ids(w):
+    codex(w, None, first=FIRST)
+    db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+    for n in ("33333333-3333-3333-3333-333333333abc", "44444444-4444-4444-4444-444444444abc"):
+        db.execute("insert into threads select ?, rollout_path, title, name, cwd, originator, source, updated_at_ms, archived, "
+                   "first_user_message, created_at from threads where id=?", (n, THREAD))
+    db.commit(), db.close()
+    names = appwatch.sessions.codex_names()
+    assert len(set(names.values())) == 3 and all("chat from" in n and "id" in n for n in names.values()), names
+    text = w.engine.add("watcher", {"kind": "session"}, "you")[1]
+    assert all(n in text for n in names.values()) and "marigold" not in text
+
+
+def test_a_chat_of_another_year_says_which_and_one_of_no_date_goes_by_its_id():
+    named = appwatch.sessions.dated
+    assert re.fullmatch(r"Codex chat from \d+ \w{3} 2020, \d\d:\d\d", named("Codex", 1600000000, SID))
+    for at in (None, "x", 1e30):
+        assert named("Codex", at, SID) == "Codex chat, id ends 1111"
+
+
+def test_the_list_others_may_use_is_as_it_was(w):
+    """Codex's own titles, unchanged: only what Watcher calls a chat differs."""
+    codex(w, None, first=FIRST)
+    assert list(appwatch.sessions.threads()) == [(THREAD, rollout(), FIRST, FIRST)] == list(appwatch.sessions.threads(THREAD))
+    codex_home = appwatch.sessions.codex_home() / "state_5.sqlite"
+    db = sqlite3.connect(codex_home)
+    db.execute("update threads set name='Given'")
+    db.commit(), db.close()
+    assert list(appwatch.sessions.threads()) == [(THREAD, rollout(), "Given", FIRST)]
