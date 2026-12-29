@@ -14,6 +14,12 @@
      "add": "Watch something",
      "stop": "Stop",
      "empty": "Nothing is being watched."
+    },
+    {
+     "part": "info",
+     "key": "titles",
+     "label": "A window's title can name a private file.",
+     "help": "Watcher sees the title of a window you ask for. Your phone names it only if you choose that."
     }
    ]
   },

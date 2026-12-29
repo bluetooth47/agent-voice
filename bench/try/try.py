@@ -312,8 +312,8 @@ def lay_out(root, draft=None, mine=False):
     # does not know and will not start an application agent with.
     (home / ".local/bin/claude").symlink_to("/usr/lib/claude-code/claude")
     (home / ".config/omarchy/plugins/duaneoca.agentvoice").symlink_to(inside)
-    shutil.copytree(app / "docs/app-agents/examples/file-agent",
-                    home / ".config/agentvoice/app-agents/file-agent")
+    for name in ("file-agent", "watcher"):
+        shutil.copytree(app / "docs/app-agents/examples" / name, home / ".config/agentvoice/app-agents" / name)
     if draft is not None:
         # In place of the example when it is a new version of it. A link is copied
         # as one, and Agent Voice refuses it there.

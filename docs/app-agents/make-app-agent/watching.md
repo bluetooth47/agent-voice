@@ -12,11 +12,13 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
 | `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One in a folder the agent may not look in, or in no known folder, is not there for it | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
 | `program` | process name, number, or a user service ending in `.service` | that it ended; whether it went well, where the system says so; that it uses no processor, which can also be waiting |
 | `file` | its full path, one file and not a folder | that a download arrived, or a file stopped changing for a minute, stopped growing, or is gone. Never an error or a question |
-| `window` | part of its title, three letters or more. A title can name a private file, and the agent sees the one it asked for | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
+| `window` | part of its title, three letters or more. The agent sees that one title | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
 
 - **A window has to be given words.** Without them it can only tell that the window closed. They are read in the title,
   and with `pictures` in the window itself: its picture is read on this computer and kept nowhere; no model sees it. Small text is
   often missed, so a session is watched as `session`, not as its window.
+- **A window's title can name a private file,** and no rule about places holds for it. When windows are among the kinds, say so
+  on the page, in an `info` line.
 - **While the screen is locked** windows pause; the other kinds carry on.
 - **What can't be told is said:** `watch_add` answers with it, and the page shows it in place of that switch.
 - **A watch ends** when its end has been told, or the person or the agent stops it. A question or being stuck doesn't end it.
