@@ -6,6 +6,7 @@ import json
 import os
 import runpy
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -1092,7 +1093,7 @@ def test_one_broken_request(world, failure):
     import sys
     log = world.w.tmp / "requests"
     code = f"""
-import sys, time
+import os, sys, time
 sys.path.insert(0, {os.path.dirname(appindex.__file__)!r})
 import appindex as a
 reply = a._reply
@@ -1105,7 +1106,7 @@ def intercept(root, req, page):
             or ({failure!r} == 'all' and req['op'] == 'read')):
         if {failure!r} in ('hang', 'stop'): time.sleep(30)
         if {failure!r} == 'garbage': return {{}}
-        sys.exit(1)
+        os._exit(1)  # dies at once, with no interpreter shutdown around the read
     return reply(root, req, page)
 a._reply = intercept
 a._helper(a.Path(sys.argv[1]))
@@ -1155,6 +1156,45 @@ a._helper(a.Path(sys.argv[1]))
         return
     bad.write_text("qchangedmarker")
     assert world.built()._whole and world.on_disk("qchangedmarker")
+
+
+@pytest.mark.parametrize("way", ["error", "exit", "stdout-gone", "empty-request"])
+def test_helper_leaves_without_abort_while_stdin_is_still_read(world, way):
+    """The listen thread is inside a read of stdin, which stays open. A normal
+    interpreter exit around that read is SIGABRT and a core dump.
+    Mutation: take the os._exit out of the end of appindex._helper."""
+    code = f"""
+import ctypes, sys
+ctypes.CDLL(None).prctl(4, 0)  # PR_SET_DUMPABLE: a red run dumps no core
+sys.path.insert(0, {os.path.dirname(appindex.__file__)!r})
+import appindex as a
+def reply(root, req, page):
+    if {way!r} == 'error': raise RuntimeError('zqkvboom')
+    if {way!r} == 'exit': sys.exit(1)
+    return {{}}
+a._reply = reply
+a._helper(a.Path(sys.argv[1]))
+"""
+    p = subprocess.Popen([sys.executable, "-B", "-c", code, str(world.home)],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, bufsize=0)
+    try:
+        if way == "stdout-gone":
+            p.stdout.close()
+        p.stdin.write(appindex._frame({} if way == "empty-request" else {"op": "read"}))
+        assert p.wait(timeout=10) == (0 if way == "empty-request" else 1)
+        if way != "stdout-gone":
+            assert p.stdout.read() == b""
+        err = p.stderr.read()
+        assert b"Fatal Python error" not in err
+        expected = {"error": b"RuntimeError: zqkvboom", "exit": b"SystemExit",
+                    "stdout-gone": b"BrokenPipeError"}.get(way)
+        assert expected in err if expected else not err
+    finally:
+        p.kill()
+        p.wait()
+        for pipe in (p.stdin, p.stdout, p.stderr):
+            pipe.close()
 
 
 def test_repeated_uncertainty_after_read_purges_pending_name(world, monkeypatch):

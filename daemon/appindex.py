@@ -376,15 +376,24 @@ def _helper(root):
 
     threading.Thread(target=watch, daemon=True).start()
     threading.Thread(target=listen, daemon=True).start()
-    page = {}
-    while req := requests.get():
-        sys.stdout.buffer.write(_frame(_reply(root, req, page)))
-        sys.stdout.buffer.flush()
+    # listen is usually still inside a read of stdin here, and an interpreter that
+    # shuts down around that read aborts. So every way out is os._exit.
+    code = 1
+    try:
+        page = {}
+        while req := requests.get():
+            sys.stdout.buffer.write(_frame(_reply(root, req, page)))
+            sys.stdout.buffer.flush()
+        code = 0
+    except BaseException:
+        sys.excepthook(*sys.exc_info())
+        sys.stderr.flush()
+    finally:
+        os._exit(code)
 
 
 if __name__ == "__main__":
-    _helper(Path(sys.argv[2]))
-    sys.exit()
+    _helper(Path(sys.argv[2]))         # never returns: the imports below are not its own
 
 
 import appreport
