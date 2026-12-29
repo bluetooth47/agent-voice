@@ -72,8 +72,8 @@ None of these approves anything. There is no command that does.
 - **Listening**: "Listen for its wake phrase" on its card. Off, it is still
   there for typing, **Talk** in the popup, and linked agents.
 - **What a watching agent can still see.** It is kept from chats that are or were in a folder it may not look in, but
-  a chat from a private folder might rarely still be named, when nothing says any more that it was there. A Claude chat's title can say
-  what it is about; the messages themselves are never shown. The title of a window that matches what was asked for goes to the
+  a chat from a private folder might rarely still be named, when nothing says any more that it was there. The agent doesn't show a chat's messages, but
+  a chat's name, or a terminal's window title, can repeat words from one. The title of a window that matches what was asked for goes to the
   agent, and can name a private file. When it says that its list of folders is full, no new chat can be watched until you
   remove the agent and add it again.
 - **No terminal.** "Move this to a terminal" does not move an application

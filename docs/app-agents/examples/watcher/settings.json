@@ -25,7 +25,7 @@
      "part": "info",
      "key": "chats",
      "label": "A chat from a private folder might rarely still be named.",
-     "help": "A Claude chat's title can say what it is about. The messages themselves are never shown."
+     "help": "Watcher doesn't show a chat's messages, but its name, or a terminal's window title, can repeat words from one."
     }
    ]
   },

@@ -221,9 +221,13 @@ is refused on all of them and nothing below applies to them.
 
 **Watching.** An agent that watches is judged by the file rules for a file, and for a coding chat by every folder the
 chat's records say it was in; when those can't all be read, the chat isn't there for it. A chat from a private folder might rarely
-still be named: when a place was never seen, or nothing says it any more. A Claude chat's title can say what it is
-about; the messages themselves are never shown. The title of a window that matches what was asked for goes to the agent, and
-can name a private file: no rule about places holds for it.
+still be named: when a place was never seen, or nothing says it any more. The agent doesn't show a chat's messages,
+but a chat's name, or a terminal's window title, can repeat words from one. The title of a window that matches what was asked
+for goes to the agent, and can name a private file: no rule about places holds for it. Known limits:
+
+- A shut folder a chat was in only between two looks, and that no record names, isn't known.
+- A drive that is away and leaves a plain empty folder looks like an empty folder: a record on it isn't missed.
+- A name that Codex made up itself counts as one the chat was given.
 
 **Held to its folders only (Antigravity).** An application agent may also run
 on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:

@@ -72,7 +72,8 @@ def test_it_is_said_that_a_title_can_name_a_private_file():
     said = parts(PAGE, False)["titles"]
     assert "private file" in said["label"] and "only if you choose" in said["help"]
     said = parts(PAGE, False)["chats"]
-    assert "private folder might rarely still be named" in said["label"] and "messages themselves are never shown" in said["help"]
+    assert "private folder might rarely still be named" in said["label"] \
+        and "doesn't show a chat's messages, but" in said["help"] and "can repeat words from one" in said["help"]
 
 
 def test_its_instructions_name_only_what_it_has(world, monkeypatch):
