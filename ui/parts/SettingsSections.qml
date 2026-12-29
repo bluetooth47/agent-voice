@@ -31,7 +31,7 @@ Column {
   // What the frame says of the last change to this agent: why it was refused,
   // or that it is saved. Said again beside the setting it was about.
   property string trouble: ""
-  // `trouble` is that no clear answer came: it may have been saved.
+  // `trouble` does not say it was refused: it may have been saved.
   property bool unsure: false
   property string done: ""
   property var doneAbout: null

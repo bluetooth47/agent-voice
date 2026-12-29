@@ -1112,9 +1112,12 @@ Column {
     return page.s.serviceActive ? "" : page.offWords
   }
   function nameOf(id) { var r = page.rowOf(id); return r !== null && plain(r.name) !== "" ? plain(r.name) : id }
+  // Whether something was saved can't be told from these: `failed` is also "It
+  // was saved, but". Then `why` stands alone, with no "not saved" before it.
+  function unclear(code) { return code === "unknown" || code === "failed" }
   function refuseChange(id, why, code) {
     // Its own page is not the one that shows: said at the top, until seen.
-    if (id !== page.chosen && validId(id)) page.keepWords((code === "unknown" ? "For " : "Not saved for ") + page.nameOf(id) + ": " + String(why).slice(0, 400))
+    if (id !== page.chosen && validId(id)) page.keepWords((page.unclear(code) ? "For " : "Not saved for ") + page.nameOf(id) + ": " + String(why).slice(0, 400))
     page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
     page.settled = page.settled + 1
   }
@@ -1166,7 +1169,7 @@ Column {
       page.settled = page.settled + 1
       Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
     } else if (d && d.ok === false && plain(d.why) !== "") {
-      refuseChange(j.id, plain(d.why), plain(d.code))
+      refuseChange(j.id, plain(d.why), plain(d.code) || "unknown")
     } else {
       refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "unknown")
     }
@@ -1672,7 +1675,7 @@ Column {
       item: page.item
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
-      unsure: page.trouble !== null && page.trouble.id === agentBox.a.id && page.trouble.code === "unknown"
+      unsure: page.trouble !== null && page.trouble.id === agentBox.a.id && page.unclear(page.trouble.code)
       telling: teller.running
       doneAbout: page.done !== null && page.done.id === agentBox.a.id ? page.done.about || null : null
       canUndo: page.done !== null && page.done.id === agentBox.a.id && page.done.undo !== null

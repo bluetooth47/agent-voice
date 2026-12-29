@@ -155,7 +155,7 @@ Column {
     s: row.s
     showing: row.questioned
     // Only what Agent Voice has answered: while it is out, that it is.
-    words: !yes ? "Nothing was changed." : row.sent ? "Saving…" : row.refused ? row.note.unsure === true ? "It isn't clear whether that was saved. More is above." : "That was refused. Why is above." : row.note !== null ? "Changed." : "No answer came back. What shows here is what is saved."
+    words: !yes ? "Nothing was changed." : row.sent ? "Saving…" : row.refused ? row.note.unsure === true ? "What came of it is above." : "That was refused. Why is above." : row.note !== null ? "Changed." : "No answer came back. What shows here is what is saved."
     Loader {
       width: parent.width
       active: row.questioned

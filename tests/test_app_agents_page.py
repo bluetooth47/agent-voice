@@ -981,7 +981,7 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 
 # --- changing its settings ------------------------------------------------------------------------
 
-CHANGE_FNS = ("dropStaleQuestion", "changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
+CHANGE_FNS = ("dropStaleQuestion", "changeRefusal", "unclear", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
               "changeReplied", "showSaved", "confirmAsked", "undoDone", "nameOf")
 
 
@@ -1088,6 +1088,13 @@ def test_a_question_is_not_lost_to_another_agents_revoke():
 def test_what_is_not_known_is_never_called_not_saved():
     away = change_js(_send("set") + "reply('', -1);", chosen="watcher")["kept"]
     assert len(away) == 1 and away[0].startswith("For File agent: No clear answer") and "Not saved" not in away[0]
+    # Nor where the daemon says so itself, or that it was saved after all.
+    for why in ("No answer came back, so it may or may not be saved. Look again.", "It was saved, but it needs a look. Confirm it on this page."):
+        lost = change_js(_send("set") + "reply(" + json.dumps(json.dumps({"ok": False, "code": "failed", "why": why})) + ", 1);", chosen="watcher")
+        assert lost["kept"] == ["For File agent: " + why]
+        bare = change_js(_send("set") + "reply(" + json.dumps(json.dumps({"ok": False, "why": why})) + ", 1);")
+        assert bare["trouble"] == {"id": "file-agent", "why": why, "code": "unknown"}
+    assert "page.unclear(page.trouble.code)" in SRC
     # A refusal without its reason is no clear answer either.
     assert change_js(_send("set") + "reply('{\"ok\": false}', 1);")["trouble"]["code"] == "unknown"
 
