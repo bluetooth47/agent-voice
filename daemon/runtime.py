@@ -4786,6 +4786,10 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
         here = os.path.realpath(folder)
         installed = cfg.app_view().listing.valid()
         replaces = ""
+        if any(a.id == m["id"] and not a.ok and os.path.realpath(a.folder) != here
+               for a in cfg.app_view().listing.agents):
+            replaces = (f"there is an application agent {m['id']} already, which can't be used as it is; "
+                        "this one would take its place")
         for other in installed:
             if os.path.realpath(other.folder) == here:
                 continue

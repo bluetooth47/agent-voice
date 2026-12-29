@@ -12,7 +12,8 @@ want, such as "make me an application agent that ...". It asks a few questions, 
 page before anything is built, and lets you try it. The skill's own files are in
 [make-app-agent/](make-app-agent/SKILL.md), and can be read by any other coding agent, or by you.
 
-An agent is a small folder, `~/.config/agentvoice/app-agents/<id>/`: `manifest.json`
+An agent is a small folder, `~/.config/agentvoice/app-agents/<id>/` (under
+`$XDG_CONFIG_HOME` if you set that): `manifest.json`
 (what it is and the most it may do), `instructions.md`, usually `settings.json` (its
 page), and perhaps skills of its own. The exact format is in
 [manifest-2.schema.json](manifest-2.schema.json) and
@@ -159,7 +160,7 @@ table and is refused.
 | a key no manifest has | a typo or a field from another format: remove or rename it |
 | does not have the allowed form | the field breaks its rule in the schema (case, length, characters) |
 | the folder name is not the id | rename the folder or the `id` |
-| the id is reserved or taken | pick another `id` |
+| the id is reserved or taken | pick another `id`; a new version of an installed agent keeps its name or its wake phrase |
 | the wake phrase is taken | pick another `wakePhrase` |
 | the same job as another | make the job line say what this one does differently |
 | a tool not allowed with excluded paths | keep only `read`, `edit`, `web`, `index` and `watch`, or drop `excludedPaths` |

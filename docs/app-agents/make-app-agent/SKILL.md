@@ -21,7 +21,8 @@ None of them approves, installs or runs the agent. If `agentvoice app draw` is
 not known here, Agent Voice is older than this skill: say so and stop.
 
 DOCS below is `~/.config/omarchy/plugins/duaneoca.agentvoice/docs/app-agents`.
-Read there; never write there. A finished agent to look at is
+(Where the person keeps settings elsewhere, `$XDG_CONFIG_HOME` stands for `~/.config` here and
+below.) Read there; never write there. A finished agent to look at is
 `DOCS/examples/file-agent`. (An example whose manifest says `"manifest": 1` is the
 old format. Don't copy it.)
 
@@ -81,8 +82,7 @@ person says yes.
 label changed. Then let the person try it on copies, with the "Trying it" part of
 the same file.
 
-**10. Stop.** Ask before you copy the folder to `~/.config/agentvoice/app-agents/ID/` (the folder
-`agentvoice app list --json` names, if the person keeps settings elsewhere);
+**10. Stop.** Ask before you copy the folder to `~/.config/agentvoice/app-agents/ID/`;
 your copy may bring up a card, and that is for the person to answer. Check it once
 more there. Then tell them it is waiting on the Application Agents page. **Only the
 person approves an agent.** Don't press the button for them, edit Agent Voice's
@@ -92,7 +92,8 @@ it on the Crew map.
 ## Changing one that is there
 
 Copy its folder to `app-agent-drafts/ID/`, change the copy, and go from step 3. The
-check judges the copy as the version that replaces it. Any changed file has to be
+check judges the copy as the version that replaces it, as long as it keeps its name or its wake phrase
+(change those one at a time). Any changed file has to be
 approved again; what the person chose on the page is kept where it still fits.
 
 ## Always

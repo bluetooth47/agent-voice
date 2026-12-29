@@ -293,6 +293,9 @@ def main(argv: list[str] | None = None) -> int:
         manifest = agent.manifest
         scratch = Path(tempfile.mkdtemp(prefix=f"agentvoice-draft-{manifest['id']}."))
         lay_out(agent, scratch / "config/agentvoice/app-agents" / manifest["id"])
+        import paths
+        # What the report keeps as it is made (which Claude Code there is) stays here too.
+        paths.RUNTIME_DIR = scratch / "run" / "agentvoice"
         doc = with_samples(row_of(manifest, scratch), time.time())
         return show(scratch, doc) if args.show else pictures(scratch, doc, args.only)
     except Stop as e:

@@ -411,3 +411,28 @@ def test_the_try_out_takes_no_link_for_a_draft(tmp_path):
     done = subprocess.run([sys.executable, "-B", str(h.ROOT / "bench/try/try.py"), "--agent", str(tmp_path / "x")],
                           capture_output=True, text=True)
     assert done.returncode == 2 and "not a link" in done.stderr
+
+
+def test_a_draft_beside_a_broken_one_of_its_id_is_said(world, tmp_path):
+    shutil.copytree(h.GOOD / "file-agent", tmp_path / "drafts" / "file-agent")
+    (h.put(world, "file-agent") / "settings.json").write_text("{")
+    got = check(tmp_path / "drafts" / "file-agent")
+    assert got["ok"] and any("can't be used as it is" in w for w in got["warnings"])
+
+
+def test_a_save_folder_is_offered_its_rule_only_where_it_fits(world):
+    def free(default):
+        def page(s):
+            part = next(p for x in s["sections"] for p in x["parts"] if p["part"] == "folder")
+            part.pop("rule", None)
+            part["default"] = default
+            for x in s["sections"]:
+                x["parts"] = [p for p in x["parts"] if not str(p.get("does", "")).startswith("files.")
+                              and p["part"] != "picture"] or [part]
+        return page
+    m = json.loads((h.GOOD / "visualizer" / "manifest.json").read_text())
+    tree = next(p for c in m["changes"] if c["tool"] == "edit" for p in c["paths"])[:-3]
+    for default, offered in ((tree + "/in", True), ("~/Projects", False)):
+        got = check(h.put(world, "visualizer", page=free(default)))
+        assert got["ok"], got
+        assert any("paths.write" in s["says"] for s in got["settings"]) == offered, default

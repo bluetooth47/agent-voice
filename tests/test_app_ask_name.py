@@ -19,7 +19,7 @@ from test_app_rules_held import run_as
 
 TOOL = hook.APP_PREFIX + "ask_app"
 ODD = ("../file-agent", "./file-agent", "file-agent/", "a/b", "/etc/passwd", "~", "~/.ssh/id_rsa", "~root", ".", "..",
-       ".ssh", "File-agent", "file agent", "file-agent\n", "file-agent\x00", " file-agent", "-file", "file_agent", "ﬁle",
+       ".ssh", "File-agent", "file agent", "file-agent\n", "file-agent\x00", " file-agent", "-file", "notes.txt", "file_agent", "ﬁle",
        "file:/etc/passwd", "x" * 49, "x" * 5000, ["file-agent"], [["file-agent"]], {"to": "file-agent"}, {"id": "file-agent"})
 
 
@@ -84,7 +84,14 @@ def test_the_daemon_still_takes_only_one_it_may_ask(asking, to):  # noqa: F811
     with Asking(d) as a:
         ok, text = a(to=to)
     assert not ok, text
+    if to in ("watcher", "main", "sora", ASKER):
+        assert "may ask only" in text, "for what its manifest names, not for something else"
     assert not d.built, "nobody was started"
+
+
+def test_a_name_is_what_an_agents_id_is():
+    assert hook._AGENT_NAME.pattern == runtime._AGENT_ID.pattern
+    assert hook._AGENT_NAME.flags == runtime._AGENT_ID.flags
 
 
 def test_no_other_tool_is_judged_differently(world, monkeypatch):

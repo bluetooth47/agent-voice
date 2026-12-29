@@ -209,7 +209,8 @@ def _could(p: dict, page) -> str:
         return " (nothing starts it at that time)"
     said = [f'if {when}, add "{field}": "{name}"' for field, name, can, when in ways.get(kind, ())
             if can and name not in used and "needs" not in p
-            and (field == "does" or not _rule_needs(name, p, manifest, tools))]
+            and (field == "does" or not _rule_needs(name, p, manifest, tools))
+            and (name != "paths.write" or not folder_problem(p["default"], manifest))]
     return f" ({'; '.join(said)})" if said else ""
 
 
@@ -362,8 +363,9 @@ def _which_folder(p: dict, manifest) -> str:
         return ""
     if not trees:
         return ". An edit change has to declare a folder first, as in ~/Documents/plans/**"
+    one = trees[0][:-3] + "/saved"
     return (". It has to be a folder inside one that changes declares, not that one itself: "
-            + (f"{trees[0][:-3]}/saved fits {trees[0]}" if "*" not in trees[0][:-3] else "a folder in it"))
+            + (f"{one} fits {trees[0]}" if not folder_problem(one, manifest) else f"a folder in {trees[0][:-3]}"))
 
 
 def _watch_settings() -> str:
