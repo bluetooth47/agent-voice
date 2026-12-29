@@ -669,7 +669,7 @@ console.log(JSON.stringify(["main", "file-agent", "sora", "hazel", "gone"].map(i
 
 def poll_js(texts) -> dict:
     return run_js(f"""
-var page = {{ report: null, pollWhy: "" }};
+var page = {{ dropStaleQuestion: function() {{}}, report: null, pollWhy: "" }};
 {fns("takeListing")}
 var GOOD = JSON.stringify({{ version: 1, readable: true, why: "", folder: "/x", agents: [], refused: [] }});
 var seen = [];
@@ -712,7 +712,7 @@ def test_the_wake_check_runs_only_on_demand_and_its_result_goes_when_the_phrases
     expr = re.search(r"readonly property var wakeShown: (.*)", SRC).group(1).replace("wakeResult", "page.wakeResult").replace("wakeKey", "page.wakeKey").replace("phraseKey", "page.phraseKey")
     SHOWN_EXPR = expr
     got = run_js(f"""
-var page = {{ dropStaleQuestion: function() {{}}, phraseKey: JSON.stringify(["theo", "hazel"]), wakeResult: null, wakeKey: "" }};
+var page = {{ phraseKey: JSON.stringify(["theo", "hazel"]), wakeResult: null, wakeKey: "" }};
 var waker = {{ asked: JSON.stringify(["theo", "hazel"]), out: "" }};
 {fns("takeWake", "wakeFindings", "list", "isList")}
 page.list = list;
