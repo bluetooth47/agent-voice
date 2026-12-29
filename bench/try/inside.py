@@ -1,0 +1,78 @@
+"""What runs in the box (see try.py): this branch's daemon, the Omarchy shell
+as installed, and what systemd would do for the daemon. Ends with the shell."""
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+BOX = Path("/run/try-box")
+RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "agentvoice"
+VOICE = Path.home() / ".local/share/agentvoice"
+PAGE = '{"page": "appagents"}'
+
+
+def daemon():
+    """As the unit starts it, with lib/ standing in for the sound and speech
+    libraries: there is no microphone, no wake word and no voice."""
+    RUN.mkdir(mode=0o700, exist_ok=True)
+    with open(BOX / "daemon.log", "ab") as log:
+        return subprocess.Popen(
+            [str(VOICE / "venv/bin/python"), "-u", str(VOICE / "app/daemon/wake_listen.py"),
+             "--no-speak"],
+            env=os.environ | {"PYTHONPATH": "/opt/try/lib"}, stdin=subprocess.DEVNULL,
+            stdout=log, stderr=log)
+
+
+def end(proc):
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def shell(*args):
+    return subprocess.run(["omarchy-shell", "shell", *args], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    service = daemon()
+    with open(BOX / "shell.log", "wb") as log:
+        desk = subprocess.Popen(["quickshell", "-n", "-p", "/usr/share/omarchy/shell"],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    opened, done = False, set()
+    asked = BOX / "service"
+    while desk.poll() is None:
+        if not opened and (RUN / "pid").exists() and shell("ping"):
+            time.sleep(1.5)             # the shell answers before its plugins are read
+            opened = shell("summon", "duaneoca.agentvoice", PAGE)
+            if opened:
+                (BOX / "ready").touch()
+        for typed in sorted(Path("/run/try-host").glob("typed-*")):     # try.py ask
+            if typed.name not in done:
+                done.add(typed.name)
+                agent, _, text = typed.read_text().partition(" ")
+                subprocess.run(["agentvoice", "type", agent], input=text, text=True)
+        # The on/off switch: what bin/systemctl was asked to do.
+        try:
+            want = asked.read_text().strip()
+            asked.unlink()
+        except FileNotFoundError:
+            want = ""
+        if want in ("stop", "restart"):
+            end(service)
+        if want in ("start", "restart") and service.poll() is not None:
+            service = daemon()
+        time.sleep(0.2)
+    end(service)
+
+
+if __name__ == "__main__":
+    main()
