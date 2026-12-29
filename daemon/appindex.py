@@ -337,15 +337,17 @@ def _reply(root, req, page):
     out = dict(op=op, path=rel, stamp=stamp, status=status)
     if op == "line":
         words = [_fold(w) for w in req["words"]]
-        out["line"], most = "", 0
+        # The line that says most, a word the name doesn't hold counting first:
+        # for "lab firewall" in lab-07.md, not its title but the firewall.
+        news = {w for w in words if w not in _fold(rel)}
+        out["line"], best = "", (0, 0)
         for line in text.splitlines():
             folded = _fold(line)
-            here = [folded.find(w) for w in words if w in folded]
-            if len(here) > most:            # the first line that holds the most of them
-                most, pos = len(here), min(here)
+            here = {w for w in words if w in folded}
+            if here and (len(here & news), len(here)) > best:
+                best = len(here & news), len(here)
+                pos = min(folded.find(w) for w in here & news or here)
                 out["line"] = line[max(0, pos-40):][:160]
-                if most == len(words):
-                    break
     else:
         out["text"] = text
     return out
