@@ -74,7 +74,7 @@ def test_the_box_is_given_nothing_of_the_persons(box, tmp_path):
             or source == str(TRY)
         assert allowed, f"{option} {source} {place}"
         assert option != "--bind" or source.startswith(str(tmp_path) + "/"), source
-    for flag in ("--unshare-user", "--unshare-pid", "--unshare-ipc", "--clearenv",
+    for flag in ("--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net", "--clearenv",
                  "--die-with-parent", "--new-session"):
         assert flag in cmd
     kept = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--setenv"]
@@ -88,9 +88,10 @@ def test_an_unreadable_lock_is_told_as_unknown(box, monkeypatch):
     assert box.screen_locked() == "unknown"
 
 
-def _hyprctl(tmp_path, said):
+def _hyprctl(tmp_path, said, age=0):
     host = tmp_path / "locked"
     host.write_text(said)
+    os.utime(host, (time.time() - age,) * 2)
     script = (TRY / "bin/hyprctl").read_text().replace("/run/try-host/locked", str(host))
     return subprocess.run(["bash", "-c", script, "hyprctl", "-j", "monitors"], capture_output=True,
                           text=True)
@@ -110,19 +111,15 @@ def test_systemd_run_starts_the_index_helper_only():
     assert run("--unit=agentvoice-index-helper", "sh", "-c", "echo no").returncode == 1
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")
-def test_killed_outright_it_still_clears_up(tmp_path):
-    """kill -9 on the program: what it started ends and its folder goes."""
+def _killed(tmp_path, body, until):
+    """Run `body` with try.py as `t`, and kill -9 it once it has said a line."""
     code = f"""
 import importlib.util, os, subprocess, sys, time
 spec = importlib.util.spec_from_file_location("t", {str(TRY / "try.py")!r})
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
-folder = t.make_folder()
-pipe, _ = t.janitor(folder)
-p = subprocess.Popen(["sleep", "60"], start_new_session=True)
-os.write(pipe, f"{{p.pid}} {{t.started(p.pid)}}\\n".encode())
-open(folder[2] + "/a", "w").close()
-print(folder[2], p.pid, flush=True)
+pipe, _ = t.janitor()
+folder = t.make_folder(pipe)
+{body}
 time.sleep(60)
 """
     main = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True)
@@ -130,8 +127,66 @@ time.sleep(60)
     assert os.path.exists(path)
     os.kill(main.pid, signal.SIGKILL)
     main.wait()
-    until = time.monotonic() + 20
-    while time.monotonic() < until and (os.path.exists(path) or os.path.exists(f"/proc/{child}")):
+    end = time.monotonic() + 20
+    while time.monotonic() < end and not until(path, child):
         time.sleep(0.05)
-    assert not os.path.exists(path)
-    assert not os.path.exists(f"/proc/{child}")
+    assert until(path, child)
+
+
+def test_killed_outright_it_still_clears_up(tmp_path):
+    """kill -9: the window it had only just opened ends, and its folder goes,
+    with a folder in it that the box had made unwritable."""
+    _killed(tmp_path, """
+os.makedirs(folder / "home/shut/in"); (folder / "home/shut/in/f").touch()
+os.chmod(folder / "home/shut/in", 0o500); os.chmod(folder / "home/shut", 0)
+p = subprocess.Popen(
+    ["/usr/bin/sway", "-c", "import time; time.sleep(60)", str(folder / "conf")],
+    executable=sys.executable, start_new_session=True)
+time.sleep(0.3)
+print(folder, p.pid, flush=True)
+""", lambda path, child: not os.path.exists(path) and not os.path.exists(f"/proc/{child}"))
+
+
+def test_clearing_up_follows_no_link(box, tmp_path):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "keep").write_text("x")
+    mine.chmod(0o500)
+    r, w = os.pipe()
+    folder = box.make_folder(w)
+    (folder / "out").symlink_to(mine)
+    dev, ino, path = os.read(r, 4096).decode().split()
+    os.close(r), os.close(w)
+    assert box.clear(int(dev), int(ino), path)
+    assert not folder.exists()
+    assert mine.stat().st_mode & 0o777 == 0o500 and (mine / "keep").exists()
+    mine.chmod(0o700)
+
+
+def test_a_kept_log_is_never_what_a_link_leads_to(box, tmp_path):
+    secret = tmp_path / "secret"
+    secret.write_text("SECRET")
+    root = tmp_path / "root"
+    (root / "box").mkdir(parents=True)
+    (root / "box/daemon.log").symlink_to(secret)
+    (root / "box/other.log").symlink_to(secret)
+    os.mkfifo(root / "box/notices.log")
+    (root / "box/shell.log").write_text("fine")
+    box.keep_logs(root, tmp_path / "kept")
+    assert [f.name for f in (tmp_path / "kept").iterdir()] == ["shell.log"]
+
+
+def test_the_way_out_leads_to_one_address(box):
+    ok = box.way_out.wanted
+    end = b" HTTP/1.1\r\nHost: x\r\n\r\n"
+    assert ok(b"CONNECT api.anthropic.com:443" + end) == ("api.anthropic.com", 443)
+    for no in (b"CONNECT 127.0.0.1:631", b"CONNECT localhost:443", b"CONNECT api.anthropic.com:80",
+               b"CONNECT api.anthropic.com.evil.test:443", b"CONNECT evil.test/api.anthropic.com:443",
+               b"GET http://api.anthropic.com/", b"CONNECT :443", b""):
+        assert ok(no + end) is None, no
+    assert ok(b"CONNECT api.anthropic.com:443 HTTP/1.1") is None
+
+
+def test_an_old_lock_answer_is_no_answer(tmp_path):
+    assert _hyprctl(tmp_path, "no", age=5).returncode == 0
+    assert _hyprctl(tmp_path, "no", age=60).returncode == 1

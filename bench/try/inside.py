@@ -43,6 +43,10 @@ def shell(*args):
 
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    # The box has no network. This is the one way out of it (way_out.py).
+    subprocess.Popen(["socat", "TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr",
+                      "UNIX-CONNECT:/run/try-host/way-out"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     service = daemon()
     with open(BOX / "shell.log", "wb") as log:
         desk = subprocess.Popen(["quickshell", "-n", "-p", "/usr/share/omarchy/shell"],

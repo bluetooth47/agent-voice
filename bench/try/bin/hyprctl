@@ -2,7 +2,10 @@
 # No Hyprland in the box. The one thing answered is what Omarchy's lock check
 # asks, with what try.py last saw of the real screen: locked, not, or unknown.
 if [[ " $* " == *" monitors "* && " $* " == *" -j "* ]]; then
-  case $(cat /run/try-host/locked 2>/dev/null) in
+  file=/run/try-host/locked
+  # Written twice a second: an old one means nobody is looking any more.
+  (( $(date +%s) - $(stat -c %Y "$file" 2>/dev/null || echo 0) < 12 )) || exit 1
+  case $(cat "$file" 2>/dev/null) in
     yes) blocked='["LOCK"]' ;;
     no) blocked='[]' ;;
     *) exit 1 ;;

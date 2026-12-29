@@ -12,8 +12,12 @@ folder, desktop socket, session bus and systemd are not in it, so nothing in it
 can name them. It is given, to read only, `/usr`, a few files of `/etc`, this folder,
 and one file saying whether the real screen is locked.
 
-**What it can still reach.** The network, this machine's own ports included,
-because Claude needs it. The graphics card.
+**What it can still reach.** Claude's own address, `api.anthropic.com`, and nothing
+else: the box has no network, and `way_out.py` passes on calls to that address only. So
+this machine's own ports, other sites and downloads are out, and web pages an agent
+is asked for are refused. The graphics card. An agent in the box can read the
+short-lived token and use it at that address while it lasts, as any agent on the
+desktop can.
 
 **The sign-in.** `sign_in()` reads Claude's sign-in file and hands the box only the
 short-lived access token, through a file that exists in memory. The token that
