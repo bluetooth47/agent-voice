@@ -234,8 +234,8 @@ exit 0
 STUB
 chmod +x "$tmp/bin/omarchy-shell"
 # Other settings' Open bindings file and About's Changelog, License and
-# README (M26) open an editor and a pager: logged, never opened.
-# and so are a browser and whatever opens a file or a folder.
+# README (M26) open an editor and a pager: logged, never
+# opened, and so are a browser and whatever opens a file or a folder.
 for launcher in omarchy-launch-editor omarchy-launch-tui omarchy-launch-browser xdg-open; do
   printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %q "$*" >> %q\nexit 0\n' "$launcher" "$out.writes" \
     > "$tmp/bin/$launcher"
