@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "bar": {
+    "position": "top",
+    "background": "none",
+    "layout": {
+      "left": [],
+      "centerBegin": [],
+      "center": [{ "id": "omarchy.clock", "format": "dddd HH:mm" }],
+      "centerEnd": [],
+      "right": [
+        {
+          "id": "duaneoca.agentvoice",
+          "phrase": "theo",
+          "mainName": "Theo",
+          "engine": "vosk",
+          "model": "tiny.en",
+          "mainProgram": "claude",
+          "agentModels": { "claude": "haiku" },
+          "permissions": { "claude": "ask" },
+          "projectDir": "~/Projects/garden",
+          "speakReplies": false,
+          "chimes": false,
+          "livePartials": "off",
+          "wakeCrossCheck": false,
+          "saveChats": true
+        }
+      ]
+    }
+  },
+  "plugins": []
+}
