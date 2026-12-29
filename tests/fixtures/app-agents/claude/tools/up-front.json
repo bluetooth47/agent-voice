@@ -178,14 +178,14 @@
     "name": "mcp__agentvoice-app__index_search",
     "input": {
      "words": "lab firewall",
-     "inside": "/home/try"
+     "inside": "<home>"
     }
    },
    {
     "name": "mcp__agentvoice-app__index_search",
     "input": {
      "words": "lab report",
-     "inside": "/home/try"
+     "inside": "<home>"
     }
    }
   ],
@@ -383,7 +383,7 @@
    {
     "name": "Read",
     "input": {
-     "file_path": "/home/try/Documents/INDEX.md"
+     "file_path": "<home>/Documents/INDEX.md"
     }
    }
   ],
