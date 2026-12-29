@@ -18,6 +18,10 @@
 What the person chose on the page is added below it as "label: value", so name a setting
 by its label and say what to do with it. For a preference this sentence is all there is.
 
+Any agent with a settings page also gets `settings_propose`: when the person asks it to change one of
+its settings, it proposes the change and they answer on screen. So never tell it that it can't change
+them; tell it to propose, only when the person asks, and that nothing has changed until they say yes.
+
 Things that went wrong before:
 
 - *It was told to look with a tool it doesn't have.* It has only what `tools` brings, under the

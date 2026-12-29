@@ -21,8 +21,8 @@ SCHEMA = {
     "description": (
         "Propose a change to your own settings, when the person has just asked you for one. "
         "They see each setting before and after and say yes or no on screen; nothing changes "
-        "until they do. Use the keys and values of your settings page. Give `item` to change "
-        "the settings of one watch."),
+        "until they do. A key that isn't one is answered with the keys there are and what each "
+        "takes, so try the likeliest. Give `item`, its id, to change the settings of one watch."),
     "inputSchema": {
         "type": "object", "additionalProperties": False, "required": ["values"],
         "properties": {

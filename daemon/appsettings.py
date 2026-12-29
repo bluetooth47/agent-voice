@@ -1554,6 +1554,8 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
             return no("no-item")
         parts, had, rev = settable(ctx.page, per_item=True), one["values"], one["rev"]
         mark, label = [c.mark, got.mark], _which(one, got.items)
+    if not req["values"].keys() <= parts.keys():
+        return no("bad-value", _keys_there_are(ctx.page, parts, "item" in req))
     why = _values_problem(req["values"], parts, ctx, had)
     if why:
         return no("bad-value", why)
@@ -1591,6 +1593,25 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         return no("failed", "The key its choices are sealed with can't be read.")
     return {"ok": True, "request": request, "rows": rows, "bound": bound, "name": ctx.name,
             "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
+
+
+def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
+    """For the agent alone, which is told its settings by their labels: the keys
+    to propose with, and what each takes. From its own approved settings file."""
+    def takes(p):
+        if p["part"] in ("choice", "menu") and "options" in p:
+            return " or ".join(json.dumps(o["id"]) + f" ({o['label']})" for o in p["options"])
+        return {"switch": "true or false", "slider": f"{p.get('min')} to {p.get('max')}",
+                "number": f"{p.get('min')} to {p.get('max')}", "time-range": 'as ["23:00", "07:00"]',
+                "folder": "a path", "path-list": "a list of paths, all of them",
+                "text-list": "a list, all of it"}.get(p["part"], p["part"])
+    said = "It has no such setting" + (" for one watch" if per_item else "")
+    if parts:
+        said += ". The keys are: " + "; ".join(f"{k} = {p['label']}, {takes(p)}" for k, p in parts.items())
+    if settable(page, per_item=not per_item):
+        said += (". Others are the whole agent's: leave item out" if per_item
+                 else ". Others are kept for each watch: give item, its id from watch_list")
+    return said + "."
 
 
 def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:

@@ -80,7 +80,7 @@ def test_every_part_rule_and_action_it_names_is_one_there_is_and_none_is_missing
 def test_the_tools_it_names_are_the_ones_agents_get():
     named = set(re.findall(r"`([a-z]+_[a-z]+)`", ALL))
     words = {n for n in named if n.startswith("says_")}
-    assert named - words == set(apptools.NAMES) - {"settings_propose"}
+    assert named - words == set(apptools.NAMES)
     import appwatch
     assert words == {f"says_{k}" for k in appwatch.windows.KEYS}
 

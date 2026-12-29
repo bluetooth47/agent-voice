@@ -37,4 +37,5 @@ whole agent, or for each thing it runs" in [settings.md](settings.md).
   ask which. For a window also `says_finished`, `says_answer`, `says_error`: up to six short phrases each, as they
   would stand on the screen. Ask the person for them when they can't be guessed.
 - `watch_list`: the watches with their ids. `watch_stop`: ends one, by its id.
+- `settings_propose` with `item`, a watch's id, for "wake me only on errors for that one".
 - To repeat the limits `watch_add` answers with, and never to say something is watched when it refused.

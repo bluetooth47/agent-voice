@@ -817,3 +817,22 @@ def test_accept_has_one_caller():
              if "appsettings.accept(" in p.read_text() or "import accept" in p.read_text()]
     assert found == ["appproposals.py"]
     assert "accept" not in (daemon.parent / "bin" / "agentvoice").read_text()
+
+
+def test_an_unknown_key_is_answered_with_the_ones_there_are(talk, tmp_path):
+    """The agent is told its settings by their labels only, and those of a watch
+    not at all: without this it could never propose one."""
+    now = appsettings.read(FILE, w2.agent_now(talk.world, FILE).page,
+                           w2.agent_now(talk.world, FILE).parts.get("settings", ""))
+    finger = w2.fp(talk.world, FILE)
+    why = appsettings.propose(FILE, finger, {"most": 5})["why"]
+    assert all(f"{k} = " in why for k in now.values) and "1 to" in why and '"names"' in why
+    assert "watch_list" not in why
+    finger = w2.fp(talk.world, WATCHER)
+    why = appsettings.propose(WATCHER, finger, {"quietHours": True})["why"]
+    assert "watch_list" in why and "quietOn" not in why
+    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "you")[0]["id"]
+    why = appsettings.propose(WATCHER, finger, {"quietHours": True}, item)["why"]
+    assert all(f"{k} = " in why for k, (part, _) in appsettings.WATCH_KEYS.items() if part != "button")
+    assert '"that"' in why and "leave item out" not in why
+    assert appsettings.propose(WATCHER, finger, {"quietOn": True}, item)["ok"]
