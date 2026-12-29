@@ -3892,14 +3892,18 @@ def _file_url_path(value: str) -> str | None:
 
 
 def _watch_names(tool_name: str, tool_input: dict) -> frozenset:
-    """The arguments of a watch tool's call that are names and no places. Only
-    for a call of exactly the known arguments, each of its own type; for any
+    """The arguments of a call that name a watch, or what to watch, and are no
+    places. Only for a call of exactly the known arguments, each of its own type; for any
     other none, and all of it is judged as it stands."""
     if type(tool_input) is not dict:
         return frozenset()
     if tool_name == APP_PREFIX + "watch_stop":
         one = tool_input.get("id")
         return frozenset({"id"} if len(tool_input) == 1 and type(one) is str and _WATCH_ID.fullmatch(one) else ())
+    if tool_name == APP_PREFIX + "settings_propose":
+        one = tool_input.get("item")
+        return frozenset({"item"} if {*tool_input} == {"values", "item"} and type(one) is str
+                         and _WATCH_ID.fullmatch(one) else ())
     if tool_name != APP_PREFIX + "watch_add" or not {*tool_input} <= {"kind", "which", *_WATCH_WORDS}:
         return frozenset()
     kind, which = tool_input.get("kind"), tool_input.get("which", "")

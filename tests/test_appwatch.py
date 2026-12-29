@@ -1559,6 +1559,7 @@ def test_a_record_that_cannot_be_read_just_now_is_no_verdict(w, monkeypatch):
     monkeypatch.setattr(appwatch.sessions, "folders", busy)
     look(w)
     assert status(item)["state"] == "can't tell right now" and w.run.sent("notify-send") == []
+    assert "Fix the build" not in w.engine.add("watcher", {"kind": "session"}, "you")[1]
     assert not w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
 
 

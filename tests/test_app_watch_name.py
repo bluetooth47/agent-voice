@@ -119,12 +119,67 @@ def test_a_files_which_is_still_a_place(world, monkeypatch):
                                   {"id": "w0a1b2c3d", "path": "x"}, {"id": ["w0a1b2c3d"]}, {"which": "w0a1b2c3d"}], ids=str)
 def test_only_a_watchs_id_is_one(world, monkeypatch, call):
     run_as(world, monkeypatch, "watcher")
-    assert decide(world, STOP, call)[0] == "deny"
+    assert decide(world, STOP, call)[0] == "deny" and hook._watch_names(STOP, call) == frozenset()
+
+
+PROPOSE = hook.APP_PREFIX + "settings_propose"
+
+
+def test_a_change_to_one_watch_can_be_proposed(world, monkeypatch):
+    run_as(world, monkeypatch, "watcher")
+    call = {"values": {"finished": False}, "item": "w0a1b2c3d"}
+    assert decide(world, PROPOSE, call) == ("allow", "")
+    before(monkeypatch)
+    assert decide(world, PROPOSE, call)[0] == "deny", "or this shows nothing"
+
+
+@pytest.mark.parametrize("call", [
+    {"item": "w0a1b2c3d"}, {"values": {}, "item": "w0a1b2c3d", "x": "y"}, {"values": {}, "item": "w0a1b2c3d", "path": "y"},
+    {"values": {}, "item": "w0a1b2c3d\n"}, {"values": {}, "item": "w0a1b2c3de"}, {"values": {}, "item": "../w0a1b2c3d"},
+    {"values": {}, "item": ["w0a1b2c3d"]}, {"values": {}, "item": "build"}, {"values": {}, "Item": "w0a1b2c3d"}], ids=str)
+def test_and_nothing_else_there_is_a_name(world, monkeypatch, call):
+    run_as(world, monkeypatch, "watcher")
+    assert hook._watch_names(PROPOSE, call) == frozenset()
+    now = decide(world, PROPOSE, call)
+    before(monkeypatch)
+    assert now == decide(world, PROPOSE, call) and now[0] == "deny"
+
+
+def test_what_is_proposed_is_judged_as_before(world, monkeypatch):
+    run_as(world, monkeypatch, "watcher")
+    values = [{"item": "w0a1b2c3d"}, {"path": "x"}, {"path": 7}, {"a": ["../x", "/etc/passwd"]}, {"file_path": "~root/x"}, "x", ["x"]]
+    calls = [{"values": v, "item": "w0a1b2c3d"} for v in values]
+
+    def places(call):
+        try:
+            return hook._places(PROPOSE, call)
+        except hook._Unjudged as e:
+            return str(e)
+    now = [places(c) for c in calls]
+    before(monkeypatch)
+    for got, was in zip(now, map(places, calls)):
+        assert got == (was if isinstance(was, str) else [p for i, p in enumerate(was) if i != was.index("w0a1b2c3d")])
+
+
+def test_the_daemon_takes_only_this_agents_own_watch(world, monkeypatch):
+    """Another agent's is answered as one that never was."""
+    from app2help import fp
+    mine = appsettings.add_item("watcher", "file", {"path": "/tmp/a"}, "you")[0]["id"]
+    other = "w12345678"
+    real = appsettings.items
+    theirs = real("watcher")
+    monkeypatch.setattr(appsettings, "items", lambda a: type(theirs)(items=[{**theirs.items[0], "id": other}])
+                        if a == "helper" else real(a))
+    assert appsettings.items("helper").items[0]["id"] == other
+    finger = fp(world, "watcher")
+    propose = lambda item: appsettings.propose("watcher", finger, {"finished": False}, item)  # noqa: E731
+    assert propose(mine)["ok"]
+    assert propose(other) == propose("w00000000") and propose(other)["code"] == "no-item"
 
 
 def test_no_other_tool_is_judged_differently(world, monkeypatch):
     run_as(world, monkeypatch, "watcher")
-    tools = [*(hook.APP_PREFIX + t for t in sorted(hook.APP_TOOLS) if t not in ("watch_add", "watch_stop")),
+    tools = [*(hook.APP_PREFIX + t for t in sorted(hook.APP_TOOLS) if t not in ("watch_add", "watch_stop", "settings_propose")),
              hook.CREW_PREFIX + "ask_agent", hook.CREW_PREFIX + "notes_write", "Read", "Write", "Edit", "Bash", "Glob",
              "WebFetch", "Skill", "mcp__other__watch_add", "watch_add", "watch_stop", ADD + "x", ADD.upper()]
     values = ["build", "w0a1b2c3d", *ODD]
