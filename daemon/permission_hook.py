@@ -3906,8 +3906,8 @@ def _watch_names(tool_name: str, tool_input: dict) -> frozenset:
         # daemon holds each to the settings file, opens none, and the person answers.
         if not {*tool_input} <= {"values", "item"} or type(tool_input.get("values")) is not dict:
             return frozenset()
-        one = tool_input.get("item")
-        return frozenset({"values"} | ({"item"} if type(one) is str and _WATCH_ID.fullmatch(one) else set()))
+        one = tool_input.get("item", "w00000000")
+        return frozenset({"values", "item"} if type(one) is str and _WATCH_ID.fullmatch(one) else ())
     if tool_name != APP_PREFIX + "watch_add" or not {*tool_input} <= {"kind", "which", *_WATCH_WORDS}:
         return frozenset()
     kind, which = tool_input.get("kind"), tool_input.get("which", "")

@@ -161,7 +161,7 @@ def test_any_other_call_of_it_is_judged_whole_as_before(world, monkeypatch, call
 @pytest.mark.parametrize("item", ["w0a1b2c3d\n", "w0a1b2c3de", "../w0a1b2c3d", ["w0a1b2c3d"], "build", "~/x/.ssh/id"], ids=str)
 def test_an_item_that_is_no_watchs_id_is_a_place(world, monkeypatch, item):
     run_as(world, monkeypatch, "watcher")
-    assert hook._watch_names(PROPOSE, {"values": {}, "item": item}) == {"values"}
+    assert hook._watch_names(PROPOSE, {"values": {}, "item": item}) == frozenset()
     assert decide(world, PROPOSE, {"values": {"finished": False}, "item": item})[0] == "deny"
 
 

@@ -74,7 +74,8 @@ A box with `"for"` and the key of the `job-list` is kept once for each thing in 
 new one starts from the defaults. Every other box is the whole agent's, and so is every rule.
 The only such list is the things it watches (`watch.list`). Agent Voice does the watching,
 so what can be set for a watch is fixed: put any key in such a box, and the check lists the
-ones there are (a draft to throw away will do, when you only want the list).
+ones there are (a draft to throw away will do, when you only want the list). One you leave off the page still counts, as
+it starts: both notices on, quiet hours off.
 
 ## A missing part
 

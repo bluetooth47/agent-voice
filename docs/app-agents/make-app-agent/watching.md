@@ -9,10 +9,10 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
 
 | Kind | Found by | What it can tell |
 |---|---|---|
-| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One in a folder the agent may not look in, or in no known folder, is not there for it | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
+| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One that is or ever was in a folder the agent may not look in, or in no known folder, is not there for it | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
 | `program` | process name, number, or a user service ending in `.service` | that it ended; whether it went well, where the system says so; that it uses no processor, which can also be waiting |
 | `file` | its full path, one file and not a folder | that a download arrived, or a file stopped changing for a minute, stopped growing, or is gone. Never an error or a question |
-| `window` | part of its title, three letters or more. The agent sees that one title | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
+| `window` | part of its title, or its app. The agent is told the title of the one window that fits, when three letters of it or more were asked for | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
 
 - **A window has to be given words.** Without them it can only tell that the window closed. They are read in the title,
   and with `pictures` in the window itself: its picture is read on this computer and kept nowhere; no model sees it. Small text is
@@ -24,7 +24,8 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
 - **A watch ends** when its end has been told, or the person or the agent stops it. A question or being stuck doesn't end it.
 - **The notice** on this computer never says which watch it was, only that there is news; the page does. The phone says "Something
   needs you", or, once the person chooses so, the watch's name and what happened. Only they can choose that.
-- **Quiet hours** hold every message until they end; the watching goes on.
+- **Quiet hours** hold every message until they end; the watching goes on. What was settled meanwhile, a question answered, is not told any more.
+  A test message goes at once.
 - **Other agents** with a link can set watches too, and stop only their own.
 - **Files** are watched only where the agent may go: with `excludedPaths` in the manifest private ones are refused, and a rule about places holds here as well.
 

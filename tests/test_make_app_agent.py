@@ -330,6 +330,7 @@ def test_the_settings_of_a_watch_are_switched_too_and_say_where_it_tells(draft, 
     assert all(i["where"] == ["desktop", "phone"] for i in items["approved"])
     assert all(i["values"]["quietOn"] and not i["values"]["finished"] for i in items["switched"])
     assert all(i["where"] == [] for i in items["switched"])
+    assert [[c["key"] for c in i["cannot"]] for i in items["approved"]] == [[], ["answer"]], "a chat, and a program"
 
 
 def test_only_what_the_manifest_names_is_copied_and_no_link_followed(draft, world, tmp_path):

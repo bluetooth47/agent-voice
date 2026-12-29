@@ -60,7 +60,8 @@ if it says there isn't, using Claude Code once renews it. Write them the steps o
 **An agent that watches** has things to watch in there: after Esc, "Things to watch" at the bottom left opens a panel that starts a download, a program that
 ends well, one that fails, and a window that ends on certain words, each about three minutes and as often as you like. "Claude Code"
 beside them opens a real session, which can be found once it has been sent a message. Notices show in that window: the computer's as they
-would look, the phone's on a pretend phone with its exact text. So the steps are: ask it to watch one, start it, wait for the notice, look at the list
+would look, the phone's on a pretend phone with its exact text. So the steps are: start one, ask
+it to watch that, wait for the notice, look at the list
 on its page, change a setting of one watch, ask for something it can't watch. A locked screen and a restart can't be tried there.
 
 Only Claude Code answers in there, and no web pages, wake words, tool servers or skills from this computer work.

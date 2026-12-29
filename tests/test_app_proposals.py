@@ -909,6 +909,18 @@ def test_nor_where_a_link_in_its_own_folder_leads(talk):
     assert ends == {"link": False, "broken": False} and file_of(talk, agent) == before
 
 
+def test_nor_where_its_own_folder_leads(talk):
+    """~/Pictures a link: a guess at the far side reads like any place outside."""
+    agent = "visualizer"
+    w2.ready(talk.world, agent)
+    (talk.world.home / "Pictures").rmdir()
+    (talk.world.home / "Hidden/target").mkdir(parents=True)
+    (talk.world.home / "Pictures").symlink_to(talk.world.home / "Hidden/target")
+    finger = w2.fp(talk.world, agent)
+    got = [appsettings.propose(agent, finger, {"saveTo": f"~/Hidden/{one}/agent-visuals/x"}) for one in ("target", "other")]
+    assert got[0] == got[1] and not got[0]["ok"]
+
+
 def test_a_yes_that_could_not_be_kept_says_no_place_to_the_agent(talk, monkeypatch):
     monkeypatch.setattr(appsettings, "accept", lambda *a: appsettings.no("bad-value", "~/secret leads to /etc"))
     with Talking(talk) as t:

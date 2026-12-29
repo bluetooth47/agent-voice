@@ -114,6 +114,17 @@ def row_of(manifest: dict, scratch: Path) -> dict:
     return report
 
 
+def cannot(kind: str) -> list[dict]:
+    """What a watch of this kind can't tell, in the engine's words: the page says
+    it in place of the switch. A Claude chat, and a window given every word."""
+    import appwatch
+    memory: dict = {}
+    target = {"program": "claude"} if kind == "session" else {k: ["x"] for k in appwatch.windows.KEYS} \
+        if kind == "window" else {}
+    appwatch.cannot(appwatch.World(which=lambda _: "there"), {"kind": kind, "target": target}, memory, True)
+    return memory["cannot"]
+
+
 def with_samples(report: dict, now: float) -> dict:
     """What only an agent that runs has: a status, notes, screens, watches, what
     it did last. Each says it is a sample."""
@@ -144,7 +155,8 @@ def with_samples(report: dict, now: float) -> dict:
                 {"id": f"w{n}a2b3c4d", "rev": 1, "label": f"{SAMPLE}: a {kind}", "kind": kind,
                  "until": appwatch.UNTIL[kind], "state": ("working", "no change for 8 min")[n - 1],
                  "tone": ("active", "idle")[n - 1], "since": int(now) - 2400 * n, "by": "you",
-                 "where": [k for k in ("desktop", "phone") if values[k]], "values": dict(values), "cannot": []}
+                 "where": [k for k in ("desktop", "phone") if values[k]], "values": dict(values),
+                 "cannot": cannot(kind)}
                 for n, kind in enumerate((kinds * 2)[:2], 1)]}}
     a["last"] = [{"at": int(now) - 1500, "title": f"{SAMPLE}: what it answered last stands here.",
                   "facts": [], "for": "you", "how": "done"}]

@@ -137,13 +137,13 @@ def judge(cfg, agent, kind, by, target=None, read=None):
     return spec["watches"]["pictures"] is True
 
 
-def chat_refusal(cfg, agent, spec, target, by, known=None):
+def chat_refusal(cfg, agent, spec, target, by, known=None, rows=None):
     """Why a chat may not be watched, "" when it may: any folder it is in is
     judged as a file in it is. `known`: verdicts of this same request. Raises when a
     record can't be read just now, which is no verdict."""
     known = {} if known is None else known
     try:
-        found = local.bounded(("folders", target["program"], target["id"]), lambda: sessions.folders(target))
+        found = local.bounded(("folders", target["program"], target["id"]), lambda: sessions.folders(target, rows))
     except Pause as e:
         return str(e)
     for folder in found:
@@ -152,7 +152,7 @@ def chat_refusal(cfg, agent, spec, target, by, known=None):
                 local.bounded(("allowed", agent, by, folder),
                               lambda: local.path_allowed(cfg, spec, os.path.join(folder, "chat"), by))
                 known[folder] = True
-            except Exception:
+            except Pause:
                 known[folder] = False
         if not known[folder]:
             return SHUT
@@ -161,14 +161,20 @@ def chat_refusal(cfg, agent, spec, target, by, known=None):
 
 def may_watch(cfg, agent, by):
     """Whether a chat may be listed or chosen; unsure is no."""
-    spec, known = cfg.agent_by_id(agent), {}
+    spec, known, rows = cfg.agent_by_id(agent), {}, []
 
     def may(target):
         try:
-            return not chat_refusal(cfg, agent, spec, target, by, known)
+            if not rows:
+                rows.append(list(sessions.registries()))
+            return not chat_refusal(cfg, agent, spec, target, by, known, rows[0])
         except Exception:
             return False
     return may
+
+
+#: How many are named to choose from, and how many are looked at for that.
+LISTED, ASKED_OF = 10, 200
 
 
 def asked_for(which, title):
@@ -181,17 +187,18 @@ def asked_for(which, title):
 def choose(kind, which, candidates, may=lambda t: True):
     """The one target meant. One that `may` not be watched is passed over at
     each step, so it is answered like one that isn't there."""
-    available, found, exact = [], [], []
+    others, found, exact = [], [], []
     for t in candidates:
         title = t["title"] = saved.plain_label(t["title"])
         name = str(t.get("id") or t.get("stableId") or t.get("unit") or t["pid"])
         aliases = t.pop("aliases", [])
         line = saved.plain_label(name) + " " + title
-        if kind == "window" and not asked_for(which, title):
+        if kind == "window":
+            # Of several, none is the one asked for: no title goes back.
             line = saved.plain_label(name) + " a window of " + saved.plain_label(t.get("class", ""))
-        elif kind != "window" and len(available) < 10 and may(t):
-            available.append(line)
-            if not which and len(available) == 10:
+        else:
+            others.append((line, t))
+            if not which and len(others) >= LISTED and kind != "session":
                 break
         if which and (which == name or which in aliases or which == t.get("address")):
             exact.append((line, t))
@@ -201,17 +208,25 @@ def choose(kind, which, candidates, may=lambda t: True):
         elif which and any(
                 which.casefold() in s.casefold() for s in [title, t.get("class", ""), *aliases]):
             found.append((line, t))
-    # Whether one may be watched is asked of those that fit, not of thousands.
+    # Whether one may be watched is asked of those that fit, and when none does
+    # of the first of the rest: never of thousands.
     exact = [m for m in exact if may(m[1])]
     found = [] if exact else [m for m in found if may(m[1])]
     matches = exact or found
     if len(matches) == 1:
         return matches[0][1]
+    available = []
+    if not matches:
+        for line, t in others[:ASKED_OF]:
+            if may(t):
+                available.append(line)
+            if len(available) == LISTED:
+                break
     why = "Several match." if matches else f"No {kind} was named or found by that name."
     if not matches:
         # Said each time: a small model tried one kind or two and gave up.
-        others = " and ".join(k for k in ("session", "program", "window") if k != kind)
-        why += f" If the person didn't say which kind it is, try {others} with their word before you ask them."
+        kinds = " and ".join(k for k in ("session", "program", "window") if k != kind)
+        why += f" If the person didn't say which kind it is, try {kinds} with their word before you ask them."
     if kind == "window" and not matches:
         raise Pause(why + " A window needs part of its title.")
     lines = [line for line, _ in matches[:10]] or available
@@ -225,7 +240,8 @@ def resolve(engine, args, may):
             raise Pause("Give an absolute file name or one starting with ~/.")
         return {"path": os.path.expanduser(which), "title": Path(which).name}
     if kind == "session":
-        t = choose(kind, which, sessions.sessions(), may)
+        # Thousands of records, and one may lie on a drive that hangs.
+        t = local.bounded(("chats", which), lambda: choose(kind, which, sessions.sessions(), may), 20)
         sessions.prepare(t)
         return t
     if kind == "program":
@@ -344,8 +360,17 @@ class Engine:
             kind = args["kind"]
             cfg = runtime.Config()
             judge(cfg, agent_id, kind, by)
-            t = resolve(self, args, may_watch(cfg, agent_id, by))
-            pictures = judge(runtime.Config(), agent_id, kind, by, t)
+            for last in (False, False, True):
+                t = resolve(self, args, may_watch(cfg, agent_id, by))
+                try:
+                    pictures = judge(runtime.Config(), agent_id, kind, by, t)
+                    break
+                except Pause:
+                    # A chat shut in this very moment is looked for again, and is
+                    # not there: the agent is not told that it was.
+                    if kind != "session" or last:
+                        raise
+                    cfg = runtime.Config()
             if kind == "file":
                 t["initial"] = local.bounded(("info", t["path"]),
                                              lambda: local.file_info(t["path"]))
@@ -392,14 +417,15 @@ class Engine:
         got = saved.items(agent_id)
         if got.state != "ok":
             return False, got.why
-        rows = status(agent_id)["items"]
+        rows, cfg = status(agent_id)["items"], runtime.Config()
         lines = []
         for i in got.items:
             r = rows.get(i["id"], {})
             word = "paused" if r.get("state", "").startswith("paused") else r.get("tone", "unknown")
-            # A chat it may not look at any more: why is for the person's page.
-            shut = r.get("state") in ("paused: " + SHUT, "paused: " + sessions.NOWHERE)
-            lines.append(f"{i['id']} {'-' if shut else i['label']} {i['kind']} {word}")
+            # A chat is judged now, not by the last look: one it may not look at
+            # any more keeps its id here and loses its name.
+            shown = i["label"] if i["kind"] != "session" or may_watch(cfg, agent_id, i["by"])(i["target"]) else "-"
+            lines.append(f"{i['id']} {shown} {i['kind']} {word}")
         return True, "\n".join(lines) or "No watches."
 
     def act(self, does, agent_id, item_id):

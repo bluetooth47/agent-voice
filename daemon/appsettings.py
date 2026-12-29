@@ -535,12 +535,12 @@ def folder_problem(folder: str, manifest, links=True) -> str:
     if why:
         return why
     for f in forms(folder) if links else (os.path.normpath(os.path.expanduser(folder)),):
-        if not any(_inside_pattern(f, p) for p in _edit_paths(manifest)):
+        if not any(_inside_pattern(f, p, links) for p in _edit_paths(manifest)):
             return "the folder is outside what the agent was approved to change"
     return ""
 
 
-def _inside_pattern(folder: str, pattern: str) -> bool:
+def _inside_pattern(folder: str, pattern: str, links=True) -> bool:
     """`folder` strictly inside the tree `pattern` (ending in /**) declares."""
     if not pattern.endswith("/**"):
         return False
@@ -553,7 +553,7 @@ def _inside_pattern(folder: str, pattern: str) -> bool:
     rest = tuple(segs[len(fixed):])
     base = os.path.join(str(Path.home()), *fixed)
     tgt = appagents._parts(folder)
-    for prefix in {os.path.normpath(base), os.path.realpath(base)}:
+    for prefix in {os.path.normpath(base), os.path.realpath(base) if links else os.path.normpath(base)}:
         top = appagents._parts(prefix) + rest
         if "ancestor" in appagents._reach(top, tgt) \
                 and "exact" in appagents._reach(top + ("**",), tgt):

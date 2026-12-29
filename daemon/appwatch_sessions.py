@@ -180,40 +180,82 @@ def threads(sid=None):
                 yield key, Path(name), plain_label(alias or title or key), plain_label(title or "")
 
 
-@lru_cache(maxsize=4096)
-def began_in(path, ident):
-    """The folder a transcript's first record that names one was written in.
-    `ident`: the file it was read from; what it begins with never changes."""
+#: What each record has named so far: {(path, device, inode): [read up to, folders]}.
+#: A record only grows, so each part is read once.
+_named: dict = {}
+_CWD = re.compile(rb'(?<!\\)"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
+#: A longer line than this is no record of theirs.
+_LINE_MAX = 64 << 20
+
+
+def folders_in(path, codex=False):
+    """Every folder a record was ever written in: a chat can move to another.
+    Empty when it names none yet. A folder named inside what was said or done
+    there is no such name: only a record's own `cwd` is."""
+    mark = signature(path)
+    if not mark:
+        raise ValueError
+    key = (str(path), *mark[:2])
+    at, found = _named.get(key, (0, frozenset()))
+    if at > mark[2]:
+        at, found = 0, frozenset()              # written anew
+    seen = {f.encode() for f in found}
     with path.open("rb") as f:
-        head = f.read(1048576)
-    for line in head[:head.rfind(b"\n") + 1].splitlines():
-        got = json.loads(line)
-        got = got["payload"] if got.get("type") == "session_meta" else got
-        if isinstance(got, dict) and got.get("cwd"):
-            return got["cwd"]
-    return None
+        f.seek(at)
+        rest = b""
+        while chunk := f.read(1 << 20):
+            rest += chunk
+            whole = rest.rfind(b"\n") + 1
+            if len(rest) - whole > _LINE_MAX:
+                raise ValueError
+            for line in rest[:whole].splitlines():
+                if all(m in seen for m in _CWD.findall(line)):
+                    continue                    # almost every line: none, or one that is known
+                got = json.loads(line)
+                if codex:
+                    got = got.get("payload") if got.get("type") in ("session_meta", "turn_context") else None
+                cwd = got.get("cwd") if isinstance(got, dict) else None
+                if cwd:
+                    found = found | {cwd}
+                    seen.add(str(cwd).encode())
+            at, rest = at + whole, rest[whole:]
+            while len(_named) > 4096:
+                _named.pop(next(iter(_named)), None)
+            _named[key] = at, found
+    return found
 
 
-def folders(t):
-    """Every folder a session is known to be in now: where its record began,
-    and what the programs say of it. None known, or one that is no folder's
-    name: a Pause, and nobody may watch it."""
-    if t["program"] == "codex":
+def folders(t, rows=None):
+    """Every folder a chat is known to be, or to have been, in: what its records
+    say, all of them, and what the programs say of it now. None known, or a
+    record that names none: a Pause, and nobody may watch it. `rows`: the
+    registry, read once for a whole request."""
+    codex = t["program"] == "codex"
+    if codex:
         with closing(connect()) as conn:
             (record, *found), = conn.execute("SELECT rollout_path, cwd FROM threads WHERE id=?", (t["id"],))
         records = [Path(record)]
     else:
-        found, cli = [], t["cli"]
+        found, ids = [], [t["cli"]]
         if "desktop" in t:
             d = desktop(Path(t["desktop"]))
-            cli = d["cliSessionId"]
+            ids = [d["cliSessionId"], *(d.get("priorCliSessionIds") or [])]
             found += [d.get("cwd"), d.get("originCwd")]
-        records = (claude_home() / "projects").glob(f"*/{cli}.jsonl")
-        found += [r.get("cwd") for r in registries() if r["sessionId"] == cli]
+        if not all(isinstance(i, str) and ID.fullmatch(i) for i in ids):
+            raise ValueError
+        records = [p for i in ids for p in (claude_home() / "projects").glob(f"*/{i}.jsonl")]
+        for r in registries() if rows is None else rows:
+            if r["sessionId"] in ids:
+                found.append(r.get("cwd"))
+                proc = process(r["pid"])
+                if proc and proc[0] == str(r.get("procStart")):
+                    # Where it is even when the folder itself was moved.
+                    found.append(os.readlink(f"/proc/{int(r['pid'])}/cwd"))
     for record in records:
-        mark = signature(record)
-        if mark:
-            found.append(began_in(record, tuple(mark[:2])))
+        named = folders_in(record, codex)
+        if not named:
+            raise Pause(NOWHERE)
+        found += named
     found = {f for f in found if f}
     if not found or not all(isinstance(f, str) and f.startswith("/") for f in found):
         raise Pause(NOWHERE)

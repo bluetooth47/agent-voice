@@ -20,7 +20,7 @@ Setting up a watch. Call `watch_add` with `kind` and `which`:
   them. Without words it only tells when the window closes. Watch a chat as
   `session`, not as its window.
 
-Leave `which` empty to list what there is (not for a file). When several fit,
+Leave `which` empty to list what there is (not for a file or a window). When several fit,
 name them and ask which. Don't guess. If one plainly fits, set it up without
 more questions.
 

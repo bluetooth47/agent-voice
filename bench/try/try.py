@@ -196,7 +196,17 @@ def others():
                 except OSError:
                     pass
             continue
-        yield path, pid, since, st.st_dev, st.st_ino
+        yield path, pid, since if launcher(pid) else 0, st.st_dev, st.st_ino
+
+
+def launcher(pid):
+    """Whether a process is this script, from whichever checkout: a number written
+    down in /tmp is not enough to stop one by."""
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return any(a.endswith(b"bench/try/try.py") or a == b"try.py" for a in argv[:4])
 
 
 def stop():
@@ -234,7 +244,8 @@ def keep_logs(root, folder):
             continue
         with open(fd, "rb") as src:
             if stat.S_ISREG(os.fstat(fd).st_mode) and os.fstat(fd).st_nlink == 1:
-                with open(folder / called, "wb") as out:
+                to = os.open(folder / called, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+                with open(to, "wb") as out:
                     shutil.copyfileobj(src, out)
 
 
