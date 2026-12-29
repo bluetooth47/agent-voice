@@ -491,10 +491,13 @@ def test_a_save_folder_is_offered_its_rule_only_where_it_fits(world):
 
 
 def test_a_picture_there_is_no_reason_for_is_said_and_is_no_success(draft, world, tmp_path, monkeypatch, capsys):
-    """Watcher's switches all belong to a watch, so none of the page's turn."""
     drew = []
     monkeypatch.setattr(draft, "picture", lambda scratch, doc, name: drew.append(name) or ([tmp_path / name], ""))
     doc = drawn(draft, h.GOOD / "watcher", tmp_path)
+    assert draft.pictures(tmp_path, doc, ["switched"]) == 0 and drew == ["switched"], "a watch's switches turn too"
+    capsys.readouterr(), drew.clear()
+    for box in doc["agents"][0]["settings"]["page"]["sections"]:
+        box["parts"] = [p for p in box["parts"] if p["part"] != "switch"]
     assert draft.pictures(tmp_path, doc, ["switched"]) == 1
     said = capsys.readouterr().out
     assert not drew and "No picture" in said and "Nothing was approved" not in said

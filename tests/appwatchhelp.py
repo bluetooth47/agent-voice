@@ -227,7 +227,8 @@ def event(kind, **more):
 
 def codex(w, title="Fix the login page"):
     rollout().parent.mkdir(parents=True, exist_ok=True)
-    rollout().write_text("")
+    # A real one begins with this, and says where.
+    rollout().write_text(json.dumps({"type": "session_meta", "payload": {"cwd": here()}}) + "\n")
     db = sqlite3.connect(codex_home() / "state_5.sqlite")
     db.execute("create table threads(id text, rollout_path text, title text, name text, "
                "cwd text, originator text, source text, updated_at_ms integer, archived integer)")
