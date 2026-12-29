@@ -530,7 +530,8 @@ def start(args):
             tell_windows(root)
             if not ready and (root / "box/ready").exists():
                 ready = True
-                say("ready. Close the window, press Ctrl+C here, or run: bench/try/try.py stop")
+                say("ready. Close the window, press Ctrl+C here, or run: bench/try/try.py stop"
+                    + (" --headless" if args.headless else ""))
                 if args.headless:
                     say(f"folder {root}")
             if box.poll() is not None:
