@@ -9,7 +9,7 @@ card shows on its own line. Setting or stopping a watch is no change: it brings 
 
 | Kind | Found by | What it can tell |
 |---|---|---|
-| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One that is or ever was in a folder the agent may not look in, or in no known folder, is not there for it | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
+| `session` | a Claude Code (Claude Desktop too) or Codex chat, by part of its title. One that is or ever was in a folder the agent may not look in is not there for it, nor is one whose record isn't whole: before its first message, cut off by a crash, or with an earlier part deleted | that it finished its turn, stopped at a limit or an error, has written nothing for a while. Needs an answer: Claude only |
 | `program` | process name, number, or a user service ending in `.service` | that it ended; whether it went well, where the system says so; that it uses no processor, which can also be waiting |
 | `file` | its full path, one file and not a folder | that a download arrived, or a file stopped changing for a minute, stopped growing, or is gone. Never an error or a question |
 | `window` | part of its title, or its app. The agent is told the title of the one window that fits, when three letters of it or more were asked for | that it closed, and that words it was given to look for have newly appeared; with `pictures`, that nothing in it changes |
