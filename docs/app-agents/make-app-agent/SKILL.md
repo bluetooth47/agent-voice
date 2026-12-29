@@ -55,7 +55,7 @@ changes. Mark each one *rule* (Agent Voice stops the agent going past it),
 named for the agent's id, never in Agent Voice's folder: `manifest.json`
 ([manifest.md](manifest.md)), `settings.json` ([settings.md](settings.md)) and, for
 now, one sentence in `instructions.md`. Run the check until it finds no problem, then read every "worth
-knowing" line and the list of what each setting comes to: each has to be what you
+knowing" line (what it says of the instructions waits for step 9) and the list of what each setting comes to: each has to be what you
 agreed in step 2.
 
 **4. Look at it yourself.** Run `agentvoice app draw FOLDER` and open every

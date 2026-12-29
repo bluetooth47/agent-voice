@@ -24,9 +24,10 @@ card shows on its own line.
   needs you", or, once the person chooses so, the watch's name and what happened. Only they can choose that.
 - **Quiet hours** hold every message until they end; the watching goes on.
 - **Other agents** with a link can set watches too, and stop only their own.
-- **Files** are watched only where the agent may go: private ones are refused, and a rule about places holds here as well.
+- **Files** are watched only where the agent may go: with `excludedPaths` in the manifest private ones are refused, and a rule about places holds here as well.
 
-**Its settings** are carried out by Agent Voice, so they are neither rule nor preference: say "done by Agent Voice".
+**Its settings** are carried out by Agent Voice, so they are neither rule nor preference: say "done by Agent Voice". It
+reads them from each watch. The same setting in a box for the whole agent would only be told to an agent that isn't there when it matters.
 The list itself is a `job-list` with `"does": "watch.list"`; what else there is to set, see "For the
 whole agent, or for each thing it runs" in [settings.md](settings.md).
 

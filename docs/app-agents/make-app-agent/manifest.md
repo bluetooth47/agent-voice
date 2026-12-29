@@ -40,7 +40,7 @@ another agent asks it, the lower of the two levels counts, and every shell comma
 Name a folder in full (`~/Pictures/my-agent/**`), as narrow as the job allows. With another agent asking, anything
 not listed is refused.
 
-**`excludedPaths`**: put it in for any agent with `read` or `index`, even as `{}`. Keys,
+**`excludedPaths`**: put it in for any agent with `read`, `index` or `watch`, even as `{}`. Keys,
 passwords and private files are then refused. Only `read`, `edit`, `web`, `index` and
 `watch` go with it. An `ignoreFile` adds patterns, one a line, as in `.gitignore`: `labs/` shuts every
 folder of that name. It isn't on the page, so tell the person what is in it.

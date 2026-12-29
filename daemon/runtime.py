@@ -4857,6 +4857,10 @@ def _worth_knowing(agent, installed) -> list[str]:
     if said:
         out.append(f"its instructions name {said[0]}, which it is not given: to look for files it has "
                    "index_search and folder_list, from the index tool")
+    if m.get("excludedPaths") is None and ({"read", "index"} & set(m["tools"])
+                                           or "file" in (m.get("watches") or {}).get("kinds", ())):
+        out.append('it has no excludedPaths, so the built-in list of keys, passwords and private files is not '
+                   'refused to it. "excludedPaths": {} puts that list on')
     if "window" in (m.get("watches") or {}).get("kinds", ()) and "says_" not in (agent.instructions or ""):
         out.append("it may watch windows, and its instructions never say to give watch_add the words to look for "
                    "(says_finished, says_answer, says_error): without them a window only tells when it closes")

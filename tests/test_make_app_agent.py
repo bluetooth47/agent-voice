@@ -105,6 +105,16 @@ def test_what_it_says_of_watching_is_what_the_engine_does():
     assert appsettings._watch_part({**phone, "default": "what"}) and "Only they can choose that" in said
 
 
+def test_files_without_the_private_list_are_worth_knowing(world):
+    """Watching a file counts: the watch engine refuses private ones only with it."""
+    def said(folder):
+        return any("no excludedPaths" in w for w in check(folder)["warnings"])
+    assert said(h.put(world, "watcher"))
+    assert not said(h.put(world, "watcher", excludedPaths={}))
+    assert not said(h.put(world, "watcher", watches={"kinds": ["program"], "pictures": False}))
+    assert not said(h.put(world, "file-agent"))
+
+
 def test_a_window_watch_without_words_is_worth_knowing(world):
     folder = h.put(world, "watcher")
     text = folder / "instructions.md"
