@@ -425,8 +425,8 @@ def window(root, size):
     lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none",
              'for_window [app_id="try-claude"] floating enable, resize set width 70 ppt height 50 ppt, '
              "move position 8 ppt 5 ppt",
-             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 30 ppt, '
-             "move position 36 ppt 60 ppt"]
+             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 20 ppt, '
+             "move position 36 ppt 57 ppt"]
     env = {"PATH": "/usr/bin", "HOME": str(rt), "XDG_RUNTIME_DIR": str(rt), "LANG": "C.UTF-8",
            "SWAYSOCK": str(rt / "sway.sock")}
     if size:
