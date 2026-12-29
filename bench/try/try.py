@@ -206,7 +206,8 @@ def launcher(pid):
         argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     except OSError:
         return False
-    return any(a.endswith(b"bench/try/try.py") or a == b"try.py" for a in argv[:4])
+    script = next((a for a in argv[1:] if not a.startswith(b"-")), b"")
+    return os.path.basename(argv[0]).startswith(b"python") and os.path.basename(script) == b"try.py"
 
 
 def stop():
@@ -244,7 +245,8 @@ def keep_logs(root, folder):
             continue
         with open(fd, "rb") as src:
             if stat.S_ISREG(os.fstat(fd).st_mode) and os.fstat(fd).st_nlink == 1:
-                to = os.open(folder / called, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+                (folder / called).unlink(missing_ok=True)       # an earlier run's, and nothing it leads to
+                to = os.open(folder / called, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with open(to, "wb") as out:
                     shutil.copyfileobj(src, out)
 

@@ -180,7 +180,7 @@ def threads(sid=None):
                 yield key, Path(name), plain_label(alias or title or key), plain_label(title or "")
 
 
-#: What each record has named so far: {(path, device, inode): [read up to, folders]}.
+#: What each record has named so far: {(path, device, inode): (read up to, folders, its time then)}.
 #: A record only grows, so each part is read once.
 _named: dict = {}
 _CWD = re.compile(rb'(?<!\\)"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
@@ -196,9 +196,9 @@ def folders_in(path, codex=False):
     if not mark:
         raise ValueError
     key = (str(path), *mark[:2])
-    at, found = _named.get(key, (0, frozenset()))
-    if at > mark[2]:
-        at, found = 0, frozenset()              # written anew
+    at, found, then = _named.get(key, (0, frozenset(), None))
+    if at > mark[2] or at == mark[2] and then != mark[3]:
+        at, found = 0, frozenset()              # written anew: it only ever grows
     seen = {f.encode() for f in found}
     with path.open("rb") as f:
         f.seek(at)
@@ -221,15 +221,15 @@ def folders_in(path, codex=False):
             at, rest = at + whole, rest[whole:]
             while len(_named) > 4096:
                 _named.pop(next(iter(_named)), None)
-            _named[key] = at, found
+            _named[key] = at, found, mark[3]
     return found
 
 
 def folders(t, rows=None):
     """Every folder a chat is known to be, or to have been, in: what its records
     say, all of them, and what the programs say of it now. None known, or a
-    record that names none: a Pause, and nobody may watch it. `rows`: the
-    registry, read once for a whole request."""
+    record that names none: a Pause, and nobody may watch it. `rows`: gives
+    the registry, read once for a whole request."""
     codex = t["program"] == "codex"
     if codex:
         with closing(connect()) as conn:
@@ -244,7 +244,7 @@ def folders(t, rows=None):
         if not all(isinstance(i, str) and ID.fullmatch(i) for i in ids):
             raise ValueError
         records = [p for i in ids for p in (claude_home() / "projects").glob(f"*/{i}.jsonl")]
-        for r in registries() if rows is None else rows:
+        for r in rows() if rows else registries():
             if r["sessionId"] in ids:
                 found.append(r.get("cwd"))
                 proc = process(r["pid"])

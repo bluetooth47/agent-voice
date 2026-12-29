@@ -29,6 +29,7 @@ LOST = "Agent Voice: a watch can't tell what is happening. Its page shows which.
 #: How long a watch may be unable to tell before the person hears of it.
 LOST_S = 600
 #: A chat is judged by its folder, as a file in it would be.
+PLACES = ("this file is ", "the file rules do not allow")
 SHUT = "this chat is in a folder it may not look in"
 UNREADABLE = "Agent Voice: a list of watches can't be read."
 FIXED = {"answer": "Agent Voice: something needs your answer.",
@@ -151,23 +152,27 @@ def chat_refusal(cfg, agent, spec, target, by, known=None, rows=None):
             try:
                 local.bounded(("allowed", agent, by, folder),
                               lambda: local.path_allowed(cfg, spec, os.path.join(folder, "chat"), by))
-                known[folder] = True
-            except Pause:
-                known[folder] = False
-        if not known[folder]:
-            return SHUT
+                known[folder] = ""
+            except Pause as e:
+                # The reason is for the page: a list that can't be read is not a folder shut.
+                known[folder] = SHUT if str(e).startswith(PLACES) else str(e)
+        if known[folder]:
+            return known[folder]
     return ""
 
 
 def may_watch(cfg, agent, by):
-    """Whether a chat may be listed or chosen; unsure is no."""
-    spec, known, rows = cfg.agent_by_id(agent), {}, []
+    """Whether a chat may be listed or chosen; unsure is no. For one request."""
+    spec, known, read = cfg.agent_by_id(agent), {}, []
+
+    def rows():                 # on the thread that may hang, and once
+        if not read:
+            read.append(list(sessions.registries()))
+        return read[0]
 
     def may(target):
         try:
-            if not rows:
-                rows.append(list(sessions.registries()))
-            return not chat_refusal(cfg, agent, spec, target, by, known, rows[0])
+            return not chat_refusal(cfg, agent, spec, target, by, known, rows)
         except Exception:
             return False
     return may
@@ -187,7 +192,7 @@ def asked_for(which, title):
 def choose(kind, which, candidates, may=lambda t: True):
     """The one target meant. One that `may` not be watched is passed over at
     each step, so it is answered like one that isn't there."""
-    others, found, exact = [], [], []
+    others, found, exact, available, asked = [], [], [], [], 0
     for t in candidates:
         title = t["title"] = saved.plain_label(t["title"])
         name = str(t.get("id") or t.get("stableId") or t.get("unit") or t["pid"])
@@ -198,8 +203,13 @@ def choose(kind, which, candidates, may=lambda t: True):
             line = saved.plain_label(name) + " a window of " + saved.plain_label(t.get("class", ""))
         else:
             others.append((line, t))
-            if not which and len(others) >= LISTED and kind != "session":
-                break
+            if not which:
+                # The first there are: the rest of a long history is not read.
+                asked += 1
+                if may(t):
+                    available.append(line)
+                if len(available) == LISTED or asked == ASKED_OF:
+                    break
         if which and (which == name or which in aliases or which == t.get("address")):
             exact.append((line, t))
         elif kind == "program":
@@ -215,8 +225,7 @@ def choose(kind, which, candidates, may=lambda t: True):
     matches = exact or found
     if len(matches) == 1:
         return matches[0][1]
-    available = []
-    if not matches:
+    if which and not matches:
         for line, t in others[:ASKED_OF]:
             if may(t):
                 available.append(line)
@@ -368,8 +377,10 @@ class Engine:
                 except Pause:
                     # A chat shut in this very moment is looked for again, and is
                     # not there: the agent is not told that it was.
-                    if kind != "session" or last:
+                    if kind != "session":
                         raise
+                    if last:
+                        raise ValueError from None
                     cfg = runtime.Config()
             if kind == "file":
                 t["initial"] = local.bounded(("info", t["path"]),
@@ -418,13 +429,15 @@ class Engine:
         if got.state != "ok":
             return False, got.why
         rows, cfg = status(agent_id)["items"], runtime.Config()
-        lines = []
+        lines, may = [], {}
         for i in got.items:
             r = rows.get(i["id"], {})
             word = "paused" if r.get("state", "").startswith("paused") else r.get("tone", "unknown")
             # A chat is judged now, not by the last look: one it may not look at
             # any more keeps its id here and loses its name.
-            shown = i["label"] if i["kind"] != "session" or may_watch(cfg, agent_id, i["by"])(i["target"]) else "-"
+            shown = i["label"]
+            if i["kind"] == "session" and not may.setdefault(i["by"], may_watch(cfg, agent_id, i["by"]))(i["target"]):
+                shown = "-"
             lines.append(f"{i['id']} {shown} {i['kind']} {word}")
         return True, "\n".join(lines) or "No watches."
 

@@ -1627,6 +1627,13 @@ def test_a_record_is_read_on_from_where_it_was_read_to(w, monkeypatch):
     monkeypatch.setattr(json, "loads", lambda *a: pytest.fail("read twice"))
     assert named(f) == {"/a", "/a/\u00e9 b"}
     monkeypatch.undo()
+    was = f.read_text()
+    f.write_text(was.replace("/a", "/z"))
+    os.utime(f, (1, 1))
+    assert named(f) == {"/z", "/z/\u00e9 b"}, "written over at the same length"
+    f.write_text(was)
+    os.utime(f, (2, 2))
+    assert named(f) == {"/a", "/a/\u00e9 b"}
     with f.open("a") as out:
         out.write('{"type":"user","cwd":"/b"}\n')
     assert named(f) == {"/a", "/a/\u00e9 b", "/b"}
@@ -1715,6 +1722,49 @@ def test_a_chat_shut_in_the_very_moment_is_not_there(w, monkeypatch):
         return t
     monkeypatch.setattr(appwatch, "resolve", resolve)
     assert w.engine.add("watcher", {"kind": "session", "which": SID}, "you") == nobody
+
+
+def test_and_when_each_time_it_is_shut_it_is_only_not_checked(w, monkeypatch):
+    claude(w)
+    real = appwatch.resolve
+
+    def resolve(*a):
+        write(w, neverTouch=[])
+        t = real(*a)
+        write(w, neverTouch=["~/Projects"])
+        return t
+    monkeypatch.setattr(appwatch, "resolve", resolve)
+    ok, text = w.engine.add("watcher", {"kind": "session", "which": SID}, "you")
+    assert not ok and "folder" not in text
+
+
+def test_a_list_that_cannot_be_read_is_not_called_a_shut_folder(w):
+    claude(w)
+    item = add(w, "session", SID)
+    write(w, neverTouch="not a list")
+    look(w)
+    state = status(item)["state"]
+    assert state.startswith("paused: ") and appwatch.SHUT not in state
+
+
+def test_the_registry_is_read_once_for_a_list(w, monkeypatch):
+    claude(w)
+    for _ in range(3):
+        add(w, "session", SID)
+    read, real = [], appwatch.sessions.registries
+    monkeypatch.setattr(appwatch.sessions, "registries", lambda: read.append(1) or real())
+    assert w.engine.listing("watcher")[1].count("Fix the build") == 3 and len(read) == 1
+
+
+def test_an_empty_ask_reads_no_further_than_it_shows():
+    def many():
+        for i in range(11):
+            if i == 10:
+                pytest.fail("read on")
+            yield dict(id=str(i), title=f"chat {i}")
+    with pytest.raises(appwatch.Pause) as e:
+        appwatch.choose("session", "", many())
+    assert "9 chat 9" in str(e.value)
 
 
 def test_the_rest_is_not_judged_when_one_fits():

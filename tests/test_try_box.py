@@ -175,8 +175,30 @@ def test_a_kept_log_is_never_what_a_link_leads_to(box, tmp_path):
     (root / "box/other.log").symlink_to(secret)
     os.mkfifo(root / "box/notices.log")
     (root / "box/shell.log").write_text("fine")
+    # Where they go: an earlier run's file, a link in its place, and a pipe nobody reads.
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "other").write_text("mine")
+    (tmp_path / "kept" / "shell.log").symlink_to(tmp_path / "other")
+    os.mkfifo(tmp_path / "kept" / "daemon.log")
     box.keep_logs(root, tmp_path / "kept")
+    assert (tmp_path / "other").read_text() == "mine"
+    (tmp_path / "kept" / "daemon.log").unlink(missing_ok=True)
     assert [f.name for f in (tmp_path / "kept").iterdir()] == ["shell.log"]
+    assert not (tmp_path / "kept" / "shell.log").is_symlink()
+
+
+def test_only_the_launcher_is_stopped_by_a_number(box, tmp_path):
+    """A number and a start time in /tmp name any process: it has to be this script."""
+    note = tmp_path / "try.py"
+    note.write_text("import time; time.sleep(60)")
+    ours = subprocess.Popen([sys.executable, "-IB", str(note)])
+    other = subprocess.Popen(["tail", "-f", str(note)], stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(0.3)
+        assert box.launcher(ours.pid) and not box.launcher(other.pid) and not box.launcher(2 ** 22 + 1)
+    finally:
+        for p in (ours, other):
+            p.kill(), p.wait()
 
 
 def test_the_way_out_leads_to_one_address(box):
