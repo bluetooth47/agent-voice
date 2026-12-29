@@ -133,32 +133,36 @@ def test_a_change_to_one_watch_can_be_proposed(world, monkeypatch):
     assert decide(world, PROPOSE, call)[0] == "deny", "or this shows nothing"
 
 
+def test_a_word_a_time_or_a_place_can_be_proposed(world, monkeypatch):
+    """`values` is text, as TEXT_ARGS always said: a menu's word, one level down, was
+    judged as a file in the agent's folder. File agent's "How far it looks" too."""
+    run_as(world, monkeypatch, "watcher")
+    calls = [{"values": v, **more} for more in ({}, {"item": "w0a1b2c3d"}) for v in (
+        {"phoneText": "what"}, {"quiet": ["23:00", "07:00"]}, {"depth": "names"}, {"neverTouch": ["~/.ssh", "/etc"]},
+        {"path": "x"}, {})]
+    for call in calls:
+        assert decide(world, PROPOSE, call) == ("allow", ""), call
+    before(monkeypatch)
+    assert {decide(world, PROPOSE, c)[0] for c in calls} == {"allow", "deny"}, "or this shows nothing"
+
+
 @pytest.mark.parametrize("call", [
-    {"item": "w0a1b2c3d"}, {"values": {}, "item": "w0a1b2c3d", "x": "y"}, {"values": {}, "item": "w0a1b2c3d", "path": "y"},
-    {"values": {}, "item": "w0a1b2c3d\n"}, {"values": {}, "item": "w0a1b2c3de"}, {"values": {}, "item": "../w0a1b2c3d"},
-    {"values": {}, "item": ["w0a1b2c3d"]}, {"values": {}, "item": "build"}, {"values": {}, "Item": "w0a1b2c3d"}], ids=str)
-def test_and_nothing_else_there_is_a_name(world, monkeypatch, call):
+    {}, {"item": "w0a1b2c3d"}, {"values": {"a": "x"}, "x": "y"}, {"values": {"a": "x"}, "item": "w0a1b2c3d", "path": "y"},
+    {"values": ["x"]}, {"values": "x"}, {"values": None}, {"Values": {"a": "x"}}, {"values": {"a": "x"}, "Item": "w0a1b2c3d"},
+    {"values": {"a": "x"}, "file_path": 7}], ids=str)
+def test_any_other_call_of_it_is_judged_whole_as_before(world, monkeypatch, call):
     run_as(world, monkeypatch, "watcher")
     assert hook._watch_names(PROPOSE, call) == frozenset()
     now = decide(world, PROPOSE, call)
     before(monkeypatch)
-    assert now == decide(world, PROPOSE, call) and now[0] == "deny"
+    assert now == decide(world, PROPOSE, call)
 
 
-def test_what_is_proposed_is_judged_as_before(world, monkeypatch):
+@pytest.mark.parametrize("item", ["w0a1b2c3d\n", "w0a1b2c3de", "../w0a1b2c3d", ["w0a1b2c3d"], "build", "~/x/.ssh/id"], ids=str)
+def test_an_item_that_is_no_watchs_id_is_a_place(world, monkeypatch, item):
     run_as(world, monkeypatch, "watcher")
-    values = [{"item": "w0a1b2c3d"}, {"path": "x"}, {"path": 7}, {"a": ["../x", "/etc/passwd"]}, {"file_path": "~root/x"}, "x", ["x"]]
-    calls = [{"values": v, "item": "w0a1b2c3d"} for v in values]
-
-    def places(call):
-        try:
-            return hook._places(PROPOSE, call)
-        except hook._Unjudged as e:
-            return str(e)
-    now = [places(c) for c in calls]
-    before(monkeypatch)
-    for got, was in zip(now, map(places, calls)):
-        assert got == (was if isinstance(was, str) else [p for i, p in enumerate(was) if i != was.index("w0a1b2c3d")])
+    assert hook._watch_names(PROPOSE, {"values": {}, "item": item}) == {"values"}
+    assert decide(world, PROPOSE, {"values": {"finished": False}, "item": item})[0] == "deny"
 
 
 def test_the_daemon_takes_only_this_agents_own_watch(world, monkeypatch):

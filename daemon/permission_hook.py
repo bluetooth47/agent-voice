@@ -3892,8 +3892,8 @@ def _file_url_path(value: str) -> str | None:
 
 
 def _watch_names(tool_name: str, tool_input: dict) -> frozenset:
-    """The arguments of a call that name a watch, or what to watch, and are no
-    places. Only for a call of exactly the known arguments, each of its own type; for any
+    """The arguments of a call that name a watch, what to watch or what to set,
+    and are no places. Only for a call of exactly the known arguments, each of its own type; for any
     other none, and all of it is judged as it stands."""
     if type(tool_input) is not dict:
         return frozenset()
@@ -3901,9 +3901,13 @@ def _watch_names(tool_name: str, tool_input: dict) -> frozenset:
         one = tool_input.get("id")
         return frozenset({"id"} if len(tool_input) == 1 and type(one) is str and _WATCH_ID.fullmatch(one) else ())
     if tool_name == APP_PREFIX + "settings_propose":
+        # `values` is what it proposes for its own settings, a path to shut as much as a
+        # word of a menu: TEXT_ARGS says so, and it holds one level down as well. The
+        # daemon holds each to the settings file, opens none, and the person answers.
+        if not {*tool_input} <= {"values", "item"} or type(tool_input.get("values")) is not dict:
+            return frozenset()
         one = tool_input.get("item")
-        return frozenset({"item"} if {*tool_input} == {"values", "item"} and type(one) is str
-                         and _WATCH_ID.fullmatch(one) else ())
+        return frozenset({"values"} | ({"item"} if type(one) is str and _WATCH_ID.fullmatch(one) else set()))
     if tool_name != APP_PREFIX + "watch_add" or not {*tool_input} <= {"kind", "which", *_WATCH_WORDS}:
         return frozenset()
     kind, which = tool_input.get("kind"), tool_input.get("which", "")

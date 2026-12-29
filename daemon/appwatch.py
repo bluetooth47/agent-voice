@@ -207,12 +207,11 @@ def choose(kind, which, candidates, may=lambda t: True):
     matches = exact or found
     if len(matches) == 1:
         return matches[0][1]
-    why = "Several match." if matches else "No single target was named or found."
-    if which and not matches:
+    why = "Several match." if matches else f"No {kind} was named or found by that name."
+    if not matches:
         # Said each time: a small model tried one kind or two and gave up.
-        others = [k for k in ("session", "program", "window") if k != kind]
-        why = (f"No {kind} by that name. If the person didn't say which kind it is, try "
-               f"{' and '.join(others)} with the same word before you ask them.")
+        others = " and ".join(k for k in ("session", "program", "window") if k != kind)
+        why += f" If the person didn't say which kind it is, try {others} with their word before you ask them."
     if kind == "window" and not matches:
         raise Pause(why + " A window needs part of its title.")
     lines = [line for line, _ in matches[:10]] or available

@@ -142,7 +142,8 @@ def handle(call, args: dict) -> tuple[bool, str]:
     if answer.get("allow") is True and answer.get("saved", {}).get("ok") is True:
         return True, f"The person said yes. {answer['saved']['said']}"
     if "saved" in answer:
-        return False, f"The person said yes, but nothing was changed: {answer['reason']}"
+        # The page showed them why. It can be about a place, which is not the agent's to know.
+        return False, "The person said yes, but nothing was changed. Their page says why."
     return False, "The person did not say yes, so nothing was changed. Don't propose it again."
 
 

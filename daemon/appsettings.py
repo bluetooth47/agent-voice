@@ -445,15 +445,16 @@ def _value_schema(kind: str) -> dict:
                 if s["properties"]["part"].get("const") == kind and "default" in s["properties"])
 
 
-def misfit(part: dict, value, page=None) -> str:
-    """Why `value` does not fit `part` ("" when it does)."""
+def misfit(part: dict, value, page=None, links=True) -> str:
+    """Why `value` does not fit `part` ("" when it does). Without `links`, a
+    folder is judged as written only: for an answer an agent reads."""
     try:
-        return _misfit(part, value, page)
+        return _misfit(part, value, page, links)
     except Exception as e:  # noqa: BLE001 -- what cannot be judged does not fit
         return f"it cannot be checked ({type(e).__name__})"
 
 
-def _misfit(part, value, page) -> str:
+def _misfit(part, value, page, links) -> str:
     kind = part["part"]
     if kind == "menu" and "from" in part:
         rx = _MONITOR if part["from"] == "monitors" else _ID
@@ -487,7 +488,7 @@ def _misfit(part, value, page) -> str:
             if why:
                 return why
         if part.get("rule") == "paths.write":
-            return folder_problem(value, getattr(page, "manifest", None))
+            return folder_problem(value, getattr(page, "manifest", None), links)
     if kind in ("text", "text-list"):
         for one in value if kind == "text-list" else [value]:
             if appagents._first_ignorable(one) is not None:
@@ -522,7 +523,7 @@ def covered(path: str, by) -> bool:
     return all(any(_at_or_under(f, b) for b in bases) for f in forms(path))
 
 
-def folder_problem(folder: str, manifest) -> str:
+def folder_problem(folder: str, manifest, links=True) -> str:
     """Why a `paths.write` folder is not strictly inside what the declared
     edit changes cover, as written and where links lead ("" when it is)."""
     home = str(Path.home())
@@ -530,10 +531,10 @@ def folder_problem(folder: str, manifest) -> str:
         "~" + folder[len(home):] if _at_or_under(folder, home) else "")
     if not text.startswith("~/") or "*" in text:
         return "the folder has to be inside your home folder, with no * in its name"
-    why = appagents.edit_path_refusal(text + "/**")
+    why = appagents.edit_path_refusal(text + "/**") if links else ""
     if why:
         return why
-    for f in forms(folder):
+    for f in forms(folder) if links else (os.path.normpath(os.path.expanduser(folder)),):
         if not any(_inside_pattern(f, p) for p in _edit_paths(manifest)):
             return "the folder is outside what the agent was approved to change"
     return ""
@@ -1351,12 +1352,12 @@ def _row(key, label, was, now) -> dict:
     return {"key": key, "label": label, "was": was, "now": now}
 
 
-def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict) -> str:
+def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict, links=True) -> str:
     for key, value in asked.items():
         part = parts.get(key)
         if part is None:
             return "It has no such setting."
-        why = misfit(part, value, ctx.page) or _not_there(part, value, ctx, had.get(key))
+        why = misfit(part, value, ctx.page, links) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
     return ""
@@ -1556,7 +1557,8 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         mark, label = [c.mark, got.mark], _which(one, got.items)
     if not req["values"].keys() <= parts.keys():
         return no("bad-value", _keys_there_are(ctx.page, parts, "item" in req))
-    why = _values_problem(req["values"], parts, ctx, had)
+    # Where a link leads is for the person's card and page: the agent is not told.
+    why = _values_problem(req["values"], parts, ctx, had, links=False)
     if why:
         return no("bad-value", why)
     values = {k: v for k, v in req["values"].items() if v != had.get(k)}
