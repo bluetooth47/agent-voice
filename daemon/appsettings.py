@@ -67,7 +67,7 @@ WATCH_KEYS = {"finished": ("switch", True), "answer": ("switch", True), "error":
               "phoneText": ("choice", "that"), "quietOn": ("switch", False),
               "quiet": ("time-range", ["23:00", "07:00"]), "every": ("choice", "30s"),
               "test": ("button", None)}
-WATCH_OPTIONS = {"phoneText": {"that", "what"}, "every": {"10s", "30s", "1m", "5m"}}
+WATCH_OPTIONS = {"phoneText": ("that", "what"), "every": ("10s", "30s", "1m", "5m")}
 KINDS = ("session", "program", "file", "window")
 
 _KEY = re.compile(r"[a-z][A-Za-z0-9]{0,31}")
@@ -369,8 +369,8 @@ def _which_folder(p: dict, manifest) -> str:
 
 
 def _watch_settings() -> str:
-    return ", ".join(f"{key} ({part}{': ' + ' '.join(sorted(WATCH_OPTIONS[key])) if key in WATCH_OPTIONS else ''})"
-                     for key, (part, _) in WATCH_KEYS.items())
+    more = {k: ": " + " ".join(v) for k, v in WATCH_OPTIONS.items()} | {"stuckAfter": " in minutes"}
+    return ", ".join(f"{key} ({part}{more.get(key, '')})" for key, (part, _) in WATCH_KEYS.items())
 
 
 def _watch_part(p: dict) -> list[str]:
@@ -380,8 +380,8 @@ def _watch_part(p: dict) -> list[str]:
     if p["part"] != want[0]:
         return [f"has to be a {want[0]}"]
     ids = {o["id"] for o in p.get("options", ())}
-    if p["key"] in WATCH_OPTIONS and not ids <= WATCH_OPTIONS[p["key"]]:
-        return [f"has an option a watch does not; the ids are {', '.join(sorted(WATCH_OPTIONS[p['key']]))}"]
+    if p["key"] in WATCH_OPTIONS and not ids <= set(WATCH_OPTIONS[p["key"]]):
+        return [f"has an option a watch does not; the ids are {', '.join(WATCH_OPTIONS[p['key']])}"]
     if p["key"] == "phoneText" and p["default"] == "what":
         return ["only the person may choose what a phone message says"]
     if "does" in p and p["key"] != "test":

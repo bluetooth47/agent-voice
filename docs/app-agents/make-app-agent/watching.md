@@ -5,7 +5,7 @@ model and without tokens: it looks every so often, tells the person, and carries
 looks. It can't click, type, answer or start anything, and what it sees goes to the person, not back to the agent.
 
 `watches` in the manifest: the `kinds` it may watch, and `pictures`, a permission of its own that the approval
-card shows on its own line.
+card shows on its own line. Setting or stopping a watch is no change: it brings up no card, and `changes` stays empty.
 
 | Kind | Found by | What it can tell |
 |---|---|---|

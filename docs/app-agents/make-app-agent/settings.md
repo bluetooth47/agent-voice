@@ -25,7 +25,7 @@ are on every page by themselves. Don't add them.
 | a line to read (short, with a second line in `help`) | `info` | |
 | how the index is doing, with Rebuild | `status` | |
 | the newest picture it made | `picture` | |
-| things it is running | `job-list` | |
+| things it is running (with words for `add`, `stop` and `empty`) | `job-list` | |
 
 **Labels** say what happens, in the person's words. `help` is one short line, only when the label
 leaves a question. Three or four boxes of two to four settings read well.
