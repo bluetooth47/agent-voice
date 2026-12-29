@@ -52,7 +52,7 @@ Column {
   readonly property bool refused: slot.refused
   onRefusedChanged: if (refused && last !== "" && !open) { began = slot.begin(); box.text = last; last = ""; open = true }
 
-  ActionButton {
+  AppButton {
     id: opener
     objectName: "add:" + adder.slot.key
     visible: !adder.open && adder.fullWhy === "" && adder.opens === null && !adder.slot.board.faded
@@ -60,8 +60,7 @@ Column {
     width: Math.min(implicitWidth, parent.width)
     text: "+ " + adder.label
     accessibleName: adder.label + adder.about
-    bordered: true
-    foreground: adder.slot.s.foreground
+    ink: adder.slot.s.foreground
     accent: adder.slot.s.accent
     fontFamily: adder.slot.s.fontFamily
     onClicked: adder.begin("")
@@ -82,32 +81,30 @@ Column {
       foreground: adder.slot.s.foreground
       accent: adder.slot.s.accent
       font.family: adder.slot.s.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: Style.font.body
       Accessible.name: adder.label + adder.about
       Accessible.description: adder.why
       onTextEdited: adder.why = ""
       onAccepted: adder.send()
       Keys.onEscapePressed: function(e) { adder.cancel(); e.accepted = true }
     }
-    ActionButton {
+    AppButton {
       id: ok
       objectName: "ok:" + adder.slot.key
       text: adder.okText
       accessibleName: adder.okText + adder.about
-      bordered: true
-      selected: true
+      primary: true
       enabled: adder.slot.live
-      foreground: adder.slot.s.foreground
+      ink: adder.slot.s.foreground
       accent: adder.slot.s.accent
       fontFamily: adder.slot.s.fontFamily
       onClicked: adder.send()
     }
-    ActionButton {
+    AppButton {
       id: no
       text: "Cancel"
       accessibleName: "Cancel" + adder.about
-      bordered: true
-      foreground: adder.slot.s.foreground
+      ink: adder.slot.s.foreground
       accent: adder.slot.s.accent
       fontFamily: adder.slot.s.fontFamily
       onClicked: adder.cancel()

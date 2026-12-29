@@ -23,6 +23,11 @@
 //          the Crew map (the dropdown opened), must be Text.PlainText.
 //   confirm, saved   the second question, and Saved with its Undo.
 //   change, refused  an agent's own settings, over PREVIEW_APPS (see there).
+//   still  File agent approved: what a save moves on the page. Every control's
+//          place is read every 30 ms while a switch, a choice, a slider and an Undo
+//          are saved; the most any of them moved is printed, and must be 0. With
+//          "still:answer" the first list is confirmed and the agent approved, with
+//          the pointer on the button: what stands under it must not become another.
 //   wake   the "Check the wake phrases" button clicked once: the stub runs
 //          this checkout's `agentvoice app wake-check`. Without
 //          PREVIEW_WAKE_CLIPS it cannot run in the scratch data (no models),
@@ -63,7 +68,24 @@ ShellRoot {
     id: overlay
     readonly property string mode: (Quickshell.env("PREVIEW_ARG") || "tab").split(":")[0]
     readonly property bool onMap: overlay.mode === "crew" || overlay.mode === "focusedmap" || overlay.mode.indexOf("map") === 0 || overlay.mode === "teamkeys"
-    // PREVIEW_AGENT: the application agent the page opens on.
+    // PREVIEW_AGENT: the application agent the page opens on. PREVIEW_WINDOW,
+    // "WIDTHxHEIGHT@TEXT": the window as a person dragged it, with their text size.
+    readonly property var sized: /^(\d+)x(\d+)@(\d+)$/.exec(Quickshell.env("PREVIEW_WINDOW") || "")
+    Timer {
+      interval: 700
+      running: overlay.sized !== null
+      onTriggered: { overlay.windowWidth = Number(overlay.sized[1]); overlay.windowHeight = Number(overlay.sized[2]); overlay.windowText = Number(overlay.sized[3]) }
+    }
+    // PREVIEW_ACCESS: with Access open. PREVIEW_SCROLL: scrolled down so far.
+    Timer {
+      interval: 2500
+      running: overlay.mode === "tab"
+      onTriggered: {
+        var pg = overlay.appPage()
+        if (pg && Quickshell.env("PREVIEW_ACCESS")) pg.accessOpen = true
+        overlay.pageScroll.contentY = Number(Quickshell.env("PREVIEW_SCROLL") || 0)
+      }
+    }
     Component.onCompleted: overlay.open(overlay.onMap ? '{"page":"crew"}'
       : JSON.stringify({ page: "appagents", agent: Quickshell.env("PREVIEW_AGENT") || "" }))
 
@@ -363,6 +385,105 @@ ShellRoot {
       onTriggered: {
         var sec = overlay.named("appSections")
         sec.changed(overlay.mode === "confirm" ? { neverTouch: [] } : { limit: 3 }, "", sec.agent.choices.rev)
+      }
+    }
+
+    // --- still: nothing moves because of a save ---------------------------------------------
+    property var places: ({})
+    property real moved: 0
+    property string mover: ""
+    property int stillStep: 0
+    property int stillWait: 0
+    readonly property bool answering: (Quickshell.env("PREVIEW_ARG") || "") === "still:answer"
+    function controls() {
+      var out = {}
+      function walk(i) {
+        if (!i || i.visible === false) return
+        if (i.objectName && /^(part|switch|choice|slider|entry|add|act|box|talk|access|appcard|approve|remove|makeOne)/.test(i.objectName))
+          out[i.objectName] = i.mapToItem(null, 0, 0).y
+        var kids = i.children || []
+        for (var k = 0; k < kids.length; k++) walk(kids[k])
+      }
+      walk(overlay.pageScroll)
+      return out
+    }
+    function begin() { overlay.places = overlay.controls(); overlay.moved = 0; overlay.mover = "" }
+    function watchThem() {
+      var now = overlay.controls()
+      for (var n in overlay.places) if (now[n] !== undefined && !overlay.below(n) && Math.abs(now[n] - overlay.places[n]) > overlay.moved) {
+        overlay.moved = Math.abs(now[n] - overlay.places[n])
+        overlay.mover = n
+      }
+    }
+    property int revBefore: 0
+    function revNow() { var c = overlay.appPage().agent.choices; return c ? c.rev : -1 }
+    // A question opens under its setting: what is below it in that column makes room.
+    property var asker: null
+    function below(n) {
+      if (overlay.asker === null) return false
+      var it = overlay.named(n)
+      return it !== null && it.mapToItem(null, 0, 0).x >= overlay.asker.x - 60 && overlay.places[n] > overlay.asker.y
+    }
+    function still(what) {
+      if (what.indexOf(":asks") > 0) overlay.check(overlay.named("appConfirm") !== null && overlay.named("appConfirm").visible, what + ": asks a second time")
+      else overlay.check(overlay.revNow() > overlay.revBefore, what + ": was saved, " + overlay.revBefore + " to " + overlay.revNow())
+      overlay.check(overlay.moved < 0.5, what + ": the most anything moved is " + overlay.moved.toFixed(1) + " px" + (overlay.mover !== "" ? " (" + overlay.mover + ")" : "")
+                    + ", " + Object.keys(overlay.places).length + " places watched")
+    }
+    // What a press where `was` stood would reach now.
+    function under(point) {
+      var hit = ""
+      function walk(i) {
+        if (!i || i.visible === false) return
+        var p = i.mapToItem(null, 0, 0)
+        if (i.objectName && /^(switch|choice|slider|add|act|talk|access|appcard|approve|remove|makeOne|wakeCheck|heldConfirm)/.test(i.objectName)
+            && point.x >= p.x && point.x <= p.x + i.width && point.y >= p.y && point.y <= p.y + i.height) hit = i.objectName
+        var kids = i.children || []
+        for (var k = 0; k < kids.length; k++) walk(kids[k])
+      }
+      walk(overlay.pageScroll)
+      return hit
+    }
+    property var spot: null
+    Timer {
+      interval: 30
+      repeat: true
+      running: overlay.mode === "still" && overlay.store.loaded && !overlay.done
+      onTriggered: {
+        var pg = overlay.appPage()
+        if (!pg || pg.report === null || pg.agent === null) return
+        overlay.watchThem()
+        if (++overlay.stillWait < 150) return
+        overlay.stillWait = 0
+        var steps = overlay.answering ? ["", "heldConfirmAll", "approve:" + pg.chosen]
+                                      : ["", "switch:folderMap", "choice:depth", "slider:answers", "slider:limit", "switch:folderMap", "undo", "choice:depth:asks", "appConfirmGo"]
+        if (overlay.stillStep > 0) {
+          if (overlay.answering) {
+            var now = overlay.under(overlay.spot)
+            overlay.check(overlay.stillStep === 1 ? !pg.report.hold || pg.report.hold.changes.length === 0 : pg.agent.state === "approved", steps[overlay.stillStep] + ": was taken")
+            overlay.check(now === "" || now === steps[overlay.stillStep], steps[overlay.stillStep] + ": a second press there would reach " + (now || "nothing"))
+          } else {
+            overlay.still(steps[overlay.stillStep])
+            if (steps[overlay.stillStep] === "appConfirmGo") {
+              var next = overlay.under(overlay.spot)
+              overlay.check(next === "", "a second press on Change it anyway would reach " + (next || "nothing"))
+            }
+          }
+        }
+        if (++overlay.stillStep >= steps.length) { overlay.finishAll(); return }
+        var name = steps[overlay.stillStep]
+        var b = name === "undo" ? (overlay.named("undo:folderMap") || overlay.buttonIn("appSaved")) : overlay.named(name.replace(":asks", ""))
+        if (!b) { overlay.check(false, name + " is there"); return }
+        if (name !== "undo") overlay.reveal(b)
+        overlay.begin()
+        overlay.revBefore = overlay.revNow()
+        if (name === "choice:depth:asks") { var second = overlay.findIn(b, function(i) { return i.text === "Names, then inside files" && i.clicked !== undefined && i.visible }); if (second) b = second }
+        var to = name === "choice:depth" ? { x: 12, y: b.height / 2 } : name.indexOf("slider") === 0 ? { x: b.width * (name === "slider:limit" ? 0.1 : 0.7), y: b.height / 2 } : { x: b.width / 2, y: b.height / 2 }
+        overlay.asker = name === "choice:depth:asks" || name === "appConfirmGo" ? overlay.named("part:depth").mapToItem(null, 0, 0) : null
+        overlay.spot = b.mapToItem(null, to.x, to.y)
+        input.mouseMove(b, to.x - 2, to.y, -1, Qt.NoButton, Qt.NoModifier)
+        input.mouseMove(b, to.x, to.y, -1, Qt.NoButton, Qt.NoModifier)
+        input.mouseClick(b, to.x, to.y, Qt.LeftButton, Qt.NoModifier, -1)
       }
     }
 

@@ -37,6 +37,24 @@ Column {
   // Refused: what was typed for it comes back to be put right.
   readonly property bool refused: note !== null && note.bad
 
+  // It asks a second time before this one is changed.
+  readonly property bool questioned: board.saysQuestion && board.asked.item === item && board.asked.key === key
+  // Answered: the keyboard goes back to the setting, unless it has gone on.
+  onQuestionedChanged: if (!questioned) Qt.callLater(row.giveBack)
+  function giveBack() {
+    var now = row.Window.activeFocusItem
+    if (now && now.visible && now.activeFocusOnTab === true) return
+    var it = firstStop(drawing)
+    if (it) it.forceActiveFocus()
+  }
+  function firstStop(item) {
+    if (!item || item.visible === false || item.enabled === false) return null
+    if (item.activeFocusOnTab === true) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var hit = firstStop(kids[i]); if (hit) return hit }
+    return null
+  }
+
   // "" draws the part.
   readonly property string instead: !Values.drawable(def) ? "unknown" : cannot !== "" ? "cannot"
                                     : settable && value === undefined ? "lost" : !fits && misfit === "" ? "odd" : ""
@@ -47,21 +65,21 @@ Column {
   // Whether it is a rule and held: the report's word, never the file's.
   readonly property bool held: row.rule !== null && row.rule.held === "enforced"
   readonly property string tag: row.rule === null ? "" : held ? "enforced" : row.board.approved ? "not held" : "a rule"
-  readonly property string tagTone: held ? "busy" : row.board.approved ? "alert" : "idle"
+  readonly property string tagTone: held ? "held" : row.board.approved ? "alert" : "idle"
   readonly property string tagTip: held ? "Agent Voice blocks this. The agent can't get round it by itself."
                                    : row.board.approved ? "" : "Agent Voice holds it to this once you approve it, if its program can be held."
   // For a screen reader, beside the control's name.
   readonly property string spoken: [help, tag].filter(function(x) { return x !== "" }).join(" ")
 
   objectName: "part:" + key
-  spacing: Style.space(6)
-  topPadding: ruled ? Style.space(2) : 0
-  bottomPadding: Style.space(2)
+  spacing: Style.space(7)
+  topPadding: ruled ? Style.space(4) : 0
+  bottomPadding: Style.space(4)
 
   Rectangle {
     visible: row.ruled
     width: parent.width
-    height: Style.space(5)
+    height: Style.space(7)
     color: "transparent"
     Rectangle { width: parent.width; height: 1; color: Qt.rgba(row.s.foreground.r, row.s.foreground.g, row.s.foreground.b, 0.12) }
   }
@@ -105,16 +123,15 @@ Column {
   // What was saved no longer fits. Its own start is always one press away,
   // for a value no control can put right.
   AppText { s: row.s; tone: "alert"; text: row.misfit !== "" && row.instead === "" ? "Choose this again: " + row.misfit + "." : "" }
-  ActionButton {
+  AppButton {
     objectName: "again:" + row.key
     visible: row.misfit !== "" && row.def["default"] !== undefined && row.instead === ""
     width: Math.min(implicitWidth, parent.width)
     text: "Use what it starts with"
     accessibleName: text + " for " + row.label
     enabled: row.live
-    bordered: true
     fontSize: Style.font.caption
-    foreground: row.s.foreground
+    ink: row.s.foreground
     accent: row.s.accent
     fontFamily: row.s.fontFamily
     onClicked: row.commit(row.def["default"], row.begin())
@@ -122,9 +139,32 @@ Column {
   AppText {
     objectName: "note:" + row.key
     s: row.s
-    tone: row.refused ? "alert" : "dim"
-    text: row.note !== null ? (row.refused ? "Not changed. " : "") + row.note.why : ""
-    Accessible.role: row.refused ? Accessible.AlertMessage : Accessible.StaticText
+    tone: "alert"
+    // Saved is said in the setting's own head (PartHead), where it moves nothing.
+    text: row.refused ? "Not changed. " + row.note.why : ""
+    Accessible.role: Accessible.AlertMessage
     Accessible.name: text
+  }
+  StayPut {
+    id: room
+    property bool yes: false
+    s: row.s
+    showing: row.questioned
+    words: !yes ? "Nothing was changed." : row.refused ? "Not changed." : "Changed."
+    Loader {
+      width: parent.width
+      active: row.questioned
+      // Cancel has the keyboard, once there is a place for it on the page.
+      onLoaded: Qt.callLater(function() { if (item) (item as AppConfirm).takeFocus() })
+      sourceComponent: AppConfirm {
+        objectName: "appConfirm"
+        s: row.s
+        words: row.board.question !== null ? row.board.question.words : ""
+        rows: row.board.question !== null ? row.board.question.rows : []
+        confirmText: row.board.question !== null ? row.board.question.confirmText : ""
+        onConfirmed: { room.yes = true; row.board.answer(true) }
+        onCancelled: { room.yes = false; row.board.answer(false) }
+      }
+    }
   }
 }

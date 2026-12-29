@@ -27,3 +27,4 @@ TextListPart 1.0 TextListPart.qml
 TextPart 1.0 TextPart.qml
 TimeRangePart 1.0 TimeRangePart.qml
 UnknownPart 1.0 UnknownPart.qml
+RuleTag 1.0 RuleTag.qml

@@ -16,9 +16,9 @@ Column {
 
   SidePart {
     slot: part.slot
-    label: Values.statusLabel(part.now, part.slot.label)
-    help: [part.now.text, part.slot.help].filter(function(x) { return x !== "" }).join("\n")
-    ActionButton {
+    label: !part.slot.board.approved ? part.now.label || "Not running now" : Values.statusLabel(part.now, part.slot.label)
+    help: !part.slot.board.approved ? part.slot.board.agent.state === "changed" ? "Stopped until you approve the changes." : "It starts once you approve it." : [part.now.text, part.slot.help].filter(function(x) { return x !== "" }).join("\n")
+    AppButton {
       objectName: "act:" + part.slot.key
       width: Math.min(implicitWidth, part.width)
       text: Values.plain(part.slot.def.action)
@@ -26,12 +26,12 @@ Column {
       tooltipText: part.now.busy ? "It is at it already." : ""
       enabled: part.slot.canAct && !part.now.busy
       opacity: part.now.busy ? 0.5 : part.slot.strength
-      bordered: true
-      foreground: part.slot.s.foreground
+      ink: part.slot.s.foreground
       accent: part.slot.s.accent
       fontFamily: part.slot.s.fontFamily
       onClicked: part.slot.act()
     }
   }
-  AppText { s: part.slot.s; tone: "alert"; text: part.now.problem }
+  // Nothing is wrong with what has not been allowed to start.
+  AppText { s: part.slot.s; tone: "alert"; text: part.slot.board.approved ? part.now.problem : "" }
 }

@@ -128,7 +128,7 @@ def test_a_picture_is_a_named_file_and_never_a_drawing():
 
 # --- between the click and the answer --------------------------------------------------------------
 
-FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "drop", "settle", "revNow", "stands")
+FNS = ("itemRow", "revOf", "savedValue", "pickOf", "shown", "begin", "dropPick", "choose", "next", "act", "stop", "undo", "answer", "drop", "settle", "revNow", "stands")
 
 
 def board_js(body: str, agent: str = "file-agent"):
@@ -139,14 +139,18 @@ var Values = (function() {{ {VALUES}
   return {{ same: same, plain: plain }} }})();
 var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
-var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", sent = [];
-var patience = {{ restart: function() {{}}, stop: function() {{}} }}, praise = patience;
+var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", question = null, asked = null, sent = [];
+Object.defineProperty(globalThis, "saysQuestion", {{ get: function() {{ return question !== null && asked !== null && stands(asked.item, asked.key) }} }});
+var patience = {{ restart: function() {{}}, stop: function() {{}} }};
 // As the frame does: what it said last is gone once a change goes out.
 function changed(v, item, rev) {{ sent.push([v, item, rev]); done = ""; trouble = "" }}
 var losses = [];
 function lost(id, labels) {{ losses.push([id, labels]) }}
 function acted(does, item) {{ sent.push([does, item]) }}
 function stopped(item, rev) {{ sent.push(["stop", item, rev]) }}
+function questionConfirmed() {{ sent.push(["yes"]); question = null; asked = null }}
+function questionCancelled() {{ sent.push(["no"]); question = null; asked = null }}
+function undoWanted() {{ sent.push(["undo"]); done = "" }}
 {fns}
 var LIMIT = {{ key: "limit" }}, ANSWERS = {{ key: "answers" }};
 // The frame saved what was sent last, and the report shows it.
@@ -166,6 +170,48 @@ def test_a_pick_shows_at_once_and_stays_when_it_is_saved():
       done = "Saved."; save(); settle();
       console.log(JSON.stringify([a, shown("", LIMIT), Object.keys(picks).length, note.bad, sent]));
     """) == [[3, 5, 1], 3, 0, False, [[{"limit": 3}, "", 7]]]
+
+
+@needs_node
+def test_a_save_and_its_undo_are_said_beside_the_setting_all_the_way_so_nothing_above_it_moves():
+    """The page's own line comes and goes above the settings, and moved every
+    control for as long as it stood: `saysDone` keeps it away from the click
+    until the next change."""
+    saysdone = re.search(r"property bool saysDone: (.*)", BOARD.read_text()).group(1)
+    assert board_js(f"""
+      function says() {{ return {saysdone} }}
+      var a = [says()];
+      choose(agentId, "", LIMIT, 3, null); a.push(says());
+      save(); a.push(says()); settle(); a.push(says());
+      undo(); a.push(says(), sent.length); undo(); a.push(sent.length);
+      done = "Saved."; settle(); a.push(says(), note.key);
+      // One that is not on the page has no place for it: the page says it.
+      note = {{ item: "", key: "gone", bad: false, why: "Saved." }}; a.push(says());
+      console.log(JSON.stringify(a));
+    """) == [False, True, True, True, True, 2, 2, True, "limit", False]
+    page = (BOARD.parents[2] / "pages/ApplicationAgentsPage.qml").read_text()
+    assert "&& !sections.saysDone ? page.done.said" in page
+    # And in the head it takes no room: it is laid over it, not in its column.
+    head = (BOARD.parent / "PartHead.qml").read_text()
+    column = head[head.index("Column {"):head.index("Row {\n    id: mark")]
+    assert "slot.note" not in column and "implicitHeight: stack.implicitHeight" in head
+
+
+@needs_node
+def test_a_second_question_stands_under_the_setting_it_is_about_and_its_answer_is_said_there():
+    assert board_js("""
+      var a = [];
+      choose(agentId, "", LIMIT, 9, null);
+      question = { words: "More?", rows: [], confirmText: "Yes" }; settle();
+      a.push(asked, saysQuestion, shown("", LIMIT), out);
+      answer(false); a.push(sent[sent.length - 1], out); answer(true); a.push(sent.length);
+      choose(agentId, "", LIMIT, 9, null);
+      question = { words: "More?", rows: [], confirmText: "Yes" }; settle(); answer(true);
+      a.push(sent[sent.length - 1], out.key); done = "Saved."; settle(); a.push(note.key, note.bad);
+      // One the frame asks by itself (Approve, Start again) is about no setting.
+      question = { words: "All of it?", rows: [], confirmText: "Yes" }; settle(); a.push(saysQuestion);
+      console.log(JSON.stringify(a));
+    """) == [{"item": "", "key": "limit"}, True, 5, None, ["no"], None, 2, ["yes"], "limit", "limit", False, False]
 
 
 @needs_node

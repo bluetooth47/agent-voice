@@ -505,7 +505,7 @@ Column {
             Accessible.role: Accessible.Heading
             Accessible.name: text
           }
-          AppText { s: page.s; tone: "alert"; text: waiting.waits(["field:" + page.a.agentId + ":endpointUrl", "field:" + page.a.agentId + ":endpointIsAgent"]) }
+          AppText { s: page.s; tone: "alert"; font.pixelSize: Style.font.caption; text: waiting.waits(["field:" + page.a.agentId + ":endpointUrl", "field:" + page.a.agentId + ":endpointIsAgent"]) }
           EndpointEditor {
             width: parent.width
             keeper: page.s

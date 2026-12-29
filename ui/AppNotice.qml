@@ -9,6 +9,7 @@ Rectangle {
   required property var s
   property string words: ""
   property string tone: ""
+  property int size: Style.font.bodySmall
   property string action: ""
   // Why the button cannot work now; said under the words.
   property string actionReason: ""
@@ -17,7 +18,7 @@ Rectangle {
 
   width: parent ? parent.width : 0
   visible: words !== ""
-  height: visible ? line.implicitHeight + Style.space(12) : 0
+  height: visible ? line.implicitHeight + Style.space(14) : 0
   radius: Style.cornerRadius
   color: Qt.rgba(tint.r, tint.g, tint.b, 0.08)
   border.width: 1
@@ -28,30 +29,30 @@ Rectangle {
   // A Flow, so a long sentence wraps the button under the words.
   Flow {
     id: line
-    x: Style.space(10)
-    y: Style.space(6)
+    x: Style.space(14)
+    y: Style.space(7)
     width: parent.width - x * 2
     spacing: Style.space(12)
     AppText {
       s: notice.s
+      font.pixelSize: notice.size
       width: Math.min(implicitWidth, parent.width)
       height: act.visible ? Math.max(implicitHeight, act.height) : implicitHeight
       verticalAlignment: Text.AlignVCenter
       text: notice.words
     }
-    ActionButton {
+    AppButton {
       id: act
       visible: notice.action !== ""
       text: notice.action
       accessibleName: notice.action + ": " + notice.words
-      bordered: true
       enabled: notice.actionReason === ""
       opacity: enabled ? 1 : 0.5
-      foreground: notice.s.foreground
+      ink: notice.s.foreground
       accent: notice.s.accent
       fontFamily: notice.s.fontFamily
       onClicked: notice.acted()
     }
-    AppText { s: notice.s; tone: "dim"; width: parent.width; text: notice.action !== "" ? notice.actionReason : "" }
+    AppText { s: notice.s; tone: "dim"; font.pixelSize: notice.size; width: parent.width; text: notice.action !== "" ? notice.actionReason : "" }
   }
 }

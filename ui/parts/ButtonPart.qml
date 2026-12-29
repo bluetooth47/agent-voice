@@ -7,15 +7,14 @@ import "values.js" as Values
 // name (`does`); there is no command in it.
 SidePart {
   id: part
-  ActionButton {
+  AppButton {
     objectName: "act:" + part.slot.key
     width: Math.min(implicitWidth, part.width)
     text: Values.plain(part.slot.def.action)
     accessibleName: text + ": " + part.slot.label
     enabled: part.slot.canAct
     opacity: part.slot.strength
-    bordered: true
-    foreground: part.slot.s.foreground
+    ink: part.slot.s.foreground
     accent: part.slot.s.accent
     fontFamily: part.slot.s.fontFamily
     onClicked: part.slot.act()

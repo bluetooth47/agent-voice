@@ -30,32 +30,32 @@ Card {
                                        : page.personOnly(a) ? "Typing and Talk in the popup still reach it." : "Typing, Talk in the popup and linked agents still reach it."
 
   title: "Access"
-  subtitle: "The same four for every application agent."
+  subtitle: "the same four for every application agent"
+  inlineSubtitle: true
+  raised: true
   foreground: s.foreground
   accent: s.accent
   fontFamily: s.fontFamily
 
   CardGrid {
     width: parent.width
-    rowSpacing: Style.space(16)
+    rowSpacing: Style.space(18)
     columnSpacing: Style.space(24)
 
     // --- its model: the person's, not the manifest's (G1 item 8) ------------------------------
-    SettingRow {
+    AppField {
       objectName: "appmodel:" + card.aid
-      stacked: true
+      s: card.s
       label: "Runs on"
-      hint: [card.page.heldWas(card.a, "program"), "Empty uses the manifest's suggestion. Changing it needs no new approval."].filter(Boolean).join("\n")
-      foreground: card.s.foreground
-      accent: card.s.accent
-      fontFamily: card.s.fontFamily
+      note: "Left as it is, it runs on what it was made for. A change here needs no new approval."
+      warning: card.page.heldWas(card.a, "program")
       Flow {
         width: parent.width
         spacing: Style.space(8)
         Dropdown {
           width: Math.min(Style.space(230), parent.width)
           showLabel: false
-          options: [{ value: "", label: "Its suggestion" + (card.a.asks && card.a.asks.model && card.a.asks.model.program ? " (" + card.a.asks.model.program + ")" : "") }]
+          options: [{ value: "", label: card.a.asks && card.a.asks.model && card.a.asks.model.program ? card.s.programLabel(card.page.plain(card.a.asks.model.program)) + ", as it suggests" : "Its suggestion" }]
                    .concat(card.s.programOptions.filter(function(o) { return o.value !== "omarchy" }))
           value: card.program
           foreground: card.s.foreground
@@ -82,44 +82,78 @@ Card {
       }
     }
 
-    SettingRow {
+    AppField {
       objectName: "applevel:" + card.aid
-      stacked: true
-      label: "Permission it gets"
-      hint: [card.page.heldWas(card.a, "level"), "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + (card.backend ? card.backend.program : "it") + " it always gets ask first." : ". You can give it that or less; it never gets more.")].filter(Boolean).join("\n")
-      disabledReason: card.approved ? "" : "Approve the changes first."
-      foreground: card.s.foreground
-      accent: card.s.accent
-      fontFamily: card.s.fontFamily
-      Flow {
+      s: card.s
+      label: "Permission"
+      note: card.approved ? "It asks for " + card.askedLevelLabel + (card.focusedOnly ? ". On " + (card.backend ? card.s.programLabel(card.backend.program) : "it") + " it always gets ask first." : ". You can give it that or less; it never gets more.")
+                          : "Approve the changes first."
+      warning: card.page.heldWas(card.a, "level")
+      SegmentedChoice {
         width: parent.width
-        Dropdown {
-          width: Math.min(Style.space(230), parent.width)
-          showLabel: false
-          options: (card.focusedOnly ? ["ask"] : card.page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: card.page.levelLabel(l) } })
-          value: card.level
-          foreground: card.s.foreground
-          fontFamily: card.s.fontFamily
-          onChanged: function(v) { card.page.setLevel(card.aid, card.askedLevel, v); value = Qt.binding(function() { return card.level }) }
-        }
+        wrap: true
+        tinted: true
+        enabled: card.approved
+        // Never more than it asks for: those are not offered.
+        options: (card.focusedOnly ? ["ask"] : card.page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: card.s.levelLabel(l) } })
+        value: card.level
+        accessibleName: "Permission for " + (card.a.name || card.aid)
+        foreground: card.s.foreground
+        accent: card.s.accent
+        fontFamily: card.s.fontFamily
+        onCommitted: function(v) { card.page.setLevel(card.aid, card.askedLevel, v) }
       }
     }
 
     // --- reached by voice, by link, or only by typing -------------------------------------------
-    ToggleRow {
-      objectName: "applisten:" + card.aid
-      label: "Listen for its wake phrase"
-      hint: card.listening ? "Off takes “" + card.a.wakePhrase + "” out of the wake engine. " + card.stillReach
-            : "Not listening for “" + card.a.wakePhrase + "”. " + card.stillReach
-      checked: card.listening
-      foreground: card.s.foreground
-      accent: card.s.accent
-      fontFamily: card.s.fontFamily
-      onToggled: card.page.setListen(card.aid, !card.listening)
+    AppField {
+      s: card.s
+      label: "Wake phrase"
+      note: (card.listening ? "" : "Not listening for it. ") + card.stillReach
+      Item {
+        width: parent.width
+        height: phrase.height
+        // Its own files say what it is, so it is shown and not typed over.
+        Rectangle {
+          id: phrase
+          width: parent.width - listen.width - Style.space(10)
+          height: spoken.implicitHeight + Style.space(14)
+          radius: Style.cornerRadius
+          color: "transparent"
+          border.width: 1
+          border.color: Qt.rgba(card.s.foreground.r, card.s.foreground.g, card.s.foreground.b, 0.2)
+          AppText {
+            id: spoken
+            s: card.s
+            x: Style.space(10)
+            width: parent.width - x * 2
+            anchors.verticalCenter: parent.verticalCenter
+            lineHeight: 1
+            font.pixelSize: Style.font.body
+            tone: card.listening ? "" : "dim"
+            text: card.page.plain(card.a.wakePhrase)
+          }
+        }
+        FocusSwitch {
+          id: listen
+          objectName: "applisten:" + card.aid
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          tinted: true
+          trackHeight: Style.space(18)
+          cursorPad: Style.space(3)
+          checked: card.listening
+          foreground: card.s.foreground
+          accent: card.s.accent
+          accessibleName: "Listen for its wake phrase, “" + card.a.wakePhrase + "”"
+          Accessible.description: card.stillReach
+          onToggled: card.page.setListen(card.aid, !card.listening)
+        }
+      }
     }
-    Column {
-      spacing: Style.space(3)
-      AppText { s: card.s; font.pixelSize: Style.font.body; text: "Who may ask it" }
+    AppField {
+      s: card.s
+      label: "Who may ask it"
       AppLinks { page: card.page; a: card.a }
       AppAskAnyway { page: card.page; a: card.a }
     }

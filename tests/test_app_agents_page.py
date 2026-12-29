@@ -779,10 +779,11 @@ console.log(JSON.stringify(["ask", "edits", "trusted", "<b>Example</b>", "", "RO
 """)
     assert got == ["ask first", "edits", "trusted", "unknown", "unknown", "unknown"]
     # The hint and the dropdown labels are built from the label, never from the raw asked level.
-    hint = re.search(r'label: "Permission it gets"\s*hint: ([^\n]*)', UI["AppAccess.qml"]).group(1)
+    hint = re.search(r'label: "Permission"\s*note: ([^\n]*)', UI["AppAccess.qml"]).group(1)
     assert "card.askedLevelLabel" in hint and "card.askedLevel " not in hint and "asks.level" not in hint
     assert "askedLevelLabel: page.levelLabel(card.askedLevel)" in UI["AppAccess.qml"]
-    assert "label: card.page.levelLabel(l)" in UI["AppAccess.qml"]
+    assert "card.page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: card.s.levelLabel(l) } })" in UI["AppAccess.qml"]
+    assert "card.askedLevel)" not in hint
 
 
 def test_the_wake_result_says_what_was_counted_and_the_rule_for_naming_a_phrase():
@@ -893,7 +894,9 @@ def test_the_sentence_is_drawn_whole_with_accept_on_a_button():
         assert 'text: card.also !== null ? card.also.sentence : ""' in block
         assert "slice(" not in block and "elide" not in block and "maximumLineCount" not in block
     assert "wrapMode: Text.Wrap" in UI["AppText.qml"] and "elide" not in UI["AppText.qml"]
-    assert "onClicked: card.page.acceptAlsoLoads(card.a)" in also and "ActionButton" in also
+    assert "onClicked: card.page.acceptAlsoLoads(card.a)" in also and "AppButton {" in also
+    # The one button there is a real one: a keyboard stop with a name.
+    assert re.search(r"^ActionButton \{", scan(ROOT / "ui" / "AppButton.qml").clean, re.M)
     assert "Approving also accepts these." in waiting
 
 
@@ -1112,9 +1115,15 @@ def test_the_second_question_is_answered_only_on_its_own_card():
     s = scan(PAGE)
     assert [s.handler_of(m.start()) for m in re.finditer(r"confirm: q\.confirm", s.nocomment)] == ["function confirmAsked"]
     calls = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bconfirmAsked\(", s.nocomment)]
-    assert calls == ["onConfirmed"]
+    # At the top of the box, or under the setting it is about (ui/parts/PartSlot).
+    assert calls == ["onConfirmed", "onQuestionConfirmed"]
+    slot = scan(ROOT / "ui/parts/PartSlot.qml")
+    assert [slot.handler_of(m.start()) for m in re.finditer(r"\banswer\(true\)", slot.nocomment)] == ["onConfirmed"]
+    board = scan(ROOT / "ui/parts/SettingsSections.qml")
+    assert [board.handler_of(m.start()) for m in re.finditer(r"(?<!signal )\bquestionConfirmed\(", board.nocomment)] == ["function answer"]
     undos = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bundoDone\(", s.nocomment)]
-    assert undos == ["onActed"]
+    # The page's own line, or the setting it was about (ui/parts/PartHead).
+    assert undos == ["onActed", "onUndoWanted"]
     c = scan(ROOT / "ui" / "AppConfirm.qml")
     emits = [c.handler_of(m.start()) for m in re.finditer(r"ask\.confirmed\(\)", c.nocomment)]
     assert emits == ["onClicked"]
@@ -1185,8 +1194,8 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      state_js("[cardState(a).word, cardState(a).problem !== '']", rows)))
     assert words == {"file-agentapprovedok": ["ready", False], "notes-helperapprovedunreadable": ["can't start", True],
                      "old-agentapprovednone": ["ready", False], "visualizerapprovedok": ["can't start", True],
-                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
-                     "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
+                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waits for you", True],
+                     "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed, waits for you", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
 
 

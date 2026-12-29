@@ -96,8 +96,10 @@ Column {
     minimum: part.def.min
     maximum: part.def.max
     stepSize: part.step
-    foreground: part.slot.s.foreground
-    accent: part.slot.s.accent
+    // In the accent; the keyboard's ring is then the text colour.
+    foreground: part.slot.s.accent
+    accent: part.slot.s.foreground
+    notched: false
     accessibleName: part.slot.label
     valueText: shown.text + (part.slot.spoken !== "" ? ". " + part.slot.spoken : "")
     // From the press of a drag, or the first of a run of keys.

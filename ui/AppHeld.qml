@@ -12,7 +12,9 @@ Column {
   // { state: "enforced" | "told" | "no", why, shared }
   property var state_: ({ state: "no", why: "", shared: "" })
   property bool sharedList: false
-  readonly property string word: state_.state
+  // It is not approved, so there is nothing yet to hold: no fault of its own.
+  property bool waits: false
+  readonly property string word: waits && state_.state === "no" ? "waits" : state_.state
 
   width: parent ? parent.width : 0
   spacing: Style.space(2)
@@ -24,15 +26,16 @@ Column {
       id: mark
       s: held.s
       width: implicitWidth
-      tone: held.word === "enforced" ? "" : "alert"
-      color: held.word === "enforced" ? held.s.accent : held.s.urgent
-      text: held.word === "enforced" ? "●" : held.word === "told" ? "▲" : "✕"
+      tone: held.word === "enforced" || held.word === "waits" ? "" : "alert"
+      color: held.word === "enforced" ? held.s.accent : held.word === "waits" ? held.s.dim : held.s.urgent
+      text: held.word === "enforced" ? "●" : held.word === "waits" ? "○" : held.word === "told" ? "▲" : "✕"
     }
     AppText {
       s: held.s
       width: parent.width - mark.width - parent.spacing
       text: held.word === "enforced" ? "Its rules are enforced"
             : held.word === "told" ? "Focused, not enforced: it is told to keep to this job, but nothing makes it."
+            : held.word === "waits" ? "It does nothing until you approve it"
             : "Its rules are not held now"
     }
   }

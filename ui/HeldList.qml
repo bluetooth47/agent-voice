@@ -127,23 +127,25 @@ Rectangle {
 
   objectName: "heldList"
   width: parent ? parent.width : 0
-  visible: rows.length > 0 || trouble !== "" || (held !== null && held.state === "lost" && plain(held.why) !== "")
-  height: visible ? inside.implicitHeight + Style.space(24) : 0
+  // Whether there is something to answer; `visible` is also the parent's word.
+  readonly property bool wanted: rows.length > 0 || trouble !== "" || (held !== null && held.state === "lost" && plain(held.why) !== "")
+  visible: wanted
+  height: wanted ? inside.implicitHeight + Style.space(30) : 0
   radius: Style.cornerRadius
-  color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.06)
+  color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.05)
   border.width: 1
-  border.color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.55)
+  border.color: Qt.rgba(s.accent.r, s.accent.g, s.accent.b, 0.4)
 
   Column {
     id: inside
-    x: Style.space(14)
-    y: Style.space(12)
+    x: Style.space(15)
+    y: Style.space(15)
     width: parent.width - x * 2
     spacing: Style.space(10)
 
     AppText {
       s: box.s
-      font.pixelSize: Style.font.body
+      font.pixelSize: Style.font.subtitle
       font.bold: true
       text: box.fresh ? "" : box.first ? "Is this what you allow your agents?"
             : box.groups.length === 1 ? "A change to " + box.groups[0].name + " is waiting for you"
@@ -205,6 +207,7 @@ Rectangle {
             width: parent.width
             spacing: Style.space(14)
             TextLink {
+              font.pixelSize: Style.font.bodySmall
               objectName: "heldConfirm:" + group.g.who
               visible: box.groups.length > 1 && box.grantsOf(group.g.rows, true).length > 0
               text: "Confirm only this"
@@ -216,6 +219,7 @@ Rectangle {
             }
             // Confirmed by its own switch, beside the whole warning.
             TextLink {
+              font.pixelSize: Style.font.bodySmall
               objectName: "heldSwitch:" + group.g.who
               visible: group.g.rows.some(function(r) { return r.confirm !== true && r.kind !== "files" })
               text: "Read its warning first"
@@ -226,6 +230,7 @@ Rectangle {
             }
             // Approved for other files than there are now: only its card can.
             TextLink {
+              font.pixelSize: Style.font.bodySmall
               objectName: "heldCard:" + group.g.who
               visible: group.g.rows.some(function(r) { return r.kind === "files" })
               text: "Open its card"
@@ -235,6 +240,7 @@ Rectangle {
               onActivated: box.s.goTo("appagents", group.g.who, "")
             }
             TextLink {
+              font.pixelSize: Style.font.bodySmall
               objectName: "heldUndo:" + group.g.who
               // An agent's own limits are nothing to put back.
               visible: group.g.rows.some(function(r) { return r.kind !== "agent" })
@@ -255,8 +261,9 @@ Rectangle {
       width: parent.width
       spacing: Style.space(12)
       visible: box.rows.length > 0
-      ActionButton {
+      AppButton {
         id: all
+        primary: true
         objectName: "heldConfirmAll"
         visible: box.grantsOf(box.rows, true).length > 0
         width: Math.min(implicitWidth, parent.width)
@@ -264,9 +271,7 @@ Rectangle {
         accessibleName: box.fresh ? "Confirm: only the main agent, with the usual settings" : text
         enabled: !box.busy && box.s.serviceActive
         opacity: enabled ? 1 : 0.5
-        bordered: true
-        selected: true
-        foreground: box.s.foreground
+        ink: box.s.foreground
         accent: box.s.accent
         fontFamily: box.s.fontFamily
         onClicked: box.send("confirm", box.rows)

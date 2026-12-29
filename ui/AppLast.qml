@@ -15,6 +15,7 @@ Card {
   // Agent Voice from before this list sends none.
   visible: a.last !== undefined && a.state !== "refused" && (rows.length > 0 || a.state === "approved")
   title: "What it did last"
+  raised: true
   foreground: s.foreground
   accent: s.accent
   fontFamily: s.fontFamily
@@ -27,7 +28,7 @@ Card {
       required property var modelData
       required property int index
       width: parent ? parent.width : 0
-      spacing: Style.space(4)
+      spacing: Style.space(7)
       Rectangle {
         visible: turn.index > 0
         width: parent.width
@@ -38,15 +39,18 @@ Card {
         width: parent.width
         spacing: Style.space(12)
         Column {
+          id: what
+          spacing: Style.space(1)
           width: when.implicitWidth < parent.width * 0.4 ? parent.width - when.implicitWidth - parent.spacing : parent.width
           AppText { s: card.s; font.pixelSize: Style.font.body; text: String(turn.modelData.title || "").slice(0, 200) }
           AppText { s: card.s; tone: "dim"; text: card.page.factsLine(turn.modelData) }
         }
-        AppText { id: when; s: card.s; tone: "dim"; width: Math.min(implicitWidth, parent.width); text: card.page.whenLine(turn.modelData) }
+        AppText { id: when; s: card.s; tone: "dim"; width: Math.min(implicitWidth, parent.width); height: width + what.width < parent.width ? Math.max(implicitHeight, what.height) : implicitHeight; verticalAlignment: Text.AlignVCenter; text: card.page.whenLine(turn.modelData) }
       }
     }
   }
   TextLink {
+    font.pixelSize: Style.font.bodySmall
     visible: card.rows.length > 4
     text: card.all ? "Show fewer" : "Show more"
     accessibleName: text + " of what " + card.a.id + " did"

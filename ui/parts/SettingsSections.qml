@@ -32,11 +32,23 @@ Column {
   // or that it is saved. Said again beside the setting it was about.
   property string trouble: ""
   property string done: ""
+  // Whether the frame can put the last change back; asked for with `undoWanted`.
+  property bool canUndo: false
+  // The second question the frame has for this agent, or null: { words, rows,
+  // confirmText }. Drawn under the setting it is about, so what is above and
+  // beside it stays where it is; the frame draws it when it is about none.
+  property var question: null
+  property var asked: null      // { item, key }: whose question it is
+  onQuestionChanged: if (question === null) asked = null
+  readonly property bool saysQuestion: question !== null && asked !== null && stands(asked.item, asked.key)
   // The frame is still handing over the last thing it was told to watch.
   property bool telling: false
   // The refusal is said beside its setting, and that is on the page now, so
   // the frame need not.
   readonly property bool saysTrouble: note !== null && note.bad && note.why === trouble && stands(note.item, note.key)
+  // So is a save, from the moment it goes out: the frame's own line would push
+  // the page down under the pointer, and let it up again.
+  readonly property bool saysDone: out !== null ? stands(out.item, out.key) : note !== null && !note.bad && note.why === done && stands(note.item, note.key)
 
   // rev: of the values the control was showing when the person began.
   // item "" is the agent itself.
@@ -47,8 +59,12 @@ Column {
   signal itemPicked(string item)
   // Chosen for an agent that is not shown any more, and never sent.
   signal lost(string id, var labels)
+  signal undoWanted()
+  signal questionConfirmed()
+  signal questionCancelled()
 
   spacing: Style.space(12)
+  onDoneChanged: if (done === "" && note !== null && !note.bad) note = null
 
   // --- the file ----------------------------------------------------------------------
   readonly property string agentId: agent && agent.id ? String(agent.id) : ""
@@ -218,6 +234,25 @@ Column {
     patience.restart()
     stopped(id, rev)
   }
+  // The last change put back: answered beside the same setting.
+  function undo() {
+    if (!canAct || note === null || note.bad) return
+    out = { set: false, item: note.item, key: note.key }
+    note = null
+    patience.restart()
+    undoWanted()
+  }
+  function answer(yes) {
+    if (!saysQuestion) return
+    var a = asked
+    if (!yes) { questionCancelled(); return }
+    if (!canAct) return
+    // What came of it is said beside the same setting.
+    out = { set: false, item: a.item, key: a.key }
+    note = null
+    patience.restart()
+    questionConfirmed()
+  }
   function drop() { picks = ({}); queue = []; out = null; patience.stop() }
 
   onSettledChanged: settle()
@@ -229,18 +264,18 @@ Column {
     // Its own save only by the frame's word (`done` is this change's, cleared
     // when it went out): the same value can be somebody else's, saved while
     // this one was refused.
-    var ok = trouble === "" && (!o.set || (done !== "" && Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev))
+    var ok = trouble === "" && question === null && (!o.set || (done !== "" && Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev))
     if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
       drop()
+      if (question !== null && trouble === "") asked = { item: o.item, key: o.key }
       if (trouble !== "") note = { item: o.item, key: o.key, bad: true, why: trouble }
       return
     }
     if (o.set && !queue.some(function(q) { return q.item === o.item && q.key === o.key })) dropPick(o.item, o.key)
-    if (done !== "" && queue.length === 0) { note = { item: o.item, key: o.key, bad: false, why: done }; praise.restart() }
+    if (done !== "" && queue.length === 0) { note = { item: o.item, key: o.key, bad: false, why: done } }
     next()
   }
-  Timer { id: praise; interval: 6000; onTriggered: if (sections.note !== null && !sections.note.bad) sections.note = null }
   // No answer at all, and no report either: longer than the frame waits.
   Timer { id: patience; interval: 25000; onTriggered: sections.drop() }
   // The one before: what of its was still waiting its turn is not sent.
@@ -269,11 +304,11 @@ Column {
     width: parent.width
     visible: sections.itemNow !== null && sections.perItem.length > 0
     spacing: Style.space(2)
-    topPadding: Style.space(4)
+    topPadding: Style.space(6)
     AppText {
       objectName: "settingsFor"
       s: sections.s
-      font.pixelSize: Style.font.body
+      font.pixelSize: Style.font.title
       font.bold: true
       maximumLineCount: 3
       elide: Text.ElideRight

@@ -14,12 +14,34 @@ Column {
   readonly property var links: page.list(a.links)
 
   width: parent ? parent.width : 0
-  spacing: Style.space(4)
+  spacing: Style.space(6)
 
+  // All counting and all allowed the same, as Link does it: names are enough.
+  readonly property bool even: approved && !personOnly && links.length > 0
+      && links.every(function(l) { return l && l.askFirst !== true && who.page.list(l.allow).slice().sort().join() === "ask,delegate" })
+
+  Flow {
+    width: parent.width
+    visible: who.even
+    spacing: Style.space(5)
+    Repeater {
+      model: who.even ? who.links : []
+      delegate: Pill {
+        required property var modelData
+        width: Math.min(implicitWidth, who.width)
+        text: who.page.who(modelData.from)
+        tone: "busy"
+        textColor: who.page.s.foreground
+        foreground: who.page.s.foreground
+        accent: who.page.s.accent
+        fontFamily: who.page.s.fontFamily
+      }
+    }
+  }
   AppText {
     s: who.page.s
-    tone: who.links.length > 0 ? "" : "dim"
-    text: who.links.length > 0
+    tone: who.links.length > 0 && !who.even ? "" : "dim"
+    text: who.even ? "Each can ask it, and give it work." : who.links.length > 0
           ? (who.personOnly && who.approved ? "Linked, but counting for nothing " + who.there + ": "
              : who.approved ? "Linked to it: " : "Linked, but counting for nothing until you approve it again: ") + who.page.linkedWords(who.a) + "."
           : who.personOnly ? "Only you can use it: a link counts for nothing " + who.there + "."
@@ -27,7 +49,10 @@ Column {
   }
   TextLink {
     visible: who.approved && !who.personOnly
-    text: who.links.length === 0 ? "Open the Crew map" : "Change on the Crew map"
+    text: (who.links.length === 0 ? "Open the Crew map" : "Change on the Crew map") + " ›"
+    lit: true
+    color: who.page.s.accent
+    font.pixelSize: Style.font.bodySmall
     accessibleName: "Open the Crew map to link " + who.a.id
     foreground: who.page.s.foreground
     accent: who.page.s.accent

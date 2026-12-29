@@ -15,7 +15,10 @@ Text {
   visible: text !== ""
   textFormat: Text.PlainText
   wrapMode: Text.Wrap
-  color: tone === "alert" ? s.urgent : tone === "dim" ? s.dim : s.foreground
+  // An aside is read on a raised card, so it is a little stronger than s.dim.
+  color: tone === "alert" ? s.urgent : tone === "dim" ? Qt.rgba(s.foreground.r, s.foreground.g, s.foreground.b, 0.72) : s.foreground
   font.family: s.fontFamily
-  font.pixelSize: Style.font.caption
+  // The smallest text these pages use, with room between its lines.
+  font.pixelSize: Style.font.bodySmall
+  lineHeight: 1.12
 }

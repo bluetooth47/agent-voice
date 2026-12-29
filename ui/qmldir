@@ -92,3 +92,7 @@ AppLast 1.0 AppLast.qml
 AppLinks 1.0 AppLinks.qml
 AppNotice 1.0 AppNotice.qml
 AppText 1.0 AppText.qml
+AppButton 1.0 AppButton.qml
+DashedFrame 1.0 DashedFrame.qml
+StayPut 1.0 StayPut.qml
+AppField 1.0 AppField.qml

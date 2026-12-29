@@ -16,6 +16,7 @@ Card {
   visible: a.state === "approved" && also !== null && !also.accepted
   title: "One more thing to accept"
   highlighted: true
+  raised: true
   foreground: s.foreground
   accent: s.accent
   fontFamily: s.fontFamily
@@ -23,12 +24,12 @@ Card {
   // Whole, never cut: Accept saves the digest of exactly this.
   AppText { s: card.s; text: card.also !== null ? card.also.sentence : "" }
   AppText { s: card.s; tone: "alert"; text: "⚠  Not accepted yet, so it does not start on Claude Code." }
-  ActionButton {
+  AppButton {
     objectName: "acceptalso:" + card.a.id
     text: "Accept these"
-    bordered: true
+    primary: true
     tooltipText: "Lets it start on Claude Code, which also reads the files named above."
-    foreground: card.s.foreground
+    ink: card.s.foreground
     accent: card.s.accent
     fontFamily: card.s.fontFamily
     onClicked: card.page.acceptAlsoLoads(card.a)
