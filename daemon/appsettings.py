@@ -208,7 +208,8 @@ def _could(p: dict, page) -> str:
     if kind == "schedule":
         return " (nothing starts it at that time)"
     said = [f'if {when}, add "{field}": "{name}"' for field, name, can, when in ways.get(kind, ())
-            if can and name not in used and (kind != "switch" or "needs" not in p)]
+            if can and name not in used and "needs" not in p
+            and (field == "does" or not _rule_needs(name, p, manifest, tools))]
     return f" ({'; '.join(said)})" if said else ""
 
 
@@ -235,7 +236,8 @@ def places_worth_saying(page, tools, skipped=()) -> list[str]:
                 continue
             inside = one == "~" or _at_or_under(full, str(Path.home()))
             names = one.split("/")[1:]
-            if not inside or any(n.startswith(".") or n in skipped for n in names):
+            folders = names if not os.path.isfile(full) else names[:-1]
+            if not inside or any(n.startswith(".") for n in names) or set(folders) & set(skipped):
                 out.append(f"{p['key']}: the index never looks in {one[:80]} (it covers your home folder, "
                            "without hidden and build folders), so searches find nothing there")
     return out
@@ -360,8 +362,8 @@ def _which_folder(p: dict, manifest) -> str:
         return ""
     if not trees:
         return ". An edit change has to declare a folder first, as in ~/Documents/plans/**"
-    return (f". It has to be a folder inside one that changes declares, not that one itself: "
-            f"{trees[0][:-3]}/saved fits {trees[0]}")
+    return (". It has to be a folder inside one that changes declares, not that one itself: "
+            + (f"{trees[0][:-3]}/saved fits {trees[0]}" if "*" not in trees[0][:-3] else "a folder in it"))
 
 
 def _watch_settings() -> str:

@@ -226,13 +226,17 @@ def draft(world, monkeypatch):
 
 
 def drawn(draft, folder, scratch):
-    folder, manifest = draft.the_draft(str(folder))
-    draft.copy_named(folder, manifest, scratch / "config/agentvoice/app-agents" / manifest["id"])
-    return draft.with_samples(draft.row_of(manifest, scratch), 1798380000.0)
+    agent = draft.the_draft(str(folder))
+    draft.lay_out(agent, scratch / "config/agentvoice/app-agents" / agent.id)
+    return draft.with_samples(draft.row_of(agent.manifest, scratch), 1798380000.0)
 
 
 @pytest.mark.parametrize("agent", ["file-agent", "watcher", "visualizer", "web-agent", "notes-helper"])
-def test_a_drawing_is_the_real_row_with_samples_that_say_so(draft, world, tmp_path, agent):
+def test_the_row_drawn_is_the_real_one_with_samples_that_say_so(draft, world, tmp_path, monkeypatch, agent):
+    """The report behind the picture. That the picture comes out, and the window
+    closes, was looked at by hand: no test draws."""
+    import appreport
+    monkeypatch.setattr(appreport, "version_problem", lambda program: "")
     before = sorted((str(p), p.stat().st_mtime_ns) for p in tmp_path.rglob("*") if p.is_file())
     folder = h.GOOD / agent
     scratch = tmp_path / "scratch"
@@ -259,6 +263,18 @@ def test_a_drawing_is_the_real_row_with_samples_that_say_so(draft, world, tmp_pa
     assert not list(scratch.rglob("choices.json")) and not list(scratch.rglob("shell.json"))
 
 
+def test_no_rule_is_drawn_enforced_where_it_would_not_be(draft, world, tmp_path, monkeypatch):
+    import appreport
+    doc = drawn(draft, h.GOOD / "file-agent", tmp_path)
+    monkeypatch.setattr(appreport, "version_problem", lambda program: "another version")
+    a, = draft.as_state(doc, "approved")["agents"]
+    assert {r["held"] for r in a["settings"]["rules"]} == {"no"} and a["held"]["state"] == "no"
+    monkeypatch.setattr(appreport, "version_problem", lambda program: "")
+    doc["agents"][0]["backend"].update(ok=False, why="too old a kernel")
+    a, = draft.as_state(doc, "approved")["agents"]
+    assert {r["held"] for r in a["settings"]["rules"]} == {"no"} and not a["ready"]["ok"]
+
+
 def test_the_switched_picture_turns_every_switch(draft, world, tmp_path):
     doc = drawn(draft, h.GOOD / "file-agent", tmp_path)
     assert draft.as_state(doc, "approved")["agents"][0]["choices"]["values"]["folderMap"] is True
@@ -269,7 +285,15 @@ def test_only_what_the_manifest_names_is_copied_and_no_link_followed(draft, worl
     folder = tmp_path / "d" / "file-agent"
     shutil.copytree(DOCS / "examples/file-agent", folder)
     (folder / "secret.txt").write_text("not named")
-    draft.copy_named(folder, json.loads((folder / "manifest.json").read_text()), tmp_path / "out")
+    agent = draft.the_draft(str(folder))
+    # Changed after it was checked: what was checked is what is laid out.
+    was = (folder / "settings.json").read_bytes()
+    (folder / "settings.json").unlink()
+    (folder / "settings.json").symlink_to("/etc/passwd")
+    draft.lay_out(agent, tmp_path / "out")
+    assert (tmp_path / "out/settings.json").read_bytes() == was
+    (folder / "settings.json").unlink()
+    (folder / "settings.json").write_bytes(was)
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
         "instructions.md", "manifest.json", "private-paths", "settings.json"]
     os.remove(folder / "private-paths")
@@ -347,15 +371,16 @@ def test_a_second_window_takes_the_place_of_the_first(draft, monkeypatch, tmp_pa
     """Only one of this draft's own: another program that got the number is let be."""
     monkeypatch.setattr(draft.tempfile, "gettempdir", lambda: str(tmp_path))
     ended = []
-    monkeypatch.setattr(draft.os, "kill", lambda pid, sig: ended.append(pid))
+    monkeypatch.setattr(draft.signal, "pidfd_send_signal", lambda fd, sig: ended.append(int(
+        re.search(r"Pid:\s+(\d+)", open(f"/proc/self/fdinfo/{fd}").read())[1])))
+    ours = str(draft.HERE / "headless.sh")
     import subprocess
-    for name, arg in (("agentvoice-draft-dinner.a", None), ("agentvoice-draft-dinner.b", "other"),
-                      ("agentvoice-draft-lunch.c", None)):
+    for name in ("agentvoice-draft-dinner.a", "agentvoice-draft-dinner.b", "agentvoice-draft-lunch.c"):
         (tmp_path / name).mkdir()
-    procs = {n: subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", a])
-             for n, a in (("agentvoice-draft-dinner.a", str(tmp_path / "agentvoice-draft-dinner.a/window")),
-                          ("agentvoice-draft-dinner.b", "other"),
-                          ("agentvoice-draft-lunch.c", str(tmp_path / "agentvoice-draft-lunch.c/window")))}
+    procs = {n: subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *a])
+             for n, a in (("agentvoice-draft-dinner.a", [ours, str(tmp_path / "agentvoice-draft-dinner.a/window")]),
+                          ("agentvoice-draft-dinner.b", [str(tmp_path / "agentvoice-draft-dinner.b/window")]),
+                          ("agentvoice-draft-lunch.c", [ours, str(tmp_path / "agentvoice-draft-lunch.c/window")]))}
     try:
         for n, p in procs.items():
             (tmp_path / n / "window.pid").write_text(str(p.pid))
@@ -365,3 +390,24 @@ def test_a_second_window_takes_the_place_of_the_first(draft, monkeypatch, tmp_pa
         for p in procs.values():
             p.kill()
             p.wait()
+
+
+def test_a_rule_the_part_could_not_carry_is_not_offered(world):
+    def from_zero(s):
+        limit = s["sections"][1]["parts"][2]
+        limit.pop("rule")
+        limit["min"] = 0
+        s["sections"][0]["parts"][0].pop("rule")
+        s["sections"][0]["parts"][0]["needs"] = "careful"
+        s["sections"][0]["parts"].append({"part": "switch", "key": "careful", "label": "Careful", "default": True})
+    got = check(h.put(world, "file-agent", page=from_zero))
+    assert got["ok"], got
+    assert "add" not in comes_to(got, "limit") and "add" not in comes_to(got, "neverTouch")
+
+
+def test_the_try_out_takes_no_link_for_a_draft(tmp_path):
+    import subprocess
+    (tmp_path / "x").symlink_to(DOCS / "examples/file-agent")
+    done = subprocess.run([sys.executable, "-B", str(h.ROOT / "bench/try/try.py"), "--agent", str(tmp_path / "x")],
+                          capture_output=True, text=True)
+    assert done.returncode == 2 and "not a link" in done.stderr

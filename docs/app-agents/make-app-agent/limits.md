@@ -37,10 +37,11 @@ drives. Searches match whole words as they are written.
 **`read` opens a file it is given the path of.** It doesn't look for files, and it can't see what is
 in a folder. An agent whose job is "go through everything in this folder" has two ways: ask
 the agent that has the index (it gives a few paths at a time, not a whole folder), or work from one file
-that lists them, kept by the person. Say which, and what it will miss.
+that lists their paths, kept by the person. Say which, and what it will miss.
 
-**It reaches the person by answering, and by files it saves.** It can't send mail, a message or
-anything to their phone, and it can't print.
+**It reaches the person by answering, and by files it saves.** It can't send mail or a message, and
+it can't print. (Only an agent that watches something can have Agent Voice tell the person on screen or on
+their phone that it happened.)
 
 **A shell can't be held to places.** An agent with `shell` can have no rule about files
 or folders, and can't have `read` beside it. Another agent asking it brings up a card

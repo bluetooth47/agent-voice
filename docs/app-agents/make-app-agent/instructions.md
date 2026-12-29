@@ -7,6 +7,8 @@
 - **how to do it well:** which tool first, with its exact name, what to try when that gives
   nothing, when to stop;
 - **what it may change,** each place written as in the manifest;
+- **how to ask another agent,** if it has `asks`: `ask_app`, its id, and one short question that fits
+  that agent's own job. Say what to do when it gives fewer than there are, or can't be asked;
 - **what to say when it doesn't work:** what it looked for, and the one thing that would help;
 - **what to do with what is already there,** if it saves files: a new name each time, or the
   same one replaced;
@@ -40,13 +42,15 @@ It opens a window with a pretend desktop, made-up files and the draft waiting to
 It lends that window the person's Claude sign-in for a short time and uses their quota,
 so **ask before you start it.** The person does the approving and the asking in there:
 
-1. Read the card. Does it tell enough to say yes?
-2. Ask it the example sentence, word for word (if it is about files, about one of the made-up ones). Is the answer right,
-   in the right order, short enough?
+1. Read the card and approve it (and File agent, if yours asks it). Does it tell enough to say yes?
+2. Press Esc, click the microphone at the top right, open "Application agents", pick it, type the example
+   sentence and press Enter. The answer comes in the same place. Is it right, in the right order, short
+   enough? (The files in there are made up, and yours aren't among them: ask about those.)
 3. Ask it for something it has to refuse. Does it say why?
 4. Change one rule and ask again. Does it hold?
-5. Look at "What it did last".
+5. Look at "What it did last" on its page. Files it saves in there are gone when the window closes, so
+   ask it to say what it wrote.
 
-File agent is in there too, so an agent that asks it can be tried as well: approve both. Only Claude Code answers in there, and no web pages, wake words, tool servers or skills from this computer work.
+Only Claude Code answers in there, and no web pages, wake words, tool servers or skills from this computer work.
 Say what couldn't be tried. If they would rather not, tell them it hasn't been tried, and that the first
 real question after approving is the test. Fix what they find in the draft, check, and try again.

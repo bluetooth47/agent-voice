@@ -46,38 +46,57 @@ class Stop(Exception):
     """Why nothing was drawn, in a sentence."""
 
 
-def the_draft(where: str) -> tuple[Path, dict]:
-    """The draft's folder and manifest, once the real check has nothing against it."""
+def the_draft(where: str):
+    """The draft as read once (an appagents.AppAgent with the very bytes that
+    were checked), when the real check has nothing against it. No link is
+    followed, and nothing is read from its folder again."""
+    import appagents
     import runtime
     folder = Path(os.path.abspath(Path(where).expanduser()))
     if folder.name == "manifest.json":
         folder = folder.parent
-    got = runtime._check_manifest(str(folder), runtime.Config())
+    cfg = runtime.Config()
+    got = runtime._check_manifest(str(folder), cfg)
     if not got["ok"]:
         raise Stop("not drawn, the check has to pass first:\n  " + "\n  ".join(got["problems"]))
-    manifest = json.loads((folder / "manifest.json").read_bytes())
-    if manifest["manifest"] != 2 or "settings" not in manifest:
+    home, _ = runtime.resolve_claude_home()
+    try:
+        root = os.open(folder.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as e:
+        raise Stop(f"not drawn: its folder cannot be opened ({e.strerror})") from None
+    try:
+        agent = appagents._read_agent(root, folder.name, folder.parent, key=None, claude_home=home,
+                                      find_skill=appagents.installed_finder(home), keep=True, env=None,
+                                      taken_names=())
+    finally:
+        os.close(root)
+    if not agent.ok:                    # changed since the check
+        raise Stop("not drawn: " + "; ".join(agent.problems))
+    if agent.page is None:
         raise Stop("not drawn: it has no settings page. Write a format 2 manifest that names a settings file")
-    return folder, manifest
+    return agent
 
 
-def copy_named(folder: Path, manifest: dict, to: Path) -> None:
-    """The files the manifest names, and nothing else that is in the folder.
-    A link is copied as one, and refused where the copy is read."""
-    to.mkdir(parents=True)
-    names = ["manifest.json", manifest["instructions"], manifest["settings"],
-             manifest.get("excludedPaths", {}).get("ignoreFile")]
-    for name in filter(None, names):
-        shutil.copy2(folder / name, to / name, follow_symlinks=False)
-    for s in manifest.get("skills", []):
-        if s["from"] == "own":
-            shutil.copytree(folder / "skills" / s["name"], to / "skills" / s["name"], symlinks=True)
+def lay_out(agent, to: Path) -> None:
+    """The files its manifest names, from the bytes that were checked."""
+    m = agent.manifest
+    files = {"manifest.json": agent.manifest_bytes, m["instructions"]: agent.instructions_bytes,
+             m["settings"]: agent.settings_bytes}
+    if m.get("excludedPaths", {}).get("ignoreFile"):
+        files[m["excludedPaths"]["ignoreFile"]] = agent.ignore_bytes
+    for s in agent.skills:
+        if s.source == "own":
+            files.update({f"skills/{s.name}/{rel}": data for rel, data in s.buffers.items()})
+    for rel, data in files.items():
+        (to / rel).parent.mkdir(parents=True, exist_ok=True)
+        (to / rel).write_bytes(data)
 
 
 def row_of(manifest: dict, scratch: Path) -> dict:
     """The whole report, as the real `app list` makes it for this one agent, in
     settings, data and runtime folders of its own."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env.pop("HYPRLAND_INSTANCE_SIGNATURE", None)        # the samples stand for the screens
     for var, name in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
                       ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "run")):
         (scratch / name).mkdir(mode=0o700, exist_ok=True)
@@ -134,6 +153,8 @@ def with_samples(report: dict, now: float) -> dict:
 def as_state(doc: dict, state: str) -> dict:
     """The page as the person would see it approved, approved with every switch
     the other way, or waiting for them. In the drawing only: no approval is made."""
+    import appreport
+    import appsettings
     doc = copy.deepcopy(doc)
     a = doc["agents"][0]
     parts = [p for s in a["settings"]["page"]["sections"] if "for" not in s for p in s["parts"]]
@@ -148,26 +169,17 @@ def as_state(doc: dict, state: str) -> dict:
     a["choices"] = {"state": "ok", "why": "", "rev": 1, "values": values, "misfit": []}
     if a["alsoLoads"]:
         a["alsoLoads"]["accepted"] = True
-    support = _support(a)
-    for r in a["settings"]["rules"]:
-        r.update(held="enforced" if not support[r["rule"]] else "refused", why=support[r["rule"]])
-    broken = next((why for why in support.values() if why), "") or ("" if a["backend"]["ok"] else a["backend"]["why"])
-    a["ready"] = {"ok": not broken, "why": broken}
-    if broken:
-        a["held"].update(state="refused", why=broken)
-    elif not a["backend"]["focused"]:
-        a["held"].update(state="enforced", why="", shared="enforced")
+    # What holds it is worked out as the real page does: no rule is drawn as
+    # enforced that would not be, here and now.
+    say = appreport.Reporter(None, True)
+    choices = appsettings.Choices(**{**a["choices"], "misfit": []})
+    rules = say._rules(a["settings"]["page"], "approved", "", choices, a["backend"])
+    problem = say._problem(a["backend"]["program"])
+    ready = say._ready("approved", "", choices, a["backend"],
+                       next((r["why"] for r in rules if r["why"]), "") or problem)
+    a["settings"]["rules"], a["ready"] = rules, ready
+    a["held"].update(say._held("approved", rules, a["backend"], ready, problem))
     return doc
-
-
-def _support(a: dict) -> dict[str, str]:
-    """{rule: "" or why the program it suggests can't hold it}."""
-    import appagents
-    out = {}
-    for r in a["settings"]["rules"]:
-        said = appagents.rule_answer(a["granted"]["program"], r["rule"])
-        out[r["rule"]] = "" if said == appagents.ENFORCED else said[len(appagents.REFUSED):]
-    return out
 
 
 def preview(scratch: Path, name: str, agent_id: str, size: str, extra: list[str], env: dict) -> list[str]:
@@ -224,16 +236,23 @@ def pictures(scratch: Path, doc: dict, only) -> int:
 
 def close_earlier(agent_id: str) -> None:
     """End the windows this command opened for the same draft before: two of
-    them, one out of date, look alike."""
+    them, one out of date, look alike. The process is held by a descriptor
+    before it is looked at, so its number cannot pass to another meanwhile."""
     for note in Path(tempfile.gettempdir()).glob(f"agentvoice-draft-{agent_id}.*/window.pid"):
+        fd = -1
         try:
-            if note.stat().st_uid != os.getuid():
+            if note.lstat().st_uid != os.getuid():
                 continue
             pid = int(note.read_text())
-            if str(note.parent / "window").encode() in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"):
-                os.kill(pid, signal.SIGTERM)
+            fd = os.pidfd_open(pid)
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            if str(HERE / "headless.sh").encode() in argv and str(note.parent / "window").encode() in argv:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
         except (OSError, ValueError):
             continue
+        finally:
+            if fd >= 0:
+                os.close(fd)
 
 
 def show(scratch: Path, doc: dict) -> int:
@@ -270,9 +289,10 @@ def main(argv: list[str] | None = None) -> int:
         missing = [t for t in ("sway", "swaymsg", "grim", "qs", "jq") if not shutil.which(t)]
         if missing:
             raise Stop(f"not drawn: {', '.join(missing)} is not installed")
-        folder, manifest = the_draft(args.folder)
+        agent = the_draft(args.folder)
+        manifest = agent.manifest
         scratch = Path(tempfile.mkdtemp(prefix=f"agentvoice-draft-{manifest['id']}."))
-        copy_named(folder, manifest, scratch / "config/agentvoice/app-agents" / manifest["id"])
+        lay_out(agent, scratch / "config/agentvoice/app-agents" / manifest["id"])
         doc = with_samples(row_of(manifest, scratch), time.time())
         return show(scratch, doc) if args.show else pictures(scratch, doc, args.only)
     except Stop as e:

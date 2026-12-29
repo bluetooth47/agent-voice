@@ -35,7 +35,7 @@ HTML file in your own project folder, opened with `xdg-open`, or a list if you c
 can look at the screen, make sure it is in front), each with your own guess so
 they can just say yes:
 
-- its job in one line, and a sentence they would say to it;
+- its job in one line, what it's called (two plain words are heard best), and a sentence they would say to it;
 - what comes back;
 - what it may open, change or reach, and what it must never;
 - who may ask it: only them, or other agents too;
@@ -58,8 +58,8 @@ knowing" line and the list of what each setting comes to: each has to be what yo
 agreed in step 2.
 
 **4. Look at it yourself.** Run `agentvoice app draw FOLDER` and open every
-picture: the page, narrow, with its switches the other way, and what the person is
-asked to approve. Fix words that are cut off or unclear, boxes in an odd order, and
+picture: the page, narrow, with its switches the other way (if it has any), and what the
+person is asked to approve (there its rules are "not held now": nothing is, before approval). Fix words that are cut off or unclear, boxes in an odd order, and
 a label that promises more than its setting does.
 
 **5. Show it.** Run it again with `--show`. Say in one breath: what is made up,
@@ -81,7 +81,8 @@ person says yes.
 label changed. Then let the person try it on copies, with the "Trying it" part of
 the same file.
 
-**10. Stop.** Ask before you copy the folder to `~/.config/agentvoice/app-agents/ID/`;
+**10. Stop.** Ask before you copy the folder to `~/.config/agentvoice/app-agents/ID/` (the folder
+`agentvoice app list --json` names, if the person keeps settings elsewhere);
 your copy may bring up a card, and that is for the person to answer. Check it once
 more there. Then tell them it is waiting on the Application Agents page. **Only the
 person approves an agent.** Don't press the button for them, edit Agent Voice's

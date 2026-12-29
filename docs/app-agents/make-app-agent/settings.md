@@ -46,8 +46,9 @@ through that list with the person, and ask about each "only told" one that sound
 a promise.
 
 `paths.only` holds for writing as well, so the save folder has to lie inside it. The save
-folder has to be *inside* a folder the manifest's `changes` declares: `~/Documents/plans/weeks` with
-`~/Documents/plans/**`.
+folder has to be *inside* a folder the manifest's `changes` declares, never that one itself:
+`~/Documents/plans/weeks` with `~/Documents/plans/**`. Settle both when you list the settings, so
+that the place doesn't change on the person later.
 
 ## What Agent Voice does itself
 
@@ -80,7 +81,7 @@ Look at the table again first: most wishes fit a part that is there. A part that
 something the person doesn't want counts as missing too. Then:
 
 1. Use the closest one, so that the page works, and say what it can't do.
-2. Write `part-request.md` beside the draft: what the person wants to set, why no part
+2. Write `part-request.md` in `app-agent-drafts/`, beside the `ID` folder: what the person wants to set, why no part
    does it, one example of its value, and what the agent does with it.
 3. Show it to the person. On a yes, hand it to a coding agent who works on Agent Voice if
    you can reach one; if not, tell the person where the file is, to pass on.

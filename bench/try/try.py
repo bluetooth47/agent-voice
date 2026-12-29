@@ -524,8 +524,8 @@ def main():
     args = ap.parse_args()
     if args.agent is not None:
         args.agent = Path(os.path.abspath(args.agent.expanduser()))
-        if not (args.agent / "manifest.json").is_file():
-            ap.error("--agent takes a folder with a manifest.json in it")
+        if args.agent.is_symlink() or not (args.agent / "manifest.json").is_file():
+            ap.error("--agent takes a folder with a manifest.json in it, not a link to one")
     if args.headless and not re.fullmatch(r"\d+x\d+", args.headless):
         ap.error("--headless takes WxH")
     return {"start": lambda: start(args), "stop": stop, "ask": ask}[args.what]()

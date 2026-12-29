@@ -16,7 +16,7 @@ seldom asked.
 **`about`, `say`, `short`** are for the person: one or two sentences, something to say to
 it (begin with its wake phrase, no quotation marks), and a few words for its card.
 
-**`wakePhrase`**: two common words said easily, unlike the names of other agents.
+**`wakePhrase`**: one to three common words, unlike the names of other agents. Two are heard best.
 
 **`tools`**: the fewest that do the job. Each brings something with it:
 
@@ -32,7 +32,8 @@ it (begin with its wake phrase, no quotation marks), and a few words for its car
 An empty list is an agent that only talks. Any agent with `asks` gets `ask_app`.
 
 **`level`**: `ask` puts a card up before it changes something or uses the web; `edits`
-writes what `changes` lists without a card; `trusted` never asks. Start at `ask`, or at
+writes what `changes` lists without a card; `trusted` doesn't ask either way when the person talks to it. When
+another agent asks it, the lower of the two levels counts, and every shell command still brings up a card. Start at `ask`, or at
 `edits` when it writes in one folder of its own.
 
 **`changes`**: every change it makes, each with a sentence the person reads when approving.
@@ -48,7 +49,7 @@ passwords and private files are then refused. Only `read`, `edit`, `web`, `index
 **`skills`**: only if it can't do the job from its instructions. Each costs tokens at every
 turn. `own` ones go in `skills/NAME/` in its folder.
 
-**`reply`**: the parts of an answer in order, and the longest one another agent gets.
+**`reply`**: the parts of an answer in order (lowercase letters and spaces only), and the longest one another agent gets.
 
 **`model`**: a suggestion; the person can choose another. `haiku` for finding and
 fetching, `sonnet` where it has to judge or write.

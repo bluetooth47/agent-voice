@@ -4794,7 +4794,8 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
                 # A draft of one that is installed takes its place, so what that
                 # one holds is free to it. Another agent under its id is refused.
                 if om["name"] != m["name"] and om["wakePhrase"] != m["wakePhrase"]:
-                    problems.append(f"the id {m['id']} is taken by the application agent {other.id}")
+                    problems.append(f"the id {m['id']} is taken by the application agent {other.id}: another agent "
+                                    "needs an id of its own, and a new version of that one keeps its name or its wake phrase")
                 else:
                     replaces = f"{m['id']} is installed already; this was checked as the version that replaces it"
                 continue
