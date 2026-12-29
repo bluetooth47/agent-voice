@@ -169,12 +169,17 @@ def record(*lines, sid=SID):
             f.write(json.dumps(one) + "\n")
 
 
+def here():
+    """Where the made-up sessions work: every real record names its folder."""
+    return os.path.join(os.environ["HOME"], "Projects")
+
+
 def user(text="go on"):
-    return {"type": "user", "message": {"content": text}}
+    return {"type": "user", "cwd": here(), "message": {"content": text}}
 
 
 def assistant(stop="end_turn"):
-    return {"type": "assistant", "message": {"stop_reason": stop, "content": []}}
+    return {"type": "assistant", "cwd": here(), "message": {"stop_reason": stop, "content": []}}
 
 
 def turn_over():

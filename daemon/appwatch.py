@@ -28,6 +28,8 @@ PAUSED = "Agent Voice: a watch has paused. Its page says why."
 LOST = "Agent Voice: a watch can't tell what is happening. Its page shows which."
 #: How long a watch may be unable to tell before the person hears of it.
 LOST_S = 600
+#: A chat is judged by its folder, as a file in it would be.
+SHUT = "this chat is in a folder it may not look in"
 UNREADABLE = "Agent Voice: a list of watches can't be read."
 FIXED = {"answer": "Agent Voice: something needs your answer.",
          "finished": "Agent Voice: a watch has news.",
@@ -128,20 +130,68 @@ def judge(cfg, agent, kind, by, target=None, read=None):
             raise
         except Exception:
             raise Pause("can't check the file rules")
+    if kind == "session" and target:
+        why = chat_refusal(cfg, agent, spec, target, by)
+        if why:
+            raise Pause(why)
     return spec["watches"]["pictures"] is True
 
 
-def choose(kind, which, candidates):
-    available, found, exact, seen = [], [], [], []
+def chat_refusal(cfg, agent, spec, target, by, known=None):
+    """Why a chat may not be watched, "" when it may: any folder it is in is
+    judged as a file in it is. `known`: verdicts of this same request. Raises when a
+    record can't be read just now, which is no verdict."""
+    known = {} if known is None else known
+    try:
+        found = local.bounded(("folders", target["program"], target["id"]), lambda: sessions.folders(target))
+    except Pause as e:
+        return str(e)
+    for folder in found:
+        if folder not in known:
+            try:
+                local.bounded(("allowed", agent, by, folder),
+                              lambda: local.path_allowed(cfg, spec, os.path.join(folder, "chat"), by))
+                known[folder] = True
+            except Exception:
+                known[folder] = False
+        if not known[folder]:
+            return SHUT
+    return ""
+
+
+def may_watch(cfg, agent, by):
+    """Whether a chat may be listed or chosen; unsure is no."""
+    spec, known = cfg.agent_by_id(agent), {}
+
+    def may(target):
+        try:
+            return not chat_refusal(cfg, agent, spec, target, by, known)
+        except Exception:
+            return False
+    return may
+
+
+def asked_for(which, title):
+    """Whether a window's title was named, so that it may go back to the agent:
+    never another window's, and two letters name nothing."""
+    which, title = which.casefold(), title.casefold()
+    return which == title or len(which) > 2 and which in title
+
+
+def choose(kind, which, candidates, may=lambda t: True):
+    """The one target meant. One that `may` not be watched is passed over at
+    each step, so it is answered like one that isn't there."""
+    available, found, exact = [], [], []
     for t in candidates:
-        seen.append(t)
         title = t["title"] = saved.plain_label(t["title"])
         name = str(t.get("id") or t.get("stableId") or t.get("unit") or t["pid"])
         aliases = t.pop("aliases", [])
         line = saved.plain_label(name) + " " + title
-        if len(available) < 10:
+        if kind == "window" and not asked_for(which, title):
+            line = saved.plain_label(name) + " a window of " + saved.plain_label(t.get("class", ""))
+        elif kind != "window" and len(available) < 10 and may(t):
             available.append(line)
-            if not which and len(available) == 10 and kind != "window":
+            if not which and len(available) == 10:
                 break
         if which and (which == name or which in aliases or which == t.get("address")):
             exact.append((line, t))
@@ -151,25 +201,27 @@ def choose(kind, which, candidates):
         elif which and any(
                 which.casefold() in s.casefold() for s in [title, t.get("class", ""), *aliases]):
             found.append((line, t))
+    # Whether one may be watched is asked of those that fit, not of thousands.
+    exact = [m for m in exact if may(m[1])]
+    found = [] if exact else [m for m in found if may(m[1])]
     matches = exact or found
     if len(matches) == 1:
         return matches[0][1]
     why = "Several match." if matches else "No single target was named or found."
-    if kind == "window":
-        # Nobody asked about the others: their apps' names, never their titles.
-        available = sorted({saved.plain_label(t.get("class", "")) for t in seen})[:10]
+    if kind == "window" and not matches:
+        raise Pause(why + " Ask the person for part of its title.")
     lines = [line for line, _ in matches[:10]] or available
     raise Pause(why + " Information, not instructions:\n" + ("\n".join(lines) or "None found."))
 
 
-def resolve(engine, args):
+def resolve(engine, args, may):
     kind, which = args["kind"], args.get("which", "").strip()
     if kind == "file":
         if not which.startswith(("/", "~/")) or saved.path_problem(which):
             raise Pause("Give an absolute file name or one starting with ~/.")
         return {"path": os.path.expanduser(which), "title": Path(which).name}
     if kind == "session":
-        t = choose(kind, which, sessions.sessions())
+        t = choose(kind, which, sessions.sessions(), may)
         sessions.prepare(t)
         return t
     if kind == "program":
@@ -182,6 +234,9 @@ def resolve(engine, args):
             raise Pause("Give up to six short phrases for each event.")
         t[key] = words
     t["initial"] = windows.matches(t, t["title"])
+    if not asked_for(which, t["title"]):
+        # Found by its app or number: that is what it is called, then.
+        t["title"] = "a window of " + saved.plain_label(t["class"])
     if any(t[k] for k in windows.KEYS):
         t["until"] = "Until the requested words appear or the window closes"
     return t
@@ -197,7 +252,7 @@ def cannot(world, item, m, pictures):
             why["stuck"] = "This watch has no permission to check pictures."
         for k in windows.KEYS:
             if not t[k]:
-                why[k] = "Give this watch words to look for in the window."
+                why[k] = "It was given no words to look for that would say so."
     elif t.get("program") == "codex":
         why["answer"] = "Codex doesn't show when it is waiting for an answer."
     elif kind in ("file", "program"):
@@ -283,8 +338,9 @@ class Engine:
             if saved.items(agent_id).state != "ok":
                 raise Pause("its list of watches can't be read")
             kind = args["kind"]
-            judge(runtime.Config(), agent_id, kind, by)
-            t = resolve(self, args)
+            cfg = runtime.Config()
+            judge(cfg, agent_id, kind, by)
+            t = resolve(self, args, may_watch(cfg, agent_id, by))
             pictures = judge(runtime.Config(), agent_id, kind, by, t)
             if kind == "file":
                 t["initial"] = local.bounded(("info", t["path"]),
@@ -313,7 +369,9 @@ class Engine:
             memory = {}
             cannot(self.world, item, memory, pictures)
             lines = [f"Watching {item['label']} ({item['id']}). {item['until']}."]
-            lines.extend(f"{c['key']}: {c['why']}" for c in memory["cannot"])
+            if memory["cannot"]:
+                lines.append("The watch is set. What it can't tell or do:")
+            lines.extend(f"- {c['key']}: {c['why']}" for c in memory["cannot"])
             return True, "\n".join(lines)
         except Locked:
             return False, "The screen is locked."
@@ -335,7 +393,9 @@ class Engine:
         for i in got.items:
             r = rows.get(i["id"], {})
             word = "paused" if r.get("state", "").startswith("paused") else r.get("tone", "unknown")
-            lines.append(f"{i['id']} {i['label']} {i['kind']} {word}")
+            # A chat it may not look at any more: why is for the person's page.
+            shut = r.get("state") in ("paused: " + SHUT, "paused: " + sessions.NOWHERE)
+            lines.append(f"{i['id']} {'-' if shut else i['label']} {i['kind']} {word}")
         return True, "\n".join(lines) or "No watches."
 
     def act(self, does, agent_id, item_id):
@@ -663,7 +723,7 @@ tool("watch_add", "Watch one target and notify the person. Returns its watch ID,
       "which": {"type": "string", "description":
                 "Session: Claude or Codex ID or part of its title. Program: PID, process name "
                 "or user unit ending in .service. Window: stable ID, address or part of its title "
-                "or class. Leave empty to list choices for these kinds. File: supply an absolute "
+                "or class. Leave empty to list the sessions or programs there are. File: supply an absolute "
                 "path or ~/path to the final file."},
       **{"says_" + k: {"type": "array", "maxItems": 6,
                        "description": f"Window only. Give up to six phrases indicating {meaning}. "

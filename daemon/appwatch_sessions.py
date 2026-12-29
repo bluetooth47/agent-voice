@@ -17,6 +17,7 @@ ERROR = "stopped: hit an error"
 INTERRUPTED = "was stopped before it finished"
 LOST = "ended without finishing"
 UNKNOWN = "stopped; can't tell how"
+NOWHERE = "can't tell which folder this chat is in"
 ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 
 
@@ -162,17 +163,61 @@ def desktop(path):
     return d
 
 
-def threads(sid=None):
+def connect():
     db = codex_home() / "state_5.sqlite"
-    sql = "SELECT id, rollout_path, title, name FROM threads "
     # With no write-ahead log beside it, a read-only open would create one.
     how = "?mode=ro" if Path(str(db) + "-wal").exists() else "?mode=ro&immutable=1"
-    with closing(sqlite3.connect(db.as_uri() + how, uri=True, timeout=.5)) as conn:
+    return sqlite3.connect(db.as_uri() + how, uri=True, timeout=.5)
+
+
+def threads(sid=None):
+    sql = "SELECT id, rollout_path, title, name FROM threads "
+    with closing(connect()) as conn:
         rows = conn.execute(sql + "WHERE id=?", (sid,)) if sid else conn.execute(
             sql + "ORDER BY updated_at_ms DESC LIMIT 10000")
         for key, name, title, alias in rows:
             if ID.fullmatch(key):
                 yield key, Path(name), plain_label(alias or title or key), plain_label(title or "")
+
+
+@lru_cache(maxsize=4096)
+def began_in(path, ident):
+    """The folder a transcript's first record that names one was written in.
+    `ident`: the file it was read from; what it begins with never changes."""
+    with path.open("rb") as f:
+        head = f.read(1048576)
+    for line in head[:head.rfind(b"\n") + 1].splitlines():
+        got = json.loads(line)
+        got = got["payload"] if got.get("type") == "session_meta" else got
+        if isinstance(got, dict) and got.get("cwd"):
+            return got["cwd"]
+    return None
+
+
+def folders(t):
+    """Every folder a session is known to be in now: where its record began,
+    and what the programs say of it. None known, or one that is no folder's
+    name: a Pause, and nobody may watch it."""
+    if t["program"] == "codex":
+        with closing(connect()) as conn:
+            (record, *found), = conn.execute("SELECT rollout_path, cwd FROM threads WHERE id=?", (t["id"],))
+        records = [Path(record)]
+    else:
+        found, cli = [], t["cli"]
+        if "desktop" in t:
+            d = desktop(Path(t["desktop"]))
+            cli = d["cliSessionId"]
+            found += [d.get("cwd"), d.get("originCwd")]
+        records = (claude_home() / "projects").glob(f"*/{cli}.jsonl")
+        found += [r.get("cwd") for r in registries() if r["sessionId"] == cli]
+    for record in records:
+        mark = signature(record)
+        if mark:
+            found.append(began_in(record, tuple(mark[:2])))
+    found = {f for f in found if f}
+    if not found or not all(isinstance(f, str) and f.startswith("/") for f in found):
+        raise Pause(NOWHERE)
+    return found
 
 
 def sessions():

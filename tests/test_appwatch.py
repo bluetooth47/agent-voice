@@ -3,8 +3,9 @@ scout's table of what each kind can and can't tell, a restart, a lock, each
 kind, and a phone message with nothing in it but "Something needs you"."""
 from __future__ import annotations
 
-import os
 import json
+import os
+import sqlite3
 import time
 import traceback
 
@@ -17,7 +18,7 @@ import appwatch
 from app2help import approve, put, write
 from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude, cleanup,
                           codex, codex_lock, end, engine, event, items, look, record, registry, rollout,
-                          setup, sleeper, start_of, status, transcript, turn_over, user,
+                          here, setup, sleeper, start_of, status, transcript, turn_over, user,
                           values, window)
 
 
@@ -1007,7 +1008,7 @@ def test_desktop_turn_changes_during_retry(w):
     finish(w, p, hostSessionId="local_test")
     look(w), look(w)
     assert item in items() and len(told(w)) == 1
-    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=THREAD)))
+    path.write_text(json.dumps(dict(sessionId="local_test", cliSessionId=THREAD, cwd=here())))
     w.run.failing.clear()
     look(w)
     assert item not in items() and len(told(w)) == 2
@@ -1067,6 +1068,7 @@ def test_add_reports_watch_and_each_limitation(w):
     assert all(item[k] in first for k in ("label", "id", "until"))
     look(w)
     reasons = status(item["id"])["cannot"]
+    assert "is set" in lines.pop(0), "a limit alone read as a refusal in a real turn"
     assert len(lines) == len(reasons) >= 2
     for reason in reasons:
         assert any(reason["key"] in line and reason["why"] in line for line in lines)
@@ -1280,7 +1282,7 @@ def test_window_titles_nobody_asked_about_are_not_handed_to_the_model(w):
     w.run.clients = [window("Bank statement", cls="browser")]
     for which in ("", "build"):
         ok, text = w.engine.add("watcher", {"kind": "window", "which": which}, "you")
-        assert not ok and "browser" in text and "Bank" not in text
+        assert not ok and "browser" not in text and "Bank" not in text
 
 
 def test_a_file_system_that_hangs_stops_one_look_only():
@@ -1437,3 +1439,136 @@ def test_a_file_watch_is_held_to_the_rules_of_whoever_asked(w, monkeypatch):
         appwatch_local.caller_word(cfg, "gone")
     add(w, "file", "~/asked")
     assert asked[-1] == "=person"
+
+
+# --- a chat is judged by its folder --------------------------------------------------------
+
+def shut_chat(w, how, folder, title="Divorce letter"):
+    """A chat known to be in `folder` by one of the places that say so."""
+    if how == "codex":
+        codex(w, title)
+        db = sqlite3.connect(appwatch.sessions.codex_home() / "state_5.sqlite")
+        db.execute("update threads set cwd=?", (folder,))
+        db.commit(), db.close()
+        return THREAD
+    if how == "codex-began":
+        codex(w, title)
+        was = rollout().read_text()
+        rollout().write_text(json.dumps({"type": "session_meta", "payload": {"cwd": folder}}) + "\n" + was)
+        return THREAD
+    p = sleeper(w)
+    began = folder if how == "began" else here()
+    record({"type": "custom-title", "customTitle": title}, {**user(), "cwd": began}, user())
+    if how in ("desktop", "desktop-origin"):
+        path = appwatch.sessions.desktops() / "a/b/local_test.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"sessionId": "local_test", "cliSessionId": SID, "title": title, "cwd": here(),
+                                    "cwd" if how == "desktop" else "originCwd": folder}))
+        registry(w, p, hostSessionId="local_test")
+        return "local_test"
+    registry(w, p, cwd=folder if how == "now" else here())
+    return SID
+
+
+PLACES = ("began", "now", "desktop", "desktop-origin", "codex", "codex-began")
+
+
+@pytest.mark.parametrize("how", PLACES)
+def test_a_chat_in_a_folder_it_may_not_look_in_is_not_there(w, how):
+    """Listed by no name and watched by none, in the very words for one that
+    isn't there. Mutation: any one of the places not asked."""
+    nobody = {which: w.engine.add("watcher", {"kind": "session", "which": which}, "you")
+              for which in ("", "divorce", SID, THREAD, "local_test")}
+    write(w, neverTouch=["~/Documents/private"])
+    (w.home / "Documents/private/deep").mkdir(parents=True)
+    shut_chat(w, how, str(w.home / "Documents/private/deep"))
+    for which, answer in nobody.items():
+        assert w.engine.add("watcher", {"kind": "session", "which": which}, "you") == answer
+    assert not items()
+    write(w, neverTouch=[])
+    assert "Divorce" in w.engine.add("watcher", {"kind": "session"}, "you")[1], "or this shows nothing"
+
+
+def test_every_rule_for_a_watched_file_counts_for_a_chat(w, tmp_path):
+    """Its private list, its askers' rules and a link are judged by the one
+    function; a folder that is no name, or none at all, is not known."""
+    from app2help import approve, put
+    put(w, "watcher", excludedPaths={"ignoreFile": "private-paths"})
+    (w.root / "watcher/private-paths").write_text("private/\n")
+    approve(w, "watcher")
+    (w.home / "Documents/private").mkdir()
+    (w.home / "Projects/plain").symlink_to(w.home / "Documents/private")
+    p = claude(w)
+    ok = lambda: w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]  # noqa: E731
+    for folder in (w.home / "Documents/private", w.home / "Projects/plain", w.home / ".ssh", w.data / "agents/x"):
+        registry(w, p, cwd=str(folder))
+        assert not ok(), folder
+    for odd in ("Projects", 7, ["/tmp"], "~/Projects"):
+        registry(w, p, cwd=odd)
+        assert not ok(), odd
+    registry(w, p, cwd=str(w.home / "Projects"))
+    assert ok()
+
+
+def test_a_chat_of_no_known_folder_is_not_there(w):
+    p = sleeper(w)
+    registry(w, p, cwd=None)
+    record({"type": "custom-title", "customTitle": "Divorce letter"}, {"type": "user", "message": {"content": "x"}})
+    ok, text = w.engine.add("watcher", {"kind": "session"}, "you")
+    assert not ok and "Divorce" not in text
+
+
+def test_a_running_watch_pauses_when_its_chat_moves_or_the_rule_comes(w):
+    p = claude(w)
+    item = add(w, "session", SID)
+    look(w)
+    assert "Fix the build" in w.engine.listing("watcher")[1]
+    write(w, neverTouch=["~/Documents"])
+    registry(w, p, cwd=str(w.home / "Documents/letters"))
+    look(w)
+    assert status(item)["state"] == "paused: " + appwatch.SHUT
+    ok, text = w.engine.listing("watcher")
+    assert ok and item in text and "paused" in text, "it can still be stopped"
+    assert "Fix the build" not in text and "folder" not in text, "why is for the page"
+    registry(w, p)
+    look(w)
+    assert status(item)["state"] == "watching"
+
+
+def test_and_nothing_is_told_of_it(w):
+    """The end came, the phone failed, and then the rule: judged before each notice."""
+    p = claude(w)
+    item = add(w, "session", SID)
+    w.run.failing.update({"notify-phone", "notify-send"})
+    finish(w, p)
+    look(w), look(w)
+    w.run.failing.clear()
+    before = len(told(w))
+    write(w, neverTouch=["~/Projects"])
+    look(w), look(w)
+    assert item in items() and status(item)["state"] == "paused: " + appwatch.SHUT
+    assert told(w)[before:] == ["Something needs you"], "that it paused, once, and not what the chat did"
+
+
+def test_a_record_that_cannot_be_read_just_now_is_no_verdict(w, monkeypatch):
+    claude(w)
+    item = add(w, "session", SID)
+
+    def busy(t):
+        raise OSError("busy")
+    monkeypatch.setattr(appwatch.sessions, "folders", busy)
+    look(w)
+    assert status(item)["state"] == "can't tell right now" and w.run.sent("notify-send") == []
+    assert not w.engine.add("watcher", {"kind": "session", "which": SID}, "you")[0]
+
+
+def test_only_a_title_that_was_asked_for_goes_back(w):
+    w.run.clients = [window("Diary of May", address="0x1", stable="1", cls="editor"),
+                     window("Bank statement", address="0x2", stable="2", cls="editor"),
+                     window("Build one", address="0x3", stable="3"), window("Build two", address="0x4", stable="4")]
+    add_ = lambda which: w.engine.add("watcher", {"kind": "window", "which": which}, "you")  # noqa: E731
+    for which in ("", "nothing like it", "editor", "a", "ma"):
+        ok, text = add_(which)
+        assert not any(t in text for t in ("Diary", "Bank", "Build")), (which, text)
+    ok, text = add_("build")
+    assert not ok and "Build one" in text and "Build two" in text and "Diary" not in text
