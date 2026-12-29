@@ -1039,7 +1039,7 @@ def _items_after(ctx: "_Ctx") -> dict | None:
 
 
 def plain_label(text, most: int = 80) -> str:
-    """One plain line, at most 80: what a list, a card and a phone may show."""
+    """One plain line, at most `most`: what a list, a card and a phone may show."""
     out = "".join(c if c.isprintable() and not appagents.ignorable(c) and c not in "<>`" else " "
                   for c in str(text)[:400])
     return " ".join(out.split())[:most].strip()
