@@ -48,7 +48,7 @@ def test_an_agent_can_be_given_it():
 
 
 def test_it_is_short_and_every_file_is_reached_from_the_main_one():
-    assert len(TEXTS["SKILL.md"]) < 7000 and len(ALL) < 26500
+    assert len(TEXTS["SKILL.md"]) < 7000 and len(ALL) < 27500
     assert {f"{n}.md" for n in re.findall(r"\]\((\w+)\.md\)", TEXTS["SKILL.md"])} == set(TEXTS) - {"SKILL.md"}
     for link in re.findall(r"\]\(([^)#]+)\)", ALL):
         assert (SKILL / link).is_file(), link

@@ -727,7 +727,8 @@ tool("watch_add", "Watch one target and notify the person. Returns its watch ID,
                 "path or ~/path to the final file."},
       **{"says_" + k: {"type": "array", "maxItems": 6,
                        "description": f"Window only. Give up to six phrases indicating {meaning}. "
-                                      "Any newly appearing phrase in the title or permitted picture "
+                                      "Leave out slashes, $ and a leading dot or ~: a phrase with one is refused as a "
+                                      "path (for 'Go on? (y/n)' give 'Go on?'). Any newly appearing phrase in the title or permitted picture "
                                       "triggers the alert.",
                        "items": {"type": "string", "maxLength": 80}}
          for k, meaning in {"error": "an error", "finished": "completion",
