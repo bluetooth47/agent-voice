@@ -4793,6 +4793,9 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
                           for r in appagents.SETTING_RULES}
                 settings = appsettings.explain(agent.page, lambda r: "" if answer[r]
                                                == appagents.ENFORCED else answer[r][len(appagents.REFUSED):])
+                warnings += [f"on {m['model']['program']}, the program it suggests, it would not start: "
+                             f"{s['label']} is {s['says']}" for s in settings
+                             if s["how"] == "rule" and "NOT held" in s["says"]]
     return {"ok": not problems, "id": agent.id[:48], "problems": problems, "warnings": warnings,
             "settings": settings}
 

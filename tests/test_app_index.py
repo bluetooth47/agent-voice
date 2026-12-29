@@ -547,9 +547,12 @@ def test_words_may_be_split_between_the_name_and_the_text(world):
         ok, text = search(world, idx, words)
         assert ok and "lab-07-report.md" in text and "other.md" not in text, words
         assert "a-report.md" not in text and "we set up" in text
+    names = {"files.contents": "names"}
+    for words in ('report " 07', "report - lab"):       # found by its name alone, so under names only too
+        assert "lab-07" in idx.search(world.call(names), {"words": words})[1], words
     ok, text = search(world, idx, "report zqkvwall zqkvno")
     assert ok and ".md" not in text
-    call = world.call({"files.contents": "names"})
+    call = world.call(names)
     ok, text = idx.search(call, {"words": "report zqkvwall"})
     assert ok and "lab-07" not in text
     assert "lab-07" in idx.search(call, {"words": "report 07"})[1]

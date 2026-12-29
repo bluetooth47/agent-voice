@@ -1587,13 +1587,14 @@ def _matches(db, words):
         return
     def quoted(w):
         return '"' + w.replace('"', '""') + '"'
-    long = [quoted(w) for w in words if len(w) >= 3]
-    short = [w.casefold() for w in words if len(w) < 3]
+    # Punctuation standing alone ("report - firewall") is not a word.
+    spoken = [w for w in words if any(c.isalnum() for c in w)] or words
+    long = [quoted(w) for w in spoken if len(w) >= 3]
+    short = [w.casefold() for w in spoken if len(w) < 3]
     db.create_function("contains_short", 1, lambda s: all(w in s.casefold() for w in short))
     terms = ["names MATCH ?"] if long else []
     if short:
         terms.append("contains_short(name)")
-    spoken = [w for w in words if any(c.isalnum() for c in w)] or words
     params = [" AND ".join(map(quoted, spoken))]
     if long:
         params.append(" AND ".join(long))
@@ -1630,7 +1631,8 @@ def _matches(db, words):
 service = Index()
 appservices.register(service)
 schema = {"description": "Find files and folders. Every word given has to be in the path or in the "
-                         "file's text, as written there: a few telling words, not a sentence. At most "
+                         "file's text, as written there (in the text, punctuation is not looked at): a few "
+                         "telling words, not a sentence. At most "
                          "10 answers, names first, then newest.",
           "inputSchema": {"type": "object", "required": ["words"], "additionalProperties": False,
                           "properties": {"words": {"type": "string", "minLength": 1, "maxLength": 200},

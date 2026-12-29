@@ -72,7 +72,9 @@ def test_a_rule_left_off_shows_in_the_check(world):
 
 def test_a_rule_its_program_cannot_hold_shows_in_the_check(world):
     h.put(world, "file-agent", model={"program": "agy"})
-    limit = next(s for s in check(world)["settings"] if s["key"] == "limit")
+    got = check(world)
+    assert any("would not start" in w and "Files it may open" in w for w in got["warnings"])
+    limit = next(s for s in got["settings"] if s["key"] == "limit")
     assert "NOT held" in limit["says"] and "would not start" in limit["says"]
 
 
@@ -88,9 +90,14 @@ def test_a_shape_error_with_no_usable_key_is_said_as_it_is():
     assert appsettings._name_part("sections[9].parts[0].x: no", []).startswith("sections[9]")
 
 
-def test_its_instructions_name_only_what_it_has():
+def test_its_instructions_name_only_what_it_has(world, monkeypatch):
     named = set(re.findall(r"`([a-z]+_[a-z]+)`", SAYS))
-    assert named == {"index_search", "folder_list"} <= set(apptools.NAMES)
+    h.hold_everything(monkeypatch)
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+    spec = runtime.Config().agent_by_id("file-agent")
+    given = set(apptools.due(spec, "=person"))
+    assert named == {"index_search", "folder_list"} == given - {"settings_propose"}
     assert not re.search(r"\b(Glob|Grep|ripgrep)\b", SAYS)
     labels = {p["label"] for s in PAGE["sections"] for p in s["parts"]}
     quoted = set(re.findall(r'"([A-Z][^"]+)"', SAYS)) - {"Settings the person chose"}
