@@ -184,7 +184,7 @@ MANIFEST_2 = r'''{
                 "const": "edit"
               },
               "paths": {
-                "description": "Where it may write, as patterns under the home folder: ~/ then a folder named in full (no wildcard, not hidden, its name starting with an ASCII letter, digit or underscore; later segments may use any letters), then any further segments. The only wildcards are * (one name) and ** (any depth), and neither ever matches a name starting with a dot; ? and [...] are refused, because they can match a leading dot. No absolute path, no hidden segment, no backslash, no empty, . or .. segment. The check also refuses a pattern that can match home itself, an ancestor of Agent Voice's own folders or settings, or a file that makes something run (see recipe.md).",
+                "description": "Where it may write, as patterns under the home folder: ~/ then a folder named in full (no wildcard, not hidden, its name starting with an ASCII letter, digit or underscore; later segments may use any letters), then any further segments. The only wildcards are * (one name) and ** (any depth), and neither ever matches a name starting with a dot; ? and [...] are refused, because they can match a leading dot. No absolute path, no hidden segment, no backslash, no empty, . or .. segment. The check also refuses a pattern that can match home itself, an ancestor of Agent Voice's own folders or settings, or a file that makes something run.",
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 8,

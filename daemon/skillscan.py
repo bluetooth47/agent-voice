@@ -762,6 +762,20 @@ def import_path(path: str, target: str) -> dict:
     return _recorded(agentfs.import_skill(target, folder.name, folder))
 
 
+def maker_skill() -> tuple[dict, Path] | None:
+    """Agent Voice's own skill that is offered and not given: how to make an
+    application agent (docs/app-agents/make-app-agent). None when this install
+    does not have it, or it could not be given."""
+    import agentvoice_skill
+    root = agentvoice_skill.source_root()
+    folder = (root or Path("/nonexistent")) / "docs" / "app-agents" / "make-app-agent"
+    try:
+        desc, why = agentfs.parse_skill(folder.name, (folder / "SKILL.md").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    return None if why else ({"name": folder.name, "description": desc}, folder)
+
+
 def addable(cfg, agent_id: str, scanned=None) -> dict:
     """What "Add a skill" on an agent's page offers: every skill on this
     machine the agent does not have, one per name, each with the command
@@ -804,6 +818,10 @@ def addable(cfg, agent_id: str, scanned=None) -> dict:
         # Copied under its folder's name, so that is the name to compare.
         offer(s["folder"], "import", s["id"], s["source_label"], s,
               s.get("problem") or s.get("copy_problem") or "")
+    ours = maker_skill()
+    if ours is not None:
+        # By its path, which `skills import` takes as well as an id.
+        offer(ours[0]["name"], "import", str(ours[1]), "Agent Voice", ours[0], "")
     rows = sorted(out.values(), key=lambda r: (bool(r["blocked"]), r["name"]))
     return {"skills": rows, "takes_skills": True, "problems": scanned.get("problems") or []}
 

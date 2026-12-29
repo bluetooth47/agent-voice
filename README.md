@@ -225,12 +225,13 @@ itself works. So "how do I keep the mic open?" gets a real answer.
 ## Application agents
 
 An application agent does one job: finding files, looking things up on the
-web, drawing diagrams, whatever you need. You make one from a small folder,
-a manifest that says what it is, what it may use and what it asks for, and
-a file of instructions, in `~/.config/agentvoice/app-agents/<id>/`.
-[docs/app-agents/recipe.md](docs/app-agents/recipe.md) is the whole guide,
-and `docs/app-agents/examples/` has three: a web agent, a file agent and a
-visualizer.
+web, drawing diagrams, whatever you need. You make one by talking: give one
+of your agents the skill `make-app-agent` (its Tools & skills tab, **Add a skill**)
+and say what you want. It asks a few questions, shows you the new agent's settings
+page before anything is built, and stops where you approve it. An agent is a small
+folder in `~/.config/agentvoice/app-agents/<id>/`, and
+[docs/app-agents/running.md](docs/app-agents/running.md) is the guide to approving,
+using and fixing one.
 
 - **You approve it**, on the **Application Agents** page, and nowhere
   else: there is no command that approves. The card shows what it asks for.

@@ -838,7 +838,7 @@ else
   # daemon for the same reason. A tree without them still installs: a guide
   # that is not there is left out of the search.
   mkdir -p "$APP/docs/app-agents"
-  for f in README.md docs/app-agents/recipe.md; do
+  for f in README.md docs/app-agents/running.md; do
     if [[ -f "$ROOT/$f" ]]; then cp "$ROOT/$f" "$APP/$f"; fi
   done
   cp "$ROOT/install.sh" "$ROOT/requirements.txt" \

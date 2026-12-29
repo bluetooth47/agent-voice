@@ -361,7 +361,7 @@ halves, at the call and again before its answer is handed back; and it
 judges each chat with `may_replay` (or the `all` scope) *before* the chat
 is matched, counted or quoted, because a count is a disclosure too.
 
-Application agents (`docs/app-agents/recipe.md`) are on the Crew map too,
+Application agents (`docs/app-agents/running.md`) are on the Crew map too,
 in a sidebar, and a link drawn to one is the only thing that lets an agent
 use it: no per-agent switch, no tool switch of the caller's and no "Link
 everyone" (which leaves them out) can. A link into one carries only ask

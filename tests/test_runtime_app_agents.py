@@ -650,10 +650,17 @@ def test_check_validates_a_folder_and_approves_nothing(world, tmp_path):
     code, out, _ = run_app("check", str(drafts / "web-agent" / "manifest.json"), "--json")
     got = json.loads(out)
     assert code == 1 and any("id" in p for p in got["problems"])
-    # One another application agent already holds.
+    # A copy of an installed one is its next version, and said to be.
     shutil.copytree(EXAMPLES / "web-agent", drafts / "other" / "web-agent")
     put(world)
     code, out, _ = run_app("check", str(drafts / "other" / "web-agent"), "--json")
+    assert code == 0 and any("replaces it" in w for w in json.loads(out)["warnings"])
+    # Another agent under an id an application agent already holds is refused.
+    was = (drafts / "other" / "web-agent" / "manifest.json").read_text()
+    (drafts / "other" / "web-agent" / "manifest.json").write_text(json.dumps(
+        {**json.loads(was), "name": "Weather", "wakePhrase": "weather"}))
+    code, out, _ = run_app("check", str(drafts / "other" / "web-agent"), "--json")
+    (drafts / "other" / "web-agent" / "manifest.json").write_text(was)
     assert code == 1 and any("taken by the application agent" in p for p in json.loads(out)["problems"])
     # And a voice agent's wake phrase.
     shutil.rmtree(world.root / "web-agent")

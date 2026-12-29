@@ -5,6 +5,19 @@ what was measured, and what was not verified. The version in
 `manifest.json` has been 0.2.0 throughout the redesign round; builds are
 told apart by commit (About shows both the settings' and the service's).
 
+## Application agents, version 2 (from 2026-12-27)
+
+- **Make one by talking.** The skill `make-app-agent` (Tools & skills, Add a
+  skill) teaches one of your agents to design a new application agent with you.
+  It replaces the written recipe; `docs/app-agents/running.md` keeps what was in it about
+  approving, using and fixing one.
+- **`agentvoice app draw FOLDER`** draws a draft's settings page with the code that
+  draws the real one, in pictures or, with `--show`, in a window. It approves and saves nothing.
+- **`agentvoice app check`** says which rule would hold a setting that is only told to
+  the agent, suggests the part a misspelt one was meant to be, and warns of a second agent with
+  an index, of places that aren't there, and of tools an agent isn't given. A changed copy of an
+  installed agent can be checked beside it.
+
 ## The Agents page (from 2026-12-26)
 
 - **Agents and Agent details are one page.** Every agent is a card across
@@ -284,7 +297,8 @@ nothing deployed, and the hand test's new steps (25 to 27) have not run.
 An application agent environment: one recipe for an agent with a single
 job, and the parts of Agent Voice that load, approve, run and advertise any
 agent made from it. Built on the local branch `app-agents`; nothing here
-has been deployed. The guide is `docs/app-agents/recipe.md`.
+has been deployed. The guide was `docs/app-agents/recipe.md`, now
+`docs/app-agents/running.md` and the skill `make-app-agent`.
 
 - **Manifests** (`appagents.py`): a folder per agent under
   `~/.config/agentvoice/app-agents/`, checked against a frozen schema and

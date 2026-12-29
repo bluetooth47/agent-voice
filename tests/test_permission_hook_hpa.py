@@ -370,7 +370,7 @@ def test_a_called_agents_mine_is_its_own_never_its_callers(world, monkeypatch):
     """The crew server the daemon's own launch code starts for the recorded
     agent called by main: under its words, "mine" is web-agent's folder,
     never main's; "communal" is the shared folder (by design, the notes an
-    application agent has, recipe.md `notes`). A note in main's and in
+    application agent has, its manifest's `notes`). A note in main's and in
     theo's folder is not listed by "mine", and a write to "mine" makes no
     folder for it (an application agent has none) and is refused by the
     store. Mutation: in crew_mcp._target, `return me(), "your notes"` made

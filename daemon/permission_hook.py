@@ -3596,6 +3596,13 @@ TEXT_ARGS = {"Write": ("content",), "Edit": ("old_string", "new_string"),
              # What it proposes for its own settings: paths it may name there and
              # that nothing opens; the daemon holds them to its settings page.
              APP_PREFIX + "settings_propose": ("values",)}
+#: Arguments that name an agent, by its id, when they are exactly one: judged as
+#: a place, `file-agent` is a name inside the agent's own working folder, which
+#: is Agent Voice's and excluded, so no agent with excluded paths could ask
+#: another. The daemon holds the id to the manifest's `asks`. Anything else in
+#: such an argument is judged as every other text is.
+NAME_ARGS = {APP_PREFIX + "ask_app": ("to",)}
+_AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 #: Argument names that name a place whatever the tool (HPA): at any depth,
 #: one of these, or one of the tool's PLACE_ARGS, that is not plain text
 #: refuses, as a top-level one always did -- `{"edits": [{"file_path": 7}]}`
@@ -3896,6 +3903,7 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
     texts = set(TEXT_ARGS.get(tool_name, ()))
     named = PLACE_ARGS.get(tool_name, ())
     searched = set(named) if tool_name in SEARCHES else set()
+    names = NAME_ARGS.get(tool_name, ())
     place_keys = (set(named) | set(PLACE_KEYS)) - texts
     shaped = place_keys | {"url", "paths"}
     found: list[str] = []
@@ -3914,7 +3922,8 @@ def _places(tool_name: str, tool_input: dict) -> list[str]:
             for v in value:
                 walk(v, key, depth + 1)
         elif isinstance(value, str) and value and key not in texts \
-                and not (depth == 1 and key in searched):
+                and not (depth == 1 and key in searched) \
+                and not (depth == 1 and key in names and _AGENT_NAME.fullmatch(value)):
             if len(value) > _PLACE_MAX:
                 if key in shaped:
                     raise _Unjudged(_TOO_LONG)

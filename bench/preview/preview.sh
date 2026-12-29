@@ -123,7 +123,9 @@ for f in CHANGELOG.md LICENSE README.md; do [ -f "$repo/$f" ] && cp "$repo/$f" "
 for f in "$tmp"/plugin/*.qml; do
   n=$(basename "$f" .qml); echo "$n 1.0 $n.qml"
 done > "$tmp/plugin/qmldir"
-sed -i 's/WlrKeyboardFocus\.Exclusive/WlrKeyboardFocus.None/g' \
+# (In a window of its own, headless.sh's HEADLESS_WINDOW, there is nobody else's
+# keyboard to take, and typing in it has to work.)
+[ "${HEADLESS_WINDOW:-}" = 1 ] || sed -i 's/WlrKeyboardFocus\.Exclusive/WlrKeyboardFocus.None/g' \
   $(find "$tmp/plugin" "$tmp/Ui" -name '*.qml')
 if [ -n "$screen" ]; then
   read -r smw smh < <(hyprctl monitors -j | jq -r '.[] | select(.focused)
@@ -232,8 +234,9 @@ exit 0
 STUB
 chmod +x "$tmp/bin/omarchy-shell"
 # Other settings' Open bindings file and About's Changelog, License and
-# README (M26) open an editor and a pager: logged, never opened.
-for launcher in omarchy-launch-editor omarchy-launch-tui; do
+# README (M26) open an editor and a pager: logged, never
+# opened, and so are a browser and whatever opens a file or a folder.
+for launcher in omarchy-launch-editor omarchy-launch-tui omarchy-launch-browser xdg-open; do
   printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %q "$*" >> %q\nexit 0\n' "$launcher" "$out.writes" \
     > "$tmp/bin/$launcher"
   chmod +x "$tmp/bin/$launcher"
