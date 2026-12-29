@@ -40,6 +40,9 @@ import tree             # noqa: E402
 import way_out          # noqa: E402
 
 PREFIX = "voice-try."
+#: One drawn on no screen is a test: a kind apart, so that a test neither
+#: keeps the person from starting theirs nor stops it.
+TEST_PREFIX = "voice-try-test."
 #: The home folder inside the box. A path the real machine does not have, so
 #: nothing written down in there can name a real place.
 HOME = "/home/try"
@@ -212,7 +215,8 @@ def stop():
         else:
             say("stopped, and its copies are gone")
     if not found:
-        say("nothing is running")
+        test = PREFIX != TEST_PREFIX and glob.glob(f"/tmp/{TEST_PREFIX}????????")
+        say("nothing is running" + (", but a test is: add --headless to stop that" if test else ""))
     return 1 if failed else 0
 
 
@@ -222,7 +226,7 @@ def keep_logs(root, folder):
     folder.mkdir(parents=True, exist_ok=True)
     for name, called in (("box.log", "box.log"), ("sway/log", "sway.log"),
                          ("box/daemon.log", "daemon.log"), ("box/shell.log", "shell.log"),
-                         ("box/notices.log", "notices.log")):
+                         ("box/notices.log", "notices.log"), ("box/play.log", "play.log")):
         try:
             fd = os.open(root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
@@ -263,7 +267,8 @@ def sign_in():
         return None, "Claude's sign-in could not be read"
     if left < SIGN_IN_MIN:
         return None, (f"Claude's sign-in has {max(0, int(left))} minutes left and this needs "
-                      f"{SIGN_IN_MIN}. Use Claude Code once, which renews it, then start again")
+                      f"{SIGN_IN_MIN}. Claude Code renews it only near its end: wait until those "
+                      "minutes are over, use Claude Code once, then start again")
     return json.dumps({"claudeAiOauth": keep}).encode(), f"{int(left)} minutes"
 
 
@@ -320,7 +325,9 @@ def lay_out(root, draft=None):
     for name, seen in (("setup", "done"), ("tour", "done")):
         (home / f".local/state/agentvoice/{name}.json").write_text(json.dumps({"status": seen}))
     # Claude Code's own first-run questions, answered as on any machine in use.
-    (home / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True}))
+    (home / ".claude.json").write_text(json.dumps({
+        "hasCompletedOnboarding": True,
+        "projects": {f"{HOME}/Projects/garden": {"hasTrustDialogAccepted": True}}}))
     tree.make(home)
     for d in ("host", "box"):
         (root / d).mkdir()
@@ -355,7 +362,11 @@ def window(root, size):
     """sway: one window on the desktop, or none at all with `size`."""
     rt = root / "sway"
     rt.mkdir(mode=0o700)
-    lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none"]
+    lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none",
+             'for_window [app_id="try-claude"] floating enable, resize set width 70 ppt height 50 ppt, '
+             "move position 8 ppt 5 ppt",
+             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 30 ppt, '
+             "move position 36 ppt 60 ppt"]
     env = {"PATH": "/usr/bin", "HOME": str(rt), "XDG_RUNTIME_DIR": str(rt), "LANG": "C.UTF-8",
            "SWAYSOCK": str(rt / "sway.sock")}
     if size:
@@ -386,6 +397,45 @@ def window_open(root):
         return any(o.get("active") for o in json.loads(got.stdout))
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
+
+
+def inner_pid(pid):
+    """A process's number as the box sees it; None when it isn't in one."""
+    try:
+        found = re.search(r"^NSpid:\t(.*)$", Path(f"/proc/{int(pid)}/status").read_text(), re.M)
+        numbers = found[1].split()
+        return int(numbers[-1]) if len(numbers) > 1 else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def windows_of(tree):
+    """The windows in sway's tree, in the words of `hyprctl clients`."""
+    todo, found = [tree], []
+    while todo:
+        node = todo.pop()
+        todo += [*node.get("nodes", ()), *node.get("floating_nodes", ())]
+        full = node.get("foreign_toplevel_identifier")
+        pid = inner_pid(node.get("pid")) if full else None
+        if pid:
+            found.append({"address": hex(node["id"]), "class": node.get("app_id") or "",
+                          "title": node.get("name") or "", "pid": pid,
+                          "stableId": full[-16:], "full": full})
+    return found
+
+
+def tell_windows(root):
+    """Which windows are open, for the box to read. It is not given sway's own
+    socket: that would run programs outside it for whoever asks."""
+    try:
+        got = subprocess.run(["/usr/bin/swaymsg", "-s", str(root / "sway/sway.sock"), "-t",
+                              "get_tree", "-r"], capture_output=True, timeout=5)
+        said = json.dumps(windows_of(json.loads(got.stdout)))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return                          # the file grows old, which reads as no answer
+    tmp = root / "host/.windows"
+    tmp.write_text(said)
+    tmp.replace(root / "host/windows")
 
 
 def box_command(root, display, token):
@@ -437,6 +487,7 @@ def start(args):
         say("one is running already. Stop it first: bench/try/try.py stop")
         return 1
     for tool in ("bin/bwrap", "bin/sway", "bin/swaymsg", "bin/quickshell", "bin/git",
+                 "bin/dbus-daemon", "bin/socat", "bin/jq",
                  "lib/claude-code/claude"):
         if not os.path.exists(f"/usr/{tool}"):
             say(f"{tool} is not installed")
@@ -476,6 +527,7 @@ def start(args):
         while True:
             time.sleep(0.5)
             locked = tell_lock(root, locked)
+            tell_windows(root)
             if not ready and (root / "box/ready").exists():
                 ready = True
                 say("ready. Close the window, press Ctrl+C here, or run: bench/try/try.py stop")
@@ -517,7 +569,8 @@ def main():
     ap.add_argument("what", nargs="?", choices=("start", "stop", "ask"), default="start")
     ap.add_argument("--no-sign-in", action="store_true",
                     help="leave Claude signed out: every page works, no agent answers")
-    ap.add_argument("--headless", metavar="WxH", help="draw on no screen at all (for tests)")
+    ap.add_argument("--headless", metavar="WxH", nargs="?", const="1600x1000",
+                    help="draw on no screen at all: a test, which stop and ask reach only with this")
     ap.add_argument("--keep-logs", metavar="FOLDER", help="copy the logs there at the end")
     ap.add_argument("--agent", metavar="FOLDER", type=Path,
                     help="a draft of an application agent, to wait for approval in the copy")
@@ -528,6 +581,9 @@ def main():
             ap.error("--agent takes a folder with a manifest.json in it, not a link to one")
     if args.headless and not re.fullmatch(r"\d+x\d+", args.headless):
         ap.error("--headless takes WxH")
+    if args.headless:
+        global PREFIX
+        PREFIX = TEST_PREFIX
     return {"start": lambda: start(args), "stop": stop, "ask": ask}[args.what]()
 
 

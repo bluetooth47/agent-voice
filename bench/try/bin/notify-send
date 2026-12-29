@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# Nothing is sent: what would have been is written to /run/try-box/notices.log.
-name=${0##*/} text="$*"
-[[ $name == notify-phone ]] && text="$text $(head -c 2000)"
-printf '%s %s %s\n' "$(date +%T)" "$name" "$text" >> /run/try-box/notices.log
+# Shown in the try-out's own window, by the shell in it, and written to
+# notices.log. The box's bus is the only one there is, so it can go nowhere else.
+printf '%s notify-send %s\n' "$(date +%T)" "$*" >> /run/try-box/notices.log
+exec /usr/bin/notify-send "$@"

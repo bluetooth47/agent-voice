@@ -1,5 +1,18 @@
 #!/usr/bin/bash
-# Nothing is sent: what would have been is written to /run/try-box/notices.log.
-name=${0##*/} text="$*"
-[[ $name == notify-phone ]] && text="$text $(head -c 2000)"
-printf '%s %s %s\n' "$(date +%T)" "$name" "$text" >> /run/try-box/notices.log
+# Nothing is sent. The text goes to the pretend phone in the try-out's window
+# (play/shell.qml) and to notices.log. Read as the real one reads it: the words
+# after the options, else stdin.
+title=""
+while (( $# )); do
+  case $1 in
+    -t|--title) title=${2-}; shift 2 || exit 2 ;;
+    -p|--priority|--tags) shift 2 || exit 2 ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+text="$*"
+[[ -n $text ]] || text=$(cat)
+printf '%s notify-phone %s\n' "$(date +%T)" "${title:+[$title] }$text" >> /run/try-box/notices.log
+jq -cn --arg at "$(date +%H:%M)" --arg title "$title" --arg text "$text" \
+  '{at: $at, title: $title, text: $text}' >> /run/try-box/phone.log

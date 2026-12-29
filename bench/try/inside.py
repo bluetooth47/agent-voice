@@ -47,10 +47,22 @@ def main():
     subprocess.Popen(["socat", "TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr",
                       "UNIX-CONNECT:/run/try-host/way-out"], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # A session bus of the box's own, so a notice shows in this window.
+    bus = Path(os.environ["XDG_RUNTIME_DIR"]) / "bus"
+    subprocess.Popen(["dbus-daemon", "--config-file=/opt/try/bus.conf", "--nofork", "--nopidfile",
+                      f"--address=unix:path={bus}"], stdin=subprocess.DEVNULL)
+    until = time.monotonic() + 5
+    while not bus.exists() and time.monotonic() < until:
+        time.sleep(0.02)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
     service = daemon()
     with open(BOX / "shell.log", "wb") as log:
         desk = subprocess.Popen(["quickshell", "-n", "-p", "/usr/share/omarchy/shell"],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    (BOX / "phone.log").touch()
+    with open(BOX / "play.log", "wb") as log:       # things to watch, and the pretend phone
+        subprocess.Popen(["quickshell", "-n", "-p", "/opt/try/play"], stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=log)
     opened, done = False, set()
     asked = BOX / "service"
     while desk.poll() is None:
