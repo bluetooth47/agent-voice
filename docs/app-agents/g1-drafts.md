@@ -8,11 +8,11 @@ recommendation reads a decided rule a particular way, it says so
 (items 4 and 12). Where the reviewer of this draft raised a choice that is
 the person's rather than a defect, the item has a line **For the person**.
 
-`recipe.md` is written as if every recommendation here is taken; a
+The recipe (since replaced by `make-app-agent/` and `running.md`) was written as if every recommendation here is taken; a
 different answer changes it, most visibly items 2, 4, 8 and 17.
 
 The schema is `manifest.schema.json`, the field-by-field mapping and the
-backend hypotheses are `fields-and-backends.md`, the guide is `recipe.md`,
+backend hypotheses are `fields-and-backends.md`, the guide was the recipe,
 and the three drafted manifests are under `examples/`.
 
 Contents. The recipe: 1 schema, 2 folder and approvals, 3 skill
@@ -33,8 +33,8 @@ node and the test, as a draft for that node.
 the build.** The person's answers and the amendments are in the planning
 notes; where the build went further or another way (how skills reach an
 agent, item 3, changed on 2026-12-20: they are copied, and nothing else
-loads; the support tables, item 11, are now recorded), `recipe.md` and
-`fields-and-backends.md` say what was built.
+loads; the support tables, item 11, are now recorded), the recipe and
+`fields-and-backends.md` said what was built.
 
 ---
 

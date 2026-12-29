@@ -32,16 +32,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 #: Every file it may read, relative to ROOT. What a new person asks is
-#: answered in these three: the README, how to make an application agent, and
+#: answered in these three: the README, making, approving and fixing an application agent, and
 #: what each setting does (the manifest's labels and descriptions, the words
 #: the settings window shows). Left out: SECURITY.md, CODEBASE.md, the drafts
 #: and the changelog, which are written for whoever changes the code.
 #: install.sh copies each beside the installed daemon; a test holds the two
 #: together.
-GUIDE_FILES = ("README.md", "docs/app-agents/recipe.md", "manifest.json")
-#: What a match in a file counts for, when not 1: the recipe is long, about one
+GUIDE_FILES = ("README.md", "docs/app-agents/running.md", "manifest.json")
+#: What a match in a file counts for, when not 1: the second is long, about one
 #: subject, and would crowd out the README on every other.
-FILE_WEIGHT = {"docs/app-agents/recipe.md": 0.6}
+FILE_WEIGHT = {"docs/app-agents/running.md": 0.6}
 
 TEXT_MAX = 200          #: characters of the question that are looked at
 WORDS_MAX = 12          #: different words of it that are searched for
