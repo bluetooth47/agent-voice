@@ -1,0 +1,110 @@
+"""File agent as it is offered (docs/app-agents/examples/file-agent): the first
+real agent on format 2. The other tests use the contract's copy of its manifest
+and page (FIX/good/file-agent), so the two are held together here, and what its
+instructions say is held to what it is given."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+
+import pytest
+
+import app2help as h
+import appsettings
+import apptools
+import runtime
+
+FOLDER = h.ROOT / "docs" / "app-agents" / "examples" / "file-agent"
+MANIFEST = json.loads((FOLDER / "manifest.json").read_text())
+PAGE = json.loads((FOLDER / "settings.json").read_text())
+SAYS = " ".join((FOLDER / "instructions.md").read_text().split())
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    w = h.make(tmp_path, monkeypatch)
+    shutil.copytree(FOLDER, w.root / "file-agent")
+    return w
+
+
+def check(w, folder=None):
+    return runtime._check_manifest(str(folder or w.root / "file-agent"), runtime.Config())
+
+
+def test_it_is_the_agent_the_contract_describes():
+    good = h.GOOD / "file-agent"
+    assert json.loads((good / "manifest.json").read_text()) == MANIFEST
+    assert json.loads((good / "settings.json").read_text()) == PAGE
+
+
+def test_it_asks_for_no_more_than_it_was_approved_for():
+    """Its level, the one file it may change and what it never sees are the
+    first version's. `index` stands where Glob and Grep, which came with
+    `read`, were."""
+    old = json.loads((h.FIX / "v1" / "file-agent" / "manifest.json").read_text())
+    for key in ("level", "changes", "excludedPaths", "notes", "wakePhrase", "model"):
+        assert MANIFEST[key] == old[key], key
+    assert set(MANIFEST["tools"]) - set(old["tools"]) == {"index"}
+    assert "asks" not in MANIFEST and "skills" not in MANIFEST
+    was = (h.FIX / "v1" / "file-agent" / "private-paths").read_text()
+    assert (FOLDER / "private-paths").read_text() == was
+
+
+def test_the_check_passes_it_and_says_what_each_setting_comes_to(world):
+    got = check(world)
+    assert got["ok"] and not got["warnings"], got
+    assert {s["key"]: s["how"] for s in got["settings"]} == {
+        "neverTouch": "rule", "lookIn": "rule", "depth": "rule", "limit": "rule",
+        "answers": "told", "index": "does", "folderMap": "does"}
+    assert "nothing holds it to this" in next(
+        s["says"] for s in got["settings"] if s["key"] == "answers")
+
+
+def test_a_rule_left_off_shows_in_the_check(world):
+    """Mutation: a page with its limit's `rule` gone is a good page, so only
+    this line tells whoever wrote it."""
+    h.put(world, "file-agent", page=lambda s: s["sections"][1]["parts"][2].pop("rule"))
+    got = check(world)
+    assert got["ok"]
+    assert next(s["how"] for s in got["settings"] if s["key"] == "limit") == "told"
+
+
+def test_a_rule_its_program_cannot_hold_shows_in_the_check(world):
+    h.put(world, "file-agent", model={"program": "agy"})
+    limit = next(s for s in check(world)["settings"] if s["key"] == "limit")
+    assert "NOT held" in limit["says"] and "would not start" in limit["says"]
+
+
+def test_a_wrong_shape_names_the_setting(world):
+    h.put(world, "file-agent", page=lambda s: s["sections"][1]["parts"][2].update(max=20.0))
+    assert check(world)["problems"] == [
+        "the settings file: limit: sections[1].parts[2].max: must be a whole number"]
+
+
+def test_a_shape_error_with_no_usable_key_is_said_as_it_is():
+    assert appsettings._name_part("sections[0].parts[0].key: is missing", {"sections": [
+        {"parts": [{}]}]}) == "sections[0].parts[0].key: is missing"
+    assert appsettings._name_part("sections[9].parts[0].x: no", []).startswith("sections[9]")
+
+
+def test_its_instructions_name_only_what_it_has():
+    named = set(re.findall(r"`([a-z]+_[a-z]+)`", SAYS))
+    assert named == {"index_search", "folder_list"} <= set(apptools.NAMES)
+    assert not re.search(r"\b(Glob|Grep|ripgrep)\b", SAYS)
+    labels = {p["label"] for s in PAGE["sections"] for p in s["parts"]}
+    quoted = set(re.findall(r'"([A-Z][^"]+)"', SAYS)) - {"Settings the person chose"}
+    assert quoted <= labels and "Settings the person chose" in SAYS
+    assert MANIFEST["changes"][0]["paths"] == ["~/Documents/INDEX.md"]
+    assert "~/Documents/INDEX.md" in SAYS
+
+
+def test_the_agent_is_told_its_settings_in_the_words_the_instructions_use():
+    raw = (FOLDER / "settings.json").read_bytes()
+    page, problems, _ = appsettings.load_page(raw, MANIFEST)
+    assert not problems
+    values = {k: p["default"] for k, p in appsettings.settable(page).items()}
+    told = appsettings.told(page, appsettings.Choices("ok", values=values))
+    assert told.startswith("Settings the person chose:")
+    for line in ("Most answers it gives: 3", "Files it may open per search: 5"):
+        assert line in told

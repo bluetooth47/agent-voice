@@ -99,6 +99,11 @@ def _is_type(value, name: str) -> bool:
     return isinstance(value, _TYPES[name])
 
 
+#: A type as it is said in a sentence.
+TYPE_WORDS = {"integer": "a whole number", "string": "text in quotes", "array": "a list in [ ]",
+              "object": "an object in { }", "boolean": "true or false"}
+
+
 def errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
     """Every way `value` fails `schema`, each with its JSON path."""
     at = where or "(top)"
@@ -123,7 +128,7 @@ def errors(value, schema: dict, root: dict, where: str = "") -> list[str]:
     if "enum" in schema and not any(_same(value, e) for e in schema["enum"]):
         return [f"{at}: must be one of {', '.join(map(str, schema['enum']))}"]
     if "type" in schema and not _is_type(value, schema["type"]):
-        return [f"{at}: must be a {schema['type']}"]
+        return [f"{at}: must be {TYPE_WORDS.get(schema['type'], schema['type'])}"]
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             out.append(f"{at}: shorter than {schema['minLength']} characters")

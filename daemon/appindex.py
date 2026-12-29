@@ -1597,10 +1597,30 @@ def _matches(db, words):
     params = [" AND ".join(map(quoted, spoken))]
     if long:
         params.append(" AND ".join(long))
+    # "report firewall": one word in the name, the other in the text. Counted as
+    # found by its text, so it is only answered where the text may be shown.
+    mixed = ""
+    if len(spoken) > 1:
+        db.create_function("contains_word", 2, lambda s, w: w in s.casefold())
+        each = []
+        for w in spoken:
+            if len(w) >= 3:
+                each.append("SELECT rowid FROM names WHERE names MATCH ?")
+                params.append(quoted(w))
+            else:
+                each.append("SELECT rowid FROM names WHERE contains_word(name, ?)")
+                params.append(w.casefold())
+            each[-1] = f"SELECT rowid FROM (SELECT rowid FROM body WHERE body MATCH ? UNION {each[-1]})"
+            params.insert(-1, quoted(w))
+        mixed = f"""
+          UNION ALL SELECT rowid, 1, 0 FROM ({" INTERSECT ".join(each)} EXCEPT
+            SELECT rowid FROM names WHERE {" AND ".join(terms)})"""
+        if long:
+            params.append(params[1])
     yield from db.execute("""
         WITH hits AS (
           SELECT rowid AS id, 1 AS b, 0 AS n FROM body WHERE body MATCH ?
-          UNION ALL SELECT rowid, 0, 1 FROM names WHERE """ + " AND ".join(terms) + """
+          UNION ALL SELECT rowid, 0, 1 FROM names WHERE """ + " AND ".join(terms) + mixed + """
         )
         SELECT path, mtime_ns, ctime_ns, size, inode, status, max(b), max(n) FROM hits JOIN files ON files.rowid=id
         GROUP BY id ORDER BY max(n) DESC, mtime_ns DESC, id
@@ -1609,14 +1629,19 @@ def _matches(db, words):
 
 service = Index()
 appservices.register(service)
-schema = {"description": "Find files and folders by name or words in files.",
+schema = {"description": "Find files and folders. Every word given has to be in the path or in the "
+                         "file's text, as written there: a few telling words, not a sentence. At most "
+                         "10 answers, names first, then newest.",
           "inputSchema": {"type": "object", "required": ["words"], "additionalProperties": False,
                           "properties": {"words": {"type": "string", "minLength": 1, "maxLength": 200},
-                                         "inside": {"type": "string", "maxLength": 1000}}}}
+                                         "inside": {"type": "string", "maxLength": 1000,
+                                                    "description": "Only in this folder, such as "
+                                                                   "~/Documents/school."}}}}
 apptools.register("index_search", lambda spec, caller: True, schema, service.search)
 if "folder_list" in apptools.NAMES:
     apptools.register("folder_list", lambda spec, caller: True,
-                      {"description": "List one folder in your home.",
+                      {"description": "The names in one folder of the home folder, one level, at most 200. "
+                                      "A folder's name ends with /.",
                        "inputSchema": {"type": "object", "required": ["path"],
                                        "properties": {"path": {"type": "string"}},
                                        "additionalProperties": False}}, service.folder_list)
