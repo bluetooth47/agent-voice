@@ -33,12 +33,12 @@ def _no_clock(monkeypatch):
 
 @pytest.fixture
 def root(tmp_path):
-    """A checkout with a README and a recipe of one's own words."""
+    """A checkout with a README and a guide of one's own words."""
     base = tmp_path / "checkout"
     (base / "docs" / "app-agents").mkdir(parents=True)
     (base / "README.md").write_text(
         "# Top\n\n## Pears\n\nA pear tree grows quite slowly in clay.\n")
-    (base / "docs/app-agents/recipe.md").write_text(
+    (base / "docs/app-agents/running.md").write_text(
         "# Recipe\n\n## Plums\n\nA plum tart wants an oven first.\n")
     return base
 
@@ -47,7 +47,7 @@ def root(tmp_path):
 
 def test_the_files_are_the_decided_ones_and_ours():
     """Adding one is a change to this line. Never anything of the person's."""
-    assert guide_search.GUIDE_FILES == ("README.md", "docs/app-agents/recipe.md", "manifest.json")
+    assert guide_search.GUIDE_FILES == ("README.md", "docs/app-agents/running.md", "manifest.json")
     for name in guide_search.GUIDE_FILES:
         assert guide_search._read(ROOT, name), name
 
@@ -187,7 +187,7 @@ ASKED = [
     ("uninstall remove leftover files", "a trained verifier"),
     ("log what I say privacy", "Nothing you said goes to the system log"),
     ("interrupt speakers talking over reply", "setting:bargeIn"),
-    ("make application agent", "a manifest that says what it is"),
+    ("make application agent", "give one of your agents the skill"),
     ("memory use idle resources", "About 600MB of memory"),
 ]
 

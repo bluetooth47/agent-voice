@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import difflib
 import functools
 import hashlib
 import hmac
@@ -174,18 +175,68 @@ def explain(page, can_hold) -> list[dict]:
             elif "for" in section:
                 how, says = "item", "kept for each item in the list, used by Agent Voice"
             elif p["part"] in VALUE_PARTS:
-                how, says = "told", "only told to the agent, nothing holds it to this"
+                how, says = "told", "only told to the agent, nothing holds it to this" + _could(p, page)
             else:
                 how, says = "shown", "shown on the page, nothing to set"
             out.append({"key": p["key"], "label": p.get("label", p["key"]), "how": how, "says": says})
     return out
 
 
+def _could(p: dict, page) -> str:
+    """The line that would make Agent Voice hold this setting, "" when there is
+    none: a rule left off is no mistake the check can see, only one it can ask about."""
+    manifest = getattr(page, "manifest", None) or {}
+    tools, kind = manifest.get("tools") or [], p["part"]
+    used = {q.get(k) for q in parts_of(page) for k in ("rule", "does")}
+    judged = all(t in FILE_RULE_TOOLS for t in tools)
+    files = judged and bool({"read", "index"} & set(tools))
+    changes = judged and bool(_edit_paths(manifest))
+    ways = {
+        "path-list": [("rule", "paths.never", files or changes, "it must stay out of these places"),
+                      ("rule", "paths.only", files or changes, "it must stay inside these places")],
+        "folder": [("rule", "paths.write", changes, "it may only write in this folder")],
+        "slider": [("rule", "files.limit", files, "this is how many files it may open in one turn")],
+        "note-list": [("rule", "notes.write", manifest.get("notes") == "write" and "shell" not in tools,
+                       "it may only change these notes")],
+        "switch": [("does", "changes.allow", changes, "off must stop it changing files"),
+                   ("does", "asks.allow", bool(manifest.get("asks")), "off must stop it asking other agents")]}
+    ways["number"] = ways["slider"]
+    if kind == "schedule":
+        return " (nothing starts it at that time)"
+    said = [f'if {when}, add "{field}": "{name}"' for field, name, can, when in ways.get(kind, ())
+            if can and name not in used and (kind != "switch" or "needs" not in p)]
+    return f" ({'; '.join(said)})" if said else ""
+
+
+def places_worth_saying(page, tools, skipped=()) -> list[str]:
+    """What the places a page starts with leave out, for whoever writes it:
+    one that is not there, and one the index never looks in."""
+    out = []
+    for p in parts_of(page):
+        if p["part"] not in ("path-list", "folder"):
+            continue
+        default = p["default"] if p["part"] == "path-list" else [p["default"]]
+        for one in default:
+            full = os.path.expanduser(one)
+            if not os.path.lexists(full):
+                out.append(f"{p['key']}: there is nothing at {one[:80]} on this computer")
+            if p.get("rule") != "paths.only" or "index" not in tools:
+                continue
+            inside = one == "~" or _at_or_under(full, str(Path.home()))
+            names = one.split("/")[1:]
+            if not inside or any(n.startswith(".") or n in skipped for n in names):
+                out.append(f"{p['key']}: the index never looks in {one[:80]} (it covers your home folder, "
+                           "without hidden and build folders), so searches find nothing there")
+    return out
+
+
 def _known_part(part: dict, notes: list) -> dict:
     if part["part"] in KNOWN_PARTS:
         return part
-    notes.append(f"the part {part['part']} ({part['key']}) is not one this Agent Voice has; "
-                 f"the page says so in its place")
+    near = difflib.get_close_matches(str(part["part"]), KNOWN_PARTS, 1)
+    notes.append(f"the part {part['part']} ({part['key']}) is not one this Agent Voice has"
+                 + (f" (did you mean {near[0]}?)" if near else "")
+                 + "; the page says so in its place, and the agent is told nothing of this setting")
     # Nothing else of it was judged, so nothing else of it goes anywhere.
     return {k: part[k] for k in ("part", "key", "label")}
 
@@ -291,15 +342,20 @@ def _part_rules(p: dict, section: dict, raw: dict, page: Page, manifest: dict, t
     return out
 
 
+def _watch_settings() -> str:
+    return ", ".join(f"{key} ({part}{': ' + ' '.join(sorted(WATCH_OPTIONS[key])) if key in WATCH_OPTIONS else ''})"
+                     for key, (part, _) in WATCH_KEYS.items())
+
+
 def _watch_part(p: dict) -> list[str]:
     want = WATCH_KEYS.get(p["key"])
     if want is None:
-        return ["is not a setting a watch has"]
+        return [f"is not a setting a watch has. Those are {_watch_settings()}"]
     if p["part"] != want[0]:
         return [f"has to be a {want[0]}"]
     ids = {o["id"] for o in p.get("options", ())}
     if p["key"] in WATCH_OPTIONS and not ids <= WATCH_OPTIONS[p["key"]]:
-        return ["has an option a watch does not"]
+        return [f"has an option a watch does not; the ids are {', '.join(sorted(WATCH_OPTIONS[p['key']]))}"]
     if p["key"] == "phoneText" and p["default"] == "what":
         return ["only the person may choose what a phone message says"]
     if "does" in p and p["key"] != "test":

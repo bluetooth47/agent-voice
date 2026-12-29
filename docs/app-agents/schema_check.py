@@ -8,8 +8,8 @@ only, so it runs on the bare runner. It checks what the schema can say
 (shapes, patterns, the reserved ids, the rules between fields that JSON
 Schema can express) and refuses a key given twice; none of the rules that
 need the machine or the other manifests (folder name, taken ids and wake
-phrases, paths leaving the folder, which paths are too wide: recipe.md,
-"What the check adds beyond the format"). It implements exactly the JSON
+phrases, paths leaving the folder, which paths are too wide:
+`agentvoice app check` does those). It implements exactly the JSON
 Schema keywords the schema uses and refuses a schema that uses any other,
 so a keyword added later cannot be ignored here in silence, and refuses a
 schema file with a key given twice. Every pattern must be anchored (^ at the

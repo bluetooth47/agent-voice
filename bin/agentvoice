@@ -510,6 +510,7 @@ case "${1:-status}" in
     #   agentvoice app list [--json [--page]]
     #   agentvoice app show ID [--json]
     #   agentvoice app check PATH [--json]
+    #   agentvoice app draw PATH [--show]    a draft's page, in a scratch folder
     #   agentvoice app revoke ID
     #   agentvoice app remove ID
     #   agentvoice app wake-check [--json]

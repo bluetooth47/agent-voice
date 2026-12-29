@@ -2,6 +2,7 @@
 """Try the settings pages and an application agent on copies.
 
     bench/try/try.py          open a window with this branch running in it
+    bench/try/try.py --agent FOLDER    the same, with your draft of an agent waiting there too
     bench/try/try.py stop     stop it from another terminal and clear up
     echo "file-agent where is the lease" | bench/try/try.py ask     (for tests)
 
@@ -288,7 +289,7 @@ def copy_code(app):
         shutil.copy2(REPO / name, app / name, follow_symlinks=False)
 
 
-def lay_out(root):
+def lay_out(root, draft=None):
     home = root / "home"
     data = home / ".local/share/agentvoice"
     app = data / "app"
@@ -307,6 +308,12 @@ def lay_out(root):
     (home / ".config/omarchy/plugins/duaneoca.agentvoice").symlink_to(inside)
     shutil.copytree(app / "docs/app-agents/examples/file-agent",
                     home / ".config/agentvoice/app-agents/file-agent")
+    if draft is not None:
+        # In place of the example when it is a new version of it. A link is copied
+        # as one, and Agent Voice refuses it there.
+        to = home / ".config/agentvoice/app-agents" / draft.name
+        shutil.rmtree(to, ignore_errors=True)
+        shutil.copytree(draft, to, symlinks=True)
     shutil.copy(HERE / "shell.json", home / ".config/omarchy/shell.json")
     (home / ".local/state/omarchy/current/theme").symlink_to("/usr/share/omarchy/themes/tokyo-night")
     # First-run setup and the tour have been seen, or they would cover the page.
@@ -454,7 +461,7 @@ def start(args):
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, leave)
         (root / "owner").write_text(f"{os.getpid()} {started(os.getpid())}\n")
-        lay_out(root)
+        lay_out(root, args.agent)
         locked = tell_lock(root, None)
         sway, display = window(root, args.headless)
         way_out.open_at(str(root / "host/way-out"))
@@ -512,7 +519,13 @@ def main():
                     help="leave Claude signed out: every page works, no agent answers")
     ap.add_argument("--headless", metavar="WxH", help="draw on no screen at all (for tests)")
     ap.add_argument("--keep-logs", metavar="FOLDER", help="copy the logs there at the end")
+    ap.add_argument("--agent", metavar="FOLDER", type=Path,
+                    help="a draft of an application agent, to wait for approval in the copy")
     args = ap.parse_args()
+    if args.agent is not None:
+        args.agent = Path(os.path.abspath(args.agent.expanduser()))
+        if not (args.agent / "manifest.json").is_file():
+            ap.error("--agent takes a folder with a manifest.json in it")
     if args.headless and not re.fullmatch(r"\d+x\d+", args.headless):
         ap.error("--headless takes WxH")
     return {"start": lambda: start(args), "stop": stop, "ask": ask}[args.what]()
