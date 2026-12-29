@@ -31,6 +31,7 @@ Rectangle {
     s: box.s
     font.pixelSize: box.raised ? Style.font.bodySmall : Style.font.caption
     lineHeight: box.raised ? 1.12 : 1
+    dimness: box.raised ? 0.72 : 0.6
   }
 
   readonly property var rows: held && Array.isArray(held.changes) ? held.changes : []

@@ -193,7 +193,7 @@ Card {
         objectName: "wakes:" + card.aid
         s: card.s
         text: !card.canApprove || card.page.plain(card.a.wakePhrase) === "" ? ""
-              : card.page.listenOf(card.aid) ? "Once approved, saying “" + card.a.wakePhrase + "” wakes it." : "Its wake phrase, “" + card.a.wakePhrase + "”, is not listened for."
+              : card.page.wakesThen(card.a) ? "Once approved, saying “" + card.a.wakePhrase + "” wakes it." : "Its wake phrase, “" + card.a.wakePhrase + "”, is not listened for."
       }
       AppText {
         s: card.s

@@ -58,6 +58,6 @@ Rectangle {
       fontFamily: notice.s.fontFamily
       onClicked: notice.acted()
     }
-    AppText { s: notice.s; tone: "dim"; font.pixelSize: notice.size; lineHeight: notice.leading; width: parent.width; text: notice.action !== "" ? notice.actionReason : "" }
+    AppText { s: notice.s; tone: "dim"; font.pixelSize: notice.size; lineHeight: notice.leading; dimness: notice.raised ? 0.72 : 0.6; width: parent.width; text: notice.action !== "" ? notice.actionReason : "" }
   }
 }

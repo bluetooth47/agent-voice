@@ -139,7 +139,7 @@ var Values = (function() {{ {VALUES}
   return {{ same: same, plain: plain }} }})();
 var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
-var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", done = "", question = null, doneAbout = null, sent = [];
+var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", unsure = false, done = "", question = null, doneAbout = null, sent = [];
 function derive(name, get) {{ Object.defineProperty(globalThis, name, {{ get: get }}) }}
 derive("asked", function() {{ return question !== null && question.about ? question.about : null }});
 derive("saved", function() {{ return done !== "" && doneAbout ? {{ item: doneAbout.item, key: doneAbout.key, bad: false, why: done }} : null }});

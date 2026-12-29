@@ -31,6 +31,8 @@ Column {
   // What the frame says of the last change to this agent: why it was refused,
   // or that it is saved. Said again beside the setting it was about.
   property string trouble: ""
+  // `trouble` is that no clear answer came: it may have been saved.
+  property bool unsure: false
   property string done: ""
   property var doneAbout: null
   readonly property var saved: done !== "" && doneAbout ? { item: doneAbout.item, key: doneAbout.key, bad: false, why: done } : null
@@ -272,7 +274,7 @@ Column {
     if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
       drop()
-      if (trouble !== "") note = { item: o.item, key: o.key, bad: true, why: trouble }
+      if (trouble !== "") note = { item: o.item, key: o.key, bad: true, unsure: unsure, why: trouble }
       return
     }
     if (o.set && !queue.some(function(q) { return q.item === o.item && q.key === o.key })) dropPick(o.item, o.key)

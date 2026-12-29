@@ -452,6 +452,9 @@ Column {
   function needsStart(a) {
     return a.format === 2 || page.list(a.approvedRules).length > 0 || (!!a.approved && a.approved.manifest === 2)
   }
+  // Whether its wake phrase is listened for once this card is approved: from the
+  // very entry that would be written.
+  function wakesThen(a) { return approvalEntry(a, counted(a.id), "").listen }
   function approve(a) {
     if (!validId(a.id) || (a.state !== "unapproved" && a.state !== "changed") || approveRefusal(a) !== "") return
     var entry = approvalEntry(a, counted(a.id), nowText())
@@ -1162,7 +1165,7 @@ Column {
     } else if (d && d.ok === false) {
       refuseChange(j.id, plain(d.why) || "That was refused.", plain(d.code))
     } else {
-      refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "failed")
+      refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "unknown")
     }
     page.refresh()
   }
@@ -1189,6 +1192,16 @@ Column {
       if (hit.length > 0) return hit[0]
     }
     return null
+  }
+  // Asked of a state that is gone: it goes with it, and never comes back with it.
+  onRowsChanged: dropStaleQuestion()
+  function dropStaleQuestion() {
+    var q = page.asking
+    if (q === null || !page.reportOk) return
+    var r = page.rowOf(q.id)
+    if (r !== null && r.state === q.state && r.fingerprint === q.request.fingerprint) return
+    page.asking = null
+    refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
   }
   function confirmAsked() {
     var q = page.asking
@@ -1653,6 +1666,7 @@ Column {
       item: page.item
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      unsure: page.trouble !== null && page.trouble.id === agentBox.a.id && page.trouble.code === "unknown"
       telling: teller.running
       doneAbout: page.done !== null && page.done.id === agentBox.a.id ? page.done.about || null : null
       canUndo: page.done !== null && page.done.id === agentBox.a.id && page.done.undo !== null

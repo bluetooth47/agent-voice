@@ -144,7 +144,7 @@ Column {
     tone: row.refused ? "alert" : ""
     // Saved is said in the setting's own head (PartHead), where it moves nothing.
     // All there is to say after that, such as a path that is not there, is here.
-    text: row.note === null ? "" : row.refused ? "Not changed. " + row.note.why : more(row.note.why)
+    text: row.note === null ? "" : row.refused ? (row.note.unsure === true ? "" : "Not changed. ") + row.note.why : more(row.note.why)
     function more(why) { var end = why.search(/\.\s/); return end < 0 ? "" : why.slice(end + 1).trim() }
     Accessible.role: row.refused ? Accessible.AlertMessage : Accessible.StaticText
     Accessible.name: text
@@ -155,7 +155,7 @@ Column {
     s: row.s
     showing: row.questioned
     // Only what Agent Voice has answered: while it is out, that it is.
-    words: !yes ? "Nothing was changed." : row.sent ? "Saving…" : row.refused ? "That was refused. Why is above." : row.note !== null ? "Changed." : "No answer came back. What shows here is what is saved."
+    words: !yes ? "Nothing was changed." : row.sent ? "Saving…" : row.refused ? row.note.unsure === true ? "It isn't clear whether that was saved. More is above." : "That was refused. Why is above." : row.note !== null ? "Changed." : "No answer came back. What shows here is what is saved."
     Loader {
       width: parent.width
       active: row.questioned

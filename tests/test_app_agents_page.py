@@ -981,7 +981,7 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 
 # --- changing its settings ------------------------------------------------------------------------
 
-CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
+CHANGE_FNS = ("dropStaleQuestion", "changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
               "changeReplied", "showSaved", "confirmAsked", "undoDone", "nameOf")
 
 
@@ -1059,10 +1059,24 @@ def test_an_answer_comes_back_with_the_setting_it_is_of():
     assert change_js(_send("reset") + _reply("reset"))["asking"]["about"] is None
 
 
+@needs_node
+def test_a_question_goes_with_the_state_it_was_asked_of():
+    ask = _send("set") + _reply("set-loosens")
+    assert change_js(ask + "dropStaleQuestion();")["asking"] is not None
+    for then in ('fingerprint: "e"', 'state: "changed"'):
+        # Back as it was, it is not asked again.
+        got = change_js(ask + "var was = page.rows; page.rows = was.map(function(r) { return Object.assign({}, r, { " + then
+                        + " }) }); dropStaleQuestion(); page.rows = was; dropStaleQuestion();")
+        assert got["asking"] is None and got["trouble"]["code"] == "stale" and len(got["runs"]) == 1, then
+    # A listing that failed says nothing of it.
+    assert change_js(ask + "page.reportOk = false; page.rows = []; dropStaleQuestion();")["asking"] is not None
+
+
 def test_the_card_says_what_approving_switches_on_and_whose_it_is():
     """An example to say can differ from the wake phrase, and approving listens
     for that one by default: both, and the id, are on the card."""
-    assert "Once approved, saying “" in APPROVAL and "card.a.wakePhrase" in APPROVAL and "card.page.listenOf(card.aid)" in APPROVAL
+    assert "Once approved, saying “" in APPROVAL and "card.a.wakePhrase" in APPROVAL and "card.page.wakesThen(card.a)" in APPROVAL
+    assert function_source(PAGE, "wakesThen").count("approvalEntry(a, counted(a.id)") == 1
     assert '{ label: "Id", asks: aid' in APPROVAL
     # Folded away only once it is approved.
     assert "readonly property bool whole: !approved || recordOpen" in APPROVAL and "visible: card.whole" in APPROVAL
@@ -1106,6 +1120,7 @@ def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
                         ('{"ok": true, "rev": 8, "said": "", "undo": "invalid"}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": {"op": "invalid"}}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": []}', 0), (good, 1), (good, -1)):
         got = change_js(_send("set") + f"reply({json.dumps(reply)}, {code});")
         assert got["done"] is None and "not known" in got["trouble"]["why"] and got["settled"] == 1, reply
+        assert got["trouble"]["code"] == "unknown"      # never worded as refused
     got = change_js(_send("set") + _send("stop"))
     assert len(got["runs"]) == 1 and got["settled"] == 1 and "Still saving" in got["trouble"]["why"]
     got = change_js(_send("set"), service=False)
