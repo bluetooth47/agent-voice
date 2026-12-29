@@ -4,9 +4,12 @@ that clearing up happens however it ends."""
 import importlib.util
 import json
 import os
+import resource
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -190,3 +193,31 @@ def test_the_way_out_leads_to_one_address(box):
 def test_an_old_lock_answer_is_no_answer(tmp_path):
     assert _hyprctl(tmp_path, "no", age=5).returncode == 0
     assert _hyprctl(tmp_path, "no", age=60).returncode == 1
+
+
+def test_stop_leaves_a_folder_it_did_not_make(box):
+    """One like it by name, with something in it and nobody's `owner`, stays."""
+    folder = Path(tempfile.mkdtemp(prefix=box.PREFIX, dir="/tmp"))
+    try:
+        (folder / "notes.txt").write_text("mine")
+        os.utime(folder, (time.time() - 600,) * 2)
+        assert str(folder) not in [path for path, *_ in box.others()]
+        assert (folder / "notes.txt").read_text() == "mine"
+        (folder / "notes.txt").unlink()
+        os.utime(folder, (time.time() - 600,) * 2)
+        assert str(folder) not in [path for path, *_ in box.others()]
+        assert not folder.exists(), "an empty one left by a kill goes"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_wide_folder_needs_no_descriptor_for_each(box, tmp_path):
+    for n in range(300):
+        (tmp_path / f"wide/{n}").mkdir(parents=True)
+    st = (tmp_path / "wide").stat()
+    was = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(200, was[1]), was[1]))
+    try:
+        box.open_up(st.st_dev, st.st_ino, str(tmp_path / "wide"))
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, was)
