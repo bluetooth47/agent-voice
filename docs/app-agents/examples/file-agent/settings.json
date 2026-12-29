@@ -1,0 +1,28 @@
+{
+  "page": 1,
+  "agent": "file-agent",
+  "sections": [
+    {
+      "title": "Where it may go",
+      "parts": [
+        {"part": "path-list", "key": "neverTouch", "label": "Never touch", "help": "It can't open these, and they stay out of its index.", "rule": "paths.never", "default": []},
+        {"part": "path-list", "key": "lookIn", "label": "Look in", "help": "Everywhere else is out of bounds.", "rule": "paths.only", "default": ["~"]}
+      ]
+    },
+    {
+      "title": "How it searches",
+      "parts": [
+        {"part": "choice", "key": "depth", "label": "How far it looks", "options": [{"id": "names", "label": "Names only"}, {"id": "inside", "label": "Names, then inside files"}], "rule": "files.contents", "default": "inside"},
+        {"part": "slider", "key": "answers", "label": "Most answers it gives", "min": 1, "max": 10, "default": 3},
+        {"part": "slider", "key": "limit", "label": "Files it may open per search", "help": "At the limit it stops and asks you to narrow it down.", "min": 1, "max": 20, "default": 5, "rule": "files.limit"}
+      ]
+    },
+    {
+      "title": "Its index",
+      "parts": [
+        {"part": "status", "key": "index", "label": "Up to date", "action": "Rebuild", "does": "index.rebuild"},
+        {"part": "switch", "key": "folderMap", "label": "Keep your folder map current", "help": "Updates INDEX.md in Documents when folders change.", "does": "changes.allow", "default": true}
+      ]
+    }
+  ]
+}
