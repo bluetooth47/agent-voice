@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+# A pretend download: ~/Downloads/holiday-photos.zip.part grows for three
+# minutes and is then renamed. Nothing is fetched. Starting it again begins anew.
+file=~/Downloads/holiday-photos.zip
+for_s=${1:-180}
+rm -f "$file" "$file.part"
+for (( i = 0; i < for_s; i++ )); do
+  head -c 20000 /dev/zero >> "$file.part" || exit 1
+  sleep 1
+done
+mv "$file.part" "$file"

@@ -29,13 +29,24 @@ leaves it out: every page works and no agent answers.
 so the daemon's check on who approves passes for the reason it does on the desktop.
 A locked or unreadable screen refuses there too.
 
-**What stands in for something** (`bin/`, `lib/`): the microphone, wake word,
-transcription, `notify-send` and `notify-phone` do nothing (what would have been
-sent is in the box's `notices.log`); `systemctl` starts and stops only the box's
-daemon; `systemd-run` starts only the index's helper, in the helper's own
-sandbox but without systemd's memory and priority limits; `hyprctl` answers only
-the lock check. Python is the system's, not the install's.
+**Things to watch** (`play/`, `jobs/`). A panel at the bottom left, behind the settings, starts
+a pretend download, a program that ends well, one that fails, and a window that says when it is
+done: about three minutes each, as often as you like. "Claude Code" opens a real session in a
+terminal, on the same sign-in. None of it is part of Agent Voice, and it can approve nothing.
 
-**Testing it.** `--headless WxH` draws on no screen, `pointer.py` clicks there,
+**Notices.** `notify-send` is the real one, on a session bus of the box's own, so a notice shows in the window as
+the shell shows it. `notify-phone` sends nothing: its exact text appears on a pretend phone at the bottom right.
+Both are in the box's `notices.log` too.
+
+**What stands in for something** (`bin/`, `lib/`): the microphone, wake word and transcription do nothing;
+`systemctl` starts and stops only the box's daemon; `systemd-run` starts only the index's helper, in the
+helper's own sandbox but without systemd's memory and priority limits. `hyprctl` answers two questions,
+from files `try.py` writes outside the box: is the real screen locked, and which windows are open in the box,
+as sway has them. The box isn't given sway's own socket, because that would start programs outside it. Pictures
+of a window are the real `grim`'s; the list of windows is sway's, not Hyprland's. The shell's screensaver
+and lock are off, since the box has no password to unlock with. Python is the system's, not the install's.
+
+**Testing it.** `--headless` draws on no screen. It is a test of its own kind, which may run beside the
+person's and is reached only by `stop --headless` and `ask --headless`. `pointer.py` clicks there,
 `try.py ask` types to an agent, `--keep-logs` keeps the logs, and `listing.py` before
 and after shows that nothing of the person's changed.

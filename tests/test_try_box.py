@@ -221,3 +221,86 @@ def test_a_wide_folder_needs_no_descriptor_for_each(box, tmp_path):
         box.open_up(st.st_dev, st.st_ino, str(tmp_path / "wide"))
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, was)
+
+
+def _stand_in(name, tmp_path, *args, stdin=""):
+    """One of bin/'s scripts, its folders those of `tmp_path`."""
+    script = (TRY / "bin" / name).read_text().replace("/run/try-host", str(tmp_path)) \
+        .replace("/run/try-box", str(tmp_path))
+    return subprocess.run(["bash", "-c", script, name, *args], capture_output=True, text=True,
+                          input=stdin)
+
+
+needs_jq = pytest.mark.skipif(not shutil.which("jq"), reason="needs jq")
+
+
+@needs_jq
+def test_the_windows_are_told_as_hyprland_tells_them(box, monkeypatch, tmp_path):
+    monkeypatch.setattr(box, "inner_pid", lambda pid: {900: 12}.get(pid))
+    full = "503c5bb2d54e45b7e4d0c9cdfa739502"
+    tree = {"id": 1, "nodes": [{"id": 2, "nodes": [], "floating_nodes": [
+        {"id": 5, "pid": 900, "app_id": "try-render", "name": "Render \"x\"",
+         "foreign_toplevel_identifier": full}]},
+        {"id": 6, "pid": 901, "name": "outside the box", "foreign_toplevel_identifier": "f" * 32}]}
+    (tmp_path / "windows").write_text(json.dumps(box.windows_of(tree)))
+    got = json.loads(_stand_in("hyprctl", tmp_path, "clients", "-j").stdout)
+    assert got == [{"address": "0x5", "class": "try-render", "title": "Render \"x\"", "pid": 12,
+                    "stableId": full[-16:]}]
+    os.utime(tmp_path / "windows", (time.time() - 60,) * 2)
+    assert _stand_in("hyprctl", tmp_path, "clients", "-j").returncode == 1, "an old list is none"
+    assert _stand_in("hyprctl", tmp_path, "dispatch", "exec", "x").returncode == 1
+    assert _stand_in("grim", tmp_path, "-T", "0" * 16, "-").returncode == 1
+
+
+def test_a_process_outside_a_box_has_no_number_in_one(box):
+    assert box.inner_pid(os.getpid()) is None or os.path.exists("/.dockerenv")
+    assert box.inner_pid(None) is None and box.inner_pid(2 ** 30) is None
+
+
+@needs_jq
+def test_the_pretend_phone_gets_the_exact_text(tmp_path):
+    text = "“a b.zip” arrived; $(id) \\n <b>"
+    assert _stand_in("notify-phone", tmp_path, stdin=text).returncode == 0
+    assert _stand_in("notify-phone", tmp_path, "-t", "Hi", "two", "words").returncode == 0
+    got = [json.loads(line) for line in (tmp_path / "phone.log").read_text().splitlines()]
+    assert [(m["title"], m["text"]) for m in got] == [("", text), ("Hi", "two words")]
+    assert text in (tmp_path / "notices.log").read_text()
+
+
+def test_the_box_is_not_given_the_window_programs_own_socket(box, tmp_path):
+    cmd, fds = box.box_command(tmp_path, tmp_path / "sway/wayland-1", None)
+    for fd in fds:
+        os.close(fd)
+    under = [source for _, source, _ in _mounts(cmd) if "/sway" in source]
+    assert under == [str(tmp_path / "sway/wayland-1")]
+    assert not any("sway.sock" in word or word == "SWAYSOCK" for word in cmd)
+
+
+def test_a_test_and_the_persons_own_do_not_see_each_other(box):
+    made = [Path(tempfile.mkdtemp(prefix=p, dir="/tmp")) for p in (box.PREFIX, box.TEST_PREFIX)]
+    try:
+        for folder in made:
+            (folder / "owner").write_text("1 1\n")
+        mine = [path for path, *_ in box.others()]
+        box.PREFIX = box.TEST_PREFIX
+        tests = [path for path, *_ in box.others()]
+        assert str(made[0]) in mine and str(made[1]) not in mine
+        assert str(made[1]) in tests and str(made[0]) not in tests
+    finally:
+        for folder in made:
+            shutil.rmtree(folder)
+
+
+def test_the_copy_never_locks_itself():
+    """It has no password to unlock with."""
+    assert json.loads((TRY / "shell.json").read_text())["idle"] == {"screensaver": 0, "lock": 0}
+
+
+@pytest.mark.parametrize("job, code", [("build", 0), ("tests", 1), ("download", 0)])
+def test_the_things_to_watch_end_as_they_say_and_again(tmp_path, job, code):
+    (tmp_path / "Downloads").mkdir()
+    for _ in range(2):
+        got = subprocess.run([str(TRY / "jobs" / job), "1"], env={**os.environ, "HOME": str(tmp_path)})
+        assert got.returncode == code
+        left = [f.name for f in (tmp_path / "Downloads").iterdir()]
+        assert left == (["holiday-photos.zip"] if job == "download" else [])
