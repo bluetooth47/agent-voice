@@ -785,14 +785,17 @@ def test_a_turn_is_noted_with_what_it_really_wrote(world, monkeypatch):
     noted = []
     monkeypatch.setattr(appservices, "turn_over", lambda *a: noted.append(a))
     cfg = types.SimpleNamespace(get_bool=lambda k: True)
-    lines = [Chunk(text="Found it. "), _use("Read", "/a", 1), Chunk(tool_done="1"),
+    lines = [Chunk(text="I'll look for it."), _use("Read", "/a", 1), Chunk(tool_done="1"),
              _use("Write", "/w", 2), Chunk(tool_done="2"),
              _use("Write", "/refused", 3), Chunk(tool_done="3", tool_failed=True),
-             _use("Write", "/never-answered", 4), Chunk(text="More."), Chunk(done=True)]
+             _use("Write", "/never-answered", 4), Chunk(text="Found it. "), Chunk(text="More."),
+             Chunk(done=True)]
     assert list(appturns.watched(_agent("theo"), iter(lines), cfg)) == lines
     agent_id, _began, how, wrote, title, facts, who = noted.pop()
     assert (agent_id, how, wrote, title, who) == ("file-agent", "done", ["/w"], "Found it.", "theo")
     assert facts == ["opened 1 file", "changed 1 file"]
+    list(appturns.watched(_agent(), iter([*lines[:3], Chunk(done=True)]), cfg))
+    assert noted.pop()[4] == "I'll look for it.", "all it said, when nothing came after its tools"
     cfg = types.SimpleNamespace(get_bool=lambda k: False)
     list(appturns.watched(_agent(), iter(lines), cfg))
     assert noted.pop()[4] == "Answered", "words of a reply kept while chats are not"

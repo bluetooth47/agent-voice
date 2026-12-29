@@ -558,6 +558,12 @@ def test_words_may_be_split_between_the_name_and_the_text(world):
     assert "lab-07" in idx.search(call, {"words": "report 07"})[1]
 
 
+def test_the_line_shown_is_the_one_that_says_the_most(world):
+    world.file("Documents/lab-07.md", "# Lab 7\n\nIn this lab a zqkvwall was set up.\n")
+    idx = world.built()
+    assert "zqkvwall was set up" in search(world, idx, "lab zqkvwall")[1]
+
+
 def test_name_then_newest(world):
     for i, name in enumerate(("matchfirst", "matchsecond", "bodyfirst", "bodysecond")):
         p = world.file("Documents/" + name + ".txt", "match")

@@ -13,7 +13,9 @@ import pytest
 import app2help as h
 import appsettings
 import apptools
+import permission_hook as hook
 import runtime
+from adapters import claude_code as cc
 
 FOLDER = h.ROOT / "docs" / "app-agents" / "examples" / "file-agent"
 MANIFEST = json.loads((FOLDER / "manifest.json").read_text())
@@ -115,3 +117,34 @@ def test_the_agent_is_told_its_settings_in_the_words_the_instructions_use():
     assert told.startswith("Settings the person chose:")
     for line in ("Most answers it gives: 3", "Files it may open per search: 5"):
         assert line in told
+
+
+def test_its_own_tools_are_in_the_prompt_from_the_start(world, tmp_path, monkeypatch):
+    """Claude Code holds an MCP server's tools back behind ToolSearch, and
+    ToolSearch is refused beside excluded paths: File agent guessed at
+    index_search's arguments and never searched (the try-out, 3 of 3). So the
+    launch marks this one server `alwaysLoad`, which no ENABLE_TOOL_SEARCH
+    undoes. No other server is marked, and nothing else of the launch differs.
+    Mutation: leave the mark out."""
+    import crew_mcp
+    h.hold_everything(monkeypatch)
+    monkeypatch.setattr(runtime, "kernel_refusal", lambda: "")
+    assert h.ask(world, "file-agent", "start")["ok"]
+    h.approve(world, "file-agent")
+    a = cc.ClaudeCode(cwd=str(tmp_path))
+    a.named, a.caller, a.app_fingerprint = "file-agent", "=person", h.fp(world, "file-agent")
+    a.app_skill_roots = (None, None)
+    a._app_take(runtime.Config().agent_by_id("file-agent"), None)
+    argv = a._argv("", None)
+    given = json.load(open(argv[argv.index("--mcp-config") + 1]))["mcpServers"]
+    assert list(given) == ["agentvoice-app"]
+    assert given["agentvoice-app"].pop("alwaysLoad") is True
+    assert set(given["agentvoice-app"]) == {"type", "command", "args"}
+    assert argv[argv.index("--tools") + 1] == \
+        "Read,NotebookRead,Write,Edit,MultiEdit,NotebookEdit,ToolSearch", "Glob and Grep are not among them"
+    assert "--strict-mcp-config" in argv
+    assert "alwaysLoad" not in json.dumps(crew_mcp.servers("claude", "file-agent"))
+    # What makes it needed: the hook refuses ToolSearch to this agent, still.
+    why = hook.exclusion_refusal("ToolSearch", {"query": "select:x"}, hook.AppGate(
+        spec=runtime.Config().agent_by_id("file-agent"), caller="=person"))
+    assert "cannot be checked against excluded paths" in why

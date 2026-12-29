@@ -337,13 +337,15 @@ def _reply(root, req, page):
     out = dict(op=op, path=rel, stamp=stamp, status=status)
     if op == "line":
         words = [_fold(w) for w in req["words"]]
-        out["line"] = ""
+        out["line"], most = "", 0
         for line in text.splitlines():
             folded = _fold(line)
-            pos = next((folded.find(w) for w in words if w in folded), -1)
-            if pos >= 0:
+            here = [folded.find(w) for w in words if w in folded]
+            if len(here) > most:            # the first line that holds the most of them
+                most, pos = len(here), min(here)
                 out["line"] = line[max(0, pos-40):][:160]
-                break
+                if most == len(words):
+                    break
     else:
         out["text"] = text
     return out
