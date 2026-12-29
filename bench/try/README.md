@@ -3,7 +3,8 @@
 `bench/try/try.py` opens one window with this checkout running in it, on copies:
 the Omarchy shell as installed, the daemon, the settings pages and File agent
 waiting for approval. Closing the window, Ctrl+C or `bench/try/try.py stop` ends
-it and removes everything it made.
+it and removes everything it made. `--agent FOLDER` puts a draft of your own there
+too, waiting for approval in the copy.
 
 **What seals it off.** `sway` draws the window. Everything else runs in a
 bubblewrap box with its own process list, whose home (`/home/try`) and runtime

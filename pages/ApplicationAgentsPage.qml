@@ -1527,8 +1527,8 @@ Column {
     fontFamily: page.s.fontFamily
     AppText {
       s: page.s
-      text: "Make one from the recipe (docs/app-agents/recipe.md): a folder holding manifest.json and its instructions, saved in " +
-            (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") + ". It appears here to be approved."
+      text: "Ask one of your agents for it. First give that agent the skill make-app-agent: Agents, Tools & skills, Add a skill. It shows you the new agent's page before it builds anything. The finished one goes in " +
+            (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") + " and appears here to be approved."
     }
   }
 

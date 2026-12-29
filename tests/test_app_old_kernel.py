@@ -12,7 +12,7 @@ anyway gave a turn that could do nothing and said little. So:
   application agents need Linux 6.5 or newer (failure.py), an agent asking
   is told the same in fixed words (collab.py), and the Application Agents
   tab's card says the same;
-- the recipe's troubleshooting table has the row.
+- the guide's troubleshooting table has the row.
 
 The missing constant is faked the ways the init gate's tests fake it: no
 SO_PEERPIDFD in the socket module on an architecture with no known number,
@@ -115,6 +115,6 @@ def test_the_tabs_card_says_the_same(world, old_kernel):
     assert a["backend"]["ok"] is False and a["backend"]["why"] == runtime.OLD_KERNEL
 
 
-def test_the_recipe_has_the_troubleshooting_row():
-    text = (ROOT / "docs" / "app-agents" / "recipe.md").read_text()
+def test_the_guide_has_the_troubleshooting_row():
+    text = (ROOT / "docs" / "app-agents" / "running.md").read_text()
     assert "Linux 6.5" in text and "old-kernel" in text

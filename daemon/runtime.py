@@ -2380,7 +2380,7 @@ def _claude_home_now(cached: bool) -> tuple[Path | None, str]:
 #: named <id>-<19 digits> (agentfs._TRASHED), so neither is taken for the
 #: other. No agent reads, writes, lists or searches it, at any level
 #: (permission_hook.trash_refusal); only the person puts a folder back, by
-#: hand (docs/app-agents/recipe.md).
+#: hand (docs/app-agents/running.md).
 APP_TRASH = ".trash"
 #: The most names tried for one move: `<id>-<time>`, then `-2` and up.
 APP_TRASH_TRIES = 50
@@ -4406,6 +4406,7 @@ def _bar_set(key: str, value) -> str:
 BAR_SET_MAX = 120 * 1024
 
 APP_USAGE = ("usage: agentvoice app list [--json [--page]] | show ID [--json] | check PATH [--json] "
+             "| draw PATH [--show] "
              "| change ID < request | confirm < request | held --json [--page] | revoke ID "
              "| remove ID | wake-check [--json]")
 
@@ -4498,6 +4499,8 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
         for w in got.get("warnings", ()) if not as_json else ():
             print(plain(f"{got['id'] or rest[0][:80]}: worth knowing: {w}"), file=out)
         return 0 if got["ok"] else 1
+    if verb == "draw" and rest:
+        return _draw(rest, err)
     if verb == "revoke" and len(rest) == 1:
         return _revoke(rest[0], out, err, cfg, setter or _bar_set)
     if verb == "remove" and len(rest) == 1:
@@ -4506,6 +4509,19 @@ def cli_app(args: list[str], stdin, out, err, cfg=None, setter=None) -> int:
         return _wake_check_cli(cfg or Config(), as_json, out, err)
     print(APP_USAGE, file=err)
     return 2
+
+
+def _draw(rest: list[str], err) -> int:
+    """`app draw PATH`: a draft's page, drawn by the previews of the checkout
+    (bench/preview/draft.py) in a scratch folder. It approves and saves nothing."""
+    import agentvoice_skill
+    import subprocess
+    root = agentvoice_skill.source_root()
+    script = root / "bench" / "preview" / "draft.py" if root else None
+    if script is None or not script.is_file():
+        print("the drawing tool (bench/preview/draft.py) is not in this install", file=err)
+        return 1
+    return subprocess.run([sys.executable, "-B", str(script), *rest], check=False).returncode
 
 
 # --- the measured wake-phrase check (G1 amendment 4) -----------------------------------
@@ -4768,27 +4784,47 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
         problems = list(agent.problems)
         m = agent.manifest
         here = os.path.realpath(folder)
-        for other in cfg.app_view().listing.valid():
+        installed = cfg.app_view().listing.valid()
+        replaces = ""
+        if any(a.id == m["id"] and not a.ok and os.path.realpath(a.folder) != here
+               for a in cfg.app_view().listing.agents):
+            replaces = (f"there is an application agent {m['id']} already, which can't be used as it is; "
+                        "this one would take its place")
+        for other in installed:
             if os.path.realpath(other.folder) == here:
                 continue
             om = other.manifest
             if om["id"] == m["id"]:
-                problems.append(f"the id {m['id']} is taken by the application agent {other.id}")
+                # A draft of one that is installed takes its place, so what that
+                # one holds is free to it. Another agent under its id is refused.
+                if om["name"] != m["name"] and om["wakePhrase"] != m["wakePhrase"]:
+                    problems.append(f"the id {m['id']} is taken by the application agent {other.id}: another agent "
+                                    "needs an id of its own, and a new version of that one keeps its name or its wake phrase")
+                else:
+                    replaces = f"{m['id']} is installed already; this was checked as the version that replaces it"
+                continue
             if appagents._fold(om["wakePhrase"]) == appagents._fold(m["wakePhrase"]):
                 problems.append(f"its wake phrase is the application agent {other.id}'s")
             if appagents._fold(om["job"]) == appagents._fold(m["job"]):
                 problems.append(f"the same job as {other.id}")
         if home is None and home_why:
             problems.append(home_why)
-        warnings = list(agent.warnings)
+        warnings = list(agent.warnings) + ([replaces] if replaces else [])
         if agent.format == appagents.FORMAT_2:
             warnings += [f"nothing names {n[:64]}, so it is never read"
                          for n in appagents.unnamed_files(folder, m)]
-            here = {a.id for a in cfg.app_view().listing.agents}
+            have = {a.id for a in cfg.app_view().listing.agents}
             warnings += [f"asks names {a}, which is not installed" for a in m.get("asks", [])
-                         if a not in here]
+                         if a not in have]
+            approvals = cfg._values.get("appAgentApprovals", [])
+            warnings += [f"asks names {a.id}, which waits to be approved: until it is, nothing can ask it"
+                         for a in installed if a.id in m.get("asks", [])
+                         and not appagents.is_approved(a, approvals)]
+            warnings += _worth_knowing(agent, installed)
             if agent.page is not None:
+                import appindex
                 import appsettings
+                warnings += appsettings.places_worth_saying(agent.page, m["tools"], appindex.SKIP)
                 answer = {r: appagents.rule_answer(m["model"]["program"], r)
                           for r in appagents.SETTING_RULES}
                 settings = appsettings.explain(agent.page, lambda r: "" if answer[r]
@@ -4798,6 +4834,30 @@ def _check_manifest(where: str, cfg: "Config") -> dict:
                              if s["how"] == "rule" and "NOT held" in s["says"]]
     return {"ok": not problems, "id": agent.id[:48], "problems": problems, "warnings": warnings,
             "settings": settings}
+
+
+#: Tools of Claude Code's that no format 2 agent is handed, and what to use.
+_NOT_HANDED = re.compile(r"\b(Glob|Grep)\b")
+
+
+def _worth_knowing(agent, installed) -> list[str]:
+    """What the check says of a format 2 agent that is no mistake in any one
+    file: each names what to do about it."""
+    m, out = agent.manifest, []
+    if "index" in m["tools"]:
+        others = [a.manifest["name"] for a in installed
+                  if a.id != m["id"] and "index" in a.manifest["tools"]]
+        if others:
+            out.append(f"{others[0]} has the index tool too. For now only one agent may have it: with two, "
+                       "each finds only what both may see. Take index out, and ask "
+                       f"{others[0]} for places through asks")
+    elif "read" in m["tools"]:
+        out.append("it has read without index: it opens files it is given the path of, and finds none by itself")
+    said = _NOT_HANDED.search(agent.instructions or "")
+    if said:
+        out.append(f"its instructions name {said[0]}, which it is not given: to look for files it has "
+                   "index_search and folder_list, from the index tool")
+    return out
 
 
 #: How long `app revoke` waits for another revoke to finish before it

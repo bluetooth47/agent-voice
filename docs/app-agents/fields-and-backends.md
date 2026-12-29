@@ -2,8 +2,8 @@
 
 R2's design note, 2026-12-19, written against `app/r2` at `7252a23` (the
 `dev` tip the worktree was cut from). The schema is
-`manifest.schema.json`; the guide for someone making an agent is
-`recipe.md`; the decisions to freeze are `g1-drafts.md`. Function names are
+`manifest.schema.json`; the guide for someone making an agent was
+a recipe, replaced by the skill in `make-app-agent/` and by `running.md`; the decisions to freeze are `g1-drafts.md`. Function names are
 the contract; line numbers are hints.
 
 **Status, 2026-12-21.** Sections 1 and 2 are the design as R2 drafted it,
@@ -61,8 +61,7 @@ fields: with `excludedPaths` only `read`, `edit`, `web`; `cli:` needs
 
 The check adds what needs the machine, the settings or the other
 manifests. These are E1a's (and E1b's, where it needs the settings), each
-a test in E1a's own test file, and `recipe.md` lists them for the person
-writing a manifest:
+a test in E1a's own test file, and the check says each in its own words:
 
 - the file parses with no key given twice anywhere (`json.loads` keeps the
   last in silence);

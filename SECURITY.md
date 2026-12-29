@@ -207,7 +207,7 @@ even if nothing malicious is ever hosted.
 
 An application agent is an agent with one job, made from a manifest the
 person writes and approves on the Application Agents tab
-(`docs/app-agents/recipe.md`). What follows is what its guard does and
+(`docs/app-agents/running.md`). What follows is what its guard does and
 does not stop. The code is `daemon/permission_hook.py` (the app gate),
 `daemon/appagents.py`, `daemon/exclusions.py`, `daemon/runtime.py`
 (`app_launch_check`) and `daemon/adapters/claude_code.py`.

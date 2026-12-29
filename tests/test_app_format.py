@@ -214,10 +214,10 @@ def test_the_check_warns_about_a_file_nothing_names_and_an_ask_that_is_not_there
     (folder / "old.json").write_text("{}")
     got = runtime._check_manifest(str(folder), runtime.Config())
     assert got["ok"] and any("old.json" in w for w in got["warnings"])
-    assert any("file-agent" in w for w in got["warnings"])
+    assert any("file-agent, which is not installed" in w for w in got["warnings"])
     put(world, "file-agent")
     got = runtime._check_manifest(str(folder), runtime.Config())
-    assert not any("file-agent" in w for w in got["warnings"])
+    assert not any("not installed" in w for w in got["warnings"])
 
 
 def test_a_format_1_agent_reads_no_settings(world, monkeypatch):

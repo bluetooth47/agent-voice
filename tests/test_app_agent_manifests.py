@@ -538,21 +538,3 @@ def test_the_checker_command_reads_both_formats(capsys, tmp_path):
     page.write_text(page.read_text().replace('"text-list"', '"menu"', 1))
     assert CHECK["main"]([str(page.parent / "manifest.json")]) == 1
     assert "settings.json: sections[0].parts[0]" in capsys.readouterr().out
-
-
-def test_the_recipe_names_the_check_command_and_its_example_validates():
-    text = (DOCS / "recipe.md").read_text()
-    assert "agentvoice app check" in text
-    full = [b for b in re.findall(r"```json\n(.*?)```", text, re.S) if '"manifest": 1' in b]
-    assert len(full) == 1
-    assert _errors(json.loads(full[0])) == []
-
-
-def test_every_fragment_in_the_recipe_fits_the_schema():
-    text = (DOCS / "recipe.md").read_text()
-    fragments = [b for b in re.findall(r"```json\n(.*?)```", text, re.S) if '"manifest": 1' not in b]
-    assert len(fragments) >= 5
-    for b in fragments:
-        for key, value in json.loads("{" + b + "}").items():
-            assert key in SCHEMA["properties"], key
-            assert CHECK["errors"](value, SCHEMA["properties"][key], SCHEMA, key) == [], b

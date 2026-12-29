@@ -985,7 +985,25 @@ def _sora(cfg_factory, **kw):
     return cfg_factory(voiceAgents=[{"id": "sora", "name": "sora", "agent": "codex", **kw}])
 
 
-def test_addable_offers_what_the_agent_does_not_have_and_how_to_add_it(cfg_factory):
+@pytest.fixture
+def no_maker(monkeypatch):
+    """Without the one skill Agent Voice itself offers every agent."""
+    monkeypatch.setattr(skillscan, "maker_skill", lambda: None)
+
+
+def test_addable_offers_the_skill_that_makes_an_application_agent(cfg_factory):
+    """From this checkout, by a path the import takes; once given, not again."""
+    row, = skillscan.addable(_sora(cfg_factory), "sora")["skills"]
+    assert (row["name"], row["via"], row["blocked"], row["where"]) == (
+        "make-app-agent", "import", "", "Agent Voice")
+    assert "/" in row["source"]
+    skillscan.import_path(row["source"], "sora")
+    entry, = agentfs.skills("sora")
+    assert entry["name"] == "make-app-agent" and entry["problem"] == ""
+    assert skillscan.addable(_sora(cfg_factory), "sora")["skills"] == []
+
+
+def test_addable_offers_what_the_agent_does_not_have_and_how_to_add_it(cfg_factory, no_maker):
     write_skill(claude_home() / "skills" / "weekly", "weekly")
     write_skill(codex_home() / "skills" / "deploy", "deploy")
     own("main", "tea")
@@ -1003,7 +1021,7 @@ def test_addable_offers_what_the_agent_does_not_have_and_how_to_add_it(cfg_facto
     assert {s["name"] for s in agentfs.skills("sora")} == {"mine", "weekly", "tea"}
 
 
-def test_addable_lists_one_that_cannot_be_added_last_with_why(cfg_factory):
+def test_addable_lists_one_that_cannot_be_added_last_with_why(cfg_factory, no_maker):
     write_skill(claude_home() / "skills" / "aaa", "aaa", text="no front matter")
     write_skill(claude_home() / "skills" / "zzz", "zzz")
     rows = skillscan.addable(_sora(cfg_factory), "sora")["skills"]
@@ -1011,7 +1029,7 @@ def test_addable_lists_one_that_cannot_be_added_last_with_why(cfg_factory):
     assert rows[0]["blocked"] == "" and rows[1]["blocked"]
 
 
-def test_addable_does_not_offer_a_quarantined_agents_skill(cfg_factory):
+def test_addable_does_not_offer_a_quarantined_agents_skill(cfg_factory, no_maker):
     own("main", "tea")
     cfg = _sora(cfg_factory)
     cfg._values["crewQuarantine"] = ["main"]

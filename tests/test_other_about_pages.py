@@ -16,7 +16,9 @@ targets `other` and `about`, and the daemon side in test_diagnostics.py):
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 from qml_scan import scan
@@ -177,7 +179,7 @@ def test_info_row_is_a_building_block_with_no_setting_in_it():
     assert "InfoRow 1.0 InfoRow.qml" in (ROOT / "ui" / "qmldir").read_text()
 
 
-def test_the_preview_stub_reaches_out_to_nothing():
+def test_the_preview_stub_reaches_out_to_nothing(tmp_path):
     """Copy, Check for updates, the probe and the launchers are logged in a
     preview, never run: the real clipboard, a remote, a socket, an editor."""
     sh = (ROOT / "bench" / "preview" / "preview.sh").read_text()
@@ -185,6 +187,16 @@ def test_the_preview_stub_reaches_out_to_nothing():
     assert 'if [ "\\${2:-}" = updates ]; then' in stub
     assert 'if [ "\\$1" = diagnostics ] && [ "\\${2:-}" = copy ]; then' in stub
     assert 'if [ "\\${2:-}" = probe-local ]; then' in stub
-    assert "for launcher in omarchy-launch-editor omarchy-launch-tui; do" in sh
+    # The launchers' stubs, made by preview.sh's own lines: each only logs.
+    loop = sh[sh.index("for launcher in "):]
+    loop = loop[:loop.index("\ndone\n") + 6]
+    (tmp_path / "bin").mkdir()
+    subprocess.run(["bash", "-euc", loop], check=True,
+                   env={"PATH": os.environ["PATH"], "tmp": str(tmp_path), "out": str(tmp_path / "o")})
+    launchers = {"omarchy-launch-editor", "omarchy-launch-tui", "omarchy-launch-browser", "xdg-open"}
+    assert {f.name for f in (tmp_path / "bin").iterdir()} == launchers
+    for name in launchers:
+        subprocess.run([str(tmp_path / "bin" / name), "a", "b"], check=True)
+        assert f"{name} a b\n" in (tmp_path / "o.writes").read_text()
     # The synthetic journal holds a transcript line the report must drop.
     assert "PREVIEW-TRANSCRIPT" in sh

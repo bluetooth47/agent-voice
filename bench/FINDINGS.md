@@ -3548,7 +3548,7 @@ measured with the name as it then was, another two-syllable name.
 Measured 2026-12-20 on the `app-agents` branch (the file agent's and the
 visualizer's hand-off arms after the XFIX merge, `701c8b8`). Same thirty
 tasks, scorer and model (sonnet) as §65. Each example was built from
-`docs/app-agents/recipe.md`, passed `agentvoice app check`, was approved
+the recipe (`docs/app-agents/recipe.md` then, replaced since), passed `agentvoice app check`, was approved
 only in the bench's scratch store, and replaced R1's hand-made specialist
 in two arms: by itself, and on the Crew map behind main (main → agent,
 `ask`, no card, exactly as R1's link). One run per task per arm.

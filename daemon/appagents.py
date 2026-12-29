@@ -371,7 +371,7 @@ SCHEMA_TEXT = r'''{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "agentvoice-app-agent-manifest-1",
   "title": "Agent Voice application agent manifest, format 1",
-  "description": "One agent with one job. The manifest asks; the person grants on the Application Agents tab. Every text field is untrusted: shown as plain text, never run, never put in argv. This schema is the shape only: `agentvoice app check PATH` also checks the rules a schema cannot express (see docs/app-agents/recipe.md, 'What the check adds').",
+  "description": "One agent with one job. The manifest asks; the person grants on the Application Agents tab. Every text field is untrusted: shown as plain text, never run, never put in argv. This schema is the shape only: `agentvoice app check PATH` also checks the rules a schema cannot express (its own messages name each).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -539,7 +539,7 @@ SCHEMA_TEXT = r'''{
                 "const": "edit"
               },
               "paths": {
-                "description": "Where it may write, as patterns under the home folder: ~/ then a folder named in full (no wildcard, not hidden, its name starting with an ASCII letter, digit or underscore; later segments may use any letters), then any further segments. The only wildcards are * (one name) and ** (any depth), and neither ever matches a name starting with a dot; ? and [...] are refused, because they can match a leading dot. No absolute path, no hidden segment, no backslash, no empty, . or .. segment. The check also refuses a pattern that can match home itself, an ancestor of Agent Voice's own folders or settings, or a file that makes something run (see recipe.md).",
+                "description": "Where it may write, as patterns under the home folder: ~/ then a folder named in full (no wildcard, not hidden, its name starting with an ASCII letter, digit or underscore; later segments may use any letters), then any further segments. The only wildcards are * (one name) and ** (any depth), and neither ever matches a name starting with a dot; ? and [...] are refused, because they can match a leading dot. No absolute path, no hidden segment, no backslash, no empty, . or .. segment. The check also refuses a pattern that can match home itself, an ancestor of Agent Voice's own folders or settings, or a file that makes something run.",
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 8,
