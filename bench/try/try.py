@@ -29,6 +29,7 @@ import stat
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -294,7 +295,7 @@ def copy_code(app):
         shutil.copy2(REPO / name, app / name, follow_symlinks=False)
 
 
-def lay_out(root, draft=None):
+def lay_out(root, draft=None, mine=False):
     home = root / "home"
     data = home / ".local/share/agentvoice"
     app = data / "app"
@@ -320,7 +321,7 @@ def lay_out(root, draft=None):
         shutil.rmtree(to, ignore_errors=True)
         shutil.copytree(draft, to, symlinks=True)
     shutil.copy(HERE / "shell.json", home / ".config/omarchy/shell.json")
-    (home / ".local/state/omarchy/current/theme").symlink_to("/usr/share/omarchy/themes/tokyo-night")
+    look(home, mine)
     # First-run setup and the tour have been seen, or they would cover the page.
     for name, seen in (("setup", "done"), ("tour", "done")):
         (home / f".local/state/agentvoice/{name}.json").write_text(json.dumps({"status": seen}))
@@ -333,6 +334,65 @@ def lay_out(root, draft=None):
         (root / d).mkdir()
     for d in (home / ".config/agentvoice", data, home / ".local/state/agentvoice", home / ".claude"):
         d.chmod(0o700)
+
+
+# --- how it looks ---------------------------------------------------------------
+
+LOOK_MAX = 256 * 1024
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def look(home, mine):
+    """Dress the copy as the person's own shell is: their theme's colours and its
+    picture, the shell's text size, and the settings window's size and text
+    size. Only read, and only that: sizes are taken as numbers, never as the file
+    they stand in. What can't be read stays as Omarchy ships it."""
+    to = home / ".local/state/omarchy/current"
+    stock = Path("/usr/share/omarchy/themes/tokyo-night")
+    if not mine:
+        (to / "theme").symlink_to(stock)
+        return
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+    def text(path):
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(LOOK_MAX + 1)
+            return raw.decode() if len(raw) <= LOOK_MAX else ""
+        except (OSError, ValueError):
+            return ""
+
+    theme = state / "omarchy/current/theme"
+    if text(theme / "colors.toml"):
+        (to / "theme").mkdir()
+        for name in ("colors.toml", "shell.toml"):
+            if text(theme / name):
+                (to / "theme" / name).write_text(text(theme / name))
+        try:
+            # The theme's own picture. One chosen from anywhere else is the
+            # person's, and stays out.
+            picture = (state / "omarchy/current/background").resolve(strict=True)
+            if picture.is_relative_to(theme.resolve()) and picture.suffix.lower() in PICTURES:
+                shutil.copyfile(picture, to / ("background" + picture.suffix.lower()))
+                (to / "background").symlink_to("background" + picture.suffix.lower())
+        except (OSError, RuntimeError):
+            pass
+    else:
+        (to / "theme").symlink_to(stock)
+    try:
+        size = tomllib.loads(text(config / "omarchy/shell.toml")).get("font", {}).get("base-size")
+        if type(size) is int and 1 <= size <= 99:
+            (home / ".config/omarchy/shell.toml").write_text(f"[font]\nbase-size = {size}\n")
+    except (ValueError, AttributeError):
+        pass
+    try:
+        kept = json.loads(text(state / "agentvoice/window.json"))
+        kept = {k: kept[k] for k in ("version", "width", "height", "text")}
+        if all(type(v) is int and 0 <= v <= 99999 for v in kept.values()):
+            (home / ".local/state/agentvoice/window.json").write_text(json.dumps(kept))
+    except (ValueError, KeyError, TypeError):
+        pass
 
 
 # --- the window and the box ----------------------------------------------------
@@ -365,8 +425,8 @@ def window(root, size):
     lines = ["xwayland disable", "swaybg_command -", "swaynag_command -", "default_border none",
              'for_window [app_id="try-claude"] floating enable, resize set width 70 ppt height 50 ppt, '
              "move position 8 ppt 5 ppt",
-             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 30 ppt, '
-             "move position 36 ppt 60 ppt"]
+             'for_window [app_id="try-render"] floating enable, resize set width 42 ppt height 20 ppt, '
+             "move position 36 ppt 57 ppt"]
     env = {"PATH": "/usr/bin", "HOME": str(rt), "XDG_RUNTIME_DIR": str(rt), "LANG": "C.UTF-8",
            "SWAYSOCK": str(rt / "sway.sock")}
     if size:
@@ -512,7 +572,7 @@ def start(args):
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, leave)
         (root / "owner").write_text(f"{os.getpid()} {started(os.getpid())}\n")
-        lay_out(root, args.agent)
+        lay_out(root, args.agent, args.look == "mine")
         locked = tell_lock(root, None)
         sway, display = window(root, args.headless)
         way_out.open_at(str(root / "host/way-out"))
@@ -575,7 +635,10 @@ def main():
     ap.add_argument("--keep-logs", metavar="FOLDER", help="copy the logs there at the end")
     ap.add_argument("--agent", metavar="FOLDER", type=Path,
                     help="a draft of an application agent, to wait for approval in the copy")
+    ap.add_argument("--look", choices=("mine", "plain"),
+                    help="your theme and text sizes, or Omarchy's own (the usual for --headless)")
     args = ap.parse_args()
+    args.look = args.look or ("plain" if args.headless else "mine")
     if args.agent is not None:
         args.agent = Path(os.path.abspath(args.agent.expanduser()))
         if args.agent.is_symlink() or not (args.agent / "manifest.json").is_file():

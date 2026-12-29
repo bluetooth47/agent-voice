@@ -304,3 +304,51 @@ def test_the_things_to_watch_end_as_they_say_and_again(tmp_path, job, code):
         assert got.returncode == code
         left = [f.name for f in (tmp_path / "Downloads").iterdir()]
         assert left == (["holiday-photos.zip"] if job == "download" else [])
+
+
+def _look(box, monkeypatch, tmp_path, picture="theme/backgrounds/a.png", **files):
+    me, copy = tmp_path / "me", tmp_path / "copy"
+    now = me / ".local/state/omarchy/current"
+    for d in (now / "theme/backgrounds", me / ".config/omarchy", me / ".local/state/agentvoice",
+              me / "Pictures", copy / ".local/state/omarchy/current", copy / ".config/omarchy",
+              copy / ".local/state/agentvoice"):
+        d.mkdir(parents=True)
+    said = {".local/state/omarchy/current/theme/colors.toml": 'accent = "#ff0000"\n',
+            ".local/state/omarchy/current/theme/CLAUDE.md": "PRIVATE",
+            ".config/omarchy/shell.toml": '[font]\nbase-size = 10\n[other]\nkey = "PRIVATE"\n',
+            ".config/omarchy/shell.json": "PRIVATE",
+            ".local/state/agentvoice/window.json":
+                '{"version": 1, "width": 2786, "height": 1780, "text": 170, "more": "PRIVATE"}', **files}
+    for name, text in said.items():
+        (me / name).write_text(text)
+    (now / "theme/backgrounds/a.png").write_text("picture")
+    (me / "Pictures/family.png").write_text("PRIVATE")
+    (now / "background").symlink_to(now / picture if picture.startswith("theme") else me / picture)
+    monkeypatch.setattr(Path, "home", lambda: me)
+    for name in ("XDG_STATE_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    box.look(copy, True)
+    return copy, {str(f.relative_to(copy)): f.read_text() for f in copy.rglob("*") if f.is_file()}
+
+
+def test_the_copy_looks_like_the_persons_and_holds_no_more(box, monkeypatch, tmp_path):
+    copy, got = _look(box, monkeypatch, tmp_path)
+    now = ".local/state/omarchy/current/"
+    assert got == {now + "theme/colors.toml": 'accent = "#ff0000"\n', now + "background": "picture",
+                   now + "background.png": "picture",
+                   ".config/omarchy/shell.toml": "[font]\nbase-size = 10\n",
+                   ".local/state/agentvoice/window.json":
+                       '{"version": 1, "width": 2786, "height": 1780, "text": 170}'}
+
+
+def test_a_picture_of_the_persons_own_stays_out(box, monkeypatch, tmp_path):
+    _, got = _look(box, monkeypatch, tmp_path, picture="Pictures/family.png")
+    assert not any("background" in name for name in got) and "PRIVATE" not in "".join(got.values())
+
+
+@pytest.mark.parametrize("odd", ["", "[", '[font]\nbase-size = "PRIVATE"\n', "font = 3\n"])
+def test_sizes_that_make_no_sense_are_left_out(box, monkeypatch, tmp_path, odd):
+    _, got = _look(box, monkeypatch, tmp_path, **{
+        ".config/omarchy/shell.toml": odd, ".local/state/agentvoice/window.json":
+        '{"version": 1, "width": "PRIVATE", "height": 1, "text": 1}'})
+    assert ".config/omarchy/shell.toml" not in got and "PRIVATE" not in "".join(got.values())

@@ -1,6 +1,7 @@
 """What runs in the box (see try.py): this branch's daemon, the Omarchy shell
 as installed, and what systemd would do for the daemon. Ends with the shell."""
 
+import json
 import os
 import signal
 import subprocess
@@ -60,8 +61,13 @@ def main():
         desk = subprocess.Popen(["quickshell", "-n", "-p", "/usr/share/omarchy/shell"],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     (BOX / "phone.log").touch()
+    try:
+        size = json.loads((Path.home() / ".local/state/agentvoice/window.json").read_text())["text"]
+    except (OSError, ValueError, KeyError):
+        size = 100
     with open(BOX / "play.log", "wb") as log:       # things to watch, and the pretend phone
         subprocess.Popen(["quickshell", "-n", "-p", "/opt/try/play"], stdin=subprocess.DEVNULL,
+                         env=os.environ | {"TRY_TEXT": str(size)},
                          stdout=log, stderr=log)
     opened, done = False, set()
     asked = BOX / "service"

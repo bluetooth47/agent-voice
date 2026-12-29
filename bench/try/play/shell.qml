@@ -16,11 +16,14 @@ ShellRoot {
   readonly property color words: "#c0caf5"
   readonly property color quiet: "#9aa5ce"
   readonly property string face: "monospace"
+  // As large as the settings' own text, as far as the panel and the phone still
+  // fit side by side in a window of half a screen.
+  readonly property real zoom: Math.max(1, Math.min(1.4, Number(Quickshell.env("TRY_TEXT")) / 100 || 1))
 
   component Words: Text {
     color: root.words
     font.family: root.face
-    font.pixelSize: 13
+    font.pixelSize: Math.round(13 * root.zoom)
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
   }
@@ -30,7 +33,7 @@ ShellRoot {
     property string label: ""
     signal pressed()
     implicitWidth: said.implicitWidth + 24
-    implicitHeight: 30
+    implicitHeight: Math.round(30 * root.zoom)
     color: over.hovered ? "#3b4261" : "#292e42"
     border.color: root.line
     opacity: enabled ? 1 : 0.5
@@ -68,13 +71,13 @@ ShellRoot {
       onTriggered: job.seconds = Math.max(0, job.seconds - 1)
     }
     Press {
-      width: 150
+      width: 150 * root.zoom
       label: program.running ? "Running" : (job.ended === "" ? "Start " : "Again: ") + job.label
       enabled: !program.running
       onPressed: { job.seconds = 180; program.running = true }
     }
     Column {
-      width: 330
+      width: 330 * root.zoom
       Words { width: parent.width; text: job.about }
       Words {
         width: parent.width
@@ -111,19 +114,19 @@ ShellRoot {
         Job {
           label: "render"; name: "render"
           about: "“render”: a window that shows PICTURE FINISHED at the end"
-          command: ["foot", "--app-id=try-render", "--title=Render", "--font=monospace:size=22", "/opt/try/jobs/render"]
+          command: ["foot", "--app-id=try-render", "--title=Render", "--font=monospace:size=18", "/opt/try/jobs/render"]
         }
         Row {
           spacing: 12
           Press {
-            width: 150
+            width: 150 * root.zoom
             label: "Claude Code"
             // Floating, at the size try.py gives it: beside this and the phone.
-            onPressed: Quickshell.execDetached(["foot", "--app-id=try-claude", "--title=Claude Code",
+            onPressed: Quickshell.execDetached(["foot", "--app-id=try-claude", "--title=Claude Code", "--font=monospace:size=" + Math.round(9 * root.zoom),
                                                 "--working-directory=" + Quickshell.env("HOME") + "/Projects/garden",
                                                 "claude", "--model", "haiku", "--permission-mode", "default"])
           }
-          Words { width: 330; text: "Opens a real session in a terminal here, in ~/Projects/garden" }
+          Words { width: 330 * root.zoom; text: "Opens a real session in a terminal here, in ~/Projects/garden" }
         }
       }
     }
@@ -157,8 +160,8 @@ ShellRoot {
     exclusionMode: ExclusionMode.Ignore
     anchors { bottom: true; right: true }
     margins { bottom: 16; right: 16 }
-    implicitWidth: 300
-    implicitHeight: 380
+    implicitWidth: 300 * root.zoom
+    implicitHeight: 380 * root.zoom
     color: "transparent"
     Rectangle {
       anchors.fill: parent
