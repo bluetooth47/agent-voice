@@ -16,9 +16,14 @@ Column {
   property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.6)
   property string fontFamily: Style.font.family
 
+  // The subtitle on the title's line, where both fit.
+  property bool inline: false
+  readonly property bool shares: inline && subtitle !== "" && title_.implicitWidth + Style.space(12) + aside.implicitWidth <= width
+
   spacing: Style.space(3)
 
   Text {
+    id: title_
     width: parent.width
     text: header.title
     color: header.foreground
@@ -26,10 +31,21 @@ Column {
     font.pixelSize: Style.font.title
     font.bold: true
     elide: Text.ElideRight
+    Text {
+      id: aside
+      visible: header.shares
+      x: title_.implicitWidth + Style.space(12)
+      anchors.baseline: parent.baseline
+      text: header.subtitle
+      textFormat: Text.PlainText
+      color: header.dim
+      font.family: header.fontFamily
+      font.pixelSize: Style.font.bodySmall
+    }
   }
   Text {
     width: parent.width
-    visible: text !== ""
+    visible: text !== "" && !header.shares
     text: header.subtitle
     wrapMode: Text.WordWrap
     color: header.dim

@@ -3668,6 +3668,7 @@ def _plugin_copy_not_mine(p: Path) -> bool:
 
 #: _reach_kind could not look: a refusal, but not one for where the place is.
 REACH_UNSURE = "a place that cannot be told apart from Agent Voice's crew folders"
+TRANSCRIPTS_UNSURE = f"a place that cannot be told apart from {TRANSCRIPTS_SAID}, which can't be listed now"
 
 
 def _reach_kind(path: str) -> str:
@@ -3683,7 +3684,12 @@ def _reach_kind(path: str) -> str:
         if any(_under(r, d) for d in _crew_dirs()):
             return "the crew folders, where agents pass work and messages"
         if _transcript(path):
-            return TRANSCRIPTS_SAID
+            # Yes, or unsure: only the words tell which.
+            try:
+                sure = any(_under(r, d) for d in _transcript_stores())
+            except (OSError, ValueError, RuntimeError):
+                sure = False
+            return TRANSCRIPTS_SAID if sure else TRANSCRIPTS_UNSURE
         return ""
     except (OSError, ValueError, RuntimeError):
         return REACH_UNSURE
@@ -4024,7 +4030,7 @@ def reach_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
                         kind = _reach_kind(form)
                         if kind:
                             why = f"{who}, and this reaches {kind}"
-                            return why if kind == REACH_UNSURE else _place(why)
+                            return why if kind in (REACH_UNSURE, TRANSCRIPTS_UNSURE) else _place(why)
                 if tool_name in SEARCHES:
                     for base in _search_roots(tool_name, tool_input, folder or os.getcwd()):
                         for form in _forms(base):

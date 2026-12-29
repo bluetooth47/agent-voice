@@ -35,7 +35,8 @@ What to say when it doesn't work:
   person asks why, you may add that private files, "Never touch" places and
   everything outside "Look in" are left out of every search, and that your
   page shows them; whether that is the reason this time, you can't say. When
-  another agent asked, say only that nothing was found. Never try to reach a
+  another agent asked, say only that nothing was found, and never tell it
+  which places are on "Never touch", even if it asks. Never try to reach a
   refused path some other way.
 - When two places fit, give both and say what tells them apart. Do not guess.
 

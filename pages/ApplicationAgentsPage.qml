@@ -31,6 +31,8 @@ Column {
   required property var s
 
   spacing: Style.space(12)
+  // Clear of the line under the window's own title.
+  topPadding: Style.space(6)
 
   // --- what is saved -------------------------------------------------------------
   readonly property var approvals: {
@@ -450,6 +452,9 @@ Column {
   function needsStart(a) {
     return a.format === 2 || page.list(a.approvedRules).length > 0 || (!!a.approved && a.approved.manifest === 2)
   }
+  // Whether its wake phrase is listened for once this card is approved: from the
+  // very entry that would be written.
+  function wakesThen(a) { return approvalEntry(a, counted(a.id), "").listen }
   function approve(a) {
     if (!validId(a.id) || (a.state !== "unapproved" && a.state !== "changed") || approveRefusal(a) !== "") return
     var entry = approvalEntry(a, counted(a.id), nowText())
@@ -666,6 +671,9 @@ Column {
       // The same answer leaves everything drawn as it is.
       if (String(text) !== page.reportText) { page.reportText = String(text); page.report = d }
       page.pollWhy = ""
+      // Here and not only when the rows change: they do while the last failure
+      // still stands, and nothing is dropped on one.
+      page.dropStaleQuestion()
       page.settled = page.settled + 1
       page.listingSerial = page.listingSerial + 1
     } else {
@@ -1019,8 +1027,8 @@ Column {
   // A card's one or two words, and what to look at on it.
   function cardState(a) {
     if (a.state === "refused") return { word: "refused", tone: "idle", problem: plain(a.why) || "It can't be used" }
-    if (a.state === "changed") return { word: "changed", tone: "idle", problem: "Approve the changes" }
-    if (a.state !== "approved") return { word: "waiting", tone: "idle", problem: "Needs your approval" }
+    if (a.state === "changed") return { word: "changed, waits for you", tone: "busy", asks: true, problem: "Approve the changes" }
+    if (a.state !== "approved") return { word: "waits for you", tone: "busy", asks: true, problem: "Needs your approval" }
     var r = readyOf(a)
     if (holdState(a) === "held") return { word: "held", tone: "idle", problem: r.why || "Waiting for you to confirm a change" }
     if (!r.ok) return { word: "can't start", tone: "idle", problem: r.why || "It can't start" }
@@ -1038,7 +1046,7 @@ Column {
     var ask = a.asks && a.asks.model ? a.asks.model : {}
     var program = (a.backend && plain(a.backend.program)) || plain(g.program) || plain(ask.program)
     var model = plain(g.model) || (program === ask.program ? plain(ask.model) : "")
-    var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + model : "")
+    var runs = program === "" ? "" : page.s.programLabel(program) + (model !== "" ? " · " + (/^[a-z]+$/.test(model) ? model.charAt(0).toUpperCase() + model.slice(1) : model) : "")
     if (a.state !== "approved") return runs === "" ? "" : "Will run on " + runs + "."
     var from = list(a.links).map(function(l) { return page.who(l.from) })
     if (from.length > 0 && !personOnly(a) && !readyOf(a).ok)
@@ -1104,14 +1112,18 @@ Column {
     return page.s.serviceActive ? "" : page.offWords
   }
   function nameOf(id) { var r = page.rowOf(id); return r !== null && plain(r.name) !== "" ? plain(r.name) : id }
+  // Whether something was saved can't be told from these: `failed` is also "It
+  // was saved, but". Then `why` stands alone, with no "not saved" before it.
+  function unclear(code) { return code === "unknown" || code === "failed" }
   function refuseChange(id, why, code) {
     // Its own page is not the one that shows: said at the top, until seen.
-    if (id !== page.chosen && validId(id)) page.keepWords("Not saved for " + page.nameOf(id) + ": " + String(why).slice(0, 400))
+    if (id !== page.chosen && validId(id)) page.keepWords((page.unclear(code) ? "For " : "Not saved for ") + page.nameOf(id) + ": " + String(why).slice(0, 400))
     page.trouble = { id: id, why: String(why).slice(0, 400), code: code || "" }
     page.settled = page.settled + 1
   }
   // `approval` is what Approve froze, for a `start` that ends in writing it.
-  function change(id, request, approval) {
+  // `about`: the setting it is of, { item, key }, handed back with the answer.
+  function change(id, request, approval, about) {
     if (!validId(id)) return
     var row = page.rowOf(id)
     var no = page.changeRefusal()
@@ -1124,7 +1136,7 @@ Column {
     // Another agent's refusal stays until it is seen there.
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.heard = null
-    page.changing = { id: id, request: request, approval: approval || null, state: row.state }
+    page.changing = { id: id, request: request, approval: approval || null, state: row.state, about: about || null }
     changer.job = page.changing
     changer.code = -1
     changer.line = JSON.stringify(request) + "\n"
@@ -1146,26 +1158,26 @@ Column {
     if (d && d.ok === true && code === 0 && typeof d.rev === "number" && typeof d.said === "string"
         && (d.undo === null || (typeof d.undo === "object" && ["set", "restore"].indexOf(d.undo.op) >= 0))) {
       if (j.approval) page.finishing = { id: j.id, approval: j.approval }
-      else page.showSaved(j.id, d.said, d.undo)
-    } else if (d && d.code === "loosens" && page.job !== null) {
+      else page.showSaved(j.id, d.said, d.undo, j.about)
+    } else if (d && d.code === "loosens" && page.job !== null && page.job.id === j.id) {
       refuseChange(j.id, "Nothing was changed: a revoke was asked for meanwhile.", "failed")
     } else if (d && d.code === "loosens" && typeof d.confirm === "string" && /^[0-9a-f]{32}$/.test(d.confirm)) {
       // `why` is drawn whole: it can end in what else stops with a yes.
-      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state,
+      page.asking = { id: j.id, request: j.request, approval: j.approval, confirm: d.confirm, state: j.state, about: j.about || null,
                       why: plain(d.why), rows: page.loosenRows(j.id, d.loosens) }
       if (j.id !== page.chosen) page.keepWords("Not saved yet for " + page.nameOf(j.id) + ": it asks you a second time first. Go back to it to answer.")
       page.settled = page.settled + 1
       Qt.callLater(function() { if (confirmBox.visible) confirmBox.takeFocus() })
-    } else if (d && d.ok === false) {
-      refuseChange(j.id, plain(d.why) || "That was refused.", plain(d.code))
+    } else if (d && d.ok === false && plain(d.why) !== "") {
+      refuseChange(j.id, plain(d.why), plain(d.code) || "unknown")
     } else {
-      refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "failed")
+      refuseChange(j.id, "No clear answer came back, so whether that was saved is not known. What is shown here is read again now.", "unknown")
     }
     page.refresh()
   }
-  function showSaved(id, said, undo) {
+  function showSaved(id, said, undo, about) {
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
-    page.done = { id: id, said: plain(said) || "Saved.", undo: undo || null }
+    page.done = { id: id, said: plain(said) || "Saved.", undo: undo || null, about: about || null }
   }
   // What each loosened setting was and would be, worded from its own settings
   // file. No `now` is a setting its new page no longer has, never an empty value.
@@ -1187,17 +1199,31 @@ Column {
     }
     return null
   }
+  // Asked of a state that is gone: it goes with it, and never comes back with it.
+  onRowsChanged: dropStaleQuestion()
+  function dropStaleQuestion() {
+    var q = page.asking
+    if (q === null || !page.reportOk) return
+    var r = page.rowOf(q.id)
+    if (r !== null && r.state === q.state && r.fingerprint === q.request.fingerprint) return
+    page.asking = null
+    refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
+  }
   function confirmAsked() {
     var q = page.asking
     if (q === null) return
+    // Something else is under way: it stays, to be answered in a moment.
+    var wait = page.changeRefusal()
+    if (wait !== "") { refuseChange(q.id, wait, "off"); return }
+    // Answered once, whatever comes of it.
+    page.asking = null
     var r = page.rowOf(q.id)
     // Approved, revoked or changed since: it was asked of another state.
     if (r === null || r.state !== q.state) {
-      page.asking = null
       refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
-    } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval)
+    } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval, q.about)
   }
-  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null) }
+  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null, page.done.about) }
   Timer {
     id: changeLimit
     interval: page.changeLimitMs
@@ -1291,15 +1317,23 @@ Column {
     width: parent.width
     title: "Application Agents"
     subtitle: "Small agents that each do one job."
+    inline: true
     foreground: page.s.foreground
     fontFamily: page.s.fontFamily
   }
 
   // What waits for the person comes before everything else here.
-  HeldList {
+  StayPut {
     s: page.s
-    held: page.report !== null && page.report.hold ? page.report.hold : null
-    onSettled: { page.s.store.reload(); soon.restart() }
+    showing: heldList.wanted
+    words: heldList.done
+    HeldList {
+      id: heldList
+      raised: true
+      s: page.s
+      held: page.report !== null && page.report.hold ? page.report.hold : null
+      onSettled: { page.s.store.reload(); soon.restart() }
+    }
   }
   // Sent here for a switch that is only in Access.
   readonly property string accessWanted: page.s.appAccessWanted
@@ -1391,15 +1425,22 @@ Column {
       columns: roster.across
       columnSpacing: roster.gap
       rowSpacing: roster.gap
-      // Every card as tall as the tallest, so one with a problem does not make
-      // a ragged row.
-      readonly property real tallest: {
-        var h = Style.space(54)
+      // Asked for again as the cards are made.
+      readonly property int count: cardList.count
+      // Every card in a row as tall as the row's tallest, so one with a problem
+      // makes no ragged row, and no empty boxes of the rows without one.
+      function tallest(index) {
+        var place = -1, seen = 0, tall = Style.space(54), rowOf = {}
         for (var i = 0; i < cardList.count; i++) {
           var it = cardList.itemAt(i)
-          if (it && it.visible) h = Math.max(h, it.implicitHeight)
+          var its = page.rows[i]
+          if (!it || !its || roster.shown.indexOf(its.id) < 0) continue
+          var row = Math.floor(seen++ / columns)
+          if (i === index) place = row
+          rowOf[row] = Math.max(rowOf[row] || Style.space(54), it.implicitHeight)
         }
-        return h
+        // -1: beside the first row.
+        return index < 0 ? rowOf[0] || tall : place < 0 ? tall : rowOf[place]
       }
       Repeater {
         id: cardList
@@ -1414,17 +1455,19 @@ Column {
           objectName: "appcard:" + a.id
           visible: roster.shown.indexOf(a.id) >= 0
           width: roster.cell
-          height: cards.tallest
+          height: cards.count >= 0 ? cards.tallest(index) : 0
           name: a.name || a.id
+          quiet: true
           status: st.word
           tone: st.tone
           line: page.plain(a.short) || page.plain(a.job)
-          problem: st.problem
+          // What only waits for an answer is no fault: its state says it.
+          problem: st.asks === true || (a.state === "approved" && page.heldOf(a).state === "no" && a.held && page.plain(a.held.disclosure) !== "") ? "" : st.problem
           chosen: page.chosen === a.id
           footer: Component {
             Column {
               visible: height > 0
-              AppHeldLine { id: heldSlot; s: page.s; agent: tile.a; width: parent.width; height: implicitHeight }
+              AppHeldLine { id: heldSlot; size: Style.font.bodySmall; s: page.s; agent: tile.a; width: parent.width; height: implicitHeight }
               Pill {
                 text: heldSlot.implicitHeight === 0 && page.heldLine(tile.a) === "" && tile.a.state !== "refused" && page.focusedOnly(tile.a) ? "Focused, not enforced" : ""
                 width: Math.min(implicitWidth, parent.width)
@@ -1456,13 +1499,14 @@ Column {
     ActionButton {
       id: makeTile
       objectName: "makeOne"
-      width: roster.narrow ? implicitWidth : Math.max(Style.space(76), implicitWidth)
-      height: roster.narrow ? implicitHeight : roster.height
+      width: roster.narrow ? roster.width : Math.max(Style.space(76), implicitWidth)
+      height: roster.narrow ? implicitHeight : cards.count > 0 ? cards.tallest(-1) : Style.space(54)
       x: roster.narrow ? 0 : roster.width - width
       y: roster.narrow ? cards.implicitHeight + roster.gap : 0
       text: "+ Make one"
-      bordered: true
+      bordered: false
       selected: page.makeShown
+      DashedFrame { tint: Qt.rgba(page.s.foreground.r, page.s.foreground.g, page.s.foreground.b, 0.2) }
       tooltipText: "How to add an application agent"
       foreground: page.s.foreground
       accent: page.s.accent
@@ -1483,6 +1527,7 @@ Column {
   // With no agent at all this is the page.
   readonly property bool makeShown: makeOpen || (report !== null && reportOk && rows.length === 0)
   Card {
+    raised: true
     objectName: "makeOneHow"
     visible: page.makeShown
     width: parent.width
@@ -1504,6 +1549,9 @@ Column {
     readonly property var a: page.agent !== null ? page.agent : ({ id: "", name: "", state: "refused", why: "", links: [], did: [], asks: null, backend: null })
     readonly property string choiceWord: page.choiceState(a)
     readonly property bool approved: a.state === "approved"
+    readonly property var question: page.asking === null || page.asking.id !== a.id || page.asking.request.fingerprint !== a.fingerprint ? null
+        : { about: page.asking.about || null, words: page.asking.why, rows: page.asking.rows,
+            confirmText: page.asking.request.op === "reset" ? "Start again" : page.asking.approval ? "Approve anyway" : "Change it anyway" }
     objectName: "app-agent-" + a.id
     width: parent.width
     visible: page.agent !== null
@@ -1515,7 +1563,9 @@ Column {
     AppNotice {
       objectName: "appSaved"
       s: page.s
-      words: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
+      // Said beside the setting it is about, where there is one: a line that
+      // comes and goes up here would move everything under it.
+      words: page.done !== null && page.done.id === agentBox.a.id && !sections.saysDone ? page.done.said : ""
       action: page.done !== null && page.done.undo !== null ? "Undo" : ""
       onActed: page.undoDone()
     }
@@ -1536,10 +1586,11 @@ Column {
       id: confirmBox
       objectName: "appConfirm"
       s: page.s
-      visible: page.asking !== null && page.asking.id === agentBox.a.id
+      // Under its setting, where it is about one (ui/parts/PartSlot).
+      visible: agentBox.question !== null && !sections.saysQuestion
       words: page.asking !== null ? page.asking.why : ""
       rows: page.asking !== null ? page.asking.rows : []
-      confirmText: page.asking === null ? "" : page.asking.request.op === "reset" ? "Start again" : page.asking.approval ? "Approve anyway" : "Change it anyway"
+      confirmText: agentBox.question !== null ? agentBox.question.confirmText : ""
       onConfirmed: page.confirmAsked()
       onCancelled: page.asking = null
       onClosed: page.focusCard()
@@ -1569,7 +1620,17 @@ Column {
       onActed: page.change(agentBox.a.id, { op: choicesNotice.lost || choicesNotice.lostWaiting ? "reset" : "start", fingerprint: agentBox.a.fingerprint }, null)
     }
 
-    AppApproval { page: page; a: agentBox.a; width: parent.width; visible: !agentBox.approved }
+    StayPut {
+      id: answered
+      s: page.s
+      // The agent that waited here last: only its own answer is said.
+      property string waited: ""
+      readonly property bool waits: showing && agentBox.a.state !== "refused"
+      onWaitsChanged: if (waits) waited = agentBox.a.id
+      showing: !agentBox.approved
+      words: !agentBox.approved || waited !== agentBox.a.id ? "" : "Approved. " + (page.plain(agentBox.a.say) !== "" ? "Try it: “" + agentBox.a.say + "”" : "You can use it now.")
+      AppApproval { page: page; a: agentBox.a; width: parent.width; second: heldList.wanted }
+    }
     // Built again for each agent: a list just picked from holds its choice for a
     // few seconds, and must not hold it over another agent's.
     Loader {
@@ -1614,19 +1675,26 @@ Column {
       item: page.item
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
+      unsure: page.trouble !== null && page.trouble.id === agentBox.a.id && page.unclear(page.trouble.code)
       telling: teller.running
+      doneAbout: page.done !== null && page.done.id === agentBox.a.id ? page.done.about || null : null
+      canUndo: page.done !== null && page.done.id === agentBox.a.id && page.done.undo !== null
+      onUndoWanted: page.undoDone()
+      question: agentBox.question
+      onQuestionConfirmed: page.confirmAsked()
+      onQuestionCancelled: page.asking = null
       done: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
         if (item !== "") r.item = item
-        page.change(agentBox.a.id, r, null)
+        page.change(agentBox.a.id, r, null, sections.about())
       }
       onActed: function(does, item) {
         var r = { op: "do", fingerprint: agentBox.a.fingerprint, does: does }
         if (item !== "") r.item = item
-        page.change(agentBox.a.id, r, null)
+        page.change(agentBox.a.id, r, null, sections.about())
       }
-      onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null) }
+      onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null, sections.about()) }
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
       onLost: function(id, labels) {
@@ -1651,28 +1719,38 @@ Column {
   }
 
   // --- the tab as a whole: what is approved, and the wake phrases -------------------------------
-  Card {
+  // The quiet end of the page: no box of its own, for nothing in it is a setting.
+  Column {
     id: overallCard
     objectName: "appOverall"
     width: parent.width
-    title: "Approvals and wake phrases"
-    subtitle: page.report === null ? "Reading the application agents…"
-              : page.rows.length === 0 ? (page.reportOk ? "None yet." : "")
-              : page.rows.filter(function(r) { return r.state === "approved" }).length + " of " + page.rows.length +
-                " approved. Approving is only ever done here; an edited manifest waits for you again."
-    foreground: page.s.foreground
-    fontFamily: page.s.fontFamily
+    spacing: Style.space(6)
+    topPadding: Style.space(4)
+    leftPadding: Style.space(15)
+    rightPadding: leftPadding
+    Accessible.role: Accessible.Grouping
+    Accessible.name: "Approvals and wake phrases"
 
-    AppText { s: page.s; tone: "dim"; wrapMode: Text.WrapAnywhere; text: "Folder: " + (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") }
+    AppText {
+      s: page.s
+      tone: "dim"
+      width: overallCard.inner
+      text: page.report === null ? "Reading the application agents…"
+            : page.rows.length === 0 ? (page.reportOk ? "None yet." : "")
+            : page.rows.filter(function(r) { return r.state === "approved" }).length + " of " + page.rows.length +
+              " approved. Approving is only ever done here; an edited manifest waits for you again."
+    }
+    readonly property real inner: width - leftPadding * 2
+    AppText { s: page.s; tone: "dim"; wrapMode: Text.WrapAnywhere; width: overallCard.inner; text: "Folder: " + (page.folder !== "" ? page.folder : "~/.config/agentvoice/app-agents") }
     Text {
-      width: parent.width
+      width: overallCard.inner
       visible: page.listBytes(page.approvals) > page.capBytes * 0.75
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
       text: "The saved approvals are " + Math.ceil(page.listBytes(page.approvals) / 1024) + " KiB of the " + (page.capBytes / 1024) + " KiB that can be kept. Revoke the ones you no longer need."
       color: page.s.dim
       font.family: page.s.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Style.font.bodySmall
     }
 
     // The wake phrases: shown only while there is something to say, and
@@ -1680,7 +1758,7 @@ Column {
     Column {
       id: crowd
       objectName: "wakeWarnings"
-      width: parent.width
+      width: overallCard.inner
       spacing: Style.space(4)
       visible: page.alikes.length > 0 || page.phrases.length > page.manyPhrases
       Repeater {
@@ -1694,7 +1772,7 @@ Column {
                 ") sound alike, so saying one can wake the other. Change one, or stop listening for one."
           color: page.s.urgent
           font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.font.bodySmall
         }
       }
       Text {
@@ -1705,7 +1783,7 @@ Column {
         text: "You're listening for " + page.phrases.length + " wake phrases; more phrases mean more false wakes. Stop listening for the agents you only reach by typing or through other agents."
         color: page.s.dim
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
     }
 
@@ -1713,19 +1791,19 @@ Column {
     Column {
       id: measured
       objectName: "wakeCheck"
-      width: parent.width
+      width: overallCard.inner
       spacing: Style.space(4)
-      ActionButton {
+      AppButton {
         id: wakeButton
+        fontSize: Style.font.bodySmall
         objectName: "wakeCheckButton"
         width: Math.min(implicitWidth, parent.width)
         text: page.wakeRunning ? "Checking…" : parent.width < Style.space(170) ? "Check phrases" : "Check the wake phrases"
         accessibleName: page.wakeRunning ? "Checking the wake phrases" : "Check the wake phrases"
-        bordered: true
         enabled: !page.wakeRunning
         opacity: enabled ? 1 : 0.5
         tooltipText: "Tries each phrase you listen for on recorded-style speech of ordinary talk and says which ones wake by mistake. Takes a few seconds, and a few minutes the first time."
-        foreground: page.s.foreground
+        ink: page.s.foreground
         accent: page.s.accent
         fontFamily: page.s.fontFamily
         onClicked: page.runWakeCheck()
@@ -1738,7 +1816,7 @@ Column {
         text: page.wakeProgress !== "" ? page.wakeProgress : "Running…"
         color: page.s.dim
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
       Text {
         width: parent.width
@@ -1748,7 +1826,7 @@ Column {
         text: page.wakeShown !== null ? "The check could not run: " + String(page.wakeShown.why).slice(0, 300) : ""
         color: page.s.urgent
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
       Repeater {
         model: page.wakeFindings(page.wakeShown)
@@ -1762,7 +1840,7 @@ Column {
                 Math.round(modelData.share * 100) + "% of all the false wakes). Change it, or stop listening for it."
           color: page.s.urgent
           font.family: page.s.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.font.bodySmall
         }
       }
       Text {
@@ -1773,7 +1851,7 @@ Column {
         text: "None of the other phrases you listen for woke a large share of the false wakes on its own."
         color: page.s.foreground
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
       Text {
         width: parent.width
@@ -1784,7 +1862,7 @@ Column {
               page.list(page.wakeShown.phrases).filter(function(p) { return !p.heard }).map(function(p) { return "“" + p.phrase + "” (" + p.why + ")" }).join("; ") : ""
         color: page.s.dim
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
       Text {
         width: parent.width
@@ -1794,13 +1872,14 @@ Column {
         text: page.wakeShown !== null ? String(page.wakeShown.rule) + " " + String(page.wakeShown.caveat) : ""
         color: page.s.dim
         font.family: page.s.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Style.font.bodySmall
       }
     }
   }
 
   // --- what cannot be a card -----------------------------------------------------------------------
   Card {
+    raised: true
     objectName: "refusedFolders"
     visible: page.refusedFolders.length > 0
     width: parent.width
@@ -1823,6 +1902,7 @@ Column {
     }
   }
   Card {
+    raised: true
     visible: page.orphans.length > 0
     width: parent.width
     title: "Approved, but the folder is gone"
@@ -1900,7 +1980,8 @@ Column {
   }
   function fmtExcluded(v) {
     var on = v === true || (v !== null && typeof v === "object")
-    return on ? "refuses secret paths (a built-in list, plus its own ignore file)" : "no excluded paths"
+    // Its own file only where the manifest names one.
+    return !on ? "no excluded paths" : "refuses secret paths (a built-in list" + (v !== true && plain(v.ignoreFile) !== "" ? ", plus its own ignore file" : "") + ")"
   }
   function fmtReply(v) {
     if (!v || typeof v !== "object") return ""
@@ -1924,7 +2005,7 @@ Column {
       ["Watches", page.fmtWatches(a.manifest), w ? page.fmtWatches(w) : null],
       ["Pictures of windows", page.fmtPictures(a.manifest), w ? page.fmtPictures(w) : null],
       ["Rules it is held to", page.fmtRules(a.settings ? a.settings.rules : []), w ? page.fmtRules(a.approvedRules) : null],
-      ["Secrets", page.fmtExcluded(k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
+      ["Secrets", page.fmtExcluded(a.manifest && a.manifest.excludedPaths ? a.manifest.excludedPaths : k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
       ["Notes", plain(k.notes), w ? plain(w.notes) || "none" : null],
       ["Replies", page.fmtReply(k.reply), w ? page.fmtReply(w.reply) : null],
       ["Suggested model", page.fmtModel(k.model), w ? page.fmtModel(w.model) : null]

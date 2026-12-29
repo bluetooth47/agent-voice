@@ -108,6 +108,7 @@ def test_its_instructions_name_only_what_it_has(world, monkeypatch):
     assert quoted <= labels and "Settings the person chose" in SAYS
     assert MANIFEST["changes"][0]["paths"] == ["~/Documents/INDEX.md"]
     assert "~/Documents/INDEX.md" in SAYS
+    assert 'never tell it which places are on "Never touch"' in SAYS
 
 
 def test_the_agent_is_told_its_settings_in_the_words_the_instructions_use():
@@ -297,6 +298,29 @@ def test_out_of_reach_is_a_place_and_a_broken_check_is_not(running, monkeypatch)
     monkeypatch.setattr(hook, "_reach_kind", lambda form: 1 / 0)
     decision, why = hook.decide(LIST, {"path": "~/Documents"})
     assert decision == "deny" and "could not be checked" in why and hook._CODE != "private-place"
+
+
+def test_chat_records_that_cannot_be_listed_are_no_missing_folder(running, monkeypatch):
+    """Found in review: _transcript says yes when unsure, so this was told as "no
+    such folder" and written down as a private place. Refused either way."""
+    monkeypatch.setattr("sys.argv", [*sys.argv[:3], "theo", sys.argv[4]])
+    h.write(running, crewLinks=[{"from": "theo", "to": "file-agent", "allow": ["ask"],
+                                 "askFirst": False}])
+    record = running.home / "Documents" / "records"
+    monkeypatch.setattr(hook, "_transcript_stores", lambda: [record])
+    assert not hook._app_gate().refusal
+    assert hook._reach_kind(str(record / "a")) == hook.TRANSCRIPTS_SAID
+    decision, why = hook.decide(LIST, {"path": "~/Documents/records"})
+    assert decision == "deny" and "no such folder" in why
+    assert hook.decide(LIST, {"path": "~/Documents"})[0] == "allow"
+
+    def fails():
+        raise PermissionError
+    monkeypatch.setattr(hook, "_transcript_stores", fails)
+    for path in ("~/Documents", "~/Documents/records"):
+        decision, why = hook.decide(LIST, {"path": path})
+        assert decision == "deny" and "can't be listed now" in why, why
+        assert "no such folder" not in why and hook._CODE != "private-place"
 
 
 def test_the_words_change_and_no_decision_does(running, monkeypatch):

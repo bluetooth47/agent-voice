@@ -61,6 +61,7 @@ Item {
       width: side === -1 ? grid.width : (grid.width - grid.gap) / 2
       onHeightChanged: grid.place()
       title: String(modelData.title)
+      raised: true
       foreground: grid.board.s.foreground
       accent: grid.board.s.accent
       fontFamily: grid.board.s.fontFamily

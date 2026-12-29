@@ -26,8 +26,7 @@ Column {
   width: parent ? parent.width : 0
   spacing: Style.space(6)
 
-  AppText { s: part.slot.s; font.pixelSize: Style.font.bodySmall; font.bold: true; text: part.slot.label }
-  AppText { s: part.slot.s; tone: "dim"; text: part.jobs.list.length > 0 ? part.slot.help : "" }
+  PartHead { slot: part.slot; help: part.jobs.list.length > 0 ? part.slot.help : "" }
   AppText {
     objectName: "jobsWhy"
     s: part.slot.s
@@ -65,9 +64,9 @@ Column {
         width: parent.width
         height: (tiny ? left.implicitHeight + Style.space(6) + stop.height : Math.max(left.implicitHeight, stop.height)) + Style.space(12)
         radius: Style.cornerRadius
-        color: on ? Style.selectedFillFor(fg, part.slot.s.accent) : "transparent"
+        color: on ? Qt.rgba(part.slot.s.accent.r, part.slot.s.accent.g, part.slot.s.accent.b, 0.13) : "transparent"
         border.width: activeFocus ? 2 : 1
-        border.color: activeFocus || on ? part.slot.s.accent : Qt.rgba(fg.r, fg.g, fg.b, 0.2)
+        border.color: activeFocus ? part.slot.s.accent : on ? Qt.rgba(part.slot.s.accent.r, part.slot.s.accent.g, part.slot.s.accent.b, 0.5) : Qt.rgba(fg.r, fg.g, fg.b, 0.13)
 
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) keeper.at(index)
@@ -104,7 +103,7 @@ Column {
           width: (job.tiny ? parent.width : job.narrow ? stop.x : right.x) - x - Style.space(10)
           y: job.tiny ? Style.space(6) : (parent.height - height) / 2
           spacing: Style.space(2)
-          AppText { s: part.slot.s; font.pixelSize: Style.font.bodySmall; text: Values.plain(job.j.label) }
+          AppText { s: part.slot.s; font.pixelSize: Style.font.body; text: Values.plain(job.j.label) }
           AppText { s: part.slot.s; tone: job.wrong ? "alert" : ""; text: job.narrow ? Values.plain(job.j.state) : "" }
           AppText {
             id: about
@@ -122,10 +121,10 @@ Column {
           x: stop.x - width - Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(2)
-          AppText { id: how; s: part.slot.s; tone: job.wrong ? "alert" : ""; horizontalAlignment: Text.AlignRight; font.pixelSize: Style.font.bodySmall; text: Values.plain(job.j.state) }
+          AppText { id: how; s: part.slot.s; tone: job.wrong ? "alert" : ""; horizontalAlignment: Text.AlignRight; font.pixelSize: Style.font.body; text: Values.plain(job.j.state) }
           AppText { id: long; s: part.slot.s; tone: "dim"; horizontalAlignment: Text.AlignRight; text: right.since }
         }
-        ActionButton {
+        AppButton {
           id: stop
           objectName: "stop:" + job.modelData
           x: job.tiny ? left.x : parent.width - width - Style.space(8)
@@ -133,11 +132,10 @@ Column {
           text: Values.plain(part.slot.def.stop) || "Stop"
           accessibleName: text + ": " + Values.plain(job.j.label)
           enabled: part.slot.canAct
-          bordered: true
           fontSize: Style.font.caption
           verticalPadding: Style.space(3)
           horizontalPadding: Style.space(7)
-          foreground: part.slot.s.foreground
+          ink: part.slot.s.foreground
           accent: part.slot.s.accent
           fontFamily: part.slot.s.fontFamily
           onActiveFocusChanged: if (activeFocus) keeper.at(job.index)

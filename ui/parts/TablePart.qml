@@ -110,29 +110,27 @@ Column {
             visible: !part.slot.board.faded
             width: parent.width
             spacing: Style.space(6)
-            ActionButton {
+            AppButton {
               id: change
               text: "Change"
               accessibleName: "Change row " + (line.index + 1) + " of " + part.slot.label
               enabled: part.slot.live && part.editing < 0
-              bordered: true
               fontSize: Style.font.caption
               verticalPadding: Style.space(3)
-              foreground: part.slot.s.foreground
+              ink: part.slot.s.foreground
               accent: part.slot.s.accent
               fontFamily: part.slot.s.fontFamily
               onActiveFocusChanged: if (activeFocus) keeper.at(line.index)
               onClicked: part.edit(line.index, line.modelData)
             }
-            ActionButton {
+            AppButton {
               objectName: "drop:" + part.slot.key + ":" + line.index
               text: "Remove"
               accessibleName: "Remove row " + (line.index + 1) + " of " + part.slot.label
               enabled: part.slot.live && part.editing < 0
-              bordered: true
               fontSize: Style.font.caption
               verticalPadding: Style.space(3)
-              foreground: part.slot.s.foreground
+              ink: part.slot.s.foreground
               accent: part.slot.s.accent
               fontFamily: part.slot.s.fontFamily
               onActiveFocusChanged: if (activeFocus) keeper.at(line.index)
@@ -155,15 +153,14 @@ Column {
     s: part.slot.s
     text: part.draft !== null ? "The table changed meanwhile. Press Change on the row you meant, and what you typed is put in: " + part.draft.join(" · ") : ""
   }
-  ActionButton {
+  AppButton {
     id: opener
     objectName: "add:" + part.slot.key
     visible: part.editing < 0 && part.rows.length < part.most && !part.slot.board.faded
     enabled: part.slot.live
     text: "+ Add a row"
     accessibleName: "Add a row: " + part.slot.label
-    bordered: true
-    foreground: part.slot.s.foreground
+    ink: part.slot.s.foreground
     accent: part.slot.s.accent
     fontFamily: part.slot.s.fontFamily
     onClicked: part.edit(part.rows.length, [])
@@ -194,7 +191,7 @@ Column {
           foreground: part.slot.s.foreground
           accent: part.slot.s.accent
           font.family: part.slot.s.fontFamily
-          font.pixelSize: Style.font.bodySmall
+          font.pixelSize: Style.font.body
           Accessible.name: part.slot.label + ", " + cell.name
           onTextEdited: part.why = ""
           onAccepted: part.send()
@@ -206,23 +203,21 @@ Column {
     Flow {
       width: parent.width
       spacing: Style.space(6)
-      ActionButton {
+      AppButton {
         objectName: "ok:" + part.slot.key
         text: "Save this row"
         accessibleName: text + ": " + part.slot.label
-        bordered: true
-        selected: true
+        primary: true
         enabled: part.slot.live
-        foreground: part.slot.s.foreground
+        ink: part.slot.s.foreground
         accent: part.slot.s.accent
         fontFamily: part.slot.s.fontFamily
         onClicked: part.send()
       }
-      ActionButton {
+      AppButton {
         text: "Cancel"
         accessibleName: "Cancel: " + part.slot.label
-        bordered: true
-        foreground: part.slot.s.foreground
+        ink: part.slot.s.foreground
         accent: part.slot.s.accent
         fontFamily: part.slot.s.fontFamily
         onClicked: part.stop()

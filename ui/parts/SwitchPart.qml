@@ -20,6 +20,9 @@ Column {
       enabled: part.slot.live
       opacity: part.slot.strength
       checked: part.slot.value === true
+      tinted: true
+      trackHeight: Style.space(18)
+      cursorPad: Style.space(3)
       foreground: part.slot.s.foreground
       accent: part.slot.s.accent
       accessibleName: part.slot.label
@@ -31,6 +34,9 @@ Column {
     visible: !part.slot.fits
     enabled: part.slot.live
     opacity: part.slot.strength
+    width: parent.width
+    wrap: true
+    tinted: true
     options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }]
     value: ""
     accessibleName: part.slot.label

@@ -30,6 +30,7 @@ Column {
     visible: !part.tight
     width: parent.width
     wrap: true
+    tinted: true
     enabled: part.slot.live
     opacity: part.slot.strength
     options: part.options.map(function(o) { return { value: o.id, label: o.label } })
@@ -71,7 +72,7 @@ Column {
         width: rows.width
         height: words.implicitHeight + Style.space(10)
         radius: Style.cornerRadius
-        color: on ? Style.selectedFillFor(part.slot.s.foreground, part.slot.s.accent) : "transparent"
+        color: on ? Qt.rgba(part.slot.s.accent.r, part.slot.s.accent.g, part.slot.s.accent.b, 0.16) : "transparent"
         border.width: 1
         border.color: rows.activeFocus && rows.cursor === index ? part.slot.s.accent
                       : Qt.rgba(part.slot.s.foreground.r, part.slot.s.foreground.g, part.slot.s.foreground.b, on ? 0.45 : 0.18)

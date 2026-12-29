@@ -669,7 +669,7 @@ console.log(JSON.stringify(["main", "file-agent", "sora", "hazel", "gone"].map(i
 
 def poll_js(texts) -> dict:
     return run_js(f"""
-var page = {{ report: null, pollWhy: "" }};
+var page = {{ dropStaleQuestion: function() {{}}, report: null, pollWhy: "" }};
 {fns("takeListing")}
 var GOOD = JSON.stringify({{ version: 1, readable: true, why: "", folder: "/x", agents: [], refused: [] }});
 var seen = [];
@@ -779,10 +779,11 @@ console.log(JSON.stringify(["ask", "edits", "trusted", "<b>Example</b>", "", "RO
 """)
     assert got == ["ask first", "edits", "trusted", "unknown", "unknown", "unknown"]
     # The hint and the dropdown labels are built from the label, never from the raw asked level.
-    hint = re.search(r'label: "Permission it gets"\s*hint: ([^\n]*)', UI["AppAccess.qml"]).group(1)
+    hint = re.search(r'label: "Permission"\s*note: ([^\n]*)', UI["AppAccess.qml"]).group(1)
     assert "card.askedLevelLabel" in hint and "card.askedLevel " not in hint and "asks.level" not in hint
     assert "askedLevelLabel: page.levelLabel(card.askedLevel)" in UI["AppAccess.qml"]
-    assert "label: card.page.levelLabel(l)" in UI["AppAccess.qml"]
+    assert "card.page.levelsUpTo(card.askedLevel)).map(function(l) { return { value: l, label: card.s.levelLabel(l) } })" in UI["AppAccess.qml"]
+    assert "card.askedLevel)" not in hint
 
 
 def test_the_wake_result_says_what_was_counted_and_the_rule_for_naming_a_phrase():
@@ -893,7 +894,9 @@ def test_the_sentence_is_drawn_whole_with_accept_on_a_button():
         assert 'text: card.also !== null ? card.also.sentence : ""' in block
         assert "slice(" not in block and "elide" not in block and "maximumLineCount" not in block
     assert "wrapMode: Text.Wrap" in UI["AppText.qml"] and "elide" not in UI["AppText.qml"]
-    assert "onClicked: card.page.acceptAlsoLoads(card.a)" in also and "ActionButton" in also
+    assert "onClicked: card.page.acceptAlsoLoads(card.a)" in also and "AppButton {" in also
+    # The one button there is a real one: a keyboard stop with a name.
+    assert re.search(r"^ActionButton \{", scan(ROOT / "ui" / "AppButton.qml").clean, re.M)
     assert "Approving also accepts these." in waiting
 
 
@@ -978,7 +981,7 @@ def test_with_agent_voice_off_a_version_2_agent_cannot_be_approved_and_the_card_
 
 # --- changing its settings ------------------------------------------------------------------------
 
-CHANGE_FNS = ("changeRefusal", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
+CHANGE_FNS = ("dropStaleQuestion", "changeRefusal", "unclear", "ruleSense", "isList", "list", "plain", "validId", "valueWords", "partOf", "loosenRows", "refuseChange", "change",
               "changeReplied", "showSaved", "confirmAsked", "undoDone", "nameOf")
 
 
@@ -1039,6 +1042,100 @@ def test_an_answer_for_an_agent_that_is_not_shown_any_more_is_said_at_the_top():
 
 
 @needs_node
+def test_an_answer_comes_back_with_the_setting_it_is_of():
+    """So a question or an Undo stands by its setting though another agent was
+    looked at meanwhile (ui/parts/SettingsSections)."""
+    about = {"item": "", "key": "limit"}
+    send = f"change('file-agent', {json.dumps(CHANGE['set']['in'])}, null, {json.dumps(about)});"
+    away = {"chosen": "watcher"}
+    assert change_js(send + _reply("set"), **away)["done"]["about"] == about
+    asked = change_js(send + _reply("set-loosens"), **away)
+    assert asked["asking"]["about"] == about
+    got = change_js(send + _reply("set-loosens") + "confirmAsked();" + _reply("set"))
+    assert got["done"]["about"] == about and got["asking"] is None
+    got = change_js(send + _reply("set") + "undoDone();")
+    assert got["changing"]["about"] == about
+    # One of no setting (Start again, Approve) carries none.
+    assert change_js(_send("reset") + _reply("reset"))["asking"]["about"] is None
+
+
+@needs_node
+def test_a_question_goes_with_the_state_it_was_asked_of():
+    ask = _send("set") + _reply("set-loosens")
+    assert change_js(ask + "dropStaleQuestion();")["asking"] is not None
+    for then in ('fingerprint: "e"', 'state: "changed"'):
+        # Back as it was, it is not asked again.
+        got = change_js(ask + "var was = page.rows; page.rows = was.map(function(r) { return Object.assign({}, r, { " + then
+                        + " }) }); dropStaleQuestion(); page.rows = was; dropStaleQuestion();")
+        assert got["asking"] is None and got["trouble"]["code"] == "stale" and len(got["runs"]) == 1, then
+    # A listing that failed says nothing of it.
+    assert change_js(ask + "page.reportOk = false; page.rows = []; dropStaleQuestion();")["asking"] is not None
+
+
+@needs_node
+def test_a_question_is_not_lost_to_another_agents_revoke():
+    reply, other, same = _reply("set-loosens"), 'page.job = { id: "watcher" };', 'page.job = { id: "file-agent" };'
+    assert change_js(_send("set") + other + reply)["asking"] is not None
+    assert change_js(_send("set") + same + reply)["asking"] is None
+    # Pressed meanwhile, nothing is sent, why is said, and it is still there after.
+    got = change_js(_send("set") + reply + other + "confirmAsked();")
+    assert got["asking"] is not None and len(got["runs"]) == 1 and "revoke" in got["trouble"]["why"]
+    got = change_js(_send("set") + reply + other + "confirmAsked(); page.job = null; confirmAsked();")
+    assert got["asking"] is None and len(got["runs"]) == 2
+
+
+@needs_node
+def test_what_is_not_known_is_never_called_not_saved():
+    away = change_js(_send("set") + "reply('', -1);", chosen="watcher")["kept"]
+    assert len(away) == 1 and away[0].startswith("For File agent: No clear answer") and "Not saved" not in away[0]
+    # Nor where the daemon says so itself, or that it was saved after all.
+    for why in ("No answer came back, so it may or may not be saved. Look again.", "It was saved, but it needs a look. Confirm it on this page."):
+        lost = change_js(_send("set") + "reply(" + json.dumps(json.dumps({"ok": False, "code": "failed", "why": why})) + ", 1);", chosen="watcher")
+        assert lost["kept"] == ["For File agent: " + why]
+        bare = change_js(_send("set") + "reply(" + json.dumps(json.dumps({"ok": False, "why": why})) + ", 1);")
+        assert bare["trouble"] == {"id": "file-agent", "why": why, "code": "unknown"}
+    assert "page.unclear(page.trouble.code)" in SRC
+    # A refusal without its reason is no clear answer either.
+    assert change_js(_send("set") + "reply('{\"ok\": false}', 1);")["trouble"]["code"] == "unknown"
+
+
+@needs_node
+def test_a_good_listing_after_a_failed_one_drops_a_question_that_is_out_of_date():
+    row = {"id": "file-agent", "state": "approved", "fingerprint": "b"}
+    good = json.dumps(json.dumps({"agents": [row], "refused": []}))
+    got = run_js(f"""
+var page = {{ reportText: "", report: null, pollWhy: "it failed", settled: 0, listingSerial: 0, reportOk: false,
+  asking: {{ id: "file-agent", state: "approved", request: {{ fingerprint: "a" }} }}, refused: [],
+  rowOf: function() {{ return page.report.agents[0] }} }};
+function refuseChange(id, why, code) {{ page.refused.push([id, code]) }}
+{fns("takeListing", "dropStaleQuestion")}
+page.dropStaleQuestion = function() {{ page.reportOk = page.report !== null && page.pollWhy === ""; dropStaleQuestion() }};
+takeListing({good});
+console.log(JSON.stringify([page.asking, page.refused]));
+""")
+    assert got == [None, [["file-agent", "stale"]]]
+
+
+def test_the_card_says_what_approving_switches_on_and_whose_it_is():
+    """An example to say can differ from the wake phrase, and approving listens
+    for that one by default: both, and the id, are on the card."""
+    assert "Once approved, saying “" in APPROVAL and "card.a.wakePhrase" in APPROVAL and "card.page.wakesThen(card.a)" in APPROVAL
+    assert function_source(PAGE, "wakesThen").count("approvalEntry(a, counted(a.id)") == 1
+    assert '{ label: "Id", asks: aid' in APPROVAL
+    # Folded away only once it is approved.
+    assert "readonly property bool whole: !approved || recordOpen" in APPROVAL and "visible: card.whole" in APPROVAL
+
+
+@needs_node
+def test_the_card_names_an_ignore_file_only_where_there_is_one():
+    # `asks.excludedPaths` is only yes or no; the manifest says which.
+    got = state_js("fmtExcluded(a.v)", [{"v": v} for v in ({}, {"ignoreFile": "private-paths"}, True, None, False)])
+    assert ["ignore file" in g for g in got] == [False, True, False, False, False]
+    assert ["built-in list" in g for g in got] == [True, True, True, False, False]
+    assert "page.fmtExcluded(a.manifest && a.manifest.excludedPaths ?" in SRC
+
+
+@needs_node
 def test_a_loosening_goes_through_only_with_the_token_and_its_words_are_whole():
     long = "This throws it all away. " * 30 + "Its list of watches can't be read either, so those watches will stop."
     out = {**CHANGE["reset"]["out"], "why": long, "loosens": [
@@ -1067,6 +1164,7 @@ def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
                         ('{"ok": true, "rev": 8, "said": "", "undo": "invalid"}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": {"op": "invalid"}}', 0), ('{"ok": true, "rev": 8, "said": "", "undo": []}', 0), (good, 1), (good, -1)):
         got = change_js(_send("set") + f"reply({json.dumps(reply)}, {code});")
         assert got["done"] is None and "not known" in got["trouble"]["why"] and got["settled"] == 1, reply
+        assert got["trouble"]["code"] == "unknown"      # never worded as refused
     got = change_js(_send("set") + _send("stop"))
     assert len(got["runs"]) == 1 and got["settled"] == 1 and "Still saving" in got["trouble"]["why"]
     got = change_js(_send("set"), service=False)
@@ -1085,6 +1183,8 @@ def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
         got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
                                                        "state": "approved", "approval": None}) + "; confirmAsked();", rows=[{**_v2("file-agent"), **now}])
         assert got["runs"] == [] and got["trouble"] is not None, now
+        # And the question is spent: a refusal never leaves it there to press again.
+        assert got["asking"] is None, now
     # An answer to a change given up on is not the next one's.
     late = change_js(_send("set") + "var old = page.changing; reply('', -1);" + _send("set")
                      + f"changeReplied({json.dumps(good)}, 0, old);")
@@ -1112,9 +1212,15 @@ def test_the_second_question_is_answered_only_on_its_own_card():
     s = scan(PAGE)
     assert [s.handler_of(m.start()) for m in re.finditer(r"confirm: q\.confirm", s.nocomment)] == ["function confirmAsked"]
     calls = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bconfirmAsked\(", s.nocomment)]
-    assert calls == ["onConfirmed"]
+    # At the top of the box, or under the setting it is about (ui/parts/PartSlot).
+    assert calls == ["onConfirmed", "onQuestionConfirmed"]
+    slot = scan(ROOT / "ui/parts/PartSlot.qml")
+    assert [slot.handler_of(m.start()) for m in re.finditer(r"\banswer\([^)]*true\)", slot.nocomment)] == ["onConfirmed"]
+    board = scan(ROOT / "ui/parts/SettingsSections.qml")
+    assert [board.handler_of(m.start()) for m in re.finditer(r"(?<!signal )\bquestionConfirmed\(", board.nocomment)] == ["function answer"]
     undos = [s.handler_of(m.start()) for m in re.finditer(r"(?<!function )\bundoDone\(", s.nocomment)]
-    assert undos == ["onActed"]
+    # The page's own line, or the setting it was about (ui/parts/PartHead).
+    assert undos == ["onActed", "onUndoWanted"]
     c = scan(ROOT / "ui" / "AppConfirm.qml")
     emits = [c.handler_of(m.start()) for m in re.finditer(r"ask\.confirmed\(\)", c.nocomment)]
     assert emits == ["onClicked"]
@@ -1122,7 +1228,7 @@ def test_the_second_question_is_answered_only_on_its_own_card():
 
 # --- what the page says about it -------------------------------------------------------------------
 
-STATE_FNS = ("isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
+STATE_FNS = ("fmtExcluded", "isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
              "itemList", "cardState", "valueWords", "personOnly", "heldLine", "holdState")
 
 
@@ -1185,8 +1291,8 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      state_js("[cardState(a).word, cardState(a).problem !== '']", rows)))
     assert words == {"file-agentapprovedok": ["ready", False], "notes-helperapprovedunreadable": ["can't start", True],
                      "old-agentapprovednone": ["ready", False], "visualizerapprovedok": ["can't start", True],
-                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waiting", True],
-                     "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed", True],
+                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waits for you", True],
+                     "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed, waits for you", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
 
 

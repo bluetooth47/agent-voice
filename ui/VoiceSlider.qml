@@ -39,6 +39,8 @@ Item {
   // NaN for none. When set, a double click goes back to it.
   property real defaultValue: NaN
   property int holdMs: 5000
+  // A mark at every step, where there are few.
+  property bool notched: true
 
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
@@ -184,7 +186,7 @@ Item {
 
   // Notches, when there are few enough to mean something.
   Repeater {
-    model: slider.notches > 0 && slider.notches <= 16 ? slider.notches + 1 : 0
+    model: slider.notched && slider.notches > 0 && slider.notches <= 16 ? slider.notches + 1 : 0
     Rectangle {
       required property int index
       width: Math.max(1, Style.space(2))
