@@ -1,0 +1,192 @@
+"""bench/try/try.py: what its box is given, what it takes of the sign-in, and
+that clearing up happens however it ends."""
+
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+TRY = ROOT / "bench/try"
+
+
+@pytest.fixture
+def box(monkeypatch):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    spec = importlib.util.spec_from_file_location("try_box", TRY / "try.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _signed_in(monkeypatch, tmp_path, minutes):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    (tmp_path / ".claude").mkdir()
+    f = tmp_path / ".claude/.credentials.json"
+    f.write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "short", "refreshToken": "RENEWS", "scopes": ["a"],
+        "expiresAt": (time.time() + minutes * 60) * 1000}, "other": "RENEWS"}))
+    return f
+
+
+def test_the_token_that_renews_the_sign_in_stays_out(box, monkeypatch, tmp_path):
+    f = _signed_in(monkeypatch, tmp_path, 90)
+    before = f.read_bytes(), f.stat().st_mtime_ns
+    got, said = box.sign_in()
+    assert json.loads(got)["claudeAiOauth"]["accessToken"] == "short"
+    assert b"RENEWS" not in got and b"refresh" not in got
+    assert "short" not in said
+    assert (f.read_bytes(), f.stat().st_mtime_ns) == before
+
+
+def test_no_start_with_under_an_hour_left(box, monkeypatch, tmp_path):
+    _signed_in(monkeypatch, tmp_path, 55)
+    got, why = box.sign_in()
+    assert got is None and "renews" in why
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"claudeAiOauth": {"expiresAt": 1}}'])
+def test_a_sign_in_it_cannot_read_is_no_sign_in(box, monkeypatch, tmp_path, text):
+    _signed_in(monkeypatch, tmp_path, 90).write_text(text)
+    assert box.sign_in()[0] is None
+
+
+def _mounts(cmd):
+    """(option, source, place) of everything bwrap is told to show."""
+    return [(a, cmd[i + 1], cmd[i + 2]) for i, a in enumerate(cmd)
+            if a in ("--bind", "--ro-bind", "--ro-bind-try", "--dev-bind-try", "--dev-bind",
+                     "--bind-try")]
+
+
+def test_the_box_is_given_nothing_of_the_persons(box, tmp_path):
+    cmd, fds = box.box_command(tmp_path, tmp_path / "sway/wayland-1", b"SECRET")
+    for fd in fds:
+        os.close(fd)
+    assert not any("SECRET" in word for word in cmd), "the token must not be in argv"
+    for option, source, place in _mounts(cmd):
+        allowed = source.startswith(("/usr", "/etc/", "/sys/dev", "/dev/dri", str(tmp_path) + "/")) \
+            or source == str(TRY)
+        assert allowed, f"{option} {source} {place}"
+        assert option != "--bind" or source.startswith(str(tmp_path) + "/"), source
+    for flag in ("--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-net", "--clearenv",
+                 "--die-with-parent", "--new-session"):
+        assert flag in cmd
+    kept = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--setenv"]
+    assert not {"DBUS_SESSION_BUS_ADDRESS", "HYPRLAND_INSTANCE_SIGNATURE", "SSH_AUTH_SOCK"} & set(kept)
+
+
+def test_an_unreadable_lock_is_told_as_unknown(box, monkeypatch):
+    def gone(*_a, **_k):
+        raise FileNotFoundError
+    monkeypatch.setattr(box.subprocess, "run", gone)
+    assert box.screen_locked() == "unknown"
+
+
+def _hyprctl(tmp_path, said, age=0):
+    host = tmp_path / "locked"
+    host.write_text(said)
+    os.utime(host, (time.time() - age,) * 2)
+    script = (TRY / "bin/hyprctl").read_text().replace("/run/try-host/locked", str(host))
+    return subprocess.run(["bash", "-c", script, "hyprctl", "-j", "monitors"], capture_output=True,
+                          text=True)
+
+
+def test_the_lock_answer_fails_closed(tmp_path):
+    assert json.loads(_hyprctl(tmp_path, "yes").stdout)[0]["solitaryBlockedBy"] == ["LOCK"]
+    assert json.loads(_hyprctl(tmp_path, "no").stdout)[0]["solitaryBlockedBy"] == []
+    for odd in ("unknown", "", "nope"):
+        assert _hyprctl(tmp_path, odd).returncode == 1
+
+
+def test_systemd_run_starts_the_index_helper_only():
+    def run(*args):
+        return subprocess.run(["bash", str(TRY / "bin/systemd-run"), *args], capture_output=True)
+    assert run("--user", "sh", "-c", "echo no").returncode == 1
+    assert run("--unit=agentvoice-index-helper", "sh", "-c", "echo no").returncode == 1
+
+
+def _killed(tmp_path, body, until):
+    """Run `body` with try.py as `t`, and kill -9 it once it has said a line."""
+    code = f"""
+import importlib.util, os, subprocess, sys, time
+spec = importlib.util.spec_from_file_location("t", {str(TRY / "try.py")!r})
+t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
+pipe, _ = t.janitor()
+folder = t.make_folder(pipe)
+{body}
+time.sleep(60)
+"""
+    main = subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, text=True)
+    path, child = main.stdout.readline().split()
+    assert os.path.exists(path)
+    os.kill(main.pid, signal.SIGKILL)
+    main.wait()
+    end = time.monotonic() + 20
+    while time.monotonic() < end and not until(path, child):
+        time.sleep(0.05)
+    assert until(path, child)
+
+
+def test_killed_outright_it_still_clears_up(tmp_path):
+    """kill -9: the window it had only just opened ends, and its folder goes,
+    with a folder in it that the box had made unwritable."""
+    _killed(tmp_path, """
+os.makedirs(folder / "home/shut/in"); (folder / "home/shut/in/f").touch()
+os.chmod(folder / "home/shut/in", 0o500); os.chmod(folder / "home/shut", 0)
+p = subprocess.Popen(
+    ["/usr/bin/sway", "-c", "import time; time.sleep(60)", str(folder / "conf")],
+    executable=sys.executable, start_new_session=True)
+time.sleep(0.3)
+print(folder, p.pid, flush=True)
+""", lambda path, child: not os.path.exists(path) and not os.path.exists(f"/proc/{child}"))
+
+
+def test_clearing_up_follows_no_link(box, tmp_path):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "keep").write_text("x")
+    mine.chmod(0o500)
+    r, w = os.pipe()
+    folder = box.make_folder(w)
+    (folder / "out").symlink_to(mine)
+    dev, ino, path = os.read(r, 4096).decode().split()
+    os.close(r), os.close(w)
+    assert box.clear(int(dev), int(ino), path)
+    assert not folder.exists()
+    assert mine.stat().st_mode & 0o777 == 0o500 and (mine / "keep").exists()
+    mine.chmod(0o700)
+
+
+def test_a_kept_log_is_never_what_a_link_leads_to(box, tmp_path):
+    secret = tmp_path / "secret"
+    secret.write_text("SECRET")
+    root = tmp_path / "root"
+    (root / "box").mkdir(parents=True)
+    (root / "box/daemon.log").symlink_to(secret)
+    (root / "box/other.log").symlink_to(secret)
+    os.mkfifo(root / "box/notices.log")
+    (root / "box/shell.log").write_text("fine")
+    box.keep_logs(root, tmp_path / "kept")
+    assert [f.name for f in (tmp_path / "kept").iterdir()] == ["shell.log"]
+
+
+def test_the_way_out_leads_to_one_address(box):
+    ok = box.way_out.wanted
+    end = b" HTTP/1.1\r\nHost: x\r\n\r\n"
+    assert ok(b"CONNECT api.anthropic.com:443" + end) == ("api.anthropic.com", 443)
+    for no in (b"CONNECT 127.0.0.1:631", b"CONNECT localhost:443", b"CONNECT api.anthropic.com:80",
+               b"CONNECT api.anthropic.com.evil.test:443", b"CONNECT evil.test/api.anthropic.com:443",
+               b"GET http://api.anthropic.com/", b"CONNECT :443", b""):
+        assert ok(no + end) is None, no
+    assert ok(b"CONNECT api.anthropic.com:443 HTTP/1.1") is None
+
+
+def test_an_old_lock_answer_is_no_answer(tmp_path):
+    assert _hyprctl(tmp_path, "no", age=5).returncode == 0
+    assert _hyprctl(tmp_path, "no", age=60).returncode == 1

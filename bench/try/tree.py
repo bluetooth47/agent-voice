@@ -1,13 +1,8 @@
 """The made-up home folder: a few hundred files nobody owns, with some worth
-looking for. Always the same.   tree.py HOME"""
+looking for. Always the same."""
 
 import random
-import sys
 import zipfile
-from pathlib import Path
-
-home = Path(sys.argv[1])
-pick = random.Random(7)
 
 INDEX = """# What lives where
 
@@ -50,13 +45,13 @@ WORDS = ("river copper lantern orchard signal marble harvest compass velvet timb
          "ribbon anchor meadow engine pepper quarry window saddle ember").split()
 
 
-def put(name, text):
+def put(home, name, text):
     path = home / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
 
-def docx(name, text):
+def docx(home, name, text):
     path = home / name
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
@@ -64,11 +59,13 @@ def docx(name, text):
         z.writestr("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + text + "</w:t></w:r></w:p></w:body></w:document>")
 
 
-for name, text in FILES.items():
-    put(name, text)
-docx("Documents/house/insurance-letter.docx",
-     "Your home insurance covers water damage. The excess is 150.")
-for subject in SUBJECTS:
-    for week in range(1, 31):
-        put(f"Documents/school/{subject}/week-{week:02}.md",
-            f"# {subject.title()}, week {week}\n\n" + " ".join(pick.choices(WORDS, k=60)) + "\n")
+def make(home):
+    pick = random.Random(7)
+    for name, text in FILES.items():
+        put(home, name, text)
+    docx(home, "Documents/house/insurance-letter.docx",
+         "Your home insurance covers water damage. The excess is 150.")
+    for subject in SUBJECTS:
+        for week in range(1, 31):
+            put(home, f"Documents/school/{subject}/week-{week:02}.md",
+                f"# {subject.title()}, week {week}\n\n" + " ".join(pick.choices(WORDS, k=60)) + "\n")

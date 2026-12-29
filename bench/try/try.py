@@ -11,7 +11,8 @@ sealed off, what is made up and what is not.
 How it is built: a sway of its own draws into one window on the desktop, and
 everything else (the Omarchy shell, this branch's daemon, the agents) runs in a
 bubblewrap box that is given sway's socket and nothing of the person's: their
-home folder, runtime folder, session bus and systemd are not in it. Nothing in
+home folder, runtime folder, session bus, systemd and network are not in it. Its
+one way out is to Claude's own address (way_out.py). Nothing in
 Agent Voice is changed or switched off for this.
 """
 
@@ -22,6 +23,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -30,7 +32,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "bench"))
+sys.path.insert(0, str(HERE))
 import scratch_pin      # noqa: E402
+import tree             # noqa: E402
+import way_out          # noqa: E402
 
 PREFIX = "voice-try."
 #: The home folder inside the box. A path the real machine does not have, so
@@ -71,9 +76,64 @@ def end(pid, since, grace=8.0):
 
 # --- clearing up ---------------------------------------------------------------
 
-def janitor(folder):
+def programs(path):
+    """The windows and boxes running on this folder: (pid, start)."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            who = Path(f"/proc/{pid}/status").read_text().split("\nUid:\t")[1].split()[0]
+            if int(who) != os.getuid():
+                continue
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        except (OSError, IndexError):
+            continue
+        if argv[0] in (b"/usr/bin/sway", b"/usr/bin/bwrap") \
+                and any(a.startswith(path.encode() + b"/") for a in argv):
+            yield int(pid), started(int(pid))
+
+
+def clear(dev, ino, path):
+    """End what runs on the folder, then remove it: only the very folder that
+    was made, whatever its name leads to now. True once it is gone."""
+    for _ in range(20):
+        for pid, since in list(programs(path)):
+            end(pid, since)
+        try:
+            open_up(dev, ino, path)
+            if scratch_pin.remove(dev, ino, path) == 0 and not os.path.lexists(path) \
+                    and not list(programs(path)):
+                return True
+        except OSError:
+            pass
+        time.sleep(0.25)
+    return False
+
+
+def open_up(dev, ino, path):
+    """Give every folder in it its owner's rights back, so that one the box
+    made unwritable can be removed. Follows no link."""
+    fd = scratch_pin._pinned(dev, ino, path)
+    if fd is None:
+        return
+    todo = [fd]
+    while todo:
+        fd = todo.pop()
+        try:
+            os.fchmod(fd, 0o700)
+            for name in os.listdir(fd):
+                if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                    at = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
+                    try:
+                        os.chmod(f"/proc/self/fd/{at}", 0o700)
+                        todo.append(os.open(f"/proc/self/fd/{at}", os.O_RDONLY | os.O_DIRECTORY))
+                    finally:
+                        os.close(at)
+        finally:
+            os.close(fd)
+
+
+def janitor():
     """A process that outlives this one just long enough to clear up, however
-    this one ends (kill -9 included). Told what to end over a pipe; the pipe
+    this one ends (kill -9 included). Told the folder over a pipe; the pipe
     closing is the signal. Returns (the pipe, its pid)."""
     r, w = os.pipe()
     pid = os.fork()
@@ -88,34 +148,37 @@ def janitor(folder):
         told = b""
         while chunk := os.read(r, 4096):
             told += chunk
-        for line in reversed(told.decode().splitlines()):
-            end(*map(int, line.split()))
-        for _ in range(20):
-            if scratch_pin.remove(*folder) == 0:
-                break
-            time.sleep(0.25)
+        if told.endswith(b"\n"):
+            dev, ino, path = told.decode().strip().split(" ", 2)
+            clear(int(dev), int(ino), path)
     finally:
         os._exit(0)
 
 
-def make_folder():
-    """A new folder in /tmp, by scratch_pin: (device, inode, path)."""
+def make_folder(pipe):
+    """A new folder in /tmp, by scratch_pin, the janitor told: its path."""
     out = subprocess.run([sys.executable, "-I", "-B", str(REPO / "bench/scratch_pin.py"), "make",
                           "/tmp", PREFIX], check=True, capture_output=True, text=True).stdout
-    dev, ino, path = out.strip().split(" ", 2)
-    return int(dev), int(ino), path
+    os.write(pipe, out.encode())
+    return Path(out.strip().split(" ", 2)[2])
 
 
 def others():
-    """Try-outs of this account already there: (path, pid, start, dev, ino)."""
+    """Try-outs of this account already there: (path, pid, start, dev, ino).
+    One killed before it wrote whose it is has pid 0, once it is a minute old."""
     for path in glob.glob(f"/tmp/{PREFIX}*"):
         try:
             st = os.stat(path, follow_symlinks=False)
-            if st.st_uid != os.getuid():
+            if st.st_uid != os.getuid() or not stat.S_ISDIR(st.st_mode):
                 continue
+        except OSError:
+            continue
+        try:
             pid, since = map(int, Path(path, "owner").read_text().split())
         except (OSError, ValueError):
-            continue
+            if time.time() - st.st_mtime < 60:
+                continue
+            pid = since = 0
         yield path, pid, since, st.st_dev, st.st_ino
 
 
@@ -125,12 +188,12 @@ def stop():
         found = True
         if since and started(pid) == since:
             os.kill(pid, signal.SIGTERM)
-        until = time.monotonic() + 30       # its janitor clears up
-        while os.path.exists(path) and time.monotonic() < until:
-            if started(pid) != since and time.monotonic() > until - 15:
-                scratch_pin.remove(dev, ino, path)      # that was killed too
+        for _ in range(400 if since else 0):        # its janitor clears up
+            if not os.path.exists(path):
+                break
             time.sleep(0.1)
-        if os.path.exists(path):
+        alive = since and started(pid) == since
+        if os.path.exists(path) and (alive or not clear(dev, ino, path)):
             failed = True
             say(f"could not clear {path}")
         else:
@@ -138,6 +201,23 @@ def stop():
     if not found:
         say("nothing is running")
     return 1 if failed else 0
+
+
+def keep_logs(root, folder):
+    """The logs, by name. The box can write in its folder, so a link or
+    anything else there in place of a log is left out."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, called in (("box.log", "box.log"), ("sway/log", "sway.log"),
+                         ("box/daemon.log", "daemon.log"), ("box/shell.log", "shell.log"),
+                         ("box/notices.log", "notices.log")):
+        try:
+            fd = os.open(root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            continue
+        with open(fd, "rb") as src:
+            if stat.S_ISREG(os.fstat(fd).st_mode) and os.fstat(fd).st_nlink == 1:
+                with open(folder / called, "wb") as out:
+                    shutil.copyfileobj(src, out)
 
 
 def ask():
@@ -222,7 +302,7 @@ def lay_out(root):
         (home / f".local/state/agentvoice/{name}.json").write_text(json.dumps({"status": seen}))
     # Claude Code's own first-run questions, answered as on any machine in use.
     (home / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True}))
-    subprocess.run([sys.executable, "-I", "-B", str(HERE / "tree.py"), str(home)], check=True)
+    tree.make(home)
     for d in ("host", "box"):
         (root / d).mkdir()
     for d in (home / ".config/agentvoice", data, home / ".local/state/agentvoice", home / ".claude"):
@@ -248,10 +328,11 @@ def tell_lock(root, was):
         tmp = root / "host/.locked"
         tmp.write_text(now)
         tmp.replace(root / "host/locked")
+    os.utime(root / "host/locked")      # bin/hyprctl takes an old answer for none
     return now
 
 
-def window(root, size, mine):
+def window(root, size):
     """sway: one window on the desktop, or none at all with `size`."""
     rt = root / "sway"
     rt.mkdir(mode=0o700)
@@ -267,8 +348,8 @@ def window(root, size, mine):
                 os.path.join(runtime, os.environ.get("WAYLAND_DISPLAY", "wayland-1"))}
     (rt / "conf").write_text("\n".join(lines) + "\n")
     with open(rt / "log", "wb") as log:
-        proc = mine(subprocess.Popen(["/usr/bin/sway", "-c", str(rt / "conf")], env=env, stdout=log,
-                                     stderr=log, stdin=subprocess.DEVNULL, start_new_session=True))
+        proc = subprocess.Popen(["/usr/bin/sway", "-c", str(rt / "conf")], env=env, stdout=log,
+                                stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
     until = time.monotonic() + 10
     while time.monotonic() < until and proc.poll() is None:
         found = [p for p in rt.glob("wayland-*") if p.is_socket()]
@@ -299,16 +380,15 @@ def box_command(root, display, token):
         return str(fds[-1])
 
     cmd = ["/usr/bin/bwrap", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-           "--unshare-cgroup", "--hostname", "try", "--die-with-parent", "--new-session",
-           "--clearenv", "--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/dri", "/dev/dri",
+           "--unshare-net", "--unshare-cgroup", "--hostname", "try", "--die-with-parent",
+           "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--dev-bind-try", "/dev/dri", "/dev/dri",
            "--ro-bind", "/usr", "/usr", "--tmpfs", "/tmp",
            "--ro-bind", "/sys/dev/char", "/sys/dev/char", "--ro-bind", "/sys/devices", "/sys/devices"]
     for name in ("bin", "lib", "lib64", "sbin"):
         cmd += ["--symlink", os.readlink(f"/{name}").lstrip("/"), f"/{name}"]
     for name in ETC:
         cmd += ["--ro-bind-try", f"/etc/{name}", f"/etc/{name}"]
-    cmd += ["--ro-bind-data", data(Path("/etc/resolv.conf").read_bytes()), "/etc/resolv.conf",
-            "--ro-bind-data", data(f"try:x:{uid}:{gid}:Try:{HOME}:/usr/bin/bash\n".encode()),
+    cmd += ["--ro-bind-data", data(f"try:x:{uid}:{gid}:Try:{HOME}:/usr/bin/bash\n".encode()),
             "/etc/passwd",
             "--ro-bind-data", data(f"try:x:{gid}:\n".encode()), "/etc/group",
             "--perms", "0700", "--tmpfs", run,
@@ -324,7 +404,9 @@ def box_command(root, display, token):
     env = {"HOME": HOME, "USER": "try", "LOGNAME": "try", "SHELL": "/usr/bin/bash",
            "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": run, "WAYLAND_DISPLAY": "wayland-1",
            "XDG_SESSION_TYPE": "wayland", "QT_QPA_PLATFORM": "wayland",
-           "DISABLE_UPDATES": "1", "OMARCHY_PATH": "/usr/share/omarchy", "PYTHONDONTWRITEBYTECODE": "1",
+           "HTTPS_PROXY": "http://127.0.0.1:3128", "DISABLE_UPDATES": "1",
+           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "OMARCHY_PATH": "/usr/share/omarchy",
+           "PYTHONDONTWRITEBYTECODE": "1",
            "PATH": f"/opt/try/bin:{HOME}/.local/bin:/usr/share/omarchy/bin:/usr/bin"}
     for k, v in env.items():
         cmd += ["--setenv", k, v]
@@ -352,27 +434,23 @@ def start(args):
         raise SystemExit(0)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, signal.SIG_IGN)        # until the janitor is there
-    folder = make_folder()
-    root = Path(folder[2])
-    pipe, cleaner = janitor(folder)
-
-    def mine(proc):
-        os.write(pipe, f"{proc.pid} {started(proc.pid)}\n".encode())
-        return proc
-
+    root = None
+    pipe, cleaner = janitor()
     rc = 0
     try:
+        root = make_folder(pipe)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, leave)
         (root / "owner").write_text(f"{os.getpid()} {started(os.getpid())}\n")
         lay_out(root)
         locked = tell_lock(root, None)
-        sway, display = window(root, args.headless, mine)
+        sway, display = window(root, args.headless)
+        way_out.open_at(str(root / "host/way-out"))
         cmd, fds = box_command(root, display, token)
         token = None
         with open(root / "box.log", "wb") as log:
-            box = mine(subprocess.Popen(cmd, pass_fds=fds, stdin=subprocess.DEVNULL, stdout=log,
-                                        stderr=log, start_new_session=True))
+            box = subprocess.Popen(cmd, pass_fds=fds, stdin=subprocess.DEVNULL, stdout=log,
+                                   stderr=log, start_new_session=True)
         for fd in fds:
             os.close(fd)
         ready = False
@@ -399,15 +477,17 @@ def start(args):
     finally:
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, signal.SIG_IGN)
-        if args.keep_logs:
-            keep = Path(args.keep_logs)
-            keep.mkdir(parents=True, exist_ok=True)
-            for src in (root / "box.log", root / "sway/log", *(root / "box").glob("*.log")):
-                if src.is_file():
-                    shutil.copy(src, keep / (src.name if src.name != "log" else "sway.log"))
+        try:
+            if args.keep_logs and root is not None:
+                keep_logs(root, Path(args.keep_logs))
+        except OSError as e:
+            say(f"the logs were not kept ({e.strerror})")
         os.close(pipe)
         os.waitpid(cleaner, 0)
-    say(f"could not clear {root}" if root.exists() else "stopped, and its copies are gone")
+    if root is not None and root.exists():
+        say(f"could not clear {root}. Try: bench/try/try.py stop")
+        return 1
+    say("stopped, and its copies are gone")
     return rc
 
 
