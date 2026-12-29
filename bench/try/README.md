@@ -13,6 +13,10 @@ folder, desktop socket, session bus and systemd are not in it, so nothing in it
 can name them. It is given, to read only, `/usr`, a few files of `/etc`, this folder,
 and one file saying whether the real screen is locked.
 
+**How it looks.** Like the person's own shell: `look()` copies in their theme's colours and its own
+picture, the shell's text size and the settings window's sizes, and nothing else of their settings. It
+only reads them. A headless test looks as Omarchy ships it unless told `--look mine`.
+
 **What it can still reach.** Claude's own address, `api.anthropic.com`, and nothing
 else: the box has no network, and `way_out.py` passes on calls to that address only. So
 this machine's own ports, other sites and downloads are out, and web pages an agent
