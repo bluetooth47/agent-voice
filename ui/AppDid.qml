@@ -15,6 +15,7 @@ Card {
 
   visible: page.focusedOnly(a) && a.state === "approved"
   title: "What it reported doing"
+  raised: true
   foreground: s.foreground
   accent: s.accent
   fontFamily: s.fontFamily

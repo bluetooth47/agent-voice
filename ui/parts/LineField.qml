@@ -52,7 +52,7 @@ Column {
     foreground: field.slot.s.foreground
     accent: field.slot.s.accent
     font.family: field.slot.s.fontFamily
-    font.pixelSize: Style.font.bodySmall
+    font.pixelSize: Style.font.body
     Accessible.name: field.accessibleName
     Accessible.description: field.why !== "" ? field.why : field.slot.spoken
     onTextEdited: { if (!field.touched) field.began = field.slot.begin(); field.touched = true; field.why = "" }

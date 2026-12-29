@@ -182,7 +182,7 @@ ShellRoot {
         overlay.check(top === null, st.key + ": and the page does not say it twice")
         return
       }
-      if (st.does) { overlay.check(said !== "" && said.indexOf("Not") !== 0, st.key + ": done, and said: " + said); return }
+      if (st.does) { var mark = overlay.named("saved:" + st.key); said = mark ? mark.said : ""; overlay.check(said !== "" && said.indexOf("Not") !== 0, st.key + ": done, and said: " + said); return }
       overlay.check(overlay.same(overlay.sec.savedValue("", st.key), st.want), st.key + " is saved: " + JSON.stringify(overlay.sec.savedValue("", st.key)))
       if (st.key === "on") overlay.check(overlay.named("part:screen") === null, "on: what needs it is gone from the page")
       if (st.key === "lookIn") overlay.check(overlay.focused() !== null && overlay.focused().activeFocusOnTab === true, "lookIn: the keyboard stays in the list: " + overlay.focused())

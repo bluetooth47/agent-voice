@@ -14,7 +14,11 @@ Card {
   readonly property bool split: width >= Style.space(620)
   readonly property string talkRefusal: page.talkRefusal(a)
 
+  // Something else on the page is asked first.
+  readonly property bool waits: a.state === "unapproved" || a.state === "changed"
+
   objectName: "app:" + a.id
+  raised: true
   foreground: s.foreground
   accent: s.accent
   fontFamily: s.fontFamily
@@ -25,29 +29,22 @@ Card {
 
     Column {
       width: hero.split ? Math.floor((parent.width - parent.spacing) * 0.6) : parent.width
-      spacing: Style.space(6)
+      spacing: Style.space(7)
       Flow {
         width: parent.width
         spacing: Style.space(8)
         AppText {
           s: hero.s
           width: Math.min(implicitWidth, parent.width)
-          font.pixelSize: Style.font.title
+          font.pixelSize: Style.font.heading
           font.bold: true
           text: hero.a.name || hero.a.id
         }
         Pill {
-          text: hero.approved ? (hero.page.holdState(hero.a) === "held" ? "Held" : "Approved") : hero.a.state === "changed" ? "Changed since approved"
-                : hero.a.state === "refused" ? "Refused" : "Waiting for approval"
-          tone: hero.approved ? (hero.page.holdState(hero.a) === "held" ? "alert" : "active") : hero.a.state === "unapproved" ? "busy" : "alert"
-          foreground: hero.s.foreground
-          accent: hero.s.accent
-          urgent: hero.s.urgent
-          fontFamily: hero.s.fontFamily
-        }
-        Pill {
-          text: hero.approved && hero.a.granted && hero.a.granted.level ? "level: " + hero.page.levelLabel(hero.a.granted.level) : ""
-          tooltip: "What you granted it. An agent never gets more than it asked for."
+          // Approved and well needs no word here: its card says "ready", and what
+          // was approved is under Access. Waiting is said by the box below.
+          text: hero.approved ? (hero.page.holdState(hero.a) === "held" ? "Held" : "") : hero.a.state === "refused" ? "Refused" : ""
+          tone: "alert"
           foreground: hero.s.foreground
           accent: hero.s.accent
           urgent: hero.s.urgent
@@ -64,25 +61,30 @@ Card {
         }
       }
       AppText { s: hero.s; font.pixelSize: Style.font.body; text: hero.page.plain(hero.a.about) || hero.page.plain(hero.a.job) }
-      AppText {
-        s: hero.s
-        text: hero.page.plain(hero.a.say) !== "" ? "Say: “" + hero.a.say + "”"
-              : hero.page.plain(hero.a.wakePhrase) !== "" ? "Say: “" + hero.a.wakePhrase + "”, then what you want." : ""
-      }
-      AppText {
-        s: hero.s
-        tone: "dim"
-        text: hero.a.id + (hero.a.wakePhrase ? " · wake phrase “" + hero.a.wakePhrase + "”" : "")
+      Row {
+        width: parent.width
+        spacing: Style.space(7)
+        visible: said.text !== ""
+        AppText { id: lead; s: hero.s; tone: "dim"; font.pixelSize: Style.font.body; width: implicitWidth; text: "Say:" }
+        AppText {
+          id: said
+          s: hero.s
+          font.pixelSize: Style.font.body
+          width: parent.width - lead.width - parent.spacing
+          text: hero.page.plain(hero.a.say) !== "" ? "“" + hero.a.say + "”"
+                : hero.page.plain(hero.a.wakePhrase) !== "" ? "“" + hero.a.wakePhrase + "”, then what you want." : ""
+        }
       }
     }
 
     Column {
       width: hero.split ? parent.width - parent.spacing - Math.floor((parent.width - parent.spacing) * 0.6) : parent.width
       spacing: Style.space(6)
-      AppHeldLine { id: slot; s: hero.s; agent: hero.a; full: true; width: parent.width; height: implicitHeight }
+      AppHeldLine { id: slot; size: Style.font.bodySmall; s: hero.s; agent: hero.a; full: true; width: parent.width; height: implicitHeight }
       AppHeld {
         s: hero.s
         visible: slot.implicitHeight === 0 && hero.a.state !== "refused"
+        waits: hero.waits
         state_: hero.page.heldOf(hero.a)
         sharedList: hero.page.sharedListed
       }
@@ -103,28 +105,26 @@ Card {
       Flow {
         width: parent.width
         spacing: Style.space(8)
-        ActionButton {
+        AppButton {
           objectName: "talk:" + hero.a.id
           visible: hero.approved && !!hero.a.settings
           text: "Change it by talking"
-          bordered: true
-          selected: enabled
+          primary: true
           enabled: hero.talkRefusal === ""
           opacity: enabled ? 1 : 0.5
           tooltipText: "It listens, then shows you what would change before anything does."
-          foreground: hero.s.foreground
+          ink: hero.s.foreground
           accent: hero.s.accent
           fontFamily: hero.s.fontFamily
           onClicked: hero.page.talk(hero.a)
         }
-        ActionButton {
+        AppButton {
           objectName: "access:" + hero.a.id
           visible: hero.page.entryOf(hero.a.id) !== null
           text: (hero.page.accessOpen ? "▾" : "▸") + " Access"
           accessibleName: "Access, " + (hero.page.accessOpen ? "open" : "folded")
           tooltipText: "What it runs on, what it may do, its wake phrase, who may ask it, and what you approved."
-          bordered: true
-          foreground: hero.s.foreground
+          ink: hero.s.foreground
           accent: hero.s.accent
           fontFamily: hero.s.fontFamily
           onClicked: hero.page.accessOpen = !hero.page.accessOpen

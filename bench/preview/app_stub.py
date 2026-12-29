@@ -14,8 +14,8 @@ A stand-in, not the engine: it saves values, asks a second time when a rule is
 loosened, and knows an approval from the scratch shell.json. The
 first call copies the file to STATE, and changes land there.
 PREVIEW_HOLD=CASE draws the list of what waits from hold.json (or `new`, or `marks`,
-one of nearly every kind on the agents of configs/crew3.json; first, lost,
-burst, one, files); `confirm` then empties it or, for an undo, hands back a value to
+one of nearly every kind on the agents of configs/crew3.json; `report`, the
+list in FILE itself; first, lost, burst, one, files); `confirm` then empties it or, for an undo, hands back a value to
 write. PREVIEW_HOLDANSWER: "refused" refuses that as stale; "save-refused",
 "off" and "silent" are how a page's own save is answered when it is announced.
 PREVIEW_APPCHANGE makes every change answer with that code (stale, locked...),
@@ -281,9 +281,17 @@ def marks(got: dict) -> dict:
 def waiting(state: str) -> dict:
     """The list of the case, less what was confirmed or undone since."""
     case = os.environ.get("PREVIEW_HOLD") or "none"
+    if case == "report" and Path(state).exists():      # the list the report itself came with
+        got = json.loads(Path(state).read_text()).get("_hold")
+        if got:
+            return less(got, state)
     here = Path(__file__).resolve().parents[2] / "tests/fixtures/app-agents/v2/hold.json"
     got = marks(json.loads(here.read_text())["burst"]) if case == "marks" else \
         json.loads(here.read_text())[case]
+    return less(got, state)
+
+
+def less(got: dict, state: str) -> dict:
     gone = Path(state + ".held")
     done = json.loads(gone.read_text()) if gone.exists() else []
     got["changes"] = [r for r in got["changes"] if r["id"] not in done]
@@ -329,6 +337,9 @@ def main() -> int:
         Path(state).write_text(json.dumps(doc))
         print(json.dumps(out))
         return 0 if out["ok"] else 1
+    if "_hold" not in doc:                  # kept aside: `hold` is what this answers
+        doc["_hold"] = doc.get("hold")
+        Path(state).write_text(json.dumps(doc))
     doc["hold"] = waiting(state)
     held = approvals(shell)
     for a in doc["agents"]:

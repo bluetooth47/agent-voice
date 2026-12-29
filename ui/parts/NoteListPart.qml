@@ -54,7 +54,7 @@ Column {
         opacity: part.slot.strength
         color: "transparent"
         border.width: 1
-        border.color: activeFocus ? part.slot.s.accent : Qt.rgba(part.slot.s.foreground.r, part.slot.s.foreground.g, part.slot.s.foreground.b, 0.18)
+        border.color: activeFocus ? part.slot.s.accent : Qt.rgba(part.slot.s.foreground.r, part.slot.s.foreground.g, part.slot.s.foreground.b, 0.13)
         activeFocusOnTab: visible && enabled
         Accessible.role: Accessible.CheckBox
         Accessible.name: part.slot.label + ": " + name
@@ -74,7 +74,7 @@ Column {
           width: Style.space(16)
           height: width
           radius: Style.cornerRadius > 0 ? Style.space(3) : 0
-          color: tick.on ? Style.selectedFillFor(part.slot.s.foreground, part.slot.s.accent) : "transparent"
+          color: tick.on ? Qt.rgba(part.slot.s.accent.r, part.slot.s.accent.g, part.slot.s.accent.b, 0.13) : "transparent"
           border.width: 1
           border.color: tick.on ? part.slot.s.accent : part.slot.s.dim
           AppText { s: part.slot.s; anchors.centerIn: parent; width: implicitWidth; color: part.slot.s.accent; font.bold: true; text: tick.on ? "✓" : "" }
@@ -85,7 +85,7 @@ Column {
           width: parent.width - x - Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(8)
-          AppText { id: called; s: part.slot.s; width: Math.min(implicitWidth, parent.width); font.pixelSize: Style.font.bodySmall; wrapMode: Text.WrapAnywhere; text: tick.name }
+          AppText { id: called; s: part.slot.s; width: Math.min(implicitWidth, parent.width); font.pixelSize: Style.font.body; wrapMode: Text.WrapAnywhere; text: tick.name }
           AppText { s: part.slot.s; tone: "dim"; width: Math.min(implicitWidth, parent.width); height: called.lineCount === 1 ? called.implicitHeight : implicitHeight; verticalAlignment: Text.AlignVCenter; text: tick.more }
         }
         MouseArea {

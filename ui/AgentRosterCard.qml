@@ -42,6 +42,9 @@ Rectangle {
   // A narrow roster: the name, the state and the switch.
   property bool compact: false
   property bool slim: false
+  // Chosen by a line along the top and a thin frame, one step up from the page,
+  // not by a fill of the accent: the approved Application Agents page.
+  property bool quiet: false
   // Opaque, under a slim card that can stay put over its neighbours.
   property color backing: "transparent"
 
@@ -54,7 +57,7 @@ Rectangle {
   signal picked()
   signal switched()
 
-  readonly property real pad: Style.space(slim ? 6 : 9)
+  readonly property real pad: Style.space(slim ? 6 : quiet ? 11 : 9)
   // What stops it, else what to look out for: said on a slim card in place
   // of its state.
   readonly property string flag: problem !== "" ? "⚠ problem" : warning !== "" ? "⚠ risk" : ""
@@ -70,11 +73,12 @@ Rectangle {
   // The chosen card is the only one filled and framed in the accent, so that
   // nothing else in the row is taken for it: a problem or risk is a bar and
   // a word in the urgent colour, and the keyboard alone a thin frame.
-  readonly property color wash: chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
+  readonly property color wash: quiet ? Qt.rgba(foreground.r, foreground.g, foreground.b, chosen ? 0.07 : 0.035)
+                                : chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
                                        : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.03)
   color: slim && backing.a > 0 ? Qt.tint(backing, wash) : wash
-  border.width: chosen ? Math.max(2, Style.space(2)) : 1
-  border.color: activeFocus || chosen ? accent
+  border.width: chosen && !quiet ? Math.max(2, Style.space(2)) : 1
+  border.color: chosen && quiet && !activeFocus ? Qt.rgba(accent.r, accent.g, accent.b, 0.5) : activeFocus || chosen ? accent
                 : Qt.rgba(foreground.r, foreground.g, foreground.b, hover.hovered ? 0.4 : 0.16)
 
   activeFocusOnTab: true
@@ -122,7 +126,7 @@ Rectangle {
   Rectangle {
     visible: card.chosen
     width: parent.width
-    height: Math.max(3, Style.space(4))
+    height: card.quiet ? Math.max(2, Style.space(2)) : Math.max(3, Style.space(4))
     color: card.accent
   }
 
@@ -194,7 +198,7 @@ Rectangle {
         elide: Text.ElideRight
         color: card.foreground
         font.family: card.fontFamily
-        font.pixelSize: Style.font.body
+        font.pixelSize: card.quiet ? Style.font.subtitle : Style.font.body
         font.bold: true
       }
       Text {
@@ -252,7 +256,7 @@ Rectangle {
           textFormat: Text.PlainText
           color: card.dim
           font.family: card.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: card.quiet ? Style.font.bodySmall : Style.font.caption
         }
         FocusSwitch {
           id: toggle
@@ -289,7 +293,7 @@ Rectangle {
       elide: Text.ElideRight
       color: card.dim
       font.family: card.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: card.quiet ? Style.font.bodySmall : Style.font.caption
     }
     Flow {
       width: parent.width

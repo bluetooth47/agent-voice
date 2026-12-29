@@ -17,6 +17,8 @@ ToggleSwitch {
   id: sw
 
   property string accessibleName: ""
+  // On in the accent, over Omarchy's own, whose "on" is the text colour.
+  property bool tinted: false
 
   // Out of sight it keeps the keyboard, and must not work.
   function flip() { if (sw.visible && sw.enabled && !sw.busy) sw.toggled() }
@@ -50,6 +52,25 @@ ToggleSwitch {
   Accessible.focusable: true
   Accessible.onToggleAction: sw.flip()
   Accessible.onPressAction: sw.flip()
+
+  Rectangle {
+    visible: sw.tinted && sw.checked
+    anchors.centerIn: parent
+    width: sw.trackWidth
+    height: sw.trackHeight
+    radius: sw.rounded ? height / 2 : 0
+    color: Qt.tint(Commons.Color.background, Qt.rgba(sw.accent.r, sw.accent.g, sw.accent.b, 0.2))
+    border.width: 1
+    border.color: Qt.rgba(sw.accent.r, sw.accent.g, sw.accent.b, 0.65)
+    Rectangle {
+      width: sw.knobSize
+      height: sw.knobSize
+      radius: sw.rounded ? height / 2 : 0
+      x: sw.mirrored ? sw.knobInset : parent.width - width - sw.knobInset
+      y: sw.knobInset
+      color: sw.accent
+    }
+  }
 
   // The accent outline every focusable piece here draws (TextLink, the
   // slider, a card's head): the switch's own cursor ring alone was faint on

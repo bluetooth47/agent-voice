@@ -10,12 +10,16 @@ Text {
   required property var s
   // "" the text colour, "dim" an aside, "alert" something wrong.
   property string tone: ""
+  // How strong an aside is: more on a raised box than the pages' own 0.6.
+  property real dimness: 0.72
 
   width: parent ? parent.width : 0
   visible: text !== ""
   textFormat: Text.PlainText
   wrapMode: Text.Wrap
-  color: tone === "alert" ? s.urgent : tone === "dim" ? s.dim : s.foreground
+  color: tone === "alert" ? s.urgent : tone === "dim" ? Qt.rgba(s.foreground.r, s.foreground.g, s.foreground.b, dimness) : s.foreground
   font.family: s.fontFamily
-  font.pixelSize: Style.font.caption
+  // The smallest text these pages use, with room between its lines.
+  font.pixelSize: Style.font.bodySmall
+  lineHeight: 1.12
 }

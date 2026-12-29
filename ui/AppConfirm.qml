@@ -57,12 +57,11 @@ Rectangle {
     Flow {
       width: parent.width
       spacing: Style.space(8)
-      ActionButton {
+      AppButton {
         id: cancel
         objectName: "appConfirmCancel"
         text: "Cancel"
-        bordered: true
-        foreground: ask.s.foreground
+        ink: ask.s.foreground
         accent: ask.s.accent
         fontFamily: ask.s.fontFamily
         onClicked: ask.cancelled()
