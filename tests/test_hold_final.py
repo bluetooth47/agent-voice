@@ -193,3 +193,25 @@ def test_h5_a_limit_being_lifted_as_the_yes_is_given_is_not_put_back(world):
     assert confirm("tool:*:desktop")["ok"]
     h.write(world, crewQuarantine=[])
     assert waiting() == []
+
+
+# --- H8: what the page takes away with Agent Voice off --------------------------------------------------------
+
+def test_h8_lowering_an_application_agent_or_adding_a_place_is_written_down(world):
+    e = approve(world, AGENT, level="edits")
+    looks()
+
+    def off(key, now):
+        hold.narrowed(json.dumps({"op": "about-to", "key": key, "was": world.values.get(key),
+                                  "now": now}))
+    off("neverTouch", ["~/Documents/taxes"])
+    assert hold.load()["never"] == ["~/Documents/taxes"]
+    off("neverTouch", [])
+    assert hold.load()["never"] == ["~/Documents/taxes"], "nothing is taken off it"
+    off("appAgentApprovals", [{**e, "level": "ask"}])
+    assert hold.load()["agents"][AGENT]["entry"]["level"] == "ask"
+    off("appAgentApprovals", [{**e, "level": "trusted"}])
+    assert hold.load()["agents"][AGENT]["entry"]["level"] == "ask", "and nothing is given"
+    assert spec(AGENT)["level"] == "ask"
+    off("appAgentApprovals", [])
+    assert AGENT not in hold.load()["agents"]

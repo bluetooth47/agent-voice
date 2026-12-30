@@ -968,8 +968,6 @@ def _announced(req: dict, only_less: bool = False) -> dict:
     with _locked():
         begun = _recorded() is None
         record = _for_a_yes()
-        if only_less and key in ("appAgentApprovals", "neverTouch"):
-            return {"ok": True, "said": ""}         # the poll follows these down
         less = only_less or req.get("file") is True
         if key == "appAgentApprovals":
             slots, why = _approvals_changed(was, will, record, less,
