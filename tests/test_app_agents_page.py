@@ -41,6 +41,28 @@ def fns(*names: str) -> str:
     return "\n".join(function_source(PAGE, n) for n in names)
 
 
+@needs_node
+def test_the_settings_talk_button_requires_a_backend_with_agent_voice_tools():
+    hero = scan(ROOT / "ui" / "AppHero.qml")
+    [label] = hero.literals("Change it by talking")
+    assert hero.element_of(label) == "AppButton"
+    button = hero.enclosing(label)[0]
+    visible = re.search(r"^\s*visible: (.+)$", hero.nocomment[button:hero.closes[button]], re.M)
+    focused = re.search(r"^\s*readonly property bool focused: (.+)$", hero.nocomment, re.M)
+    assert visible and focused
+    assert 'objectName: "app:" + a.id' in hero.nocomment
+    assert run_js(f"""
+{fns("focusedOnly", "talkRefusal")}
+const page = {{ focusedOnly, s: {{ serviceActive: true }} }};
+function readyOf() {{ return {{ ok: true }}; }}
+console.log(JSON.stringify([true, false].map(function(focused) {{
+    const a = {{ id: "visualizer", backend: {{ focused }}, state: "approved", settings: {{}} }};
+    const hero = {{ a, approved: a.state === "approved", focused: {focused[1]} }};
+    return [{visible[1]}, talkRefusal(a)];
+}})));
+""") == [[False, "Change its settings here on the page."], [True, ""]]
+
+
 def py_size(value) -> int:
     """How `agentvoice app revoke` measures the list (runtime._revoke_locked)."""
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
