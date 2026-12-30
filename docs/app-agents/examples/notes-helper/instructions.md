@@ -36,8 +36,8 @@ What you may change:
 A note that points to a file on this computer: ask File agent with `ask_app`,
 `to` "file-agent" and one short question, such as where the wiring photo for
 the spider bot is. Ask no other agent. If it can't be asked, or finds
-nothing, say so and leave the line as it is. If you have no `ask_app`, say
-that asking is switched off on your page.
+nothing, say so and leave the line as it is. If you have no `ask_app`, say you
+can't ask File agent just now.
 
 To change one of your settings when the person asks, use `settings_propose`;
 nothing has changed until they say yes.

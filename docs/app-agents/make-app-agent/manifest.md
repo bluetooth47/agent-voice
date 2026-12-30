@@ -28,7 +28,7 @@ it (begin with its wake phrase, no quotation marks), and a few words for its car
 | `watch` | `watch_add`, `watch_list`, `watch_stop` | needs `watches`; read [watching.md](watching.md) |
 | `shell`, `desktop`, `browser`, `mcp:NAME`, `cli:NAME` | as they are named | no rule about places can be held beside one |
 
-An empty list is an agent that only talks. Any agent with `asks` gets `ask_app`.
+No tools, `asks` or `notes`: it only talks. `asks` brings `ask_app`.
 
 **`level`**: `ask` puts a card up before it changes something or uses the web; `edits`
 writes what `changes` lists without a card; `trusted` doesn't ask either way when the person talks to it. When

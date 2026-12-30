@@ -43,7 +43,7 @@ The check lists what every setting comes to, and names the rule you could add. G
 through that list with the person, and ask about each "only told" one that sounds like
 a promise.
 
-`notes.write` needs `"notes": "write"`. A note it makes isn't ticked: tell it to write it in one go.
+`notes.write` needs `"notes": "write"`, no `shell`. A note it makes isn't ticked: write it in one go.
 
 `paths.only` holds for writing as well, so the save folder has to lie inside it. The save
 folder has to be *inside* a folder the manifest's `changes` declares, never that one itself:
@@ -60,7 +60,7 @@ that the place doesn't change on the person later.
 | `asks.allow` | `switch` | off: it can ask no other agent |
 | `files.open` | `switch` | opens the picture or page it just made |
 | `files.screen` | `menu` from `monitors` | on which screen |
-| `notes.place` | `menu` from `note-places` | who else reads a new note ("Communal": nobody else) |
+| `notes.place` | `menu` from `note-places` | who else reads a new note; needs a `notes.write` part |
 | `index.rebuild` | `status` | the state of the index, and Rebuild |
 | `watch.list` | `job-list` | the things it watches |
 | `notify.test` | `button`, in a box kept for each watch | sends a test message |

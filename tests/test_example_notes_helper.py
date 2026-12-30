@@ -172,6 +172,15 @@ def test_with_nobody_to_answer_the_card_it_is_refused(world, monkeypatch):
     assert decide(APPEND, "list")[0] == "deny"
 
 
+def test_allow_all_in_this_chat_takes_the_card_and_not_the_tick_list(world, monkeypatch, cards):
+    """The person's own button, which the page's help names."""
+    run_as(world, monkeypatch, ID)
+    monkeypatch.setattr(hook, "granted", lambda s: True)
+    assert decide(APPEND, "list")[0] == "allow" and decide(APPEND, "other")[0] == "deny"
+    assert not cards
+    assert "unless you allowed all in this chat" in PARTS["tidy"]["help"]
+
+
 # --- the choices file ---------------------------------------------------------------------
 
 def damage(w, how):
@@ -191,9 +200,10 @@ def test_without_its_choices_it_changes_nothing(world, monkeypatch, cards, how):
     damage(world, how)
     run_as(world, monkeypatch, ID)
     for name in ("list", "brand-new"):
-        with pytest.raises(notes.NotesError):
+        with pytest.raises(notes.NotesError, match="choices"):
             add(name)
-        assert decide(APPEND, name)[0] == "deny"
+        got = decide(APPEND, name)
+        assert got[0] == "deny" and "choices" in got[1], got
     assert not cards and text("list") == "one"
     assert "brand-new" not in {n["name"] for n in notes.list_notes("communal", reader=notes.PERSON)["notes"]}
 
@@ -259,7 +269,9 @@ def test_it_asks_no_agent_but_file_agent(mine, ask, to):
         d.crew[one].agent = SlowAgent(["Mine."])
     with Asking(d) as a:
         ok, said = a(to=to)
+    # Refused for being off its list, at the call or at the link check behind it.
     assert ok is False and d.built == [], said
+    assert "you may ask only file-agent" in said or "not approved to ask" in said, said
 
 
 def test_and_file_agent_answers_it(mine, ask):
