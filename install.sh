@@ -486,12 +486,18 @@ for package in bubblewrap poppler; do
   tool=bwrap
   [[ $package == poppler ]] && tool=pdftotext
   if ! have "$tool"; then
-    say "Installing $package for file search…"
+    say "Installing $package…"
     if have omarchy-pkg-add; then omarchy-pkg-add "$package" || true
     elif [[ -t 0 ]] && have sudo; then sudo pacman -S --needed --noconfirm "$package" || true
     elif have pkexec; then pkexec pacman -S --needed --noconfirm "$package" || true
     fi
-    have "$tool" || say "File search has limited support without $package."
+    if ! have "$tool"; then
+      if [[ $package == poppler ]]; then
+        say "Without poppler, file search can't read inside PDF files."
+      else
+        say "Without bubblewrap, file search and agents on Antigravity don't work at all."
+      fi
+    fi
   fi
 done
 
