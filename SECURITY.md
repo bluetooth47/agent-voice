@@ -329,7 +329,9 @@ for goes to the agent, and can name a private file: no rule about places holds f
 on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:
 bubblewrap in a unit of its own). In the box are its own chats, a scratch
 folder in memory, the folders its manifest and your choices let it use, and
-agy's Google sign-in, read-only. Private files and the places on your lists are
+agy's Google sign-in, read-only. Visualizer's "Look in" list starts empty, which
+means its save folder alone; adding a folder asks you a second time, and what it
+reads there goes to Google. Private files and the places on your lists are
 masked there by name. What it writes stays in the box until the answer is
 finished; then each file is judged again and copied out, no link followed. A
 stopped answer saves nothing. Stop, a lock, the watchdog, a restart and a crash

@@ -64,6 +64,19 @@
       ]
     },
     {
+      "title": "What it may look at",
+      "parts": [
+        {
+          "part": "path-list",
+          "key": "lookIn",
+          "label": "Look in",
+          "help": "Besides its save folder, it can read only these. What it reads there goes to Google.",
+          "rule": "paths.only",
+          "default": []
+        }
+      ]
+    },
+    {
       "title": "Where it goes",
       "parts": [
         {

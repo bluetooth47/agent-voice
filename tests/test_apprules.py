@@ -367,3 +367,24 @@ def test_a_plain_place_is_what_a_settings_page_would_take():
         assert apprules.plain_places([p]) is (appsettings.misfit(part, [p]) == ""), ascii(p)
     for v in ([], ["~/a", "~/a"], ["~/a"] * 1 + ["~/b"], [f"~/{i}" for i in range(65)], "~/a", None, ("~/a",)):
         assert apprules.plain_places(v) is (appsettings.misfit(part, v) == ""), v
+
+
+def test_its_save_folder_is_a_place_of_its_own_beside_look_in(tmp_path, monkeypatch):
+    """An empty "Look in" leaves it the folder the person picked for it to write
+    in, and nothing else; that of one set of rules opens nothing in another's.
+    Mutation: paths.write out of `Judge.only`, or put in every set's."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    save, docs = tmp_path / "Pictures/save", tmp_path / "Documents"
+    for d in (save, docs):
+        d.mkdir(parents=True)
+        (d / "a.txt").write_text("x")
+    ctx = apprules.Ctx({"id": "drawer", "changes": [{"tool": "edit", "paths": ["~/Pictures/**"]}]},
+                       "/", "Read", {})
+    own = {"paths.only": [], "paths.write": str(save)}
+
+    def judge(sets, kind, path):
+        return apprules.judge(sets, kind, [str(path)], ctx)
+    assert not judge([own], "read", save / "a.txt") and not judge([own], "write", save / "b.txt")
+    assert judge([own], "read", docs / "a.txt") and judge([{"paths.only": []}], "read", save / "a.txt")
+    assert judge([own, {"paths.only": [str(docs)]}], "read", save / "a.txt")
+    assert judge([own, {"paths.never": [str(save)]}], "read", save / "a.txt")

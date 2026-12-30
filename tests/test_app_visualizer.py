@@ -164,7 +164,7 @@ def test_an_agent_with_a_link_still_needs_the_switch(world, process_attempts, na
 
 
 @contextmanager
-def prepared(w, monkeypatch):
+def prepared(w, monkeypatch, caller=""):
     """Build its real mount plan and overlay, without starting any processes."""
     monkeypatch.setattr(box, "check", lambda: "/usr/bin/agy")
     monkeypatch.setattr(box, "_sweep", lambda *_: None)
@@ -173,12 +173,16 @@ def prepared(w, monkeypatch):
     auth.write_text("scratch sign-in")
     # No character devices are needed to test the write mounts and the saver.
     monkeypatch.setattr(box, "mask", lambda *_: None)
-    a = launch(w, DRAW)
+    if caller:                      # what lets it ask is test_app_anyway.py's
+        real = runtime.app_launch_check
+        monkeypatch.setattr(runtime, "app_launch_check",
+                            lambda i, f, c, ad, cfg=None: real(i, f, "=person", ad))
+    a = launch(w, DRAW, caller or "=person")
     assert not a.app_refusal()
-    place = box.Place(DRAW)
+    place = box.Place(DRAW, caller)
     assert place.take()
     try:
-        made = box.prepare(a._focus.spec, a._focus.agent, a._rule_sets(), place)
+        made = box.prepare(a._focus.spec, a._focus.agent, a._rule_sets(), place, "g")
         try:
             yield a, made
         finally:
@@ -198,7 +202,7 @@ def test_only_the_picked_folder_is_writable_and_saved(world, monkeypatch):
         rules = apprules.Judge(a._rule_sets(), box._Ctx(a._focus.spec, box.WORK, "write", folder))
         for elsewhere in (w.picked, w.home / "Documents"):
             path = str(elsewhere / "chart.svg")
-            assert rules("write", [path]) == "it may write only in the folder you picked"
+            assert rules("write", [path]) == apprules.OUTSIDE
             # A staged copy aimed at a different folder is also refused.
             (upper / "chart.svg").write_bytes(SVG)
             saver = box._Saver(made.judge, made.made)
@@ -208,6 +212,99 @@ def test_only_the_picked_folder_is_writable_and_saved(world, monkeypatch):
         assert not rules("write", [str(chosen / "chart.svg")])
         assert made.collect() == ([str(chosen / "chart.svg")], [], [])
         assert (chosen / "chart.svg").read_bytes() == SVG
+
+
+# --- "Look in" (the person's yes of 2026-12-29) --------------------------------------------------------
+
+ASKERS = ["", "theo"]
+
+
+def readable(made):
+    """The folders its box may only read, by the made-up home's own names."""
+    argv = json.loads(open(made.argv[-1], encoding="utf-8").read())["argv"]
+    return [os.path.relpath(argv[i + 1], os.path.expanduser("~"))
+            for i, a in enumerate(argv) if a == "--ro-overlay"]
+
+
+def judged(a, kind, path):
+    return apprules.Judge(a._rule_sets(), box._Ctx(a._focus.spec, box.WORK, kind, str(path)))(
+        kind, [str(path)])
+
+
+@pytest.fixture
+def notes(world):
+    (world.home / "Documents/plans/private").mkdir(parents=True)
+    for f in ("plans/a.txt", "plans/private/b.txt", "other.txt"):
+        (world.home / "Documents" / f).write_text("x")
+    return world.home / "Documents"
+
+
+@pytest.mark.parametrize("caller", ASKERS)
+def test_look_in_starts_empty_and_that_is_its_save_folder_alone(world, notes, monkeypatch, caller):
+    """Mutation: an empty list read as no rule at all."""
+    assert w2.choices(world, DRAW).values["lookIn"] == []
+    with prepared(world, monkeypatch, caller) as (a, made):
+        assert readable(made) == [] and [f for f, _ in made.saves] == [str(world.picked)]
+        for path in (notes / "other.txt", world.home / "Pictures/x.png", "/etc/hostname"):
+            assert judged(a, "read", path), path
+        (world.picked / "mine.txt").write_text("x")
+        assert not judged(a, "read", world.picked / "mine.txt")
+        assert not judged(a, "write", world.picked / "new.svg")
+
+
+@pytest.mark.parametrize("caller", ASKERS)
+def test_a_folder_is_added_with_a_second_yes_and_read_by_every_turn(world, notes, monkeypatch, caller):
+    first = w2.ask(world, DRAW, "set", rev=w2.choices(world, DRAW).rev,
+                   values={"lookIn": ["~/Documents/plans"]})
+    assert first["ok"] is False and first["code"] == "loosens"
+    assert w2.choices(world, DRAW).values["lookIn"] == []
+    assert choose(world, lookIn=["~/Documents/plans"])["ok"]
+    with prepared(world, monkeypatch, caller) as (a, made):
+        assert readable(made) == ["Documents/plans"]
+        assert not judged(a, "read", notes / "plans/a.txt")
+        assert judged(a, "read", notes / "other.txt")
+        assert judged(a, "write", notes / "plans/a.txt"), "read, never written"
+        assert not judged(a, "write", world.picked / "new.svg")
+    less = w2.ask(world, DRAW, "set", rev=w2.choices(world, DRAW).rev, values={"lookIn": []})
+    assert less["ok"], "taking one away asks nothing"
+
+
+@pytest.mark.parametrize("caller", ASKERS)
+def test_never_touch_wins_over_look_in(world, notes, monkeypatch, caller):
+    assert choose(world, lookIn=["~/Documents/plans"])["ok"]
+    w2.write(world, neverTouch=["~/Documents/plans/private"])
+    hidden = []
+    real = box.survey
+    monkeypatch.setattr(box, "survey", lambda *a: hidden.append(real(*a)) or hidden[-1])
+    with prepared(world, monkeypatch, caller) as (a, made):
+        assert ["private"] in hidden
+        assert judged(a, "read", notes / "plans/private/b.txt")
+    w2.write(world, neverTouch=["~/Documents"])
+    with pytest.raises(box.Refused, match="can't be in its closed box"):
+        with prepared(world, monkeypatch, caller):
+            pass
+
+
+@pytest.mark.parametrize("folder, why", [("~", "too much"), ("/", "too much"), ("/etc", "system's")])
+def test_look_in_is_never_everywhere(world, monkeypatch, folder, why):
+    got = choose(world, lookIn=[folder])
+    if got["ok"]:
+        with pytest.raises(box.Refused, match=why):
+            with prepared(world, monkeypatch):
+                pass
+
+
+def test_look_in_changed_outside_the_page_is_looser_than_confirmed():
+    import hold
+    assert hold._looser("paths.only", [], ["~/Documents"])
+    assert not hold._looser("paths.only", ["~/Documents"], [])
+
+
+def test_the_agent_and_the_page_say_what_look_in_means(world):
+    part = appsettings.rule_parts(w2.agent_now(world, DRAW).page)["paths.only"]
+    assert part["label"] == "Look in" and "goes to Google" in part["help"]
+    assert "- Look in: none" in launch(world, DRAW).with_preamble("draw") \
+        or "- Look in: none" in runtime.Config().agent_by_id(DRAW)["instructions"]
 
 
 @pytest.fixture
@@ -239,7 +336,7 @@ def test_write_and_open_refuse_a_link_outside_the_picked_folder(world, viewer, m
     link.symlink_to(outside, target_is_directory=True)
     target = link / real.name
     with prepared(w, monkeypatch) as (_, made):
-        assert "only in the folder you picked" in made.judge.write(str(target))
+        assert apprules.OUTSIDE in made.judge.write(str(target))
         _, upper = made.saves[0]
         (upper / "link").mkdir()
         (upper / "link" / real.name).write_bytes(b"different")

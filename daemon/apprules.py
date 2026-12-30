@@ -279,7 +279,11 @@ class Judge:
         self.mounts: "list | None" = None
         self.until = time.monotonic() + budget_s
         self.never = [self._entry(p) for r in self.sets for p in r.get("paths.never", ())]
-        self.only = [[self._entry(p) for p in r["paths.only"]] for r in self.sets if "paths.only" in r]
+        # The one folder the person picked for it to write in is a place of its
+        # own beside those it may look in: an empty list leaves it that one.
+        self.only = [[self._entry(p) for p in (*r["paths.only"], *(
+            [r["paths.write"]] if "paths.write" in r else ()))]
+                     for r in self.sets if "paths.only" in r]
         self.write = [self._entry(r["paths.write"]) for r in self.sets if "paths.write" in r]
         self.own = [self._entry(p) for p in _own_folders(ctx.spec, self.cwd)] if self.only else []
 
