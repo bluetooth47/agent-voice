@@ -8,7 +8,7 @@ files or its saved choices. The manifest is the most it may ever do; a setting c
 only narrow that.
 
 **Its settings file holds no code, commands, web addresses to load, colours, sizes
-or positions.** A button does one of the few things Agent Voice knows how to do.
+or positions.**
 
 **The program it runs on decides what is held:**
 
@@ -22,12 +22,13 @@ or positions.** A button does one of the few things Agent Voice knows how to do.
 | Finding files, watching, notes, desktop, browser, tool servers | yes | no | |
 
 Suggest Claude Code unless the person wants a Google model. On Antigravity it can also
-send what it reads out through Google; the person is shown that before approving.
+send what it reads out through Google; the person is shown that before approving. There too
+it can't be changed by talking, `read` with no "Look in" rule (`paths.only`) reads only its own
+folders, and a picture asked as PNG may be a JPEG; a WebP one is saved, not opened.
 It runs only on the one version of Claude Code it was tested with.
 
 **Only one agent may have the `index` tool for now** (the one that finds files by name or
-by the words in them). With two, each finds only what *both* are allowed to see: give a
-second one "Look in: Pictures" and the first may find nothing at all. If another agent there
+by the words in them). With two, each finds only what *both* may see. If another agent there
 has it already, approved or not, leave `index` out and let yours ask that agent, through `asks`. The
 check says so when it sees two.
 
@@ -36,7 +37,7 @@ drives. Searches match whole words as they are written.
 
 **`read` opens a file it is given the path of.** It doesn't look for files, and it can't see what is
 in a folder. An agent whose job is "go through everything in this folder" has two ways: ask
-the agent that has the index (it gives a few paths at a time, not a whole folder), or work from one file
+the agent that has the index (a few paths at a time), or work from one file
 that lists their paths, kept by the person. If the names can be told beforehand (`week-01.md`, `week-02.md`), it can also just try them. Say which, and
 what it will miss.
 
@@ -54,7 +55,7 @@ done elsewhere.
 **It remembers the chat while the person is talking to it,** so it can ask a question and wait for the answer.
 What it must know next week it has to save.
 
-**It can't be made quicker, cheaper or cleverer than its model.** Small model, narrow job.
+**It can't be made quicker, cheaper or cleverer than its model.**
 It has no timer of its own: a schedule on its page is only told to it, and nothing
 starts it at that hour.
 
@@ -64,5 +65,4 @@ agent that was asked by an application agent can't ask a third.
 
 **When it asks another** (`asks`), that needs no link on the Crew map when the person started it. The
 other one has to be installed and approved, and answers within its own rules *and* those of
-the one asking: with "Look only in Recipes" on yours, it is told of nothing outside Recipes. It answers
-as it is set up to: if its page says "Most answers: 3", yours gets three.
+the one asking: with "Look only in Recipes" on yours, it is told of nothing else. Its own page holds too.
