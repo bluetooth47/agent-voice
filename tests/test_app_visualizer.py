@@ -53,9 +53,6 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "RUNTIME_DIR", tmp_path / "run")
     monkeypatch.setattr(box, "why_not", lambda: "")
     monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
-    skill = tmp_path / "claude/skills/sample-design"
-    skill.mkdir()
-    (skill / "SKILL.md").write_text("---\nname: sample-design\ndescription: d\n---\nUse clear labels.\n")
     w.fp = {}
     for name in (DRAW, WEB):
         shutil.copytree(EXAMPLES / name, w.root / name)
@@ -759,3 +756,30 @@ def test_claude_refreshes_the_theme_on_the_same_process(world, theme_file, monke
                      for line in proc.stdin.getvalue().splitlines()]
     assert first == THEME_HEAD + "- background: #123aBc\n- text: #dEF456\n\ndraw it"
     assert second == THEME_HEAD + "- background: #000001\n- text: #dEF456\n\ndraw it again"
+
+
+def test_shipped_visualizer_can_be_approved_without_any_installed_skills(tmp_path, monkeypatch):
+    w = w2.make(tmp_path, monkeypatch)
+    shutil.copytree(EXAMPLES / DRAW, w.root / DRAW)
+    monkeypatch.setattr(runtime, "kernel_refusal", lambda: "")
+    monkeypatch.setattr(box, "why_not", lambda: "")
+    monkeypatch.setattr("adapters.antigravity.installed", lambda _: True)
+    assert not list((tmp_path / "claude" / "skills").iterdir())
+    started = w2.ask(w, DRAW, "start")
+    assert started["ok"], started
+    fingerprint = w2.approve(w, DRAW, program="agy", level="ask")
+    got = runtime.app_launch_check(DRAW, fingerprint, "=person", Antigravity)
+    assert got.why == "" and w2.agent_now(w, DRAW).skills == []
+
+def test_visualizer_can_name_a_persons_installed_design_skill(world):
+    skill = world.tmp / "claude" / "skills" / "my-design"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: my-design\ndescription: Layout guide\n---\nPrefer clear labels.\n")
+    w2.put(world, DRAW, skills=[{"name": "my-design", "from": "installed"}])
+    now = w2.agent_now(world, DRAW)
+    assert now.ok and not now.approved
+    assert w2.ask(world, DRAW, "start")["ok"]
+    fingerprint = w2.approve(world, DRAW, program="agy", level="ask")
+    got = runtime.app_launch_check(DRAW, fingerprint, "=person", Antigravity)
+    assert got.why == ""
+    assert [skill.name for skill in w2.agent_now(world, DRAW).skills] == ["my-design"]

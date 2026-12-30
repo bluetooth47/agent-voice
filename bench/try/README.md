@@ -44,8 +44,7 @@ Both are in the box's `notices.log` too.
 
 **Antigravity.** Visualizer and Web agent run on it. Its Google sign-in is never brought in, and there is
 no systemd to make its closed box with, so their pages, approval and settings work and they can't
-answer; the window says so when one is asked. Visualizer names a skill that is a placeholder: the box
-has a made-up one (`skills/sample-design`), or it could not be approved.
+answer; the window says so when one is asked. The box includes `sample-design` for trying the Visualizer with an optional design skill.
 
 **What stands in for something** (`bin/`, `lib/`): the microphone, wake word and transcription do nothing;
 `systemctl` starts and stops only the box's daemon; `systemd-run` starts only the index's helper, in the

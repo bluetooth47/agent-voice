@@ -69,19 +69,15 @@ yet and where to make one; the popup looks as before.
          ~/.config/agentvoice/app-agents/
    ```
 
-   Fit two of them to this machine before checking:
+   Approve the Visualizer as shipped. To try it with your own installed
+   design skill, add `"skills": [{"name": "<your skill>", "from": "installed"}]`
+   to its `manifest.json`, then approve the changes on Application Agents.
 
-   - **The visualizer's skill.** Its manifest names the skill
-     `sample-design`, a placeholder. Before approving, put there the name
-     of a skill of your own that is installed for Claude Code (one for
-     layout, colour or wording suits its instructions). If you have none,
-     remove its `skills` entry and the line of its `instructions.md` about
-     a design skill.
-   - **The file agent's folders.** It searches `~/Documents` and
-     `~/Projects`, first reads `~/Documents/INDEX.md` if you keep such a
-     list of what each folder is for, and may change that one file. If your
-     files or your list are elsewhere, change those paths in its
-     `manifest.json` and `instructions.md`.
+   **The file agent's folders.** It searches `~/Documents` and
+   `~/Projects`, first reads `~/Documents/INDEX.md` if you keep such a
+   list of what each folder is for, and may change that one file. If your
+   files or your list are elsewhere, change those paths in its
+   `manifest.json` and `instructions.md`.
 
    Then check each:
 

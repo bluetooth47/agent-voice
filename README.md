@@ -236,7 +236,7 @@ plugin, as folders in [docs/app-agents/examples](docs/app-agents/examples):
 | File agent | Finds where a file or folder is, and says why it matched. It is told not to read out what is in it. | Claude Code |
 | Notes helper | Finds, sorts and tidies the notes your agents share, and says what changed. | Claude Code |
 | Watcher | Watches a chat, program, file or window and tells you when it finishes, gets stuck, needs your answer or errors. | Claude Code |
-| Visualizer | Turns what you give it into a diagram or chart, saved as a picture file, and opens it. It reads only its save folder and the folders you add under "Look in" (none at first); what it reads there goes to Google. It needs a skill named `sample-design`. Say "picture agent". | Antigravity |
+| Visualizer | Turns what you give it into a diagram or chart, saved as a picture file, and opens it. It reads only its save folder and the folders you add under "Look in" (none at first); what it reads there goes to Google. To use your own design skill, add it under `skills` in `manifest.json` and approve the Visualizer again. Say "picture agent". | Antigravity |
 | Web agent | Looks things up on the web and answers briefly, with its sources and how sure it is. | Antigravity |
 
 To use one, copy its folder into `~/.config/agentvoice/app-agents/` and approve
