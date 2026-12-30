@@ -124,7 +124,9 @@ var ENTRIES = [
 {"field": "listen", "label": "Listen for its wake phrase", "page": "agents", "tab": "setup", "anchor": "agent-listen", "words": "listen wake phrase voice silent mute agent"},
 {"key": "voiceAgents", "label": "Add an agent", "page": "agents", "anchor": "addAgent", "words": "new agent add more agents another"},
 
-{"key": "appAgentApprovals", "label": "Application agents", "page": "appagents", "anchor": "appAgentApprovals", "words": "application agents approvals manifests approve listen model"},
+{"key": "appAgentApprovals", "label": "Application agents", "page": "appagents", "anchor": "appAgentApprovals", "words": "application agents approve approval listen wake model permission access revoke remove"},
+{"action": "appAgentMake", "label": "Make an application agent", "page": "appagents", "anchor": "makeOne", "words": "new add create make one application agent skill"},
+{"action": "appWakeCheck", "label": "Check the wake phrases", "page": "appagents", "anchor": "wakeCheckButton", "when": "there are application agents", "words": "wake phrase sound alike test check application agents"},
 
 {"key": "mainTools", "field": "tools", "label": "Tools", "page": "agents", "tab": "tools", "anchor": "toolsTab", "words": "tools mcp servers desktop browser cli switches"},
 {"key": "mainSkillsOff", "field": "skillsOff", "label": "Skills", "page": "agents", "tab": "tools", "anchor": "skillsHeading", "words": "skills switch off unused"},
@@ -231,10 +233,63 @@ var TAB_LABELS = { "all": "All", "tools": "Tools & skills", "advanced": "Advance
                    "setup": "Setup", "personality": "Personality", "notes": "Notes", "chats": "Chats",
                    "rules": "Rules", "skills": "Skills", "preview": "Preview" }
 
+// The application agents' own results, from the list the page itself reads
+// (`agentvoice app list --json --page`): each agent, what its Access holds,
+// and every part its settings file draws. All its words are a manifest's:
+// they are matched and drawn as plain text and go nowhere else.
+var APP_ACCESS = [
+{"label": "Listen for its wake phrase", "anchor": "applisten:", "words": "listen wake phrase voice silent"},
+{"label": "Runs on, model and effort", "anchor": "appmodel:", "words": "program backend model effort thinking"},
+{"label": "Permission", "anchor": "applevel:", "words": "permission level trust ask edits trusted"},
+{"label": "Who may ask it", "anchor": "applinks:", "words": "links crew map who can use it"},
+{"label": "Revoke its approval", "anchor": "revoke:", "words": "revoke approval take back stop"},
+{"label": "Remove it", "anchor": "remove:", "words": "remove delete uninstall"}
+]
+
+function appEntries(rows) {
+  var out = []
+  var list = rows || []
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i] || {}
+    var id = String(a.id || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) continue
+    var name = plainWords(a.name) || id
+    out.push({ id: id, name: name, label: name, anchor: "app:" + id, tab: "", section: "",
+               when: "", words: "application agent approve approval about " + plainWords(a.wakePhrase) })
+    if (a.state === "refused") continue
+    for (var k = 0; k < APP_ACCESS.length; k++) {
+      var f = APP_ACCESS[k]
+      out.push({ id: id, name: name, label: f.label, anchor: f.anchor + id, tab: "access", section: "Access",
+                 when: a.state === "approved" ? "" : "it is approved", words: f.words })
+    }
+    var sections = a.settings && a.settings.page ? a.settings.page.sections : []
+    for (var n = 0; sections && n < sections.length; n++) {
+      var box = sections[n] || {}
+      var parts = box.parts || []
+      // A box that is for one watch shows once a watch is picked.
+      var perItem = box["for"] !== undefined
+      for (var m = 0; m < parts.length; m++) {
+        var p = parts[m] || {}
+        var label = plainWords(p.label) || plainWords(box.title)
+        if (typeof p.key !== "string" || p.key === "" || label === "") continue
+        var needs = ""
+        if (typeof p.needs === "string")
+          for (var q = 0; q < parts.length; q++) if (parts[q].key === p.needs) needs = plainWords(parts[q].label)
+        out.push({ id: id, name: name, label: label, anchor: "part:" + p.key, tab: "", section: plainWords(box.title),
+                   when: perItem ? "one of its watches is picked" : needs !== "" ? "“" + needs + "” is on" : "",
+                   words: plainWords(box.title) + " " + plainWords(p.help) })
+      }
+    }
+  }
+  return out
+}
+
+function plainWords(v) { return typeof v === "string" ? v.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 120) : "" }
+
 // Every result there could be: an entry per setting, the agent ones once per
 // agent, and each page by its own name. `pages` is Settings.pages
 // ([{id, label}]); `agents` is [{id, label}], the main agent first as "main".
-function candidates(pages, agents) {
+function candidates(pages, agents, apps) {
   var out = []
   function add(e, agent, agentLabel, order, at) {
     var page = String(e.page)
@@ -263,6 +318,16 @@ function candidates(pages, agents) {
       add(e, e.agent || "", e.agent === "main" && agents.length > 0 ? agents[0].label : "", i)
     }
   }
+  var mine = appEntries(apps)
+  for (var x = 0; x < mine.length; x++) {
+    var m = mine[x]
+    var where = [pageLabel(pages, "appagents"), m.name]
+    if (m.section) where.push(m.section)
+    out.push({ label: m.label, page: "appagents", agent: m.id, tab: m.tab, anchor: m.anchor, when: m.when,
+               key: "", kind: "setting", path: where.join(" › "), order: ENTRIES.length + x,
+               labelWords: wordsOf(m.label), synonyms: wordsOf(m.words), keyNorm: "",
+               agentWords: wordsOf(m.name), pageWords: wordsOf(pageLabel(pages, "appagents")) })
+  }
   for (var p = 0; p < pages.length; p++) {
     out.push({ label: String(pages[p].label), page: String(pages[p].id), agent: "", tab: "",
                anchor: "", when: "", key: "", kind: "page", path: "Page", order: -1,
@@ -274,11 +339,11 @@ function candidates(pages, agents) {
 
 // The best `limit` results for `query`, best first. Every word of the query
 // must fit somewhere; a label that starts with the whole query comes first.
-function search(query, pages, agents, limit) {
+function search(query, pages, agents, limit, apps) {
   var q = wordsOf(query)
   if (q.length === 0) return []
   var whole = norm(query)
-  var all = candidates(pages || [], agents || [])
+  var all = candidates(pages || [], agents || [], apps || [])
   var scored = []
   for (var i = 0; i < all.length; i++) {
     var c = all[i]

@@ -1934,7 +1934,7 @@ Item {
     revealWhere = whereNow()
     revealTimer.restart()
   }
-  function whereNow() { return [detailsTab, detailsAgent, communalTab].join("/") }
+  function whereNow() { return [detailsTab, detailsAgent, communalTab, appAgent].join("/") }
   // Whether an endpoint answers for this agent ("main", "" or an id).
   function onEndpoint(id) {
     if (id === "" || id === "main") return mainOnEndpoint
@@ -1986,6 +1986,12 @@ Item {
     var scope = top
     if (top && String(r.page) === "agents" && String(r.agent || "") !== "")
       scope = findNamed(top, "agent-" + String(r.agent))
+    // An application agent's: only inside the block drawn for it, and only
+    // once the page has read its list, which can take a few seconds.
+    if (top && String(r.page) === "appagents" && String(r.agent || "") !== "") {
+      scope = findNamed(top, "app-agent-" + String(r.agent))
+      if (!scope && ++revealTries < 60) { revealTimer.restart(); return }
+    }
     var target = scope ? findNamed(scope, String(r.anchor)) : null
     // An agent's On switch is on its roster card.
     if (!target && scope !== top) {

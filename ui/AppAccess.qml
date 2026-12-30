@@ -151,6 +151,7 @@ Card {
       }
     }
     AppField {
+      objectName: "applinks:" + card.aid
       s: card.s
       label: "Who may ask it"
       AppLinks { page: card.page; a: card.a }
