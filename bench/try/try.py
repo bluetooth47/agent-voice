@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""Try the settings pages and an application agent on copies.
+"""Try the settings pages and the application agents on copies.
 
     bench/try/try.py          open a window with this branch running in it
     bench/try/try.py --agent FOLDER    the same, with your draft of an agent waiting there too
@@ -48,6 +48,8 @@ TEST_PREFIX = "voice-try-test."
 #: nothing written down in there can name a real place.
 HOME = "/home/try"
 SIGN_IN_MIN = 60
+#: The agents that wait there for approval.
+AGENTS = ("file-agent", "watcher", "notes-helper", "visualizer", "web-agent")
 ETC = ("ca-certificates", "ssl", "fonts", "hosts", "nsswitch.conf", "localtime", "locale.conf",
        "ld.so.cache", "ld.so.conf", "ld.so.conf.d", "xdg", "mime.types", "pki")
 
@@ -325,8 +327,11 @@ def lay_out(root, draft=None, mine=False):
     # does not know and will not start an application agent with.
     (home / ".local/bin/claude").symlink_to("/usr/lib/claude-code/claude")
     (home / ".config/omarchy/plugins/duaneoca.agentvoice").symlink_to(inside)
-    for name in ("file-agent", "watcher"):
+    for name in AGENTS:
         shutil.copytree(app / "docs/app-agents/examples" / name, home / ".config/agentvoice/app-agents" / name)
+    # Visualizer names a skill that is a placeholder, and is refused without one:
+    # a made-up one, where a program's own skills are looked for.
+    shutil.copytree(HERE / "skills", home / ".agents/skills")
     if draft is not None:
         # In place of the example when it is a new version of it. A link is copied
         # as one, and Agent Voice refuses it there.
