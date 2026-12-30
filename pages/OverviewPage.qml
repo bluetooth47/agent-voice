@@ -73,9 +73,27 @@ Column {
       }
     }
   }
+  property var appReport: null
+  Process {
+    id: appReader
+    property bool launched: false
+    command: ["agentvoice", "app", "list", "--json"]
+    onStarted: launched = true
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var d = JSON.parse(String(text).trim().split("\n").pop())
+          page.appReport = d && Array.isArray(d.agents) ? d : null
+        } catch (e) { page.appReport = null }
+      }
+    }
+    onExited: function(code) { if (code !== 0) page.appReport = null }
+    onRunningChanged: if (!running && !launched) page.appReport = null
+  }
   function readStats() {
     if (!statsReader.running) { statsReader.launched = false; statsReader.running = true }
     if (!lastReader.running) lastReader.running = true
+    if (!appReader.running) { appReader.launched = false; appReader.running = true }
   }
   Component.onCompleted: readStats()
   // Rejections and the memory move without a turn ending, so a slow clock
@@ -121,11 +139,18 @@ Column {
   // An agent's name for a count, by the id stats.py keeps.
   function labelFor(id) {
     if (id === "main") return page.s.mainLabel
+    if (id === "guide") return "Guide"
     for (var i = 0; i < page.s.voiceAgents.length; i++) {
       var a = page.s.voiceAgents[i]
       if (page.s.agentId(a) === id) return page.s.agentLabel(a) || id
     }
-    return id + " (removed)"
+    var report = page.appReport
+    if (report) {
+      var found = report.agents.find(function(a) { return a && a.id === id })
+      if (found) return found.name || id
+      if (report.readable === true) return id + " (removed)"
+    }
+    return id
   }
   function perAgent(turns) {
     var ids = Object.keys(turns || {}).sort(function(a, b) { return turns[b] - turns[a] })

@@ -2645,7 +2645,7 @@ Column {
     }
     Text {
       width: parent.width
-      visible: page.ids.length < 2
+      visible: page.ids.length + page.appIds.length < 2 && page.selectedLink() === null
       wrapMode: Text.WordWrap
       textFormat: Text.PlainText
       text: "There is only one agent, so there is nobody to link it to. Add another on the Agents page."
@@ -2785,6 +2785,7 @@ Column {
         spacing: Style.space(8)
         ActionButton {
           readonly property bool there: linkInspector.from !== "" && page.linkOf(linkInspector.to, linkInspector.from) !== null
+          visible: there || (linkInspector.from !== "" && !page.isAppLike(linkInspector.to))
           text: there ? "Go to " + page.labelOf(linkInspector.to) + " → " + page.labelOf(linkInspector.from) : "Also allow the reverse"
           bordered: true
           focusable: true

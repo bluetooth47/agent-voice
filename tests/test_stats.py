@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from test_agents_page import needs_node
+
 import paths
 import stats
 
@@ -787,3 +789,23 @@ def test_a_turn_that_fails_counts_no_answer(daemon):
     _speaker_with_a_clock(daemon)
     daemon.answer("hi", {"transcript": "x"}, clock={"kind": "wake", "turn": T()})
     assert stats.summary(1)["range"]["answered"]["claude"] == 0
+
+
+@needs_node
+def test_overview_labels_apps_and_guide_without_guessing_what_was_removed():
+    from qml_scan import ROOT
+    from test_agents_page import function_source, run_js
+
+    source = ROOT / "pages" / "OverviewPage.qml"
+    got = run_js("""
+var page = {s: {mainLabel: "Main", voiceAgents: [{id: "sora", name: "Sora"}],
+                agentId: a => a.id, agentLabel: a => a.name}, appReport: null}
+""" + function_source(source, "labelFor") + """
+var labels = [labelFor("files")]
+page.appReport = {readable: false, agents: []}
+labels.push(labelFor("files"))
+page.appReport = {readable: true, agents: [{id: "files", name: "File agent", state: "unapproved"}]}
+labels.push(...["main", "guide", "sora", "files", "gone"].map(labelFor))
+console.log(JSON.stringify(labels))
+""")
+    assert got == ["files", "files", "Main", "Guide", "Sora", "File agent", "gone (removed)"]

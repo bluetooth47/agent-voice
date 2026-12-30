@@ -2530,3 +2530,23 @@ def test_the_keys_run_of_the_crew_preview_makes_a_team_and_reaches_every_control
     for want in ('"team:" + nm', '"dot:team:" + nm', '"teamUp"', '"teamAddLinks"', '"agent:" + overlay.ids[1]', '"agent:" + overlay.ids[0]'):
         assert f"f.objectName === {want}" in t, want
     assert "Tab reaches" in t and "PREVIEW DONE" in t.split("property var keySteps")[1]
+
+
+@needs_node
+def test_link_inspector_only_offers_reverse_for_voice_agents():
+    src = PAGE.read_text()
+    button = src.split('readonly property bool there: linkInspector.from', 1)[1].split("onClicked:", 1)[0]
+    show = re.search(r"\bvisible: (.+)", button)
+    assert show, "the reverse control is always drawn"
+    nobody = re.search(r'visible: (.*)\n[^\n]*\n[^\n]*\n\s*text: "There is only one agent', src).group(1)
+    got = page_js(f"""
+        function offered(to, there) {{
+            var linkInspector = {{from: "main", to: to}};
+            return {show.group(1)};
+        }}
+        page.ids = ["main"];
+        page.selectedLink = () => null;
+        return [offered("files", false), offered("web", false),
+                offered("sora", false), offered("sora", true), {nobody}];
+        """, [], [], apps=PAGE_APPS, held=PAGE_HELD)
+    assert got == [False, False, True, True, False]
