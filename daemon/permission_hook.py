@@ -3360,7 +3360,7 @@ def shared_refusal(tool_name, tool_input, cwd=None) -> str:
         from runtime import Config
         never, why = Config().never_touch()
         if why:
-            return f"the shared “Never touch” list can't be used ({why})" if kind else ""
+            return f"the shared “Never touch” list can't be used ({why})"
         if not never:
             return ""
         import apprules

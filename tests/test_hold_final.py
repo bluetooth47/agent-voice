@@ -90,3 +90,35 @@ def test_h4_an_agent_removed_on_the_page_stays_quarantined_until_that_list_says_
     assert "quarantine:theo" in hold.load()["grants"] and "agent:theo" not in hold.load()["grants"]
     save(world, crewQuarantine=[], voiceAgents=before)
     assert hold.load()["grants"].get("quarantine:theo") is None and waiting() == []
+
+
+# --- H6: the shared list, when it can't be told -------------------------------------------------------
+
+@pytest.mark.parametrize("how", ["a wrong mode", "damaged", "set aside"])
+def test_h6_an_emptied_list_is_not_empty_while_the_record_cannot_be_used(world, how):
+    save(world, neverTouch=["~/Documents/taxes"])
+    looks()
+    h.write(world, neverTouch=[])
+    assert runtime.Config().never_touch() == (["~/Documents/taxes"], "")
+    f = hold.folder() / "record.json"
+    os.chmod(f, 0o644) if how == "a wrong mode" else f.write_text("{")
+    if how == "set aside":
+        looks()
+        assert not f.exists()
+    got, why = runtime.Config().never_touch()
+    assert got == [] and why
+    assert permission_hook.shared_refusal("Read", {"file_path": str(world.home / "x")}, "/")
+    if how == "set aside":              # until the person has confirmed again
+        assert confirm()["ok"] and runtime.Config().never_touch() == ([], "")
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("Read", {"file_path": "{p}"}), ("Bash", {"command": "cat {p}"}), ("Monitor", {"command": "cat {p}"}),
+    ("SomethingNew", {"file_path": "{p}"}), ("SomethingNew", {"what": "{p}"})])
+def test_h6_a_list_that_cannot_be_read_refuses_whatever_names_a_place(world, tool, args):
+    p = str(world.home / "Documents/taxes/w2.txt")
+    args = {k: v.format(p=p) for k, v in args.items()}
+    assert permission_hook.shared_refusal(tool, args, str(world.home)) == ""
+    h.write(world, neverTouch="bad")
+    assert "can't be used" in permission_hook.shared_refusal(tool, args, str(world.home))
+    assert permission_hook.shared_refusal("WebSearch", {"query": "x"}, str(world.home)) == ""

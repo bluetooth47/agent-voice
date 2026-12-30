@@ -535,14 +535,27 @@ def _gone(was: list, entries: list) -> list:
     return out
 
 
+def _names(where: Path) -> list[str]:
+    try:
+        return os.listdir(where)
+    except FileNotFoundError:
+        return []
+
+
 def shared(entries) -> tuple[list | None, list]:
     """(the shared "never touch" list that counts, the entries that went from
-    it unconfirmed, which still count). None: the setting is no list, so
-    nothing can be told. With no record, what went cannot be known; the page
-    says the record is gone."""
+    it unconfirmed, which still count). None: the setting is no list, or the
+    record can't be used (or was set aside for that, with no new one yet), so
+    nothing can be told. With no record at all, what went cannot be known; the
+    page says the record is gone."""
     if not isinstance(entries, list) or not all(isinstance(p, str) for p in entries):
         return None, []
-    record = _recorded()
+    try:
+        record = load()
+        if record is None and any(n.startswith("record.json.bad-") for n in _names(folder())):
+            return None, []
+    except (Unreadable, OSError):
+        return None, []
     gone = _gone(record["never"], entries) if record and record["never"] else []
     return list(entries) + gone, gone
 
