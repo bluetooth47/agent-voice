@@ -614,6 +614,15 @@ def _acp_turns(world, monkeypatch):
     return turn, calls
 
 
+def test_antigravity_app_sessions_start_and_resume_without_mcp_servers(world, monkeypatch):
+    turn, calls = _acp_turns(world, monkeypatch)
+    turn(None)
+    turn("s1")
+    assert [(method, params["mcpServers"]) for method, params in calls
+            if method in ("session/new", "session/load")] == [
+        ("session/new", []), ("session/load", [])]
+
+
 def test_antigravity_refreshes_the_theme_in_each_prompt(world, monkeypatch):
     state = world.tmp / "desktop-state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
