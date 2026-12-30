@@ -208,6 +208,7 @@ def main(case, out, no_guard):
         if case in ("askers", "follow-up"):     # the daemon hands on the person's own chat; the box finds theirs
             sid = mine if caller == "=person" else None
             a.call_grant = "a new one" if len(said) == 6 else "allowed"
+            a.call_judge = lambda: ""
         for c in a.send(step, sid):
             sid = c.session_id or sid
             words += c.text or ""

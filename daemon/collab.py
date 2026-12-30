@@ -2870,8 +2870,16 @@ class Runtime:
             owed = (task.to, task.word) in self._chats_owed
         if off or at != task.let_at or owed:
             return False
-        side.call_grant = at
+        side.call_grant, side.call_judge = at, lambda: self._still_judged(task)
         return True
+
+    def _still_judged(self, task: Task) -> str:
+        """Why work under way on Antigravity may not go on, "" when it may: its
+        adapter asks before a box is made and before what was written in one
+        is saved. Stopped work is not judged: it is over."""
+        if task.state != "active":
+            return task.reason or "it was stopped"
+        return self._judged(task)[1]
 
     def _task_refusal(self, crew, task: Task, cfg=None) -> tuple[str, str]:
         """Everything the crew settings and the caller's level now say about
@@ -4197,6 +4205,8 @@ class Runtime:
                 if getattr(chunk, "error", None):
                     error = "error"
                     behind = behind and self._only_waited(chunk)
+                    if task.let_at and not gone[0]:
+                        gone = self._judged(task)[1:]   # why, where that is it
                     refused = refused or refusal_of(chunk.error)
                 if getattr(chunk, "done", False):
                     finished = True
@@ -4773,6 +4783,8 @@ class Runtime:
                     if getattr(chunk, "error", None):
                         error = "error"
                         behind = self._only_waited(chunk)
+                        if task.let_at and not gone[0]:
+                            gone = self._judged(task)[1:]   # why, where that is it
                         refused = refused or refusal_of(chunk.error)
                     if getattr(chunk, "done", False):
                         finished = True

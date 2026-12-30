@@ -157,11 +157,13 @@ class World:
                 return ""
         a = Other(cwd=self.cwd, named=agent)
         a.spoken, a.caller, a.call_grant = False, who, "allowed"
+        a.call_judge = lambda: ""
         return a
 
     def asked(self, word, steps, grant="allowed") -> tuple[dict, str]:
         """A turn for the caller `word`, as its launch would set it."""
         self.adapter.caller, self.adapter.call_grant = word, grant
+        self.adapter.call_judge = lambda: ""
         try:
             return self.turn(steps)
         finally:

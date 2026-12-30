@@ -391,6 +391,22 @@ class Antigravity(Adapter):
     #: the switch was confirmed, the link): set before a turn. A change of it
     #: starts a new chat, and none at all refuses the turn.
     call_grant: str = ""
+    #: Whether that caller may still ask it, all of it read now (its link,
+    #: quarantine, the switch and when it was set): why not, or "". Set with
+    #: call_grant. Asked before its box is made and before anything it
+    #: wrote is saved, since the daemon's own look comes only every so often.
+    call_judge = None
+
+    def _call_refusal(self) -> str:
+        """Why whoever asks may not any more, "" when they may, or it is the
+        person. What can't be judged is refused."""
+        if self.caller == PERSON:
+            return ""
+        try:
+            why = self.call_judge()
+            return why if isinstance(why, str) else "whether it may still be asked can't be told"
+        except Exception as e:          # noqa: BLE001 -- closed
+            return f"whether it may still be asked could not be checked ({type(e).__name__})"
 
     def _rule_sets(self) -> list:
         """Every set of rules this turn is held to: its own, its asker's, and
@@ -451,6 +467,9 @@ class Antigravity(Adapter):
                         why = self._refused(self.app_refusal())
                 self.has_place = True
                 if not why and not self._cancelled:
+                    why = self._call_refusal()
+                    why = why and f"nothing was started: {why}"
+                if not why and not self._cancelled:
                     box = agy_sandbox.prepare(self._focus.spec, self._focus.agent,
                                               self._rule_sets(), place, asked["grant"])
             except agy_sandbox.Refused as e:
@@ -481,8 +500,9 @@ class Antigravity(Adapter):
                                   "it wrote was saved")
             elif done is not None and not self._cancelled:
                 # The approval, the choices and the lists, read again: a turn
-                # can be long, and what it saves is held to what holds now.
-                why = self.app_refusal()
+                # can be long, and what it saves is held to what holds now. So is
+                # whether its asker may still ask it.
+                why = self.app_refusal() or self._call_refusal()
                 if why:
                     yield Chunk(error=self._refused(why, "nothing it wrote was saved: "))
                     return
