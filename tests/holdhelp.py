@@ -7,17 +7,22 @@ import os
 
 import app2help as h
 
+import appreport
 import appsettings
 import held_report
 import hold
 import runtime
 import tooldetect
+from adapters.claude_code import ClaudeCode
 
 LINK = {"from": "theo", "to": "main", "allow": ["ask", "delegate"], "askFirst": True}
 
 
 def make(tmp_path, monkeypatch):
     h.hold_everything(monkeypatch)
+    # A row's "ready" asks which Claude Code is here: never the machine's, which a
+    # CI runner lacks and whose "no answer" a whole worker would keep for a minute.
+    monkeypatch.setattr(appreport, "claude_version", lambda: ClaudeCode.APP_RECORDED_CLI)
     monkeypatch.setattr(hold, "_arriving", {})
     monkeypatch.setattr(hold, "_said_yes", {})
     w = h.make(tmp_path, monkeypatch)
@@ -84,7 +89,6 @@ def approve(w, agent, **over):
 
 
 def launch(w, agent):
-    from adapters.claude_code import ClaudeCode
     return runtime.app_launch_check(agent, h.fp(w, agent), "=person",
                                     ClaudeCode.__new__(ClaudeCode))
 

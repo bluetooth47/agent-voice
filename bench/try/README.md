@@ -1,8 +1,8 @@
 # The try-out
 
 `bench/try/try.py` opens one window with this checkout running in it, on copies:
-the Omarchy shell as installed, the daemon, the settings pages and File agent
-waiting for approval. Closing the window, Ctrl+C or `bench/try/try.py stop` ends
+the Omarchy shell as installed, the daemon, the settings pages and the five
+example agents waiting for approval, with a few made-up shared notes (`notes/`). Closing the window, Ctrl+C or `bench/try/try.py stop` ends
 it and removes everything it made. `--agent FOLDER` puts a draft of your own there
 too, waiting for approval in the copy.
 
@@ -41,6 +41,11 @@ terminal, on the same sign-in. None of it is part of Agent Voice, and it can app
 **Notices.** `notify-send` is the real one, on a session bus of the box's own, so a notice shows in the window as
 the shell shows it. `notify-phone` sends nothing: its exact text appears on a pretend phone at the bottom right.
 Both are in the box's `notices.log` too.
+
+**Antigravity.** Visualizer and Web agent run on it. Its Google sign-in is never brought in, and there is
+no systemd to make its closed box with, so their pages, approval and settings work and they can't
+answer; the window says so when one is asked. Visualizer names a skill that is a placeholder: the box
+has a made-up one (`skills/sample-design`), or it could not be approved.
 
 **What stands in for something** (`bin/`, `lib/`): the microphone, wake word and transcription do nothing;
 `systemctl` starts and stops only the box's daemon; `systemd-run` starts only the index's helper, in the

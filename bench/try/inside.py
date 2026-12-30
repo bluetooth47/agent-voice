@@ -3,6 +3,7 @@ as installed, and what systemd would do for the daemon. Ends with the shell."""
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -13,6 +14,10 @@ BOX = Path("/run/try-box")
 RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "agentvoice"
 VOICE = Path.home() / ".local/share/agentvoice"
 PAGE = '{"page": "appagents"}'
+#: The two that run on Antigravity, whose Google sign-in is never brought in.
+ON_GOOGLE = {"visualizer": "Visualizer", "web-agent": "Web agent"}
+CANT = ("It runs on Antigravity. This window brings in no Google sign-in and cannot make "
+        "its closed box.")
 
 
 def daemon():
@@ -25,6 +30,54 @@ def daemon():
              "--no-speak"],
             env=os.environ | {"PYTHONPATH": "/opt/try/lib"}, stdin=subprocess.DEVNULL,
             stdout=log, stderr=log)
+
+
+def notes():
+    """The made-up shared notes, written as the person's own would be."""
+    for note in sorted(Path("/opt/try/notes").glob("*.md")):
+        subprocess.run(["agentvoice", "agents", "notes", "communal", "write", note.stem],
+                       input=note.read_text(), text=True, stdout=subprocess.DEVNULL, check=True)
+
+
+def cannot_answer(history, done):
+    """Say in the window why one of them did not answer, once for each of its
+    turns that failed. Returns how much of the history has been read."""
+    try:
+        with open(history, "rb") as f:
+            f.seek(done)
+            lines = f.read().split(b"\n")[:-1]
+    except OSError:
+        return done
+    for line in lines:
+        done += len(line) + 1
+        try:
+            entry = json.loads(line)
+            name = ON_GOOGLE[entry["agent_id"]] if entry["error"] else ""
+        except (ValueError, KeyError, TypeError):
+            continue
+        if name:
+            subprocess.run(["notify-send", "-a", "Try-out", "-t", "20000",
+                            f"{name} can't answer in this window", CANT])
+    return done
+
+
+def not_sent(log, done):
+    """A typed line Agent Voice refused: it says so beside the microphone, which
+    this window hasn't got, so the window says it. Returns how much is read."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(done)
+            lines = f.read().split(b"\n")[:-1]
+    except OSError:
+        return done
+    for line in lines:
+        done += len(line) + 1
+        said = re.sub(r"\x1b\[[0-9;]*m", "", line.decode(errors="replace")).strip()
+        got = re.match(r"typed message for “(.+?)” not sent: (.+)", said)
+        if got:
+            subprocess.run(["notify-send", "-a", "Try-out", "-t", "20000",
+                            f"Not sent to {got[1]}", got[2]])
+    return done
 
 
 def end(proc):
@@ -56,6 +109,7 @@ def main():
     while not bus.exists() and time.monotonic() < until:
         time.sleep(0.02)
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    notes()
     service = daemon()
     with open(BOX / "shell.log", "wb") as log:
         desk = subprocess.Popen(["quickshell", "-n", "-p", "/usr/share/omarchy/shell"],
@@ -69,7 +123,7 @@ def main():
         subprocess.Popen(["quickshell", "-n", "-p", "/opt/try/play"], stdin=subprocess.DEVNULL,
                          env=os.environ | {"TRY_TEXT": str(size)},
                          stdout=log, stderr=log)
-    opened, done = False, set()
+    opened, done, told, read = False, set(), 0, 0
     asked = BOX / "service"
     while desk.poll() is None:
         if not opened and (RUN / "pid").exists() and shell("ping"):
@@ -82,6 +136,8 @@ def main():
                 done.add(typed.name)
                 agent, _, text = typed.read_text().partition(" ")
                 subprocess.run(["agentvoice", "type", agent], input=text, text=True)
+        told = cannot_answer(RUN / "history.jsonl", told)
+        read = not_sent(BOX / "daemon.log", read)
         # The on/off switch: what bin/systemctl was asked to do.
         try:
             want = asked.read_text().strip()

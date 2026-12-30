@@ -374,3 +374,59 @@ def test_sizes_that_make_no_sense_are_left_out(box, monkeypatch, tmp_path, odd):
         ".config/omarchy/shell.toml": odd, ".local/state/agentvoice/window.json":
         '{"version": 1, "width": "PRIVATE", "height": 1, "text": 1}'})
     assert ".config/omarchy/shell.toml" not in got and "PRIVATE" not in "".join(got.values())
+
+
+def _inside(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("try_inside", TRY / "inside.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    said = []
+    monkeypatch.setattr(mod.subprocess, "run", lambda argv, **kw: said.append((argv, kw)))
+    return mod, said
+
+
+def test_all_five_agents_wait_there_and_no_google_sign_in(box, tmp_path):
+    box.lay_out(tmp_path)
+    home = tmp_path / "home"
+    examples = {p.name for p in (ROOT / "docs/app-agents/examples").iterdir()}
+    assert {p.name for p in (home / ".config/agentvoice/app-agents").iterdir()} == examples
+    assert set(box.AGENTS) == examples
+    assert (home / ".agents/skills/sample-design/SKILL.md").is_file()
+    assert not (home / ".gemini").exists() and not list(home.rglob("antigravity-oauth*"))
+
+
+def test_the_made_up_notes_are_written_as_shared_notes(monkeypatch, tmp_path):
+    mod, said = _inside(monkeypatch, tmp_path)
+    monkeypatch.setattr(mod, "Path", lambda _: TRY / "notes")
+    mod.notes()
+    assert [argv[:5] for argv, _ in said] == [["agentvoice", "agents", "notes", "communal", "write"]] * 4
+    for argv, kw in said:
+        assert argv[5] in {p.stem for p in (TRY / "notes").iterdir()} and kw["input"] and kw["check"]
+
+
+def test_a_failed_turn_on_antigravity_says_why_once(monkeypatch, tmp_path):
+    mod, said = _inside(monkeypatch, tmp_path)
+    history = tmp_path / "history.jsonl"
+    assert mod.cannot_answer(history, 0) == 0
+    lines = [{"agent_id": "visualizer", "error": "auth"}, {"agent_id": "notes-helper", "error": "auth"},
+             {"agent_id": "web-agent", "error": ""}, {"agent_id": "web-agent", "error": "auth"}]
+    history.write_text("".join(json.dumps(e) + "\n" for e in lines) + "not json\n" + '{"agent_id": "vis')
+    done = mod.cannot_answer(history, 0)
+    assert [argv[5] for argv, _ in said] == ["Visualizer can't answer in this window",
+                                             "Web agent can't answer in this window"]
+    assert mod.cannot_answer(history, done) == done and len(said) == 2
+    with open(history, "a") as f:       # the half line, finished
+        f.write('ualizer", "error": "auth"}\n')
+    mod.cannot_answer(history, done)
+    assert len(said) == 3
+
+
+def test_a_refused_typed_line_is_said_in_the_window(monkeypatch, tmp_path):
+    mod, said = _inside(monkeypatch, tmp_path)
+    log = tmp_path / "daemon.log"
+    log.write_text("  \x1b[33mtyped message for “Notes helper” not sent: typing is off\x1b[0m\n"
+                   "  ⌨ typed\n")
+    done = mod.not_sent(log, 0)
+    assert [argv[5:] for argv, _ in said] == [["Not sent to Notes helper", "typing is off"]]
+    assert mod.not_sent(log, done) == done and len(said) == 1
