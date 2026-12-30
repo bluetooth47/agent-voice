@@ -36,7 +36,8 @@ None of these approves anything. There is no command that does.
   of them and it is unapproved until you approve again. A changed file stops the agent at
   its next step, not later.
 - **Its settings** are yours to change on its page once it is approved, or by talking to
-  it: it proposes, and you answer on screen. A setting marked "enforced" is a rule Agent Voice
+  it: it proposes, and you answer on screen. (One on Antigravity can't propose a
+  change; use its page.) A setting marked "enforced" is a rule Agent Voice
   holds it to; the others are only told to it. Loosening a rule asks a second time. Your
   choices are kept apart from its files, and an agent whose choices can't be read does not
   start.
