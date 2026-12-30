@@ -163,7 +163,9 @@ even if nothing malicious is ever hosted.
   anything is matched, counted or quoted -- again before the answer goes
   back. The chat files under `~/.local/share/agentvoice/chats/` hold every
   agent's chats. Below Trusted a Claude agent's direct read of them (Read)
-  is asked about, as another agent's folder is; a Claude agent at Trusted, and a Codex agent at any level (Codex has no
+  is asked about, as another agent's folder is; an application agent another
+  agent asked is refused them. A Claude voice agent at Trusted, and a Codex
+  agent at any level (Codex has no
   hook, and its read-only sandbox reads files), can read them with their
   own tools or a shell. What an agent then repeats in a chat that is shared
   is seen by whoever shares that chat. A way past the scope *through the
@@ -225,8 +227,9 @@ even if nothing malicious is ever hosted.
   place can be read at the second place. For an application agent the hook hands Claude Code the real path it judged; the
   file itself is not held, so something swapped on that path in that instant is
   opened instead. For a voice agent a link on the way could still be turned
-  between the check and the opening. An application agent with a shell or a
-  command-line tool does not start while the Communal list has an entry.
+  between the check and the opening. An
+  application agent of the second format with a shell or a command-line tool does
+  not start while the Communal list has an entry.
 - **This does not stop a determined agent at Trust everything.** It has a
   shell, which can read any file directly, and as far as this computer can tell
   it is you. It can reach Agent Voice's private folders and anything on those
@@ -235,8 +238,8 @@ even if nothing malicious is ever hosted.
   starts above Agent Voice's private files brings a card; one that names its
   folder through a variable or a pattern, runs from a script, or uses another
   program (`cp -r`, `tar`, `du`) does not.
-- **The protected-file list is names and locations.** No Claude agent has a content search tool now (below), so the list judges a
-  direct read. It will not recognise a `prod-dump.sql` full of passwords, and
+- **The protected-file list is names and locations.** The hook now refuses Claude agents a content search tool (below), so the list
+  judges a direct read. It will not recognise a `prod-dump.sql` full of passwords, and
   no amount of pattern matching would.
 
 ## Application agents
@@ -290,7 +293,8 @@ bubblewrap or a user systemd, file search does not work at all. Hidden files,
 other disks, files with a second name, and `node_modules`, `venv`, `build`,
 `dist` and the like are not read. Each answer is judged again against the rules
 of the agent asking, and of whoever it is asked for, when it is given. Each
-result is opened before it is answered, so a deleted file is left out; its words
+result is opened before it is answered, so a deleted file is left out (one deleted
+in the instant after can still be named); its words
 stay on disk until a later walk clears them (one starts about every ten
 minutes).
 

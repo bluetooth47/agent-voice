@@ -306,16 +306,11 @@ argument is the file -- and describes a search not at all: `Grep`'s arguments
 are a pattern and a directory while its output is whatever lies beneath one.
 So reading `credentials.json` asked and grepping the folder it sits in did
 not, for the same bytes. Found by a marketplace reviewer against cba1abf,
-after the adversarial review and 569 tests had both missed it. `CONTENT_SEARCH`
-is the list of tools that hand back file contents they were never asked for by
-name, and for those the check runs over what `rg --files` says the search
-would actually read -- which applies .gitignore, so an ignored `.env` that
-could never appear in results does not produce a prompt about nothing. Glob is
-deliberately not on that list: it returns paths, and that a file exists is a
-smaller thing than what is in it. **Since the application agents v2 the hook refuses
+after the adversarial review and 569 tests had both missed it. The first fix judged a search by
+what `rg --files` said it would read. **Since the application agents v2 the hook refuses
 Glob and Grep to every Claude agent, voice or application** (`SEARCH_REFUSED`, first
-thing in `decide`): a search cannot be judged before it runs, so none of the listing
-check above is reached through them. File search is the daemon's own (below), and
+thing in `decide`): a search cannot be judged before it runs. The hook is the
+guard here, for voice agents too. File search is the daemon's own (below), and
 judges every file when it answers. A shell search is only read as words: one that starts
 above the private files brings a card (`_broad_search`, a help, not a guard).
 
@@ -377,7 +372,7 @@ approved manifest instead, below), and it counts only while the agent's
 approval holds now (`Crew` is told the approved ids and the waiting ones;
 a link into a waiting one counts for nothing until it is approved again).
 On Antigravity one runs in a closed box (`agy_sandbox.py`) or not at all: held
-to its folders, told the rest (`focused.py`; `DISCLOSURE` is what the person is
+to its folders and the files it may write, told the rest (`focused.py`; `DISCLOSURE` is what the person is
 told of it, and none of that is ever called enforced), always at Ask. The unit
 the box is in outlives our child, so anything that ends a turn goes through
 `Box.stop`, never `stop_tree` alone. A link into it counts for nothing until the
@@ -399,18 +394,19 @@ What application agents gained with format 2, and where each rule lives:
   `DATA/app-index`, refused to application agents; the hook refuses a voice agent on
   Claude Code a read of it (agents with no hook are not stopped).
 - **What you choose is sealed** (`appsettings.py`): choices missing, broken or changed by
-  hand stop the agent, never a default. The rules they hold are judged by `apprules.py`.
+  hand stop the agent, and so does a rule with no value; only a setting that is no
+  rule may take its default. The rules they hold are judged by `apprules.py`.
 - **Hold and show** (`hold.py`): an approval, raised level, loosened rule, new link or
   switched-on tool that Agent Voice's own pages did not confirm does not count; it is
   listed on the Application Agents page until confirmed or put back. Taking away counts
   at once. A new way to loosen something goes through it. `hold.LIMIT` says what it
   does not stop, and the page says the same words.
 - **Asks** (`appasks.py`, `crew_links.asks_refusal`): one application agent asks another
-  only if its approved manifest names it, and for a caller only if that caller may ask
-  both. One judge at the call, after the card, before the start, on the sweep, before
+  only if its approved manifest names it (and its `asks.allow` setting, where its page has
+  one, is on), and for a caller only if that caller may ask both. One judge at the call, after the card, before the start, on the sweep, before
   the answer, and at every tool of a target on Claude Code; no third hop.
-- **Changing by talking** (`appproposals.py`): the agent only proposes; a card made from
-  the settings file is what writes, on the person's yes.
+- **Changing by talking** (`appproposals.py`): the agent only proposes; a card built from the proposed values and
+  the saved settings, showing what was asked, is what writes, on the person's yes.
 - **Watches** (`appwatch*.py`) only look: records, `/proc`, stats and, when allowed, a
   window picture read by `tesseract` here and kept nowhere. Desktop messages use fixed
   words; only a phone message the person set to detailed names the watch.

@@ -265,8 +265,9 @@ is the guide to approving, using and fixing one.
   named (Notes helper may ask File agent).
 - **On Claude Code** it has only what you approved: its tools, its skills and
   its level. When another agent asks, the lower of the two levels applies.
-- **On Antigravity** it runs in a closed box that holds it to its folders and the
-  files it may write; the rest is only told to it. It can read your Google sign-in while it runs and
+- **On Antigravity** it runs in a closed box that holds it to
+  its folders, and what it writes is checked file by file as it is copied out; the
+  rest is only told to it. It can read your Google sign-in while it runs and
   send what it reads out through Google; the card says so before you approve.
   Your other agents may ask it only if you turn that on for it.
 - **Codex, Gemini and Copilot** can't run one.

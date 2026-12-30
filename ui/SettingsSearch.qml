@@ -98,7 +98,8 @@ Item {
     var was = results[current]
     refresh()
     for (var i = 0; was && i < results.length; i++)
-      if (results[i].path === was.path && results[i].label === was.label) { current = i; break }
+      if (results[i].anchor === was.anchor && results[i].agent === was.agent && results[i].label === was.label
+          && results[i].page === was.page) { current = i; break }
   }
 
   readonly property bool taken: box.fieldFocused
