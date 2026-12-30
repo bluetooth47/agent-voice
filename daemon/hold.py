@@ -783,7 +783,8 @@ def _asked(req: dict, held: dict) -> list[str] | None:
 
 def _confirm(req: dict) -> dict:
     with _locked():
-        held = _held_now(_Now(), _recorded())
+        now = _Now()
+        held = _held_now(now, _recorded())
         ids = _asked(req, held)
         if ids is None:
             return _no("stale", _STALE)
@@ -793,6 +794,7 @@ def _confirm(req: dict) -> dict:
         for i in ids:
             _, slot, value, _ = held[i]
             _slot_set(record, slot, value)
+        _limits_with(record, now)
         _save(record)
     try:
         import audit
@@ -801,6 +803,33 @@ def _confirm(req: dict) -> dict:
         pass
     _tell(i[4:] for i in ids if i.startswith("app:"))
     return {"ok": True, "said": "Confirmed."}
+
+
+def _limits_with(record: dict, now: _Now) -> None:
+    """A yes is to the agent with the limits its line shows, so those are
+    written down with it, not once the poll has looked twice: a limit taken
+    out in between would be missed by nobody. Adds what is not recorded and
+    not held, which is only ever a limit; nothing that is recorded moves."""
+    if not _followable(now):
+        return
+    with _guard:
+        awaited = {s for got in _arriving.values() for s in got["slots"]}
+    for item, value in held_settings.lowered(now.values, record["grants"]).items():
+        if item not in record["grants"] and ("grants", item) not in awaited:
+            record["grants"][item] = value
+    never = now.never_touch()
+    if never is not None and (NEVER, "") not in awaited:
+        record["never"] = [*never, *_gone(record["never"], never)]
+
+
+def _followable(now: _Now) -> bool:
+    """Whether the record may follow these settings: they were read, with this
+    widget's own entry in them, or from the TOML where there is no shell.json.
+    A widget taken off the bar for a moment takes nothing back."""
+    return now.cfg.settings_readable() \
+        and now.cfg.source.startswith(("shell.json", "agentvoice.toml")) \
+        and isinstance(now.values.get("appAgentApprovals", []), list) \
+        and isinstance(now.values.get("voiceAgents", []), list)
 
 
 def _undo(req: dict) -> dict:
@@ -1292,13 +1321,7 @@ class _Follower:
 
     def look(self) -> None:
         now = _Now()
-        # Only from settings that were read, with this widget's own entry in
-        # them, or from the TOML where there is no shell.json: a widget taken off
-        # the bar for a moment takes nothing back.
-        if not now.cfg.settings_readable() or not now.cfg.source.startswith(
-                ("shell.json", "agentvoice.toml")) \
-                or not isinstance(now.values.get("appAgentApprovals", []), list) \
-                or not isinstance(now.values.get("voiceAgents", []), list):
+        if not _followable(now):
             self.last = None
             return
         try:

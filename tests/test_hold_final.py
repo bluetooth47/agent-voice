@@ -154,3 +154,42 @@ def test_h7_the_toml_alone_is_followed_too_and_a_missing_entry_is_not(world, mon
     world.shell.unlink()
     looks()
     assert "level:main:claude" not in hold.load()["grants"]
+
+
+# --- H5: a yes writes the limits down with it ----------------------------------------------------------------
+
+LIMITS = {"neverTouch": ["~/Documents/taxes"], "crewQuarantine": ["theo"], "mainNotesWrite": "deny",
+          "mainChatSearch": "off", "mainSkillsOff": ["secret-skill"], "desktopTools": True,
+          "mainTools": {"desktop": "off"}}
+
+
+def test_h5_a_limit_taken_out_right_after_a_yes_is_held(world):
+    (hold.folder() / "record.json").unlink()
+    h.write(world, **LIMITS, voiceAgents=theo(world, enabled=False, notesWrite="deny"))
+    assert confirm()["ok"]                      # and nobody has looked since
+    h.write(world, neverTouch=[], crewQuarantine=[], mainNotesWrite="allow", mainChatSearch="own",
+            mainSkillsOff=[], mainTools={}, voiceAgents=theo(world, enabled=True, notesWrite="allow"))
+    c = runtime.Config()
+    assert c.never_touch() == (LIMITS["neverTouch"], "") and c.quarantined() == {"theo"}
+    assert c.notes_write_for("") is False and c.tools_for("main")["desktop"] is False
+    assert c.agents() == [] and c.chat_search_for("main") == "off"
+    assert {"never", "quarantine:theo", "field:theo:enabled", "tool:main:desktop",
+            "skill:main:secret-skill"} <= ids()
+
+
+def test_h5_a_yes_to_one_thing_records_no_other_that_waits(world):
+    h.write(world, permissions={"claude": "trusted"}, desktopTools=True, mainNotesWrite="deny")
+    assert confirm("tool:*:desktop")["ok"]
+    got = hold.load()["grants"]
+    assert "level:main:claude" not in got and got["field:main:notesWrite"] == "deny"
+    assert ids() == {"level:main:claude"}
+
+
+def test_h5_a_limit_being_lifted_as_the_yes_is_given_is_not_put_back(world):
+    save(world, crewQuarantine=["theo"])
+    looks()
+    h.write(world, desktopTools=True)
+    assert page("about-to", key="crewQuarantine", was=["theo"], now=[])["ok"]
+    assert confirm("tool:*:desktop")["ok"]
+    h.write(world, crewQuarantine=[])
+    assert waiting() == []
