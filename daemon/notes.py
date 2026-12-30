@@ -702,21 +702,26 @@ def tick_refusal(name: str, reader: str, ticks) -> str:
 def _ticks(reader, caller) -> tuple["frozenset | None", list[str]]:
     """(the notes this agent may change, None for any; who reads one it makes),
     from its rules, its asker's and its own settings as they are now. Read here
-    and not taken from the call. Raises NotesError when they cannot be told."""
+    and not taken from the call. Raises NotesError when they cannot be told.
+    Readers named with no notes to tick is a choice nothing applies."""
     import apprules
     import appsettings
     from runtime import Config
     cfg = Config()
     spec = cfg.agent_by_id(reader)
+    if spec is None and cfg.app_claimed(reader):
+        # Who may read what it makes is on a page that can't be read now.
+        raise NotesError("you can't write it now: who would read a new note can't be told",
+                         "denied")
     if not isinstance(spec, dict) or spec.get("kind") != "app" or spec.get("format") != 2:
         return None, []
     sets, why = apprules.sets_for(cfg, spec, caller)
     if why:
         raise NotesError(f"you can't write it now: {why}", "denied")
     ticks = apprules.ticked(sets)
-    if ticks is None:
-        return None, []
     part = appsettings.does_part(spec.get("page"), "notes.place")
+    if ticks is None and not part:
+        return None, []
     also = spec["settings"]["values"].get(part["key"]) if part else agentfs.COMMUNAL
     return ticks, sorted({reader} | ({also} if also != agentfs.COMMUNAL and valid_reader(also)
                                      and _has_place(also) else set()))
@@ -1163,6 +1168,10 @@ def _write(target: str, name: str, produce, *, reader, author: str, allowed, bas
                 raise refuse(str(err), "denied") from None
             except Exception:           # noqa: BLE001 -- a check that fails denies
                 raise refuse("what you may change here can't be told now", "denied") from None
+            if ticks is None and its and not view.at(name):
+                # Never fall back to everyone.
+                raise refuse("no new note was made: who your settings page says may read it "
+                             "can't be applied", "denied")
             if ticks is not None:
                 why = _tick_refusal(view, name, reader, ticks)
                 if why:
