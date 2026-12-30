@@ -74,7 +74,7 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     anchors.leftMargin: Style.space(10)
     anchors.rightMargin: Style.space(10)
-    implicitHeight: Math.max(texts.implicitHeight, chip.implicitHeight, trailingSlot.childrenRect.height)
+    implicitHeight: Math.max(texts.implicitHeight, chip.implicitHeight, trailingSlot.height)
 
     Text {
       id: glyph
@@ -142,7 +142,14 @@ Rectangle {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       width: childrenRect.width
-      height: childrenRect.height
+      // By the children's heights, not childrenRect: they centre themselves
+      // in this, so their places would feed back into its height.
+      height: {
+        var tallest = 0
+        for (var i = 0; i < children.length; i++)
+          if (children[i].visible) tallest = Math.max(tallest, children[i].height)
+        return tallest
+      }
     }
   }
 }

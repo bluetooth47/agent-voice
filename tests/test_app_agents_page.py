@@ -1793,3 +1793,29 @@ page.list = list;
 console.log(JSON.stringify({{ got: savedNow() }}));
 """)
     assert got == {"got": expected}
+
+
+def test_only_the_first_pairs_that_sound_alike_show_until_the_rest_are_asked_for():
+    assert page_const("fewAlikes") == 5
+    assert "model: alikeMore.all ? page.alikes : page.alikes.slice(0, page.fewAlikes)" in SRC
+    link = SRC[SRC.index("id: alikeMore"):]
+    link = link[:link.index("onActivated:") + 40]
+    assert "visible: page.alikes.length > page.fewAlikes" in link
+    assert '"and " + (page.alikes.length - page.fewAlikes) + " more"' in link
+    assert "onActivated: all = !all" in link
+    # A TextLink is reached by Tab and pressed by key; nothing is cut from the list itself.
+    assert "TextLink {\n        id: alikeMore" in SRC
+
+
+def test_the_installer_says_what_window_pictures_need_and_installs_neither():
+    text = (PAGE.parents[1] / "install.sh").read_text()
+    block = text[text.index("# Said, not installed:"):text.index("# --- interpreter and wheels")]
+    said = {}
+    for missing in ("", "grim", "tesseract"):
+        script = f'have() {{ [[ $1 != "{missing}" ]]; }}\nsay() {{ echo "$@"; }}\n{block}'
+        said[missing] = subprocess.run(["bash", "-euc", script], capture_output=True, text=True,
+                                       check=True).stdout.strip()
+    line = "Without grim and tesseract, Watcher's window pictures don't work."
+    assert said == {"": "", "grim": line, "tesseract": line}
+    assert "pacman" not in block and "pkg-add" not in block
+    assert "`grim` and `tesseract`" in (PAGE.parents[1] / "README.md").read_text()

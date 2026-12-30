@@ -897,6 +897,8 @@ Column {
   readonly property var phrases: phraseList()
   readonly property var alikes: alikePairs(phrases)
   readonly property int manyPhrases: 10
+  // Pairs that sound alike shown before "and N more".
+  readonly property int fewAlikes: 5
 
   // --- the measured check (G1 amendment 4) -----------------------------------------------------
   // On demand only, never on draw: `agentvoice app wake-check --json` scores
@@ -1763,7 +1765,7 @@ Column {
       spacing: Style.space(4)
       visible: page.alikes.length > 0 || page.phrases.length > page.manyPhrases
       Repeater {
-        model: page.alikes
+        model: alikeMore.all ? page.alikes : page.alikes.slice(0, page.fewAlikes)
         delegate: Text {
           required property var modelData
           width: crowd.width
@@ -1775,6 +1777,18 @@ Column {
           font.family: page.s.fontFamily
           font.pixelSize: Style.font.bodySmall
         }
+      }
+      TextLink {
+        id: alikeMore
+        objectName: "alikeMore"
+        property bool all: false
+        visible: page.alikes.length > page.fewAlikes
+        text: all ? "Show fewer" : "and " + (page.alikes.length - page.fewAlikes) + " more"
+        accessibleName: all ? "Show fewer pairs that sound alike"
+                            : "Show " + (page.alikes.length - page.fewAlikes) + " more pairs that sound alike"
+        foreground: page.s.foreground
+        accent: page.s.accent
+        onActivated: all = !all
       }
       Text {
         width: crowd.width

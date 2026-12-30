@@ -61,7 +61,9 @@ this for you, or run it yourself:
 It needs `uv` and brings its own Python, so an Omarchy update never breaks it.
 It also installs `bubblewrap` and `poppler` if they are missing: without
 bubblewrap, file search and application agents on Antigravity don't work at all, and
-without poppler, file search can't read inside PDFs. Expect about 750MB on disk.
+without poppler, file search can't read inside PDFs. Watcher's window pictures
+need `grim` and `tesseract`; the installer only says so if one is missing and
+installs neither. Expect about 750MB on disk.
 Two optional wake engines can be added later from the settings, or with `--oww` (openWakeWord, about
 150MB) and `--sherpa` (sherpa-onnx, about 60MB).
 

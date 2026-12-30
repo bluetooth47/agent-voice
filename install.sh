@@ -501,6 +501,11 @@ for package in bubblewrap poppler; do
   fi
 done
 
+# Said, not installed: only Watcher's window pictures use these two.
+if ! have grim || ! have tesseract; then
+  say "Without grim and tesseract, Watcher's window pictures don't work."
+fi
+
 # --- interpreter and wheels -----------------------------------------------
 # Deliberately a uv-managed CPython rather than /usr/bin/python: Arch is
 # rolling, and a venv built against the system interpreter stops importing the
