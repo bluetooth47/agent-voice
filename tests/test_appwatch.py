@@ -2352,3 +2352,17 @@ def test_the_list_others_may_use_is_as_it_was(w):
     db.execute("update threads set name='Given'")
     db.commit(), db.close()
     assert list(appwatch.sessions.threads()) == [(THREAD, rollout(), "Given", FIRST)]
+
+
+def test_a_phone_only_ending_stays_pending_if_the_command_is_missing(w):
+    w.run.missing.add("notify-phone")
+    p = claude(w)
+    item = add(w, "session", SID)
+    values(w, item, desktop=False)
+    finish(w, p)
+    look(w), look(w)
+    assert item in items() and "couldn't reach your phone" in status(item)["state"]
+    assert told(w) == [] and appactivity.read("watcher") == []
+    w.run.missing.clear()
+    look(w, 700)
+    assert item not in items() and told(w) == ["Something needs you"]
