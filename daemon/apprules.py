@@ -242,7 +242,7 @@ class _Place:
         # composes accents first opens it: past a link those are two places.
         for one in dict.fromkeys((tidy, full, unicodedata.normalize("NFC", tidy))):
             try:
-                spelled, end = exclusions._spellings(one, cwd, cache, until)
+                spelled, found = exclusions._spellings(one, cwd, cache, until)
             except exclusions._Unusable:
                 raise Unseen("the place it names can't be followed") from None
             except exclusions._Late:
@@ -251,7 +251,8 @@ class _Place:
                 if _HANDLES.search(s):
                     raise Unseen("it names a place by a handle, which can't be checked")
                 forms[os.path.normpath("/" + s.lstrip("/"))] = None
-            ends[os.path.normpath("/" + end.lstrip("/"))] = None
+            for end in found:
+                ends[os.path.normpath("/" + end.lstrip("/"))] = None
         there = [(e, st) for e in ends for st in [_stat(e)] if st is not None]
         if len(there) > 1 and not entry:
             raise Unseen("the place it names can be read as two different ones")
