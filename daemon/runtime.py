@@ -842,7 +842,7 @@ class Config:
         self._saved, merged = merged, hold.counting(merged)
         changed = merged != self._values
         self._values = merged
-        self.source = f"shell.json[{PLUGIN_ID}]" if widget else (
+        self.source = f"shell.json[{PLUGIN_ID}]" if self._entry_found else (
             "agentvoice.toml" if config_toml().exists() else "defaults")
         return changed
 

@@ -1291,8 +1291,10 @@ class _Follower:
     def look(self) -> None:
         now = _Now()
         # Only from settings that were read, with this widget's own entry in
-        # them: a widget taken off the bar for a moment takes nothing back.
-        if not now.cfg.settings_readable() or not now.cfg.source.startswith("shell.json") \
+        # them, or from the TOML where there is no shell.json: a widget taken off
+        # the bar for a moment takes nothing back.
+        if not now.cfg.settings_readable() or not now.cfg.source.startswith(
+                ("shell.json", "agentvoice.toml")) \
                 or not isinstance(now.values.get("appAgentApprovals", []), list) \
                 or not isinstance(now.values.get("voiceAgents", []), list):
             self.last = None

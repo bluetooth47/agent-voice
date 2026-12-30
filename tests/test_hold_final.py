@@ -122,3 +122,35 @@ def test_h6_a_list_that_cannot_be_read_refuses_whatever_names_a_place(world, too
     h.write(world, neverTouch="bad")
     assert "can't be used" in permission_hook.shared_refusal(tool, args, str(world.home))
     assert permission_hook.shared_refusal("WebSearch", {"query": "x"}, str(world.home)) == ""
+
+
+# --- H7: an entry with nothing but its id ----------------------------------------------------------------
+
+POWER = {"permissions": {"claude": "trusted"}, "desktopTools": True}
+
+
+def test_h7_everything_set_back_to_its_default_lowers_the_record(world):
+    save(world, **POWER)
+    looks()                                     # the write has come
+    assert runtime.Config().level_for("claude") == "trusted"
+    kept = dict(world.values)
+    world.values.clear()
+    h.write(world)
+    looks()
+    assert "level:main:claude" not in hold.load()["grants"]
+    h.write(world, **kept)
+    c = runtime.Config()
+    assert c.level_for("claude") == "ask" and c.tools_for("main")["desktop"] is False
+
+
+def test_h7_the_toml_alone_is_followed_too_and_a_missing_entry_is_not(world, monkeypatch, tmp_path):
+    toml = tmp_path / "agentvoice.toml"
+    monkeypatch.setattr(runtime, "config_toml", lambda: toml)
+    save(world, **POWER)
+    world.shell.write_text(json.dumps({"bar": {"layout": {"right": []}}}))
+    toml.write_text("[ui]\nhud = true\n")
+    looks()
+    assert "level:main:claude" in hold.load()["grants"], "off the bar for a moment"
+    world.shell.unlink()
+    looks()
+    assert "level:main:claude" not in hold.load()["grants"]
