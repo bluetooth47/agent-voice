@@ -5263,20 +5263,31 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
     if isinstance(nb, str) and nb:
         other = tool_input.get("file_path")
         nb = nb if other in (None, nb) else f"{nb} (and file_path {other})"
-    summary = str(tool_input.get("command")
-                  or nb
-                  or tool_input.get("file_path")
-                  or tool_input.get("path")
-                  or tool_input.get("url")
-                  or tool_input.get("action_summary")
-                  or tool_input.get("pattern")
-                  # A note about to be written (Phase 14): the person sees
-                  # the words before they land, not "(no detail)".
-                  or tool_input.get("text") or "")
-    # Truncated, but never silently. `echo ok` followed by 400 spaces and
-    # `; rm -rf ~/work` displayed as `echo ok`, which is a prompt that lies
-    # about what it is asking for.
-    shown, cut = summary[:400], max(0, len(summary) - 400)
+    if tool_name in {CREW_PREFIX + name for name in CREW_WRITES}:
+        # Show exactly the contribution the notes store would accept.
+        import notes
+        try:
+            summary = notes._clean(tool_input.get("text"))
+        except notes.NotesError as exc:
+            return "deny", str(exc)
+        if tool_name == CREW_PREFIX + "notes_append":
+            summary = summary.strip("\n")
+            if not summary.strip():
+                return "deny", "There is nothing to append."
+        if len(summary) > notes.NOTE_MAX:
+            return "deny", f"A note holds at most {notes.NOTE_MAX} characters."
+        shown, cut = summary, 0
+    else:
+        summary = str(tool_input.get("command")
+                      or nb
+                      or tool_input.get("file_path")
+                      or tool_input.get("path")
+                      or tool_input.get("url")
+                      or tool_input.get("action_summary")
+                      or tool_input.get("pattern")
+                      or tool_input.get("text") or "")
+        # Say how much was cut, including when spaces hide the rest.
+        shown, cut = summary[:400], max(0, len(summary) - 400)
     if cut:
         shown += f"… (+{cut} more characters, {summary.count(chr(10)) + 1} lines)"
     # Handed to the daemon over its socket, not left on disk: `input` is the
@@ -5311,7 +5322,8 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
         "announce": bool(announce),
     })
     if answer is None:
-        return _by("unanswered", ("deny", f"Nobody answered within {TIMEOUT:.0f} seconds."))
+        return _by("unanswered", ("deny", f"Nobody answered within {TIMEOUT:.0f} seconds. "
+                                 "Nothing was changed. Asking again brings the approval card back."))
     global _HOW
     _HOW = "asked"                      # an answer came back: yes or no
     # `is True`, not truthiness: only the literal yes the daemon sends for a

@@ -382,3 +382,14 @@ def test_the_check_microphone_button_is_reached_and_named():
     assert re.search(r'^\s*text:\s*"Check microphone"\s*$', own, re.M)
     assert re.search(r'^\s*accessibleName:\s*"[^"]+"\s*$', own, re.M)
     assert re.search(r"^\s*onClicked:\s*page\.s\.checkMicrophone\(\)\s*$", own, re.M)
+
+
+def test_permission_detail_scrolls_from_the_keyboard_and_does_not_approve():
+    sc = scan(ROOT / "Settings.qml")
+    detail = sc.src.split("id: cmdScroll", 1)[1].split("id: cmd\n", 1)[0]
+    assert "activeFocusOnTab: contentHeight > height" in detail
+    assert "Accessible.name:" in detail
+    for key in ("Up", "Down", "PageUp", "PageDown", "Home", "End"):
+        assert f"Qt.Key_{key}" in detail
+    assert "cmdScroll.activeFocus" in sc.src
+    assert "root.answer(" not in detail
