@@ -114,3 +114,10 @@ def test_an_approval_of_other_files_leads_to_its_card_and_not_to_a_warning():
     assert [shown("heldSwitch", r) for r in (other, anyway, level)] == [False, True, False]
     assert [shown("heldCard", r) for r in (other, anyway, level)] == [True, False, False]
     assert shown("heldUndo", other) is True
+
+
+def test_lost_record_explains_that_claude_code_file_tools_stay_closed():
+    text = (ROOT / "ui" / "HeldList.qml").read_text()
+    lost = re.search(r'box\.held\.state === "lost"\s*\? "([^"]+)"', text).group(1)
+    assert "Until you confirm this list" in lost
+    assert "agents on Claude Code can't open files or run commands" in lost
