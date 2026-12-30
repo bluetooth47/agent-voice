@@ -479,8 +479,9 @@ def test_a_fault_in_the_check_closes(world, monkeypatch):
     monkeypatch.setattr(held_settings, "count", broken)
     monkeypatch.setattr(hold, "_compare", broken)
     c = runtime.Config()
-    assert c.agent_by_id("theo")["level"] == "ask" and c.crew_links() is None
-    assert c.agent_by_id("theo")["tools"]["browser"] == "off"
+    # Off: it may have been switched off, and that can't be told now.
+    assert c.agent_by_id("theo") is None and c.crew_links() is None
+    assert [(a["level"], a["tools"]["browser"]) for a in c.all_agents()] == [("ask", "off")]
     assert launch(world, "file-agent").why != ""
 
 
@@ -498,7 +499,8 @@ def test_two_entries_for_one_id_have_no_power(world):
     full(world)
     e = world.values["voiceAgents"][0]
     h.write(world, voiceAgents=[{**e, "name": "!!", "level": "ask"}, {**e, "level": "trusted"}])
-    got = runtime.Config().agent_by_id("theo")
+    assert runtime.Config().agent_by_id("theo") is None
+    got, = runtime.Config().all_agents()
     assert got["level"] == "ask" and got["tools"]["desktop"] == "off"
 
 
