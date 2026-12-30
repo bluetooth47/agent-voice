@@ -59,6 +59,12 @@ Card {
           value: card.program
           foreground: card.s.foreground
           fontFamily: card.s.fontFamily
+          // Omarchy's gives its button no name of its own.
+          Component.onCompleted: nameTrigger(this)
+          function nameTrigger(item) {
+            if (item.activeFocusOnTab === true) { item.Accessible.name = "Runs on, " + (card.a.name || card.aid); return }
+            for (var i = 0; i < item.children.length; i++) nameTrigger(item.children[i])
+          }
           // Omarchy's list drops the binding when it is picked from.
           onChanged: function(v) { card.page.setChoice(card.aid, "program", v); value = Qt.binding(function() { return card.program }) }
         }
