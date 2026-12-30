@@ -3,8 +3,7 @@
 `settings.json` lists the agent's settings, in boxes (`sections`), and Agent Voice draws
 the page from it. Each setting is a ready-made part. The exact fields of every part are
 in `DOCS/settings.schema.json`; `DOCS/examples/file-agent/settings.json` is a full one.
-The top box, its approval, its model, its level, who may ask it and "What it did last"
-are on every page by themselves. Don't add them.
+Its approval, model, level, who may ask it and "What it did last" are on every page: don't add them.
 
 ## Which part
 
@@ -29,22 +28,22 @@ are on every page by themselves. Don't add them.
 
 **Labels** say what happens, in the person's words. `help` is one short line, only when the label
 leaves a question. Three or four boxes of two to four settings read well.
-`"wide": true` on a box gives it the whole width, for a list with long lines.
+`"wide": true` gives a box the whole width.
 
 **`needs`** names a switch: the setting shows only while it is on. A rule can't have one.
 
-**Defaults** are what it does on the first day. Start a rule on the careful side: the person
-can loosen it with one more click.
+**Defaults** are the first day's. Start a rule on the careful side.
 
 ## A rule, or only told
 
-A setting is a preference unless the file says otherwise: the agent reads it, and nothing
-stops it. (An `info` line sets nothing, and what Agent Voice does itself, below, is neither.) To have it held, the part needs `"rule"`, with one of the six names above. No other
-rules exist; if the person wants one, say it can only be told.
+A setting is a preference unless the file says otherwise: nothing holds it. (An `info` line sets nothing, and what Agent Voice does itself, below, is neither.) To have it held, give the part `"rule"`, one of the six names above. There are no
+others: anything else can only be told.
 
 The check lists what every setting comes to, and names the rule you could add. Go
 through that list with the person, and ask about each "only told" one that sounds like
 a promise.
+
+`notes.write` needs `"notes": "write"`. A note it makes isn't ticked: tell it to write it in one go.
 
 `paths.only` holds for writing as well, so the save folder has to lie inside it. The save
 folder has to be *inside* a folder the manifest's `changes` declares, never that one itself:
@@ -61,7 +60,7 @@ that the place doesn't change on the person later.
 | `asks.allow` | `switch` | off: it can ask no other agent |
 | `files.open` | `switch` | opens the picture or page it just made |
 | `files.screen` | `menu` from `monitors` | on which screen |
-| `notes.place` | `menu` from `note-places` | who else reads a new note |
+| `notes.place` | `menu` from `note-places` | who else reads a new note ("Communal": nobody else) |
 | `index.rebuild` | `status` | the state of the index, and Rebuild |
 | `watch.list` | `job-list` | the things it watches |
 | `notify.test` | `button`, in a box kept for each watch | sends a test message |

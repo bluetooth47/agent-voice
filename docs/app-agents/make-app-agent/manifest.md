@@ -1,7 +1,6 @@
 # The manifest
 
-`manifest.json` says what the agent is and the most it may ever do. The exact fields,
-lengths and allowed characters, each with an explanation, are in
+`manifest.json` says what the agent is and the most it may ever do. The exact fields are explained in
 `DOCS/manifest-2.schema.json`; `DOCS/examples/file-agent/manifest.json` is a full
 one. What the schema doesn't tell you:
 
@@ -37,16 +36,16 @@ another agent asks it, the lower of the two levels counts, and every shell comma
 `edits` when it writes in one folder of its own.
 
 **`changes`**: every change it makes, each with a sentence the person reads when approving.
-Name a folder in full (`~/Pictures/my-agent/**`), as narrow as the job allows. With another agent asking, anything
-not listed is refused.
+Name a folder in full (`~/Pictures/my-agent/**`), as narrow as the job allows. Writing notes is
+`{"tool": "notes", "what": "…"}`. With another agent asking, anything not listed is refused.
 
 **`excludedPaths`**: put it in for any agent with `read`, `index` or `watch`, even as `{}`. Keys,
 passwords and private files are then refused. Only `read`, `edit`, `web`, `index` and
 `watch` go with it. An `ignoreFile` adds patterns, one a line, as in `.gitignore`: `labs/` shuts every
 folder of that name. It isn't on the page, so tell the person what is in it.
 
-**`notes`**: the shared notes all agents use: `none`, `read` or `write`. For what only this agent has to
-remember, give it a file in a folder of its own instead, with `edit`.
+**`notes`**: the shared notes: `none`, `read` (`notes_list`, `notes_read`) or `write` (and `notes_write`,
+`notes_append`; none deletes). For what only it must remember, use a file of its own, with `edit`.
 
 **`asks`**: ids of application agents it may ask a question. Only when the job needs it.
 

@@ -1,0 +1,20 @@
+{
+  "page": 1,
+  "agent": "notes-helper",
+  "sections": [
+    {
+      "title": "Which notes",
+      "parts": [
+        {"part": "note-list", "key": "mayChange", "label": "May change", "help": "It can't change any note you haven't ticked.", "rule": "notes.write", "default": []}
+      ]
+    },
+    {
+      "title": "How it helps",
+      "parts": [
+        {"part": "choice", "key": "tidy", "label": "Before it changes a note", "help": "At Ask first, a card asks you either way.", "options": [{"id": "ask", "label": "Ask me"}, {"id": "self", "label": "Go ahead, and tell me"}], "default": "ask"},
+        {"part": "menu", "key": "newNotes", "label": "New notes go to", "help": "Communal: only you and Notes helper read it. An agent: it reads it too.", "from": "note-places", "default": "communal", "does": "notes.place"},
+        {"part": "switch", "key": "useFiles", "label": "Ask File agent to find things", "help": "For notes that point to a file on this computer.", "does": "asks.allow", "default": true}
+      ]
+    }
+  ]
+}
