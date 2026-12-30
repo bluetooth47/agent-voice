@@ -420,7 +420,7 @@ def test_a_link_in_the_save_folder_leads_nowhere(w):
     for ask in (w.turn, lambda steps: w.asked("theo", steps)):
         got, rest = ask([("a", f"cd {s}; mkdir -p way-out sub/deep; echo x > way-out/new1;"
                                "echo x > sub/deep/new2; rm -f file; echo x > file; echo x > plain-new")])
-        assert "did not save" in rest and "and 2 more" in rest, rest
+        assert "did not save" in rest and ("and 2 more" in rest) == (ask == w.turn), rest
         assert sorted(os.listdir(docs)) == ["c", "work"]
         assert (s / "plain-new").exists() and (s / "file").is_symlink()
         (s / "plain-new").unlink()

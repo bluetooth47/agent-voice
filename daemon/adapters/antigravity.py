@@ -511,7 +511,7 @@ class Antigravity(Adapter):
                 except agy_sandbox.Refused as e:
                     yield Chunk(error=f"nothing it wrote was saved: {e}")
                     return
-                yield from _saved(box)
+                yield from _saved(box, asked=self.caller != PERSON)
                 yield done
         finally:
             self._did = None
@@ -973,9 +973,15 @@ def _shared_list() -> list:
     return got
 
 
-def _saved(box) -> Iterator[Chunk]:
+#: To an agent that asked: which file and why would tell it what else is there,
+#: or what the person keeps from it.
+NOT_ALL_SAVED = "Agent Voice did not save everything it made."
+
+
+def _saved(box, asked: bool = False) -> Iterator[Chunk]:
     """Save what the turn wrote, tell the daemon each file (its page counts
-    them, and may open one), and say what was not saved."""
+    them, and may open one), and say what was not saved: to the person which
+    and why, to an agent (`asked`) only that."""
     saved, not_saved, made = box.collect()
     for path in saved:
         call = f"saved:{path}"
@@ -985,7 +991,9 @@ def _saved(box) -> Iterator[Chunk]:
     if made:
         yield Chunk(text="\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
                          else "the pictures as ") + ", ".join(made) + ".")
-    if not_saved:
+    if not_saved and asked:
+        yield Chunk(text=f"\n\n{NOT_ALL_SAVED}")
+    elif not_saved:
         more = len(not_saved) - 1
         yield Chunk(text=f"\n\nAgent Voice did not save {not_saved[0]}"
                          + (f", and {more} more" if more else "") + ".")

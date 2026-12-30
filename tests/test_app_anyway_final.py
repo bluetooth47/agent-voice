@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+import adapters.antigravity
 import agy_sandbox
 import cards
 import collab
@@ -13,6 +14,7 @@ import focused
 import paths
 import permission_hook
 import runtime
+import test_app_anyway
 from adapters.antigravity import Antigravity
 from adapters.base import Chunk
 from test_app_anyway import (ASKER, QS, WEB, _behind_the_person, _no_switch, agy,  # noqa: F401
@@ -194,3 +196,16 @@ def test_a5_no_chat_outlives_a_quarantine(agy, monkeypatch, how, who):
     d.collab.sweep()
     quiet(d)
     assert "answer 1" in again()["text"]
+
+
+# --- A7: what was not saved, to an agent ------------------------------------------------------------------
+
+def test_a7_an_asker_is_not_told_which_file_was_not_saved_or_why(agy, monkeypatch):
+    d = agy
+    why = "“/home/x/Pictures/private/a.png”: a file with that name is there already"
+    monkeypatch.setattr(test_app_anyway.Box, "collect", lambda self: ([], [why, why], []))
+    got = _tool(d, **QS)
+    assert got["ok"] and adapters.antigravity.NOT_ALL_SAVED in got["text"], got
+    assert "private" not in got["text"] and "already" not in got["text"] and "more" not in got["text"]
+    said = "".join(c.text or "" for c in adapters.antigravity._saved(d.boxes[0]))
+    assert why in said and "1 more" in said, "the person is told"
