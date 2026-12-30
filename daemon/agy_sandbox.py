@@ -314,6 +314,7 @@ def _write(path: Path, text: str, mode: int = 0o400) -> None:
 
 class _Ctx:
     """What apprules.judge is told of a call beside its paths."""
+    boxed = True                # its save folder is a place of its own (apprules)
 
     def __init__(self, spec, cwd, kind, path):
         self.spec, self.cwd = spec, cwd

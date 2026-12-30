@@ -1423,7 +1423,7 @@ class Config:
             except Exception:  # noqa: BLE001 -- closed: whoever is held to it refuses
                 got = None
             if got is None:
-                return [], "it can't be checked against what you confirmed"
+                return [], hold.NOT_TOLD
             return got, ""
         import appsettings
         if not isinstance(raw, list):

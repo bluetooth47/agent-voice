@@ -370,21 +370,27 @@ def test_a_plain_place_is_what_a_settings_page_would_take():
 
 
 def test_its_save_folder_is_a_place_of_its_own_beside_look_in(tmp_path, monkeypatch):
-    """An empty "Look in" leaves it the folder the person picked for it to write
-    in, and nothing else; that of one set of rules opens nothing in another's.
-    Mutation: paths.write out of `Judge.only`, or put in every set's."""
+    """In Antigravity's closed box alone: an empty "Look in" leaves it the folder
+    the person picked for it to write in, and nothing else, and that opens nothing in
+    another's rules. For any other agent `paths.only` is all there is. Mutation:
+    `boxed`, or the test that the rules are its own, out of `Judge._saves`."""
+    import agy_sandbox
     monkeypatch.setenv("HOME", str(tmp_path))
     save, docs = tmp_path / "Pictures/save", tmp_path / "Documents"
     for d in (save, docs):
         d.mkdir(parents=True)
         (d / "a.txt").write_text("x")
-    ctx = apprules.Ctx({"id": "drawer", "changes": [{"tool": "edit", "paths": ["~/Pictures/**"]}]},
-                       "/", "Read", {})
     own = {"paths.only": [], "paths.write": str(save)}
+    spec = {"id": "drawer", "changes": [{"tool": "edit", "paths": ["~/Pictures/**"]}],
+            "settings": {"rules": own}}
 
     def judge(sets, kind, path):
-        return apprules.judge(sets, kind, [str(path)], ctx)
+        return apprules.judge(sets, kind, [str(path)], agy_sandbox._Ctx(spec, "/", kind, str(path)))
     assert not judge([own], "read", save / "a.txt") and not judge([own], "write", save / "b.txt")
     assert judge([own], "read", docs / "a.txt") and judge([{"paths.only": []}], "read", save / "a.txt")
     assert judge([own, {"paths.only": [str(docs)]}], "read", save / "a.txt")
     assert judge([own, {"paths.never": [str(save)]}], "read", save / "a.txt")
+    assert judge([own, {"paths.only": [], "paths.write": str(tmp_path / "Pictures")}], "read", save / "a.txt")
+    for kind, tool, name in (("read", "Read", "a.txt"), ("write", "Write", "b.txt")):
+        ctx = apprules.Ctx(spec, "/", tool, {"file_path": str(save / name)})
+        assert apprules.judge([own], kind, [str(save / name)], ctx) == apprules.OUTSIDE, "no box"

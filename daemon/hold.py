@@ -543,6 +543,11 @@ def _gone(was: list, entries: list) -> list:
     return out
 
 
+#: Why the shared list can't be used while `shared` can't tell, and what to do.
+NOT_TOLD = ("Agent Voice's record of what the person confirmed is damaged or missing. The person has to "
+            "confirm the list at the top of the Application Agents page; then it can be used again")
+
+
 def _names(where: Path) -> list[str]:
     try:
         return os.listdir(where)
@@ -554,13 +559,15 @@ def shared(entries) -> tuple[list | None, list]:
     """(the shared "never touch" list that counts, the entries that went from
     it unconfirmed, which still count). None: the setting is no list, or the
     record can't be used (or was set aside for that, with no new one yet), so
-    nothing can be told. With no record at all, what went cannot be known; the
-    page says the record is gone."""
+    nothing can be told. So it is where there is no record and the audit log has
+    a yes: there was one. On a first install there is neither, and the list is
+    what it says."""
     if not isinstance(entries, list) or not all(isinstance(p, str) for p in entries):
         return None, []
     try:
         record = load()
-        if record is None and any(n.startswith("record.json.bad-") for n in _names(folder())):
+        if record is None and (confirmed_before() or any(
+                n.startswith("record.json.bad-") for n in _names(folder()))):
             return None, []
     except (Unreadable, OSError):
         return None, []

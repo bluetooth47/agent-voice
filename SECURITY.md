@@ -207,7 +207,9 @@ even if nothing malicious is ever hosted.
   only by its Approve button; the list can confirm a saved one that matches the
   files, and not one that is of other files. A record that can't be read or isn't
   private to your account confirms nothing, and the page asks you to confirm the
-  list again. If the record can't be written when you take something back, it is
+  list again. Until you do, agents on Claude Code are refused files and commands,
+  since what was on "never touch" can't be told; so it is for a deleted record,
+  unless the audit log that shows there was one is gone too. If the record can't be written when you take something back, it is
   set aside, and you are told if even that failed (`daemon/hold.py`). This
   catches accidents, careless changes and agents that have no shell. It does not
   stop a determined Trusted agent, which runs as you: it can forge Agent

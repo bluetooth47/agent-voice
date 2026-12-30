@@ -10,6 +10,7 @@ import holdhelp
 import pytest
 from holdhelp import approve, confirm, ids, page, save, spec, theo, undo, waiting
 
+import held_report
 import held_settings
 import hold
 import permission_hook
@@ -94,22 +95,38 @@ def test_h4_an_agent_removed_on_the_page_stays_quarantined_until_that_list_says_
 
 # --- H6: the shared list, when it can't be told -------------------------------------------------------
 
-@pytest.mark.parametrize("how", ["a wrong mode", "damaged", "set aside"])
+@pytest.mark.parametrize("how", ["a wrong mode", "damaged", "set aside", "deleted"])
 def test_h6_an_emptied_list_is_not_empty_while_the_record_cannot_be_used(world, how):
     save(world, neverTouch=["~/Documents/taxes"])
     looks()
     h.write(world, neverTouch=[])
     assert runtime.Config().never_touch() == (["~/Documents/taxes"], "")
     f = hold.folder() / "record.json"
-    os.chmod(f, 0o644) if how == "a wrong mode" else f.write_text("{")
+    if how == "deleted":
+        f.unlink()
+    else:
+        os.chmod(f, 0o644) if how == "a wrong mode" else f.write_text("{")
     if how == "set aside":
         looks()
         assert not f.exists()
     got, why = runtime.Config().never_touch()
     assert got == [] and why
-    assert permission_hook.shared_refusal("Read", {"file_path": str(world.home / "x")}, "/")
-    if how == "set aside":              # until the person has confirmed again
+    said = permission_hook.shared_refusal("Read", {"file_path": str(world.home / "x")}, "/")
+    assert "damaged or missing" in said and "Application Agents page" in said
+    top = held_report.top(runtime.Config(), True)
+    assert top["state"] in ("lost", "first") and "can't open files or run commands" in top["why"]
+    assert top["changes"], "there is a list to confirm"
+    if how in ("set aside", "deleted"):              # until the person has confirmed again
         assert confirm()["ok"] and runtime.Config().never_touch() == ([], "")
+
+
+def test_h6_a_first_install_has_no_record_and_an_empty_list(world):
+    assert "can't open" not in held_report.top(runtime.Config(), True)["why"]
+    (hold.folder() / "record.json").unlink()
+    (world.data / "audit.log").unlink(missing_ok=True)
+    h.write(world, neverTouch=[])
+    assert not hold.confirmed_before() and runtime.Config().never_touch() == ([], "")
+    assert permission_hook.shared_refusal("Read", {"file_path": str(world.home / "x")}, "/") == ""
 
 
 @pytest.mark.parametrize("tool, args", [
