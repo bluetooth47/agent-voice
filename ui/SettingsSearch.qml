@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import Quickshell.Io
 import "SettingsIndex.js" as SettingsIndex
 
 // Settings search (master plan M28, feedback item 22: "where is the pause
@@ -29,6 +30,9 @@ Item {
 
   property var pages: []
   property var agents: []
+  // The application agents, as `agentvoice app list --json --page` last said:
+  // read each time the box is taken up, so a new agent is found at once.
+  property var appAgents: []
   // Under the box: why the last result could not be shown as asked.
   property string note: ""
   // How wide the results may draw, over the page beside the sidebar.
@@ -58,7 +62,7 @@ Item {
   // Exposed for bench/preview targets, which type into the box.
   function type(text) { box.text = text; query = text; refresh() }
   function refresh() {
-    results = SettingsIndex.search(query, pages, agents, 12)
+    results = SettingsIndex.search(query, pages, agents, 12, appAgents)
     current = 0
   }
   function choose(i) {
@@ -88,6 +92,30 @@ Item {
     current = index
   }
   onAgentsChanged: if (query !== "") refresh()
+  // A listing that comes in while the person is on a row leaves them on it.
+  onAppAgentsChanged: {
+    if (query === "") return
+    var was = results[current]
+    refresh()
+    for (var i = 0; was && i < results.length; i++)
+      if (results[i].anchor === was.anchor && results[i].agent === was.agent && results[i].label === was.label
+          && results[i].page === was.page) { current = i; break }
+  }
+
+  readonly property bool taken: box.fieldFocused
+  onTakenChanged: if (taken) apps.running = true
+  // An answer that can't be read leaves the last one: the page says why.
+  function takeApps(text) {
+    try {
+      var d = JSON.parse(String(text).trim().split("\n").pop())
+      if (d && Array.isArray(d.agents)) appAgents = d.agents
+    } catch (e) {}
+  }
+  Process {
+    id: apps
+    command: ["agentvoice", "app", "list", "--json", "--page"]
+    stdout: StdioCollector { onStreamFinished: search.takeApps(text) }
+  }
 
   implicitHeight: column.implicitHeight
   height: implicitHeight

@@ -58,9 +58,13 @@ this for you, or run it yourself:
 ~/.config/omarchy/plugins/duaneoca.agentvoice/install.sh
 ```
 
-It needs one system package, `uv`, and brings its own Python, so an Omarchy
-update never breaks it. Expect about 750MB on disk. Two optional wake engines
-can be added later from the settings, or with `--oww` (openWakeWord, about
+It needs `uv` and brings its own Python, so an Omarchy update never breaks it.
+It also installs `bubblewrap` and `poppler` if they are missing: without
+bubblewrap, file search and application agents on Antigravity don't work at all, and
+without poppler, file search can't read inside PDFs. Watcher's window pictures
+need `grim` and `tesseract`; the installer only says so if one is missing and
+installs neither. Expect about 750MB on disk.
+Two optional wake engines can be added later from the settings, or with `--oww` (openWakeWord, about
 150MB) and `--sherpa` (sherpa-onnx, about 60MB).
 
 The installer also offers to add these key bindings. It never replaces a key
@@ -224,53 +228,56 @@ itself works. So "how do I keep the mic open?" gets a real answer.
 
 ## Application agents
 
-An application agent does one job: finding files, looking things up on the
-web, drawing diagrams, whatever you need. You make one by talking: give one
-of your agents the skill `make-app-agent` (its Tools & skills tab, **Add a skill**)
-and say what you want. It asks a few questions, shows you the new agent's settings
-page before anything is built, and stops where you approve it. An agent is a small
-folder in `~/.config/agentvoice/app-agents/<id>/`, and
-[docs/app-agents/running.md](docs/app-agents/running.md) is the guide to approving,
-using and fixing one.
+An application agent does one job, under rules you approve. Five come with the
+plugin, as folders in [docs/app-agents/examples](docs/app-agents/examples):
 
-- **You approve it**, on the **Application Agents** page, and nowhere
-  else: there is no command that approves. The card shows what it asks for.
-  Change any of its files and it is unapproved until you approve it again.
-  `agentvoice app check FOLDER` says what is wrong with one and approves
-  nothing.
-- **You talk to it** by its wake phrase, by typing to it, or with **Talk**
-  on its chip in the popup. You can stop listening for its wake phrase and
-  still reach it the other ways. Typing to one is off while any of your
-  agents runs on a program with no permission hook (Codex, say), which
-  could type to it as you; the readout says so.
-- **Other agents ask it** only along a link you draw to it on the **Crew
-  map**, where application agents sit in a sidebar. A link lets an agent
-  ask it a question or give it a task, nothing else. With no link, no
-  agent can reach it. "Link everyone" leaves application agents out.
-- **It has only what it asked for**: its tools, its skills (copied from
-  what you approved, and no others) and its level. When another agent
-  asks, the lower of the two agents' levels applies, it may make only the
-  changes its manifest declares, and a card names both agents ("The agent
-  “Visualizer”, for Main, for you, wants to ..."). Paths it must never
-  read can be excluded, and a search that would touch one is refused.
-  It cannot ask other agents anything itself, and each request from
-  another agent starts a fresh conversation with a short reply.
-- **Only Claude Code runs one.** Each program has a table of the rules it
-  can enforce, and today only Claude Code enforces all of them; on the
-  others an application agent is refused, with the reason on its card.
-  Agent Voice checks, at the start of every turn, that Claude Code loaded
-  nothing you did not approve, and its version must be the one the guard
-  was recorded against.
+| Agent | What it does | Runs on |
+|---|---|---|
+| File agent | Finds where a file or folder is, and says why it matched. It is told not to read out what is in it. | Claude Code |
+| Notes helper | Finds, sorts and tidies the notes your agents share, and says what changed. | Claude Code |
+| Watcher | Watches a chat, program, file or window and tells you when it finishes, gets stuck, needs your answer or errors. | Claude Code |
+| Visualizer | Turns what you give it into a diagram or chart, saved as a picture file, and opens it. It needs a skill named `sample-design`. Say "picture agent". | Antigravity |
+| Web agent | Looks things up on the web and answers briefly, with its sources and how sure it is. | Antigravity |
 
-What it costs, measured on ten tasks per job (`bench/FINDINGS.md` §65 and
-§66): asked by itself, the web agent was right on 10 of 10 and the file
-agent on 9 of 10, against 10 and 10 for hand-made specialists; the
-visualizer on 7 of 10 against 9, its misses from write cards nobody
-answered, which a later fix stopped (that arm was not run again). Behind
-the main agent, a hand-off adds
-time: the file agent's answers took a median 16.6 s, against 8.3 s when
-asked directly. The main agent asked the file agent on 8 of 10 file tasks
-and the visualizer on 9 of 10, and never asked the web agent.
+To use one, copy its folder into `~/.config/agentvoice/app-agents/` and approve
+it on the **Application Agents** page. To make your own, give one of your agents
+the skill `make-app-agent` (its Tools & skills tab, **Add a skill**) and say what
+you want. It asks a few questions and shows you the new agent's settings page
+before anything is built. [docs/app-agents/running.md](docs/app-agents/running.md)
+is the guide to approving, using and fixing one.
+
+- **You approve it**, on that page and nowhere else: there is no command that
+  approves. The card shows what it asks for. Change its manifest, instructions, settings file, private paths or skills and it is
+  unapproved until you approve it again. `agentvoice app check FOLDER` says
+  what is wrong with one and approves nothing.
+- **Each has its own settings** on the page: the folders it may look in or
+  never touch, what it tells you about, where pictures are saved. A setting
+  marked enforced is a rule Agent Voice holds it to; the others are only told to
+  it. You can also ask the agent to change one: it shows you the change, and
+  nothing is written until you say yes on screen. (An agent on Antigravity
+  can't offer this; use the page.)
+- **You talk to it** by its wake phrase, by typing to it, or with **Talk** on
+  its chip in the popup. You can stop listening for its wake phrase and still
+  reach it the other ways. Typing to one is off while any of your agents runs on
+  a program with no permission hook (Codex, say), which could type to it as you;
+  the readout says so.
+- **Your other agents ask it** only along a link you draw to it on the **Crew
+  map**. A link lets an agent ask it a question or give it a task, nothing else.
+  One application agent asks another only if you approved it with that agent
+  named (Notes helper may ask File agent).
+- **On Claude Code** it has only what you approved: its tools, its skills and
+  its level. When another agent asks, the lower of the two levels applies.
+- **On Antigravity** it runs in a closed box that holds it to
+  its folders, and what it writes is checked file by file as it is copied out; the
+  rest is only told to it. It can read your Google sign-in while it runs and
+  send what it reads out through Google; the card says so before you approve.
+  Your other agents may ask it only if you turn that on for it.
+- **Codex, Gemini and Copilot** can't run one.
+
+Not yet tried with a real turn: Notes helper on any model, and Visualizer and
+Web agent on Antigravity. The numbers in `bench/FINDINGS.md` (§65 and §66) are
+from the first versions of these agents, all on Claude Code, and do not
+describe today's.
 
 ## What an agent may do
 
@@ -358,6 +365,9 @@ row sets the text size, from 80 to 220 percent. Both are remembered.
   you choose.
 - **Spoken requests never travel on a command line,** where other accounts
   on the machine could read them. They go to the agent privately.
+- **File search keeps a copy.** An application agent that searches files does
+  it in an index on your machine, holding file names and the words of text files
+  and documents.
 - **Your agent keeps its own history.** Claude Code, Codex and the rest
   record their sessions in their own folders. That is theirs to configure,
   not Agent Voice's.
