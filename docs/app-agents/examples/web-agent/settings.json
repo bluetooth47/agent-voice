@@ -1,0 +1,80 @@
+{
+  "page": 1,
+  "agent": "web-agent",
+  "sections": [
+    {
+      "title": "Which sites",
+      "parts": [
+        {
+          "part": "text-list",
+          "key": "prefer",
+          "label": "Look here first",
+          "add": "Add a site",
+          "hint": "example.org",
+          "default": []
+        },
+        {
+          "part": "text-list",
+          "key": "never",
+          "label": "Never use",
+          "help": "It is asked to skip these sites. Nothing blocks them.",
+          "add": "Add a site",
+          "hint": "example.org",
+          "default": []
+        }
+      ]
+    },
+    {
+      "title": "How it looks things up",
+      "parts": [
+        {
+          "part": "choice",
+          "key": "depth",
+          "label": "How far it goes",
+          "options": [
+            {
+              "id": "quick",
+              "label": "Quick answer"
+            },
+            {
+              "id": "thorough",
+              "label": "Check several sources"
+            }
+          ],
+          "default": "quick"
+        },
+        {
+          "part": "menu",
+          "key": "recent",
+          "label": "How recent",
+          "options": [
+            {
+              "id": "any",
+              "label": "Any time"
+            },
+            {
+              "id": "year",
+              "label": "The past year"
+            },
+            {
+              "id": "month",
+              "label": "The past month"
+            },
+            {
+              "id": "week",
+              "label": "The past week"
+            }
+          ],
+          "default": "any"
+        },
+        {
+          "part": "switch",
+          "key": "sources",
+          "label": "Show its sources",
+          "help": "On screen. Their addresses aren't read out.",
+          "default": true
+        }
+      ]
+    }
+  ]
+}

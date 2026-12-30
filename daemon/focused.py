@@ -92,7 +92,12 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
     if cwd:
         out.append(f"Your working folder is {cwd}. Keep scratch files there; it is emptied "
                    "after each answer.")
-    if "edit" in tools:
+    picked = (spec.get("settings") or {}).get("rules", {}).get("paths.write")
+    if "edit" in tools and picked:
+        folder = home + picked[1:] if picked.startswith("~/") else picked
+        out.append("Outside that folder, change files only inside "
+                   + json.dumps(folder, ensure_ascii=False) + ".")
+    elif "edit" in tools:
         shown, hidden = [], 0
         for change in spec.get("changes") or ():
             if not isinstance(change, dict) or change.get("tool") != "edit":
