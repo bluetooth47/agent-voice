@@ -389,7 +389,10 @@ def test_a_picture_it_made_is_saved_from_agys_own_folder(home, tmp_path, monkeyp
     (brain / "chat/old.jpg").write_bytes(jpg)
     os.utime(brain / "chat/old.jpg", (1, 1))
     began = time.time() - 1
-    (brain / "chat/red square_1.jpg").write_bytes(jpg)
+    picture = brain / "chat/red square_1.jpg"
+    picture.write_bytes(jpg)
+    mtime = time.time_ns() - 500_000_000
+    os.utime(picture, ns=(mtime, mtime))
     for i in range(20):
         (brain / f"chat/{i}.txt").write_text("notes of its own")
     (brain / "chat/notes.jpg").write_text("not a picture at all")
@@ -397,6 +400,7 @@ def test_a_picture_it_made_is_saved_from_agys_own_folder(home, tmp_path, monkeyp
     s.pictures(brain, save, began)
     day = time.strftime("%Y-%m-%d")
     assert [os.path.basename(p) for p in s.saved] == [f"{day}-red-square_1.jpg"]
+    assert Path(s.saved[0]).stat().st_mtime_ns == mtime
 
 
 # --- the guard ----------------------------------------------------------------------------------------

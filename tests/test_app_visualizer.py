@@ -28,8 +28,10 @@ from adapters.base import Chunk
 
 DRAW, WEB = "visualizer", "web-agent"
 EXAMPLES = w2.ROOT / "docs/app-agents/examples"
-SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'
-HTML = (b'<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Chart</title>'
+SVG_START = b'<svg xmlns="http://www.w3.org/2000/svg"'
+SVG = SVG_START + b'><circle r="4"/></svg>'
+DOCTYPE = b'<!DOCTYPE html>'
+HTML = (DOCTYPE + b'<html><head><meta charset="UTF-8"><title>Chart</title>'
         b'<style>@media screen { main { color: black } }</style></head><body><main>'
         b'<svg><defs><symbol id="dot"><circle r="4"/></symbol></defs><use href="#dot"/>'
         b'</svg></main></body></html>')
@@ -258,31 +260,50 @@ def test_a_link_inserted_during_the_walk_is_still_refused(world, viewer, monkeyp
 
 
 @pytest.mark.parametrize("ext,data", [
-    (".svg", b"<svg><script></script></svg>"),
-    (".svg", b'<svg onload="x()"/>'),
-    (".svg", b'<svg><use href="javascript:x()"/></svg>'),
-    (".svg", b'<svg><use href="&#104;ttps://example.invalid/x#dot"/></svg>'),
-    (".svg", b'<svg><rect fill="u&#114;l(https://example.invalid/p)"/></svg>'),
-    (".html", b"<html><style>p{background:url(https://example.invalid/x)}</style></html>"),
-    (".html", b'<html><style>@import "https://example.invalid/x";</style></html>'),
-    (".html", b'<html><meta http-equiv="refresh" content="0;url=https://example.invalid"/></html>'),
-    (".svg", b"<svg><foreignObject/></svg>"),
-    (".svg", b"<svg><![CDATA[chart]]></svg>"),
-    (".html", b"<html><!-->text--><p>Chart</p></html>"),
-    (".html", b'<html><title><span title="</title>">Chart</span></title></html>'),
-    (".html", b'<html><p title="</title>">Chart</p></html>'),
+    (".svg", SVG_START + b"><script></script></svg>"),
+    (".svg", SVG_START + b' onload="x()"/>'),
+    (".svg", SVG_START + b'><use href="javascript:x()"/></svg>'),
+    (".svg", SVG_START + b'><use href="&#104;ttps://example.invalid/x#dot"/></svg>'),
+    (".svg", SVG_START + b'><rect fill="u&#114;l(https://example.invalid/p)"/></svg>'),
+    (".html", DOCTYPE + b"<html><style>p{background:url(https://example.invalid/x)}</style></html>"),
+    (".html", DOCTYPE + b'<html><style>@import "https://example.invalid/x";</style></html>'),
+    (".html", DOCTYPE + b'<meta http-equiv="refresh" content="0;url=https://example.invalid"/>'),
+    (".svg", SVG_START + b"><foreignObject/></svg>"),
+    (".svg", SVG_START + b"><![CDATA[chart]]></svg>"),
+    (".html", DOCTYPE + b"<!-->text--><p>Chart</p>"),
+    (".html", DOCTYPE + b"<!---text--><p>Chart</p>"),
+    (".html", DOCTYPE + b"<!-- contains -- two hyphens --><p>Chart</p>"),
+    (".html", DOCTYPE + b"<!-- contains < --><p>Chart</p>"),
+    (".html", DOCTYPE + b'<title><span title="</title>">Chart</span></title>'),
+    (".html", DOCTYPE + b'<p title="</title>">Chart</p>'),
     (".png", b"<html><script></script></html>"),
     (".jpg", b"<html><p>Chart</p></html>"),
-    (".html", b"<html><div hidden>Chart</div></html>"),
-    (".svg", b"<svg><rect width=10 /></svg>"),
-    (".svg", b"<svg><rect/>\0</svg>"),
-    (".svg", b"<svg><text>\x1b</text></svg>"),
-    (".html", b"<html><p>\xff</p></html>"),
-    (".svg", b'<!DOCTYPE svg><svg/>'),
-    (".svg", b'<?xml version="1.0" encoding="UTF-16"?><svg/>'),
+    (".html", DOCTYPE + b"<div hidden>Chart</div>"),
+    (".svg", SVG_START + b"><rect width=10 /></svg>"),
+    (".svg", SVG_START + b"><rect/>\0</svg>"),
+    (".svg", SVG_START + b"><text>\x1b</text></svg>"),
+    (".html", DOCTYPE + b"<p>\xff</p>"),
+    (".html", b"<main>Chart</main>"),
+    (".html", b"\n" + HTML),
+    (".svg", b"<!-- Chart -->\n" + SVG),
+    (".svg", b" " + SVG),
+    (".svg", b'<?xml version="1.0"?>\n<!-- Chart -->\n' + SVG),
+    (".svg", b'<?xml version="1.0"?>' + SVG),
+    (".svg", b'<svg/>'),
+    (".svg", SVG.replace(b"xmlns", b"XMLNS")),
+    (".svg", SVG.replace(b"2000/svg", b"1999/xhtml")),
+    (".svg", b'<!DOCTYPE svg>' + SVG),
+    (".svg", b'<?xml version="1.0" encoding="UTF-16"?>\n' + SVG),
     (".svg", b'<rect width="2"/>'),
     (".svg", b'<SVG/>'),
-    (".html", b'<html><style>p { color: &amp; }</style></html>'),
+    (".html", DOCTYPE + b'<style>p { color: &amp; }</style>'),
+    (".html", DOCTYPE + b'<style>p { behavior: none }</style>'),
+    (".html", DOCTYPE + br'<style>p { color: re\64 }</style>'),
+    (".svg", SVG_START + br'><rect style="fill: re\64 "/></svg>'),
+    (".html", DOCTYPE + b'<style type="text/plain">p { color: red }</style>'),
+    (".svg", SVG_START + b'><style type="text/plain">text { fill: red }</style></svg>'),
+    (".svg", SVG_START + b'><rect type="text/css"/></svg>'),
+    (".svg", SVG_START + b'><filter><feImage/></filter></svg>'),
 ])
 def test_active_or_ambiguous_files_are_saved_but_not_opened(world, viewer, ext, data):
     file = world.picked / ("chart" + ext)
@@ -293,9 +314,26 @@ def test_active_or_ambiguous_files_are_saved_but_not_opened(world, viewer, ext, 
 
 @pytest.mark.parametrize("ext,data", [
     (".svg", b'\xef\xbb\xbf<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-             b'<!-- A chart --><svg><defs><linearGradient id="fill"/></defs>'
+             b'\n' + SVG_START + b'><defs><linearGradient id="fill"/></defs>'
              b'<rect width="2" style="fill:url(#fill)"/></svg>'),
+    (".svg", SVG_START + b' version="1.1"/>'),
+    (".svg", SVG_START + b'><style type="text/css">text { fill: red }</style></svg>'),
+    (".svg", SVG_START + b'><!-- inputs -> outputs, 2 > 1 --><circle r="4"/></svg>'),
+    (".svg", SVG_START + b'><defs>'
+     b'<filter id="f" x="-10%" width="120%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse">'
+     b'<feDropShadow dx="1" dy="2" stdDeviation="3" result="shadow"/>'
+     b'<feGaussianBlur in="SourceGraphic" stdDeviation="1" result="blur"/>'
+     b'<feOffset in="blur" dx="2" dy="2" result="moved"/>'
+     b'<feFlood flood-color="blue" flood-opacity="0.5" result="colour"/>'
+     b'<feComposite in="colour" in2="moved" operator="arithmetic" k1="0" k2="1" k3="0" k4="0"/>'
+     b'<feColorMatrix type="saturate" values="0.5" result="muted"/>'
+     b'<feBlend in="muted" in2="shadow" mode="multiply" result="blend"/>'
+     b'<feMerge><feMergeNode in="blend"/><feMergeNode in="SourceGraphic"/></feMerge>'
+     b'</filter></defs><circle r="4" filter="url(#f)"/></svg>'),
     (".html", HTML),
+    (".html", b'\xef\xbb\xbf<!dOcTyPe hTmL><main>Chart</main>'),
+    (".html", DOCTYPE + b'<style type="text/css">main { color: red }</style>'),
+    (".html", DOCTYPE + b'<style>html { scroll-behavior: smooth }</style>'),
     (".png", b"\x89PNG\r\n\x1a\n"),
     (".jpg", b"\xff\xd8\xff"),
 ])
@@ -316,11 +354,12 @@ def test_the_newest_saved_file_is_opened_and_its_turn_gets_the_fact(world, viewe
         (upper / "z.svg").write_bytes(SVG)
 
         def stream():
-            chunks = list(_saved(made))
-            # The report order and the modification order are deliberately opposite.
-            now = time.time()
-            os.utime(world.picked / "z.svg", (now - 0.5, now - 0.5))
-            yield from chunks
+            # The save order and the modification order are deliberately opposite.
+            now = time.time_ns()
+            older = now - 500_000_000
+            os.utime(upper / "a.html", ns=(now, now))
+            os.utime(upper / "z.svg", ns=(older, older))
+            yield from _saved(made)
             yield Chunk(done=True)
 
         list(appturns.watched(agent, stream(), runtime.Config()))
@@ -450,3 +489,9 @@ def test_example_check_and_prompt(world, name, values, lines):
     if name == DRAW:
         assert f'change files only inside "{w.home}/Pictures/a-new-folder".' in prompt
         assert "/Pictures/**" not in prompt
+        assert len((w.root / DRAW / "instructions.md").read_text()) <= 4000
+        assert 'Start a .html file with <!DOCTYPE html>' in prompt
+        assert '<svg and include xmlns="http://www.w3.org/2000/svg"' in prompt
+        assert "Do not use backslashes in CSS" in prompt
+        assert "JPEG" in prompt and "file name Agent Voice reports" in prompt
+        assert "You cannot see the desktop theme" in prompt and "say so and use Clean" in prompt

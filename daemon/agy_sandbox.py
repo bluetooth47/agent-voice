@@ -760,6 +760,8 @@ class _Saver:
             try:
                 with os.fdopen(out, "wb") as o:
                     shutil.copyfileobj(f, o)
+                    o.flush()
+                    os.utime(out, ns=(os.fstat(out).st_atime_ns, os.fstat(f.fileno()).st_mtime_ns))
                 os.rename(tmp, name, src_dir_fd=at, dst_dir_fd=at)
             except BaseException:
                 os.unlink(tmp, dir_fd=at)

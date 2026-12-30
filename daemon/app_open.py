@@ -19,10 +19,18 @@ MAX_BYTES = 10 * 1024 * 1024
 MAGIC = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff"}
 MARKUP = (".svg", ".html")
 UNSAFE = "Saved, not opened: it could run or load something"
+SVG_NS = "http://www.w3.org/2000/svg"
+FILTERS = frozenset("""
+    filter fedropshadow fegaussianblur feoffset femerge femergenode feflood fecomposite
+    fecolormatrix feblend
+""".split())
+FILTER_ATTRS = frozenset("""
+    in in2 stddeviation result operator k1 k2 k3 k4 values type mode filterunits primitiveunits
+""".split())
 SVG = frozenset("""
     svg g defs title desc path rect circle ellipse line polyline polygon text tspan textpath
     lineargradient radialgradient stop clippath mask pattern marker symbol use style
-""".split())
+""".split()) | FILTERS
 HTML = frozenset("""
     html head body meta title style main header footer section article nav aside div span p
     h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table thead tbody tfoot tr th td caption colgroup
@@ -54,12 +62,13 @@ _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _DOCTYPE = re.compile(r"<!DOCTYPE html>", re.ASCII | re.IGNORECASE)
 _XML = re.compile(r'<\?xml version="1\.0"(?: encoding="UTF-8")?(?: standalone="(?:yes|no)")?\?>')
 _CSS_BAD = re.compile(
-    r"\\|image-set|(?:image|cross-fade|element|src)\s*\(|expression|behavior|-moz-binding|src\s*:|"
+    r"\\|image-set|(?:image|cross-fade|element|src)\s*\(|expression|(?<![\w-])behavior(?![\w-])|"
+    r"-moz-binding|src\s*:|"
     r"@(?!media(?![\w-])|keyframes(?![\w-])|supports(?![\w-]))|"
     r"url\s*\((?!\s*#[A-Za-z0-9_.:-]+\s*\))", re.IGNORECASE)
 
 
-def _attrs(text, at):
+def _attrs(text, at, svg_root=False):
     """Each attribute must start with whitespace. Stop only at a tag end."""
     attrs = {}
     while True:
@@ -71,11 +80,14 @@ def _attrs(text, at):
             if text.startswith(">", at):
                 return attrs, at + 1, False
             raise ValueError("unfinished tag")
-        name, value = m.groups()
-        name = name.lower()
+        spelling, value = m.groups()
+        name = spelling.lower()
+        value = value[1:-1]
+        if svg_root and name == "xmlns" and (spelling != "xmlns" or value != SVG_NS):
+            raise ValueError("invalid SVG root namespace")
         if name in attrs:
             raise ValueError("duplicate attribute")
-        attrs[name] = html.unescape(value[1:-1])
+        attrs[name] = html.unescape(value)
         at = m.end()
 
 
@@ -86,7 +98,7 @@ def _allowed(name, attrs, svg):
                 and not _CSS_BAD.search(attrs["content"]))
     for key, val in attrs.items():
         if key == "xmlns":
-            if val != ("http://www.w3.org/2000/svg" if svg else "http://www.w3.org/1999/xhtml"):
+            if val != (SVG_NS if svg else "http://www.w3.org/1999/xhtml"):
                 return False
         elif key == "xmlns:xlink":
             if val != "http://www.w3.org/1999/xlink":
@@ -96,7 +108,12 @@ def _allowed(name, attrs, svg):
                 return False
         elif key in PLAIN or key.startswith(("aria-", "data-")):
             continue
-        elif key.startswith("on") or key not in ATTRS or _CSS_BAD.search(val):
+        elif key == "type" and name == "style":
+            if val != "text/css":
+                return False
+        elif _CSS_BAD.search(val) or not (key in ATTRS
+                or name == "svg" and key == "version"
+                or name in FILTERS and key in FILTER_ATTRS):
             return False
     return True
 
@@ -108,8 +125,17 @@ def _markup(data: bytes, svg_file: bool) -> bool:
         text = data.decode("utf-8-sig")
         if _CONTROLS.search(text):
             return False
-        decl = _XML.match(text) if svg_file else _DOCTYPE.match(text, _SPACE.match(text).end())
-        at, seen, stack = decl.end() if decl else 0, False, []
+        if svg_file:
+            decl = _XML.match(text)
+            at = _SPACE.match(text, decl.end()).end() if decl else 0
+            if (decl and at == decl.end()) or not text.startswith("<svg", at):
+                return False
+        else:
+            decl = _DOCTYPE.match(text)
+            if not decl:
+                return False
+            at = decl.end()
+        seen, stack = False, []
         while at < len(text):
             end = text.find("<", at)
             end = len(text) if end < 0 else end
@@ -136,7 +162,7 @@ def _markup(data: bytes, svg_file: bool) -> bool:
                 if end < 0:
                     return False
                 body = text[at + 4:end]
-                if body.startswith("-") or "--" in body or "<" in body or ">" in body:
+                if body.startswith((">", "-")) or "--" in body or "<" in body:
                     return False
                 at = end + 3
                 continue
@@ -144,12 +170,15 @@ def _markup(data: bytes, svg_file: bool) -> bool:
             if not tag:
                 return False
             name = tag[0].lower()
-            if svg_file and not stack and (seen or tag[0] != "svg"):
+            svg_root = svg_file and not stack
+            if svg_root and (seen or tag[0] != "svg"):
                 return False
             svg = name == "svg" or bool(stack and stack[-1][1])
             if name not in (SVG if svg else HTML):
                 return False
-            attrs, at, short = _attrs(text, tag.end())
+            attrs, at, short = _attrs(text, tag.end(), svg_root)
+            if svg_root and "xmlns" not in attrs:
+                return False
             if not _allowed(name, attrs, svg) or (short and not svg and name not in VOID):
                 return False
             seen = True
