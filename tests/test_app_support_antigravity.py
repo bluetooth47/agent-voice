@@ -47,6 +47,12 @@ def example(name: str) -> dict:
     return json.loads((EXAMPLES / name / "manifest.json").read_text())
 
 
+def test_no_shipped_focused_example_needs_ask_app():
+    for path in (ROOT / "docs/app-agents/examples").glob("*/manifest.json"):
+        manifest = json.loads(path.read_text())
+        if appagents.is_focused(manifest.get("model", {}).get("program")):
+            assert not manifest.get("asks"), path
+
 def reason(who: str, rule: str) -> str:
     return Antigravity.APP_SUPPORT[who][rule][len(appagents.REFUSED):]
 
@@ -94,6 +100,7 @@ def test_each_example_runs_for_the_person_at_ask_only(name):
     ({"tools": ["mcp:things"]}, "mcp:things"),
     ({"tools": ["browser"]}, "browser"),
     ({"notes": "write"}, "notes"),
+    ({"asks": ["file-agent"]}, "asking other application agents"),
     ({"skills": [{"name": "omarchy", "from": "builtin"}]}, "omarchy"),
     ({"skills": ["odd"]}, "odd"),
 ])
