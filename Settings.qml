@@ -1934,7 +1934,7 @@ Item {
     revealWhere = whereNow()
     revealTimer.restart()
   }
-  function whereNow() { return [detailsTab, detailsAgent, communalTab, appAgent].join("/") }
+  function whereNow() { return [detailsTab, detailsAgent, communalTab].join("/") + "/" + appAgent }
   // Whether an endpoint answers for this agent ("main", "" or an id).
   function onEndpoint(id) {
     if (id === "" || id === "main") return mainOnEndpoint
