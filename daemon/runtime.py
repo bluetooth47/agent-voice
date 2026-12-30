@@ -839,10 +839,16 @@ class Config:
         widget = self._from_shell_json()
         merged.update(widget)
         # From either file: what was not confirmed on a page does not count.
-        self._saved, merged = merged, hold.counting(merged)
+        self._saved = merged
+        if self._ambiguous or not self._shell_known:
+            # shell.json can't be read, or says two things: nothing it may have
+            # limited is known, so nothing is given.
+            merged = hold.nothing(merged)
+        else:
+            merged = hold.counting(merged)
         changed = merged != self._values
         self._values = merged
-        self.source = f"shell.json[{PLUGIN_ID}]" if widget else (
+        self.source = f"shell.json[{PLUGIN_ID}]" if self._entry_found else (
             "agentvoice.toml" if config_toml().exists() else "defaults")
         return changed
 
@@ -1417,7 +1423,7 @@ class Config:
             except Exception:  # noqa: BLE001 -- closed: whoever is held to it refuses
                 got = None
             if got is None:
-                return [], "it can't be checked against what you confirmed"
+                return [], hold.NOT_TOLD
             return got, ""
         import appsettings
         if not isinstance(raw, list):
@@ -2030,10 +2036,14 @@ class Config:
         an agent on a backend with no hook never reaches that match: it could
         type to an application agent as the person. So while any agent that
         runs here is on such a backend, a typed line to an application agent
-        is refused and this says why; speaking to it still works. A focused
-        application agent (Antigravity) is such a backend too, except for a
-        line to itself (`target`): it gains nothing by asking itself. Until the
-        popup check (item 14 (i), with click to talk) exists."""
+        is refused and this says why; speaking to it still works. An
+        application agent on Antigravity is such a backend too, but runs in a
+        closed box that nothing here can be typed from (the person's yes of
+        2026-12-29; bench/app-agents/test_agy_box_real.py shows it). So it
+        counts only while that box is not known to work here, and never for a
+        line to itself (`target`): it gains nothing by asking itself. A voice
+        agent or the main agent on Antigravity has no box and always counts.
+        Until the popup check (item 14 (i), with click to talk) exists."""
         if not self.settings_readable():
             return ("the settings can't be read, so whether every agent here has the permission "
                     "hook cannot be told; type to it once they can")
@@ -2049,7 +2059,8 @@ class Config:
         for s in self.app_agents():
             if s["id"] != target and s["agent"] and s["agent"] not in HOOKED_PROGRAMS:
                 import appagents
-                if appagents.is_focused(s["agent"]):        # any other runs nowhere
+                # Any other runs nowhere.
+                if appagents.is_focused(s["agent"]) and not appagents.is_boxed(s["agent"]):
                     unguarded.append((s["label"], s["agent"]))
         if not unguarded:
             return ""
@@ -4350,8 +4361,9 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
             "links": [{"from": ln["from"], "allow": list(ln["allow"]),
                        "askFirst": ln["askFirst"]} for ln in links if ln["to"] == agent.id],
             "backend": backend,
-            # What a focused agent's program said it did, newest last.
-            "did": focused.read(agent.id)[-12:] if backend["focused"] else [],
+            # What a focused agent's program said it did, newest last. For the
+            # page only: it holds every asker's words, and the person's.
+            "did": focused.read(agent.id)[-12:] if page and backend["focused"] else [],
             "alsoLoads": also,
             **more.row(agent, entry, state, why, backend, start_why, saved, judged)})
     return out

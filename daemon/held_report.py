@@ -31,6 +31,9 @@ _FIELD_VALUE = {
 _ORDER = ("app", "level", "projectDir", "endpointUrl", "extraArgs", "endpointIsAgent", "tool",
           "quarantine", "link", "collaboration", "chatSearch", "notesWrite", "acceptsWork", "enabled",
           "skill", "communal", "agent", "never")
+#: Beside why there is no record, while the shared list can't be told without it.
+REFUSED_TILL_THEN = ("Until you confirm this list, agents on Claude Code can't open files or run commands either: "
+                     "what you listed under Never touch can't be told.")
 #: Long enough for whatever is one line of somebody's own; past it the count
 #: of what is missing is said first, so a tail cannot be hidden behind filler.
 TEXT_MAX = 2000
@@ -300,6 +303,8 @@ def top(cfg, page: bool) -> dict:
         state, why = "lost", f"Agent Voice's record of what you confirmed can't be used: {e}."
     if not page:
         return {"state": state, "why": "", "limit": "", "changes": []}
+    if hold.shared([])[0] is None:
+        why = f"{why} {REFUSED_TILL_THEN}".strip()
     try:
         got = changes(cfg)
     except Exception as e:  # noqa: BLE001 -- said, never an empty list that reads as "nothing"

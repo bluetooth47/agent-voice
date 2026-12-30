@@ -228,6 +228,30 @@ def why_not() -> str:
         return f"its closed box could not be tried ({type(e).__name__})"
 
 
+def known_to_work() -> bool:
+    """Whether `why_not` said yes of this boot and these very programs. Only
+    reads, so it can be asked all the time. Unsure is no: `try_soon` finds out."""
+    try:
+        import paths
+        keep = paths.RUNTIME_DIR / "agy-box" / "works.json"
+        return json.loads(keep.read_text()) == _marks(agy_path())
+    except Exception:           # noqa: BLE001 -- not known to
+        return False
+
+
+_trying = threading.Lock()
+_tried_at = [float("-inf")]
+
+
+def try_soon(every_s: float = 60.0) -> None:
+    """Have `why_not` asked off this thread, once every `every_s` at most."""
+    with _trying:
+        if time.monotonic() - _tried_at[0] < every_s:
+            return
+        _tried_at[0] = time.monotonic()
+    threading.Thread(target=why_not, name="agy-box-try", daemon=True).start()
+
+
 # --- the pieces of the command line ------------------------------------------------------
 
 def _unit_argv(unit: str, seconds: int) -> list[str]:
@@ -290,6 +314,7 @@ def _write(path: Path, text: str, mode: int = 0o400) -> None:
 
 class _Ctx:
     """What apprules.judge is told of a call beside its paths."""
+    boxed = True                # its save folder is a place of its own (apprules)
 
     def __init__(self, spec, cwd, kind, path):
         self.spec, self.cwd = spec, cwd
@@ -363,9 +388,20 @@ def _root(path) -> str:
     for spelled in (full, os.path.realpath(full)):
         if spelled == "/" or (home + "/").startswith(spelled + "/"):
             raise Refused(f"{full} is too much to put in its closed box; pick a folder inside it")
+        if any(_under(spelled, o) or _under(o, spelled) for o in _ours()):
+            raise Refused(f"{full} holds Agent Voice's own files, so it can't be in its closed box")
         if spelled.split("/")[1] in SYSTEM or _under(spelled, INSIDE) or _under(spelled, WORK):
             raise Refused(f"{full} is a folder of the system's, so it can't be in its closed box")
     return full
+
+
+def _ours() -> set[str]:
+    """Agent Voice's own folders: the typed folder and the daemon's sockets
+    are in the first. And the login's runtime folder, for the desktop's."""
+    import paths
+    got = {str(paths.RUNTIME_DIR), str(paths.DATA_DIR), str(paths.CONFIG_DIR),
+           os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
+    return {os.path.normpath(x) for x in got} | {os.path.realpath(x) for x in got}
 
 
 def _under(path: str, folder: str) -> bool:
@@ -406,19 +442,26 @@ def reads_from(spec: dict, rules: dict, writes: list[str]) -> list[str]:
     if "read" not in (spec.get("appTools") or ()):
         return []
     return [f for f in _outermost(_root(p) for p in rules.get("paths.only") or ())
-            if not any(_under(f, w) for w in writes)]
+            if not any(_under(f, w) or _under(os.path.realpath(f), os.path.realpath(w))
+                       for w in writes)]
 
 
 def named_in(rule_sets, folder: str) -> list[str]:
     """Every place the rules name inside `folder`, there or not: one that is
     made while the agent works must not appear either."""
-    out = []
-    for rules in rule_sets:
-        for value in rules.get("paths.never") or ():
-            full = _plain(value)
-            if full != folder and _under(full, folder):
-                out.append(os.path.relpath(full, folder))
-    return out
+    return [rel for rules in rule_sets for value in rules.get("paths.never") or ()
+            for rel in inside(_plain(value), folder)]
+
+
+def inside(path: str, folder: str) -> list[str]:
+    """`path` as names under `folder`: as both are written, and as where their
+    links lead now, since either may be a link to the other's place. The last
+    name of `path` is taken as it is: a link there is marked, not followed."""
+    real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    return list(dict.fromkeys(
+        os.path.relpath(p, f) for p, f in ((path, folder), (real, os.path.realpath(folder)),
+                                           (os.path.realpath(path), os.path.realpath(folder)))
+        if p != f and _under(p, f)))
 
 
 def survey(folder: str, refused, clock) -> list[str]:
@@ -717,7 +760,8 @@ class _Saver:
                     return self._no(to, "a file with that name is there already")
                 self.bytes += size
                 if self.word:
-                    self.made.put(to, self.word, _digest(f))
+                    # And under where it really is, for whoever is shown that.
+                    self.made.put({to, os.path.join(real, rel)}, self.word, _digest(f))
                     f.seek(0)
                 self._put(f, real, rel)
             self.saved.append(to)
@@ -957,10 +1001,10 @@ class _Made:
         _write(tmp, json.dumps(now), 0o600)
         os.replace(tmp, self.at)
 
-    def put(self, path: str, word: str, digest: str) -> None:
+    def put(self, names, word: str, digest: str) -> None:
         """Before the file is there, never after. Under the lock."""
         self._write({p: v for p, v in self.read().items() if os.path.lexists(p)}
-                    | {path: [word, digest]})
+                    | {path: [word, digest] for path in names})
 
     def nobodys(self, word: str) -> None:
         """The chat with `word` is gone: a new one is shown none of its files."""
@@ -1200,8 +1244,9 @@ def _prepare(spec, agent, sets, place, grant="") -> Box:
             named = [rel for rel in named_in(sets, folder)
                      if judge.read(os.path.join(folder, rel))]
             if not write:       # its own view of where it writes holds only copies
-                named += [os.path.relpath(p, folder) for p in others
-                          if p != folder and _under(p, folder)]
+                named += [rel for p in others for rel in inside(p, folder)]
+                if asker:       # nor, by another way to it, what the person has there
+                    named += [rel for w in writes for rel in inside(w, folder)]
                 # What it may write there has a layer, and marks, of its own.
                 named = [rel for rel in named
                          if not any(_under(os.path.join(folder, rel), w) for w in writes)]

@@ -227,7 +227,7 @@ def test_the_popup_sends_a_typed_line_one_way_only():
     # Comments blanked, strings kept: the one argv that runs `agentvoice type`.
     assert len(re.findall(r'"agentvoice",\s*"type"', s.nocomment)) == 1
     assert 'typer.command = ["agentvoice", "type", next.to, "--line"]' in s.src
-    assert "onStarted: { write(typer.pending + \"\\n\"); typer.pending = \"\" }" in s.src
+    assert "onStarted: { launched = true; write(typer.pending + \"\\n\"); typer.pending = \"\" }" in s.src
     queue = s.calls(re.compile(r"voice\.typedQueue\s*=(?!=)"))
     assert sorted(s.handler_of(p) for p in queue) == ["function sendNextTyped", "function sendTyped"]
     callers = [s.handler_of(p) for p in s.calls("voice.sendTyped(")]
@@ -423,7 +423,7 @@ read({live([])});
 setProp("crew", [{{"id": "file-agent", "name": "file agent", "label": "Impostor"}}]);
 typer.started = [];
 exitTyper();
-result = {{ queued: queued, sent: typer.started, note: voice.note }};
+result = {{ queued: queued, sent: typer.started, note: voice.typedSendError }};
 """)
     assert got["queued"] is True
     assert got["sent"] == [] and got["note"].startswith("Not sent")
@@ -481,7 +481,7 @@ pick(""); type("two");
 read({live([WEB])});
 typer.started = [];
 exitTyper();                        // "one" dropped, "two" sent
-var first = typer.started.slice(); var note = voice.note;
+var first = typer.started.slice(); var note = voice.typedSendError;
 exitTyper();
 result = {{ first: first, after: typer.started, note: note }};
 """)

@@ -205,7 +205,7 @@ class TestReviewPass1Overlay:
     def test_told_no_only_when_the_daemon_said_no(self):
         body = SETTINGS[SETTINGS.index("function permitReplied("):]
         body = body[:body.index("\n  }")]
-        no = body[body.index("d.ok === false"):]
+        no = body[body.index("answerNote = d.ok === false"):]
         assert no.index("told no") < no.index("is not known")
 
 
@@ -236,3 +236,11 @@ class TestReviewPass2Overlay:
         reply = SETTINGS[SETTINGS.index("function takeCard("):]
         reply = reply[:reply.index("\n  }")]
         assert "request.asked_at" in reply and "Date.now() / 1000" in reply
+
+
+def test_expiration_stays_visible_and_says_asking_again_brings_the_card_back():
+    assert "root.expireCard()" in SETTINGS[SETTINGS.index("// Silence is a denial, so the countdown"):]
+    message = re.search(r'property string expiredWords: "([^"]+)"', SETTINGS).group(1)
+    assert "Time ran out" in message and "Nothing was changed" in message and "Asking again" in message
+    card = SETTINGS[SETTINGS.index('objectName: "expiredPermission"'):]
+    assert 'words: root.expiredWords' in card[:card.index("\n        }")]

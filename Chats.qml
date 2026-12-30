@@ -539,6 +539,7 @@ Item {
   property string sendState: ""
   property string sendNote: ""
   property string pendingText: ""
+  property double pendingAt: 0
   property string pendingTo: ""
   property int pendingBase: -1
   // After a new chat's first message: whose new chat to open once saved.
@@ -682,6 +683,15 @@ Item {
     var kept = Object.assign({}, view.drafts)
     kept[view.selected] = ""
     view.drafts = kept
+    view.typingRefused()
+  }
+  function typingRefused() {
+    var r = view.s.typedRefused
+    if (view.sendState !== "sent" || !r || typeof r.at !== "number" || r.at <= view.pendingAt
+        || typeof r.text !== "string" || r.text === "") return
+    var draft = composerField.draft()
+    composerField.setDraft(view.pendingText + (draft === "" ? "" : "\n" + draft))
+    view.sendFailed(r.text)
   }
   function sendFailed(why) {
     view.sendState = "failed"
@@ -701,6 +711,7 @@ Item {
   // Exchanges, not rows: a receipt arriving is not the reply (M4a).
   Connections {
     target: view.s
+    function onTypedRefusedChanged() { view.typingRefused() }
     function onHistoryExchangesChanged() { if (view.sessionOpen) view.replyArrived(view.s.historyExchanges) }
   }
   // A new chat is saved when its first turn ends: open it then.
@@ -733,6 +744,7 @@ Item {
       sender.launched = false
       sender.err = ""
       sender.pending = step[1] === "type" ? view.pendingText.replace(/[\r\n]+/g, " ") + "\n" : ""
+      if (step[1] === "type") view.pendingAt = Date.now() / 1000
       sender.command = step
       sender.running = true
     }

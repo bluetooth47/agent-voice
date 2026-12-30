@@ -14,6 +14,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from test_agents_page import function_source, needs_node, run_js
+
 ROOT = Path(__file__).resolve().parent.parent
 CLI = ROOT / "bin/agentvoice"
 
@@ -241,3 +243,67 @@ def test_the_composer_names_its_chat(daemon, monkeypatch, tmp_path):
     (folder / "1.msg").write_text("main nothex\nhello")
     (folder / "2.msg").write_text("main\nhello")
     assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello", "")
+
+
+def test_a_named_app_refusal_is_printed_before_the_cli_queues(tmp_path):
+    import json
+    state = tmp_path / "agentvoice" / "state"
+    state.parent.mkdir()
+    refusal = {"app_agents": [{"id": "files"}], "app_typing": "a reason", "app_typing_ok": []}
+    state.write_text(json.dumps(refusal))
+    got = _cli(tmp_path, "files", "--line", stdin="private words\n")
+    assert got.returncode == 1 and got.stderr.strip() == "a reason"
+    assert not (state.parent / "typed").exists()
+    assert _cli(tmp_path, "main", stdin="Files, hello").returncode == 0
+    state.write_text(json.dumps({**refusal, "app_typing_ok": ["files"]}))
+    assert _cli(tmp_path, "files", stdin="hello").returncode == 0
+    state.write_text("{")
+    assert _cli(tmp_path, "files", stdin="hello").returncode == 0
+
+
+def test_a_routed_typing_refusal_is_published_while_muted_then_clears(daemon, monkeypatch):
+    from crew import Persona
+
+    daemon.enabled = False
+    daemon.crew["files"] = Persona("files", {"id": "files", "kind": "app",
+                                            "label": "File agent", "listen": True})
+    monkeypatch.setattr(daemon, "app_typing_refusal", lambda target="": "the guard says why")
+    seen = _record(daemon, monkeypatch)
+    daemon.handle_typed("main", "Files, private words", crew=True)
+    refused = seen[-1]["typed_refused"]
+    assert refused["text"] == "File agent: not sent — the guard says why"
+    assert refused["text"] in seen[-1]["notice"]
+    assert "private words" not in str(seen)
+    daemon.locked = True
+    daemon._recompose()
+    assert "typed_refused" not in seen[-1]
+    daemon.locked = False
+    # No later line is needed for the idle poll to remove the field.
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: refused["at"] + 61)
+        assert daemon.expire_typed_refusal()
+        daemon._recompose()
+    assert "typed_refused" not in seen[-1]
+    daemon.handle_typed("files", "more private words", crew=True)
+    assert "typed_refused" in seen[-1]
+    daemon.handle_typed("main", "hello", crew=False)
+    assert "typed_refused" not in seen[-1]
+
+
+@needs_node
+def test_the_composer_restores_the_draft_only_for_a_new_refusal():
+    got = run_js("""
+var view = {
+  sendState: "sent", pendingAt: 100, pendingText: "Files, please check",
+  s: {typedRefused: null}, sendFailed: function(why) { this.sendState = "failed"; this.sendNote = why }
+}
+var composerField = {text: "", draft: function() { return this.text }, setDraft: function(t) { this.text = t }}
+""" + function_source(ROOT / "Chats.qml", "typingRefused") + """
+view.s.typedRefused = {at: 99, text: "Old refusal"}
+typingRefused()
+var before = view.sendState
+view.s.typedRefused = {at: 101, text: "File agent: not sent — blocked"}
+typingRefused()
+console.log(JSON.stringify([before, view.sendState, view.sendNote, composerField.text]))
+""")
+    assert got == ["sent", "failed", "File agent: not sent — blocked", "Files, please check"]

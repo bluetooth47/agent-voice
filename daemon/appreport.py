@@ -133,15 +133,21 @@ def picture_source(folder) -> list[dict]:
                 if i >= 5000:
                     break
                 if os.path.splitext(e.name)[1].lower() in _PICTURES:
-                    st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
+                    try:
+                        st = os.stat(e.name, dir_fd=fd, follow_symlinks=False)
+                    except OSError:
+                        continue
                     if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 < st.st_size <= PICTURE_MAX:
                         found.append((st.st_mtime, e.name))
         for mtime, name in sorted(found, reverse=True)[:8]:
-            f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
             try:
-                head = os.read(f, 12)
-            finally:
-                os.close(f)
+                f = os.open(name, appagents._O_FILE, dir_fd=fd)
+                try:
+                    head = os.read(f, 12)
+                finally:
+                    os.close(f)
+            except OSError:
+                continue
             ext = os.path.splitext(name)[1].lower()
             if head.startswith(_PICTURES[ext]) and (ext != ".webp" or head[8:12] == b"WEBP"):
                 return [{"id": os.path.join(where, name), "label": appsettings.plain_label(name),
@@ -293,9 +299,13 @@ class Reporter:
                         "values": choices.values if self.page else {},
                         "misfit": choices.misfit if self.page else
                         [{"key": x["key"], "why": "it no longer fits"} for x in choices.misfit]},
-            "askAnyway": self._ask_anyway(agent, saved, choices, backend, state),
+            "askAnyway": self._ask_anyway(agent, saved, entry, choices, backend, state),
             "hold": held_report.row(agent, saved, choices, judged, self.page),
             "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
+        if self.page and state in ("changed", "unapproved"):
+            defaults = appsettings.choice_defaults(agent, choices)
+            if defaults:
+                out["choiceDefaults"] = defaults
         if self.page and page is not None:
             services = {}
             if any(p["part"] in ("status", "job-list") for p in appsettings.parts_of(page)):
@@ -309,13 +319,17 @@ class Reporter:
             out["last"] = appactivity.read(agent.id)
         return out
 
-    def _ask_anyway(self, agent, entry, choices, backend, state) -> dict | None:
+    def _ask_anyway(self, agent, saved, entry, choices, backend, state) -> dict | None:
         """The digest is what turns it on, so only the page is given it. `open`:
         whether such a switch opens anything yet (crew_links.ANYWAY_OPEN, the
         person's to decide); while it does not, none is on."""
         if state == "refused" or not backend["focused"]:
             return None
-        on, digest, why, _ = appagents.ask_anyway(agent, entry, choices)
+        # A new yes uses the grants the page will write. An existing yes is
+        # judged against the saved entry, as crew_links.anyway does.
+        on, digest, why, _ = appagents.ask_anyway(agent, saved, choices)
+        if self.page and entry != saved and not on:
+            _, digest, _, _ = appagents.ask_anyway(agent, entry, choices)
         import crew_links
         opened = getattr(crew_links, "ANYWAY_OPEN", False) is True
         return {"on": on and opened, "digest": digest if self.page else "", "why": why,

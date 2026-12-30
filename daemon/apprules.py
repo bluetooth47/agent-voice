@@ -279,9 +279,19 @@ class Judge:
         self.mounts: "list | None" = None
         self.until = time.monotonic() + budget_s
         self.never = [self._entry(p) for r in self.sets for p in r.get("paths.never", ())]
-        self.only = [[self._entry(p) for p in r["paths.only"]] for r in self.sets if "paths.only" in r]
+        self.only = [[self._entry(p) for p in (*r["paths.only"], *self._saves(r))]
+                     for r in self.sets if "paths.only" in r]
         self.write = [self._entry(r["paths.write"]) for r in self.sets if "paths.write" in r]
         self.own = [self._entry(p) for p in _own_folders(ctx.spec, self.cwd)] if self.only else []
+
+    def _saves(self, rules: dict) -> list:
+        """The save folder of an agent in Antigravity's closed box, by its own
+        rules: there it is a place of its own beside "Look in", or an empty list
+        would leave it nowhere to write. Only the box says it is one
+        (agy_sandbox._Ctx); for any other agent `paths.only` is all there is."""
+        if getattr(self.ctx, "boxed", False) is not True or "paths.write" not in rules:
+            return []
+        return [rules["paths.write"]] if rules == self.ctx.spec["settings"]["rules"] else []
 
     def _in_time(self) -> None:
         if time.monotonic() > self.until:

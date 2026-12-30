@@ -178,6 +178,17 @@ class Antigravity(Adapter):
         return agy_sandbox.why_not()
 
     @staticmethod
+    def app_boxed() -> bool:
+        """Whether an application agent here is known to run in the closed box
+        and nowhere else: `_send_focused` makes one or starts nothing, and one
+        was made on this computer. Finds out, for the next time asked."""
+        import agy_sandbox
+        if agy_sandbox.known_to_work():
+            return True
+        agy_sandbox.try_soon()
+        return False
+
+    @staticmethod
     def app_disclosure() -> str:
         """What the person is told, before approving and after, of what
         nothing here holds."""
@@ -391,6 +402,22 @@ class Antigravity(Adapter):
     #: the switch was confirmed, the link): set before a turn. A change of it
     #: starts a new chat, and none at all refuses the turn.
     call_grant: str = ""
+    #: Whether that caller may still ask it, all of it read now (its link,
+    #: quarantine, the switch and when it was set): why not, or "". Set with
+    #: call_grant. Asked before its box is made and before anything it
+    #: wrote is saved, since the daemon's own look comes only every so often.
+    call_judge = None
+
+    def _call_refusal(self) -> str:
+        """Why whoever asks may not any more, "" when they may, or it is the
+        person. What can't be judged is refused."""
+        if self.caller == PERSON:
+            return ""
+        try:
+            why = self.call_judge()
+            return why if isinstance(why, str) else "whether it may still be asked can't be told"
+        except Exception as e:          # noqa: BLE001 -- closed
+            return f"whether it may still be asked could not be checked ({type(e).__name__})"
 
     def _rule_sets(self) -> list:
         """Every set of rules this turn is held to: its own, its asker's, and
@@ -451,6 +478,9 @@ class Antigravity(Adapter):
                         why = self._refused(self.app_refusal())
                 self.has_place = True
                 if not why and not self._cancelled:
+                    why = self._call_refusal()
+                    why = why and f"nothing was started: {why}"
+                if not why and not self._cancelled:
                     box = agy_sandbox.prepare(self._focus.spec, self._focus.agent,
                                               self._rule_sets(), place, asked["grant"])
             except agy_sandbox.Refused as e:
@@ -481,8 +511,9 @@ class Antigravity(Adapter):
                                   "it wrote was saved")
             elif done is not None and not self._cancelled:
                 # The approval, the choices and the lists, read again: a turn
-                # can be long, and what it saves is held to what holds now.
-                why = self.app_refusal()
+                # can be long, and what it saves is held to what holds now. So is
+                # whether its asker may still ask it.
+                why = self.app_refusal() or self._call_refusal()
                 if why:
                     yield Chunk(error=self._refused(why, "nothing it wrote was saved: "))
                     return
@@ -491,7 +522,7 @@ class Antigravity(Adapter):
                 except agy_sandbox.Refused as e:
                     yield Chunk(error=f"nothing it wrote was saved: {e}")
                     return
-                yield from _saved(box)
+                yield from _saved(box, asked=self.caller != PERSON)
                 yield done
         finally:
             self._did = None
@@ -817,11 +848,22 @@ class Antigravity(Adapter):
             import permission_hook
             answer = permission_hook.ask_card(card, stop=stop)
             dog.poke()
-            if isinstance(answer, dict) and answer.get("allow") is True:
+            if isinstance(answer, dict) and answer.get("allow") is True and self._still_may():
                 return {"outcome": {"outcome": "selected", "optionId": yes}}
         except Exception:               # noqa: BLE001 -- every failure is a no
             pass
         return self._denied(turn, what, call, refuse)
+
+    def _still_may(self) -> bool:
+        """After a yes on a card, which can be up for minutes: whether this
+        application agent, and whoever asked it, may still go on."""
+        if self._focus is None:
+            return True                 # a voice agent: the yes is all there is
+        kept = self._focus
+        try:
+            return not self.app_refusal() and not self._call_refusal()
+        finally:
+            self._focus = kept          # the turn is still of what it began with
 
     def _denied(self, turn, what: str, call: dict, refuse: dict) -> dict:
         turn["denied"].append(what)
@@ -851,6 +893,9 @@ class Antigravity(Adapter):
         return {"tool": str(call.get("name") or call.get("kind") or "agy tool"),
                 "who": self.named,
                 "label": self._label(),
+                # Who asked an application agent for this; the desk makes the
+                # card's "for Sora, for you" out of it.
+                "caller": (self.caller or "") if self._focus is not None else "",
                 "summary": shown,
                 "truncated": cut,
                 "length": len(summary),
@@ -939,9 +984,15 @@ def _shared_list() -> list:
     return got
 
 
-def _saved(box) -> Iterator[Chunk]:
+#: To an agent that asked: which file and why would tell it what else is there,
+#: or what the person keeps from it.
+NOT_ALL_SAVED = "Agent Voice did not save everything it made."
+
+
+def _saved(box, asked: bool = False) -> Iterator[Chunk]:
     """Save what the turn wrote, tell the daemon each file (its page counts
-    them, and may open one), and say what was not saved."""
+    them, and may open one), and say what was not saved: to the person which
+    and why, to an agent (`asked`) only that."""
     saved, not_saved, made = box.collect()
     for path in saved:
         call = f"saved:{path}"
@@ -951,7 +1002,9 @@ def _saved(box) -> Iterator[Chunk]:
     if made:
         yield Chunk(text="\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
                          else "the pictures as ") + ", ".join(made) + ".")
-    if not_saved:
+    if not_saved and asked:
+        yield Chunk(text=f"\n\n{NOT_ALL_SAVED}")
+    elif not_saved:
         more = len(not_saved) - 1
         yield Chunk(text=f"\n\nAgent Voice did not save {not_saved[0]}"
                          + (f", and {more} more" if more else "") + ".")

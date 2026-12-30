@@ -415,7 +415,8 @@ def counting(values: dict, recorded: dict) -> dict:
         if new:
             out = _narrowed(out, new)
         if unsure:
-            out["voiceAgents"] = [_powerless(e) if isinstance(e, dict) and _ident(e) in unsure else e
+            out["voiceAgents"] = [_powerless(e, out.get("sharedTools"))
+                                  if isinstance(e, dict) and _ident(e) in unsure else e
                                   for e in out["voiceAgents"]]
         return _closed_lists(out, values)
     except Exception:  # noqa: BLE001 -- closed
@@ -457,16 +458,19 @@ def _least(kind, default):
     return kind[0] if isinstance(kind, tuple) else default
 
 
-def _powerless(entry: dict) -> dict:
-    off = {k: "off" for k in _BUILTIN}
-    return {**entry, "level": "ask", "tools": off, "skillsOff": UNREADABLE,
-            **{f: _least(kind, default) for f, _, kind, default in FIELDS if f != "enabled"}}
+def _powerless(entry: dict, shared=None) -> dict:
+    """An entry that names no one agent for certain: off, so one that was
+    switched off does not come back by being written oddly. Every tool there
+    is stays off by name, as one it does not name follows what all have."""
+    keys = [*_BUILTIN, *(k for t in (shared, entry.get("tools")) if isinstance(t, dict) for k in t)]
+    return {**entry, "level": "ask", "tools": dict.fromkeys(keys, "off"), "skillsOff": UNREADABLE,
+            **{f: _least(kind, default) for f, _, kind, default in FIELDS}}
 
 
 def nothing(values: dict) -> dict:
     """These settings with every power taken out."""
     out = {**values, "permissions": {}, "crewLinks": UNREADABLE, "crewQuarantine": UNREADABLE,
-           "mainTools": {}, "sharedTools": {}, "communalOff": []}
+           "mainTools": {}, "sharedTools": {}, "mainSkillsOff": UNREADABLE, "communalOff": []}
     out.update(dict.fromkeys(_BUILTIN.values(), False))
     out.update({main: _least(kind, default) for _, main, kind, default in FIELDS if main})
     raw = values.get("voiceAgents")

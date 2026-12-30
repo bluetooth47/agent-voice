@@ -473,7 +473,18 @@ class Desk:
             return {**{k: card.public[k] for k in ("id", "kind", "who", "label")},
                     "verified": False,
                     "why": why or "this was not asked from the Agent Voice panel"}
-        out = {**shown(card.public), "digest": card.digest, "verified": bool(verified)}
+        out = shown(card.public)
+        digest = card.digest
+        if not verified and out["tool"] in ("mcp__agentvoice-crew__notes_write",
+                                             "mcp__agentvoice-crew__notes_append"):
+            summary = out["summary"]
+            if len(summary) > 400:
+                cut = out["truncated"] or (len(summary) - 400)
+                out["summary"] = summary[:400] + f"… (+{cut} more characters, " \
+                                 f"{summary.count(chr(10)) + 1} lines)"
+                out["truncated"] = cut
+                digest = digest_of(out)
+        out.update(digest=digest, verified=bool(verified))
         if verified:
             out["nonce"] = card.nonce
         else:

@@ -329,8 +329,7 @@ def lay_out(root, draft=None, mine=False):
     (home / ".config/omarchy/plugins/duaneoca.agentvoice").symlink_to(inside)
     for name in AGENTS:
         shutil.copytree(app / "docs/app-agents/examples" / name, home / ".config/agentvoice/app-agents" / name)
-    # Visualizer names a skill that is a placeholder, and is refused without one:
-    # a made-up one, where a program's own skills are looked for.
+    # A sample installed skill for trying a manifest that names its own skill.
     shutil.copytree(HERE / "skills", home / ".agents/skills", symlinks=True)
     if draft is not None:
         # In place of the example when it is a new version of it. A link is copied

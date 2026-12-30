@@ -207,13 +207,16 @@ even if nothing malicious is ever hosted.
   only by its Approve button; the list can confirm a saved one that matches the
   files, and not one that is of other files. A record that can't be read or isn't
   private to your account confirms nothing, and the page asks you to confirm the
-  list again. If the record can't be written when you take something back, it is
+  list again. Until you do, agents on Claude Code are refused files and commands,
+  since what was on "never touch" can't be told; so it is for a deleted record,
+  unless the audit log that shows there was one is gone too. If the record can't be written when you take something back, it is
   set aside, and you are told if even that failed (`daemon/hold.py`). This
   catches accidents, careless changes and agents that have no shell. It does not
   stop a determined Trusted agent, which runs as you: it can forge Agent
   Voice's own record of what you confirmed (or put an old copy back), or click
   the confirm button itself. A place on a "never touch" or "look only in" list
-  that is later replaced by a link is followed where the link leads.
+  that is later replaced by a link is followed where the link leads, and the
+  change is not held for you to confirm.
 - **Never touch.** Places you list on Communal, or on an application agent's
   page, are refused to agents on Claude Code whatever their level, judged by
   where a path really leads. It holds from the next action; what an agent has
@@ -328,7 +331,9 @@ for goes to the agent, and can name a private file: no rule about places holds f
 on Antigravity, in a closed box or not at all (`daemon/agy_sandbox.py`:
 bubblewrap in a unit of its own). In the box are its own chats, a scratch
 folder in memory, the folders its manifest and your choices let it use, and
-agy's Google sign-in, read-only. Private files and the places on your lists are
+agy's Google sign-in, read-only. Visualizer's "Look in" list starts empty, which
+means its save folder alone; adding a folder asks you a second time, and what it
+reads there goes to Google. Private files and the places on your lists are
 masked there by name. What it writes stays in the box until the answer is
 finished; then each file is judged again and copied out, no link followed. A
 stopped answer saves nothing. Stop, a lock, the watchdog, a restart and a crash
@@ -355,8 +360,11 @@ chats, it can pass what it knows from one to the other through Google. And two
 different agents that are answering at the same moment, both turned, can signal
 to each other through the machine (by file locks, for one). What Google
 keeps on its own servers can't be seen from here. The list on its card is agy's
-own report: a help, not evidence. Typing to any other application agent is off
-while one is approved to run there.
+own report: a help, not evidence. From inside the box it can't type to another
+agent as you: the typed folder, the daemon's sockets and the desktop's are not
+there, and no folder that holds them can be picked for it. So you can type to
+your other application agents while one is approved to run there. Where the box
+isn't known to work on this computer, that typing stays off.
 
 Nothing in the rest of this section applies to a focused agent. Every rule below is a Claude Code rule, enforced by its
 `PreToolUse` hook, which an application agent gets on every tool at every
@@ -677,7 +685,9 @@ shared short root.
   Click to talk is also taken only from the popup the live shell runs, the
   way a card's allow is. A typed line to an application agent is refused
   while any agent here runs on a program with no permission hook (that
-  agent could type to it as the person).
+  agent could type to it as the person). An application agent on Antigravity
+  is no such agent once its closed box is known to work on this computer:
+  nothing in the box reaches the typed folder, the daemon or its sockets.
 - **A typed slash command.** A line the person types that starts with `/`
   is read by Claude Code as a command or skill, which runs without the
   `Skill` tool, so the hook's skill check does not see it. It can name

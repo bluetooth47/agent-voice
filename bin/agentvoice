@@ -331,6 +331,19 @@ case "${1:-status}" in
       esac
     done
     active || { echo "agentvoice is not running" >&2; exit 1; }
+    # Only early feedback from the published snapshot. The daemon still
+    # judges every line, including ones routed by a name in the message.
+    if [[ -r $STATE ]] && reason=$(jq -er --arg id "$agent" '
+        select(.app_agents | type == "array")
+        | select(any(.app_agents[]; .id == $id))
+        | select(.app_typing_ok == null or (.app_typing_ok | type == "array"))
+        | select(all(.app_typing_ok[]?; . != $id))
+        | .app_typing | strings | select(length > 0)
+        | explode | map(select(. >= 32 and (. < 127 or . > 159))) | implode
+      ' "$STATE" 2>/dev/null); then
+      printf '%s\n' "$reason" >&2
+      exit 1
+    fi
     if [[ -n $line ]]; then
       # One line, so a caller that cannot close stdin (the panel) is not
       # left waiting for an end of file.

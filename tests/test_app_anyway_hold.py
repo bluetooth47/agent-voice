@@ -214,3 +214,22 @@ def test_two_askers_two_chats_one_at_a_time_and_two_agents_side_by_side(held):
     web = [b for b in d.boxes if b.place.agent_id == WEB]
     assert [b.place.asker for b in web] == ["sora", f"{ASKER}+=person"]
     assert web[0].chat.folder != web[1].chat.folder and len(d.told) == 3
+
+
+def test_a_level_confirmed_from_the_list_leaves_the_switch_off_for_good(held):
+    """The final rules review's A6 (2026-12-29). Mutation: "level" out of `stays`
+    in hold._held_now, and it is on again once the level goes back."""
+    d = held
+
+    def level(value):
+        w2.write(d.world, appAgentApprovals=[{**e, "level": value} if e["id"] == WEB else e
+                                             for e in d.world.values["appAgentApprovals"]])
+    on(d, WEB)
+    assert may(d, WEB)[0] is True
+    level("trusted")
+    assert holdhelp.confirm(f"app:{WEB}")["ok"]
+    assert "askAnyway" not in hold.load()["agents"][WEB]["entry"]
+    level("ask")
+    assert may(d, WEB) == (False, crew_links.NOT_ANYWAY)
+    on(d, WEB, "2026-12-29T10:00:00.000Z")
+    assert may(d, WEB)[0] is True, "a new yes at the page turns it on"

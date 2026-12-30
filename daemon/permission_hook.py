@@ -373,7 +373,7 @@ def _orders_dirs() -> list[Path]:
     return [AGENTS_DIR, COMMUNAL_DIR, DATA_DIR / "agent-plugins",
             DATA_DIR / "omarchy-skill", DATA_DIR / "agentvoice-skill", CONFIG_DIR,
             CONFIG_DIR / "app-agents", _paths.APP_AGENTS_DIR, _paths.APP_INDEX_DIR,
-            _paths.SHELL_JSON,
+            DATA_DIR / "app-activity", _paths.SHELL_JSON,
             Path.home() / ".config" / "omarchy" / "shell.json", *_audit_files()]
 
 
@@ -1508,7 +1508,8 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # --- what the person chose, and the file index -----------------------------------------
 #
 # DATA/app-agents holds what the person chose for each application agent, its
-# rules among them, and what it did; DATA/app-index a second copy of the names
+# rules among them, and what it did (DATA/app-activity, for one on
+# Antigravity); DATA/app-index a second copy of the names
 # and words of the person's files (the app agents v2 contract, section 6). An
 # agent that could write the first could empty its own list. Judged straight
 # after the trash and read the way the trash check reads a call, so before
@@ -1524,6 +1525,7 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # it only writes there cannot be told from its words.
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
+              "app-activity": "what your application agents did",
               "app-index": "the index of your files",
               "prompts": "what your agents are told, with what you chose for them",
               "confirmed": "Agent Voice's record of what you confirmed"}
@@ -1532,15 +1534,17 @@ _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
 _PAGE_VERBS = re.compile(r"cards\.py (?:change|confirm)(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|" + _HOLD)
-_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
+_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-activity|app-index|prompts|confirmed)(?=/|$)")
 
 
 def _stores() -> list[Path]:
     """The most guarded first: a call that reaches two is judged by that one. The two folders, and the one the programs' own prompts are handed over
     in (adapters/base.prompt_file): an application agent's ends with what the
-    person chose for it. And the record of what the person confirmed."""
-    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "confirmed",
-            RUNTIME_DIR / "prompts"]
+    person chose for it. And the record of what the person confirmed, and what
+    an agent on Antigravity searched for and ran (focused._file): the person's
+    own chat's and every asker's together."""
+    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "app-activity",
+            DATA_DIR / "confirmed", RUNTIME_DIR / "prompts"]
 
 
 def _second_name(form: str, folders=None) -> list[str]:
@@ -3356,7 +3360,7 @@ def shared_refusal(tool_name, tool_input, cwd=None) -> str:
         from runtime import Config
         never, why = Config().never_touch()
         if why:
-            return f"the shared “Never touch” list can't be used ({why})" if kind else ""
+            return f"the shared “Never touch” list can't be used ({why})"
         if not never:
             return ""
         import apprules
@@ -5259,20 +5263,31 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
     if isinstance(nb, str) and nb:
         other = tool_input.get("file_path")
         nb = nb if other in (None, nb) else f"{nb} (and file_path {other})"
-    summary = str(tool_input.get("command")
-                  or nb
-                  or tool_input.get("file_path")
-                  or tool_input.get("path")
-                  or tool_input.get("url")
-                  or tool_input.get("action_summary")
-                  or tool_input.get("pattern")
-                  # A note about to be written (Phase 14): the person sees
-                  # the words before they land, not "(no detail)".
-                  or tool_input.get("text") or "")
-    # Truncated, but never silently. `echo ok` followed by 400 spaces and
-    # `; rm -rf ~/work` displayed as `echo ok`, which is a prompt that lies
-    # about what it is asking for.
-    shown, cut = summary[:400], max(0, len(summary) - 400)
+    if tool_name in {CREW_PREFIX + name for name in CREW_WRITES}:
+        # Show exactly the contribution the notes store would accept.
+        import notes
+        try:
+            summary = notes._clean(tool_input.get("text"))
+        except notes.NotesError as exc:
+            return "deny", str(exc)
+        if tool_name == CREW_PREFIX + "notes_append":
+            summary = summary.strip("\n")
+            if not summary.strip():
+                return "deny", "There is nothing to append."
+        if len(summary) > notes.NOTE_MAX:
+            return "deny", f"A note holds at most {notes.NOTE_MAX} characters."
+        shown, cut = summary, 0
+    else:
+        summary = str(tool_input.get("command")
+                      or nb
+                      or tool_input.get("file_path")
+                      or tool_input.get("path")
+                      or tool_input.get("url")
+                      or tool_input.get("action_summary")
+                      or tool_input.get("pattern")
+                      or tool_input.get("text") or "")
+        # Say how much was cut, including when spaces hide the rest.
+        shown, cut = summary[:400], max(0, len(summary) - 400)
     if cut:
         shown += f"… (+{cut} more characters, {summary.count(chr(10)) + 1} lines)"
     # Handed to the daemon over its socket, not left on disk: `input` is the
@@ -5307,7 +5322,8 @@ def _ask(tool_name: str, tool_input: dict, note: str = "",
         "announce": bool(announce),
     })
     if answer is None:
-        return _by("unanswered", ("deny", f"Nobody answered within {TIMEOUT:.0f} seconds."))
+        return _by("unanswered", ("deny", f"Nobody answered within {TIMEOUT:.0f} seconds. "
+                                 "Nothing was changed. Asking again brings the approval card back."))
     global _HOW
     _HOW = "asked"                      # an answer came back: yes or no
     # `is True`, not truthiness: only the literal yes the daemon sends for a

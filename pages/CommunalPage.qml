@@ -204,6 +204,14 @@ Column {
         font.family: page.s.fontFamily
         font.pixelSize: Style.font.caption
       }
+      AppNotice {
+        objectName: "neverUnreadable"
+        s: page.s
+        tone: "alert"
+        words: page.neverProblem === "" ? page.neverReportWhy(page.neverShared) : ""
+        action: "Open Application Agents"
+        onActed: page.s.goTo("appagents", "", "")
+      }
       DangerButton {
         objectName: "neverClear"
         visible: page.neverProblem !== ""
@@ -373,6 +381,26 @@ Column {
 
   // --- Never touch -----------------------------------------------------------------------
   readonly property var neverRaw: s.setting("neverTouch", [])
+  property var neverShared: null
+  function neverReportWhy(shared) {
+    return shared && shared.state === "unreadable" && typeof shared.why === "string" ? shared.why : ""
+  }
+  Timer {
+    interval: 5000
+    running: page.visible && page.tab === "rules"
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: if (!neverReader.running) neverReader.running = true
+  }
+  Process {
+    id: neverReader
+    command: ["agentvoice", "app", "list", "--json", "--page"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try { page.neverShared = JSON.parse(String(text).trim().split("\n").pop()).shared || null } catch (e) {}
+      }
+    }
+  }
   property string neverNote: ""
   // What appagents.invisible refuses, character for character (test_never_page.py).
   readonly property var unseen: /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud804[\udcbd\udccd]|\ud80d[\udc30-\udc3f]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/

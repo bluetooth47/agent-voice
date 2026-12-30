@@ -207,6 +207,14 @@ Card {
   AppHeldLine { id: heldWhole; visible: card.canApprove; s: card.s; agent: card.a; full: true; size: Style.font.bodySmall; width: parent.width; height: implicitHeight }
   // What its program can't be held to, whole, whoever draws it.
   AppText { s: card.s; text: card.canApprove && heldWhole.implicitHeight === 0 && card.a.held ? card.page.plain(card.a.held.disclosure) : "" }
+  Repeater {
+    model: card.canApprove ? card.page.loosenRows(card.aid, card.a.choiceDefaults) : []
+    delegate: AppText {
+      required property var modelData
+      s: card.s
+      text: "The saved choice for " + modelData.label + " no longer fits. The new default is " + modelData.now + "."
+    }
+  }
   Flow {
     width: parent.width
     spacing: Style.space(8)

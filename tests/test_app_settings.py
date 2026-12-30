@@ -387,12 +387,75 @@ def test_on_a_new_page_a_rule_keeps_its_value_and_the_rest_only_when_the_same(wo
     assert now.values["answers"] == 3 and now.values["folderMap"] is False
 
 
-def test_a_rule_that_does_not_fit_the_new_page_is_not_replaced(world):
+@pytest.mark.parametrize("was, minimum, maximum, default, looser", [
+    (15, 1, 10, 5, False),
+    (2, 3, 20, 5, True),
+])
+def test_updated_approval_replaces_only_misfits(world, was, minimum, maximum, default, looser):
     ready(world, "file-agent")
-    put(world, "file-agent", page=_page(lambda p, s: p["limit"].update(max=4, default=4)))
+    assert ask(world, "file-agent", "set", rev=1, confirm=True,
+               values={"limit": was, "answers": 9, "folderMap": False})["ok"]
+    put(world, "file-agent", page=_page(lambda p, s: (
+        p["limit"].update(min=minimum, max=maximum, default=default),
+        p["answers"].update(part="number", max=5))))
+    report = runtime.Config().app_report(page=True)["agents"][0]
+    assert {r["key"]: r["now"] for r in report["choiceDefaults"]} == {
+        "limit": default, "answers": 3}
+    got = ask(world, "file-agent", "start")
+    if looser:
+        assert got["code"] == "loosens" and got["loosens"][0]["now"] == default
+        assert raw(world, "file-agent")["values"]["limit"] == was
+        got = ask(world, "file-agent", "start", confirm=True)
+    assert got["ok"], got
+    approve(world, "file-agent")
+    now = choices(world, "file-agent")
+    assert now.state == "ok" and now.rules["files.limit"] == default
+    assert now.values["answers"] == 3 and now.values["folderMap"] is False
+
+
+def test_approval_without_a_settings_file_can_add_one(world):
+    ready(world, "file-agent", settings=None)
+    assert not path(world).exists()
+    put(world, "file-agent", settings="settings.json")
+    report = runtime.Config().app_report(page=True)["agents"][0]
+    assert report["choices"]["why"] == "it has no saved choices yet"
     assert ask(world, "file-agent", "start")["ok"]
-    got = choices(world, "file-agent")
-    assert got.state == "misfit" and got.misfit == [{"key": "limit", "why": "5 is more than 4"}]
+    approve(world, "file-agent")
+    assert choices(world, "file-agent").rules["files.limit"] == 5
+
+
+@pytest.mark.parametrize("before_fstat", [False, True])
+def test_read_of_choices_spans_an_atomic_save(world, monkeypatch, before_fstat):
+    ready(world, "file-agent")
+    previous = path(world).read_bytes()
+    fstat = os.fstat
+
+    def replaced(fd):
+        st = fstat(fd)
+        if os.readlink(f"/proc/self/fd/{fd}") == str(path(world)):
+            monkeypatch.setattr(os, "fstat", fstat)
+            appsettings._write_bytes("file-agent", "choices.json", b"next")
+            if before_fstat:
+                return fstat(fd)
+        return st
+
+    monkeypatch.setattr(os, "fstat", replaced)
+    assert appsettings._read_saved("file-agent", "choices.json") == (
+        b"next" if before_fstat else previous)
+    assert path(world).read_bytes() == b"next"
+
+
+def test_putting_back_a_rule_wakes_services(world, monkeypatch):
+    ready(world, "file-agent")
+    seen = []
+    monkeypatch.setattr(appsettings, "_changed", lambda agent: seen.append(
+        (agent, choices(world, agent).rules["files.limit"])))
+    agent = agent_now(world, "file-agent")
+    import hold
+    powers = hold.powers(agent.page, choices(world, agent.id))
+    powers["files.limit"] = 2
+    assert appsettings.put_back(agent, powers) == ""
+    assert seen == [("file-agent", 2)]
 
 
 def test_a_rule_that_went_away_asks_a_second_time(world):
@@ -1103,3 +1166,21 @@ def test_removing_what_is_left_waits_for_nobody_and_looks_at_the_links_last(worl
         return ""
     monkeypatch.setattr(runtime, "_unshare", meanwhile)
     assert remove() == 1 and path(world).exists()
+
+
+@pytest.mark.parametrize("program", ["agy", "claude", None])
+def test_save_folder_warning_depends_on_manifest_program(world, program):
+    def add_rule(s):
+        s["sections"][1]["parts"].append({
+            "part": "path-list", "key": "lookIn", "label": "Look in",
+            "rule": "paths.only", "default": []})
+    put(world, "visualizer", page=add_rule, model={"program": program or "claude"},
+        changes=[{"tool": "edit", "paths": ["~/Pictures/**", "~/Pictures/cover.png"],
+                  "what": "Save pictures"}])
+    a = agent_now(world, "visualizer")
+    assert a.ok, a.problems
+    if program is None:
+        a.page.manifest = {"changes": a.manifest["changes"]}
+    warnings = appsettings.places_worth_saying(a.page, a.manifest["tools"])
+    assert any("cover.png" in w and "could not write" in w for w in warnings)
+    assert any("agent-visuals" in w and "could not write" in w for w in warnings) == (program != "agy")

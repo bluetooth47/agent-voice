@@ -5,7 +5,7 @@
   "wakePhrase": "picture agent",
   "short": "Draws pictures",
   "job": "Turns what it is given into a clear, good-looking diagram or chart, saved as a file.",
-  "about": "Turns what you give it into a clear diagram or chart, saved as a file.",
+  "about": "Turns what you give it into a clear diagram or chart, saved as a file. It reads only the folders you pick. To give it your design skill, name it under \"skills\" in manifest.json and approve it again.",
   "say": "Picture agent, draw how the Agents page is put together.",
   "model": {
     "program": "agy"
@@ -34,11 +34,5 @@
     }
   ],
   "notes": "none",
-  "skills": [
-    {
-      "name": "sample-design",
-      "from": "installed"
-    }
-  ],
   "excludedPaths": {}
 }

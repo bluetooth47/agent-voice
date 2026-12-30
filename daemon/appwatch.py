@@ -631,6 +631,8 @@ class Engine:
             elif channel == "phone" and result == "missing":
                 m["phoneMissing"] = True
                 cannot(self.world, item, m, pictures)
+                if not p["sent"]:
+                    failed.append("phone")
             else:
                 failed.append("phone" if channel == "phone" else "computer")
         if failed:

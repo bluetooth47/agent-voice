@@ -164,7 +164,7 @@ Rectangle {
       text: !box.held ? "" : box.fresh ? "Only the main agent, with the usual settings." : box.held.state === "first"
             ? "Agent Voice now keeps its own record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Nothing is lost."
             : box.held.state === "lost"
-            ? "Agent Voice lost its record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Your settings are still there."
+            ? "Agent Voice lost its record of what you allowed. Until you confirm this list, your agents ask before everything, without links or added tools, and application agents don't start. Until then, agents on Claude Code can't open files or run commands either. Your settings are still there."
             : "These were not made on Agent Voice's own pages, so they don't count yet."
     }
     Words { tone: "dim"; text: box.first ? box.plain(box.held.why) : "" }

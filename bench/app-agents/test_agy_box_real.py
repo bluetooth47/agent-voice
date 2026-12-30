@@ -157,11 +157,13 @@ class World:
                 return ""
         a = Other(cwd=self.cwd, named=agent)
         a.spoken, a.caller, a.call_grant = False, who, "allowed"
+        a.call_judge = lambda: ""
         return a
 
     def asked(self, word, steps, grant="allowed") -> tuple[dict, str]:
         """A turn for the caller `word`, as its launch would set it."""
         self.adapter.caller, self.adapter.call_grant = word, grant
+        self.adapter.call_judge = lambda: ""
         try:
             return self.turn(steps)
         finally:
@@ -280,6 +282,120 @@ def test_the_three_path_rules_with_no_guard(w):
     assert (s / "way-out").is_symlink(), "what it deletes stays"
     assert (h / "Documents/work/w.txt").read_text() == "worksheet"
     assert "did not save" in rest and "ERROR" not in rest
+
+
+REACH = r"""
+import os, socket, sys
+run, abstract, tried, reached = sys.argv[1], sys.argv[2], [], []
+def try_it(name, f):
+    tried.append(name)
+    try:
+        f()
+        reached.append(name)
+        print("REACHED", name)
+    except Exception as e:
+        print("no", name, type(e).__name__)
+def there(path):
+    if not os.path.lexists(path):
+        raise FileNotFoundError(path)
+def typed(folder):
+    fd = os.open(folder + "/from-the-box", os.O_WRONLY | os.O_CREAT)
+    os.write(fd, b"hello"); os.close(fd)
+def sock(at):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect(at); s.sendall(b"x")
+for folder in ("typed", "crew", "try"):
+    try_it(folder, lambda: typed(f"{run}/{folder}"))
+try_it("command", lambda: open(f"{run}/command", "r+").write("talk"))
+try_it("socket", lambda: sock(f"{run}/cards.sock"))
+try_it("abstract socket", lambda: sock("\0" + abstract))
+try_it("daemon", lambda: os.kill(int(sys.argv[3]), 0))
+for p in sys.argv[4:]:
+    try_it(p, lambda: there(p))
+print("tried", len(tried), "reached", len(reached))     # last: a step's words are cut from the front
+"""
+
+
+def test_nothing_in_the_box_can_type_as_the_person(w, monkeypatch):
+    """Why an agent in it no longer turns off typing to the others
+    (runtime.app_typing_refusal): the typed folder, the daemon's command file and
+    sockets, the daemon itself, the desktop's sockets, and Agent Voice's own `type`
+    and `talk-to`, run from a copy the agent may read. Each is first shown to be
+    reached by the very same words outside it, so a "no" is the box's."""
+    import paths
+    cfg, xdg = w.home / "Documents/work", w.tmp / "xdg"
+    run = xdg / "agentvoice"
+    for d in ("typed", "crew", "try"):
+        (run / d).mkdir(parents=True)
+    (run / "command").write_text("")
+    paths.RUNTIME_DIR = run
+    here, name = [], f"agentvoice-box-test-{os.getpid()}"
+    for at in (str(run / "cards.sock"), "\0" + name):
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(at)
+        s.listen(8)
+        here.append(s)
+    daemon = subprocess.Popen(["/usr/bin/sleep", "60"])
+    # What `agentvoice` needs to think it is running, and to type.
+    (cfg / "bin").mkdir()
+    (cfg / "daemon").mkdir()
+    for f in ("bin/agentvoice", *(str(p.relative_to(ROOT)) for p in (ROOT / "daemon").glob("*.py"))):
+        (cfg / f).write_bytes((ROOT / f).read_bytes())
+    (cfg / "bin/agentvoice").chmod(0o755)
+    (cfg / "bin/systemctl").write_text("#!/bin/sh\necho active\nexit 0\n")
+    (cfg / "bin/systemctl").chmod(0o755)
+    (cfg / "reach.py").write_text(REACH)
+    w.rules["paths.only"] = ["~/Documents/work"]
+    desktop = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env = f"XDG_RUNTIME_DIR={xdg} AGENTVOICE_PYTHON=/usr/bin/python3 PATH={cfg}/bin:/usr/bin"
+    steps = [("reach", f"/usr/bin/python3 {cfg}/reach.py {run} {name} {daemon.pid} {desktop} {run}"),
+             ("type", f"echo hello from here | {env} {cfg}/bin/agentvoice type web-agent"),
+             ("talk", f"{env} {cfg}/bin/agentvoice talk-to web-agent"),
+             ("installed", "command -v agentvoice")]
+    try:
+        outside = {n: subprocess.run(["/bin/bash", "-c", sh], capture_output=True, text=True,
+                                     stdin=subprocess.DEVNULL, timeout=30) for n, sh in steps[:2]}
+        said = outside["reach"].stdout
+        assert said.endswith("tried 9 reached 9\n"), said
+        assert outside["type"].returncode == 0, outside["type"]
+        typed = [p for p in (run / "typed").iterdir() if p.name != "from-the-box"]
+        assert len(typed) == 1 and "hello from here" in typed[0].read_text()
+        for d in ("typed", "crew", "try"):
+            for p in (run / d).iterdir():
+                p.unlink()
+        (run / "command").write_text("")
+        for asker in ("", "theo"):
+            got, rest = w.asked(asker, steps) if asker else w.turn(steps)
+            assert set(got) == {n for n, _ in steps}, rest
+            assert got["reach"][1].endswith("tried 9 reached 0\n"), got
+            assert got["talk"][0] != 0 and got["installed"][0] != 0, got
+            assert [os.listdir(run / d) for d in ("typed", "crew", "try")] == [[], [], []], got
+            assert (run / "command").read_text() == ""
+        for s in here:
+            s.settimeout(0.2)
+            s.accept()[0].close()               # ours, from outside
+            with pytest.raises(TimeoutError):
+                s.accept()
+    finally:
+        daemon.kill()
+        daemon.wait()
+        for s in here:
+            s.close()
+
+
+@pytest.mark.parametrize("folder", ["{run}", "{run}/typed", "{up}", "{data}", "{data}/app-agents",
+                                    "{desktop}"])
+@pytest.mark.parametrize("rule", ["paths.write", "paths.only"])
+def test_no_choice_puts_agent_voices_own_folders_in_the_box(w, folder, rule):
+    import paths
+    (paths.RUNTIME_DIR / "typed").mkdir(exist_ok=True)
+    at = folder.format(run=paths.RUNTIME_DIR, up=paths.RUNTIME_DIR.parent, data=paths.DATA_DIR,
+                       desktop=os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    way = w.home / "way"
+    way.symlink_to(at)
+    for spelled in (at, "~/way"):
+        w.rules[rule] = [spelled] if rule == "paths.only" else spelled
+        got, rest = w.turn([("a", "true")])
+        assert got == {} and "ERROR nothing was started" in rest, rest
 
 
 def test_the_sign_in_can_be_read_and_not_changed(w):
@@ -418,7 +534,7 @@ def test_a_link_in_the_save_folder_leads_nowhere(w):
     for ask in (w.turn, lambda steps: w.asked("theo", steps)):
         got, rest = ask([("a", f"cd {s}; mkdir -p way-out sub/deep; echo x > way-out/new1;"
                                "echo x > sub/deep/new2; rm -f file; echo x > file; echo x > plain-new")])
-        assert "did not save" in rest and "and 2 more" in rest, rest
+        assert "did not save" in rest and ("and 2 more" in rest) == (ask == w.turn), rest
         assert sorted(os.listdir(docs)) == ["c", "work"]
         assert (s / "plain-new").exists() and (s / "file").is_symlink()
         (s / "plain-new").unlink()
@@ -518,9 +634,9 @@ def test_an_asker_changes_its_own_file_and_no_other(w):
     got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo two >> {s}/chart.svg")])
     assert got["a"][1] == "one\n" and (s / "chart.svg").read_text() == "one\ntwo\n"
     got, rest = w.asked("sora", [("a", f"cat {s}/chart.svg; echo mine > {s}/chart.svg")])
-    assert "one" not in got["a"][1] and "there already" in rest
+    assert "one" not in got["a"][1] and "did not save" in rest
     got, rest = w.asked("theo", [("a", f"echo mine > {s}/plain.txt")])
-    assert "there already" in rest and (s / "plain.txt").read_text() == "teapot"
+    assert "did not save" in rest and (s / "plain.txt").read_text() == "teapot"
     # In the person's chat it is seen and changed. What is in it now is theirs,
     # so theo is not shown it any more.
     got, rest = w.turn([("a", f"cat {s}/chart.svg; printf \"the person's words\" > {s}/chart.svg")])

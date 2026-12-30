@@ -14,6 +14,8 @@ says only what is true.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import failure
@@ -230,3 +232,58 @@ def test_an_application_agent_off_claude_is_not_pointed_at_the_audit_log(daemon)
         daemon.answer("hello", {"transcript": "x"})
     assert daemon.speaker.said == [
         "Agent Voice did not start File agent: it would not run as you approved it."]
+
+
+@pytest.mark.parametrize("speech, partial", [(False, ""), (False, "I found one file."), (True, "")])
+def test_a_failed_turn_publishes_its_reason(daemon, monkeypatch, speech, partial):
+    from test_typed import _record
+    app = Persona("files", {"id": "files", "label": "File agent", "kind": "app"})
+    app.agent = Refusing(APP[0])
+    app.speaker = daemon.speaker if speech else None
+    if partial:
+        app.agent.send = lambda *args: iter([Chunk(text=partial), Chunk(error=APP[0])])
+    seen = _record(daemon, monkeypatch)
+    why = failure.spoken("app_refused", "claude", APP[0], label="File agent", app=True,
+                         audited=True)
+    with daemon._as(app):
+        daemon.answer("find a file", {"transcript": "find a file"})
+    assert any(s.get("reply") == " ".join(filter(None, (partial, why))) for s in seen), seen
+
+
+def test_text_either_side_of_a_tool_call_does_not_run_together(daemon, monkeypatch):
+    from test_typed import _record
+
+    p = Persona("files", {"id": "files", "label": "File agent", "kind": "app"})
+    p.agent = Refusing(None)
+    p.agent.send = lambda *args: iter([Chunk(text="Let me look for that file."), Chunk(tool="Read"),
+                                       Chunk(text="It is in the second folder.")])
+    p.speaker = None
+    seen = _record(daemon, monkeypatch)
+    with daemon._as(p):
+        daemon.answer("where", {"transcript": "where"})
+    assert seen[-1]["reply"] == "Let me look for that file. It is in the second folder."
+
+
+@pytest.mark.parametrize("app_agent", [True, False])
+def test_the_joined_app_reply_is_flattened_for_state_history_and_chats(daemon, monkeypatch, app_agent):
+    from test_typed import _record
+
+    p = Persona("files", {"id": "files", "label": "File agent",
+                          "kind": "app" if app_agent else "voice"})
+    p.agent = Refusing(None)
+    p.agent.send = lambda *args: iter([
+        Chunk(text="**Here is a long first sentence.\n"),
+        Chunk(text="Here is the second sentence.**\n\n# Where\n~/Pictures/**"),
+    ])
+    p.speaker = None
+    seen = _record(daemon, monkeypatch)
+    chats = []
+    monkeypatch.setattr(daemon, "save_chat", lambda heard, reply, **kw: chats.append(reply))
+    expected = ("Here is a long first sentence.\nHere is the second sentence.\n\nWhere\n~/Pictures/**"
+                if app_agent else
+                "**Here is a long first sentence. Here is the second sentence.**\n\n# Where\n~/Pictures/**")
+    with daemon._as(p):
+        daemon.answer("where", {"transcript": "where"})
+    assert seen[-1]["reply"] == expected
+    assert json.loads(daemon.history.path.read_text().splitlines()[-1])["reply"] == expected
+    assert chats == [expected]

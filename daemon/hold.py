@@ -156,8 +156,11 @@ def load() -> dict | None:
 def stamp() -> tuple:
     """Changes whenever the record does, for whoever keeps a reading."""
     try:
-        st = os.lstat(folder() / "record.json")
-        return st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode
+        d, st = os.lstat(folder()), os.lstat(folder() / "record.json")
+        # All that `load` looks at: a record that can't be used any more is a
+        # change too, for who keeps what it said.
+        return (d.st_mode, d.st_uid, st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode,
+                st.st_nlink, st.st_uid)
     except OSError:
         return ()
 
@@ -360,6 +363,11 @@ def counting(values: dict) -> dict:
         return held_settings.nothing(values)
 
 
+def nothing(values: dict) -> dict:
+    """These settings with every power taken out: for ones that can't be told."""
+    return held_settings.nothing(values)
+
+
 # --- application agents ---------------------------------------------------------------------
 
 def powers_of(page, values: dict) -> dict:
@@ -535,14 +543,34 @@ def _gone(was: list, entries: list) -> list:
     return out
 
 
+#: Why the shared list can't be used while `shared` can't tell, and what to do.
+NOT_TOLD = ("Agent Voice's record of what the person confirmed is damaged or missing. The person has to "
+            "confirm the list at the top of the Application Agents page; then it can be used again")
+
+
+def _names(where: Path) -> list[str]:
+    try:
+        return os.listdir(where)
+    except FileNotFoundError:
+        return []
+
+
 def shared(entries) -> tuple[list | None, list]:
     """(the shared "never touch" list that counts, the entries that went from
-    it unconfirmed, which still count). None: the setting is no list, so
-    nothing can be told. With no record, what went cannot be known; the page
-    says the record is gone."""
+    it unconfirmed, which still count). None: the setting is no list, or the
+    record can't be used (or was set aside for that, with no new one yet), so
+    nothing can be told. So it is where there is no record and the audit log has
+    a yes: there was one. On a first install there is neither, and the list is
+    what it says."""
     if not isinstance(entries, list) or not all(isinstance(p, str) for p in entries):
         return None, []
-    record = _recorded()
+    try:
+        record = load()
+        if record is None and (confirmed_before() or any(
+                n.startswith("record.json.bad-") for n in _names(folder()))):
+            return None, []
+    except (Unreadable, OSError):
+        return None, []
     gone = _gone(record["never"], entries) if record and record["never"] else []
     return list(entries) + gone, gone
 
@@ -724,7 +752,9 @@ def _held_now(now: _Now, record: dict | None) -> dict:
             got.fits = now.fits(agent_id, entry)
             had = ((record or {"agents": {}})["agents"].get(agent_id) or {"entry": {}})["entry"]
             same = _canon(entry.get("askAnyway")) == _canon(had.get("askAnyway"))
-            stays = not any(r["what"] in ("files", "program", "rule") for r in got.changes)
+            # A yes to any of these is to another agent than the one the switch
+            # was turned on for: it stays off, also when they are changed back.
+            stays = not any(r["what"] in ("files", "program", "rule", "level") for r in got.changes)
             out[f"app:{agent_id}"] = (got.digest, ("agents", agent_id), _grant(
                 entry, may, had.get("askAnyway") if same and stays else None), got)
     never = now.never_touch()
@@ -768,7 +798,8 @@ def _asked(req: dict, held: dict) -> list[str] | None:
 
 def _confirm(req: dict) -> dict:
     with _locked():
-        held = _held_now(_Now(), _recorded())
+        now = _Now()
+        held = _held_now(now, _recorded())
         ids = _asked(req, held)
         if ids is None:
             return _no("stale", _STALE)
@@ -778,6 +809,7 @@ def _confirm(req: dict) -> dict:
         for i in ids:
             _, slot, value, _ = held[i]
             _slot_set(record, slot, value)
+        _limits_with(record, now)
         _save(record)
     try:
         import audit
@@ -786,6 +818,33 @@ def _confirm(req: dict) -> dict:
         pass
     _tell(i[4:] for i in ids if i.startswith("app:"))
     return {"ok": True, "said": "Confirmed."}
+
+
+def _limits_with(record: dict, now: _Now) -> None:
+    """A yes is to the agent with the limits its line shows, so those are
+    written down with it, not once the poll has looked twice: a limit taken
+    out in between would be missed by nobody. Adds what is not recorded and
+    not held, which is only ever a limit; nothing that is recorded moves."""
+    if not _followable(now):
+        return
+    with _guard:
+        awaited = {s for got in _arriving.values() for s in got["slots"]}
+    for item, value in held_settings.lowered(now.values, record["grants"]).items():
+        if item not in record["grants"] and ("grants", item) not in awaited:
+            record["grants"][item] = value
+    never = now.never_touch()
+    if never is not None and (NEVER, "") not in awaited:
+        record["never"] = [*never, *_gone(record["never"], never)]
+
+
+def _followable(now: _Now) -> bool:
+    """Whether the record may follow these settings: they were read, with this
+    widget's own entry in them, or from the TOML where there is no shell.json.
+    A widget taken off the bar for a moment takes nothing back."""
+    return now.cfg.settings_readable() \
+        and now.cfg.source.startswith(("shell.json", "agentvoice.toml")) \
+        and isinstance(now.values.get("appAgentApprovals", []), list) \
+        and isinstance(now.values.get("voiceAgents", []), list)
 
 
 def _undo(req: dict) -> dict:
@@ -924,8 +983,6 @@ def _announced(req: dict, only_less: bool = False) -> dict:
     with _locked():
         begun = _recorded() is None
         record = _for_a_yes()
-        if only_less and key in ("appAgentApprovals", "neverTouch"):
-            return {"ok": True, "said": ""}         # the poll follows these down
         less = only_less or req.get("file") is True
         if key == "appAgentApprovals":
             slots, why = _approvals_changed(was, will, record, less,
@@ -965,16 +1022,26 @@ def _theirs(key: str, was, will, grants: dict, only_less: bool) -> dict:
     there = {i[6:] for i in shown if i.startswith("agent:")}
     made = set() if only_less else held_settings.made({key: was}, {key: will}) \
         if key == "voiceAgents" else set()
-    for item, value in _items_changed(key, was, will).items():
+    changed = _items_changed(key, was, will)
+    left = {i[6:] for i, v in changed.items() if i.startswith("agent:") and v is None}
+    for item, value in changed.items():
         slot, had = ("grants", item), grants.get(item)
         if item.startswith("agent:"):
-            if value is None:                   # taken out: nothing of it is kept
-                out.update({("grants", i): None for i in grants
-                            if i.split(":", 1)[0] in held_settings.KINDS
-                            and held_settings.who(i) == item[6:]})
+            if value is None:
+                # Taken out: nothing of it is kept, but a quarantine, which only
+                # its own list ends (held_settings._alive). Nobody checked who
+                # says so with Agent Voice off, and what comes out of a file is
+                # nobody's word: there a limit stays too.
+                out.update({("grants", i): None for i, had in grants.items()
+                            if i.split(":", 1)[0] in set(held_settings.KINDS) - {"quarantine"}
+                            and held_settings.who(i) == item[6:]
+                            and not (only_less and held_settings.count(
+                                i, held_settings.unset(i, had), had)[1])})
             elif item[6:] in made:
                 out[slot] = True
             continue
+        if held_settings.who(item) in left:
+            continue                            # judged with its agent, above
         value = held_settings.chosen(item, held_settings.count(item, shown.get(item), had)[0],
                                      shown.get(item), value)
         # An agent new in this save has what a new one has. More than that did
@@ -1267,11 +1334,7 @@ class _Follower:
 
     def look(self) -> None:
         now = _Now()
-        # Only from settings that were read, with this widget's own entry in
-        # them: a widget taken off the bar for a moment takes nothing back.
-        if not now.cfg.settings_readable() or not now.cfg.source.startswith("shell.json") \
-                or not isinstance(now.values.get("appAgentApprovals", []), list) \
-                or not isinstance(now.values.get("voiceAgents", []), list):
+        if not _followable(now):
             self.last = None
             return
         try:

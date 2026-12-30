@@ -302,17 +302,63 @@ def test_the_log_keeps_the_last_ones_and_goes_with_the_agent(monkeypatch, tmp_pa
 
 # --- typing ----------------------------------------------------------------------------------
 
-def test_typing_to_a_focused_agent_works_and_to_another_is_refused(world):  # noqa: F811
-    """It has no permission hook, so it could type to another application
-    agent as the person. A line to itself gains it nothing. Mutation: drop
-    the `target` test and the focused agent itself cannot be typed to."""
+@pytest.mark.parametrize("boxed_here", [True, False])
+def test_typing_beside_an_agent_in_the_closed_box(world, monkeypatch, boxed_here):  # noqa: F811
+    """In its box it can't type as the person (bench/app-agents/
+    test_agy_box_real.py), so it turns typing off for nobody. Where the box is not
+    known to work it does, but for a line to itself. Mutation: is_boxed True."""
+    import agy_sandbox
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: boxed_here)
     put(world, model={"program": "agy"})
     approve(world)
     cfg = runtime.Config()
     assert cfg.app_typing_refusal("web-agent") == ""
     why = cfg.app_typing_refusal("file-agent")
-    assert "agy" in why and "Web" in why
     assert cfg.app_typing_refusal() == why
+    assert why == "" if boxed_here else "agy" in why and "Web" in why
+
+
+@pytest.mark.parametrize("program", ["agy", "codex", "gemini", "copilot"])
+@pytest.mark.parametrize("who", ["main", "voice"])
+def test_the_box_is_no_excuse_for_a_main_or_voice_agent(world, monkeypatch, who, program):  # noqa: F811
+    import adapters
+    import agy_sandbox
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: True)
+    monkeypatch.setattr(adapters, "main_program",
+                        lambda setting=None: program if who == "main" else "claude")
+    write(world, voiceAgents=[{"id": "sora", "name": "sora",
+                               "agent": program if who == "voice" else "claude"}])
+    put(world, model={"program": "agy"})
+    approve(world)
+    assert program in runtime.Config().app_typing_refusal()
+
+
+def test_the_box_is_known_to_work_only_as_it_was_tried(monkeypatch, tmp_path):
+    import agy_sandbox
+    import paths
+    monkeypatch.setattr(paths, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(agy_sandbox, "agy_path", lambda: "/usr/bin/agy")
+    monkeypatch.setattr(agy_sandbox, "_marks", lambda exe: [exe, 1])
+    assert not agy_sandbox.known_to_work(), "never tried"
+    keep = tmp_path / "agy-box/works.json"
+    keep.parent.mkdir()
+    for text, known in (('["/usr/bin/agy", 1]', True), ('["/usr/bin/agy", 2]', False), ("{", False)):
+        keep.write_text(text)
+        assert agy_sandbox.known_to_work() is known
+    monkeypatch.setattr(agy_sandbox, "_marks", lambda exe: 1 / 0)
+    assert not agy_sandbox.known_to_work()
+
+
+def test_a_box_not_known_to_work_is_tried_and_counts_as_none(monkeypatch):
+    import agy_sandbox
+    tried = []
+    monkeypatch.setattr(agy_sandbox, "try_soon", lambda: tried.append(1))
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: False)
+    assert not appagents.is_boxed("agy") and tried == [1]
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: True)
+    assert appagents.is_boxed("agy") and tried == [1]
+    monkeypatch.setattr(agy_sandbox, "known_to_work", lambda: 1 / 0)
+    assert not any(map(appagents.is_boxed, ("agy", "codex", "claude", "nothing", "")))
 
 
 def test_only_antigravity_is_focused():

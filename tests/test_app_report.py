@@ -9,6 +9,9 @@ import shutil
 
 import appreport
 import appsettings
+import crew_links
+import hold
+import holdhelp
 import pytest
 import runtime
 from app2help import (BOX_SAID, FIX, V2, agent_now, agy_box, approve, ask, hold_everything, make, put, ready,
@@ -24,6 +27,7 @@ V1_ROW = {"id", "name", "wakePhrase", "job", "state", "why", "changed", "fingerp
 
 
 REAL_VERSION = appreport.claude_version
+REAL_HOLD = {k: getattr(hold, k) for k in ("counting", "judge", "unconfirmed", "waits")}
 
 
 @pytest.fixture(autouse=True)
@@ -663,3 +667,40 @@ def test_the_first_use_installer_is_never_run(claude, tmp_path):
     ran = tmp_path / "installed"
     claude.exe.write_text(f'#!/bin/bash\ntouch {ran} || mise use -g "claude" || exit 1\n')
     assert REAL_VERSION() == "" and not ran.exists()
+
+
+def test_an_unreadable_picture_does_not_hide_the_next_one(world, monkeypatch):
+    import os
+    folder = world.home / "Pictures"
+    for i, name in enumerate(("good.png", "bad.png")):
+        (folder / name).write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 20)
+        os.utime(folder / name, (1000 + i, 1000 + i))
+    open_file = os.open
+
+    def without_bad(name, *args, **kwargs):
+        if name == "bad.png":
+            raise PermissionError(name)
+        return open_file(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", without_bad)
+    assert [p["label"] for p in appreport.picture_source(str(folder))] == ["good.png"]
+
+def test_switch_uses_the_counted_level_while_a_level_change_waits(world, monkeypatch):
+    ready(world, "visualizer")
+    approve(world, "visualizer", program="agy", level="ask")
+    agy_box(monkeypatch)
+    for k, fn in REAL_HOLD.items():
+        monkeypatch.setattr(hold, k, fn)
+    assert holdhelp.confirm()["ok"]
+    entry, = world.values["appAgentApprovals"]
+    write(world, appAgentApprovals=[{**entry, "level": "edits"}])
+    waiting = row("visualizer")
+    assert waiting["granted"]["level"] == "ask"
+    granted = {"digest": waiting["askAnyway"]["digest"], "at": "2026-12-29T01:02:03.456Z"}
+    holdhelp.save(world, appAgentApprovals=[{**entry, "askAnyway": granted}])
+    assert row("visualizer")["askAnyway"]["on"]
+    assert crew_links.anyway(runtime.Config(), "visualizer") == (True, granted["at"], "")
+
+    write(world, appAgentApprovals=[{**entry, "askAnyway": granted, "level": "edits"}])
+    assert not row("visualizer")["askAnyway"]["on"]
+    assert crew_links.anyway(runtime.Config(), "visualizer")[2] == crew_links.NOT_ANYWAY

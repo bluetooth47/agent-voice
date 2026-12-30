@@ -9,6 +9,8 @@
 //   bench/preview/preview.sh --wait 2.5 --gap 2.5 --shots 2 --arg allow card
 //   bench/preview/preview.sh --wait 2.5 --gap 2.5 --shots 2 --arg next card
 //
+//   bench/preview/preview.sh --size 560x420 --arg note card
+//
 // PREVIEW_NARROW=1 draws the card 360px wide, as on a narrow screen (the
 // overlay itself is full screen, so --size alone does not narrow it).
 //
@@ -54,6 +56,14 @@ ShellRoot {
         c.length = 2711; c.truncated = 2311
         c.note = "this command touches what the agents are told (/.config/omarchy/shell.json)"
         if (scenario === "orders") c.sessionWide = false
+      }
+      if (scenario === "note") {
+        c.tool = "mcp__agentvoice-crew__notes_write"
+        c.note = "this writes the note “meeting” in its own notes"
+        c.summary = Array.from({ length: 120 }, function(_, i) {
+          return "Meeting entry " + (i + 1) + ": review the next section before saving."
+        }).join("\n") + "\nEnd of the proposed note."
+        c.length = c.summary.length
       }
       if (scenario === "unverified") {
         c.verified = false
@@ -103,7 +113,7 @@ ShellRoot {
       console.warn("PREVIEW " + step + " opened=" + overlay.opened + " mode=" + overlay.mode +
                    " mayAllow=" + overlay.mayAllow + " answered=" + overlay.answered +
                    " note=" + JSON.stringify(overlay.answerNote) +
-                   " summary=" + JSON.stringify(String(overlay.request.summary || "")))
+                   " summary=" + JSON.stringify(String(overlay.request.summary || "").slice(0, 400)))
     }
 
     // Before the first shot: what is on screen.
@@ -119,7 +129,7 @@ ShellRoot {
     // Between the first and second shots: press Allow once (verified, allow).
     Timer {
       interval: (overlay.waitS + overlay.gapS * 0.3) * 1000
-      running: overlay.scenario !== "unverified"
+      running: overlay.scenario !== "unverified" && overlay.scenario !== "note"
       onTriggered: {
         var b = overlay.button("Allow once")
         if (!b) { console.warn("PREVIEW miss Allow once"); return }
@@ -141,8 +151,28 @@ ShellRoot {
     }
     Timer {
       interval: (overlay.waitS + overlay.gapS * 0.55) * 1000
-      running: overlay.scenario !== "unverified"
+      running: overlay.scenario !== "unverified" && overlay.scenario !== "note"
       onTriggered: { overlay.report("answered"); stdinCheck.running = true }
+    }
+    Timer {
+      interval: (overlay.waitS + overlay.gapS * 0.3) * 1000
+      running: overlay.scenario === "note"
+      onTriggered: {
+        var box = overlay.overlayCard()
+        var detail = overlay.find(box, function(i) { return i.objectName === "permissionDetail" })
+        var allow = overlay.button("Allow once")
+        if (!detail || !allow) { console.warn("PREVIEW note controls missing"); return }
+        detail.forceActiveFocus()
+        // Made here, so the keys go to the window the card is in.
+        var keys = Qt.createQmlObject("import QtTest; TestEvent {}", detail)
+        // qmllint disable missing-property
+        keys.keyClick(Qt.Key_PageDown, Qt.NoModifier, -1)
+        console.warn("PREVIEW note PageDown y=" + detail.contentY + " focus=" + detail.activeFocus)
+        keys.keyClick(Qt.Key_End, Qt.NoModifier, -1)
+        console.warn("PREVIEW note End y=" + detail.contentY + " max=" + (detail.contentHeight - detail.height)
+                     + " allow-on-card=" + (allow.mapToItem(box, 0, allow.height).y <= box.height))
+        // qmllint enable missing-property
+      }
     }
     Process { id: nextWriter }
     Process {

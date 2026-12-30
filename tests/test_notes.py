@@ -1244,3 +1244,35 @@ def test_a_fifo_at_the_audit_lock_never_stalls_a_save(data):
     paths.private_dir(data)
     os.mkfifo(data / ".audit.lock")
     assert audit.record("note_write", frm="sora", to="communal", note="n") is False
+
+
+@pytest.mark.parametrize("tool", ["notes_write", "notes_append"])
+def test_pending_shows_the_full_note_and_the_timeout_says_how_to_retry(monkeypatch, capsys, tool):
+    import cards
+
+    _at(monkeypatch, "ask")
+    monkeypatch.setattr(sys, "argv", ["permission_hook.py", "claude"])
+    text = ("A line with <literal> text.\n" * notes.NOTE_MAX)[:notes.NOTE_MAX - 3] + "END"
+    desk = cards.Desk()
+    shown = []
+
+    def ask(fields):
+        def pending():
+            for verified in (True, False):
+                monkeypatch.setattr(cards, "_request", lambda req: (True, desk.show(req["id"], verified)))
+                cards.main(["show", desk.pending()[0]["id"]])
+                shown.append(json.loads(capsys.readouterr().out.splitlines()[-1]))
+        desk.post(fields, on_posted=pending)
+        return None
+
+    monkeypatch.setattr(hook, "ask_card", ask)
+    desk.summon = lambda cid: None
+    # A frozen clock until the card is posted, then let it expire at once.
+    ticks = iter([0, 100])
+    desk.clock = lambda: next(ticks, 100)
+    decision, why = hook.decide(P + tool, {"scope": "mine", "name": "n", "text": text})
+    assert decision == "deny"
+    assert shown[0]["summary"] == text and shown[0]["truncated"] == 0
+    assert shown[1]["summary"].startswith(text[:400] + "…")
+    assert shown[1]["truncated"] == len(text) - 400 and "nonce" not in shown[1]
+    assert "Nothing was changed" in why and "asking again" in why.lower()

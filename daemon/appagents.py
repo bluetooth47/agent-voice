@@ -236,6 +236,15 @@ def is_focused(program) -> bool:
         return False
 
 
+def is_boxed(program: str) -> bool:
+    """Whether an application agent on `program` is known to run in a closed
+    box it can reach nothing of Agent Voice's from. Unsure is no."""
+    try:
+        return adapter_for(program).app_boxed() is True
+    except Exception:  # noqa: BLE001 -- most have no box
+        return False
+
+
 def level_on(program: str, level):
     """The level an agent granted `level` runs at on `program`: a focused
     one always at FOCUSED_LEVEL, whatever was granted (the person's choice,
@@ -253,6 +262,8 @@ def _focused_refusal(manifest: dict, name: str, level) -> str:
                     f"{name} would run without it")
     if manifest.get("notes", "none") != "none":
         return f"Agent Voice hands its notes to Claude Code only, so {name} would run without them"
+    if manifest.get("asks"):
+        return f"Agent Voice supports asking other application agents on Claude Code only, so {name} cannot do it"
     return _focused_skills(manifest.get("skills"), name)
 
 

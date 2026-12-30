@@ -221,8 +221,10 @@ def places_worth_saying(page, tools, skipped=()) -> list[str]:
     rules = rule_parts(page)
     if "paths.only" in rules:
         only = rules["paths.only"]
-        kept = [p for p in _edit_paths(getattr(page, "manifest", None)) if "*" not in p]
-        kept += [rules["paths.write"]["default"]] if "paths.write" in rules else []
+        manifest = getattr(page, "manifest", None) or {}
+        kept = [p for p in _edit_paths(manifest) if "*" not in p]
+        if not appagents.is_focused((manifest.get("model") or {}).get("program")):
+            kept += [rules["paths.write"]["default"]] if "paths.write" in rules else []
         out += [f"{only['key']}: {one[:80]} is not in it, and that rule holds for writing too, so it "
                 "could not write there" for one in kept if not covered(one, only["default"])]
     for p in parts_of(page):
@@ -675,17 +677,30 @@ def _read_saved(agent_id: str, name: str) -> bytes | None:
     except FileNotFoundError:
         return None
     try:
-        try:
-            st = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        except FileNotFoundError:
-            return None
-        data = appagents._read(name, fd, BYTES_MAX, name)
-        now = os.stat(name, dir_fd=fd, follow_symlinks=False)
-        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (now.st_dev, now.st_ino):
-            raise appagents.Refused(f"{name} changed while it was read")
-        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1:
-            raise appagents.Refused(f"{name} is not a private file of this account's")
-        return data
+        appagents._one_name(name)
+        for attempt in range(2):
+            try:
+                opened = os.open(name, appagents._O_FILE, dir_fd=fd)
+            except FileNotFoundError:
+                return None
+            except OSError as e:
+                raise appagents.Refused(f"{name} cannot be read ({e.strerror})") from None
+            try:
+                st = os.fstat(opened)
+                # A save may unlink the old inode just after open. Check a
+                # fresh snapshot rather than trusting an inode with no name.
+                if st.st_nlink == 0 and attempt == 0:
+                    continue
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() \
+                        or stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1:
+                    raise appagents.Refused(f"{name} is not a private file of this account's")
+                with os.fdopen(opened, "rb", closefd=False) as source:
+                    data = source.read(BYTES_MAX + 1)
+                if len(data) > BYTES_MAX:
+                    raise appagents.Refused(f"{name} is larger than {BYTES_MAX} bytes")
+                return data
+            finally:
+                os.close(opened)
     finally:
         os.close(fd)
 
@@ -1820,17 +1835,26 @@ def _loosened(ctx: _Ctx, data: dict | None, keys: dict, values: dict) -> list[di
 
 def had_choices(entries: list) -> bool:
     """Whether an approval given before means there were choices, so that a
-    missing file was lost. Not only when every entry plainly is a format 1
-    approval; one that does not say so had them."""
+    missing file was lost. Only a valid approval that had no settings page
+    can say there were no choices."""
     def mark(v) -> bool:
         return isinstance(v, str) and _FP.fullmatch(v) is not None
 
     def none(e) -> bool:
         was, parts = e.get("approved"), e.get("parts")
-        return ("rules" not in e and appagents.format_of(was) == appagents.FORMAT
-                and appagents.schema_errors(was) == [] and was["id"] == e.get("id")
-                and isinstance(parts, dict)
-                and set(parts) == {"manifest", "instructions", "skills"}
+        if appagents.schema_errors(was) or was["id"] != e.get("id") \
+                or not isinstance(parts, dict):
+            return False
+        names = {"manifest", "instructions", "skills"}
+        if appagents.format_of(was) == appagents.FORMAT_2:
+            names |= {"settings", "ignore"}
+            ignore = was.get("excludedPaths", {}).get("ignoreFile")
+            if "settings" in was or e.get("rules") != [] or parts.get("settings") != "" \
+                    or not (mark(parts.get("ignore")) if ignore else parts.get("ignore") == ""):
+                return False
+        elif "rules" in e:
+            return False
+        return (set(parts) == names
                 and mark(parts["manifest"]) and mark(parts["instructions"])
                 and isinstance(parts["skills"], dict) and all(map(mark, parts["skills"].values()))
                 and set(parts["skills"]) == {s["name"] for s in was.get("skills", [])})
@@ -1853,7 +1877,7 @@ def _start(ctx: _Ctx, req: dict) -> dict:
     data = file.data
     if ctx.choices.state == "unreadable":       # sealed, but not for this page's settings
         return no("unreadable")
-    keys, values = _settled(ctx, data)
+    keys, values, _ = _settled(ctx.agent, ctx.choices, data)
     loosens = _past_the_record(ctx, values, _loosened(ctx, data, keys, values))
     if loosens:
         again = _ask_again(ctx, req, loosens)
@@ -1866,30 +1890,45 @@ def _start(ctx: _Ctx, req: dict) -> dict:
     return _kept(ctx, values) or _yes(data["rev"] + 1, None, "")
 
 
-def _settled(ctx: _Ctx, data: dict) -> tuple[dict, dict]:
-    """The saved values carried to the page there is now. On the same page
-    nothing is replaced, a value that no longer fits included: the person
-    chooses that again. On a new one a rule's value follows the rule."""
-    keys, values = _defaults(ctx.page)
-    same = ctx.choices.state in ("ok", "misfit")
+def choice_defaults(agent, choices) -> list[dict]:
+    """Saved choices the approval card will replace with the new defaults."""
+    if agent.page is None or choices.data is None:
+        return []
+    return _settled(agent, choices, choices.data)[2]
+
+
+def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:
+    """Carry over choices that still fit. A rule's value follows its rule."""
+    page = agent.page
+    keys, values = _defaults(page)
+    replaced = []
+    same = agent.approved and choices.state in ("ok", "misfit")
     old_rules = {w["rule"]: data["values"][k] for k, w in data["keys"].items() if w["rule"]}
-    for key, part in settable(ctx.page).items():
-        if keys[key]["rule"]:
-            if keys[key]["rule"] in old_rules:
-                values[key] = old_rules[keys[key]["rule"]]
-        elif key in data["values"] and data["keys"][key] == keys[key] \
-                and (same or not misfit(part, data["values"][key], ctx.page)):
-            values[key] = data["values"][key]
+    for key, part in settable(page).items():
+        rule = keys[key]["rule"]
+        if rule and rule in old_rules:
+            was = old_rules[rule]
+        elif not rule and key in data["values"]:
+            before = data["keys"][key]
+            if before["rule"] or before["does"] != keys[key]["does"]:
+                continue
+            was = data["values"][key]
+        else:
+            continue
+        if not same and misfit(part, was, page):
+            replaced.append(_row(key, part["label"], was, values[key]))
+        else:
+            values[key] = was
     for key, w in data["keys"].items():
         # Kept and ignored, so a setting that comes back has its value. Never a
         # rule or a switch with a job: those are only ever the page's own.
         if key not in keys and not w["rule"] and not w["does"] and key in data["values"]:
             keys[key], values[key] = w, data["values"][key]
-    _remember_off(ctx, data, keys, values)
-    return keys, values
+    _remember_off(agent, data, keys, values)
+    return keys, values, replaced
 
 
-def _remember_off(ctx: _Ctx, data: dict, keys: dict, values: dict) -> None:
+def _remember_off(agent, data: dict, keys: dict, values: dict) -> None:
     """A switch that was off over something the agent cannot do for now is
     remembered, or the ability would come back switched on and unasked. Under a
     name no page's key can have, so nothing on a page takes its place; with no
@@ -1898,12 +1937,12 @@ def _remember_off(ctx: _Ctx, data: dict, keys: dict, values: dict) -> None:
     was = {w["does"] for k, w in data["keys"].items()
            if w["does"] in _GATE_SAID and data["values"].get(k) is False}
     for key in [k for k, w in keys.items() if k.startswith("off:") or (
-            ctx.page is None and w["does"] in _GATE_SAID
-            and _still_able(w["does"], ctx.agent.manifest))]:
+            agent.page is None and w["does"] in _GATE_SAID
+            and _still_able(w["does"], agent.manifest))]:
         del keys[key], values[key]
     for does in was:
-        if not _still_able(does, ctx.agent.manifest) \
-                and (ctx.page is not None or does not in {w["does"] for w in keys.values()}):
+        if not _still_able(does, agent.manifest) \
+                and (agent.page is not None or does not in {w["does"] for w in keys.values()}):
             keys[f"off:{does}"] = {"part": "switch", "rule": "", "does": does}
             values[f"off:{does}"] = False
 
@@ -1935,7 +1974,7 @@ def _start_without_page(ctx: _Ctx, req: dict, file: Choices) -> dict:
         _commit(ctx.id, {"watches.json": _items_after(ctx)})
         return _kept(ctx, {}) or _yes(0, None, "")
     keys, values = dict(data["keys"]), dict(data["values"])
-    _remember_off(ctx, data, keys, values)
+    _remember_off(ctx.agent, data, keys, values)
     # For no page at all now: the one they were for has to be settled again, so
     # nothing dropped here comes back as its default.
     _commit(ctx.id, {"choices.json": _choices_file(ctx.id, data["rev"] + 1, "", keys, values),
@@ -2016,6 +2055,7 @@ def put_back(agent, powers: dict) -> str:
     keys = {**c.data["keys"], **{k: _was(p) for k, p in settable(agent.page).items()}}
     _commit(agent.id, {"choices.json": _choices_file(agent.id, c.rev + 1,
                                                      agent.parts["settings"], keys, values)})
+    _changed(agent.id)
     return ""
 
 

@@ -46,3 +46,18 @@ def test_the_page_and_the_daemon_agree_on_what_a_place_is():
 
 def test_a_place_is_taken_off_only_from_its_confirm():
     assert calls_of(PAGE, "removeNever") == [("onConfirmed", "DangerButton")]
+
+
+@node
+def test_an_unreadable_report_says_why_without_offering_to_clear_the_list():
+    from test_agents_page import run_js
+    text = PAGE.read_text()
+    notice = re.search(r'objectName: "neverUnreadable"(.*?)\n      }', text, re.S).group(1)
+    clear = re.search(r'objectName: "neverClear"\s*visible: ([^\n]+)', text).group(1)
+    assert 'page.s.goTo("appagents", "", "")' in notice
+    assert '"--page"' in text
+    result = run_js('var page = {neverProblem: ""};\n' +
+                    function_source(PAGE, "neverReportWhy") +
+                    '\nconsole.log(JSON.stringify([neverReportWhy({state: "unreadable", why: "no record"}), ' +
+                    'neverReportWhy({state: "ok", why: ""}), ' + clear + ']));')
+    assert result == ["no record", "", False]
