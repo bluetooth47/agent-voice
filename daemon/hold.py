@@ -156,8 +156,11 @@ def load() -> dict | None:
 def stamp() -> tuple:
     """Changes whenever the record does, for whoever keeps a reading."""
     try:
-        st = os.lstat(folder() / "record.json")
-        return st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode
+        d, st = os.lstat(folder()), os.lstat(folder() / "record.json")
+        # All that `load` looks at: a record that can't be used any more is a
+        # change too, for who keeps what it said.
+        return (d.st_mode, d.st_uid, st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode,
+                st.st_nlink, st.st_uid)
     except OSError:
         return ()
 

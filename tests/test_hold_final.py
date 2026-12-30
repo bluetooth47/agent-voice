@@ -215,3 +215,17 @@ def test_h8_lowering_an_application_agent_or_adding_a_place_is_written_down(worl
     assert spec(AGENT)["level"] == "ask"
     off("appAgentApprovals", [])
     assert AGENT not in hold.load()["agents"]
+
+
+# --- H9: a record that can't be used any more ------------------------------------------------------------------
+
+@pytest.mark.parametrize("how", ["a second name", "the folder's mode"])
+def test_h9_whoever_keeps_the_settings_sees_the_record_go(world, how):
+    save(world, permissions={"claude": "trusted"})
+    c = runtime.Config()
+    assert c.level_for("claude") == "trusted" and c.reload() is False
+    if how == "a second name":
+        os.link(hold.folder() / "record.json", world.tmp / "copy.json")
+    else:
+        os.chmod(hold.folder(), 0o755)
+    assert c.reload() is True and c.level_for("claude") == "ask"
