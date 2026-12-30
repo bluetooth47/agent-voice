@@ -373,7 +373,7 @@ def _orders_dirs() -> list[Path]:
     return [AGENTS_DIR, COMMUNAL_DIR, DATA_DIR / "agent-plugins",
             DATA_DIR / "omarchy-skill", DATA_DIR / "agentvoice-skill", CONFIG_DIR,
             CONFIG_DIR / "app-agents", _paths.APP_AGENTS_DIR, _paths.APP_INDEX_DIR,
-            _paths.SHELL_JSON,
+            DATA_DIR / "app-activity", _paths.SHELL_JSON,
             Path.home() / ".config" / "omarchy" / "shell.json", *_audit_files()]
 
 
@@ -1508,7 +1508,8 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # --- what the person chose, and the file index -----------------------------------------
 #
 # DATA/app-agents holds what the person chose for each application agent, its
-# rules among them, and what it did; DATA/app-index a second copy of the names
+# rules among them, and what it did (DATA/app-activity, for one on
+# Antigravity); DATA/app-index a second copy of the names
 # and words of the person's files (the app agents v2 contract, section 6). An
 # agent that could write the first could empty its own list. Judged straight
 # after the trash and read the way the trash check reads a call, so before
@@ -1524,6 +1525,7 @@ def trash_refusal(tool_name, tool_input, cwd=None) -> str:
 # it only writes there cannot be told from its words.
 
 STORE_SAID = {"app-agents": "what you chose for your application agents",
+              "app-activity": "what your application agents did",
               "app-index": "the index of your files",
               "prompts": "what your agents are told, with what you chose for them",
               "confirmed": "Agent Voice's record of what you confirmed"}
@@ -1532,15 +1534,17 @@ _STORE_MODULES = re.compile(r"(?<![\w-])(?:" + _STORE_NAMES + r")(?![\w-])")
 _PYTHON_WORD = re.compile(r"(?:\S*/)?(?:i|b)?(?:python|pypy)[\d.]*")
 _PAGE_VERBS = re.compile(r"cards\.py (?:change|confirm)(?![\w-])|(?:\bagentvoice|\bruntime(?:\.py)?) app (?:"
                          r"(?:change|confirm|held)(?![\w-])|list (?:\S+ )*?--page(?![\w-]))|" + _HOLD)
-_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-index|prompts|confirmed)(?=/|$)")
+_STORE_SEGMENT = re.compile(r"(?:^|/)(app-agents|app-activity|app-index|prompts|confirmed)(?=/|$)")
 
 
 def _stores() -> list[Path]:
     """The most guarded first: a call that reaches two is judged by that one. The two folders, and the one the programs' own prompts are handed over
     in (adapters/base.prompt_file): an application agent's ends with what the
-    person chose for it. And the record of what the person confirmed."""
-    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "confirmed",
-            RUNTIME_DIR / "prompts"]
+    person chose for it. And the record of what the person confirmed, and what
+    an agent on Antigravity searched for and ran (focused._file): the person's
+    own chat's and every asker's together."""
+    return [_paths.APP_INDEX_DIR, _paths.APP_AGENTS_DIR, DATA_DIR / "app-activity",
+            DATA_DIR / "confirmed", RUNTIME_DIR / "prompts"]
 
 
 def _second_name(form: str, folders=None) -> list[str]:

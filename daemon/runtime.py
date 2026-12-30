@@ -4350,8 +4350,9 @@ def _app_report(cfg: "Config", page: bool = False) -> dict:
             "links": [{"from": ln["from"], "allow": list(ln["allow"]),
                        "askFirst": ln["askFirst"]} for ln in links if ln["to"] == agent.id],
             "backend": backend,
-            # What a focused agent's program said it did, newest last.
-            "did": focused.read(agent.id)[-12:] if backend["focused"] else [],
+            # What a focused agent's program said it did, newest last. For the
+            # page only: it holds every asker's words, and the person's.
+            "did": focused.read(agent.id)[-12:] if page and backend["focused"] else [],
             "alsoLoads": also,
             **more.row(agent, entry, state, why, backend, start_why, saved, judged)})
     return out

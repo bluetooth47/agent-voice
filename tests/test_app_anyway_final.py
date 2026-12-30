@@ -2,14 +2,13 @@
 review found (2026-12-29, its A1 to A7). Each was red before its fix."""
 from __future__ import annotations
 
-import json
-import time
-
 import pytest
 
 import agy_sandbox
 import collab
+import focused
 import paths
+import permission_hook
 import runtime
 from adapters.antigravity import Antigravity
 from adapters.base import Chunk
@@ -87,3 +86,37 @@ def test_a1_what_cannot_be_judged_is_refused(judge):
     assert a._call_refusal()
     a.caller = "=person"
     assert a._call_refusal() == ""
+
+
+# --- A2: what it did, for the page alone -------------------------------------------------------
+
+def test_a2_what_it_did_is_for_the_page_only(agy):
+    assert focused.record(WEB, [{"at": 1, "tool": "web", "name": "search_web", "what": "made-up query",
+                                 "said": True, "how": "done", "outside": ""}], words=True)
+
+    def did(page):
+        return next(a for a in runtime.Config().app_report(page)["agents"] if a["id"] == WEB)["did"]
+    assert did(False) == [] and [x["what"] for x in did(True)] == ["made-up query"]
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("Read", {"file_path": "{f}"}), ("Edit", {"file_path": "{f}", "old_string": "a", "new_string": "b"}),
+    ("Grep", {"pattern": "x", "path": "{d}"}), ("Bash", {"command": "cat {f}"}),
+    ("Bash", {"command": "cd {d} && cat *.json"})])
+@pytest.mark.parametrize("level", ["ask", "edits", "trusted"])
+def test_a2_a_voice_agent_that_opens_it_puts_up_a_card(agy, monkeypatch, tool, args, level):
+    d = agy
+    focused.record(WEB, [{"at": 1, "tool": "web", "name": "s", "what": "q", "said": True,
+                          "how": "done", "outside": ""}], words=True)
+    folder = paths.DATA_DIR / "app-activity"
+    monkeypatch.setattr(permission_hook, "DATA_DIR", paths.DATA_DIR)
+    args = {k: v.format(f=folder / f"{WEB}.json", d=folder) for k, v in args.items()}
+    store, why = permission_hook.private_store_check(tool, args, str(d.world.tmp))
+    assert store == "app-activity" and "what your application agents did" in why
+    asked = []
+    monkeypatch.setattr(permission_hook, "ask_card",
+                        lambda card, **k: asked.append(card) or {"allow": False})
+    monkeypatch.setattr("sys.argv", ["permission_hook.py", "claude", "sora"])
+    monkeypatch.setattr(permission_hook, "_level", lambda *a, **k: level, raising=False)
+    got = permission_hook.decide(tool, args)
+    assert got[0] == "deny" and (asked or got[1] == permission_hook.SEARCH_SAID), got
