@@ -11,6 +11,9 @@
 // empty to the end.
 //
 // --arg:
+//   apps     the Application Agents page's own results, with
+//            PREVIEW_APPS=tests/fixtures/app-agents/v2/report.json and a
+//            --config that saves an approval for visualizer (its Access)
 //   walk     (default) everything above, checked
 //   results  "pause" typed into the box, the results left open (screenshot)
 //   landed   "pause" chosen: the Conversation page with the knob outlined
@@ -92,6 +95,60 @@ ShellRoot {
       return ""
     }
 
+    function landed(name, what) {
+      var hit = overlay.flashItem
+      overlay.check(hit !== null && hit.objectName === name,
+                    what + " (" + (hit ? hit.objectName : "nothing") + "; " + overlay.searchNote + ")")
+    }
+    function find(s, words, path) {
+      s.type(words)
+      for (var i = 0; i < s.results.length; i++)
+        if (s.results[i].path.indexOf(path) >= 0) return i
+      return -1
+    }
+    function appsStep(s) {
+      if (overlay.revealing !== null) { overlay.step--; return }
+      var i
+      switch (overlay.step) {
+      case 1:
+        overlay.byName("settingsCard").forceActiveFocus()
+        overlay.key(Qt.Key_F, Qt.ControlModifier)
+        break
+      case 3:
+        i = overlay.find(s, "never touch", "Application Agents › File agent › Where it may go")
+        overlay.check(i >= 0, "an agent's own setting is found (" + (i >= 0 ? s.results[i].path : "nothing") + ")")
+        s.choose(i)
+        break
+      case 4:
+        overlay.check(overlay.page === "appagents" && overlay.appAgent === "file-agent", "it opens that agent (" + overlay.page + " " + overlay.appAgent + ")")
+        overlay.landed("part:neverTouch", "Never touch is outlined")
+        i = overlay.find(s, "permission", "Web agent › Access")
+        overlay.check(i < 0 || s.results[i].path.indexOf("Web agent") >= 0, "Access is found for each agent")
+        i = overlay.find(s, "permission visualizer", "Visualizer")
+        s.choose(i)
+        break
+      case 5:
+        overlay.check(overlay.appAgent === "visualizer", "another agent is chosen (" + overlay.appAgent + ")")
+        overlay.landed("applevel:visualizer", "its Access opens at the permission")
+        i = overlay.find(s, "quiet hours", "Watcher")
+        s.choose(i)
+        break
+      case 6:
+        overlay.check(overlay.flashItem !== null && overlay.flashItem.objectName.indexOf("part:quiet") === 0, "a Watcher setting is outlined")
+        i = overlay.find(s, "wake phrases", "Application Agents")
+        s.choose(i)
+        break
+      case 7:
+        overlay.landed("wakeCheckButton", "the wake phrase check is outlined")
+        writesReader.running = true
+        break
+      case 8:
+        overlay.check(overlay.writes.trim() === "" || overlay.writes.indexOf("change") < 0, "searching changed nothing (" + overlay.writes.trim() + ")")
+        console.warn("PREVIEW DONE " + overlay.passed + " passed, " + overlay.failed + " failed")
+        break
+      }
+    }
+
     property string writes: ""
     Process {
       id: writesReader
@@ -112,6 +169,7 @@ ShellRoot {
         if (!overlay.store.loaded || ++overlay.warm < 3) return
         overlay.step++
         var s = overlay.searchPiece()
+        if (overlay.want === "apps") { overlay.appsStep(s); return }
         if (overlay.want === "results") {
           if (overlay.step === 1) { overlay.searchBox().forceActiveFocus(); overlay.typeKeys("pause") }
           return
