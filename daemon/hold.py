@@ -965,16 +965,26 @@ def _theirs(key: str, was, will, grants: dict, only_less: bool) -> dict:
     there = {i[6:] for i in shown if i.startswith("agent:")}
     made = set() if only_less else held_settings.made({key: was}, {key: will}) \
         if key == "voiceAgents" else set()
-    for item, value in _items_changed(key, was, will).items():
+    changed = _items_changed(key, was, will)
+    left = {i[6:] for i, v in changed.items() if i.startswith("agent:") and v is None}
+    for item, value in changed.items():
         slot, had = ("grants", item), grants.get(item)
         if item.startswith("agent:"):
-            if value is None:                   # taken out: nothing of it is kept
-                out.update({("grants", i): None for i in grants
-                            if i.split(":", 1)[0] in held_settings.KINDS
-                            and held_settings.who(i) == item[6:]})
+            if value is None:
+                # Taken out: nothing of it is kept, but a quarantine, which only
+                # its own list ends (held_settings._alive). Nobody checked who
+                # says so with Agent Voice off, and what comes out of a file is
+                # nobody's word: there a limit stays too.
+                out.update({("grants", i): None for i, had in grants.items()
+                            if i.split(":", 1)[0] in set(held_settings.KINDS) - {"quarantine"}
+                            and held_settings.who(i) == item[6:]
+                            and not (only_less and held_settings.count(
+                                i, held_settings.unset(i, had), had)[1])})
             elif item[6:] in made:
                 out[slot] = True
             continue
+        if held_settings.who(item) in left:
+            continue                            # judged with its agent, above
         value = held_settings.chosen(item, held_settings.count(item, shown.get(item), had)[0],
                                      shown.get(item), value)
         # An agent new in this save has what a new one has. More than that did

@@ -60,3 +60,33 @@ def test_h3_settings_that_cannot_be_worked_out_leave_no_skill_on():
     got = held_settings.nothing({"mainSkillsOff": [], "voiceAgents": [{"id": "theo", "enabled": True}]})
     assert runtime.skills_off_choice(got["mainSkillsOff"]) is None
     assert got["voiceAgents"][0]["enabled"] is False
+
+
+# --- H4: an announcement nobody checked, with Agent Voice off ------------------------------------------
+
+def test_h4_no_command_takes_a_limit_off_the_record(world):
+    save(world, voiceAgents=theo(world, enabled=False, notesWrite="deny", level="edits"),
+         crewQuarantine=["theo", "organizer"])
+    looks()
+    kept = hold.load()["grants"]
+    for who in ("theo", "organizer"):
+        hold.narrowed(json.dumps({"op": "about-to", "key": "voiceAgents",
+                                  "was": [{"name": who, "id": who}], "now": []}))
+    now = hold.load()["grants"]
+    assert {i: now.get(i) for i in ("quarantine:theo", "quarantine:organizer", "field:theo:enabled",
+                                    "field:theo:notesWrite")} == {
+        "quarantine:theo": True, "quarantine:organizer": True, "field:theo:enabled": False,
+        "field:theo:notesWrite": "deny"}
+    assert "level:theo" in kept and "level:theo" not in now, "what it takes away is taken"
+    h.write(world, voiceAgents=theo(world, enabled=True), crewQuarantine=[])
+    c = runtime.Config()
+    assert c.quarantined() == {"theo", "organizer"} and c.agents() == []
+
+
+def test_h4_an_agent_removed_on_the_page_stays_quarantined_until_that_list_says_so(world):
+    before = world.values["voiceAgents"]
+    save(world, crewQuarantine=["theo"])
+    save(world, voiceAgents=[])
+    assert "quarantine:theo" in hold.load()["grants"] and "agent:theo" not in hold.load()["grants"]
+    save(world, crewQuarantine=[], voiceAgents=before)
+    assert hold.load()["grants"].get("quarantine:theo") is None and waiting() == []
