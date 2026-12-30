@@ -229,3 +229,27 @@ def test_h9_whoever_keeps_the_settings_sees_the_record_go(world, how):
     else:
         os.chmod(hold.folder(), 0o755)
     assert c.reload() is True and c.level_for("claude") == "ask"
+
+
+# --- H2: a settings file that says two things, or can't be read -------------------------------------------------
+
+@pytest.mark.parametrize("how", ["a key given twice", "not JSON", "a link to nothing"])
+def test_h2_settings_that_cannot_be_told_give_nobody_anything(world, how):
+    save(world, **POWER, projectDir="~/Projects", mainNotesWrite="deny",
+         voiceAgents=theo(world, level="trusted", tools={"desktop": "on"}))
+    text = world.shell.read_text()
+    c = runtime.Config()
+    assert c.level_for("claude") == "trusted" and spec("theo")["level"] == "trusted"
+    if how == "a link to nothing":
+        world.shell.unlink()
+        world.shell.symlink_to(world.tmp / "gone.json")
+    else:
+        world.shell.write_text("{" if how == "not JSON" else text.replace(
+            '"permissions":', '"permissions": {"claude": "ask"}, "permissions":', 1))
+    c = runtime.Config()
+    assert c.level_for("claude") == "ask" and c.tools_for("main")["desktop"] is False
+    assert not c.get_str("projectDir") and c["mainNotesWrite"] == "deny"
+    assert spec("theo") is None and c.crew_links() is None
+    world.shell.unlink()
+    world.shell.write_text(text)
+    assert runtime.Config().level_for("claude") == "trusted" and waiting() == []

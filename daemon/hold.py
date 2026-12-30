@@ -363,6 +363,11 @@ def counting(values: dict) -> dict:
         return held_settings.nothing(values)
 
 
+def nothing(values: dict) -> dict:
+    """These settings with every power taken out: for ones that can't be told."""
+    return held_settings.nothing(values)
+
+
 # --- application agents ---------------------------------------------------------------------
 
 def powers_of(page, values: dict) -> dict:

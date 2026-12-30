@@ -978,8 +978,10 @@ def test_nor_for_what_does_not_get_there_from_home(broad, asked, command):
 def test_no_agent_reaches_the_record_unasked(world, monkeypatch, asked, tool, args):
     """Mutation: DATA/confirmed out of _stores, or the two verbs out of theirs."""
     d = world.data / "confirmed"
-    d.mkdir()
-    (d / "record.json").write_text("{}")
+    d.mkdir(mode=0o700)
+    # One that can be used: with any other the shared list can't be told, and all is refused.
+    (d / "record.json").write_text('{"version": 1, "agents": {}, "never": [], "grants": {}}')
+    (d / "record.json").chmod(0o600)
     args = {k: v.replace("{d}", str(d)).replace("{data}", str(world.data)) for k, v in args.items()}
     voice(world, monkeypatch)
     assert hook.decide(tool, args, "s")[0] == "asked"

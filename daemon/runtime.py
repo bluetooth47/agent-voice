@@ -839,7 +839,13 @@ class Config:
         widget = self._from_shell_json()
         merged.update(widget)
         # From either file: what was not confirmed on a page does not count.
-        self._saved, merged = merged, hold.counting(merged)
+        self._saved = merged
+        if self._ambiguous or not self._shell_known:
+            # shell.json can't be read, or says two things: nothing it may have
+            # limited is known, so nothing is given.
+            merged = hold.nothing(merged)
+        else:
+            merged = hold.counting(merged)
         changed = merged != self._values
         self._values = merged
         self.source = f"shell.json[{PLUGIN_ID}]" if self._entry_found else (
