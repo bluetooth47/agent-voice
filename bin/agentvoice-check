@@ -514,11 +514,18 @@ fi
 # skip there is a test that did not. Same interpreter and flags as the tests
 # step; they write nothing in the tree (check 14 still proves that).
 # A real box is started by the user's own systemd, which sees only folders
-# the rest of the machine sees: each file's tmp_path is in the runtime folder.
+# the rest of the machine sees, so no file's tmp_path is in this run's own /tmp.
+# The first two have theirs in the runtime folder. Not the agy box: it refuses
+# to hold anything of the login's runtime folder, where the daemon's sockets
+# are (agy_sandbox._root), so its made-up home is in the cache folder.
+bench_tmp=""
+trap 'rm -rf "$SNAP"; [[ -z $bench_tmp ]] || rm -rf -- "$bench_tmp"' EXIT
 for bench_sb in "bench sandbox:test_route_sandbox.py" "bench init sandbox:test_route_init_sandbox.py" \
     "agy box:test_agy_box_real.py"; do
   label=${bench_sb%%:*}
   BENCH_SB="$ROOT/bench/app-agents/${bench_sb#*:}"
+  bench_in="${XDG_RUNTIME_DIR:-/tmp}"
+  [[ $label != "agy box" ]] || bench_in="${XDG_CACHE_HOME:-$HOME/.cache}"
   if [[ ! -x $PY ]] || ! "$PY" -c "import pytest" 2>/dev/null; then
     say "$label not run (no pytest)" "--"
     continue
@@ -532,7 +539,7 @@ for bench_sb in "bench sandbox:test_route_sandbox.py" "bench init sandbox:test_r
     fail=1
   elif [[ -n $why ]]; then
     say "$label not run ($(tail -1 <<<"$why"))" "--"
-  elif bench_tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/agy-bench.XXXXXX") \
+  elif mkdir -p "$bench_in" && bench_tmp=$(mktemp -d "$bench_in/agy-bench.XXXXXX") \
       && out=$("$PY" -m pytest -p no:cacheprovider -q --basetemp="$bench_tmp/t" "$BENCH_SB" 2>&1); then
     rm -rf -- "$bench_tmp"
     last=$(tail -1 <<<"$out")
@@ -548,7 +555,7 @@ for bench_sb in "bench sandbox:test_route_sandbox.py" "bench init sandbox:test_r
     say "$label" "FAIL"
     echo "$out" | tail -20 | sed 's/^/    /'
     fail=1
-    rm -rf -- "${bench_tmp:?}"
+    [[ -z $bench_tmp ]] || rm -rf -- "$bench_tmp"
   fi
 done
 
