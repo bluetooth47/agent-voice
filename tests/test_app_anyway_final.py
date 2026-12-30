@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+import agy_sandbox
 import cards
 import collab
 import focused
@@ -159,3 +160,37 @@ def test_a4_a_voice_agents_card_names_nobody():
     a = Antigravity(level="ask", named="sora")
     a.caller = "theo"
     assert a._card(CALL["toolCall"])["caller"] == ""
+
+
+# --- A5: a chat ends with a quarantine, however short ----------------------------------------------------
+
+@pytest.mark.parametrize("who", [WEB, "sora"])
+@pytest.mark.parametrize("how", ["set and lifted at once", "the links unreadable", "the chats unlisted"])
+def test_a5_no_chat_outlives_a_quarantine(agy, monkeypatch, how, who):
+    d = agy
+    assert "answer 1" in _tool(d, **QS)["text"]
+    quiet(d)
+    monkeypatch.setattr(collab, "CHATS_SWEEP_S", 30.0)          # no other look comes in time
+    d.collab._chats_next = 0
+    d.collab.sweep()
+    links, chats = d.world.values["crewLinks"], agy_sandbox.chats
+    if how == "the links unreadable":
+        _values(d, crewLinks="broken")
+    if how == "the chats unlisted":
+        monkeypatch.setattr(agy_sandbox, "chats", lambda *_: 1 / 0)
+    _values(d, crewQuarantine=[who])
+    d.collab.sweep()
+    _values(d, crewQuarantine=[], crewLinks=links)
+
+    def again():
+        d.cfg = runtime.Config()
+        d.collab._rate.clear()
+        return _tool(d, **QS)
+    if how == "the chats unlisted":
+        assert again()["ok"] is False
+        monkeypatch.setattr(agy_sandbox, "chats", chats)
+    d.collab.sweep()
+    assert _until(lambda: agy_sandbox.chats(WEB) == [])
+    d.collab.sweep()
+    quiet(d)
+    assert "answer 1" in again()["text"]

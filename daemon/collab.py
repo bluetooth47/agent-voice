@@ -1595,6 +1595,8 @@ class Runtime:
         self._chats_next = 0.0
         self._chats_owed: set = set()
         self._chats_going: set = set()
+        #: Agents quarantined whose chats could not be listed yet.
+        self._chats_unlisted: set = set()
         #: Application agents' own tool calls being answered at once.
         self._app_calls = threading.BoundedSemaphore(16)
         #: Held from the last check to the task going on the board, so two
@@ -2829,6 +2831,26 @@ class Runtime:
                 with self._lock:
                     self._chats_going.discard(pair)
 
+    def _owe_chats(self) -> None:
+        """Every chat with, or for, an agent just quarantined is to go from this
+        moment, however soon it is let out again: nothing goes on in one that
+        is owed (`_chat_ready`). Again until they could be listed."""
+        store = self._chats_of()
+        if not self._chats_unlisted or store is None:
+            return
+        try:
+            pairs = {(target, word) for target in os.listdir(paths.APP_AGENTS_DIR)
+                     if _AGENT.fullmatch(target) for word in store.chats(target)}
+        except FileNotFoundError:
+            pairs = set()               # there has been none
+        except Exception:               # noqa: BLE001 -- not known: still unlisted
+            return
+        with self._lock:
+            self._chats_owed |= {(target, word) for target, word in pairs
+                                 if self._chats_unlisted & {target, *word.split("+")}}
+            self._chats_unlisted.clear()
+        self._chats_next = 0.0
+
     def _forget_chat(self, target: str, word: str) -> None:
         try:
             why = self._chats_of().forget(target, word)
@@ -2867,7 +2889,8 @@ class Runtime:
         if not needs:
             return True
         with self._lock:
-            owed = (task.to, task.word) in self._chats_owed
+            owed = (task.to, task.word) in self._chats_owed or bool(
+                self._chats_unlisted & {task.to, *task.word.split("+")})
         if off or at != task.let_at or owed:
             return False
         side.call_grant, side.call_judge = at, lambda: self._still_judged(task)
@@ -3125,6 +3148,9 @@ class Runtime:
                 self._q_applied.add(agent)
                 self._q_owed[agent] = {"persona", "chats"}
                 self._q_epoch[agent] = self._q_epoch.get(agent, 0) + 1
+                with self._lock:
+                    self._chats_unlisted.add(agent)
+        self._owe_chats()
         # What is owed is carried out whatever the settings say now: it only
         # ever takes something away.
         for agent in sorted(self._q_owed):
