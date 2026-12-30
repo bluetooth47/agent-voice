@@ -59,6 +59,18 @@ def read(agent_id) -> list[dict]:
         return []
 
 
+def add_fact(agent_id, fact: str) -> None:
+    """Add a service's result to the turn just recorded on this thread."""
+    try:
+        with appsettings._locked():
+            kept = read(agent_id)
+            if kept:
+                kept[0]["facts"] = kept[0]["facts"][:7] + [appsettings.plain_label(fact)]
+                appsettings._write_saved(agent_id, "activity.json", {"version": 1, "items": kept})
+    except Exception:  # noqa: BLE001 -- a log costs no turn
+        pass
+
+
 def forget(agent_id) -> None:
     try:
         import os

@@ -220,7 +220,16 @@ def pytest_terminal_summary(terminalreporter):
 
 
 @pytest.fixture(autouse=True)
-def _no_services_left_running():
+def _no_app_open_processes(monkeypatch):
+    """App saves exercise the opening service without touching the desktop."""
+    import app_open
+    monkeypatch.setattr(app_open, "Popen", lambda *a, **k: None)
+    monkeypatch.setattr(app_open, "_run", lambda *a, **k: "[]")
+    monkeypatch.setattr(app_open, "_dispatch", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_services_left_running(_no_app_open_processes):
     """`Daemon.run` starts the application agents' services and only
     wake_listen.main stops them, so a test that drives run() would leave their
     threads going: the real watch engine, on the real clock, polling every later
