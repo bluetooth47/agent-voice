@@ -15,7 +15,8 @@ VOICE = Path.home() / ".local/share/agentvoice"
 PAGE = '{"page": "appagents"}'
 #: The two that run on Antigravity, whose Google sign-in is never brought in.
 ON_GOOGLE = {"visualizer": "Visualizer", "web-agent": "Web agent"}
-CANT = "It runs on Antigravity, which needs your Google sign-in. That is not brought in here."
+CANT = ("It runs on Antigravity. This window brings in no Google sign-in and cannot make "
+        "its closed box.")
 
 
 def daemon():
