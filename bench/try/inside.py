@@ -3,6 +3,7 @@ as installed, and what systemd would do for the daemon. Ends with the shell."""
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -60,6 +61,25 @@ def cannot_answer(history, done):
     return done
 
 
+def not_sent(log, done):
+    """A typed line Agent Voice refused: it says so beside the microphone, which
+    this window hasn't got, so the window says it. Returns how much is read."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(done)
+            lines = f.read().split(b"\n")[:-1]
+    except OSError:
+        return done
+    for line in lines:
+        done += len(line) + 1
+        said = re.sub(r"\x1b\[[0-9;]*m", "", line.decode(errors="replace")).strip()
+        got = re.match(r"typed message for “(.+?)” not sent: (.+)", said)
+        if got:
+            subprocess.run(["notify-send", "-a", "Try-out", "-t", "20000",
+                            f"Not sent to {got[1]}", got[2]])
+    return done
+
+
 def end(proc):
     if proc is not None and proc.poll() is None:
         proc.terminate()
@@ -103,7 +123,7 @@ def main():
         subprocess.Popen(["quickshell", "-n", "-p", "/opt/try/play"], stdin=subprocess.DEVNULL,
                          env=os.environ | {"TRY_TEXT": str(size)},
                          stdout=log, stderr=log)
-    opened, done, told = False, set(), 0
+    opened, done, told, read = False, set(), 0, 0
     asked = BOX / "service"
     while desk.poll() is None:
         if not opened and (RUN / "pid").exists() and shell("ping"):
@@ -117,6 +137,7 @@ def main():
                 agent, _, text = typed.read_text().partition(" ")
                 subprocess.run(["agentvoice", "type", agent], input=text, text=True)
         told = cannot_answer(RUN / "history.jsonl", told)
+        read = not_sent(BOX / "daemon.log", read)
         # The on/off switch: what bin/systemctl was asked to do.
         try:
             want = asked.read_text().strip()

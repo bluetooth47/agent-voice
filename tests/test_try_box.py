@@ -420,3 +420,13 @@ def test_a_failed_turn_on_antigravity_says_why_once(monkeypatch, tmp_path):
         f.write('ualizer", "error": "auth"}\n')
     mod.cannot_answer(history, done)
     assert len(said) == 3
+
+
+def test_a_refused_typed_line_is_said_in_the_window(monkeypatch, tmp_path):
+    mod, said = _inside(monkeypatch, tmp_path)
+    log = tmp_path / "daemon.log"
+    log.write_text("  \x1b[33mtyped message for “Notes helper” not sent: typing is off\x1b[0m\n"
+                   "  ⌨ typed\n")
+    done = mod.not_sent(log, 0)
+    assert [argv[5:] for argv, _ in said] == [["Not sent to Notes helper", "typing is off"]]
+    assert mod.not_sent(log, done) == done and len(said) == 1
