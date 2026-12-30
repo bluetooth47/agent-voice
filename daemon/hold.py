@@ -737,7 +737,9 @@ def _held_now(now: _Now, record: dict | None) -> dict:
             got.fits = now.fits(agent_id, entry)
             had = ((record or {"agents": {}})["agents"].get(agent_id) or {"entry": {}})["entry"]
             same = _canon(entry.get("askAnyway")) == _canon(had.get("askAnyway"))
-            stays = not any(r["what"] in ("files", "program", "rule") for r in got.changes)
+            # A yes to any of these is to another agent than the one the switch
+            # was turned on for: it stays off, also when they are changed back.
+            stays = not any(r["what"] in ("files", "program", "rule", "level") for r in got.changes)
             out[f"app:{agent_id}"] = (got.digest, ("agents", agent_id), _grant(
                 entry, may, had.get("askAnyway") if same and stays else None), got)
     never = now.never_touch()
