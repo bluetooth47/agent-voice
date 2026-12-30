@@ -406,6 +406,7 @@ Item {
   // and the daemon has said what it is, the setting otherwise.
   readonly property real gateInForce: setting("adaptiveGate", false) === true && !isNaN(gateDb)
                                       ? gateDb : setting("micThresholdDb", -38)
+  property var typedRefused: null
   property string vState: "off"
   property string lastTranscript: ""
   property string lastReply: ""
@@ -3102,11 +3103,12 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: stateFile.reload()
-    onLoadFailed: root.vState = "off"
+    onLoadFailed: { root.vState = "off"; root.typedRefused = null }
     onLoaded: {
       try {
         var d = JSON.parse(text())
         root.vState = String(d.state || "off")
+        root.typedRefused = root.vState !== "locked" && d.typed_refused ? d.typed_refused : null
         root.levelDb = d.level_db !== undefined ? d.level_db : -99
         if (d.gate_db !== undefined) root.gateDb = d.gate_db
         if (d.floor_db !== undefined) root.floorDb = d.floor_db

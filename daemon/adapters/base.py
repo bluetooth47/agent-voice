@@ -1072,7 +1072,7 @@ def speech_safe(text: str) -> str:
     return make_speakable(text)
 
 
-def sentences(chunks: Iterator["Chunk"]) -> Iterator[str]:
+def sentences(chunks: Iterator["Chunk"], *, keep_layout=False) -> Iterator[str]:
     """Regroup a Chunk stream into speakable sentences.
 
     Speech has to start before the agent has finished writing, or the pause
@@ -1099,4 +1099,4 @@ def sentences(chunks: Iterator["Chunk"]) -> Iterator[str]:
             if chunk.tool:
                 yield FLUSH
 
-    yield from iter_sentences(deltas())
+    yield from iter_sentences(deltas(), keep_layout=keep_layout)

@@ -171,7 +171,7 @@ def test_the_reply_is_published_as_it_is_produced():
     the answer was on screen for the linger and nothing longer."""
     daemon = (ROOT / "daemon" / "wake_listen.py").read_text()
     loop = daemon[daemon.index("for sentence in sentences("):]
-    loop = loop[:loop.index("reply = \" \".join(reply_parts)")]
+    loop = loop[:loop.index("reply = failure_reply if failure_reply")]
 
     assert 'last["reply"]' in loop, "the reply must be updated inside the loop"
     # `out` is the state file, or with extra agents that agent's own line of
