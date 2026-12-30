@@ -601,7 +601,7 @@ def _instruction_write(target: str) -> bool:
         written = Path(os.path.normpath(os.path.abspath(os.path.expanduser(target))))
     except (OSError, ValueError, RuntimeError):
         return True
-    for p in (written, _resolved(target)):
+    for p in (written, *_ends(target)):
         parts = p.parts
         for i in range(1, len(parts)):
             if parts[i].casefold() not in _INSTRUCTION_NAMES:
@@ -834,17 +834,17 @@ def orders_write(tool_name: str, tool_input) -> str:
         if any(f in tool_input for f in SHELL_FIELDS):
             return "this file tool's input also carries a command"
         try:
-            r = _resolved(target)
-            if any(_under(r, d) for d in _orders_dirs() + [_tool_key()]):
-                if any(_under(r, d) for d in _audit_files()):
+            ends = _ends(target)
+            if any(_under(r, d) for r in ends for d in _orders_dirs() + [_tool_key()]):
+                if any(_under(r, d) for r in ends for d in _audit_files()):
                     return f"this changes the audit log, the record of what agents did ({target})"
                 return f"this changes what the agents are told ({target})"
             if _instruction_write(target):
                 return ("this writes instructions an application agent's program reads, "
                         f"where it starts ({target})")
-            if any(_under(r, d) for d in _card_dirs()):
+            if any(_under(r, d) for r in ends for d in _card_dirs()):
                 return f"this changes what answers approval cards ({target})"
-            if any(_under(r, d) for d in _crew_dirs()):
+            if any(_under(r, d) for r in ends for d in _crew_dirs()):
                 return f"this reaches what passes work between agents ({target})"
         except (OSError, ValueError, RuntimeError):
             return "this may change what the agents are told"
@@ -873,10 +873,15 @@ def _foreign(path: str) -> bool:
     credential is. Its own folder is told apart by the id this hook was
     started with (argv[2]; the main agent's is "", its folder `main`).
     Anything directly in agents/ that is not its own -- the trash, another
-    id, the folder itself -- counts as another's. Unsure means foreign.
+    id, the folder itself -- counts as another's. Either reading of the path
+    (_ends) counts. Unsure means foreign.
     """
+    return any(_foreign_end(p) for p in _ends(path))
+
+
+def _foreign_end(p: Path) -> bool:
+    """_foreign, for one resolved reading of a path."""
     try:
-        p = _resolved(path)
         me = _named() or "main"
         # The Claude plugin folders hold copies of each agent's skills
         # (Phase 13), named "<id>-<hash>": another agent's copy is as
@@ -912,9 +917,7 @@ def _saved_chat(path: str) -> bool:
     would be every agent's, whatever that scope says, so below Trusted it is
     asked about, as another agent's folder is. Unsure means yes."""
     try:
-        p = _resolved(path)
-        root = (DATA_DIR / "chats").resolve()
-        return p == root or root in p.parents
+        return any(_under(p, DATA_DIR / "chats") for p in _ends(path))
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1040,8 +1043,9 @@ def _transcript(path: str, stores: list[Path] | None = None) -> bool:
     """True when `path`, resolved, is one of the agent programs' own records
     of conversations or inside one (_transcript_stores). Unsure means yes."""
     try:
-        p = _resolved(path)
-        return any(_under(p, d) for d in (_transcript_stores() if stores is None else stores))
+        ends = _ends(path)
+        return any(_under(p, d) for d in (_transcript_stores() if stores is None else stores)
+                   for p in ends)
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1507,8 +1511,7 @@ def _trash_command(cmd: str, cwd=None) -> str:
             raise _Unjudged("its `cd`s name too many folders to judge")
     for word, folder in words:
         for got in (_shell_expand(folder, bases) if folder else bases):
-            at = os.path.normpath(os.path.join(got, ".trash"))
-            if _in_trash(at):
+            if any(_in_trash(at) for at in _forms(os.path.join(got, ".trash"))):
                 return word[:120]
     return ""
 
@@ -2525,13 +2528,17 @@ INSTRUCTION_ENDINGS = (".instructions.md",)
 
 def _many_names(target: str) -> bool:
     """True when `target`, links followed, is a file with more than one
-    name (a hard link), or is there and cannot be examined."""
-    try:
-        return os.stat(_resolved(target)).st_nlink > 1
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        return True
+    name (a hard link), or is there and cannot be examined, in either
+    reading (_ends)."""
+    for p in _ends(target):
+        try:
+            if os.stat(p).st_nlink > 1:
+                return True
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return True
+    return False
 
 
 def _instruction_target(target) -> str:
@@ -2543,7 +2550,7 @@ def _instruction_target(target) -> str:
         if not isinstance(target, str) or not target or "\0" in target:
             return "the file it would write is not plain"
         written = Path(os.path.normpath(os.path.expanduser(target)))
-        for p in (written, _resolved(target)):
+        for p in (written, *_ends(target)):
             hit = next((seg for seg in p.parts
                         if seg.casefold() in _INSTRUCTION_WRITES_FOLDED
                         or seg.casefold().endswith(INSTRUCTION_ENDINGS)), "")
@@ -3318,7 +3325,7 @@ def plugin_copy_write_refusal(tool_name, tool_input, gate: AppGate, cwd=None) ->
                 path = os.path.join(cwd or os.getcwd(), path)
             written = Path(os.path.abspath(path))
             if (written == plugins or plugins in written.parents or _under(written, plugins)
-                    or _under(_resolved(path), plugins)):
+                    or any(_under(p, plugins) for p in _ends(path))):
                 return f"this writes where its skills are copied ({target[:120]})"
         except (OSError, ValueError, RuntimeError, TypeError):
             return "where this call writes cannot be told"
@@ -3437,12 +3444,12 @@ def _inside(path: str, root: Path | None) -> bool:
     miss exactly that: `exists()` follows links, so a link whose target was
     not there yet counted as "does not exist", and `notes.txt ->
     ~/.config/systemd/user/evil.service` was judged to be inside the project.
+    Both readings of the path (_ends) have to be inside.
     """
     if not path or root is None:
         return False
     try:
-        p = Path(path).expanduser().resolve()
-        return p == root or root in p.parents
+        return all(p == root or root in p.parents for p in _ends(path))
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -3454,6 +3461,27 @@ def _resolved(path: str) -> Path:
         return Path(path).expanduser().resolve()
     except (OSError, RuntimeError, ValueError):
         return Path("/.ssh/unparseable")
+
+
+def _ends(path: str) -> list[Path]:
+    """Where `path` leads, read both ways: links followed before `..`, as
+    the kernel does, and `..` taken out of the text first, as Claude Code
+    does before it opens a file. They differ for `link/../name`, where
+    `link` leads to a folder elsewhere: judged only the first way, `name`
+    could be a link to a private key and be read with no card. A guard
+    takes either as enough to ask; "inside" needs both. One entry when the
+    path has no `..`. _forms is the same for a place whose `~` is already
+    expanded, unresolved."""
+    ends = [_resolved(path)]
+    try:
+        full = os.path.expanduser(path)
+        if not os.path.isabs(full):
+            full = os.path.join(os.getcwd(), full)
+        if ".." in full.split("/"):
+            ends.append(_resolved(os.path.normpath(full)))
+    except (OSError, RuntimeError, ValueError):
+        ends.append(Path("/.ssh/unparseable"))
+    return list(dict.fromkeys(ends))
 
 
 def _edit_target(tool_name: str, tool_input: dict) -> str:
@@ -3489,16 +3517,18 @@ def _key_path(path: str) -> bool:
     try:
         key = _tool_key()
         written = Path(os.path.normpath(os.path.abspath(os.path.expanduser(path))))
-        return written == Path(os.path.normpath(key)) or _under(_resolved(path), key)
+        return written == Path(os.path.normpath(key)) or any(_under(p, key) for p in _ends(path))
     except (OSError, ValueError, RuntimeError):
         return True
 
 
 def _is_secret(path: str) -> bool:
     """True when reading `path` is worth a question however read-only it is."""
-    if _key_path(path):
-        return True
-    p = _resolved(path)
+    return _key_path(path) or any(_secret_end(p) for p in _ends(path))
+
+
+def _secret_end(p: Path) -> bool:
+    """_is_secret, for one resolved reading of a path (_ends)."""
     text = str(p) + "/"
     if any(frag in text for frag in SECRETS):
         return True
@@ -4191,7 +4221,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         return _by("level", ("allow", ""))
     if level == "edits" and tool_name in PATH_SCOPED:
         target = _edit_target(tool_name, tool_input)
-        if target and _inside(target, root) and not _sensitive(_resolved(target)):
+        if target and _inside(target, root) \
+                and not any(_sensitive(p) for p in _ends(target)):
             return _by("level", ("allow", ""))
         # An application agent has no project folder: its declared edit
         # paths are its "edits" scope (G1 item 4), approved by the person on
