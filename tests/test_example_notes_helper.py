@@ -13,6 +13,7 @@ import pytest
 
 import agentfs
 import app2help as h
+import apprules
 import appsettings
 import apptools
 import crew_mcp
@@ -241,6 +242,35 @@ def test_it_cannot_widen_that_itself(world, monkeypatch):
     assert readers("fresh") == [ID]
     got = hook.decide("Bash", {"command": "agentvoice notes readers communal fresh all"}, "s")
     assert got[0] == "deny"
+
+
+def drop_the_rule(page):
+    page["sections"] = [s for s in page["sections"] if s["title"] != "Which notes"]
+
+
+def test_a_new_notes_menu_with_no_tick_list_is_refused(world):
+    """It would do nothing, and everyone would read what it makes."""
+    h.put(world, ID, page=drop_the_rule)
+    got = runtime._check_manifest(str(world.root / ID), runtime.Config())
+    assert not got["ok"] and any("notes.write" in x and "everyone" in x for x in got["problems"]), got
+    loaded = h.agent_now(world, ID)
+    assert not loaded.ok and runtime.Config().agent_by_id(ID) is None
+    with pytest.raises(notes.NotesError):
+        add("fresh")
+
+
+@pytest.mark.parametrize("how", [notes.write, notes.append])
+@pytest.mark.parametrize("why", ["no rule applies", "its page can't be read"])
+def test_a_readers_choice_that_cannot_be_applied_makes_no_note(world, monkeypatch, how, why):
+    if why == "no rule applies":
+        monkeypatch.setattr(apprules, "ticked", lambda sets: None)
+    else:
+        # It can't be read by the time the note is made: the gate before it has passed.
+        monkeypatch.setattr(notes, "_reader_refusal", lambda *a: "")
+        monkeypatch.setattr(runtime.Config, "agent_by_id", lambda self, aid: None)
+    with pytest.raises(notes.NotesError, match="who"):
+        add("fresh", how)
+    assert "fresh" not in {n["name"] for n in notes.list_notes("communal", reader=notes.PERSON)["notes"]}
 
 
 # --- whom it may ask ------------------------------------------------------------------------

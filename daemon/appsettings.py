@@ -415,14 +415,17 @@ def _does_needs(does, kind, per_item, raw, manifest, tools) -> str:
     known = [p for s in raw["sections"] for p in s["parts"] if p["part"] in KNOWN_PARTS]
     here, rules = {p.get("does") for p in known}, {p.get("rule") for p in known}
     ok = {"index.rebuild": "index" in tools, "notify.test": per_item and "watch" in tools,
-          "watch.list": "watch" in tools, "notes.place": manifest.get("notes") == "write",
+          "watch.list": "watch" in tools,
+          # Without the rule, a new note is read by everyone whatever the menu says.
+          "notes.place": manifest.get("notes") == "write" and "notes.write" in rules,
           "files.open": "paths.write" in rules, "files.screen": "files.open" in here,
           "asks.allow": bool(manifest.get("asks")),
           "changes.allow": bool(_edit_paths(manifest))
                            and all(t in FILE_RULE_TOOLS for t in tools)}
     need = {"index.rebuild": "needs the index tool",
             "notify.test": "needs the watch tool and a section with for",
-            "watch.list": "needs the watch tool", "notes.place": "needs notes: write",
+            "watch.list": "needs the watch tool", "notes.place": "needs notes: write and a part with the rule notes.write, "
+                           "or everyone would read a new note whatever it says",
             "files.open": "needs a folder with the rule paths.write",
             "files.screen": "needs files.open", "asks.allow": "needs asks",
             "changes.allow": "needs a declared edit change, and no tool that could go round it"}
