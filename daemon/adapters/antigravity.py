@@ -837,11 +837,22 @@ class Antigravity(Adapter):
             import permission_hook
             answer = permission_hook.ask_card(card, stop=stop)
             dog.poke()
-            if isinstance(answer, dict) and answer.get("allow") is True:
+            if isinstance(answer, dict) and answer.get("allow") is True and self._still_may():
                 return {"outcome": {"outcome": "selected", "optionId": yes}}
         except Exception:               # noqa: BLE001 -- every failure is a no
             pass
         return self._denied(turn, what, call, refuse)
+
+    def _still_may(self) -> bool:
+        """After a yes on a card, which can be up for minutes: whether this
+        application agent, and whoever asked it, may still go on."""
+        if self._focus is None:
+            return True                 # a voice agent: the yes is all there is
+        kept = self._focus
+        try:
+            return not self.app_refusal() and not self._call_refusal()
+        finally:
+            self._focus = kept          # the turn is still of what it began with
 
     def _denied(self, turn, what: str, call: dict, refuse: dict) -> dict:
         turn["denied"].append(what)
@@ -871,6 +882,9 @@ class Antigravity(Adapter):
         return {"tool": str(call.get("name") or call.get("kind") or "agy tool"),
                 "who": self.named,
                 "label": self._label(),
+                # Who asked an application agent for this; the desk makes the
+                # card's "for Sora, for you" out of it.
+                "caller": (self.caller or "") if self._focus is not None else "",
                 "summary": shown,
                 "truncated": cut,
                 "length": len(summary),

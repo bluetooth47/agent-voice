@@ -2,9 +2,11 @@
 review found (2026-12-29, its A1 to A7). Each was red before its fix."""
 from __future__ import annotations
 
+import types
+
 import pytest
 
-import agy_sandbox
+import cards
 import collab
 import focused
 import paths
@@ -120,3 +122,40 @@ def test_a2_a_voice_agent_that_opens_it_puts_up_a_card(agy, monkeypatch, tool, a
     monkeypatch.setattr(permission_hook, "_level", lambda *a, **k: level, raising=False)
     got = permission_hook.decide(tool, args)
     assert got[0] == "deny" and (asked or got[1] == permission_hook.SEARCH_SAID), got
+
+
+# --- A4: a card says who asked, and a yes is judged again ------------------------------------------
+
+CALL = {"options": [{"kind": "allow_once", "optionId": "yes"}, {"kind": "reject_once", "optionId": "no"}],
+        "toolCall": {"name": "run_command", "kind": "execute", "rawInput": {"CommandLine": "echo hi"}}}
+
+
+@pytest.mark.parametrize("what", [None, *GONE])
+def test_a4_a_card_names_the_asker_and_its_yes_is_judged_again(agy, monkeypatch, what):
+    d, cards_up, said = agy, [], []
+
+    def card(fields, stop=None):
+        cards_up.append(cards.clean_fields(fields))
+        if what:
+            GONE[what](d)
+        return {"allow": True}
+    monkeypatch.setattr(permission_hook, "ask_card", card)
+
+    def acp(self, text, session_id):
+        yield Chunk(session_id="s1")
+        said.append(self._permission(CALL, types.SimpleNamespace(poll=lambda: None),
+                                     types.SimpleNamespace(poke=lambda: None),
+                                     {"denied": [], "heard": True}))
+        assert self._focus is not None
+        yield Chunk(text="Done.")
+        yield Chunk(done=True)
+    monkeypatch.setattr(Antigravity, "_send_acp", acp)
+    _tool(d, **QS)
+    assert cards_up[0]["caller"] == "sora" and "Sora" in cards_up[0]["chain"]
+    assert said[0]["outcome"]["optionId"] == ("yes" if what is None else "no")
+
+
+def test_a4_a_voice_agents_card_names_nobody():
+    a = Antigravity(level="ask", named="sora")
+    a.caller = "theo"
+    assert a._card(CALL["toolCall"])["caller"] == ""
