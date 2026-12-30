@@ -1486,6 +1486,7 @@ class ClaudeCode(Adapter):
     #: revision of the person's choices it was started on; set by _app_take.
     own_tools: tuple = ()
     choices_rev: int = 0
+    _app_turn_spec: dict | None = None
     #: The Launch of the application agent that asked this one, set by whoever
     #: starts it for one (collab.py) before its process is.
     asker_launch: "Launch | None" = None
@@ -2040,6 +2041,7 @@ class ClaudeCode(Adapter):
             raise AppRefused("not-current", f"Agent Voice did not start it: {e}; try "
                              "again.") from None
         self.choices_rev = (spec.get("settings") or {}).get("rev", 0)
+        self._app_turn_spec = spec
         # Found servers and CLIs: each definition read now and handed only
         # when it hashes to the pin its approval holds (runtime.app_detected),
         # never the definition the daemon last handed the adapter.
@@ -2696,6 +2698,12 @@ class ClaudeCode(Adapter):
         turn = None
         pump = self._pump_for(proc)
         try:
+            if self._app_turn_spec is not None:
+                from focused import desktop_theme
+                # A warm process keeps its system prompt across turns.
+                theme = desktop_theme(self._app_turn_spec)
+                if theme:
+                    text = f"{theme}\n\n{text}"
             # Registered before the write, so not one line of this turn is
             # read as between-turn talk (master plan M27).
             turn = pump.begin()

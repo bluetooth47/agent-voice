@@ -1262,6 +1262,7 @@ Column {
 
   // --- talking to it, and telling it what to watch -----------------------------------------------------
   function talkRefusal(a) {
+    if (focusedOnly(a)) return "Change its settings here on the page."
     if (!page.s.serviceActive) return "Agent Voice is off. Turn it on to change this by talking."
     var r = readyOf(a)
     if (!r.ok) return "It can't start now" + (r.why !== "" ? ": " + r.why.slice(0, 200) : "") + "."

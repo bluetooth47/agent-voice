@@ -11,6 +11,7 @@ Card {
   required property var a
   readonly property var s: page.s
   readonly property bool approved: a.state === "approved"
+  readonly property bool focused: page.focusedOnly(a)
   readonly property bool split: width >= Style.space(620)
   readonly property string talkRefusal: page.talkRefusal(a)
 
@@ -52,7 +53,7 @@ Card {
         }
         Pill {
           objectName: "focused:" + hero.a.id
-          text: hero.page.focusedOnly(hero.a) && hero.page.heldLine(hero.a) === "" && hero.a.state !== "refused" ? "Focused" : ""
+          text: hero.focused && hero.page.heldLine(hero.a) === "" && hero.a.state !== "refused" ? "Focused" : ""
           tone: "busy"
           foreground: hero.s.foreground
           accent: hero.s.accent
@@ -107,7 +108,7 @@ Card {
         spacing: Style.space(8)
         AppButton {
           objectName: "talk:" + hero.a.id
-          visible: hero.approved && !!hero.a.settings
+          visible: hero.approved && !!hero.a.settings && !hero.focused
           text: "Change it by talking"
           primary: true
           enabled: hero.talkRefusal === ""
@@ -133,7 +134,11 @@ Card {
       AppText {
         s: hero.s
         tone: "dim"
-        text: hero.approved && hero.a.settings ? (hero.page.readyOf(hero.a).ok ? hero.talkRefusal : "It can't start now; why is below.") : ""
+        text: {
+          if (!hero.approved || !hero.a.settings) return ""
+          if (hero.focused || hero.page.readyOf(hero.a).ok) return hero.talkRefusal
+          return "It can't start now; why is below."
+        }
       }
     }
   }

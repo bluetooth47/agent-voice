@@ -22,8 +22,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import paths
@@ -72,6 +74,65 @@ def tool_words(tool: str) -> str:
     if tool.startswith("cli:"):
         return f"running the command {tool[4:]}"
     return TOOL_WORDS.get(tool, "")
+
+
+def desktop_theme(spec: dict) -> str:
+    """The current palette, only for an app agent that chose `theme`."""
+    import appsettings
+
+    settings = spec.get("settings") or {}
+    values = settings.get("values") or {}
+    if settings.get("why") or not any(
+        p["part"] in ("choice", "menu") and values.get(p["key"]) == "theme"
+        for p in appsettings.parts_of(spec.get("page"))
+    ):
+        return ""
+    failure = "The desktop colours could not be read. Say so in your answer and draw Clean."
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    path = state / "omarchy/current/theme/colors.toml"
+    limit = 64 * 1024
+    try:
+        # Check the opened file and refuse a symlink at the final component.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                return failure
+            with os.fdopen(fd, "rb", closefd=False) as file:
+                data = file.read(limit + 1)
+        finally:
+            os.close(fd)
+        if len(data) > limit:
+            return failure
+        theme = tomllib.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return failure
+
+    names = {
+        "background": "background", "foreground": "text", "accent": "accent",
+        "selection": "selection", "muted": "muted", "splash_accent": "splash_accent",
+        "splash_foreground": "splash_text", "dark_background": "dark_background",
+        "darker_background": "darker_background", "lighter_background": "lighter_background",
+        "dark_foreground": "dark_text", "light_foreground": "light_text",
+        "bright_foreground": "bright_text", "red": "red", "yellow": "yellow",
+        "orange": "orange", "green": "green", "cyan": "cyan", "blue": "blue",
+        "magenta": "magenta", "brown": "brown", "bright_red": "bright_red",
+        "bright_yellow": "bright_yellow", "bright_green": "bright_green",
+        "bright_cyan": "bright_cyan", "bright_blue": "bright_blue",
+        "bright_magenta": "bright_magenta", "icon_mark": "icon_mark",
+        "active_border_color": "active_border", "active_tab_background": "active_tab_background",
+        "hyprland_active_border": "hyprland_active_border",
+        "hyprland_inactive_border": "hyprland_inactive_border",
+    }
+    colours = {}
+    for key, name in names.items():
+        value = theme.get(key)
+        if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            colours[name] = value
+    if "background" not in colours or "text" not in colours:
+        return failure
+    return "Desktop colours from Agent Voice:\n" + "\n".join(
+        f"- {name}: {value}" for name, value in colours.items())
 
 
 def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
@@ -129,6 +190,9 @@ def brief(spec: dict, skills=(), cwd: str = "", home=None) -> str:
     for name, folder in skills:
         out.append(f"Before you start, read {json.dumps(str(folder) + '/SKILL.md')} and follow "
                    f"it: it is your skill {name}.")
+    theme = desktop_theme(spec)
+    if theme:
+        out.append(theme)
     return "\n".join(out)
 
 
