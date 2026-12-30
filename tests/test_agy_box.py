@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1000,3 +1001,81 @@ def test_the_recordings_hold_nothing_of_the_persons():
         assert "/home/" not in text and "/tmp/" not in text, f.name
         assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}", text), f.name
         assert "ya29." not in text and "refresh_token" not in text, f.name
+
+
+# --- the final rules review, 2026-12-29 (its A3): a folder that is reached two ways --------------------------------------------------------------
+
+@pytest.fixture
+def linked(world, monkeypatch, tmp_path):  # noqa: F811
+    """`save(word, name)` and `seen(word, look, never)`: what a box for `word` hides in
+    each folder it may look in, as its arguments say. ~/Pictures/out is a link to
+    ~/Pictures/sub/real-out, and ~/look one to ~/Pictures/sub."""
+    home = world.home
+    real = home / "Pictures/sub/real-out"
+    real.mkdir(parents=True)
+    (home / "Pictures/out").symlink_to(real)
+    (home / "look").symlink_to(home / "Pictures/sub")
+    (real / "mine.txt").write_text("the person's")
+    monkeypatch.setattr(apprules, "judge", simple)
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", paths.DATA_DIR / "app-agents")
+    monkeypatch.setattr(box, "check", lambda: "/usr/bin/agy")
+    monkeypatch.setattr(box, "_sweep", lambda *a: None)
+    g = home / ".gemini/antigravity-cli"
+    g.mkdir(parents=True)
+    (g / box.SIGN_IN[0]).write_text("made-up")
+    made = box._Made(box._private(box.home_of("drawer")))
+
+    def save(word, name, folder="Pictures/out"):
+        (tmp_path / "src").write_text("for " + word)
+        s = box._Saver(box._Judge(spec(), []), made, word=word)
+        s.one(str(tmp_path / "src"), str(home / folder), name)
+        assert s.saved, s.not_saved
+
+    def seen(word, look, never=(), write="~/Pictures/out"):
+        rules = {"paths.write": write, "paths.only": [*look, write]}
+        place = box.Place("drawer", word)
+        assert place.take()
+        b = box._prepare(spec(settings={"rules": rules}),
+                                 SimpleNamespace(skills={}), [{"paths.never": list(never)}],
+                                 place, "g")
+        argv = json.loads(Path(b.argv[-1]).read_text())["argv"]
+        out = {argv[i + 1].replace(str(home), "~"): sorted(
+                   os.path.relpath(os.path.join(at, f), argv[i - 1])
+                   for at, _, files in os.walk(argv[i - 1]) for f in files)
+               for i, a in enumerate(argv) if a == "--ro-overlay"}
+        if b.held is not None:
+            os.close(b.held)
+        place.release()
+        return out
+    return SimpleNamespace(save=save, seen=seen, home=home)
+
+
+@pytest.mark.parametrize("look, there", [("~/Pictures/sub", "real-out"), ("~/look", "real-out")])
+def test_a3_no_asker_sees_anothers_file_by_another_way_to_it(linked, look, there):
+    linked.save("sora", "sora-chart.txt")
+    assert linked.seen("theo", [look]) == {look: [there]}
+    assert linked.seen("", [look]) == {look: []}, "the person's own turn sees all of it"
+
+
+def test_a3_nor_once_the_save_folder_is_picked_by_its_other_name(linked):
+    linked.save("sora", "sora-chart.txt")
+    (linked.home / "Pictures/out").unlink()             # the link is gone, the file is not
+    (linked.home / "Pictures/new").mkdir()
+    got = linked.seen("theo", ["~/Pictures/sub"], write="~/Pictures/new")
+    assert got == {"~/Pictures/sub": ["real-out/sora-chart.txt"]}
+
+
+def test_a3_a_look_in_folder_that_leads_into_the_save_folder_is_not_shown(linked):
+    (linked.home / "in").symlink_to(linked.home / "Pictures/sub/real-out")
+    assert linked.seen("theo", ["~/in"]) == {}
+
+
+def test_a3_never_touch_is_hidden_by_either_name(linked):
+    assert linked.seen("", ["~/look"], never=["~/Pictures/sub/later"]) == {"~/look": ["later"]}
+
+
+def test_a3_folders_with_no_link_are_as_they_were(linked):
+    (linked.home / "Pictures/plain").mkdir()
+    linked.save("sora", "s.txt", folder="Pictures/plain")
+    got = linked.seen("theo", ["~/Pictures/sub"], write="~/Pictures/plain")
+    assert got == {"~/Pictures/sub": []}
