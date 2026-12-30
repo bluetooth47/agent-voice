@@ -236,6 +236,15 @@ def is_focused(program) -> bool:
         return False
 
 
+def is_boxed(program: str) -> bool:
+    """Whether an application agent on `program` is known to run in a closed
+    box it can reach nothing of Agent Voice's from. Unsure is no."""
+    try:
+        return adapter_for(program).app_boxed() is True
+    except Exception:  # noqa: BLE001 -- most have no box
+        return False
+
+
 def level_on(program: str, level):
     """The level an agent granted `level` runs at on `program`: a focused
     one always at FOCUSED_LEVEL, whatever was granted (the person's choice,

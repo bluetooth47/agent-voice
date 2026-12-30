@@ -387,6 +387,14 @@ def _no_model_list_refresh(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_box_tried(monkeypatch):
+    """Whether typing is safe asks whether Antigravity's closed box works here,
+    and has one made to find out: a real unit of the developer's systemd."""
+    import agy_sandbox
+    monkeypatch.setattr(agy_sandbox, "try_soon", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def _confirmed_as_saved(request, monkeypatch):
     """Hold and show (hold.py): what the person did not confirm on a page does
     not count, so a test that writes a level, a link or an approval into its

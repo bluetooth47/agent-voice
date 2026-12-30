@@ -38,8 +38,10 @@ The audit log is one JSON line per event: an application agent stopped is
    its card says the same, and the audit log has `app_refused` with
    `old-kernel`. The rest of this test needs 6.5 or later.
 3. **Typing.** Typing to an application agent is off while any of your
-   agents runs on a program with no permission hook (Codex, Gemini,
-   Antigravity, Copilot): that agent could type to it as you. For the typing
+   voice agents, or the main agent, runs on a program with no permission
+   hook (Codex, Gemini, Antigravity, Copilot): that agent could type to it as
+   you. An application agent on Antigravity doesn't count, since its closed
+   box can't type, unless the box doesn't work on this computer. For the typing
    steps, either move those agents to Claude Code for the test, or expect
    the popup to show "Typing to an application agent is off while …" where
    you would type, send nothing, and skip those steps.

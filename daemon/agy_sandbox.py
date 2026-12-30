@@ -228,6 +228,30 @@ def why_not() -> str:
         return f"its closed box could not be tried ({type(e).__name__})"
 
 
+def known_to_work() -> bool:
+    """Whether `why_not` said yes of this boot and these very programs. Only
+    reads, so it can be asked all the time. Unsure is no: `try_soon` finds out."""
+    try:
+        import paths
+        keep = paths.RUNTIME_DIR / "agy-box" / "works.json"
+        return json.loads(keep.read_text()) == _marks(agy_path())
+    except Exception:           # noqa: BLE001 -- not known to
+        return False
+
+
+_trying = threading.Lock()
+_tried_at = [float("-inf")]
+
+
+def try_soon(every_s: float = 60.0) -> None:
+    """Have `why_not` asked off this thread, once every `every_s` at most."""
+    with _trying:
+        if time.monotonic() - _tried_at[0] < every_s:
+            return
+        _tried_at[0] = time.monotonic()
+    threading.Thread(target=why_not, name="agy-box-try", daemon=True).start()
+
+
 # --- the pieces of the command line ------------------------------------------------------
 
 def _unit_argv(unit: str, seconds: int) -> list[str]:
@@ -363,9 +387,20 @@ def _root(path) -> str:
     for spelled in (full, os.path.realpath(full)):
         if spelled == "/" or (home + "/").startswith(spelled + "/"):
             raise Refused(f"{full} is too much to put in its closed box; pick a folder inside it")
+        if any(_under(spelled, o) or _under(o, spelled) for o in _ours()):
+            raise Refused(f"{full} holds Agent Voice's own files, so it can't be in its closed box")
         if spelled.split("/")[1] in SYSTEM or _under(spelled, INSIDE) or _under(spelled, WORK):
             raise Refused(f"{full} is a folder of the system's, so it can't be in its closed box")
     return full
+
+
+def _ours() -> set[str]:
+    """Agent Voice's own folders: the typed folder and the daemon's sockets
+    are in the first. And the login's runtime folder, for the desktop's."""
+    import paths
+    got = {str(paths.RUNTIME_DIR), str(paths.DATA_DIR), str(paths.CONFIG_DIR),
+           os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}
+    return {os.path.normpath(x) for x in got} | {os.path.realpath(x) for x in got}
 
 
 def _under(path: str, folder: str) -> bool:

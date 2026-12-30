@@ -178,6 +178,17 @@ class Antigravity(Adapter):
         return agy_sandbox.why_not()
 
     @staticmethod
+    def app_boxed() -> bool:
+        """Whether an application agent here is known to run in the closed box
+        and nowhere else: `_send_focused` makes one or starts nothing, and one
+        was made on this computer. Finds out, for the next time asked."""
+        import agy_sandbox
+        if agy_sandbox.known_to_work():
+            return True
+        agy_sandbox.try_soon()
+        return False
+
+    @staticmethod
     def app_disclosure() -> str:
         """What the person is told, before approving and after, of what
         nothing here holds."""

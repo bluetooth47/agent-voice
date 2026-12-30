@@ -2036,10 +2036,14 @@ class Config:
         an agent on a backend with no hook never reaches that match: it could
         type to an application agent as the person. So while any agent that
         runs here is on such a backend, a typed line to an application agent
-        is refused and this says why; speaking to it still works. A focused
-        application agent (Antigravity) is such a backend too, except for a
-        line to itself (`target`): it gains nothing by asking itself. Until the
-        popup check (item 14 (i), with click to talk) exists."""
+        is refused and this says why; speaking to it still works. An
+        application agent on Antigravity is such a backend too, but runs in a
+        closed box that nothing here can be typed from (the person's yes of
+        2026-12-29; bench/app-agents/test_agy_box_real.py shows it). So it
+        counts only while that box is not known to work here, and never for a
+        line to itself (`target`): it gains nothing by asking itself. A voice
+        agent or the main agent on Antigravity has no box and always counts.
+        Until the popup check (item 14 (i), with click to talk) exists."""
         if not self.settings_readable():
             return ("the settings can't be read, so whether every agent here has the permission "
                     "hook cannot be told; type to it once they can")
@@ -2055,7 +2059,8 @@ class Config:
         for s in self.app_agents():
             if s["id"] != target and s["agent"] and s["agent"] not in HOOKED_PROGRAMS:
                 import appagents
-                if appagents.is_focused(s["agent"]):        # any other runs nowhere
+                # Any other runs nowhere.
+                if appagents.is_focused(s["agent"]) and not appagents.is_boxed(s["agent"]):
                     unguarded.append((s["label"], s["agent"]))
         if not unguarded:
             return ""
