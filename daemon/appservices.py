@@ -8,7 +8,7 @@ A service is one object, registered as its module is imported:
 with any of these methods, none of them required:
 
     start(daemon)  poll(now)  locked(on)  changed(agent_id)  stop()
-    turn_ended(agent_id, began, how, wrote)
+    turn_ended(agent_id, began, how, wrote) -> an activity fact, or None
     act(does, agent_id, item) -> (ok, said), or None when it is not its to do
     status(agent_id) -> dict
 
@@ -179,9 +179,19 @@ def turn_ended(agent_id, began, how, wrote) -> None:
 def turn_over(agent_id, began, how, wrote, title, facts, who) -> None:
     """A turn ended (appturns): its line for the page, then every service."""
     import appactivity
-    if _queue is not None:
-        _queue.put(lambda: appactivity.record(agent_id, title, facts, who, how))
-        turn_ended(agent_id, began, how, wrote)
+    q = _queue
+    if q is None:
+        return
+    wrote = list(wrote)
+
+    def finish():
+        recorded = appactivity.record(agent_id, title, facts, who, how)
+        for service in _all():
+            fact = _call(service, "turn_ended", agent_id, began, how, wrote)
+            if recorded and isinstance(fact, str) and fact:
+                appactivity.add_fact(agent_id, fact)
+
+    q.put(finish)
 
 
 def _guarded(fn) -> None:
