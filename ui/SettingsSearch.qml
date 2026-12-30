@@ -92,7 +92,14 @@ Item {
     current = index
   }
   onAgentsChanged: if (query !== "") refresh()
-  onAppAgentsChanged: if (query !== "") refresh()
+  // A listing that comes in while the person is on a row leaves them on it.
+  onAppAgentsChanged: {
+    if (query === "") return
+    var was = results[current]
+    refresh()
+    for (var i = 0; was && i < results.length; i++)
+      if (results[i].path === was.path && results[i].label === was.label) { current = i; break }
+  }
 
   readonly property bool taken: box.fieldFocused
   onTakenChanged: if (taken) apps.running = true

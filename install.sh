@@ -495,7 +495,7 @@ for package in bubblewrap poppler; do
       if [[ $package == poppler ]]; then
         say "Without poppler, file search can't read inside PDF files."
       else
-        say "Without bubblewrap, file search and agents on Antigravity don't work at all."
+        say "Without bubblewrap, file search and application agents on Antigravity don't work at all."
       fi
     fi
   fi

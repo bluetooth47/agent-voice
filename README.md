@@ -60,7 +60,7 @@ this for you, or run it yourself:
 
 It needs `uv` and brings its own Python, so an Omarchy update never breaks it.
 It also installs `bubblewrap` and `poppler` if they are missing: without
-bubblewrap, file search and agents on Antigravity don't work at all, and
+bubblewrap, file search and application agents on Antigravity don't work at all, and
 without poppler, file search can't read inside PDFs. Expect about 750MB on disk.
 Two optional wake engines can be added later from the settings, or with `--oww` (openWakeWord, about
 150MB) and `--sherpa` (sherpa-onnx, about 60MB).
@@ -231,7 +231,7 @@ plugin, as folders in [docs/app-agents/examples](docs/app-agents/examples):
 
 | Agent | What it does | Runs on |
 |---|---|---|
-| File agent | Finds where a file or folder is, and says why it matched. It never reads out what is in it. | Claude Code |
+| File agent | Finds where a file or folder is, and says why it matched. It is told not to read out what is in it. | Claude Code |
 | Notes helper | Finds, sorts and tidies the notes your agents share, and says what changed. | Claude Code |
 | Watcher | Watches a chat, program, file or window and tells you when it finishes, gets stuck, needs your answer or errors. | Claude Code |
 | Visualizer | Turns what you give it into a diagram or chart, saved as a picture file, and opens it. It needs a skill named `sample-design`. Say "picture agent". | Antigravity |
@@ -245,7 +245,7 @@ before anything is built. [docs/app-agents/running.md](docs/app-agents/running.m
 is the guide to approving, using and fixing one.
 
 - **You approve it**, on that page and nowhere else: there is no command that
-  approves. The card shows what it asks for. Change any of its files and it is
+  approves. The card shows what it asks for. Change its manifest, instructions, settings file, private paths or skills and it is
   unapproved until you approve it again. `agentvoice app check FOLDER` says
   what is wrong with one and approves nothing.
 - **Each has its own settings** on the page: the folders it may look in or
@@ -259,12 +259,14 @@ is the guide to approving, using and fixing one.
   reach it the other ways. Typing to one is off while any of your agents runs on
   a program with no permission hook (Codex, say), which could type to it as you;
   the readout says so.
-- **Other agents ask it** only along a link you draw to it on the **Crew map**.
-  A link lets an agent ask it a question or give it a task, nothing else.
+- **Your other agents ask it** only along a link you draw to it on the **Crew
+  map**. A link lets an agent ask it a question or give it a task, nothing else.
+  One application agent asks another only if you approved it with that agent
+  named (Notes helper may ask File agent).
 - **On Claude Code** it has only what you approved: its tools, its skills and
   its level. When another agent asks, the lower of the two levels applies.
-- **On Antigravity** it runs in a closed box that holds it to its folders, and
-  the rest is only told to it. It can read your Google sign-in while it runs and
+- **On Antigravity** it runs in a closed box that holds it to its folders and the
+  files it may write; the rest is only told to it. It can read your Google sign-in while it runs and
   send what it reads out through Google; the card says so before you approve.
   Your other agents may ask it only if you turn that on for it.
 - **Codex, Gemini and Copilot** can't run one.

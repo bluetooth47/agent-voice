@@ -126,6 +126,7 @@ var ENTRIES = [
 
 {"key": "appAgentApprovals", "label": "Application agents", "page": "appagents", "anchor": "appAgentApprovals", "words": "application agents approve approval listen wake model permission access revoke remove"},
 {"action": "appAgentMake", "label": "Make an application agent", "page": "appagents", "anchor": "makeOne", "words": "new add create make one application agent skill"},
+{"action": "appHeld", "label": "Changes waiting for your yes", "page": "appagents", "anchor": "heldList", "when": "something was changed that you haven't confirmed", "words": "held confirm put it back waiting application agents"},
 {"action": "appWakeCheck", "label": "Check the wake phrases", "page": "appagents", "anchor": "wakeCheckButton", "when": "there are application agents", "words": "wake phrase sound alike test check application agents"},
 
 {"key": "mainTools", "field": "tools", "label": "Tools", "page": "agents", "tab": "tools", "anchor": "toolsTab", "words": "tools mcp servers desktop browser cli switches"},
@@ -262,7 +263,17 @@ function appEntries(rows) {
       out.push({ id: id, name: name, label: f.label, anchor: f.anchor + id, tab: "access", section: "Access",
                  when: a.state === "approved" ? "" : "it is approved", words: f.words })
     }
+    // Only on a program that can't hold it to everything.
+    if (a.askAnyway && typeof a.askAnyway === "object")
+      out.push({ id: id, name: name, label: "Let my agents ask it anyway", anchor: "askAnyway:" + id, tab: "access",
+                 section: "Access", when: a.state === "approved" ? "" : "it is approved", words: "other agents ask antigravity switch" })
     var sections = a.settings && a.settings.page ? a.settings.page.sections : []
+    // A part may need a switch that stands in another box.
+    var labels = {}
+    for (var u = 0; sections && u < sections.length; u++) {
+      var every = (sections[u] || {}).parts || []
+      for (var v = 0; v < every.length; v++) labels[every[v].key] = plainWords(every[v].label)
+    }
     for (var n = 0; sections && n < sections.length; n++) {
       var box = sections[n] || {}
       var parts = box.parts || []
@@ -272,12 +283,10 @@ function appEntries(rows) {
         var p = parts[m] || {}
         var label = plainWords(p.label) || plainWords(box.title)
         if (typeof p.key !== "string" || p.key === "" || label === "") continue
-        var needs = ""
-        if (typeof p.needs === "string")
-          for (var q = 0; q < parts.length; q++) if (parts[q].key === p.needs) needs = plainWords(parts[q].label)
+        var needs = typeof p.needs === "string" && labels[p.needs] ? labels[p.needs] : ""
         out.push({ id: id, name: name, label: label, anchor: "part:" + p.key, tab: "", section: plainWords(box.title),
                    when: perItem ? "one of its watches is picked" : needs !== "" ? "“" + needs + "” is on" : "",
-                   words: plainWords(box.title) + " " + plainWords(p.help) })
+                   words: plainWords(box.title) + " " + plainWords(p.help) + " " + plainWords(p.action) + " " + plainWords(p.stop) })
       }
     }
   }

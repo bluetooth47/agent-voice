@@ -1955,6 +1955,18 @@ Item {
     }
     return null
   }
+  // The same, passing over what is hidden: a page may hold a control twice
+  // and draw one of them.
+  function findShownNamed(item, name) {
+    if (!item || item.visible === false) return null
+    if (item.objectName === name) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) {
+      var hit = findShownNamed(kids[i], name)
+      if (hit) return hit
+    }
+    return null
+  }
   // The first thing under `item` (or it) that takes the keyboard.
   function firstFocusable(item) {
     if (!item || item.visible === false || item.enabled === false) return null
@@ -1992,7 +2004,7 @@ Item {
       scope = findNamed(top, "app-agent-" + String(r.agent))
       if (!scope && ++revealTries < 60) { revealTimer.restart(); return }
     }
-    var target = scope ? findNamed(scope, String(r.anchor)) : null
+    var target = scope ? findShownNamed(scope, String(r.anchor)) || findNamed(scope, String(r.anchor)) : null
     // An agent's On switch is on its roster card.
     if (!target && scope !== top) {
       var at = r.at !== undefined && typeof top.cardAt === "function" ? top.cardAt(r.at) : null
@@ -2002,7 +2014,11 @@ Item {
     if (!target) {
       if (++revealTries < 16) { revealTimer.restart(); return }
       revealing = null
-      searchNote = "Could not find “" + String(r.label) + "” on this page."
+      // Some are not made at all until something else is picked.
+      searchNote = String(r.when || "") !== ""
+                   ? "“" + String(r.label) + "” is not on screen right now: it is shown when " + String(r.when) + "."
+                   : "Could not find “" + String(r.label) + "” on this page."
+      if (navNarrow) navCompact = false
       return
     }
     // On a tab still reading what it draws this from: looked for again.

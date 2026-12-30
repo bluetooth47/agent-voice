@@ -1329,6 +1329,7 @@ Column {
     words: heldList.done
     HeldList {
       id: heldList
+      objectName: "heldList"
       raised: true
       s: page.s
       held: page.report !== null && page.report.hold ? page.report.hold : null

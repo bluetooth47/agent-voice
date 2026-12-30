@@ -201,11 +201,12 @@ even if nothing malicious is ever hosted.
   raised level, a loosened rule, a new Crew map link or a switched-on tool that
   was written some other way does not count. It is listed on the Application
   Agents page until you confirm it or put it back. Taking something away counts
-  at once. An approval is something only its Approve button can tell Agent
-  Voice, and a saved approval that is of other files than the ones on disk can't
-  be confirmed from the list. A record that can't be read, isn't private to your
-  account, or can't be written when you take something back confirms nothing,
-  and the page asks you to confirm the list again (`daemon/hold.py`). This
+  at once. A new approval is made
+  only by its Approve button; the list can confirm a saved one that matches the
+  files, and not one that is of other files. A record that can't be read or isn't
+  private to your account confirms nothing, and the page asks you to confirm the
+  list again. If the record can't be written when you take something back, it is
+  set aside, and you are told if even that failed (`daemon/hold.py`). This
   catches accidents, careless changes and agents that have no shell. It does not
   stop a determined Trusted agent, which runs as you: it can forge Agent
   Voice's own record of what you confirmed (or put an old copy back), or click
@@ -215,15 +216,17 @@ even if nothing malicious is ever hosted.
   page, are refused to agents on Claude Code whatever their level, judged by
   where a path really leads. It holds from the next action; what an agent has
   read already it keeps. Agents on other programs, other tool servers and voice
-  agents' shell commands are told the list; a command that names a listed place
-  is refused, one that hides what it opens is not. A file or folder whose name
+  agents' shell commands are told the list; where Agent Voice's hook sees the
+  command (Claude Code), one that names a listed place is refused, and one that
+  hides what it opens is not. A file or folder whose name
   holds a byte that is not text, or the "unknown character" sign, is refused to
   file tools on Claude Code and left out of search results, because it could be
   taken for another file. A disk mounted inside a listed folder and at a second
-  place can be read at the second place. For an application agent the file that
-  was checked is the file that is opened, unless a folder on its real path is
-  swapped in that instant; for a voice agent a link on the way could still be
-  turned between the check and the opening.
+  place can be read at the second place. For an application agent the hook hands Claude Code the real path it judged; the
+  file itself is not held, so something swapped on that path in that instant is
+  opened instead. For a voice agent a link on the way could still be turned
+  between the check and the opening. An application agent with a shell or a
+  command-line tool does not start while the Communal list has an entry.
 - **This does not stop a determined agent at Trust everything.** It has a
   shell, which can read any file directly, and as far as this computer can tell
   it is you. It can reach Agent Voice's private folders and anything on those
@@ -232,9 +235,8 @@ even if nothing malicious is ever hosted.
   starts above Agent Voice's private files brings a card; one that names its
   folder through a variable or a pattern, runs from a script, or uses another
   program (`cp -r`, `tar`, `du`) does not.
-- **The protected-file list is names and locations.** A content search and a
-  direct read now get the same answer for the same bytes, which is what the
-  list is for. It will not recognise a `prod-dump.sql` full of passwords, and
+- **The protected-file list is names and locations.** No Claude agent has a content search tool now (below), so the list judges a
+  direct read. It will not recognise a `prod-dump.sql` full of passwords, and
   no amount of pattern matching would.
 
 ## Application agents
@@ -250,39 +252,47 @@ does not stop. The code is `daemon/permission_hook.py` (the app gate),
 
 **Which programs.** An application agent runs on a program whose support
 table enforces every rule its manifest needs, read at every launch
-(`APP_SUPPORT` in each adapter). Today that is Claude Code alone. It can also
-run *focused* on Antigravity, held to its folders and not to its rules (below).
+(`APP_SUPPORT` in each adapter). Today Claude Code alone enforces all of them. It can also
+run *focused* on Antigravity (below), which enforces only the rules about places
+(`paths.never`, `paths.only`, `paths.write`) and its declared edits; a manifest
+with any other enforced rule does not start there.
 Codex, Gemini and Copilot enforce none of the rules and the endpoint adapter
 has no table, so an application agent is refused on all of them.
 
-**No Glob or Grep.** No agent on Claude Code is given either tool, voice or
-application, and both are refused by name if called
-(`permission_hook.SEARCH_REFUSED`): what a search would return cannot be
-checked before it runs.
+**No Glob or Grep.** The hook refuses both to every agent on Claude Code,
+voice or application, by name (`permission_hook.SEARCH_REFUSED`), and an
+application agent is not offered them either: what a search would return cannot
+be checked before it runs.
 
 **What you choose for it.** An application agent's settings are kept under
 `DATA/app-agents`, sealed with the key approvals are made with. Choices that
-are missing, changed by hand or no longer fit stop the agent; nothing falls
-back to a default. Only the settings page can change them: the daemon checks
-the caller as it checks an approval, and asks twice when a rule is loosened.
+are missing, changed by hand or no longer fit stop the agent, and so does a rule
+with no value; only a setting that is no rule may fall back to its default. They
+are written from the settings page, where the daemon checks the caller as it
+checks an approval, or from a card you said yes to; loosening a rule asks twice.
 Application agents are refused those files, the file index and the prompts
-agents are started with; a voice agent is asked about the choices and the
-prompts every time and refused the index. For a shell command this is a
+agents are started with; a voice agent on Claude Code is asked about
+the choices and the prompts every time, is refused a read of the index or a
+command seen to name it, and is asked before writing into it. Voice agents on
+other programs have no such guard. For a shell command this is a
 reading of its words, so a command that hides what it opens gets past it. The
 seal does not catch an old sealed file put back by something that can write
 there.
 
 **Searching your files.** An agent with the `index` tool searches an index of
 your home folder that the daemon builds and keeps (`DATA/app-index`, a copy of
-file names and the words of text files and documents). A helper in a bubblewrap
-box with no network, in a systemd unit of its own, reads the files; documents
-are converted in a second box that sees only the system's own programs. Without
+file names and the words of text files and documents). A helper in a
+bubblewrap box with no network, in a systemd unit of its own, reads the files;
+documents are converted in a second box that sees only the system's own
+programs and Python. Listing one folder (`folder_list`) is done by the daemon
+itself, under the same rules. Without
 bubblewrap or a user systemd, file search does not work at all. Hidden files,
 other disks, files with a second name, and `node_modules`, `venv`, `build`,
 `dist` and the like are not read. Each answer is judged again against the rules
-of the agent asking, and of whoever it is asked for, when it is given. A file
-you delete is never answered, though its words stay on disk until the next walk
-(about ten minutes).
+of the agent asking, and of whoever it is asked for, when it is given. Each
+result is opened before it is answered, so a deleted file is left out; its words
+stay on disk until a later walk clears them (one starts about every ten
+minutes).
 
 **Asking each other.** An application agent may ask another only if you
 approved it with that agent named, and for another agent only if that agent may
@@ -290,16 +300,17 @@ ask both. The question is checked when it is made, before it starts, while it
 runs and before the answer goes back, and it ends with the turn that asked.
 
 **Changing it by talking.** When you ask an agent to change its settings, it
-can only propose values: the card is made from your settings file and what you
-were heard to say, and only your yes on that card writes them. The heard words
-are the speech recogniser's, and can be wrong; what counts is the Now and Then
-below them.
+can only propose values. The card shows what you were heard or typed to say, and
+its Now and Then rows are built from the proposed values and your saved
+settings; only your yes on it writes them. The heard words are the speech
+recogniser's, and can be wrong; what counts is the Now and Then.
 
 **Watching.** A watch only looks: it reads records and `/proc`, stats files
 and, with its own permission, takes a picture of a window, which `tesseract`
 reads on this computer and which is never written to disk or sent. It takes no
-lock on another program's files. Messages use fixed words; a phone message says
-only that something happened unless you chose otherwise. An agent that watches is judged by the file rules for a file, and for a coding chat by every folder the
+lock on another program's files. Desktop messages use fixed words. A
+phone message says only that something happened, unless you chose the detailed
+one, which names the watch and what happened. An agent that watches is judged by the file rules for a file, and for a coding chat by every folder the
 chat's records say it was in; when those can't all be read, the chat isn't there for it. A chat from a private folder might rarely
 still be named: when a place was never seen, or nothing says it any more. The agent doesn't show a chat's messages,
 but a chat's name, or a terminal's window title, can repeat words from one. The title of a window that matches what was asked
@@ -385,7 +396,8 @@ level, Trusted included.
   person allows it, it runs with the agent's own rights, whatever it does.
 - **Excluded paths are refused, not asked.** A read or listing that
   would touch one is refused whole, judged as written and after links. With excluded paths a manifest may
-  use only the read, edit and web tools, so no shell can go round them.
+  use only the read, edit and web tools (and, in format 2, `index` and `watch`),
+  so no shell can go round them.
 - **No chains.** A session another agent started offers no collaboration or
   chat tools, and the daemon refuses a call from it anyway. (Asking a named
   application agent is the one exception, above, and there is no third hop.) Its file tools
