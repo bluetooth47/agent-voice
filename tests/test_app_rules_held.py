@@ -1046,3 +1046,22 @@ def test_look_in_at_a_private_place_opens_nothing_there(world, monkeypatch, aske
     for p in (world.home / ".ssh" / "id_rsa", world.docs / "way" / "id_rsa", world.docs / "taxes" / "sum.txt"):
         assert read(p) == HIDDEN, p
     assert not asked
+
+
+@pytest.mark.parametrize("why", ["changes off", "never touch unreadable"])
+def test_a_private_file_and_a_missing_one_get_one_answer_from_edit(world, monkeypatch, asked, why):
+    """A refusal that doesn't depend on the file is given before it is looked for."""
+    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes"], lookIn=["~/Documents"])
+    if why == "changes off":
+        part = appsettings.does_part(runtime.Config().agent_by_id("file-agent")["page"],
+                                     "changes.allow")
+        got = ask(world, "file-agent", "set", confirm=True,
+                  rev=choices(world, "file-agent").rev, values={part["key"]: False})
+        assert got["ok"], got
+    else:
+        write(world, neverTouch=[7])
+    there = edit(world.docs / "taxes" / "sum.txt")
+    assert there[0] == "deny"
+    assert there == edit(world.docs / "taxes" / "missing.txt")
+    assert hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "sum.txt")}) \
+        == hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "missing.txt")})

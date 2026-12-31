@@ -3252,6 +3252,37 @@ def _openable(tool_name, tool_input, cwd) -> bool:
     return isinstance(target, str) and all(apprules.openable(target, f) for f in _here(cwd))
 
 
+def _changes_off(tool_name, spec) -> str:
+    """The switch over an application agent's file changes (`changes.allow`)."""
+    if tool_name in PATH_SCOPED and spec.get("page") is not None:
+        import appsettings
+        part = appsettings.does_part(spec["page"], "changes.allow")
+        if part is not None and spec["settings"]["values"].get(part["key"]) is not True:
+            return f"“{part['label']}” is off, so it changes no file"
+    return ""
+
+
+def _rules_unusable(tool_name, gate: AppGate) -> str:
+    """The refusals of rules_refusal that don't depend on the file named. For
+    an agent that must not tell a private file from a missing one they are
+    given before anything looks for the file: given after, a file that is
+    there would be answered with them and a missing one without."""
+    try:
+        import apprules
+        _as_the_module()
+        why = _changes_off(tool_name, gate.spec)
+        if why:
+            return why
+        sets, why = apprules.sets_for(gate.cfg, gate.spec, gate.caller)
+        if not why and any(map(apprules.restricts, sets)):
+            apprules.Judge(sets, apprules.Ctx(gate.spec, "/", tool_name))
+        return why
+    except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
+        import apprules
+        return str(e) if isinstance(e, apprules.Refused) \
+            else f"its rules could not be checked ({type(e).__name__})"
+
+
 def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why a rule the person set refuses this call; "" when none does. The
     switch over its file changes (`changes.allow`) is held here too."""
@@ -3261,12 +3292,9 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         import apprules
         _as_the_module()
         spec = gate.spec
-        settings = spec["settings"]
-        if tool_name in PATH_SCOPED and spec.get("page") is not None:
-            import appsettings
-            part = appsettings.does_part(spec["page"], "changes.allow")
-            if part is not None and settings["values"].get(part["key"]) is not True:
-                return f"“{part['label']}” is off, so it changes no file"
+        why = _changes_off(tool_name, spec)
+        if why:
+            return why
         kind = _RULE_KINDS.get(tool_name)
         commands = _shell_commands(tool_name, tool_input) if kind is None else None
         if kind is None and not commands:
@@ -4943,6 +4971,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         why = tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
         if why:
             return _not_given_denial(why)
+        if hides:
+            why = _rules_unusable(tool_name, gate)
+            if why:
+                return _ruled_denial(why)
         if hides and (trash_why or store or not _openable(tool_name, tool_input, cwd)):
             # Not there, a folder, or not to be told: Claude Code would answer by
             # naming or opening a neighbour. The same words as for a private file.
@@ -5266,6 +5298,7 @@ def _no_longer(tool_name, tool_input) -> str:
             or private_store_check(tool_name, tool_input, cwd)[1]
             or _page_only(tool_name, tool_input)
             or tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
+            or (_rules_unusable(tool_name, gate) if _hides(tool_name, gate) else "")
             or ("" if not _hides(tool_name, gate) or _openable(tool_name, tool_input, cwd)
                 else _hidden_denial()[1])
             or exclusion_refusal(tool_name, tool_input, gate, cwd)
