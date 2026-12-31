@@ -31,8 +31,8 @@ Text {
   font.underline: hover.containsMouse || activeFocus
 
   activeFocusOnTab: visible && enabled
-  // Hidden, it keeps the keyboard if it had it, and must not work.
-  Keys.enabled: visible
+  // Hidden or disabled, it keeps the keyboard if it had it, and must not work.
+  Keys.enabled: visible && enabled
   Keys.onReturnPressed: link.activated()
   Keys.onEnterPressed: link.activated()
   Keys.onSpacePressed: link.activated()
@@ -40,7 +40,7 @@ Text {
   Accessible.role: Accessible.Button
   Accessible.name: accessibleName !== "" ? accessibleName : text
   Accessible.focusable: true
-  Accessible.onPressAction: link.activated()
+  Accessible.onPressAction: if (link.visible && link.enabled) link.activated()
 
   Rectangle {
     anchors.fill: parent
@@ -57,7 +57,7 @@ Text {
     anchors.fill: parent
     anchors.margins: -Style.space(5)
     hoverEnabled: true
-    cursorShape: Qt.PointingHandCursor
+    cursorShape: link.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
     onClicked: link.activated()
   }
 }

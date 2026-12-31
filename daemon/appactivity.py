@@ -33,7 +33,7 @@ def _clean(e) -> dict | None:
             "for": e["for"], "how": e["how"]}
 
 
-def record(agent_id, title, facts, who, how) -> bool:
+def record(agent_id, title, facts, who, how, *, watching=False) -> bool:
     """Add one entry. Never raises: a log costs no turn."""
     try:
         new = _clean({"at": int(time.time()), "title": title, "facts": list(facts or ()),
@@ -41,6 +41,8 @@ def record(agent_id, title, facts, who, how) -> bool:
         if new is None:
             return False
         with appsettings._locked():
+            if watching and appsettings._read_saved(agent_id, "watches.json") is None:
+                return False
             kept = [new, *read(agent_id)][:KEEP]
             appsettings._write_saved(agent_id, "activity.json", {"version": 1, "items": kept})
         return True

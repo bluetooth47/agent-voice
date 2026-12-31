@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "../AgentTint.js" as AgentTint
 import "values.js" as Values
 
 // `slider`: a number in a range. The number can be typed too: click it, or
@@ -63,13 +64,13 @@ Column {
         horizontalAlignment: TextInput.AlignRight
         color: part.slot.s.foreground
         selectionColor: Commons.Color.accent
-        selectedTextColor: Commons.Color.background
+        selectedTextColor: AgentTint.readableInk(selectionColor, Commons.Color.background)
         font.family: part.slot.s.fontFamily
         font.pixelSize: Style.font.bodySmall
         Accessible.role: Accessible.EditableText
         Accessible.name: part.slot.label + (part.unit !== "" ? ", in" + part.unit : "")
         onAccepted: {
-          var got = Values.tidyNumber(text, part.def.min, part.def.max)
+          var got = Values.tidyNumber(text, slider.minimum, slider.maximum)
           if (got.why !== undefined) { why = got.why; return }
           visible = false
           slider.forceActiveFocus()
@@ -94,7 +95,7 @@ Column {
     // every place on the slider is a choice.
     value: part.number ? part.slot.value : part.def.min - part.step
     minimum: part.def.min
-    maximum: part.def.max
+    maximum: part.def.min + Math.floor((part.def.max - part.def.min) / part.step) * part.step
     stepSize: part.step
     // In the accent; the keyboard's ring is then the text colour.
     foreground: part.slot.s.accent

@@ -3567,15 +3567,17 @@ class Daemon:
         """The oldest message from `agentvoice type`, as (agent id, text,
         chat id). The chat id is "" unless the message was sent into a saved
         chat (`--chat`, the Chats page's composer): then it follows the agent
-        id on the first line.
+        id on the first line. The optional `literal` and `id=...` fields
+        follow it and are consumed by handle_typed().
 
         A folder of files rather than the command file: a message can be any
         length and hold anything, and a command read by the lock poll in the
         middle of a reply would be lost. Each file is the agent id on its
         first line and the text after it, written privately and renamed into
-        place by the CLI, which takes the text on stdin -- argv is readable
+        place by the CLI. The text comes from stdin because argv is readable
         by every account through /proc.
         """
+        self._typed_options = (False, "")
         now = time.time()
         if now - getattr(self, "_typed_polled", 0.0) < 0.2:
             return None
@@ -3594,13 +3596,14 @@ class Daemon:
             except OSError:
                 continue
             head, _, body = raw.decode("utf-8", "replace").partition("\n")
-            agent_id, _, chat_id = head.strip().partition(" ")
-            if agent_id and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", agent_id):
-                continue
-            if chat_id and not re.fullmatch(r"[0-9a-f]{16}", chat_id):
+            header = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,47})?(?: ([0-9a-f]{16}))?"
+                                  r"( literal)?(?: id=([0-9a-fA-F]{16}))?", head.strip())
+            if header is None:
                 continue
             text = " ".join(body.split())[:TYPED_MAX]
             if text:
+                agent_id, chat_id, literal, message_id = header.groups("")
+                self._typed_options = (bool(literal), message_id)
                 return agent_id, text, chat_id
         return None
 
@@ -3608,7 +3611,10 @@ class Daemon:
                      chat_id: str = "") -> None:
         """A typed message, sent the way a transcript would be. With
         `chat_id`, into that saved chat: continued first if it is not the
-        agent's current one, or the message is refused and nothing is sent."""
+        agent's current one, or the message is refused and nothing is sent.
+        Literal lines go directly to the selected agent's turn."""
+        literal, message_id = getattr(self, "_typed_options", (False, ""))
+        self._typed_options = (False, "")
         if self.locked or self.yielded:
             print(f"  {DIM}(typed message dropped: the microphone is "
                   f"{'locked' if self.locked else 'lent out'}){OFF}", flush=True)
@@ -3627,7 +3633,7 @@ class Daemon:
             print(f"  {YEL}typed message for an agent that is not here{OFF}",
                   flush=True)
             return
-        if is_app(p) and self._typing_refused(p):
+        if is_app(p) and self._typing_refused(p, message_id):
             # G1 item 14, its interim rule (ii): refused while an agent here
             # runs with no permission hook, which could type as the person.
             # Listening off or on, a typed line reaches it otherwise.
@@ -3640,20 +3646,25 @@ class Daemon:
         else:
             print(f"  {GRN}⌨ typed{OFF}", flush=True)
         last = {**_empty_turn(), "transcript": text, "typed": True}
-        if not crew or is_full_stop(text):
+        if literal:
+            # The turn keeps this when it waits behind another task.
+            last["literal"] = True
+            p.open_turn = False
+        full_stop = not literal and is_full_stop(text)
+        if not crew or full_stop:
             self.clear_typed_refusal()
-        if is_full_stop(text):
+        if full_stop:
             self.full_stop()
         elif crew:
-            self._send(p, text, last, {}, typed=True)
-        elif is_stop_command(text):
+            self._send(p, text, last, {}, typed=True, message_id=message_id)
+        elif not literal and is_stop_command(text):
             self.silence()
         else:
             with self._as(p):
                 self._here.typed = True
                 try:
                     self._interrupt.clear()     # a stop for the turn before
-                    if not self.voice_command(self._main, text):
+                    if literal or not self.voice_command(self._main, text):
                         self.answer(text, last)
                 finally:
                     self._here.typed = False
@@ -5785,11 +5796,10 @@ class Daemon:
         `text` is then taken as a command: it is the request.
         """
         clock = dict(clock or {})
-        # The turn an agent takes by itself about a result it was given.
-        # Told by its text, never by a mark in `last`: a readout's payload
-        # is carried from turn to turn, and the person's words must never be
-        # taken for one of these.
-        unasked = text == announce.FINISH_PROMPT
+        # A turn about a result an agent was given uses a fixed prompt.
+        # A literal line can contain those same words as a user request.
+        literal = last.get("literal", False)
+        unasked = not literal and text == announce.FINISH_PROMPT
         tail_ms = self.cfg.get_int("echoTailMs")
         # Where this turn's state goes: the state file, or -- beside the run
         # loop -- this agent's own line, which the daemon combines with the
@@ -5819,7 +5829,7 @@ class Daemon:
                 return
             if not text:
                 return
-        elif not unasked and self.chat_turn(text, last, out, tail_ms):
+        elif not literal and not unasked and self.chat_turn(text, last, out, tail_ms):
             return
         persona = self._persona()
         persona.tool_started = False        # multi-agent M1: this turn's own
@@ -5875,7 +5885,7 @@ class Daemon:
         persona.replay = ""
         reply_parts: list[str] = []
         app = is_app(persona)
-        failure_reply = None
+        failure_display = None
 
         def reply_text():
             if not app:
@@ -6083,6 +6093,7 @@ class Daemon:
             out.publish("listening", **_empty_turn())
             return
 
+        reply = reply_text()
         if self._interrupt.is_set():
             # Killing the agent mid-stream usually surfaces as an error. It is
             # not one, and announcing it would talk over the user who just
@@ -6126,9 +6137,10 @@ class Daemon:
                                        label=(persona.label or persona.id) if app else None,
                                        app=app, audited=app and program == "claude")
             # Keep the explanation visible even after a long partial reply.
-            partial = reply_text()[:REPLY_MAX - len(explained) - 1].rstrip()
-            failure_reply = f"{partial} {explained}" if partial else explained
-            last["reply"] = failure_reply
+            partial = reply[:REPLY_MAX - len(explained) - 1].rstrip()
+            failure_display = f"{partial} {explained}" if partial else explained
+            reply = f"{reply} {explained}" if reply else explained
+            last["reply"] = failure_display
             out.publish(out.current, **last)
             # Inside a try of its own: this is the apology for a turn that
             # already went wrong, and the speaker is one of the things that
@@ -6148,8 +6160,7 @@ class Daemon:
             # is over and the floor is yours.
             self.chime("done", f"a {time.time() - t0:.0f}s turn ended")
 
-        reply = failure_reply if failure_reply is not None else reply_text()
-        last["reply"] = reply[:REPLY_MAX]
+        last["reply"] = (failure_display if failure_display is not None else reply)[:REPLY_MAX]
         if unsaid and not self._interrupt.is_set():
             # collab: a task finished behind a lock; what it did not get to
             # say waits, and only that. Multi-agent M9: and any turn whose
@@ -6228,7 +6239,7 @@ class Daemon:
         p.turn_error = kind
         # collab: a task turn records the user's request, not the transcript
         # and brief that were put ahead of it.
-        unasked = heard == announce.FINISH_PROMPT       # nobody said that
+        unasked = not last.get("literal") and heard == announce.FINISH_PROMPT
         heard = "" if unasked else p.task_heard or heard
         self.save_chat(heard, reply, kind=kind, stopped=stopped, new=new,
                        thinking=thinking, began=began,
@@ -6245,7 +6256,7 @@ class Daemon:
             "agent": who,
             "agent_id": agent_id,
             "transcript": heard,
-            "reply": reply[:REPLY_MAX],
+            "reply": last.get("reply", reply)[:REPLY_MAX],
             "error": kind,
             "stopped": bool(stopped),
             "new": bool(new),
@@ -7389,7 +7400,7 @@ class Daemon:
             return bool(cwd) and str(cwd) != str(app_work_root() / p.id)
         return bool(cwd) and str(cwd) != str(project_dir(folder))
 
-    def _typing_refused(self, p) -> bool:
+    def _typing_refused(self, p, message_id: str = "") -> bool:
         """Whether a typed line for application agent `p` is refused now
         (G1 item 14 (ii)); when it is, said on the HUD and in the journal."""
         why = self.app_typing_refusal(p.id)
@@ -7398,7 +7409,10 @@ class Daemon:
         print(f"  {YEL}typed message for “{p.label}” not sent: {why}{OFF}", flush=True)
         now = time.time()
         text = f"{p.label}: not sent — {why}"
-        self._typed_refusal = {"at": now, "text": text}
+        refusal = {"at": now, "text": text}
+        if message_id:
+            refusal["id"] = message_id
+        self._typed_refusal = refusal
         self._wake_note = (text, now + WAKE_NOTE_S)
         if getattr(self, "_mic_shown", None) is not None:
             self._recompose()
@@ -9179,7 +9193,8 @@ class Daemon:
     def _send(self, p: Persona, text: str, last: dict, clock: dict,
               open_turn: bool = False, typed: bool = False,
               heard_at: float | None = None, kind: str = "",
-              woken: Persona | None = None, confirmed: bool = True) -> None:
+              woken: Persona | None = None, confirmed: bool = True,
+              message_id: str = "") -> None:
         """Route what was said and hand it to an agent.
 
         One utterance has one recipient, by `mic_floor.recipient` (M7's
@@ -9197,22 +9212,24 @@ class Daemon:
         follow-up window whose prompt had the agents' names (multi-agent
         M7b), where a bare name moves nothing and says so (`_bare_name`).
         """
-        # Only the agents whose wake phrase is listened for (G1 item 24): a
-        # name said aloud never reaches one with listening off; typing to
-        # it goes by its id (handle_typed).
-        names = {q.name: q for q in self.personas() if q.name and listened(q)}
-        name, rest = route(text, names)
-        named = names[name] if name else None
-        target = mic_floor.recipient(named, None if typed else woken,
-                                     typed or confirmed, p)
-        if target is None:
-            # M7 rule 4: not handed to the floor holder. The notice says why.
-            print(f"  {DIM}(heard {woken.label or 'a name'}, not confirmed — "
-                  f"nothing sent){OFF}", flush=True)
-            self._note_unconfirmed(woken.label or (woken.name or "").title())
-            return
-        p = target
-        if typed and is_app(p) and self._typing_refused(p):
+        literal = typed and last.get("literal", False)
+        name, rest, named = "", text, None
+        if not literal:
+            # Only the agents whose wake phrase is listened for (G1 item 24).
+            # A typed line can still reach one by id (handle_typed).
+            names = {q.name: q for q in self.personas() if q.name and listened(q)}
+            name, rest = route(text, names)
+            named = names[name] if name else None
+            target = mic_floor.recipient(named, None if typed else woken,
+                                         typed or confirmed, p)
+            if target is None:
+                # M7 rule 4: not handed to the floor holder. The notice says why.
+                print(f"  {DIM}(heard {woken.label or 'a name'}, not confirmed — "
+                      f"nothing sent){OFF}", flush=True)
+                self._note_unconfirmed(woken.label or (woken.name or "").title())
+                return
+            p = target
+        if typed and is_app(p) and self._typing_refused(p, message_id):
             # G1 item 14 (ii) wherever a typed line ends up: one typed to
             # the main agent and routed here by name is refused too.
             return
@@ -9230,20 +9247,21 @@ class Daemon:
                 else:
                     self._bare_name(p, heard_at, kind)
                 return
-        if self.guide_persona() is not None and is_guide_end(text):
-            self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
-            return
-        if is_full_stop(text):
-            self.full_stop()
-            return
-        if is_stop_command(text):
-            self.stop_agent(p)
-            return
-        if name and not typed and not self._name_heard_back(name, heard_at):
-            # Named on the open microphone: it is that agent's now.
-            self.address_floor(p, "talk" if kind == "talk" else "name")
-        if self.voice_command(p, text):
-            return
+        if not literal:
+            if self.guide_persona() is not None and is_guide_end(text):
+                self.end_guide("you said so")     # W5: "end the tour", "stop the guide"
+                return
+            if is_full_stop(text):
+                self.full_stop()
+                return
+            if is_stop_command(text):
+                self.stop_agent(p)
+                return
+            if name and not typed and not self._name_heard_back(name, heard_at):
+                # Named on the open microphone: it is that agent's now.
+                self.address_floor(p, "talk" if kind == "talk" else "name")
+            if self.voice_command(p, text):
+                return
         # Phase M4: a command inside the sentence. Never in a typed one.
         said = None if typed else self.sentence_command(p, text, last, heard_at)
         if said is not None:
@@ -9474,7 +9492,7 @@ class Daemon:
         p.tool_started = False      # multi-agent M1: likewise
         p.voice_cut = False         # multi-agent M6: a new turn has a voice
         p.cut_shown = False         # and its card loses the last one's mark
-        if text == announce.FINISH_PROMPT:
+        if not last.get("literal") and text == announce.FINISH_PROMPT:
             p.unasked = getattr(p, "unasked", 0) + 1
         elif p.task is None:
             p.unasked = 0           # the person is here: it may speak up again

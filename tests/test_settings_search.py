@@ -24,6 +24,7 @@ import json
 import re
 from pathlib import Path
 
+from test_agents_page import needs_node, run_js
 from test_settings_pages import (FIELD_HOMES, ROOT, _declared, _defaults_only,
                                  _key_writers)
 
@@ -236,6 +237,18 @@ def test_the_index_rejects_a_wrong_page():
     e["page"] = "voice"
     writers = [by_file[w] for w in _key_writers(e["key"]) if w in by_file]
     assert writers != [e["page"]]
+
+
+@needs_node
+def test_search_names_the_switch_that_shows_a_per_watch_setting():
+    watcher = json.loads((ROOT / "docs/app-agents/examples/watcher/settings.json").read_text())
+    row = {"id": "watcher", "state": "approved", "settings": {"page": watcher}}
+    got = run_js(f"""
+{INDEX.read_text().removeprefix(".pragma library")}
+var results = appEntries([{json.dumps(row)}]);
+console.log(JSON.stringify(results.find(function(r) {{ return r.label === "From, to"; }}).when));
+""")
+    assert got == "one of its watches is picked and “Quiet hours” is on"
 
 
 # --- old deep links ------------------------------------------------------------

@@ -26,6 +26,7 @@ Column {
   width: parent ? parent.width : 0
   spacing: Style.space(6)
 
+  // Kept with no label too: "Stopped" and its Undo stand on it.
   PartHead { slot: part.slot; help: part.jobs.list.length > 0 ? part.slot.help : "" }
   AppText {
     objectName: "jobsWhy"
@@ -153,11 +154,12 @@ Column {
   Adder {
     id: adder
     slot: part.slot
+    visible: part.jobs.state === "ok"
     label: Values.plain(part.slot.def.add) || "Watch something"
     hint: "What to watch, such as the download in Firefox"
     okText: "Start watching"
     check: function(t) {
-      if (part.board.telling) return { why: "Still passing on the last one. Try again in a moment." }
+      if (part.board.tellWhy !== "") return { why: part.board.tellWhy }
       var got = Values.oneLine(t, 500); return got.value === "" ? { why: "Say what to watch first." } : got
     }
     onSent: function(v) { last = ""; part.board.added(v) }

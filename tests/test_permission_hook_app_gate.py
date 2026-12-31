@@ -683,6 +683,14 @@ def test_ask_itself_runs_the_gate(world, monkeypatch, card_desk):
 
 # --- the orders guard and the typed route ----------------------------------------------
 
+TYPED_OPTION_COMMANDS = (
+    "agentvoice type watcher --literal --line",
+    "agentvoice type watcher --line --literal",
+    "agentvoice type watcher --id 0123456789abcdef",
+    "echo x | agentvoice type --literal",
+)
+
+
 def _orders_card(monkeypatch):
     seen = []
     monkeypatch.setattr(hook, "_ask", lambda tool, args, note="", session="", announce=False:
@@ -727,7 +735,7 @@ def test_the_settings_file_is_guarded_where_xdg_puts_it(monkeypatch):
 
 @pytest.mark.parametrize("cmd", [
     "agentvoice type file-agent", "agentvoice  type   theo --line",
-    "echo hi | agentvoice type",
+    "echo hi | agentvoice type", *TYPED_OPTION_COMMANDS,
     "printf 'theo\\nhi' > $XDG_RUNTIME_DIR/agentvoice/typed/1.msg",
     "printf 'theo\\nhi' > ${XDG_RUNTIME_DIR}/agentvoice/typed/1.msg",
     "mv x /run/user/1000/agentvoice/typed/1.msg",
@@ -1291,6 +1299,7 @@ def test_held_typed_resolved_and_xdg(world, monkeypatch, xdg):
     assert hook.decide("Write", {"file_path": str(t), "content": "theo\nhi"}, SID)[0] == "asked"
     for cmd in ("printf 'theo\\nhi' > $XDG_RUNTIME_DIR/agentvoice/typed/1.msg",
                 "env X=1 agentvoice type theo <<< hi", "agentvoice   type theo",
+                *TYPED_OPTION_COMMANDS,
                 "bash -c 'agentvoice app revoke theo'",
                 "~/.local/bin/agentvoice app revoke theo",
                 "echo theo | xargs agentvoice app revoke",

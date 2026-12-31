@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import cardhelp
+from qml_scan import scan
 
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = (ROOT / "Settings.qml").read_text()
@@ -243,4 +244,77 @@ def test_expiration_stays_visible_and_says_asking_again_brings_the_card_back():
     message = re.search(r'property string expiredWords: "([^"]+)"', SETTINGS).group(1)
     assert "Time ran out" in message and "Nothing was changed" in message and "Asking again" in message
     card = SETTINGS[SETTINGS.index('objectName: "expiredPermission"'):]
-    assert 'words: root.expiredWords' in card[:card.index("\n        }")]
+    assert 'words: root.cardWithdrawn ? root.withdrawnWords : root.expiredWords' in card[:card.index("\n        }")]
+
+
+class TestPermissionTextScalingAndFit:
+    """Design finding 15: the permission window follows windowText and fits
+    its height to the screen. What it looks like at 220% on 1366x768 is a
+    preview's to show."""
+
+    @staticmethod
+    def _block(sc, marker: str) -> str:
+        at = sc.src.index(marker)
+        brace = sc.enclosing(at)[0]
+        return sc.src[brace:sc.closes[brace] + 1]
+
+    def test_scene_scales_permission_mode_and_fits_in_scene_coordinates(self):
+        sc = scan(ROOT / "Settings.qml")
+        scene = self._block(sc, 'objectName: "settingsScene"')
+        assert 'scale: root.mode === "settings" || root.mode === "permission" ? root.windowText / 100 : 1' in scene
+        card = sc.src[sc.src.index("      id: card\n"):sc.src.index("radius: Style.cornerRadius")]
+        assert "readonly property real sceneRoomWidth: roomWidth / scene.scale" in card
+        assert "readonly property real sceneRoomHeight: roomHeight / scene.scale" in card
+        assert "readonly property real permissionRoom:" in card
+        assert "sceneRoomHeight" in card[card.index("permissionRoom:"):]
+        assert "card.height" not in card[card.index("permissionRoom:"):card.index("x:")]
+        assert "body.height" not in card[card.index("permissionRoom:"):card.index("x:")]
+        assert 'root.mode === "permission"\n               ? Math.min(Style.space(560), sceneRoomWidth)' in card
+        height_block = card[card.index("height: root.mode === \"permission\""):card.index("root.mode === \"settings\" && root.windowHeight")]
+        assert "sceneRoomHeight" in height_block
+        assert "roomHeight" not in height_block
+
+    def test_permission_body_scrolls_above_pinned_buttons_by_keyboard(self):
+        sc = scan(ROOT / "Settings.qml")
+        body = self._block(sc, "id: permissionBody")
+        scroll = self._block(sc, "id: permissionScroll")
+        actions = self._block(sc, "id: permissionActions")
+        assert "permissionActions.height" in scroll
+        assert "card.permissionRoom" in scroll
+        assert "activeFocusOnTab: interactive" in scroll
+        assert "Accessible.name:" in scroll
+        for key in ("Up", "Down", "PageUp", "PageDown", "Home", "End"):
+            assert f"Qt.Key_{key}" in scroll
+        # Buttons sit outside the outer Flickable so they never scroll away,
+        # and nothing inside either Flickable can approve a card.
+        assert "id: permissionActions" not in scroll
+        assert "root.answer(" not in scroll
+        assert 'text: "Deny"' in actions
+        assert 'text: "Allow once"' in actions
+        assert 'text: "Allow all in this chat"' in actions
+        assert "permissionScroll.contentY = 0" in SETTINGS[SETTINGS.index("function takeCard("):SETTINGS.index("Component {\n    id: probeProc")]
+        # No width<->interactive binding loop in permissionContent.
+        content = self._block(sc, "id: permissionContent")
+        width_line = next(ln for ln in content.splitlines() if "width:" in ln)
+        assert "interactive" not in width_line and "cut" not in width_line
+        # Every Text inside permissionBody is PlainText.
+        for m in re.finditer(r"(?<![\w.])Text\s*\{", body):
+            start = body.index("{", m.start())
+            depth, i = 1, start + 1
+            while i < len(body) and depth:
+                depth += {"{": 1, "}": -1}.get(body[i], 0)
+                i += 1
+            assert "textFormat: Text.PlainText" in body[start:i], body[start:i]
+
+    def test_app_proposal_receives_scene_room_and_guards_scroll_hint(self):
+        sc = scan(ROOT / "Settings.qml")
+        prop = self._block(sc, 'root.request.kind === "change" ? root.request : null')
+        assert "maxHeight: card.permissionRoom" in prop
+        assert "roomHeight" not in prop
+        ap = scan(ROOT / "ui" / "AppProposal.qml")
+        scroll = self._block(ap, "id: scroll")
+        assert "readonly property bool showMore: cut && room > more.implicitHeight + inside.spacing" in scroll
+        assert "visible: scroll.showMore" in ap.src
+        # No bare Color. reads in either file.
+        for path in (ROOT / "Settings.qml", ROOT / "ui" / "AppProposal.qml"):
+            assert not re.search(r"(?<![\w.])Color\.", scan(path).clean), path

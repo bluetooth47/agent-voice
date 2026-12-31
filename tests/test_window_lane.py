@@ -105,9 +105,10 @@ def test_a_smaller_screen_does_not_rewrite_what_was_kept():
         assert line in allowed, line
 
 
-def test_only_the_settings_are_scaled_and_resized():
-    """A permission card and first-run setup keep today's size and text."""
-    assert 'scale: root.mode === "settings" ? root.windowText / 100 : 1' in SETTINGS
+def test_settings_and_permission_scale_while_only_settings_resize():
+    """Settings and permission cards follow windowText; first-run setup stays
+    at 100%, and only settings use the saved width/height and resize grip."""
+    assert 'scale: root.mode === "settings" || root.mode === "permission" ? root.windowText / 100 : 1' in SETTINGS
     card = SETTINGS[SETTINGS.index("      id: card\n"):]
     card = card[:card.index("radius: Style.cornerRadius")]
     assert 'root.mode === "settings" && root.windowWidth > 0' in card

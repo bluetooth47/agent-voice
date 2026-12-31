@@ -167,7 +167,7 @@ def test_a_questions_cleanup_leaves_another_tasks_origin(app):
 
 
 def test_a_question_frees_its_turn_after_clearing_its_origin(app, monkeypatch):
-    """Item 5, the order. Mutation: release() before the origin is cleared."""
+    """Freeing the turn waits until the origin is cleared."""
     import collab
     d = app
     link(d)
@@ -184,6 +184,68 @@ def test_a_question_frees_its_turn_after_clearing_its_origin(app, monkeypatch):
     assert _ask_now(d)["ok"]
     assert held == [True], held
     assert APP not in d.collab.side
+
+
+@pytest.mark.parametrize("quiet", ["locked", "yielded"])
+def test_a_queued_question_is_refused_as_soon_as_speech_is_blocked(crew, monkeypatch, quiet):
+    import collab
+
+    d = crew
+    rt = d.collab
+    rt.board.add(collab.Task(id="a" * 16, kind="ask", frm="hazel", to="sora"))
+    task, _ = rt.board.add(collab.Task(id="b" * 16, kind="ask", frm="main", to="sora",
+                                      frm_label="Theo", to_label="Sora"))
+    now = collab.time.monotonic()
+    sleeps = []
+
+    def wait(seconds):
+        nonlocal now
+        sleeps.append(seconds)
+        setattr(d, quiet, True)
+        now += collab.QUESTION_TIMEOUT_S + 1
+
+    monkeypatch.setattr(collab.time, "monotonic", lambda: now)
+    monkeypatch.setattr(collab.time, "sleep", wait)
+    with in_turn(d, "main") as p:
+        ok, text = rt._ask(p, task, "question", "", p.turn_id)
+    assert not ok and "locked" in text
+    assert task.code == "locked" and task.state == "refused"
+    assert sleeps == [0.25] and "sora" not in rt.side
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_a_failed_origin_write_cleans_up_the_question(crew, monkeypatch, stuck):
+    import collab
+
+    d = crew
+    d.fresh_config = lambda: d.cfg
+    d.adapter_stale = lambda p, cfg: False
+    level(d, "main", "allow")
+    built = waiting_side(d, threading.Event(), "answer")
+    real = collab.write_origin
+
+    def broken_cancel():
+        raise RuntimeError("broken cancel")
+
+    def fail(agent, task, labels, root):
+        real(agent, task, labels, root)
+        if stuck:
+            monkeypatch.setattr(built[0], "cancel", broken_cancel)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(collab, "write_origin", fail)
+    with in_turn(d, "main") as p:
+        ok, text = d.collab._act("ask_agent", {"to": "sora", "question": "x"}, p, p.turn_id)
+    assert not ok and "couldn't start" in text
+    task, = d.collab.board.snapshot()
+    assert task.state == "failed" and task.code == "failed"
+    assert not built[0].sent
+    assert collab.read_origin("sora", d.collab.root) is None
+    if stuck:
+        assert d.collab.side["sora"] == (task, built[0])
+        assert not d.collab._stuck["sora"]["owner"]
+    else:
+        assert built[0]._stop.is_set() and "sora" not in d.collab.side
 
 
 def test_a_questions_text_is_bounded_before_it_is_cut(app, monkeypatch):

@@ -425,7 +425,7 @@ ShellRoot {
             overlay.check(overlay.named("continueChat") !== null && overlay.named("continueChat").text === "Try again", "and a Try again")
           }
           if (want === "sent" || want === "sendfail") {
-            var typed = /agentvoice type (\S+) --line --chat ([0-9a-f]{16})/.exec(overlay.writesLog)
+            var typed = /agentvoice type (\S+) --line --id [0-9a-f]{16} --chat ([0-9a-f]{16})/.exec(overlay.writesLog)
             overlay.check(typed !== null && typed[2] === b.chat.id, "Send ran `type AGENT --line --chat` with the open chat's id")
             overlay.check(overlay.writesLog.toLowerCase().indexOf("ferns") < 0, "the words are not in argv")
             var field = overlay.named("composerField")

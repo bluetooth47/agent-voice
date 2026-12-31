@@ -230,13 +230,37 @@ def _newest(wrote, folder, real, began):
                 continue
             with _file(target) as fd:
                 st = os.fstat(fd)
-                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= MAX_BYTES \
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 \
                         and st.st_mtime >= began - 1 \
                         and (newest is None or st.st_mtime_ns > newest[0]):
                     newest = st.st_mtime_ns, target, ext, _stamp(st)
         except (OSError, ValueError):
             continue
     return newest
+
+
+def _shut(spec, path) -> str:
+    """Why the person's rules keep `path` from being opened now ("" when they
+    don't): "Never touch", "Look in" (the folder it saves in counts beside it)
+    and its excluded paths. What can't be judged is not opened."""
+    import apprules
+    import exclusions
+
+    class Saved(apprules.Ctx):
+        boxed = True            # its save folder is a place of its own
+
+    cfg = runtime.Config()
+    sets, why = apprules.sets_for(cfg, spec, "=person")
+    if why:
+        return why
+    why = apprules.judge(sets, "list", [path], Saved(spec, "/", "Read"))
+    if why:
+        return str(why)
+    held, why = apprules.exclusion_specs(cfg, spec, "")
+    if why or any(not exclusions.judge_path(path, apprules.ignore_of(one)).allowed
+                  for one in held):
+        return why or "it is one of its excluded paths"
+    return ""
 
 
 def _focus(screen):
@@ -274,11 +298,11 @@ class Open:
             return None
 
         try:
-            return self._open(page, settings, began, wrote)
+            return self._open(spec, page, settings, began, wrote)
         except Exception:  # noqa: BLE001 -- opening is optional
             return "Saved, not opened: could not open the file"
 
-    def _open(self, page, settings, began, wrote):
+    def _open(self, spec, page, settings, began, wrote):
         if getattr(self.daemon, "locked", True) is not False:
             return "Saved, not opened: screen lock"
         chosen = settings["rules"]["paths.write"]
@@ -291,8 +315,11 @@ class Open:
             return "Saved, not opened: no eligible picture or page"
         _, path, ext, stamp = got
         with _file(path) as fd:
-            if _stamp(os.fstat(fd)) != stamp:
+            st = os.fstat(fd)
+            if _stamp(st) != stamp:
                 return "Saved, not opened: the file changed"
+            if st.st_size > MAX_BYTES:
+                return "Saved, not opened: the newest file is too large to open"
             if ext in MAGIC:
                 good = os.read(fd, len(MAGIC[ext])) == MAGIC[ext]
             else:
@@ -310,6 +337,9 @@ class Open:
                 return "Saved, not opened: the file or folder changed"
             if getattr(self.daemon, "locked", True) is not False:
                 return "Saved, not opened: screen lock"
+            why = _shut(spec, path)
+            if why:
+                return f"Saved, not opened: {why}"
             prefix = ["uwsm-app", "--"] if which("uwsm-app") else []
             Popen([*prefix, "xdg-open", path], stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL,
                   start_new_session=True)

@@ -1248,24 +1248,32 @@ class _Matcher:
 
 
 def _spellings(path: str, cwd: str, cache: dict,
-               deadline: float) -> tuple[list[str], str]:
+               deadline: float) -> tuple[list[str], list[str]]:
     """Every spelling of `path` to judge, and where it ends: as written
     (absolute), lexically normalised, each hop of its link chain (and that
-    normalised), and the end."""
+    normalised), and the end. Followed both as written, the way the kernel
+    does, and normalised first, the way Claude Code does before it opens a
+    file: `link/../name` can end in two places, and both are judged."""
     p = os.path.expanduser(path)
     if not p.startswith("/"):
         p = os.path.join(cwd, p)
     if p.startswith("~"):
         raise _Unusable(f"{path!r} names another account's home")
     p = "/" + p.lstrip("/")
-    end, hops = _chain(p, cache, deadline)
+    ends: list[str] = []
+    hops: list[str] = []
+    for form in dict.fromkeys((p, os.path.normpath(p))):
+        end, passed = _chain(form, cache, deadline)
+        hops += passed
+        if end not in ends:
+            ends.append(end)
     out: list[str] = []
     for s in [p, os.path.normpath(p)] + [x for h in hops for x in (h, os.path.normpath(h))] \
-            + [end]:
+            + ends:
         s = s.rstrip("/") or "/"
         if s not in out:
             out.append(s)
-    return out, end
+    return out, ends
 
 
 def _cwd(cwd: str | os.PathLike | None) -> str:
@@ -1318,7 +1326,7 @@ def _judge_one(m: _Matcher, path, cwd: str, *, named: bool = True) -> Verdict:
     if "\0" in path:
         return _refuse("input", "Refused: the path holds a NUL byte.")
     try:
-        spellings, end = _spellings(path, cwd, m.cache, m.deadline)
+        spellings, ends = _spellings(path, cwd, m.cache, m.deadline)
     except _Unusable as e:
         if named:
             return _refuse("input", f"Refused: {e}.")
@@ -1350,20 +1358,21 @@ def _judge_one(m: _Matcher, path, cwd: str, *, named: bool = True) -> Verdict:
         if hit:
             return refusal(*hit, s)
     if m.hook._is_secret(spellings[0]):
-        return refusal(FLOOR, "permission_hook._is_secret", end)
-    try:
-        st = os.stat(end)
-    except (FileNotFoundError, NotADirectoryError):
-        return _allowed(m.deadline)
-    except OSError as e:
-        return _refuse("input", f"Refused: {path if named else 'a file it would read'} cannot "
-                                f"be examined ({e.strerror or e}).")
-    if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
-        where = path if named else "a file it would read"
-        return _refuse(HARD_LINK,
-                       f"Refused: {where} has {st.st_nlink} names (a hard link), so it may be "
-                       "an excluded file under another name. Nothing was read.",
-                       pattern="more than one name", path=end)
+        return refusal(FLOOR, "permission_hook._is_secret", ends[0])
+    for end in ends:
+        try:
+            st = os.stat(end)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as e:
+            return _refuse("input", f"Refused: {path if named else 'a file it would read'} cannot "
+                                    f"be examined ({e.strerror or e}).")
+        if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+            where = path if named else "a file it would read"
+            return _refuse(HARD_LINK,
+                           f"Refused: {where} has {st.st_nlink} names (a hard link), so it may be "
+                           "an excluded file under another name. Nothing was read.",
+                           pattern="more than one name", path=end)
     return _allowed(m.deadline)
 
 
@@ -1564,6 +1573,18 @@ def _absolute(path: str, cwd: str) -> str:
     return p if p.startswith("/") else os.path.join(cwd, p)
 
 
+def _readings(path: str) -> list[str]:
+    """The absolute `path` as written and, when it holds a `..`, with that
+    taken out of the text first (see _spellings)."""
+    return [path, os.path.normpath(path)] if ".." in path.split("/") else [path]
+
+
+def _roots(path: str) -> list[str]:
+    """_readings, for a search: one that leads to the same folder is listed
+    once."""
+    return list({os.path.realpath(r): r for r in reversed(_readings(path))}.values())[::-1]
+
+
 # --- public: searches ---------------------------------------------------------
 
 def judge_content_search(tool_input, ignore_file: str | os.PathLike | None = None,
@@ -1596,7 +1617,11 @@ def _content_search(tool_input, ignore_file, cwd, m) -> Verdict:
     v = _judge_one(m, root, here)
     if not v.allowed:
         return v
-    return _judge_listing(m, _absolute(root, here), ["--no-ignore"], here, start + BUDGET_S)
+    for r in _roots(_absolute(root, here)):
+        v = _judge_listing(m, r, ["--no-ignore"], here, start + BUDGET_S)
+        if not v.allowed:
+            return v
+    return v
 
 
 _GLOB_CHARS = re.compile(r"[*?\[{]")
@@ -1725,7 +1750,13 @@ def _glob(tool_input, ignore_file, cwd, m) -> Verdict:
         v = _judge_one(m, r, here)
         if not v.allowed:
             return v
-    return _judge_listing(m, root, glob_flags(variants), here, start + BUDGET_S)
+    for r in _readings(root)[1:]:
+        variants += [v for v in glob_roots(tool_input["pattern"], r, here)[1] if v not in variants]
+    for r in _roots(root):
+        v = _judge_listing(m, r, glob_flags(variants), here, start + BUDGET_S)
+        if not v.allowed:
+            return v
+    return v
 
 
 # --- public: any tool ---------------------------------------------------------
@@ -1861,9 +1892,12 @@ def _judge_suggestions(m: _Matcher, tool_name: str, target: str, cwd: str) -> Ve
     naming it (E3b fix round 1)."""
     deadline = time.monotonic() + PATH_BUDGET_S
     m.deadline = deadline
-    found = _suggested(_absolute(target, cwd), cwd, deadline, tool_name in READ_TOOLS)
-    if isinstance(found, Verdict):
-        return found
+    found: list[str] = []
+    for path in _readings(_absolute(target, cwd)):
+        more = _suggested(path, cwd, deadline, tool_name in READ_TOOLS)
+        if isinstance(more, Verdict):
+            return more
+        found += more
     for f in found:
         v = _judge_one(m, f, cwd, named=False)
         if not v.allowed:
@@ -1940,7 +1974,8 @@ def _judge(tool_name, tool_input, ignore_file, cwd) -> Verdict:
         v = _judge_suggestions(m, tool_name, target, here)
         if not v.allowed:
             return v
-    if tool_name in READ_TOOLS and Path(_absolute(target, here)).is_dir():
+    if tool_name in READ_TOOLS and any(Path(r).is_dir()
+                                       for r in _readings(_absolute(target, here))):
         return _refuse("input", f"Refused: {target} is a folder; reading a folder "
                                 "lists it, so use Glob, which is checked.")
     return _allowed(start + PATH_BUDGET_S)

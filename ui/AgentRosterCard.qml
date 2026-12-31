@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "AgentTint.js" as AgentTint
 
 // One agent in the roster across the top of the Agents page: a state dot, its
 // name and wake phrase, what it is doing, its settings as pills, its On
@@ -77,6 +78,7 @@ Rectangle {
                                 : chosen ? Qt.rgba(accent.r, accent.g, accent.b, 0.2)
                                        : Qt.rgba(foreground.r, foreground.g, foreground.b, 0.03)
   color: slim && backing.a > 0 ? Qt.tint(backing, wash) : wash
+  readonly property color reasonInk: AgentTint.readable(urgent, Qt.tint(Commons.Color.background, color), foreground)
   border.width: chosen && !quiet ? Math.max(2, Style.space(2)) : 1
   border.color: chosen && quiet && !activeFocus ? Qt.rgba(accent.r, accent.g, accent.b, 0.5) : activeFocus || chosen ? accent
                 : Qt.rgba(foreground.r, foreground.g, foreground.b, hover.hovered ? 0.4 : 0.16)
@@ -329,7 +331,7 @@ Rectangle {
     Trouble { words: card.warning }
   }
 
-  // The mark stays red. The words are the text colour on the chosen card,
+  // The words are the text colour on the chosen card,
   // whose fill leaves red too faint.
   component Trouble: Row {
     property string words: ""
@@ -339,7 +341,7 @@ Rectangle {
       id: mark
       text: "⚠ "
       textFormat: Text.PlainText
-      color: card.urgent
+      color: card.reasonInk
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -348,7 +350,7 @@ Rectangle {
       text: parent.words
       textFormat: Text.PlainText
       elide: Text.ElideRight
-      color: card.chosen ? card.foreground : card.urgent
+      color: card.chosen ? card.foreground : card.reasonInk
       font.family: card.fontFamily
       font.pixelSize: Style.font.caption
     }

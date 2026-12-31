@@ -284,8 +284,11 @@ function appEntries(rows) {
         var label = plainWords(p.label) || plainWords(box.title)
         if (typeof p.key !== "string" || p.key === "" || label === "") continue
         var needs = typeof p.needs === "string" && labels[p.needs] ? labels[p.needs] : ""
+        var when = []
+        if (perItem) when.push("one of its watches is picked")
+        if (needs !== "") when.push("“" + needs + "” is on")
         out.push({ id: id, name: name, label: label, anchor: "part:" + p.key, tab: "", section: plainWords(box.title),
-                   when: perItem ? "one of its watches is picked" : needs !== "" ? "“" + needs + "” is on" : "",
+                   when: when.join(" and "),
                    words: plainWords(box.title) + " " + plainWords(p.help) + " " + plainWords(p.action) + " " + plainWords(p.stop) })
       }
     }

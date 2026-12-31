@@ -32,7 +32,7 @@ is watched when it refused. Window watches pause while the screen is locked.
 A watch ends by itself once its end has been told.
 
 Each watch has its own settings: "Finishes", "Needs my answer", "Hits an error",
-"Gets stuck", "Stuck after nothing for", "On this computer", "On my phone",
+"Gets stuck", "Call it stuck after", "On this computer", "On my phone",
 "What my phone says", "Quiet hours", "From, to" and "How often it looks". Agent
 Voice carries them out. When the person asks to change one, for example "only
 wake me on errors for that one", use `settings_propose` with `item` set to the

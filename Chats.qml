@@ -539,7 +539,7 @@ Item {
   property string sendState: ""
   property string sendNote: ""
   property string pendingText: ""
-  property double pendingAt: 0
+  property string pendingId: ""
   property string pendingTo: ""
   property int pendingBase: -1
   // After a new chat's first message: whose new chat to open once saved.
@@ -663,15 +663,18 @@ Item {
     view.sendNote = ""
     view.pendingText = t
     view.pendingTo = view.to
+    var id = ""
+    for (var i = 0; i < 16; i++) id += "0123456789abcdef"[Math.floor(Math.random() * 16)]
+    view.pendingId = id
+    var command = ["agentvoice", "type", view.to, "--line", "--id", id]
     if (view.newOpen) {
       view.newFor = view.to
       view.newBefore = view.currentOf(view.to)
-      sender.queue([["agentvoice", "chats", "new", view.to],
-                    ["agentvoice", "type", view.to, "--line"]])
+      sender.queue([["agentvoice", "chats", "new", view.to], command])
     } else if (view.savedChatOpen) {
-      sender.queue([["agentvoice", "type", view.to, "--line", "--chat", view.chat.id]])
+      sender.queue([command.concat(["--chat", view.chat.id])])
     } else {
-      sender.queue([["agentvoice", "type", view.to, "--line"]])
+      sender.queue([command])
     }
   }
   function sent() {
@@ -687,7 +690,7 @@ Item {
   }
   function typingRefused() {
     var r = view.s.typedRefused
-    if (view.sendState !== "sent" || !r || typeof r.at !== "number" || r.at <= view.pendingAt
+    if (view.sendState !== "sent" || !r || view.pendingId === "" || r.id !== view.pendingId
         || typeof r.text !== "string" || r.text === "") return
     var draft = composerField.draft()
     composerField.setDraft(view.pendingText + (draft === "" ? "" : "\n" + draft))
@@ -744,7 +747,6 @@ Item {
       sender.launched = false
       sender.err = ""
       sender.pending = step[1] === "type" ? view.pendingText.replace(/[\r\n]+/g, " ") + "\n" : ""
-      if (step[1] === "type") view.pendingAt = Date.now() / 1000
       sender.command = step
       sender.running = true
     }

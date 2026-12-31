@@ -23,6 +23,7 @@ INTERRUPTED = "was stopped before it finished"
 LOST = "ended without finishing"
 UNKNOWN = "stopped; can't tell how"
 ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+TAIL_MAX = 4194304
 
 
 def claude_home():
@@ -72,8 +73,25 @@ def local_command(r):
         ("<command-name>", "<local-command-"))
 
 
+def codex_event(row):
+    if row["type"] != "event_msg":
+        return None, None
+    payload = row["payload"]
+    turn = payload.get("turn_id") or ""
+    event = payload["type"]
+    if event == "task_started":
+        return turn, "busy"
+    if event == "turn_aborted":
+        return turn, INTERRUPTED
+    if event == "task_complete":
+        err = payload.get("error")
+        return turn, DONE if err is None else (
+            LIMIT if err.get("codex_error_info") == "usage_limit_exceeded" else ERROR)
+    return None, None
+
+
 @lru_cache(maxsize=256)
-def tail(path, mark, codex):
+def tail(path, mark, codex, *, progress=False):
     size = mark[2]
     with path.open("rb") as f:
         length = 65536
@@ -82,31 +100,25 @@ def tail(path, mark, codex):
             f.seek(offset)
             data = f.read(length)
             if offset:
-                data = data.partition(b"\n")[2]
+                _, newline, data = data.partition(b"\n")
+                if progress and not newline and length >= TAIL_MAX:
+                    raise ValueError
             # A last line still being written, or cut short by a crash.
             whole = data.rfind(b"\n") + 1
+            end = f.tell() - len(data) + whole
             # Whether something that may have begun a turn follows the last
             # record judged: a line cut short, or one passed over.
             cut, data = whole < len(data), data[:whole]
             # A command that printed its own output ran here: it began no turn.
             command = hidden = False
-            title, rows, result = "", [], None
+            title, rows, result, turn = "", [], None, ""
             for line in data.splitlines():
                 r = json.loads(line)
                 kind = r["type"]
                 if codex:
-                    if kind != "event_msg":
-                        continue
-                    payload = r["payload"]
-                    event = payload["type"]
-                    if event == "task_started":
-                        result = "busy"
-                    elif event == "turn_aborted":
-                        result = INTERRUPTED
-                    elif event == "task_complete":
-                        err = payload.get("error")
-                        result = DONE if err is None else (
-                            LIMIT if err.get("codex_error_info") == "usage_limit_exceeded" else ERROR)
+                    current, event = codex_event(r)
+                    if event:
+                        turn, result = current, event
                 elif not r.get("isSidechain"):
                     if kind == "custom-title":
                         title = plain_label(r["customTitle"])
@@ -123,7 +135,7 @@ def tail(path, mark, codex):
                             kind == "system" and r.get("subtype") == "turn_duration"):
                         rows.append(r)
                         command = hidden = False
-            if not offset or length >= 4194304 or result or len(rows) >= 2:
+            if not offset or length >= TAIL_MAX or result or len(rows) >= 2:
                 break
             length *= 2
     if list(mark) != signature(path):
@@ -132,7 +144,8 @@ def tail(path, mark, codex):
     # window, with more before it, is a turn still under way.
     if codex and result is None and offset:
         result = "busy"
-    return title, result if codex else outcome(rows), cut or command or hidden
+    report = title, result if codex else outcome(rows), cut or command or hidden
+    return (*report, (end, turn)) if progress else report
 
 
 def summary(path, codex=False):
@@ -170,7 +183,14 @@ def desktop(path):
 def connect():
     db = codex_home() / "state_5.sqlite"
     # With no write-ahead log beside it, a read-only open would create one.
-    how = "?mode=ro" if Path(str(db) + "-wal").exists() else "?mode=ro&immutable=1"
+    wal = db.with_name(db.name + "-wal")
+    try:
+        wal.stat()
+        how = "?mode=ro"
+    except FileNotFoundError:
+        if wal.is_symlink():
+            raise
+        how = "?mode=ro&immutable=1"
     return sqlite3.connect(db.as_uri() + how, uri=True, timeout=.5)
 
 
@@ -291,6 +311,7 @@ def places_in(path, seen, codex=False):
                 at += len(part)
             if digest.digest() == old[1]:
                 found = set(old[2])
+                seen.folders |= found
             else:
                 at, digest = 0, hashlib.sha256()        # written anew
                 f.seek(0)
@@ -318,7 +339,8 @@ def places_in(path, seen, codex=False):
 def place_of(line, codex):
     """The folder one line says it was written in, None when it is of a kind that
     doesn't say. A folder named inside what was said or done there is no such name."""
-    r = json.loads(line, object_pairs_hook=once if line.count(b"cwd") > 1 or b"\\u" in line else None)
+    check_pairs = line.count(b"cwd") > 1 or line.count(b'"type"') > 1 or b"\\u" in line
+    r = json.loads(line, object_pairs_hook=once if check_pairs else None)
     if not isinstance(r, dict) or not isinstance(r.get("type"), str):
         raise Unknown
     says = r["type"] in ("user", "assistant")
@@ -468,8 +490,8 @@ def helpers(folder, seen):
     for e in there(folder):
         if seen.tried(is_folder, e):
             seen.tried(helpers, e.path, seen)
-        elif e.name.endswith(".jsonl"):
-            seen.tried(places_in, e.path, seen)
+        elif e.name.endswith(".jsonl") and not seen.tried(places_in, e.path, seen):
+            seen.sure = False
 
 
 def codex_where(t, seen, evidence):
@@ -669,9 +691,51 @@ def sessions():
 
 def prepare(t):
     if t["program"] == "codex":
-        _, result, mark, _ = summary(Path(t["record"]), True)
-        if result and result != "busy":
+        path = Path(t["record"])
+        mark = signature(path)
+        if mark is None:
+            raise ValueError
+        _, result, _, (end, turn) = tail(path, tuple(mark), True, progress=True)
+        if result == "busy":
+            t["codex"] = [*mark[:2], end, turn]
+        elif result:
             t["already"] = mark
+
+
+def codex_progress(path, mark, cursor):
+    """Read appended records in order and stop at the watched turn's ending."""
+    dev, ino, pos, turn = cursor
+    if [dev, ino] != mark[:2] or pos > mark[2]:
+        raise Pause("the thread record changed")
+    with path.open("rb") as f:
+        f.seek(pos)
+        data = f.read(min(TAIL_MAX, mark[2] - pos))
+        while len(data) == TAIL_MAX and data.find(b"\n") in (-1, TAIL_MAX - 1):
+            # Skip an oversized record only once its newline is written.
+            part = data
+            while part and not part.endswith(b"\n") and f.tell() < mark[2]:
+                part = f.readline(min(TAIL_MAX, mark[2] - f.tell()))
+            if not part.endswith(b"\n"):
+                data = b""
+                break
+            pos = f.tell()
+            data = f.read(min(TAIL_MAX, mark[2] - pos))
+    if signature(path) != mark:
+        raise ValueError
+    whole = data.rfind(b"\n") + 1
+    for line in data[:whole].split(b"\n")[:-1]:
+        current, result = codex_event(json.loads(line))
+        # A new start without the old turn's ending is an unknown outcome.
+        if result == "busy" and turn is not None and (not turn or current != turn):
+            return LOST, [dev, ino, pos, None]
+        pos += len(line) + 1
+        if result == "busy":
+            turn = current
+        elif result and turn is not None and (not turn or not current or turn == current):
+            return result, [dev, ino, pos, None]
+    caught_up = len(data) < TAIL_MAX or pos == mark[2]
+    result = "busy" if caught_up and turn is not None else None
+    return result, [dev, ino, pos, turn]
 
 
 def held(sid):
@@ -704,14 +768,26 @@ def codex(world, item, m):
     (_, path, _, _), = threads(t["id"])
     if str(path) != t["record"]:
         raise Pause("the thread record changed")
-    _, result, mark, _ = summary(path, True)
-    if not result:
+    mark = signature(path)
+    if mark is None:
         raise ValueError
+    cursor = m.get("codex", t.get("codex"))
+    m["over"] = False
+    if cursor is not None:
+        result, m["codex"] = codex_progress(path, mark, cursor)
+        if result is None:
+            return None
+    else:
+        _, result, _, (end, turn) = tail(path, tuple(mark), True, progress=True)
+        if not result:
+            raise ValueError
+        m["codex"] = [*mark[:2], end, turn if result == "busy" else None]
     if result != "busy":
+        for key in ("alive", "free", "changed", "signature"):
+            m.pop(key, None)
         return ending(result, mark == t.get("already"))
     # "Lost" only for a writer this watch has seen: a Codex that keeps no
     # lock of this name must not read as dead.
-    m["over"] = False
     if held(t["id"]):
         m["alive"] = True
         m.pop("free", None)

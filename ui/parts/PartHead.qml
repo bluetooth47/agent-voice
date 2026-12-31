@@ -116,12 +116,14 @@ Item {
       id: undo
       objectName: "undo:" + head.slot.key
       visible: mark.said !== "" && head.slot.board.canUndo
+      enabled: head.slot.board.canAct
+      opacity: enabled ? 1 : 0.55
       lit: true
       font.pixelSize: Style.font.bodySmall
       font.family: head.s.fontFamily
       color: head.s.accent
-      text: "Undo"
-      accessibleName: "Undo: " + head.label + ". " + mark.said
+      text: head.slot.board.out !== null ? "Undo (waiting…)" : "Undo"
+      accessibleName: text + ": " + head.label + ". " + mark.said
       foreground: head.s.foreground
       accent: head.s.accent
       onActivated: head.slot.board.undo(head.slot.item, head.slot.key)

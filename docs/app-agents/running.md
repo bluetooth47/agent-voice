@@ -21,6 +21,9 @@ page), and perhaps skills of its own. The exact format is in
 is a full one. Agents of the first format
 ([manifest.schema.json](manifest.schema.json)) still work, with no settings of their own.
 
+To give Visualizer your design skill, name it under `skills` in its
+`manifest.json` and approve Visualizer again.
+
 - `agentvoice app check FOLDER` says what is wrong with one, what is worth knowing and
   what each of its settings comes to.
 - `agentvoice app draw FOLDER` draws its page, `--show` in a window. Nothing there is saved.

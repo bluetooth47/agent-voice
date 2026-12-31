@@ -620,7 +620,7 @@ def _instruction_write(target: str) -> bool:
         written = Path(os.path.normpath(os.path.abspath(os.path.expanduser(target))))
     except (OSError, ValueError, RuntimeError):
         return True
-    for p in (written, _resolved(target)):
+    for p in (written, *_ends(target)):
         parts = p.parts
         for i in range(1, len(parts)):
             if parts[i].casefold() not in _INSTRUCTION_NAMES:
@@ -870,17 +870,17 @@ def orders_write(tool_name: str, tool_input) -> str:
         if any(f in tool_input for f in SHELL_FIELDS):
             return "this file tool's input also carries a command"
         try:
-            r = _resolved(target)
-            if any(_under(r, d) for d in _orders_dirs() + [_tool_key()]):
-                if any(_under(r, d) for d in _audit_files()):
+            ends = _ends(target)
+            if any(_under(r, d) for r in ends for d in _orders_dirs() + [_tool_key()]):
+                if any(_under(r, d) for r in ends for d in _audit_files()):
                     return f"this changes the audit log, the record of what agents did ({target})"
                 return f"this changes what the agents are told ({target})"
             if _instruction_write(target):
                 return ("this writes instructions an application agent's program reads, "
                         f"where it starts ({target})")
-            if any(_under(r, d) for d in _card_dirs()):
+            if any(_under(r, d) for r in ends for d in _card_dirs()):
                 return f"this changes what answers approval cards ({target})"
-            if any(_under(r, d) for d in _crew_dirs()):
+            if any(_under(r, d) for r in ends for d in _crew_dirs()):
                 return f"this reaches what passes work between agents ({target})"
         except (OSError, ValueError, RuntimeError):
             return "this may change what the agents are told"
@@ -909,10 +909,15 @@ def _foreign(path: str) -> bool:
     credential is. Its own folder is told apart by the id this hook was
     started with (argv[2]; the main agent's is "", its folder `main`).
     Anything directly in agents/ that is not its own -- the trash, another
-    id, the folder itself -- counts as another's. Unsure means foreign.
+    id, the folder itself -- counts as another's. Either reading of the path
+    (_ends) counts. Unsure means foreign.
     """
+    return any(_foreign_end(p) for p in _ends(path))
+
+
+def _foreign_end(p: Path) -> bool:
+    """_foreign, for one resolved reading of a path."""
     try:
-        p = _resolved(path)
         me = _named() or "main"
         # The Claude plugin folders hold copies of each agent's skills
         # (Phase 13), named "<id>-<hash>": another agent's copy is as
@@ -948,9 +953,7 @@ def _saved_chat(path: str) -> bool:
     would be every agent's, whatever that scope says, so below Trusted it is
     asked about, as another agent's folder is. Unsure means yes."""
     try:
-        p = _resolved(path)
-        root = (DATA_DIR / "chats").resolve()
-        return p == root or root in p.parents
+        return any(_under(p, DATA_DIR / "chats") for p in _ends(path))
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1076,8 +1079,9 @@ def _transcript(path: str, stores: list[Path] | None = None) -> bool:
     """True when `path`, resolved, is one of the agent programs' own records
     of conversations or inside one (_transcript_stores). Unsure means yes."""
     try:
-        p = _resolved(path)
-        return any(_under(p, d) for d in (_transcript_stores() if stores is None else stores))
+        ends = _ends(path)
+        return any(_under(p, d) for d in (_transcript_stores() if stores is None else stores)
+                   for p in ends)
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1444,8 +1448,7 @@ def _trash_command(cmd: str, cwd=None) -> str:
             raise _Unjudged("its `cd`s name too many folders to judge")
     for word, folder in words:
         for got in (_shell_expand(folder, bases) if folder else bases):
-            at = os.path.normpath(os.path.join(got, ".trash"))
-            if _in_trash(at):
+            if any(_in_trash(at) for at in _forms(os.path.join(got, ".trash"))):
                 return word[:120]
     return ""
 
@@ -1627,7 +1630,8 @@ def _in_folder(form: str, folder: Path) -> bool:
     try:
         written = Path(os.path.normpath(os.path.join(os.getcwd(), form)))
         tidy = Path(os.path.normpath(folder))
-        return written == tidy or tidy in written.parents or _under(_resolved(form), folder)
+        return written == tidy or tidy in written.parents \
+            or any(_under(_resolved(f), folder) for f in _forms(form))
     except (OSError, ValueError, RuntimeError):
         return True
 
@@ -1657,7 +1661,11 @@ def _store_words(cmd: str, cwd) -> set[str]:
         try:
             bases = list(_here(cwd))
             for m in _CD.finditer(bare):
-                grown = [os.path.normpath(t) for t in _shell_expand(m.group(1), bases)]
+                grown = []
+                for t in _shell_expand(m.group(1), bases):
+                    # As a shell follows it (the link first), and tidied.
+                    grown += [t, os.path.normpath(t)] if ".." in t.split("/") \
+                        else [os.path.normpath(t)]
                 bases = list(dict.fromkeys(bases + grown))
                 if len(bases) > _EXPAND_MOST:
                     raise _Unjudged("its `cd`s name too many folders to judge")
@@ -2892,13 +2900,17 @@ INSTRUCTION_ENDINGS = (".instructions.md",)
 
 def _many_names(target: str) -> bool:
     """True when `target`, links followed, is a file with more than one
-    name (a hard link), or is there and cannot be examined."""
-    try:
-        return os.stat(_resolved(target)).st_nlink > 1
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        return True
+    name (a hard link), or is there and cannot be examined, in either
+    reading (_ends)."""
+    for p in _ends(target):
+        try:
+            if os.stat(p).st_nlink > 1:
+                return True
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return True
+    return False
 
 
 def _instruction_target(target) -> str:
@@ -2910,7 +2922,7 @@ def _instruction_target(target) -> str:
         if not isinstance(target, str) or not target or "\0" in target:
             return "the file it would write is not plain"
         written = Path(os.path.normpath(os.path.expanduser(target)))
-        for p in (written, _resolved(target)):
+        for p in (written, *_ends(target)):
             hit = next((seg for seg in p.parts
                         if seg.casefold() in _INSTRUCTION_WRITES_FOLDED
                         or seg.casefold().endswith(INSTRUCTION_ENDINGS)), "")
@@ -3090,8 +3102,8 @@ EXCLUDED = "excluded"
 
 def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why this call by an application agent with excluded paths is refused
-    (G1 item 5); "" when its manifest has none or exclusions.judge allows
-    the call. `gate` is the passed gate (its spec is the approved manifest
+    (G1 item 5); "" when neither it nor the application agent that asked it
+    has any, or exclusions.judge allows the call under each of theirs. `gate` is the passed gate (its spec is the approved manifest
     as read for the fingerprint, so `excludedPaths` and `ignoreFile` are the
     approved ones); `cwd` is the folder the tool runs in as Claude Code
     reports it in the hook's input. A relative path or search root is
@@ -3109,16 +3121,11 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         if not isinstance(spec, dict):
             return ("who this application agent is cannot be read, so its excluded paths "
                     "cannot be applied")
-        on = spec.get("excludedPaths")
-        if on is False:
-            return ""
-        if on is not True:
-            return "whether this application agent has excluded paths cannot be read"
-        ignore = spec.get("ignoreFile")
-        if not isinstance(ignore, str) or "\0" in ignore or (
-                ignore and not ignore.startswith("/")):
-            return "this application agent's ignore file is not a plain absolute path"
         _as_the_module()
+        import apprules
+        held, why = apprules.exclusion_specs(gate.cfg, spec, gate.caller)
+        if why or not held:
+            return why
         import exclusions
         if not isinstance(tool_name, str) or tool_name not in exclusions.JUDGED_TOOLS:
             shown = str(tool_name)[:80]
@@ -3130,18 +3137,15 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             if not isinstance(cwd, str) or not cwd.startswith("/") or "\0" in cwd:
                 return "the folder this tool runs in is not a plain absolute path"
             here.append(cwd)
-        if ignore and spec.get("ignoreSha"):
-            # Format 2 approves the ignore file's bytes, so the matcher takes
-            # no others.
-            ignore = exclusions.Approved(ignore, spec["ignoreSha"])
         asks = [(folder, None) for folder in dict.fromkeys(here)]
         if tool_name in exclusions.APP_TOOLS:
             # Agent Voice's own tools: each place one names, judged as a path.
             asks += [(folder, p) for folder in dict.fromkeys(here)
                      for p in _places(tool_name, tool_input)]
-        for folder, place in asks:
-            v = exclusions.judge(tool_name, tool_input, ignore or None, folder) \
-                if place is None else exclusions.judge_path(place, ignore or None, folder)
+        for ignore, folder, place in [(apprules.ignore_of(one), *ask)
+                                      for one in held for ask in asks]:
+            v = exclusions.judge(tool_name, tool_input, ignore, folder) \
+                if place is None else exclusions.judge_path(place, ignore, folder)
             if not isinstance(v, exclusions.Verdict):
                 return "the excluded-paths check gave no answer, so nothing was read"
             if v.allowed is True:
@@ -3248,6 +3252,37 @@ def _openable(tool_name, tool_input, cwd) -> bool:
     return isinstance(target, str) and all(apprules.openable(target, f) for f in _here(cwd))
 
 
+def _changes_off(tool_name, spec) -> str:
+    """The switch over an application agent's file changes (`changes.allow`)."""
+    if tool_name in PATH_SCOPED and spec.get("page") is not None:
+        import appsettings
+        part = appsettings.does_part(spec["page"], "changes.allow")
+        if part is not None and spec["settings"]["values"].get(part["key"]) is not True:
+            return f"“{part['label']}” is off, so it changes no file"
+    return ""
+
+
+def _rules_unusable(tool_name, gate: AppGate) -> str:
+    """The refusals of rules_refusal that don't depend on the file named. For
+    an agent that must not tell a private file from a missing one they are
+    given before anything looks for the file: given after, a file that is
+    there would be answered with them and a missing one without."""
+    try:
+        import apprules
+        _as_the_module()
+        why = _changes_off(tool_name, gate.spec)
+        if why:
+            return why
+        sets, why = apprules.sets_for(gate.cfg, gate.spec, gate.caller)
+        if not why and any(map(apprules.restricts, sets)):
+            apprules.Judge(sets, apprules.Ctx(gate.spec, "/", tool_name))
+        return why
+    except Exception as e:  # noqa: BLE001 -- a check that cannot judge refuses
+        import apprules
+        return str(e) if isinstance(e, apprules.Refused) \
+            else f"its rules could not be checked ({type(e).__name__})"
+
+
 def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why a rule the person set refuses this call; "" when none does. The
     switch over its file changes (`changes.allow`) is held here too."""
@@ -3257,12 +3292,9 @@ def rules_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         import apprules
         _as_the_module()
         spec = gate.spec
-        settings = spec["settings"]
-        if tool_name in PATH_SCOPED and spec.get("page") is not None:
-            import appsettings
-            part = appsettings.does_part(spec["page"], "changes.allow")
-            if part is not None and settings["values"].get(part["key"]) is not True:
-                return f"“{part['label']}” is off, so it changes no file"
+        why = _changes_off(tool_name, spec)
+        if why:
+            return why
         kind = _RULE_KINDS.get(tool_name)
         commands = _shell_commands(tool_name, tool_input) if kind is None else None
         if kind is None and not commands:
@@ -3468,6 +3500,20 @@ _RUNS_CODE = re.compile(r"(?:ba|da|z|k|fi|a)?sh|eval|source|xargs|ssh|su|awk|(?:
                         r"lua|php)[\d.]*")
 
 
+_STANDARD_STREAM = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/\d+)")
+
+
+def _roundabout(word: str, at: str) -> bool:
+    """Whether a word of a command that the rules couldn't judge may be a way
+    round them: a path through a link and `..`, or through a process's own
+    handles. Not one of the standard streams, not a word with no folder in it,
+    and not one with a name too long for any file to have."""
+    import apprules
+    return ("/" in word or bool(apprules._HANDLES.search(at))) \
+        and not _STANDARD_STREAM.fullmatch(at) \
+        and all(len(name.encode("utf-8", "replace")) <= 255 for name in at.split("/"))
+
+
 def _listed_command(cmd: str, cwd, never: list[str]) -> str:
     """Why this shell command names a listed place, "" when none is seen to: a
     reading of its words, as every check of a command here is. One that hides
@@ -3533,7 +3579,7 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
                     continue
                 for at in places:
                     why = judge("list", [at])
-                    if why in (apprules.LISTED, apprules.SLOW):
+                    if why and (why in (apprules.LISTED, apprules.SLOW) or _roundabout(alt, at)):
                         return f"{why} ({one[:120]})"
     return ""
 
@@ -4154,7 +4200,7 @@ def plugin_copy_write_refusal(tool_name, tool_input, gate: AppGate, cwd=None) ->
                 path = os.path.join(cwd or os.getcwd(), path)
             written = Path(os.path.abspath(path))
             if (written == plugins or plugins in written.parents or _under(written, plugins)
-                    or _under(_resolved(path), plugins)):
+                    or any(_under(p, plugins) for p in _ends(path))):
                 return f"this writes where its skills are copied ({target[:120]})"
         except (OSError, ValueError, RuntimeError, TypeError):
             return "where this call writes cannot be told"
@@ -4273,12 +4319,12 @@ def _inside(path: str, root: Path | None) -> bool:
     miss exactly that: `exists()` follows links, so a link whose target was
     not there yet counted as "does not exist", and `notes.txt ->
     ~/.config/systemd/user/evil.service` was judged to be inside the project.
+    Both readings of the path (_ends) have to be inside.
     """
     if not path or root is None:
         return False
     try:
-        p = Path(path).expanduser().resolve()
-        return p == root or root in p.parents
+        return all(p == root or root in p.parents for p in _ends(path))
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -4290,6 +4336,36 @@ def _resolved(path: str) -> Path:
         return Path(path).expanduser().resolve()
     except (OSError, RuntimeError, ValueError):
         return Path("/.ssh/unparseable")
+
+
+def _ends(path: str) -> list[Path]:
+    """Where `path` leads, read both ways: links followed before `..`, as
+    the kernel does, and `..` taken out of the text first, as Claude Code
+    does before it opens a file. They differ for `link/../name`, where
+    `link` leads to a folder elsewhere: judged only the first way, `name`
+    could be a link to a private key and be read with no card. A guard
+    takes either as enough to ask; "inside" needs both. One entry when the
+    path has no `..`. _forms is the same for a place whose `~` is already
+    expanded, unresolved.
+
+    A relative path is judged from this process's folder and from the one
+    Claude Code says the tool runs in (_CWD_SEEN): the two differ when that
+    folder is gone and the hook is started somewhere else."""
+    ends = [_resolved(path)]
+    try:
+        full = os.path.expanduser(path)
+        if not os.path.isabs(full):
+            full = os.path.join(os.getcwd(), full)
+            for folder in _here(_CWD_SEEN)[1:]:
+                there = os.path.join(folder, os.path.expanduser(path))
+                ends.append(_resolved(there))
+                if ".." in there.split("/"):
+                    ends.append(_resolved(os.path.normpath(there)))
+        if ".." in full.split("/"):
+            ends.append(_resolved(os.path.normpath(full)))
+    except (OSError, RuntimeError, ValueError):
+        ends.append(Path("/.ssh/unparseable"))
+    return list(dict.fromkeys(ends))
 
 
 def _edit_target(tool_name: str, tool_input: dict) -> str:
@@ -4325,16 +4401,18 @@ def _key_path(path: str) -> bool:
     try:
         key = _tool_key()
         written = Path(os.path.normpath(os.path.abspath(os.path.expanduser(path))))
-        return written == Path(os.path.normpath(key)) or _under(_resolved(path), key)
+        return written == Path(os.path.normpath(key)) or any(_under(p, key) for p in _ends(path))
     except (OSError, ValueError, RuntimeError):
         return True
 
 
 def _is_secret(path: str) -> bool:
     """True when reading `path` is worth a question however read-only it is."""
-    if _key_path(path):
-        return True
-    p = _resolved(path)
+    return _key_path(path) or any(_secret_end(p) for p in _ends(path))
+
+
+def _secret_end(p: Path) -> bool:
+    """_is_secret, for one resolved reading of a path (_ends)."""
     text = str(p) + "/"
     if any(frag in text for frag in SECRETS):
         return True
@@ -4893,6 +4971,10 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         why = tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
         if why:
             return _not_given_denial(why)
+        if hides:
+            why = _rules_unusable(tool_name, gate)
+            if why:
+                return _ruled_denial(why)
         if hides and (trash_why or store or not _openable(tool_name, tool_input, cwd)):
             # Not there, a folder, or not to be told: Claude Code would answer by
             # naming or opening a neighbour. The same words as for a private file.
@@ -5180,7 +5262,8 @@ def decide(tool_name: str, tool_input: dict, session: str = "",
         return _by("level", ("allow", ""))
     if level == "edits" and tool_name in PATH_SCOPED:
         target = _edit_target(tool_name, tool_input)
-        if target and _inside(target, root) and not _sensitive(_resolved(target)):
+        if target and _inside(target, root) \
+                and not any(_sensitive(p) for p in _ends(target)):
             return _by("level", ("allow", ""))
         # An application agent has no project folder: its declared edit
         # paths are its "edits" scope (G1 item 4), approved by the person on
@@ -5215,6 +5298,7 @@ def _no_longer(tool_name, tool_input) -> str:
             or private_store_check(tool_name, tool_input, cwd)[1]
             or _page_only(tool_name, tool_input)
             or tool_name_refusal(tool_name, gate) or skill_refusal(tool_name, tool_input, gate)
+            or (_rules_unusable(tool_name, gate) if _hides(tool_name, gate) else "")
             or ("" if not _hides(tool_name, gate) or _openable(tool_name, tool_input, cwd)
                 else _hidden_denial()[1])
             or exclusion_refusal(tool_name, tool_input, gate, cwd)

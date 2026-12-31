@@ -2,10 +2,15 @@
 example (the app agents v2 contract, section 8), and after every command."""
 from __future__ import annotations
 
+import fcntl
 import io
 import json
+import os
 import re
 import shutil
+import signal
+import sys
+import time
 
 import appreport
 import appsettings
@@ -363,7 +368,7 @@ def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypa
     hold_everything(monkeypatch)
     ready(world, "file-agent")
     ready(world, "watcher")
-    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "you")
+    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "=person")
 
     class Service:
         def status(self, agent_id):
@@ -660,6 +665,37 @@ def test_one_that_gives_no_answer_is_not_asked_every_time(claude, monkeypatch):
     claude.exe.write_text("#!/bin/sh\nexec sleep 20\n")
     monkeypatch.setattr(appreport, "VERSION_WAIT_S", 0.2)
     assert REAL_VERSION() == ""
+
+
+def test_a_version_probe_timeout_stops_the_wrappers_child(claude, tmp_path, monkeypatch):
+    lock = tmp_path / "probe.lock"
+    ready = tmp_path / "probe.pid"
+    claude.exe.write_text(f"""#!{sys.executable}
+import fcntl, os, time
+child = os.fork()
+if child:
+    os.waitpid(child, 0)
+else:
+    with open({str(lock)!r}, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        with open({str(ready)!r}, "w") as pid:
+            pid.write(str(os.getpid()))
+        time.sleep(10)
+""")
+    monkeypatch.setattr(appreport, "VERSION_WAIT_S", 0.75)
+    assert REAL_VERSION() == ""
+    assert ready.is_file(), "the test wrapper never started its child"
+    deadline = time.monotonic() + 1
+    with lock.open("a") as handle:
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    os.kill(int(ready.read_text()), signal.SIGKILL)
+                    pytest.fail("the version probe's child still holds the lock")
+                time.sleep(0.01)
 
 
 def test_the_first_use_installer_is_never_run(claude, tmp_path):

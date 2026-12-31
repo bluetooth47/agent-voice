@@ -394,13 +394,19 @@ def test_on_a_new_page_a_rule_keeps_its_value_and_the_rest_only_when_the_same(wo
 def test_updated_approval_replaces_only_misfits(world, was, minimum, maximum, default, looser):
     ready(world, "file-agent")
     assert ask(world, "file-agent", "set", rev=1, confirm=True,
-               values={"limit": was, "answers": 9, "folderMap": False})["ok"]
+               values={"limit": was, "answers": 9, "folderMap": False, "neverTouch": ["~/taxes"]})["ok"]
     put(world, "file-agent", page=_page(lambda p, s: (
         p["limit"].update(min=minimum, max=maximum, default=default),
         p["answers"].update(part="number", max=5))))
-    report = runtime.Config().app_report(page=True)["agents"][0]
+    cfg = runtime.Config()
+    report = cfg.app_report(page=True)["agents"][0]
     assert {r["key"]: r["now"] for r in report["choiceDefaults"]} == {
         "limit": default, "answers": 3}
+    assert report["choicePreview"] == {
+        "neverTouch": ["~/taxes"], "lookIn": ["~"], "depth": "inside",
+        "limit": default, "answers": 3, "folderMap": False}
+    assert report["choices"]["values"] == {} and not report["ready"]["ok"]
+    assert "choicePreview" not in cfg.app_report()["agents"][0]
     got = ask(world, "file-agent", "start")
     if looser:
         assert got["code"] == "loosens" and got["loosens"][0]["now"] == default
@@ -685,9 +691,9 @@ def test_a_watch_starts_on_the_pages_defaults_named_by_agent_voice(world, watche
     assert watcher["values"]["stuckAfter"] == 10 and watcher["values"]["phoneText"] == "that"
     shape = json.loads((V2 / "watches.json").read_text())
     saved = raw(world, "watcher", "watches.json")
-    assert set(saved) == set(shape) and set(saved["items"][0]) == set(shape["items"][0])
+    assert set(saved) == set(shape) and set(saved["items"][0]) == set(shape["items"][0]) | {"caller"}
     long, _ = appsettings.add_item("watcher", "session", {
-        "program": "claude", "id": "1", "title": "<b>a\u202e\n" + "x" * 200}, "you")
+        "program": "claude", "id": "1", "title": "<b>a\u202e\n" + "x" * 200}, "=person")
     assert len(long["label"]) <= 80 and "<" not in long["label"] and "\n" not in long["label"]
     assert "title" not in long["target"]
 
@@ -720,22 +726,66 @@ def test_a_stopped_watch_is_gone_after_ten_minutes(world, watcher, monkeypatch):
 
 
 def test_who_may_stop_a_watch_and_what_may_be_watched(world, watcher):
-    assert appsettings.stop_item("watcher", watcher["id"], by="hazel")
-    assert appsettings.stop_item("watcher", watcher["id"], by="theo") == ""
+    assert appsettings.stop_item("watcher", watcher["id"], caller="hazel")
+    assert appsettings.stop_item("watcher", watcher["id"], caller="theo") == ""
     put(world, "watcher", watches={"kinds": ["file"], "pictures": False})
     approve(world, "watcher")
-    assert appsettings.add_item("watcher", "window", {"class": "x"}, "you")[0] is None
+    assert appsettings.add_item("watcher", "window", {"class": "x"}, "=person")[0] is None
     assert ask(world, "watcher", "start")["ok"]
-    assert appsettings.add_item("file-agent", "file", {"path": "/x"}, "you")[0] is None
+    assert appsettings.add_item("file-agent", "file", {"path": "/x"}, "=person")[0] is None
     for bad in ({"path": "x" * 5000}, "x", None):
-        assert appsettings.add_item("watcher", "file", bad, "you")[0] is None
-    assert appsettings.add_item("watcher", "file", {"path": "/x"}, "=person")[0] is None
+        assert appsettings.add_item("watcher", "file", bad, "=person")[0] is None
+
+
+@pytest.mark.parametrize("caller", ["you", "notes-helper+", None])
+def test_a_watch_rejects_a_reserved_or_unreadable_caller(world, watcher, caller):
+    assert appsettings.add_item("watcher", "file", {"path": "/x"}, caller) == (
+        None, "who asked could not be read")
+
+
+@pytest.mark.parametrize("caller", ["notes-helper+theo", "theo+", None])
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_bad_caller_in_a_sealed_watch_makes_the_list_unreadable(world, watcher, caller, stopped):
+    item = {**watcher, "caller": caller}
+    appsettings._save_items("watcher", [] if stopped else [item],
+                            [{"item": item, "at": appsettings._now()}] if stopped else [])
+    got = appsettings.items("watcher")
+    assert got.state == "unreadable" and got.items == [] and got.stopped == []
+
+
+def test_a_watch_keeps_its_origin_through_changes_start_and_undo(world, watcher):
+    word = "notes-helper+theo"
+    item, why = appsettings.add_item("watcher", "file", {"path": "/x/out"}, word)
+    assert why == "" and item["by"] == "notes-helper"
+    stop = ask(world, "watcher", "stop", item=item["id"], rev=item["rev"])
+    assert stop["ok"]
+    back = appsettings.change("watcher", json.dumps(stop["undo"]).encode(), "page")
+    assert back["ok"]
+    edit = ask(world, "watcher", "set", item=item["id"], rev=back["rev"], values={"quietOn": True})
+    assert edit["ok"]
+    assert appsettings.change("watcher", json.dumps(edit["undo"]).encode(), "page")["ok"]
+    assert ask(world, "watcher", "start")["ok"]
+    assert appsettings.items("watcher").items[-1]["caller"] == word
 
 
 def test_at_most_thirty_two(world, watcher):
     for i in range(31):
-        assert appsettings.add_item("watcher", "file", {"path": f"/{i}"}, "you")[1] == ""
-    assert "stop one first" in appsettings.add_item("watcher", "file", {"path": "/z"}, "you")[1]
+        assert appsettings.add_item("watcher", "file", {"path": f"/{i}"}, "=person")[1] == ""
+    assert "stop one first" in appsettings.add_item("watcher", "file", {"path": "/z"}, "=person")[1]
+    assert appsettings.add_item("watcher", "file", {"path": "/z"}, "hazel") == (
+        None, "this watch could not be saved")
+
+
+def test_only_the_person_is_told_when_the_watch_file_is_full(world, watcher, monkeypatch):
+    def full(*args):
+        raise appsettings._TooBig
+
+    monkeypatch.setattr(appsettings, "_save_items", full)
+    target = {"path": "/x"}
+    assert appsettings.add_item("watcher", "file", target, "=person") == (
+        None, "its list of watches is full")
+    assert appsettings.add_item("watcher", "file", target, "theo") == (
+        None, "this watch could not be saved")
 
 
 def test_an_unreadable_list_watches_nothing_and_the_agent_still_starts(world, watcher):
@@ -745,7 +795,7 @@ def test_an_unreadable_list_watches_nothing_and_the_agent_still_starts(world, wa
     path(world, "watcher", "watches.json").write_text(json.dumps(d))
     got = appsettings.items("watcher")
     assert got.state == "unreadable" and got.items == []
-    assert appsettings.add_item("watcher", "file", {"path": "/x"}, "you")[0] is None
+    assert appsettings.add_item("watcher", "file", {"path": "/x"}, "=person")[0] is None
     assert appsettings.stop_item("watcher", watcher["id"])
     assert ask(world, "watcher", "stop", item=watcher["id"], rev=1)["code"] == "unreadable"
     assert launch(world, "watcher").why == ""
@@ -971,7 +1021,7 @@ def test_too_big_saves_neither_file(world, monkeypatch):
     """Mutation: write the choices before the watches are measured."""
     ready(world, "watcher")
     for i in range(31):
-        appsettings.add_item("watcher", "file", {"path": f"/{i}" + "x" * 3000}, "you")
+        appsettings.add_item("watcher", "file", {"path": f"/{i}" + "x" * 3000}, "=person")
     d = appsettings.items("watcher")
     for i in d.items:
         i["rev"] = 9
@@ -1184,3 +1234,20 @@ def test_save_folder_warning_depends_on_manifest_program(world, program):
     warnings = appsettings.places_worth_saying(a.page, a.manifest["tools"])
     assert any("cover.png" in w and "could not write" in w for w in warnings)
     assert any("agent-visuals" in w and "could not write" in w for w in warnings) == (program != "agy")
+
+
+def test_a_saved_value_is_not_carried_to_another_kind_of_part(world):
+    text = {"part": "text", "key": "theme", "label": "Theme", "default": ""}
+    choice = {"part": "choice", "key": "theme", "label": "Theme", "default": "a",
+              "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
+    ready(world, "file-agent", page=lambda s: s["sections"][0]["parts"].append(dict(text)))
+    assert ask(world, "file-agent", "set", rev=1, values={"theme": "b"})["ok"]
+    def swap(s):
+        parts = s["sections"][0]["parts"]
+        parts[:] = [p for p in parts if p.get("key") != "theme"] + [dict(choice)]
+    put(world, "file-agent", page=swap)
+    got = ask(world, "file-agent", "start")
+    if got.get("code") == "loosens":
+        got = ask(world, "file-agent", "start", confirm=True)
+    assert got["ok"], got
+    assert choices(world, "file-agent").values["theme"] == "a"

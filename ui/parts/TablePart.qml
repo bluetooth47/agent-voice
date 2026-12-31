@@ -147,7 +147,7 @@ Column {
     rowAt: function(i) { var r = part.lineAt(i); return r ? r.button : null }
     after: opener
   }
-  AppText { s: part.slot.s; tone: "dim"; text: part.rows.length === 0 && part.editing < 0 ? "Nothing yet." : part.rows.length >= part.most ? "This table is full: " + part.most + " rows at most." : "" }
+  AppText { s: part.slot.s; tone: "dim"; text: part.rows.length === 0 && part.editing < 0 && !part.slot.board.defaultsOnly ? "Nothing yet." : part.rows.length >= part.most ? "This table is full: " + part.most + " rows at most." : "" }
   AppText {
     objectName: "draft:" + part.slot.key
     s: part.slot.s

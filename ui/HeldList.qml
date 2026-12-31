@@ -218,6 +218,7 @@ Rectangle {
               visible: box.groups.length > 1 && box.grantsOf(group.g.rows, true).length > 0
               text: "Confirm only this"
               accessibleName: "Confirm only what is listed for " + group.g.name
+              color: enabled ? box.s.accent : dim
               enabled: !box.busy && box.s.serviceActive
               foreground: box.s.foreground
               accent: box.s.accent
@@ -230,6 +231,7 @@ Rectangle {
               visible: group.g.rows.some(function(r) { return r.confirm !== true && r.kind !== "files" })
               text: "Read its warning first"
               accessibleName: "Open the switch that lets your agents ask " + group.g.name + ", and its warning"
+              color: box.s.accent
               foreground: box.s.foreground
               accent: box.s.accent
               onActivated: box.s.goTo("appagents", group.g.who, "access")
@@ -241,6 +243,7 @@ Rectangle {
               visible: group.g.rows.some(function(r) { return r.kind === "files" })
               text: "Open its card"
               accessibleName: "Open the card of " + group.g.name + ", where it is approved"
+              color: box.s.accent
               foreground: box.s.foreground
               accent: box.s.accent
               onActivated: box.s.goTo("appagents", group.g.who, "")
@@ -252,6 +255,7 @@ Rectangle {
               visible: group.g.rows.some(function(r) { return r.kind !== "agent" })
               text: box.first ? "Take these away" : "Put it back"
               accessibleName: text + ": " + group.g.name
+              color: enabled ? box.s.accent : dim
               enabled: !box.busy && box.s.serviceActive
               foreground: box.s.foreground
               accent: box.s.accent

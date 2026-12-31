@@ -41,6 +41,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import appagents
+import callerword
 import paths
 
 #: At most this much of a request, or of either saved file.
@@ -976,13 +977,35 @@ class Items:
         self.items, self.stopped = items or [], stopped or []
 
 
+def _caller_by(caller):
+    """A watch's `by` from the whole word for who asked, None for no such word.
+    The agent id "you" and its like never read as the person."""
+    from runtime import APP_RESERVED_IDS
+
+    who = callerword.parse(caller)
+    if who is None or who[0] in APP_RESERVED_IDS and caller != "main":
+        return None
+    return "you" if caller == callerword.PERSON else who[0]
+
+
+def item_caller(item):
+    """The whole word for who a watch is for. One saved before the word was kept
+    tells it only for the person: an agent's may have been for someone else, so
+    None, which no check lets through."""
+    if "caller" in item:
+        return item["caller"]
+    return callerword.PERSON if item["by"] == "you" else None
+
+
 def _good_item(i) -> bool:
     return (isinstance(i, dict)
-            and set(i) == {"id", "rev", "label", "kind", "target", "until", "by", "at", "values"}
+            and set(i) - {"caller"} == {"id", "rev", "label", "kind", "target", "until",
+                                       "by", "at", "values"}
             and isinstance(i["id"], str) and _ITEM.fullmatch(i["id"]) is not None
             and _whole(i["rev"], 1) and i["kind"] in KINDS and isinstance(i["target"], dict)
             and all(isinstance(i[k], str) for k in ("label", "until", "by", "at"))
             and _BY.fullmatch(i["by"]) is not None and isinstance(i["values"], dict)
+            and ("caller" not in i or _caller_by(i["caller"]) == i["by"])
             and set(i["values"]) == {k for k, (p, _) in WATCH_KEYS.items() if p in VALUE_PARTS})
 
 
@@ -1079,7 +1102,7 @@ def _item_defaults(page) -> dict:
             for k, (part, v) in WATCH_KEYS.items() if part in VALUE_PARTS}
 
 
-def add_item(agent_id, kind, target: dict, by):
+def add_item(agent_id, kind, target: dict, caller):
     """(the new watch, "") or (None, why). `target` is what Agent Voice
     resolved, plus two words it may carry for the list and that are not kept
     in it: `title` (a session's or window's own) and `until`. The settings are
@@ -1096,38 +1119,42 @@ def add_item(agent_id, kind, target: dict, by):
                 return None, f"it was not approved to watch a {str(kind)[:20]}"
             if not isinstance(target, dict) or len(_encode(target)) > TARGET_MAX:
                 return None, "what to watch could not be read"
-            if not isinstance(by, str) or not _BY.fullmatch(by):
+            by = _caller_by(caller)
+            if by is None:
                 return None, "who asked could not be read"
             got = items(agent_id)
             if got.state != "ok":
                 return None, f"its list of watches can't be read ({got.why})"
             if len(got.items) >= ITEMS_MAX:
+                if caller != callerword.PERSON:
+                    return None, "this watch could not be saved"
                 return None, f"it already watches {ITEMS_MAX} things; stop one first"
             keep = {k: v for k, v in target.items() if k not in ("title", "until")}
             new = {"id": "w" + secrets.token_hex(4), "rev": 1, "label": _label_of(kind, target),
                    "kind": kind, "target": keep,
                    "until": plain_label(target.get("until") or "") or "Until it finishes",
-                   "by": by, "at": _now(), "values": _item_defaults(ctx.page)}
+                   "by": by, "caller": caller, "at": _now(), "values": _item_defaults(ctx.page)}
             _save_items(agent_id, [*got.items, new], got.stopped)
     except _Busy:
         return None, "its settings are being saved by something else; try again"
     except _TooBig:
-        return None, "its list of watches is full"
+        return None, ("its list of watches is full" if caller == callerword.PERSON
+                      else "this watch could not be saved")
     except Exception as e:  # noqa: BLE001
         return None, f"it could not be saved ({type(e).__name__})"
     _changed(agent_id)
     return new, ""
 
 
-def stop_item(agent_id, item_id, by=None) -> str:
-    """End a watch; "" when it ended. `by`: only one that agent asked for."""
+def stop_item(agent_id, item_id, caller=None) -> str:
+    """End a watch; "" when it ended. With a caller, only their own watch."""
     try:
         with _locked():
             got = items(agent_id)
             if got.state != "ok":
                 return f"its list of watches can't be read ({got.why})"
             one = next((i for i in got.items if i["id"] == item_id), None)
-            if one is None or (by is not None and one["by"] != by):
+            if one is None or (caller is not None and item_caller(one) != caller):
                 return "there is no such watch"
             _stop(agent_id, got, one)
     except _Busy:
@@ -1238,7 +1265,7 @@ class _Ctx:
         from runtime import Config
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
-        self.page_fp, self.approved = "", False
+        self.page_fp, self.approved, self.program = "", False, ""
         self.choices, self.entries, self.notes = NONE, [], None
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
@@ -1254,7 +1281,9 @@ class _Ctx:
             return
         self.page = self.agent.page
         self.page_fp = self.agent.parts.get("settings", "")
-        self.approved = self.cfg._app_spec(agent_id, view) is not None
+        spec = self.cfg._app_spec(agent_id, view)
+        self.approved = spec is not None
+        self.program = (spec or {}).get("agent", "")
         # What the person confirmed says which rules it had, where there is that:
         # the saved entry is anybody's to write.
         import hold
@@ -1378,6 +1407,9 @@ def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict, links=True) 
         why = misfit(part, value, ctx.page, links) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
+        if links and ctx.program == "agy" and part.get("rule") == "paths.only" \
+                and any(os.path.isfile(os.path.expanduser(path)) for path in value):
+            return "Look in takes folders for an agent running on Antigravity."
     return ""
 
 
@@ -1542,7 +1574,17 @@ def accept(agent_id, proposal: dict, loosen: bool) -> dict:
                 return no("loosens", "Letting it do more needs a second yes.")
             got = _set(ctx, req)
             if got.get("code") == "loosens" and loosen is True:
+                marked = {r["key"] for r in now["rows"] if r["loosens"]}
+                if not {r["key"] for r in got["loosens"]} <= marked:
+                    # Never a yes to something the card didn't show as more.
+                    return no("stale", "Saving this would also confirm a change the card doesn't "
+                                       "show. Look at its settings page first.")
                 got = _set(ctx, {**req, "confirm": got["confirm"]})
+            if not got["ok"] and str(got.get("why", "")).startswith(SAVED_BUT):
+                # The change took effect: the card and the agent are told so,
+                # never "nothing was changed".
+                _changed(agent_id)
+                return _yes(req["rev"] + 1, None, got["why"])
     except _Busy:
         return no("busy")
     except _TooBig:
@@ -1583,7 +1625,10 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
     if not values:
         return no("bad-value", "They are set that way already.")
     rows = [_change_row(ctx, parts[k], had.get(k), v) for k, v in values.items()]
+    labels = [p["label"] for p in parts.values()]
     for row in rows:
+        if labels.count(row["label"]) > 1:
+            row["label"] = _which_setting(ctx.page, parts, row["key"])
         gate = parts[row["key"]].get("needs")
         if gate and {**had, **values}.get(gate) is not True:
             row["off"] = parts[gate]["label"]       # saved, and counts for nothing until then
@@ -1615,6 +1660,14 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
             "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
 
 
+def _which_setting(page: Page, parts: dict, key: str) -> str:
+    """A label two settings share, with its section before it, and the key
+    after it where even that does not tell them apart."""
+    said = {k: f"{next((s.get('title', '') for s in page['sections'] if parts[k] in s['parts']), '')}: "
+               f"{p['label']}" for k, p in parts.items()}
+    return f"{said[key]} ({key})" if list(said.values()).count(said[key]) > 1 else said[key]
+
+
 def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
     """For the agent alone, which is told its settings by their labels: the keys
     to propose with, and what each takes. From its own approved settings file."""
@@ -1636,12 +1689,17 @@ def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
 
 def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
     """One setting on a change card, before and after in words."""
+    import hold
     row = {"key": part["key"], "label": part["label"], "was": _place_words(ctx, part, was),
            "now": _place_words(ctx, part, now),
            # A switch that lets it ask others or change files counts too, as it
            # does in `start`: here an agent asks for it, not the person.
-           "loosens": "rule" in part and looser(part["rule"], was, now)
-           or part.get("does") in _GATE_SAID and now is True}
+           # A rule is compared as the record compares it (by name too, not
+           # only by where a link leads now). Files opening by itself and a
+           # phone message that says what happened are the person's to turn on.
+           "loosens": "rule" in part and hold._looser(part["rule"], was, now)
+           or part.get("does") in (*_GATE_SAID, "files.open") and now is True
+           or part["key"] == "phoneText" and now == "what"}
     if part.get("does") == "notes.place" and now != "communal":
         # Another agent will read what this one writes: named in the second question.
         row["loosens"], row["reader"] = True, _reader(ctx, now)
@@ -1890,11 +1948,12 @@ def _start(ctx: _Ctx, req: dict) -> dict:
     return _kept(ctx, values) or _yes(data["rev"] + 1, None, "")
 
 
-def choice_defaults(agent, choices) -> list[dict]:
-    """Saved choices the approval card will replace with the new defaults."""
+def choice_preview(agent, choices) -> tuple[dict | None, list[dict]]:
+    """Preview the settings after approval, and the choices replaced by defaults."""
     if agent.page is None or choices.data is None:
-        return []
-    return _settled(agent, choices, choices.data)[2]
+        return None, []
+    _, values, replaced = _settled(agent, choices, choices.data)
+    return {key: values[key] for key in settable(agent.page)}, replaced
 
 
 def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:
@@ -1910,7 +1969,11 @@ def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:
             was = old_rules[rule]
         elif not rule and key in data["values"]:
             before = data["keys"][key]
-            if before["rule"] or before["does"] != keys[key]["does"]:
+            kinds = {before["part"], keys[key]["part"]}
+            # A value saved for one kind of part says nothing about another: a
+            # text "theme" is not the choice of that name.
+            if before["rule"] or before["does"] != keys[key]["does"] \
+                    or len(kinds) > 1 and kinds != {"slider", "number"}:
                 continue
             was = data["values"][key]
         else:
@@ -2027,13 +2090,17 @@ def _past_the_record(ctx: _Ctx, values: dict, loosens: list) -> list:
     return [r for r in loosens if r["key"] not in keys] + more
 
 
+#: How the answer begins when the change is saved and only what goes with it failed.
+SAVED_BUT = "It was saved, but "
+
+
 def _kept(ctx: _Ctx, values: dict) -> dict | None:
     """What was just written is what the person confirmed (hold.saved): after
     the file, so that a stop in between leaves it held. The answer when that
     could not be written down, else None."""
     import hold
     why = hold.saved(ctx.id, hold.powers_of(ctx.page, values))
-    return no("failed", f"It was saved, but {why}. Confirm it on this page.") if why else None
+    return no("failed", f"{SAVED_BUT}{why}. Confirm it on this page.") if why else None
 
 
 def put_back(agent, powers: dict) -> str:

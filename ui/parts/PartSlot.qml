@@ -22,7 +22,7 @@ Column {
   readonly property string label: Values.plain(def.label)
   readonly property string help: Values.plain(def.help)
   readonly property var value: board.shown(item, def)
-  readonly property string misfit: item === "" ? board.misfitOf(key) : ""
+  readonly property string misfit: item === "" && board.preview === null ? board.misfitOf(key) : ""
   readonly property string cannot: board.cannotOf(item, key)
   readonly property bool settable: !Values.bare(def)
   readonly property bool fits: !settable || Values.fits(def, value)
@@ -65,11 +65,16 @@ Column {
   function commit(value, began) { board.choose(forAgent, item, def, value, began) }
   function act() { board.act(item, def) }
   // Whether it is a rule and held: the report's word, never the file's.
-  readonly property bool held: row.rule !== null && row.rule.held === "enforced"
-  readonly property string tag: row.rule === null ? "" : held ? "enforced" : row.board.approved ? "not held" : "a rule"
-  readonly property string tagTone: held ? "held" : row.board.approved ? "alert" : "idle"
+  // A stopped agent is held to nothing now, and nothing is wrong with a rule
+  // that would be: it is named a rule, not said to be loose.
+  readonly property bool resting: !board.approved || (row.rule !== null && row.rule.held === "enforced"
+      && !!((board.agent.hold && board.agent.hold.state === "held") || (board.agent.ready && board.agent.ready.ok === false)))
+  readonly property bool held: !resting && row.rule !== null && row.rule.held === "enforced"
+  readonly property string tag: row.rule === null ? "" : held ? "enforced" : resting ? "a rule" : "not held"
+  readonly property string tagTone: held ? "held" : resting ? "idle" : "alert"
   readonly property string tagTip: held ? "Agent Voice blocks this. The agent can't get round it by itself."
-                                   : row.board.approved ? "" : "Agent Voice holds it to this once you approve it, if its program can be held."
+                                   : !row.board.approved ? "Agent Voice holds it to this once you approve it, if its program can be held."
+                                   : resting ? "Agent Voice holds it to this when it runs." : ""
   // For a screen reader, beside the control's name.
   readonly property string spoken: [help, tag].filter(function(x) { return x !== "" }).join(" ")
 

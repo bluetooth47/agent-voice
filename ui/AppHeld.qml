@@ -14,7 +14,9 @@ Column {
   property bool sharedList: false
   // It is not approved, so there is nothing yet to hold: no fault of its own.
   property bool waits: false
-  readonly property string word: waits && state_.state === "no" ? "waits" : state_.state
+  property bool stopped: false
+  property bool heldForChange: false
+  readonly property string word: stopped ? "stopped" : waits && state_.state === "no" ? "waits" : state_.state
 
   width: parent ? parent.width : 0
   spacing: Style.space(2)
@@ -33,7 +35,8 @@ Column {
     AppText {
       s: held.s
       width: parent.width - mark.width - parent.spacing
-      text: held.word === "enforced" ? "Its rules are enforced"
+      text: held.stopped ? (held.heldForChange ? "It waits for you to confirm the change above" : "It can't start now")
+            : held.word === "enforced" ? "Its rules are enforced"
             : held.word === "told" ? "Focused, not enforced: it is told to keep to this job, but nothing makes it."
             : held.word === "waits" ? "It does nothing until you approve it"
             : "Its rules are not held now"
@@ -42,7 +45,7 @@ Column {
   AppText {
     s: held.s
     tone: "dim"
-    text: held.sharedList && held.state_.shared === "told"
+    text: !held.stopped && held.sharedList && held.state_.shared === "told"
           ? "It is told your list of what no agent may touch, but its program can't be held to it." : ""
   }
 }

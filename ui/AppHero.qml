@@ -12,6 +12,8 @@ Card {
   readonly property var s: page.s
   readonly property bool approved: a.state === "approved"
   readonly property bool focused: page.focusedOnly(a)
+  readonly property bool held: approved && page.holdState(a) === "held"
+  readonly property bool stopped: approved && (held || !page.readyOf(a).ok)
   readonly property bool split: width >= Style.space(620)
   readonly property string talkRefusal: page.talkRefusal(a)
 
@@ -81,14 +83,16 @@ Card {
     Column {
       width: hero.split ? parent.width - parent.spacing - Math.floor((parent.width - parent.spacing) * 0.6) : parent.width
       spacing: Style.space(6)
-      AppHeldLine { id: slot; size: Style.font.bodySmall; s: hero.s; agent: hero.a; full: true; width: parent.width; height: implicitHeight }
       AppHeld {
         s: hero.s
-        visible: slot.implicitHeight === 0 && hero.a.state !== "refused"
+        visible: (hero.stopped || slot.implicitHeight === 0) && hero.a.state !== "refused"
         waits: hero.waits
+        stopped: hero.stopped
+        heldForChange: hero.held
         state_: hero.page.heldOf(hero.a)
         sharedList: hero.page.sharedListed
       }
+      AppHeldLine { id: slot; size: Style.font.bodySmall; s: hero.s; agent: hero.a; showStatus: !hero.stopped; width: parent.width; height: implicitHeight }
       AppText { s: hero.s; tone: "dim"; text: hero.page.runsWords(hero.a) }
       // What it can't do on the program it runs on: Agent Voice's own lines.
       AppText {
@@ -113,7 +117,7 @@ Card {
           primary: true
           enabled: hero.talkRefusal === ""
           opacity: enabled ? 1 : 0.5
-          tooltipText: "It listens, then shows you what would change before anything does."
+          tooltipText: enabled ? "It listens, then shows you what would change before anything does." : hero.talkRefusal
           ink: hero.s.foreground
           accent: hero.s.accent
           fontFamily: hero.s.fontFamily
@@ -134,11 +138,7 @@ Card {
       AppText {
         s: hero.s
         tone: "dim"
-        text: {
-          if (!hero.approved || !hero.a.settings) return ""
-          if (hero.focused || hero.page.readyOf(hero.a).ok) return hero.talkRefusal
-          return "It can't start now; why is below."
-        }
+        text: hero.approved && hero.a.settings && !hero.stopped ? hero.talkRefusal : ""
       }
     }
   }

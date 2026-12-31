@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from qml_scan import ROOT, scan
+from test_agents_page import function_source, run_js as run_qml
 
 STEPS_JS = ROOT / "ui" / "TourSteps.js"
 MARK = ROOT / "ui" / "TourMark.qml"
@@ -304,6 +305,26 @@ def test_escape_anywhere_on_the_overlay_ends_the_tour_not_the_overlay():
     body = src[src.index("  function dismiss() {"):src.index("  function hideCard() {")]
     assert body.index('mode === "permission"') < body.index("tourActive") < body.index("hideCard()")
     assert "tourEnd()" in body
+
+
+@needs_node
+def test_escape_in_the_tour_and_on_a_failed_card_over_it():
+    """Driven: on the tour's page Esc ends the tour alone; on a card whose
+    answer failed it closes the card, which brings the tour back."""
+    body = function_source(SETTINGS, "dismiss")
+    got = run_qml(f"""
+var mode = "settings", tourActive = true, answered = false, request = {{}}, cardExpired = false,
+    answerFailed = false, answerFor = "a", calls = [];
+function tourEnd() {{ calls.push("tourEnd") }} function hideCard() {{ calls.push("hideCard") }}
+function nextCard(id) {{ calls.push("next " + id) }} function answer() {{}} function closeExpired() {{}}
+{body}
+dismiss();
+var onPage = calls.splice(0);
+mode = "permission"; answered = true; request = {{id: "a"}}; answerFailed = true;
+dismiss();
+console.log(JSON.stringify([onPage, calls]));
+""")
+    assert got == [["tourEnd"], ["hideCard", "next a"]]
 
 
 def test_tour_texts_are_plain_text():

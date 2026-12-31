@@ -3,29 +3,16 @@
  "agent": "watcher",
  "sections": [
   {
-   "title": "What it is watching",
+   "title": "Watching now",
    "wide": true,
    "parts": [
     {
      "part": "job-list",
      "key": "jobs",
-     "label": "Watching now",
      "does": "watch.list",
      "add": "Watch something",
      "stop": "Stop",
      "empty": "Nothing is being watched."
-    },
-    {
-     "part": "info",
-     "key": "titles",
-     "label": "A window's title can name a private file.",
-     "help": "Watcher sees the title of a window you ask for. Your phone names it only if you choose that."
-    },
-    {
-     "part": "info",
-     "key": "chats",
-     "label": "A chat from a private folder might rarely still be named.",
-     "help": "Watcher doesn't show a chat's messages, but its name, or a terminal's window title, can repeat words from one."
     }
    ]
   },
@@ -60,7 +47,7 @@
     {
      "part": "slider",
      "key": "stuckAfter",
-     "label": "Stuck after nothing for",
+     "label": "Call it stuck after",
      "min": 1,
      "max": 60,
      "default": 10,
@@ -103,19 +90,6 @@
      ]
     },
     {
-     "part": "button",
-     "key": "test",
-     "label": "Check it reaches me",
-     "action": "Send a test",
-     "does": "notify.test"
-    }
-   ]
-  },
-  {
-   "title": "Quiet hours",
-   "for": "jobs",
-   "parts": [
-    {
      "part": "switch",
      "key": "quietOn",
      "label": "Quiet hours",
@@ -131,6 +105,13 @@
       "07:00"
      ],
      "needs": "quietOn"
+    },
+    {
+     "part": "button",
+     "key": "test",
+     "label": "Check it reaches me",
+     "action": "Send a test",
+     "does": "notify.test"
     }
    ]
   },
@@ -161,6 +142,24 @@
        "label": "5 min"
       }
      ]
+    }
+   ]
+  },
+  {
+   "title": "Privacy",
+   "wide": true,
+   "parts": [
+    {
+     "part": "info",
+     "key": "titles",
+     "label": "A window's title can name a private file.",
+     "help": "Watcher sees the title of a window you ask for. Your phone names it only if you choose that."
+    },
+    {
+     "part": "info",
+     "key": "chats",
+     "label": "A chat from a private folder might rarely still be named.",
+     "help": "Watcher doesn't show a chat's messages, but its name, or a terminal's window title, can repeat words from one."
     }
    ]
   }

@@ -1046,3 +1046,34 @@ def test_look_in_at_a_private_place_opens_nothing_there(world, monkeypatch, aske
     for p in (world.home / ".ssh" / "id_rsa", world.docs / "way" / "id_rsa", world.docs / "taxes" / "sum.txt"):
         assert read(p) == HIDDEN, p
     assert not asked
+
+
+@pytest.mark.parametrize("why", ["changes off", "never touch unreadable"])
+def test_a_private_file_and_a_missing_one_get_one_answer_from_edit(world, monkeypatch, asked, why):
+    """A refusal that doesn't depend on the file is given before it is looked for."""
+    chosen(world, monkeypatch, neverTouch=["~/Documents/taxes"], lookIn=["~/Documents"])
+    if why == "changes off":
+        part = appsettings.does_part(runtime.Config().agent_by_id("file-agent")["page"],
+                                     "changes.allow")
+        got = ask(world, "file-agent", "set", confirm=True,
+                  rev=choices(world, "file-agent").rev, values={part["key"]: False})
+        assert got["ok"], got
+    else:
+        write(world, neverTouch=[7])
+    there = edit(world.docs / "taxes" / "sum.txt")
+    assert there[0] == "deny"
+    assert there == edit(world.docs / "taxes" / "missing.txt")
+    assert hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "sum.txt")}) \
+        == hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "missing.txt")})
+
+
+def test_an_asked_agent_of_the_first_format_keeps_to_its_askers_ticks(monkeypatch):
+    def one(**over):
+        return {"kind": "app", "page": None, "settings": {"why": "", "rules": {}, "values": {}},
+                **over}
+    specs = {"old": one(format=1), "asker": one(format=2)}
+    monkeypatch.setattr(runtime, "Config", lambda: types.SimpleNamespace(
+        agent_by_id=specs.get, never_touch=lambda: ([], ""), app_claimed=lambda i: False))
+    monkeypatch.setattr(apprules, "_own", lambda s: {"notes.write": []} if s is specs["asker"] else {})
+    assert notes._ticks("old", "asker+=person") == (frozenset(), ["old"])
+    assert notes._ticks("old", "=person") == (None, [])

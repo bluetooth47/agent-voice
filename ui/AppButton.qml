@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import "AgentTint.js" as AgentTint
 
 // A button on the Application Agents page. `primary` is the one thing to do in
 // its box, filled with the theme's accent; the others stand on the page's own
@@ -14,7 +15,7 @@ ActionButton {
   bordered: !dressed
   property color ink: Commons.Color.foreground
 
-  foreground: primary ? Commons.Color.background : ink
+  foreground: primary ? AgentTint.readableInk(button.accent, Commons.Color.background) : ink
   Rectangle {
     z: -1
     visible: button.dressed

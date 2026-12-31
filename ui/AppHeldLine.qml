@@ -15,6 +15,7 @@ Column {
   required property var s
   required property var agent
   property bool full: false
+  property bool showStatus: true
   property int size: Style.font.caption
   readonly property real leading: size === Style.font.caption ? 1 : 1.12
   property bool open: false
@@ -33,7 +34,7 @@ Column {
   onAidChanged: open = false
 
   Row {
-    visible: line.visible && line.topLine !== ""
+    visible: line.visible && line.showStatus && line.topLine !== ""
     width: parent.width
     spacing: Style.space(6)
     AppText {
@@ -59,7 +60,8 @@ Column {
     wrapMode: Text.Wrap
     font.pixelSize: line.size
     text: (line.open ? "▾ " : "▸ ") + (line.brief || "What Antigravity can't be held to")
-    accessibleName: line.brief + (line.open ? " Hide the whole text" : " Show the whole text")
+    accessibleName: text.slice(2) + (line.open ? " Hide the whole text" : " Show the whole text")
+    color: line.s.accent
     foreground: line.s.foreground
     accent: line.s.accent
     onActivated: line.open = !line.open

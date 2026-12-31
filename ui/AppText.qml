@@ -1,5 +1,7 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
+import "AgentTint.js" as AgentTint
 
 // Words on the Application Agents page, always plain text: most of them come
 // out of an agent's own files, and markup there is never rendered.
@@ -17,7 +19,8 @@ Text {
   visible: text !== ""
   textFormat: Text.PlainText
   wrapMode: Text.Wrap
-  color: tone === "alert" ? s.urgent : tone === "dim" ? Qt.rgba(s.foreground.r, s.foreground.g, s.foreground.b, dimness) : s.foreground
+  color: tone === "alert" ? AgentTint.readable(s.urgent, Commons.Color.background, s.foreground)
+         : tone === "dim" ? Qt.rgba(s.foreground.r, s.foreground.g, s.foreground.b, dimness) : s.foreground
   font.family: s.fontFamily
   // The smallest text these pages use, with room between its lines.
   font.pixelSize: Style.font.bodySmall
