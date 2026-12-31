@@ -1251,3 +1251,45 @@ def test_no_thread_for_it_strands_no_chat(told, monkeypatch):
 def test_the_switch_is_no_setting(told):
     for values in ({"askAnyway": True}, {"askAnyway": "t1"}):
         assert appsettings.propose(TARGET, w2.fp(told.world, TARGET), values)["ok"] is False
+
+
+@pytest.mark.parametrize("tools,program,held", [
+    (["read"], "claude", False), (["read", "edit", "web", "index"], "claude", False),
+    (["read", "shell"], "claude", True), (["desktop"], "claude", True),
+    (["browser"], "claude", True), (["mcp:files"], "claude", True),
+    (["read"], "codex", True)])
+def test_s1_a_target_that_cannot_judge_the_askers_excluded_paths(ask, monkeypatch, tools,
+                                                                 program, held):
+    real = runtime.Config.agent_by_id
+
+    def excluding(self, i):
+        spec = real(self, i)
+        if i == ASKER:
+            spec["excludedPaths"] = True
+        if i == TARGET:
+            spec["appTools"], spec["agent"] = list(tools), program
+        return spec
+    monkeypatch.setattr(runtime.Config, "agent_by_id", excluding)
+    monkeypatch.setattr(appagents, "rules_refusal", lambda *a: "")
+    why, code = judge()
+    if held:
+        assert code == "rule-not-held" and why, (why, code)
+    else:
+        assert why == "", why
+
+
+def test_s1_a_watch_made_for_an_asker_keeps_to_its_excluded_paths(tmp_path):
+    import appwatch
+    import appwatch_local
+    kept = tmp_path / "kept"
+    kept.write_text("secret-plans/\n")
+
+    def one(**over):
+        return {"kind": "app", "page": None, "excludedPaths": False, "ignoreFile": "",
+                "settings": {"why": "", "rules": {}}, **over}
+    asker = one(excludedPaths=True, ignoreFile=str(kept))
+    cfg = types.SimpleNamespace(agent_by_id=lambda i: asker, never_touch=lambda: ([], ""))
+    there = str(tmp_path / "secret-plans" / "a.txt")
+    appwatch_local.path_allowed(cfg, one(), there, "you")
+    with pytest.raises(appwatch.Pause, match="excluded"):
+        appwatch_local.path_allowed(cfg, one(), there, "notes-helper")

@@ -33,6 +33,7 @@ import apptools
 import cardhelp
 import cards
 import collab
+import hold
 import runtime
 from adapters import claude_code as cc
 from crew import Persona
@@ -955,3 +956,53 @@ def test_a_yes_that_could_not_be_kept_says_no_place_to_the_agent(talk, monkeypat
         (ok, text), _ = t.answer(card)
         assert ok is False and "~/secret" in text, "the person is told"
         assert "secret" not in t.done()[1]
+
+
+def test_m6_m8_opening_files_and_what_a_phone_says_are_asked_twice(talk, tmp_path):
+    w2.ready(talk.world, "visualizer")
+    key = next(p["key"] for p in appsettings.settable(w2.agent_now(talk.world, "visualizer").page)
+               .values() if p.get("does") == "files.open")
+    by_hand(talk, "visualizer", **{key: False})
+    got = appsettings.propose("visualizer", w2.fp(talk.world, "visualizer"), {key: True})
+    assert got["loosens"], got
+    assert appsettings.accept("visualizer", got, False)["code"] == "loosens"
+    (one,) = _watched(tmp_path, "x")
+    got = appsettings.propose(WATCHER, w2.fp(talk.world, WATCHER), {"phoneText": "what"}, one["id"])
+    assert got["loosens"], got
+    assert appsettings.accept(WATCHER, got, False)["code"] == "loosens"
+
+
+def test_m7_a_folder_swapped_for_a_link_is_marked_and_never_written_along(talk, monkeypatch):
+    docs = talk.world.home / "Documents"
+    (docs / "secret").mkdir(exist_ok=True)
+    (docs / "alias").symlink_to(docs / "secret")
+    fp = w2.fp(talk.world, FILE)
+    by_hand(talk, neverTouch=["~/Documents/secret"])
+    got = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/alias"], "limit": 6})
+    assert {r["key"]: r["loosens"] for r in got["rows"]}["neverTouch"], got["rows"]
+    # A yes for the rows that say so is never passed on to one that doesn't.
+    monkeypatch.setattr(hold, "_looser", lambda *a: a[0] == "files.limit")
+    monkeypatch.setattr(appsettings, "looser", lambda *a: True)
+    got = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/alias"], "limit": 6})
+    assert appsettings.accept(FILE, got, True)["code"] == "stale"
+    assert saved(talk).values["neverTouch"] == ["~/Documents/secret"]
+
+
+def test_two_settings_of_one_name_are_told_apart_by_their_section(talk):
+    def two(s):
+        for section, key in ((0, "startTime"), (1, "finishTime")):
+            s["sections"][section]["parts"].append(
+                {"part": "switch", "key": key, "label": "Show time", "default": False})
+    w2.ready(talk.world, FILE, page=two)
+    fp = w2.fp(talk.world, FILE)
+    said = [appsettings.propose(FILE, fp, {k: True})["rows"][0]["label"]
+            for k in ("startTime", "finishTime")]
+    assert said[0] != said[1] and all(x.endswith("Show time") for x in said), said
+
+
+def test_saved_but_not_recorded_is_never_said_to_have_changed_nothing(talk, monkeypatch):
+    got = appsettings.propose(FILE, w2.fp(talk.world, FILE), {"limit": 3})
+    monkeypatch.setattr(hold, "saved", lambda *a: "the disk is full")
+    done = appsettings.accept(FILE, got, False)
+    assert done["ok"] and done["said"].startswith("It was saved, but the disk is full"), done
+    assert saved(talk).values["limit"] == 3

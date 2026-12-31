@@ -9,6 +9,9 @@ in it are stood in for (`Box`): it tells whoever asks what was said in that chat
 """
 from __future__ import annotations
 
+import json
+import os
+import queue
 import threading
 import time
 import uuid
@@ -22,8 +25,9 @@ import collab
 import crew_links
 import paths
 import runtime
-from adapters.antigravity import Antigravity
+from adapters.antigravity import Antigravity, NOT_ALL_SAVED
 from adapters.base import Chunk
+from test_antigravity import AcpProc
 from crew import Persona
 from test_app_asks import (ASKER, Asking, _tool, _values, ask, link)  # noqa: F401
 from test_collab import SlowAgent, _release, _until, agents, crew  # noqa: F401
@@ -32,6 +36,7 @@ from test_focused import FakeBox
 WEB = "web-agent"
 AT = "2026-12-28T10:00:00.000Z"
 QS = {"to": WEB, "question": "what changed in Hyprland"}
+SEND_ACP = Antigravity._send_acp
 
 
 class Box(FakeBox):
@@ -160,6 +165,94 @@ def test_a_question_and_a_task_of_one_asker_are_one_chat(agy):
     task = next(t for t in d.collab.board.snapshot() if t.kind == "delegate")
     assert _until(lambda: task.state == "completed"), (task.state, task.reason)
     assert len(d.told) == 1 and len(next(iter(d.told.values()))) == 2
+
+
+@pytest.fixture
+def direct_agy(request, monkeypatch):
+    """Run the real collaboration calls in-process, with no socket transport."""
+    monkeypatch.setattr(collab.CallListener, "start", lambda self: True)
+    d = request.getfixturevalue("agy")
+    monkeypatch.setattr(collab, "descends",
+                        lambda pid, ancestor: pid == os.getpid() and ancestor == os.getppid())
+
+    def send_call(call, timeout, root):
+        parsed = collab.parse_call(json.dumps(call).encode(), os.getpid())
+        assert parsed is not None
+        replies = queue.Queue()
+        d.collab.accept_call(parsed, replies.put)
+        return replies.get(timeout=timeout)
+
+    monkeypatch.setattr(collab, "send_call", send_call)
+    return d
+
+
+@pytest.mark.parametrize("method, error, remaining, saved", [
+    ("session/prompt", "maximum context length exceeded", ["session/set_mode", "session/prompt"], ""),
+    ("session/prompt", "connection reset", ["session/set_mode", "session/prompt"], "old"),
+    ("session/load", "service unavailable", [], "old"),
+    ("session/load", "session not found", ["session/new", "session/set_mode", "session/prompt"], "new"),
+    ("session/load", "Internal error", ["session/new", "session/set_mode", "session/prompt"], "new"),
+])
+def test_only_an_unusable_caller_chat_is_forgotten(direct_agy, monkeypatch, method, error,
+                                                  remaining, saved):
+    d = direct_agy
+    assert _tool(d, **QS)["ok"]
+    chat = d.boxes[0].chat.folder / "chat.json"
+    old = json.loads(chat.read_text())["id"]
+    responses = [{"result": {}}]
+    if method == "session/prompt":
+        responses.extend([{"result": {}}, {"result": {}}])
+    responses.extend([{"error": {"code": -32000, "message": error}},
+                      {"result": {"sessionId": "replacement"}}, {"result": {}},
+                      {"result": {"stopReason": "end_turn"}}])
+    proc = AcpProc([json.dumps({"id": i, **r}) + "\n" for i, r in enumerate(responses, 1)])
+    with monkeypatch.context() as m:
+        m.setattr(Antigravity, "_send_acp", SEND_ACP)
+        m.setattr("adapters.antigravity.subprocess.Popen", lambda *a, **kw: proc)
+        m.setattr("adapters.antigravity.stop_tree", lambda *a: None)
+        m.setattr("adapters.antigravity._box_error", lambda *a: "")
+        _tool(d, **QS)
+    sent = proc.sent()
+    assert [m["method"] for m in sent] == ["initialize", "session/load", *remaining]
+    assert sent[1]["params"]["sessionId"] == old
+    expected = {"": "", "old": old, "new": "replacement"}[saved]
+    assert json.loads(chat.read_text())["id"] == expected
+    assert _tool(d, **QS)["ok"]
+    assert d.boxes[-1].chat_id == expected
+
+
+@pytest.mark.parametrize("delegate", [False, True])
+@pytest.mark.parametrize("outcome, notice", [
+    ("failure", NOT_ALL_SAVED),
+    ("renamed", "Agent Voice saved a file under a different name."),
+    ("picture", "Agent Voice saved the picture as /p/final.png."),
+])
+def test_agent_voice_save_notices_survive_the_reply_cap(direct_agy, monkeypatch, delegate, outcome,
+                                                       notice):
+    d = direct_agy
+    def acp(self, text, session_id):
+        yield Chunk(session_id="test-chat")
+        yield Chunk(text="X" * collab.TURN_TEXT_MAX)
+        yield Chunk(done=True)
+
+    def collect(self):
+        if outcome == "failure":
+            return [], ["disk full"], []
+        if outcome == "renamed":
+            self.renamed = ["/p/renamed.svg"]
+            return self.renamed, [], []
+        return ["/p/final.png"], [], ["/p/final.png"]
+
+    monkeypatch.setattr(Antigravity, "_send_acp", acp)
+    monkeypatch.setattr(Box, "collect", collect)
+    if delegate:
+        _finished(d)
+        reply = d.collab.deliveries(d.collab.persona("sora"))
+    else:
+        result = _tool(d, **QS)
+        assert result["ok"], result
+        reply = result["text"]
+    assert notice in reply and "XX" in reply
 
 
 # --- without one of them ----------------------------------------------------------------------------

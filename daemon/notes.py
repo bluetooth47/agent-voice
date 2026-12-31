@@ -713,7 +713,7 @@ def _ticks(reader, caller) -> tuple["frozenset | None", list[str]]:
         # Who may read what it makes is on a page that can't be read now.
         raise NotesError("you can't write it now: who would read a new note can't be told",
                          "denied")
-    if not isinstance(spec, dict) or spec.get("kind") != "app" or spec.get("format") != 2:
+    if not isinstance(spec, dict) or spec.get("kind") != "app":
         return None, []
     sets, why = apprules.sets_for(cfg, spec, caller)
     if why:

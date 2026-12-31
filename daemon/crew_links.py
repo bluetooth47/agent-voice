@@ -701,6 +701,13 @@ def _asks_refusal(crew, call, view):
     why = _carried_refusal(asker["settings"]["rules"], target)
     if why:
         return f"{T} could go round a rule {A} is held to: {why}.", "rule-not-held"
+    if asker.get("excludedPaths") is not False:
+        other = [t for t in target.get("appTools") or () if t not in appsettings.FILE_RULE_TOOLS]
+        why = f"it has the tool {str(other[0])[:40]}, which can't be held to them" if other else \
+            appagents.program_refusal({**app_needs(target), "excludedPaths": {}}, target["agent"],
+                                      "person" if needs else "callers", target["level"])
+        if why:
+            return f"{T} can't be held to the paths {A} may never open: {why}.", "rule-not-held"
     if not person:
         why = view.caller_refusal(call.origin)
         if why:

@@ -1238,7 +1238,7 @@ class _Ctx:
         from runtime import Config
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
-        self.page_fp, self.approved = "", False
+        self.page_fp, self.approved, self.program = "", False, ""
         self.choices, self.entries, self.notes = NONE, [], None
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
@@ -1254,7 +1254,9 @@ class _Ctx:
             return
         self.page = self.agent.page
         self.page_fp = self.agent.parts.get("settings", "")
-        self.approved = self.cfg._app_spec(agent_id, view) is not None
+        spec = self.cfg._app_spec(agent_id, view)
+        self.approved = spec is not None
+        self.program = (spec or {}).get("agent", "")
         # What the person confirmed says which rules it had, where there is that:
         # the saved entry is anybody's to write.
         import hold
@@ -1378,6 +1380,9 @@ def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict, links=True) 
         why = misfit(part, value, ctx.page, links) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
+        if links and ctx.program == "agy" and part.get("rule") == "paths.only" \
+                and any(os.path.isfile(os.path.expanduser(path)) for path in value):
+            return "Look in takes folders for an agent running on Antigravity."
     return ""
 
 
@@ -1542,7 +1547,17 @@ def accept(agent_id, proposal: dict, loosen: bool) -> dict:
                 return no("loosens", "Letting it do more needs a second yes.")
             got = _set(ctx, req)
             if got.get("code") == "loosens" and loosen is True:
+                marked = {r["key"] for r in now["rows"] if r["loosens"]}
+                if not {r["key"] for r in got["loosens"]} <= marked:
+                    # Never a yes to something the card didn't show as more.
+                    return no("stale", "Saving this would also confirm a change the card doesn't "
+                                       "show. Look at its settings page first.")
                 got = _set(ctx, {**req, "confirm": got["confirm"]})
+            if not got["ok"] and str(got.get("why", "")).startswith(SAVED_BUT):
+                # The change took effect: the card and the agent are told so,
+                # never "nothing was changed".
+                _changed(agent_id)
+                return _yes(req["rev"] + 1, None, got["why"])
     except _Busy:
         return no("busy")
     except _TooBig:
@@ -1583,7 +1598,10 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
     if not values:
         return no("bad-value", "They are set that way already.")
     rows = [_change_row(ctx, parts[k], had.get(k), v) for k, v in values.items()]
+    labels = [p["label"] for p in parts.values()]
     for row in rows:
+        if labels.count(row["label"]) > 1:
+            row["label"] = _which_setting(ctx.page, parts, row["key"])
         gate = parts[row["key"]].get("needs")
         if gate and {**had, **values}.get(gate) is not True:
             row["off"] = parts[gate]["label"]       # saved, and counts for nothing until then
@@ -1615,6 +1633,14 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
             "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
 
 
+def _which_setting(page: Page, parts: dict, key: str) -> str:
+    """A label two settings share, with its section before it, and the key
+    after it where even that does not tell them apart."""
+    said = {k: f"{next((s.get('title', '') for s in page['sections'] if parts[k] in s['parts']), '')}: "
+               f"{p['label']}" for k, p in parts.items()}
+    return f"{said[key]} ({key})" if list(said.values()).count(said[key]) > 1 else said[key]
+
+
 def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
     """For the agent alone, which is told its settings by their labels: the keys
     to propose with, and what each takes. From its own approved settings file."""
@@ -1636,12 +1662,17 @@ def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
 
 def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
     """One setting on a change card, before and after in words."""
+    import hold
     row = {"key": part["key"], "label": part["label"], "was": _place_words(ctx, part, was),
            "now": _place_words(ctx, part, now),
            # A switch that lets it ask others or change files counts too, as it
            # does in `start`: here an agent asks for it, not the person.
-           "loosens": "rule" in part and looser(part["rule"], was, now)
-           or part.get("does") in _GATE_SAID and now is True}
+           # A rule is compared as the record compares it (by name too, not
+           # only by where a link leads now). Files opening by itself and a
+           # phone message that says what happened are the person's to turn on.
+           "loosens": "rule" in part and hold._looser(part["rule"], was, now)
+           or part.get("does") in (*_GATE_SAID, "files.open") and now is True
+           or part["key"] == "phoneText" and now == "what"}
     if part.get("does") == "notes.place" and now != "communal":
         # Another agent will read what this one writes: named in the second question.
         row["loosens"], row["reader"] = True, _reader(ctx, now)
@@ -1910,7 +1941,11 @@ def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:
             was = old_rules[rule]
         elif not rule and key in data["values"]:
             before = data["keys"][key]
-            if before["rule"] or before["does"] != keys[key]["does"]:
+            kinds = {before["part"], keys[key]["part"]}
+            # A value saved for one kind of part says nothing about another: a
+            # text "theme" is not the choice of that name.
+            if before["rule"] or before["does"] != keys[key]["does"] \
+                    or len(kinds) > 1 and kinds != {"slider", "number"}:
                 continue
             was = data["values"][key]
         else:
@@ -2027,13 +2062,17 @@ def _past_the_record(ctx: _Ctx, values: dict, loosens: list) -> list:
     return [r for r in loosens if r["key"] not in keys] + more
 
 
+#: How the answer begins when the change is saved and only what goes with it failed.
+SAVED_BUT = "It was saved, but "
+
+
 def _kept(ctx: _Ctx, values: dict) -> dict | None:
     """What was just written is what the person confirmed (hold.saved): after
     the file, so that a stop in between leaves it held. The answer when that
     could not be written down, else None."""
     import hold
     why = hold.saved(ctx.id, hold.powers_of(ctx.page, values))
-    return no("failed", f"It was saved, but {why}. Confirm it on this page.") if why else None
+    return no("failed", f"{SAVED_BUT}{why}. Confirm it on this page.") if why else None
 
 
 def put_back(agent, powers: dict) -> str:

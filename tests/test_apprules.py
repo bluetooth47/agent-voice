@@ -389,8 +389,29 @@ def test_its_save_folder_is_a_place_of_its_own_beside_look_in(tmp_path, monkeypa
     assert not judge([own], "read", save / "a.txt") and not judge([own], "write", save / "b.txt")
     assert judge([own], "read", docs / "a.txt") and judge([{"paths.only": []}], "read", save / "a.txt")
     assert judge([own, {"paths.only": [str(docs)]}], "read", save / "a.txt")
+    assert judge([own, dict(own)], "read", save / "a.txt"), "an asker with the same rules gets nothing"
+    assert judge([own, dict(own)], "write", save / "b.txt")
     assert judge([own, {"paths.never": [str(save)]}], "read", save / "a.txt")
     assert judge([own, {"paths.only": [], "paths.write": str(tmp_path / "Pictures")}], "read", save / "a.txt")
     for kind, tool, name in (("read", "Read", "a.txt"), ("write", "Write", "b.txt")):
         ctx = apprules.Ctx(spec, "/", tool, {"file_path": str(save / name)})
         assert apprules.judge([own], kind, [str(save / name)], ctx) == apprules.OUTSIDE, "no box"
+
+
+def test_the_save_folders_rules_are_asked_of_where_a_path_leads(home):
+    save = home / "Pictures" / "saved"
+    (save / ".git" / "hooks" / "sub").mkdir(parents=True)
+    (save / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+    (save / "glink").symlink_to(save / ".git" / "hooks" / "sub")
+    changes = [{"tool": "edit", "paths": ["~/Pictures/**"]}]
+    sets = [{"paths.write": str(save)}]
+    kw = {"tool": "Write", "changes": changes, "cwd": home}
+    assert judge(home, sets, "write", save / "pre-commit.txt", **kw) == ""
+    assert judge(home, sets, "write", f"{save}/glink/../pre-commit", **kw)
+
+
+def test_a_file_reached_through_a_linked_folder_is_not_one_it_keeps(home):
+    (home / "work" / "sub").rename(home / "other" / "sub")
+    (home / "work" / "sub").symlink_to(home / "other" / "sub")
+    changes = [{"tool": "edit", "paths": ["~/work/sub/b.txt"]}]
+    assert judge(home, [{"files.contents": "names"}], "read", "sub/b.txt", changes=changes)
