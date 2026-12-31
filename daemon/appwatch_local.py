@@ -309,7 +309,11 @@ def path_allowed(cfg, spec, path, by):
     import permission_hook
 
     # Its own rules, an asking agent's and the shared "never touch" list.
-    sets, why = apprules.sets_for(cfg, spec, caller_word(cfg, by))
+    word = caller_word(cfg, by)
+    sets, why = apprules.sets_for(cfg, spec, word)
+    if why:
+        raise Pause(why)
+    held, why = apprules.exclusion_specs(cfg, spec, word)
     if why:
         raise Pause(why)
     denied = [Path(f) for p in (paths.DATA_DIR, paths.CONFIG_DIR) for f in appsettings.forms(str(p))]
@@ -319,7 +323,7 @@ def path_allowed(cfg, spec, path, by):
         if any(permission_hook.private_store_check("Read", inp)) or any(
                 Path(f).is_relative_to(base) for f in appsettings.forms(p) for base in denied):
             raise Pause("this file is private")
-        if spec["excludedPaths"] and not exclusions.judge_path(p, spec["ignoreFile"] or None).allowed:
+        if any(not exclusions.judge_path(p, apprules.ignore_of(one)).allowed for one in held):
             raise Pause("this file is excluded")
     if any(map(apprules.restricts, sets)):
         ctx = apprules.Ctx(spec, os.getcwd(), "Read", {"file_path": path})

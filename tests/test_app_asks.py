@@ -1128,3 +1128,20 @@ def test_s1_a_target_that_cannot_judge_the_askers_excluded_paths(ask, monkeypatc
         assert code == "rule-not-held" and why, (why, code)
     else:
         assert why == "", why
+
+
+def test_s1_a_watch_made_for_an_asker_keeps_to_its_excluded_paths(tmp_path):
+    import appwatch
+    import appwatch_local
+    kept = tmp_path / "kept"
+    kept.write_text("secret-plans/\n")
+
+    def one(**over):
+        return {"kind": "app", "page": None, "excludedPaths": False, "ignoreFile": "",
+                "settings": {"why": "", "rules": {}}, **over}
+    asker = one(excludedPaths=True, ignoreFile=str(kept))
+    cfg = types.SimpleNamespace(agent_by_id=lambda i: asker, never_touch=lambda: ([], ""))
+    there = str(tmp_path / "secret-plans" / "a.txt")
+    appwatch_local.path_allowed(cfg, one(), there, "you")
+    with pytest.raises(appwatch.Pause, match="excluded"):
+        appwatch_local.path_allowed(cfg, one(), there, "notes-helper")
