@@ -394,3 +394,15 @@ def test_its_save_folder_is_a_place_of_its_own_beside_look_in(tmp_path, monkeypa
     for kind, tool, name in (("read", "Read", "a.txt"), ("write", "Write", "b.txt")):
         ctx = apprules.Ctx(spec, "/", tool, {"file_path": str(save / name)})
         assert apprules.judge([own], kind, [str(save / name)], ctx) == apprules.OUTSIDE, "no box"
+
+
+def test_the_save_folders_rules_are_asked_of_where_a_path_leads(home):
+    save = home / "Pictures" / "saved"
+    (save / ".git" / "hooks" / "sub").mkdir(parents=True)
+    (save / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+    (save / "glink").symlink_to(save / ".git" / "hooks" / "sub")
+    changes = [{"tool": "edit", "paths": ["~/Pictures/**"]}]
+    sets = [{"paths.write": str(save)}]
+    kw = {"tool": "Write", "changes": changes, "cwd": home}
+    assert judge(home, sets, "write", save / "pre-commit.txt", **kw) == ""
+    assert judge(home, sets, "write", f"{save}/glink/../pre-commit", **kw)

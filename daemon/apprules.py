@@ -443,9 +443,12 @@ class Judge:
                 raise Refused("it may write only in the folder you picked")
         if self.write:
             import permission_hook
-            why = permission_hook.declared_edit(self.ctx.spec, place.forms[0])
-            if why:
-                raise Refused(why)
+            # And where it leads: past a link and `..` the written path can be
+            # an ordinary name while the file is one that runs something.
+            for target in dict.fromkeys((place.forms[0], place.end)):
+                why = permission_hook.declared_edit(self.ctx.spec, target)
+                if why:
+                    raise Refused(why)
 
     def _keeps(self, place: _Place) -> bool:
         """Whether this is a file its approved changes name in full: one it
