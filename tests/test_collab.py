@@ -1906,6 +1906,16 @@ class TestCaller:
         assert collab.inbox_count("hazel", d.collab.root) == 0
         assert d.collab.board.public() == []
 
+    def test_a_caller_whose_process_ended_meanwhile_is_refused(self, agents):
+        """Its number may be another process's by the time it was looked up."""
+        d, alive = agents, [True, False]
+        d.calling_from = PIDS["sora"]
+        asked = {"from": "sora", "tool": "list_agents", "args": {}, "pid": PIDS["sora"] + 1,
+                 "_peer_alive": lambda: alive.pop(0)}
+        with in_turn(d, "sora"):
+            assert d.collab._caller(asked)[0] is d.collab.persona("sora")
+            assert d.collab._caller(asked) == (None, collab.CALLER_GONE)
+
     def test_an_agent_not_in_a_turn_makes_no_calls(self, agents):
         d = agents
         got = call(d, "sora", "list_agents", {})
