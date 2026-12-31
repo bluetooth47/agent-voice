@@ -1302,11 +1302,12 @@ def test_too_many_entries_turns_search_off_and_backs_off(world, monkeypatch):
     world.file("Documents/extra.txt")
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now)
-    scans = []
+    scans, off = [], []
     scan = appindex.Index._scan
 
     def counted(self, policy):
         scans.append(now)
+        off.append(bool(self._limit_until))
         scan(self, policy)
 
     monkeypatch.setattr(appindex.Index, "_scan", counted)
@@ -1342,6 +1343,8 @@ def test_too_many_entries_turns_search_off_and_backs_off(world, monkeypatch):
     world.shared("~/Documents/extra.txt")
     assert idx.sync(10) and len(scans) == 4
     assert idx._whole and not status(idx)["problem"]
+    # Only the hourly try is made with search still off: other folders start afresh.
+    assert off == [False, True, False, False]
     assert "old.txt" in search(world, idx, "old")[1]
 
 
