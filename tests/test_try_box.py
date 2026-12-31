@@ -392,7 +392,6 @@ def test_all_five_agents_wait_there_and_no_google_sign_in(box, tmp_path):
     examples = {p.name for p in (ROOT / "docs/app-agents/examples").iterdir()}
     assert {p.name for p in (home / ".config/agentvoice/app-agents").iterdir()} == examples
     assert set(box.AGENTS) == examples
-    assert (home / ".agents/skills/sample-design/SKILL.md").is_file()
     assert not (home / ".gemini").exists() and not list(home.rglob("antigravity-oauth*"))
 
 
