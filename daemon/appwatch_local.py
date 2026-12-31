@@ -9,7 +9,6 @@ import threading
 from pathlib import Path
 
 import appsettings
-import callerword
 import paths
 
 
@@ -288,26 +287,12 @@ def spellings(path):
     yield str(here)
 
 
-def caller_word(cfg, by):
-    """Who a watch works for, as sets_for reads it: an application agent that
-    asked brings its own rules, which only a chain word says."""
-    if by == "you":
-        return callerword.PERSON
-    if by == "main":
-        return by                       # the main agent: no rules of its own
-    asker = cfg.agent_by_id(by)
-    if not isinstance(asker, dict):
-        raise Pause("whoever asked for it can't be checked now")
-    return f"{by}+{callerword.PERSON}" if asker.get("kind") == "app" else by
-
-
-def path_allowed(cfg, spec, path, by, *, optional=False):
+def path_allowed(cfg, spec, path, word, *, optional=False):
     import apprules
     import exclusions
     import permission_hook
 
     # Its own rules, an asking agent's and the shared "never touch" list.
-    word = caller_word(cfg, by)
     sets, why = apprules.sets_for(cfg, spec, word)
     if why:
         raise Pause(why)

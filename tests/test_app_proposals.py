@@ -149,7 +149,7 @@ def test_the_card_has_the_frozen_shape_for_a_watch(talk, tmp_path):
     d = talk
     seen = tmp_path / "x"
     seen.write_text("x")
-    item, why = appsettings.add_item(WATCHER, "file", {"path": str(seen)}, "you")
+    item, why = appsettings.add_item(WATCHER, "file", {"path": str(seen)}, "=person")
     assert item, why
     with Talking(d, WATCHER) as t:
         card = t.card({"quietOn": True, "quiet": ["22:00", "07:00"], "stuckAfter": 20},
@@ -219,7 +219,7 @@ def _watched(tmp_path, *names):
     for n in names:
         (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / n).write_text("x")
-        out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "you")[0])
+        out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "=person")[0])
     return out
 
 
@@ -603,7 +603,7 @@ def test_an_old_sealed_copy_put_back_is_not_what_was_shown(talk):
 def test_a_watch_that_changed_or_went(talk, tmp_path):
     d = talk
     (tmp_path / "x").write_text("x")
-    item, _ = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "x")}, "you")
+    item, _ = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "x")}, "=person")
     fp = w2.fp(d.world, WATCHER)
     got = appsettings.propose(WATCHER, fp, {"stuckAfter": 20}, item["id"])
     assert got["ok"]
@@ -859,7 +859,7 @@ def test_an_unknown_key_is_answered_with_the_ones_there_are(talk, tmp_path):
     finger = w2.fp(talk.world, WATCHER)
     why = appsettings.propose(WATCHER, finger, {"quietHours": True})["why"]
     assert "watch_list" in why and "quietOn" not in why
-    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "you")[0]["id"]
+    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "=person")[0]["id"]
     why = appsettings.propose(WATCHER, finger, {"quietHours": True}, item)["why"]
     assert all(f"{k} = " in why for k, (part, _) in appsettings.WATCH_KEYS.items() if part != "button")
     assert '"that"' in why and "leave item out" not in why

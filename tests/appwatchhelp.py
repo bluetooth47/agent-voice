@@ -101,7 +101,7 @@ def look(w, seconds=31):
     w.engine.poll()
 
 
-def add(w, kind, which=None, by="you", **more):
+def add(w, kind, which=None, by="=person", **more):
     args = {"kind": kind, **more}
     if which is not None:
         args["which"] = which

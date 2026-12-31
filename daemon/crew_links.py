@@ -647,6 +647,35 @@ def asks_refusal(crew, call, view) -> tuple[str, str]:
                 f"({type(e).__name__}), so nothing goes on."), "unreadable"
 
 
+def watch_refusal(word, target: str, view) -> str:
+    """Why a caller may not watch through this agent now, or "" when it may."""
+    import callerword
+    try:
+        who = callerword.parse(word)
+        if who is None:
+            return "Who asked for this watch can't be checked."
+        if word == callerword.PERSON:
+            return ""
+        crew = view.crew()
+        if not crew.ok:
+            return "The crew settings can't be read."
+        if who[1]:
+            # The page has room for the reason, not for what follows from it.
+            return asks_refusal(crew, Ask(*who, target), view)[0].partition(", so ")[0]
+        why = view.caller_refusal(word)
+        if why:
+            return why
+        if not any(crew.allows(word, target, ability) for ability in INTO_APP):
+            if crew.is_quarantined(word):
+                return f"{word} is quarantined."
+            return f"The Crew map has no link from {word} to {target} for a watch."
+        if ask_level(crew, word, target, view) == "off":
+            return f"Collaboration is off for {word}."
+        return anyway(view, target)[2]
+    except Exception:                   # noqa: BLE001 -- a guard closes
+        return "Who may use this watch can't be checked."
+
+
 def _asks_refusal(crew, call, view):
     import hmac
 

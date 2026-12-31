@@ -41,6 +41,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import appagents
+import callerword
 import paths
 
 #: At most this much of a request, or of either saved file.
@@ -976,13 +977,35 @@ class Items:
         self.items, self.stopped = items or [], stopped or []
 
 
+def _caller_by(caller):
+    """A watch's `by` from the whole word for who asked, None for no such word.
+    The agent id "you" and its like never read as the person."""
+    from runtime import APP_RESERVED_IDS
+
+    who = callerword.parse(caller)
+    if who is None or who[0] in APP_RESERVED_IDS and caller != "main":
+        return None
+    return "you" if caller == callerword.PERSON else who[0]
+
+
+def item_caller(item):
+    """The whole word for who a watch is for. One saved before the word was kept
+    tells it only for the person: an agent's may have been for someone else, so
+    None, which no check lets through."""
+    if "caller" in item:
+        return item["caller"]
+    return callerword.PERSON if item["by"] == "you" else None
+
+
 def _good_item(i) -> bool:
     return (isinstance(i, dict)
-            and set(i) == {"id", "rev", "label", "kind", "target", "until", "by", "at", "values"}
+            and set(i) - {"caller"} == {"id", "rev", "label", "kind", "target", "until",
+                                       "by", "at", "values"}
             and isinstance(i["id"], str) and _ITEM.fullmatch(i["id"]) is not None
             and _whole(i["rev"], 1) and i["kind"] in KINDS and isinstance(i["target"], dict)
             and all(isinstance(i[k], str) for k in ("label", "until", "by", "at"))
             and _BY.fullmatch(i["by"]) is not None and isinstance(i["values"], dict)
+            and ("caller" not in i or _caller_by(i["caller"]) == i["by"])
             and set(i["values"]) == {k for k, (p, _) in WATCH_KEYS.items() if p in VALUE_PARTS})
 
 
@@ -1079,7 +1102,7 @@ def _item_defaults(page) -> dict:
             for k, (part, v) in WATCH_KEYS.items() if part in VALUE_PARTS}
 
 
-def add_item(agent_id, kind, target: dict, by):
+def add_item(agent_id, kind, target: dict, caller):
     """(the new watch, "") or (None, why). `target` is what Agent Voice
     resolved, plus two words it may carry for the list and that are not kept
     in it: `title` (a session's or window's own) and `until`. The settings are
@@ -1096,38 +1119,42 @@ def add_item(agent_id, kind, target: dict, by):
                 return None, f"it was not approved to watch a {str(kind)[:20]}"
             if not isinstance(target, dict) or len(_encode(target)) > TARGET_MAX:
                 return None, "what to watch could not be read"
-            if not isinstance(by, str) or not _BY.fullmatch(by):
+            by = _caller_by(caller)
+            if by is None:
                 return None, "who asked could not be read"
             got = items(agent_id)
             if got.state != "ok":
                 return None, f"its list of watches can't be read ({got.why})"
             if len(got.items) >= ITEMS_MAX:
+                if caller != callerword.PERSON:
+                    return None, "this watch could not be saved"
                 return None, f"it already watches {ITEMS_MAX} things; stop one first"
             keep = {k: v for k, v in target.items() if k not in ("title", "until")}
             new = {"id": "w" + secrets.token_hex(4), "rev": 1, "label": _label_of(kind, target),
                    "kind": kind, "target": keep,
                    "until": plain_label(target.get("until") or "") or "Until it finishes",
-                   "by": by, "at": _now(), "values": _item_defaults(ctx.page)}
+                   "by": by, "caller": caller, "at": _now(), "values": _item_defaults(ctx.page)}
             _save_items(agent_id, [*got.items, new], got.stopped)
     except _Busy:
         return None, "its settings are being saved by something else; try again"
     except _TooBig:
-        return None, "its list of watches is full"
+        return None, ("its list of watches is full" if caller == callerword.PERSON
+                      else "this watch could not be saved")
     except Exception as e:  # noqa: BLE001
         return None, f"it could not be saved ({type(e).__name__})"
     _changed(agent_id)
     return new, ""
 
 
-def stop_item(agent_id, item_id, by=None) -> str:
-    """End a watch; "" when it ended. `by`: only one that agent asked for."""
+def stop_item(agent_id, item_id, caller=None) -> str:
+    """End a watch; "" when it ended. With a caller, only their own watch."""
     try:
         with _locked():
             got = items(agent_id)
             if got.state != "ok":
                 return f"its list of watches can't be read ({got.why})"
             one = next((i for i in got.items if i["id"] == item_id), None)
-            if one is None or (by is not None and one["by"] != by):
+            if one is None or (caller is not None and item_caller(one) != caller):
                 return "there is no such watch"
             _stop(agent_id, got, one)
     except _Busy:

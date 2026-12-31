@@ -363,7 +363,7 @@ def test_what_a_service_says_is_shown_plain_and_by_the_parts_key(world, monkeypa
     hold_everything(monkeypatch)
     ready(world, "file-agent")
     ready(world, "watcher")
-    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "you")
+    item, _ = appsettings.add_item("watcher", "file", {"path": "/x/a.zip"}, "=person")
 
     class Service:
         def status(self, agent_id):

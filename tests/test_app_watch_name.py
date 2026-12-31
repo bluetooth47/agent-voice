@@ -168,7 +168,7 @@ def test_an_item_that_is_no_watchs_id_is_a_place(world, monkeypatch, item):
 def test_the_daemon_takes_only_this_agents_own_watch(world, monkeypatch):
     """Another agent's is answered as one that never was."""
     from app2help import fp
-    mine = appsettings.add_item("watcher", "file", {"path": "/tmp/a"}, "you")[0]["id"]
+    mine = appsettings.add_item("watcher", "file", {"path": "/tmp/a"}, "=person")[0]["id"]
     other = "w12345678"
     real = appsettings.items
     theirs = real("watcher")
@@ -234,7 +234,7 @@ def test_the_daemon_reaches_no_file_by_these_words(world, monkeypatch, kind):
         monkeypatch.setattr(os, name, lambda *a, _real=real, **k: (seen.append(repr(a)), _real(*a, **k))[1])
     try:
         for call in ({"which": TOKEN}, {"which": "Fix the build", **{k: [TOKEN] for k in hook._WATCH_WORDS}}):
-            answer = w.engine.add("watcher", {"kind": kind, **call}, "you")
+            answer = w.engine.add("watcher", {"kind": kind, **call}, "=person")
             w.clock.t += 31
             w.engine.poll()
             assert "SECRET-TEXT" not in str(answer)
@@ -247,11 +247,11 @@ def test_the_daemon_reaches_no_file_by_these_words(world, monkeypatch, kind):
 
 def test_the_only_command_given_a_name_is_systemctl_with_a_units(world):
     w = world
-    w.engine.add("watcher", {"kind": "program", "which": "zq7.service"}, "you")
+    w.engine.add("watcher", {"kind": "program", "which": "zq7.service"}, "=person")
     assert [c[0][-1] for c in w.run.calls if "zq7" in str(c)] == ["zq7.service"]
     w.run.calls.clear()
     for odd in ("--now.service", "a b.service", "zq7;x.service"):
-        w.engine.add("watcher", {"kind": "program", "which": odd}, "you")
+        w.engine.add("watcher", {"kind": "program", "which": odd}, "=person")
     assert all(c[0][-2] == "--" for c in w.run.calls)
 
 

@@ -1290,6 +1290,6 @@ def test_s1_a_watch_made_for_an_asker_keeps_to_its_excluded_paths(tmp_path):
     asker = one(excludedPaths=True, ignoreFile=str(kept))
     cfg = types.SimpleNamespace(agent_by_id=lambda i: asker, never_touch=lambda: ([], ""))
     there = str(tmp_path / "secret-plans" / "a.txt")
-    appwatch_local.path_allowed(cfg, one(), there, "you")
+    appwatch_local.path_allowed(cfg, one(), there, "=person")
     with pytest.raises(appwatch.Pause, match="excluded"):
-        appwatch_local.path_allowed(cfg, one(), there, "notes-helper")
+        appwatch_local.path_allowed(cfg, one(), there, "notes-helper+theo")
