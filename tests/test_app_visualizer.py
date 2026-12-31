@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from io import StringIO
 from subprocess import DEVNULL, TimeoutExpired
 from types import SimpleNamespace
@@ -28,6 +28,7 @@ import runtime
 from adapters import claude_code
 from adapters.antigravity import Antigravity, _saved
 from adapters.base import Chunk
+from test_focused import boxed
 
 DRAW, WEB = "visualizer", "web-agent"
 EXAMPLES = w2.ROOT / "docs/app-agents/examples"
@@ -78,6 +79,34 @@ def launch(w, name, caller="=person"):
     spec = runtime.Config().agent_by_id(name)
     return adapters.load("agy", level="ask", cwd=str(w.tmp), named=name, caller=caller,
                          fingerprint=w.fp[name], instructions=spec["instructions"] if spec else "")
+
+
+def test_a_queued_turn_uses_the_settings_and_model_checked_after_the_wait(world, monkeypatch):
+    a = launch(world, DRAW)
+    a.model = "old-model"
+    boxed(monkeypatch)
+    prompted = []
+
+    def acp(text, session_id):
+        prompted.append((a.model, a.with_preamble(text)))
+        yield Chunk(done=True)
+
+    monkeypatch.setattr(a, "_send_acp", acp)
+    other = box.Place(DRAW, "theo")
+    assert other.take()
+    try:
+        with closing(a.send("Draw a chart")) as stream:
+            assert "is busy" in next(stream).text
+            assert choose(world, type="svg")["ok"]
+            w2.approve(world, DRAW, program="agy", model="new-model")
+            other.release()
+            assert list(stream)[-1].done
+    finally:
+        other.release()
+    assert len(prompted) == 1
+    model, prompt = prompted[0]
+    assert model == "new-model"
+    assert "- File type: Drawing (SVG)" in prompt and "- File type: Picture (PNG)" not in prompt
 
 
 @pytest.fixture
@@ -297,6 +326,20 @@ def test_look_in_changed_outside_the_page_is_looser_than_confirmed():
     assert not hold._looser("paths.only", ["~/Documents"], [])
 
 
+@pytest.mark.parametrize("program", ["agy", "claude"])
+def test_look_in_rejects_a_single_file_only_for_the_boxed_program(world, notes, program):
+    w2.approve(world, DRAW, program=program)
+    file = "~/Documents/plans/a.txt"
+    before = w2.choices(world, DRAW)
+    result = choose(world, lookIn=[file])
+    after = w2.choices(world, DRAW)
+    if program == "agy":
+        assert result["code"] == "bad-value" and "Look in takes folders" in result["why"]
+        assert (after.rev, after.values) == (before.rev, before.values)
+    else:
+        assert result["ok"] and after.values["lookIn"] == [file]
+
+
 def test_the_agent_and_the_page_say_what_look_in_means(world):
     part = appsettings.rule_parts(w2.agent_now(world, DRAW).page)["paths.only"]
     assert part["label"] == "Look in" and "goes to Google" in part["help"]
@@ -321,6 +364,19 @@ def finish(*wrote, how="done", began=None):
                           [str(p) for p in wrote], "Made a drawing", [], "you")
     appservices.stop()
     return appactivity.read(DRAW)[0]["facts"]
+
+
+def test_an_oversized_final_picture_does_not_open_the_draft(world, viewer):
+    draft, final = world.picked / "draft.svg", world.picked / "final.png"
+    began = time.time() - 1
+    draft.write_bytes(SVG)
+    with final.open("wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.truncate(app_open.MAX_BYTES + 1)
+    os.utime(draft, (began, began))
+    facts = finish(draft, final, began=began)
+    assert not viewer.calls
+    assert "Saved, not opened: the newest file is too large to open" in facts
 
 
 def test_write_and_open_refuse_a_link_outside_the_picked_folder(world, viewer, monkeypatch):

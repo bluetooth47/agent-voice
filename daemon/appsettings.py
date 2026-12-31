@@ -1238,7 +1238,7 @@ class _Ctx:
         from runtime import Config
         self.id, self.cfg, self.refusal = agent_id, Config(), ""
         self.agent = self.page = None
-        self.page_fp, self.approved = "", False
+        self.page_fp, self.approved, self.program = "", False, ""
         self.choices, self.entries, self.notes = NONE, [], None
         if not isinstance(agent_id, str) or not _ID.fullmatch(agent_id):
             self.refusal = "that is not an agent id"
@@ -1254,7 +1254,9 @@ class _Ctx:
             return
         self.page = self.agent.page
         self.page_fp = self.agent.parts.get("settings", "")
-        self.approved = self.cfg._app_spec(agent_id, view) is not None
+        spec = self.cfg._app_spec(agent_id, view)
+        self.approved = spec is not None
+        self.program = (spec or {}).get("agent", "")
         # What the person confirmed says which rules it had, where there is that:
         # the saved entry is anybody's to write.
         import hold
@@ -1378,6 +1380,9 @@ def _values_problem(asked: dict, parts: dict, ctx: _Ctx, had: dict, links=True) 
         why = misfit(part, value, ctx.page, links) or _not_there(part, value, ctx, had.get(key))
         if why:
             return f"{part['label']}: {_sentence(why)}"
+        if links and ctx.program == "agy" and part.get("rule") == "paths.only" \
+                and any(os.path.isfile(os.path.expanduser(path)) for path in value):
+            return "Look in takes folders for an agent running on Antigravity."
     return ""
 
 

@@ -230,7 +230,7 @@ def _newest(wrote, folder, real, began):
                 continue
             with _file(target) as fd:
                 st = os.fstat(fd)
-                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= MAX_BYTES \
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 \
                         and st.st_mtime >= began - 1 \
                         and (newest is None or st.st_mtime_ns > newest[0]):
                     newest = st.st_mtime_ns, target, ext, _stamp(st)
@@ -315,8 +315,11 @@ class Open:
             return "Saved, not opened: no eligible picture or page"
         _, path, ext, stamp = got
         with _file(path) as fd:
-            if _stamp(os.fstat(fd)) != stamp:
+            st = os.fstat(fd)
+            if _stamp(st) != stamp:
                 return "Saved, not opened: the file changed"
+            if st.st_size > MAX_BYTES:
+                return "Saved, not opened: the newest file is too large to open"
             if ext in MAGIC:
                 good = os.read(fd, len(MAGIC[ext])) == MAGIC[ext]
             else:

@@ -415,6 +415,25 @@ def test_a_picture_it_made_is_saved_from_agys_own_folder(home, tmp_path, monkeyp
     assert Path(s.saved[0]).stat().st_mtime_ns == mtime
 
 
+def test_only_a_current_picture_over_the_size_limit_is_reported(home, tmp_path, monkeypatch):
+    s, _, save = saver(home, tmp_path, monkeypatch)
+    brain = tmp_path / "brain"
+    brain.mkdir()
+    began = time.time() - 1
+    for name in ("old", "new", "fits"):
+        picture = brain / f"{name}.jpg"
+        with picture.open("wb") as f:
+            f.write(b"\xff\xd8\xff")
+            f.truncate(box.PICTURE_MAX + (name != "fits"))
+    os.utime(brain / "old.jpg", (1, 1))
+    with s.staged:
+        s.pictures(brain, save, began)
+        s.finish()
+    assert len(s.saved) == 1 and s.saved[0].endswith("-fits.jpg")
+    assert len(s.not_saved) == 1 and "-new.jpg" in s.not_saved[0]
+    assert "too large to save" in s.not_saved[0]
+
+
 @pytest.fixture
 def save_turn(home, tmp_path, monkeypatch):
     auth = home / ".gemini/antigravity-cli" / box.SIGN_IN[0]

@@ -586,7 +586,7 @@ class Box:
         self.cancelled = lambda: False
 
     def began_chat(self, chat_id: str) -> None:
-        """agy said which chat this turn is in."""
+        """Keep the chat agy started or loaded. An empty id forgets that chat."""
         if self.chat is not None and chat_id != self.chat_id:
             self.chat.keep(self.grant, chat_id)
             self.chat_id = chat_id
@@ -760,11 +760,14 @@ class _Saver:
                     continue
                 ext = next((x for m, x in _PICTURES.items() if head.startswith(m)), "")
                 if ext and (ext != ".webp" or head[8:12] == b"WEBP") \
-                        and st.st_mtime >= began and st.st_size <= PICTURE_MAX:
-                    found.append((st.st_mtime, at, ext))
-        for _, at, ext in sorted(found):
+                        and st.st_mtime >= began:
+                    found.append((st.st_mtime, at, ext, st.st_size))
+        for _, at, ext, size in sorted(found):
             stem = re.sub(r"[^A-Za-z0-9_-]+", "-", os.path.splitext(os.path.basename(at))[0])[:60]
             stem = f"{time.strftime('%Y-%m-%d')}-{stem.strip('-') or 'picture'}"
+            if size > PICTURE_MAX:
+                self._no(os.path.join(folder, stem + ext), "the picture is too large to save")
+                continue
             name = next((x for x in (stem + (f"-{n}" if n > 1 else "") + ext
                                      for n in range(1, 100))
                          if not os.path.lexists(os.path.join(folder, x))
