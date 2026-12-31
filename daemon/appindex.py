@@ -30,7 +30,7 @@ DOCS = set("pdf docx xlsx pptx odt ods odp html htm rtf".split())
 PLAIN = set("""txt text md markdown rst org log csv tsv tex json jsonl yaml yml toml xml ini cfg
 conf py pyi js jsx ts tsx css scss go rs c cpp cc h hpp java kt rb php lua sh bash zsh fish
 pl sql swift scala vue svelte qml cmake dart ex exs cs r asm hs ipynb adoc typ""".split())
-STATES = set("ok truncated empty encrypted damaged too_big names_only changed gone no_sandbox".split())
+STATES = set("ok truncated empty encrypted damaged too_big names_only changed gone no_sandbox skipped".split())
 CLOCK = time.monotonic
 
 
@@ -41,7 +41,10 @@ def direct_launcher(root, where):
 def helper_command(inner, where, unit=UNIT):
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     cmd = ["systemd-run", "--user", "--pipe", "--quiet", "--collect", "--unit=" + unit,
-           "-p", "Nice=10", "-p", "CPUWeight=20", "-p", "MemoryHigh=512M"]
+           "-p", "Nice=10", "-p", "CPUWeight=20", "-p", "MemoryHigh=512M",
+           "-p", "TimeoutStopSec=3s"]
+    if unit != UNIT:
+        cmd += ["-p", "RuntimeMaxSec=30s"]
     for part in Path("/proc/self/cgroup").read_text().strip().split("/")[::-1]:
         if part.endswith(".service") and not part.startswith("user@"):
             cmd += ["-p", "BindsTo=" + part, "-p", "After=" + part]
@@ -92,15 +95,21 @@ def _convert_input():
     if ext in ("html", "htm", "rtf"):
         class Parser(html.parser.HTMLParser):
             hidden = False
+            blocks = frozenset(("address", "article", "aside", "blockquote", "dd", "div", "dl",
+                                "dt", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+                                "li", "main", "nav", "ol", "p", "pre", "section", "table",
+                                "td", "th", "tr", "ul"))
 
             def handle_starttag(self, tag, attrs):
                 if tag in ("script", "style"):
                     self.hidden = True
+                elif tag in self.blocks or tag in ("br", "hr"):
+                    print()
 
             def handle_endtag(self, tag):
                 if tag in ("script", "style"):
                     self.hidden = False
-                elif tag in ("p", "div", "li", "h1", "h2", "h3"):
+                elif tag in self.blocks:
                     print()
 
             def handle_data(self, data):
@@ -190,7 +199,7 @@ def _document(fd, ext):
             return {1: "no_sandbox", 10: "too_big", 11: "encrypted"}.get(code, "damaged"), b""
         return "ok", raw
     except (TimeoutError, subprocess.TimeoutExpired):
-        return "damaged", b""
+        return "skipped", b""
     finally:
         _kill_group(p)
         p.wait()
@@ -306,6 +315,8 @@ def _reply(root, req, page):
     op = req["op"]
     if op == "list":
         rel, start = req["dir"], req["start"]
+        if start and rel not in page:
+            return dict(op=op, dir=rel, entries=[], more=False, error="restart")
         try:
             with _opened(root, rel, True) as (fd, s):
                 rows = page.pop(rel, None)
@@ -334,8 +345,10 @@ def _reply(root, req, page):
                 if not stat.S_ISDIR(s.st_mode) and (op == "read" or req["words"]):
                     try:
                         status, text = _extract(fd, root / rel, s)
+                    except PermissionError:
+                        pass
                     except OSError:
-                        status = "names_only"
+                        status = "skipped"
                 if _stamp(_real(fd, root / rel)) != stamp:
                     status, text = "changed", ""
     except OSError:
@@ -663,7 +676,8 @@ def _below(root, p):
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path BLOB UNIQUE, mtime_ns INTEGER, ctime_ns INTEGER,
  size INTEGER, inode INTEGER, status TEXT, tries INTEGER DEFAULT 0, last_try REAL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL);
+CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, key TEXT, updated REAL,
+ limit_until REAL DEFAULT 0);
 CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words, content='', contentless_delete=1,
  tokenize='unicode61 remove_diacritics 2');
@@ -699,8 +713,11 @@ def _connection(where, create=False):
                 db.execute("ALTER TABLE files ADD COLUMN tries INTEGER DEFAULT 0")
             if "last_try" not in columns:
                 db.execute("ALTER TABLE files ADD COLUMN last_try REAL DEFAULT 0")
-            if any(row[1] == "seconds" for row in db.execute("PRAGMA table_info(meta)")):
+            columns = {row[1] for row in db.execute("PRAGMA table_info(meta)")}
+            if "seconds" in columns:
                 db.execute("ALTER TABLE meta DROP COLUMN seconds")
+            if "limit_until" not in columns:
+                db.execute("ALTER TABLE meta ADD COLUMN limit_until REAL DEFAULT 0")
             if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
                 raise sqlite3.DatabaseError
             with db:
@@ -730,9 +747,13 @@ def _merge(db, deadline):
 
 EMPTY = "the index holds no files: the folders it may look in hold none, or its rules leave them all out."
 CHECKING = "Still checking for files that changed while Agent Voice was off; it can miss files."
+REFRESHING = "The index is being refreshed. It can miss files until this is done."
 UNCHECKED = "Some files could not be checked and are left out."
 UNREAD = "Some folders could not be listed."
-BATCH = 200
+MAX_ENTRIES = 2_000_000
+TOO_MANY = ("There are too many files to search "
+            f"(more than {MAX_ENTRIES:,} files and folders). Choose fewer folders.")
+BATCH = 50
 
 
 def _skip_warning(n):
@@ -763,6 +784,10 @@ class _Unavailable(Exception):
         self.replies = replies
 
 
+class _TooMany(Exception):
+    pass
+
+
 class Index:
     reply_s = 60
     purge_s = 30
@@ -774,6 +799,7 @@ class Index:
         self.launcher = launcher or sandbox_launcher
         self._pipe = threading.Lock()
         self._proc = self._thread = self._db = None
+        self._unit = None
         self._quit = threading.Event()
         self._jobs = queue.SimpleQueue()
         self._whole = self._ready = self._busy = False
@@ -782,6 +808,8 @@ class Index:
         self._retry = set()
         self._unchecked = False
         self._skipped = 0
+        self._changing = self._changed_scans = 0
+        self._limit_until = 0
         self._missed = []
         self._done = self._total = self._updated = self._beat = 0
         self._bad_since = self._key = None
@@ -806,11 +834,17 @@ class Index:
     def _close_helper(self):
         p, self._proc = self._proc, None
         if p:
-            p.stdin.close()
-            if p.poll() is None:
-                p.kill()
-            p.wait()
-            p.stdout.close()
+            try:
+                p.stdin.close()
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+                p.stdout.close()
+            finally:
+                if self._unit:
+                    with contextlib.suppress(OSError, subprocess.SubprocessError):
+                        subprocess.run(["systemctl", "--user", "stop", "--no-block",
+                                        self._unit + ".service"], capture_output=True, timeout=2)
 
     def _ask(self, until=None, **req):
         # A document conversion alone can outlast an interactive search.
@@ -819,11 +853,14 @@ class Index:
             return next(self._ask_many([req]))
         if not self._pipe.acquire(blocking=False):
             launcher = self.launcher
+            unit = None
             if launcher is sandbox_launcher:
+                unit = f"{UNIT}-search-{os.getpid()}-{time.monotonic_ns()}"
+
                 def launcher(root, where):
-                    unit = f"{UNIT}-search-{os.getpid()}-{time.monotonic_ns()}"
                     return helper_command(direct_launcher(root, where), where, unit)
             other = Index(self.root, self.where, launcher)
+            other._unit = unit
             other._quit = self._quit
             other.reply_s = self.reply_s
             try:
@@ -902,6 +939,8 @@ class Index:
             yield reply
 
     def _exchange(self, requests, until=None):
+        if until and CLOCK() >= until:
+            raise TimeoutError
         replies = []
         try:
             if self._quit.is_set():
@@ -974,6 +1013,7 @@ class Index:
         self._jobs = queue.SimpleQueue()
         self._whole = self._checking = self._empty = False
         self._done = self._total = self._updated = 0
+        self._changing = self._changed_scans = 0
         self._key = None
         self._quit.clear()
         self._thread = threading.Thread(target=self._run, daemon=True, name="file-index")
@@ -1015,6 +1055,8 @@ class Index:
         return None
 
     def _progress(self):
+        if self._limit_until:
+            return "File search is off."
         if self._checking:
             return CHECKING
         if self._empty:
@@ -1024,8 +1066,13 @@ class Index:
         return f"Still building: {self._done:,} of about {self._total:,} files so far. It can miss files until this is done."
 
     def _warning(self):
+        n = self._changing
+        changing = (f"{n:,} file{'s' if n != 1 else ''} kept changing while being read. "
+                    "Some text may be missing.") if n else ""
         return " ".join(filter(None, (UNREAD if self._unread else "",
                                       UNCHECKED if self._unchecked else "",
+                                      changing,
+                                      TOO_MANY if self._limit_until else "",
                                       _skip_warning(self._skipped), self._problem)))
 
     def _report(self):
@@ -1077,6 +1124,8 @@ class Index:
         self._done = self._total = self._updated = 0
         self._key = None
         self._skipped = 0
+        self._limit_until = 0
+        self._changing = self._changed_scans = 0
         self._empty = self._checking = False
         if self._db:
             self._db.close()
@@ -1108,6 +1157,7 @@ class Index:
                 policy = self._policy()
                 self._bad_since = None
                 if not policy.key:
+                    self._limit_until = 0
                     if self.where.is_dir():
                         self._drop()
                         (self.where / "status.json").unlink(missing_ok=True)
@@ -1115,7 +1165,10 @@ class Index:
                         self._close_helper()
                     self._key = []
                     continue
-                if job == "poll" and policy.membership == self._key and time.time() < self._next:
+                now = time.time()
+                if policy.membership == self._key and (
+                        job == "poll" and now < self._next
+                        or job != "rebuild" and now < self._limit_until):
                     if time.time()-self._beat > 15:
                         self._report()
                     continue
@@ -1137,9 +1190,13 @@ class Index:
                             self._db = _connection(self.where, True)
                             if saved:
                                 self._resume()
+                                if self._key == policy.membership and time.time() < self._limit_until:
+                                    self._next = self._limit_until
+                                    break
                         self._ready = True
                         self._empty = False
                         if self._key != policy.membership:
+                            self._limit_until = 0       # other folders: maybe fewer files
                             self._whole = False
                             self._total = self._done = 0
                         self._report()
@@ -1149,7 +1206,7 @@ class Index:
                         finally:
                             self._scan_policy = None
                         self._remember(policy)
-                        self._next = time.time() + 600
+                        self._next = time.time() + (600 if self._whole or self._empty else 30)
                         break
                     except (sqlite3.DatabaseError, _Restart):
                         self._drop()
@@ -1171,6 +1228,11 @@ class Index:
                 if CLOCK()-self._bad_since >= self.purge_s:
                     with contextlib.suppress(OSError):
                         self._drop()
+            except _TooMany:
+                self._limit_until = self._next = time.time()+3600
+                self._whole = self._checking = self._empty = False
+                with contextlib.suppress(sqlite3.DatabaseError):
+                    self._remember(policy)
             except _Unavailable:
                 if not self._quit.is_set():
                     self._problem = "The file search helper or its sandbox failed."
@@ -1193,7 +1255,7 @@ class Index:
 
     def _resume(self):
         self._skipped = self._db.execute("SELECT count(*) FROM files WHERE status='skipped'").fetchone()[0]
-        row = self._db.execute("SELECT key,updated FROM meta WHERE id=1").fetchone()
+        row = self._db.execute("SELECT key,updated,limit_until FROM meta WHERE id=1").fetchone()
         if row:
             try:
                 saved = json.loads(row[0])
@@ -1201,16 +1263,16 @@ class Index:
                     self._key = saved
             except ValueError:
                 pass  # legacy digest, needs a full recheck
-            self._updated = row[1]
+            self._updated, self._limit_until = row[1:]
         self._done = self._db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
         self._purge([], CLOCK() + self.purge_s)  # finish an interrupted checkpoint
-        self._checking = bool(self._done)
+        self._checking = bool(self._done) and not self._limit_until
         self._whole = False
 
     def _remember(self, policy):
         with self._db:
-            self._db.execute("INSERT OR REPLACE INTO meta(id,key,updated) VALUES(1,?,?)",
-                             (json.dumps(policy.membership), self._updated))
+            self._db.execute("INSERT OR REPLACE INTO meta(id,key,updated,limit_until) VALUES(1,?,?,?)",
+                             (json.dumps(policy.membership), self._updated, self._limit_until))
         self._key = policy.membership
 
     def _batch(self, policy):
@@ -1299,7 +1361,7 @@ class Index:
         due = {row[0] for row in db.execute(
             "SELECT rowid FROM files WHERE status='skipped' AND tries < 3 AND last_try <= ?",
             (time.time() - 86400,))}
-        pending, fresh, todo = [], [], []
+        pending, fresh, todo, folder_updates = [], [], [], []
         if not self._whole:
             self._done = self._total = 0
 
@@ -1319,6 +1381,15 @@ class Index:
                 self._report()
                 self._quit.wait(self.pause_s)
 
+        def refresh_folders():
+            nonlocal policy
+            if folder_updates:
+                policy = self._batch(policy)
+                with db:
+                    db.executemany("UPDATE files SET mtime_ns=?,ctime_ns=?,size=? WHERE rowid=?",
+                                   folder_updates)
+                folder_updates.clear()
+
         folders = [""] if policy.allows(policy.root, walk=True) else []
         visited = set()
         failed = False
@@ -1336,8 +1407,17 @@ class Index:
             for reply in self._scan_replies(requests):
                 rel = reply["dir"]
                 start = 0
+                restarted = False
                 while True:
                     policy = self._batch(policy)
+                    if start and reply["error"] == "restart":
+                        if restarted:
+                            raise _Unavailable
+                        restarted = True
+                        count -= start
+                        start = 0
+                        reply = next(self._scan_replies([dict(op="list", dir=rel, start=0)]))
+                        continue
                     if reply["error"] == "gone" and rel:
                         break                   # gone since its parent was listed
                     if reply["error"]:
@@ -1353,8 +1433,8 @@ class Index:
                         if count and count % BATCH == 0:
                             policy = self._batch(policy)
                         count += 1
-                        if count > 2_000_000:
-                            raise _Unavailable  # a helper that lists for ever
+                        if count > MAX_ENTRIES:
+                            raise _TooMany
                         path = rel + "/" + name if rel else name
                         if path in seen:
                             continue
@@ -1381,12 +1461,16 @@ class Index:
                         prev = old.get(path)
                         unchanged = prev and (stamp[-1] == prev[1][-1] if kind == "d" else stamp == prev[1])
                         if unchanged and (
-                                status == prev[2] != "pending" or
+                                status == prev[2] or
                                 status == "restricted" and prev[2] == "skipped" or
                                 status == "pending" and prev[2] not in (
                                     "folder", "pending", "no_sandbox", "restricted", "changed", "gone")):
-                            if status == "pending" and prev[0] in due:
+                            if status == "pending" and (prev[2] == "pending" or prev[0] in due):
                                 todo.append((path, stamp, prev[0]))
+                            if status == "folder" and stamp != prev[1]:
+                                folder_updates.append((*stamp[:3], prev[0]))
+                                if len(folder_updates) == BATCH:
+                                    refresh_folders()
                             del old[path]
                         elif prev:
                             pending.append((path, stamp, status))
@@ -1399,6 +1483,7 @@ class Index:
                         break
                     start += len(reply["entries"])
                     reply = next(self._scan_replies([dict(op="list", dir=rel, start=start)]))
+        refresh_folders()
         store(fresh)
         self._missed = sorted(p for p in policy.look if not _below(self.root, p)
                               or _relative(self.root, p) not in visited)
@@ -1409,18 +1494,23 @@ class Index:
         self._total = db.execute("SELECT count(*) FROM files WHERE status!='folder'").fetchone()[0]
         self._done = self._total-len(todo)
         self._report()
+        changing = 0
         for i in range(0, len(todo), BATCH):
             policy = self._batch(policy)
             part = todo[i:i+BATCH]
             requests = [dict(op="read", path=path, stamp=stamp) for path, stamp, _ in part]
-            omitted_ids = []
+            purged_ids = []
+            completed = 0
             with db:
                 for (path, stamp, rowid), reply in zip(part, self._scan_replies(requests)):
                     policy = self._batch(policy)
                     absolute = policy.root / path
+                    if reply["status"] == "gone":
+                        purged_ids.append(rowid)
+                        continue
                     if not policy.allows(absolute, "search"):
                         if absolute in policy.omitted:
-                            omitted_ids.append(rowid)
+                            purged_ids.append(rowid)
                         continue
                     if reply["text"]:
                         db.execute("INSERT INTO body(rowid,words) VALUES(?,?)", (rowid, reply["text"]))
@@ -1430,11 +1520,15 @@ class Index:
                     else:
                         db.execute("UPDATE files SET status=?, tries=0, last_try=0 WHERE rowid=?",
                                    (reply["status"], rowid))
-                    self._done += 1
+                    if reply["status"] == "changed":
+                        changing += 1
+                    else:
+                        completed += 1
                 self._batch(policy)
-            if omitted_ids:
-                self._purge(omitted_ids, CLOCK() + self.purge_s)
-                self._total -= len(omitted_ids)
+            self._done += completed
+            if purged_ids:
+                self._purge(purged_ids, CLOCK() + self.purge_s)
+                self._total -= len(purged_ids)
             self._report()
             self._quit.wait(self.pause_s)
         self._batch(policy)
@@ -1445,8 +1539,15 @@ class Index:
         self._retry = policy.omitted
         self._unchecked = bool(policy.omitted)
         self._unread = bool(unread)
-        self._empty = not self._total
-        self._whole = bool(self._total) and not failed
+        self._changing = changing
+        self._changed_scans = min(4, self._changed_scans + 1) if changing else 0
+        missing_text = changing if self._changed_scans > 3 else 0
+        self._empty = not self._total and db.execute("SELECT 1 FROM files LIMIT 1").fetchone() is None
+        self._whole = not self._empty and self._done + missing_text == self._total and not failed
+        if self._whole:
+            self._done = self._total
+        if not failed:
+            self._limit_until = 0
         self._updated = time.time()
         self._problem = ""
         if not unread and db.execute("SELECT 1 FROM files WHERE status='no_sandbox' LIMIT 1").fetchone():
@@ -1499,29 +1600,44 @@ class Index:
 
     def search(self, call, args):
         until = CLOCK()+19
+        closed = False, "Can't search now: the index is closed."
+        if self._quit.is_set():
+            return closed
         try:
             policy = _Policy(self.root, call, args)
         except Exception:
             return False, "Can't search now: the file search settings cannot be read."
-        if self._updated and not self._busy and time.time()-self._updated > 120:
+        if self._limit_until:
+            return False, "Can't search now: " + TOO_MANY
+        waiting = False
+        if self._ready and self._updated and not self._busy and time.time()-self._updated > 120:
             done = threading.Event()
             self._jobs.put(("scan", done))
-            done.wait(0.2)
-        if self._empty:
+            waiting = not done.wait(0.2)
+        refreshing = waiting or self._busy
+        updated = self._updated
+        if self._empty and not refreshing:
             return False, self._progress()
         if self._problem and not self._whole and not self._checking:
             return False, "Can't search now: " + self._warning()
-        prefix = [] if self._whole else [self._progress()]
+        if refreshing and (self._whole or self._empty):
+            prefix = [REFRESHING]
+        else:
+            prefix = [] if self._whole else [self._progress()]
         if not self._ready:
-            return (True, prefix[0]) if prefix else (False, "Can't search now: the index is closed.")
+            return (True, prefix[0]) if prefix else closed
         words = args["words"].split()
         results = []
         cut = more = uncertain = False
+        unverified = helper_failed = False
+        line_budget = call.lines_left
         try:
             inside = _relative(self.root, args.get("inside", "~"))
             with contextlib.closing(_connection(self.where)) as db:
-                db.set_progress_handler(lambda: int(CLOCK() >= until), 1000)
+                db.set_progress_handler(lambda: int(self._quit.is_set() or CLOCK() >= until), 1000)
                 for raw, mtime, ctime, size, inode, status, body, name in _matches(db, words):
+                    if self._quit.is_set():
+                        return closed
                     if CLOCK() >= until:
                         raise TimeoutError
                     rel = os.fsdecode(raw)
@@ -1537,11 +1653,23 @@ class Index:
                             if (folder and s.st_ino != inode) or not policy.allows(path):
                                 continue
                             quote = body and _stamp(s) == stamp and policy.allows(path, "search")
-                        if quote:
-                            r = self._ask(until, op="line", path=rel, stamp=stamp,
-                                          words=words, folder=False)
+                        line = ""
+                        if quote and (line_budget or not name):
+                            r = None
+                            try:
+                                if not helper_failed and CLOCK() < until:
+                                    r = self._ask(until, op="line", path=rel, stamp=stamp,
+                                                  words=words, folder=False)
+                            except (TimeoutError, _Unavailable):
+                                helper_failed = True
+                            if self._quit.is_set():
+                                return closed
+                            quote = r is not None and r["status"] in ("ok", "truncated")
+                            unverified |= not quote
                             with _opened(self.root, rel) as (_, s):
-                                quote = _stamp(s) == stamp and r["status"] in ("ok", "truncated")
+                                quote = quote and _stamp(s) == stamp
+                            if quote and line_budget:
+                                line = _escape(r["line"])[:160]
                         if not name and not quote:
                             continue
                     except _Unchecked:
@@ -1559,8 +1687,11 @@ class Index:
                     except (OSError, OverflowError, ValueError):
                         date = ""
                     title = "~/" + _escape(rel) + ("/" if folder else "") + "  " + date
-                    results.append((title, _escape(r["line"])[:160] if quote else ""))
+                    results.append((title, line))
+                    line_budget -= bool(line)
         except (TimeoutError, sqlite3.OperationalError) as exc:
+            if self._quit.is_set():
+                return closed
             if isinstance(exc, sqlite3.OperationalError) and CLOCK() < until:
                 return False, "Can't search now: the file index is unavailable."
             cut = True
@@ -1574,16 +1705,26 @@ class Index:
             return False, "Can't search now: rebuilding a damaged index."
         except Exception:
             return False, "Can't search now: the index or folder is unavailable."
+        if self._quit.is_set():
+            return closed
         try:
             fresh = _Policy(self.root, call, args)
             if fresh.key != policy.key or fresh.membership != policy.membership:
                 return False, "Can't search now: the file search settings changed."
         except Exception:
             return False, "Can't search now: the file search settings cannot be read."
+        if self._quit.is_set():
+            return closed
+        if self._limit_until:
+            return False, "Can't search now: " + TOO_MANY
+        if not prefix and (self._busy or self._updated != updated):
+            prefix.append(REFRESHING)
         if warning := self._warning():
             prefix.append("The index may be out of date. " + warning)
         if uncertain and not self._unchecked:
             prefix.append(UNCHECKED)
+        if unverified:
+            prefix.append("Some indexed text could not be verified.")
         if cut:
             prefix.append("The search was cut short.")
         if not results and not prefix:

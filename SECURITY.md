@@ -214,8 +214,8 @@ even if nothing malicious is ever hosted.
   catches accidents, careless changes and agents that have no shell. It does not
   stop a determined Trusted agent, which runs as you: it can forge Agent
   Voice's own record of what you confirmed (or put an old copy back), or click
-  the confirm button itself. A place on a "never touch" or "look only in" list
-  that is later replaced by a link is followed where the link leads, and the
+  the confirm button itself. A place on a "never touch" or "look only in" list,
+  or the "save in" folder, that is later replaced by a link is followed where the link leads, and the
   change is not held for you to confirm.
 - **Never touch.** Places you list on Communal, or on an application agent's
   page, are refused to agents on Claude Code whatever their level, judged by
@@ -409,7 +409,10 @@ level, Trusted included.
 - **Excluded paths are refused, not asked.** A read or listing that
   would touch one is refused whole, judged as written and after links. With excluded paths a manifest may
   use only the read, edit and web tools (and, in format 2, `index` and `watch`),
-  so no shell can go round them.
+  so no shell can go round them. A question one application agent asks another
+  is held to both agents' excluded paths, and one with a tool or a program that
+  can't judge them is not asked. An agent asked on Antigravity can read its own
+  Google sign-in, which is in its closed box, whoever asked it.
 - **No chains.** A session another agent started offers no collaboration or
   chat tools, and the daemon refuses a call from it anyway. (Asking a named
   application agent is the one exception, above, and there is no third hop.) Its file tools

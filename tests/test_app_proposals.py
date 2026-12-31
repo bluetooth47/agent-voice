@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,6 +33,7 @@ import apptools
 import cardhelp
 import cards
 import collab
+import hold
 import runtime
 from adapters import claude_code as cc
 from crew import Persona
@@ -147,7 +149,7 @@ def test_the_card_has_the_frozen_shape_for_a_watch(talk, tmp_path):
     d = talk
     seen = tmp_path / "x"
     seen.write_text("x")
-    item, why = appsettings.add_item(WATCHER, "file", {"path": str(seen)}, "you")
+    item, why = appsettings.add_item(WATCHER, "file", {"path": str(seen)}, "=person")
     assert item, why
     with Talking(d, WATCHER) as t:
         card = t.card({"quietOn": True, "quiet": ["22:00", "07:00"], "stuckAfter": 20},
@@ -217,7 +219,7 @@ def _watched(tmp_path, *names):
     for n in names:
         (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / n).write_text("x")
-        out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "you")[0])
+        out.append(appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / n)}, "=person")[0])
     return out
 
 
@@ -424,6 +426,32 @@ def test_a_no_a_forged_yes_and_silence_write_nothing(talk, monkeypatch):
     assert file_of(d) == before
 
 
+@pytest.mark.parametrize("old_is_live", [False, True])
+def test_a_late_launch_cannot_reset_the_current_turns_budget(monkeypatch, old_is_live):
+    monkeypatch.setattr(appproposals, "_turns", {})
+    monkeypatch.setattr(appproposals, "_up", set())
+    held = []
+
+    def live():
+        assert not appproposals._lock.locked()
+        return True
+
+    def over():
+        held.append(appproposals._lock.locked())
+        return False
+
+    old = SimpleNamespace(agent=FILE, launch=object(), turn=1, live=lambda: old_is_live and live())
+    current = SimpleNamespace(agent=FILE, launch=object(), turn=1, live=live)
+    running = collab.Running(current, lambda: True)
+    ended = collab.Running(old, over)
+    assert appproposals._take(current, running) is True
+    assert appproposals._take(old, ended) is False
+    appproposals._down(current, True)
+    assert appproposals._take(old, ended) is False
+    assert appproposals._take(current, running) is False
+    assert held == ([True, True] if old_is_live else [])
+
+
 def test_a_no_is_the_turns_last_and_three_are_the_most(talk):
     d = talk
     with Talking(d) as t:
@@ -575,7 +603,7 @@ def test_an_old_sealed_copy_put_back_is_not_what_was_shown(talk):
 def test_a_watch_that_changed_or_went(talk, tmp_path):
     d = talk
     (tmp_path / "x").write_text("x")
-    item, _ = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "x")}, "you")
+    item, _ = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "x")}, "=person")
     fp = w2.fp(d.world, WATCHER)
     got = appsettings.propose(WATCHER, fp, {"stuckAfter": 20}, item["id"])
     assert got["ok"]
@@ -831,7 +859,7 @@ def test_an_unknown_key_is_answered_with_the_ones_there_are(talk, tmp_path):
     finger = w2.fp(talk.world, WATCHER)
     why = appsettings.propose(WATCHER, finger, {"quietHours": True})["why"]
     assert "watch_list" in why and "quietOn" not in why
-    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "you")[0]["id"]
+    item = appsettings.add_item(WATCHER, "file", {"path": str(tmp_path / "a")}, "=person")[0]["id"]
     why = appsettings.propose(WATCHER, finger, {"quietHours": True}, item)["why"]
     assert all(f"{k} = " in why for k, (part, _) in appsettings.WATCH_KEYS.items() if part != "button")
     assert '"that"' in why and "leave item out" not in why
@@ -928,3 +956,53 @@ def test_a_yes_that_could_not_be_kept_says_no_place_to_the_agent(talk, monkeypat
         (ok, text), _ = t.answer(card)
         assert ok is False and "~/secret" in text, "the person is told"
         assert "secret" not in t.done()[1]
+
+
+def test_m6_m8_opening_files_and_what_a_phone_says_are_asked_twice(talk, tmp_path):
+    w2.ready(talk.world, "visualizer")
+    key = next(p["key"] for p in appsettings.settable(w2.agent_now(talk.world, "visualizer").page)
+               .values() if p.get("does") == "files.open")
+    by_hand(talk, "visualizer", **{key: False})
+    got = appsettings.propose("visualizer", w2.fp(talk.world, "visualizer"), {key: True})
+    assert got["loosens"], got
+    assert appsettings.accept("visualizer", got, False)["code"] == "loosens"
+    (one,) = _watched(tmp_path, "x")
+    got = appsettings.propose(WATCHER, w2.fp(talk.world, WATCHER), {"phoneText": "what"}, one["id"])
+    assert got["loosens"], got
+    assert appsettings.accept(WATCHER, got, False)["code"] == "loosens"
+
+
+def test_m7_a_folder_swapped_for_a_link_is_marked_and_never_written_along(talk, monkeypatch):
+    docs = talk.world.home / "Documents"
+    (docs / "secret").mkdir(exist_ok=True)
+    (docs / "alias").symlink_to(docs / "secret")
+    fp = w2.fp(talk.world, FILE)
+    by_hand(talk, neverTouch=["~/Documents/secret"])
+    got = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/alias"], "limit": 6})
+    assert {r["key"]: r["loosens"] for r in got["rows"]}["neverTouch"], got["rows"]
+    # A yes for the rows that say so is never passed on to one that doesn't.
+    monkeypatch.setattr(hold, "_looser", lambda *a: a[0] == "files.limit")
+    monkeypatch.setattr(appsettings, "looser", lambda *a: True)
+    got = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/alias"], "limit": 6})
+    assert appsettings.accept(FILE, got, True)["code"] == "stale"
+    assert saved(talk).values["neverTouch"] == ["~/Documents/secret"]
+
+
+def test_two_settings_of_one_name_are_told_apart_by_their_section(talk):
+    def two(s):
+        for section, key in ((0, "startTime"), (1, "finishTime")):
+            s["sections"][section]["parts"].append(
+                {"part": "switch", "key": key, "label": "Show time", "default": False})
+    w2.ready(talk.world, FILE, page=two)
+    fp = w2.fp(talk.world, FILE)
+    said = [appsettings.propose(FILE, fp, {k: True})["rows"][0]["label"]
+            for k in ("startTime", "finishTime")]
+    assert said[0] != said[1] and all(x.endswith("Show time") for x in said), said
+
+
+def test_saved_but_not_recorded_is_never_said_to_have_changed_nothing(talk, monkeypatch):
+    got = appsettings.propose(FILE, w2.fp(talk.world, FILE), {"limit": 3})
+    monkeypatch.setattr(hold, "saved", lambda *a: "the disk is full")
+    done = appsettings.accept(FILE, got, False)
+    assert done["ok"] and done["said"].startswith("It was saved, but the disk is full"), done
+    assert saved(talk).values["limit"] == 3

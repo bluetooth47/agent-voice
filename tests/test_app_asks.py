@@ -918,6 +918,155 @@ def test_with_its_switch_on_it_may_be_asked_and_is_told_which_permission(told, o
     assert d.built[0].caller == f"{ASKER}+{origin}" and d.built[0].call_grant == "t1"
 
 
+@pytest.fixture
+def in_process_told(request, monkeypatch):
+    # Asking calls the tool handler in-process. There is no socket traffic to test.
+    monkeypatch.setattr(collab.Runtime, "listen", lambda rt: setattr(
+        rt, "listener", types.SimpleNamespace(stop=lambda: None)))
+    return request.getfixturevalue("told")
+
+
+def test_taking_the_place_after_a_long_queue_starts_the_answer_clock(in_process_told, monkeypatch):
+    d = in_process_told
+    now, ticks = time.monotonic(), []
+    blocker = (None, None)
+    d.collab.side[TARGET] = blocker
+
+    class Clock:
+        def __getattr__(self, key):
+            return getattr(time, key)
+
+        def sleep(self, seconds):
+            nonlocal now
+            if seconds == 0.25 and d.collab.side.get(TARGET) is blocker:
+                now += 115
+                del d.collab.side[TARGET]
+            else:
+                time.sleep(seconds)
+
+        def monotonic(self):
+            mark = now
+            if threading.current_thread().name.startswith("ask-watch-"):
+                ticks.append(mark)
+            return mark
+
+    class SlowStartup(Throwaway):
+        def send(self, *args):
+            nonlocal now
+            self.has_place = True
+            # The place was taken, but preparing the box has not yielded a chunk.
+            assert _until(lambda: len(ticks) >= 2)
+            now += 6
+            assert _until(lambda: ticks.count(now) >= 2)
+            if not self._stop.is_set():
+                yield from super().send(*args)
+
+    monkeypatch.setattr(collab, "time", Clock())
+    d.side_adapter = lambda p, caller=None: SlowStartup(caller, w2.fp(d.world, p.id))
+    with Asking(d) as a:
+        ok, text = a()
+    assert ok and "Done." in text
+
+
+@pytest.mark.parametrize("older_kind", ["ask", "delegate"])
+def test_a_question_waits_for_an_older_question_but_not_for_a_queued_task(in_process_told, monkeypatch, older_kind):
+    d = in_process_told
+    older = collab.Task(id=collab.new_id(), kind=older_kind, frm="sora", to=TARGET)
+    d.collab.board.add(older)
+    waiting = []
+
+    class Clock:
+        def __getattr__(self, key):
+            return getattr(time, key)
+
+        def sleep(self, seconds):
+            assert not d.built
+            waiting.append(seconds)
+            d.collab.board.move(older.id, "cancelled")
+
+    monkeypatch.setattr(collab, "time", Clock())
+    with Asking(d) as a:
+        ok, text = a()
+    assert ok, text
+    # A task that waits can run for far longer than a question may.
+    assert waiting == ([0.25] if older_kind == "ask" else [])
+
+
+@pytest.mark.parametrize("when", ["queue", "before send", "after answer"])
+def test_a_question_cannot_start_or_answer_after_its_deadline(in_process_told, monkeypatch, when):
+    d = in_process_told
+    now = time.monotonic()
+
+    def expire():
+        nonlocal now
+        now += collab.QUESTION_TIMEOUT_S + 0.1
+
+    class Clock:
+        def __getattr__(self, key):
+            return getattr(time, key)
+
+        def monotonic(self):
+            return now
+
+        def sleep(self, seconds):
+            assert when == "queue" and seconds == 0.25
+            expire()
+            del d.collab.side[TARGET]
+
+    class Side(Throwaway):
+        def send(self, *args):
+            yield from super().send(*args)
+            if when == "after answer":
+                expire()
+
+    def build(p, caller=None):
+        side = Side(caller, w2.fp(d.world, p.id))
+        d.built.append(side)
+        return side
+
+    if when == "queue":
+        d.collab.side[TARGET] = (None, None)
+    if when == "before send":
+        write_origin = collab.write_origin
+
+        def write_then_expire(*args):
+            write_origin(*args)
+            expire()
+
+        monkeypatch.setattr(collab, "write_origin", write_then_expire)
+    monkeypatch.setattr(collab, "time", Clock())
+    monkeypatch.setattr(collab, "ASK_WATCH_TICK_S", 30.0)
+    d.side_adapter = build
+    with Asking(d) as a:
+        ok, text = a()
+    assert not ok and "120 seconds" in text and "Done." not in text
+    assert bool(sent(d)) == (when == "after answer")
+    assert TARGET not in d.collab.side
+
+
+def test_a_failed_question_watcher_releases_the_target(in_process_told, monkeypatch):
+    d = in_process_told
+    start = threading.Thread.start
+
+    def fail_for_watcher(thread):
+        if thread.name.startswith("ask-watch-"):
+            raise RuntimeError("cannot start thread")
+        return start(thread)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail_for_watcher)
+        with Asking(d) as a:
+            ok, text = a()
+        assert not ok
+    assert last(d).state == "failed"
+    assert TARGET not in d.collab.side
+    assert not collab.read_origin(TARGET, d.collab.root)
+    assert not sent(d) and d.built[0].cancelled
+    with Asking(d) as a:
+        ok, text = a()
+    assert ok, text
+
+
 @pytest.mark.parametrize("bad", [False, None, 1, "yes", "raises", "missing", "no time", "three"])
 def test_a_switch_that_is_not_plainly_on_is_off(told, monkeypatch, bad):
     d = told
@@ -1103,3 +1252,45 @@ def test_no_thread_for_it_strands_no_chat(told, monkeypatch):
 def test_the_switch_is_no_setting(told):
     for values in ({"askAnyway": True}, {"askAnyway": "t1"}):
         assert appsettings.propose(TARGET, w2.fp(told.world, TARGET), values)["ok"] is False
+
+
+@pytest.mark.parametrize("tools,program,held", [
+    (["read"], "claude", False), (["read", "edit", "web", "index"], "claude", False),
+    (["read", "shell"], "claude", True), (["desktop"], "claude", True),
+    (["browser"], "claude", True), (["mcp:files"], "claude", True),
+    (["read"], "codex", True)])
+def test_s1_a_target_that_cannot_judge_the_askers_excluded_paths(ask, monkeypatch, tools,
+                                                                 program, held):
+    real = runtime.Config.agent_by_id
+
+    def excluding(self, i):
+        spec = real(self, i)
+        if i == ASKER:
+            spec["excludedPaths"] = True
+        if i == TARGET:
+            spec["appTools"], spec["agent"] = list(tools), program
+        return spec
+    monkeypatch.setattr(runtime.Config, "agent_by_id", excluding)
+    monkeypatch.setattr(appagents, "rules_refusal", lambda *a: "")
+    why, code = judge()
+    if held:
+        assert code == "rule-not-held" and why, (why, code)
+    else:
+        assert why == "", why
+
+
+def test_s1_a_watch_made_for_an_asker_keeps_to_its_excluded_paths(tmp_path):
+    import appwatch
+    import appwatch_local
+    kept = tmp_path / "kept"
+    kept.write_text("secret-plans/\n")
+
+    def one(**over):
+        return {"kind": "app", "page": None, "excludedPaths": False, "ignoreFile": "",
+                "settings": {"why": "", "rules": {}}, **over}
+    asker = one(excludedPaths=True, ignoreFile=str(kept))
+    cfg = types.SimpleNamespace(agent_by_id=lambda i: asker, never_touch=lambda: ([], ""))
+    there = str(tmp_path / "secret-plans" / "a.txt")
+    appwatch_local.path_allowed(cfg, one(), there, "=person")
+    with pytest.raises(appwatch.Pause, match="excluded"):
+        appwatch_local.path_allowed(cfg, one(), there, "notes-helper+theo")

@@ -166,6 +166,7 @@ import secrets
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -177,6 +178,7 @@ import callerword  # noqa: E402
 import crew_links  # noqa: E402
 import mentions  # noqa: E402
 import paths  # noqa: E402
+from adapters.antigravity import SaveNotice  # noqa: E402
 
 KINDS = ("pass", "delegate", "ask", "message")
 OPEN = ("pending", "active")
@@ -1160,6 +1162,7 @@ def ask_note(kind: str, caller: str, target: str, host: str = "",
 
 SOCKET_NAME = "calls.sock"
 CALL_MAX = 64 * 1024
+CALLER_GONE = "The process that made the call is gone."
 #: Agent Voice's own tools for an application agent (apptools.NAMES, which a
 #: test holds equal).
 APP_TOOLS = ("index_search", "folder_list", "watch_add", "watch_list", "watch_stop",
@@ -1297,14 +1300,23 @@ class CallListener:
                 conn.close()
 
     def _one(self, conn) -> None:
-        import socket
-        import struct
-        answered = threading.Event()
+        import cards
+
+        pidfd = None
+        guard = threading.Lock()
+        answered = False
+
+        def peer_alive() -> bool:
+            with guard:
+                return not answered and cards._still(pid, pidfd)
 
         def reply(result: dict) -> None:
-            if answered.is_set():
-                return
-            answered.set()
+            nonlocal answered
+            with guard:
+                if answered:
+                    return
+                answered = True
+                cards._close_pidfd(pidfd)
             try:
                 conn.sendall(json.dumps(result, ensure_ascii=False).encode() + b"\n")
             except OSError:
@@ -1315,13 +1327,11 @@ class CallListener:
                 except OSError:
                     pass
         try:
-            conn.settimeout(1.0)
-            creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
-                                    struct.calcsize("3i"))
-            pid, uid, _gid = struct.unpack("3i", creds)
-            if uid != os.getuid():
-                return reply({"ok": False, "text": "Not this user's agent."})
             try:
+                conn.settimeout(1.0)
+                pid, uid, pidfd = cards._peer(conn)
+                if uid != os.getuid():
+                    return reply({"ok": False, "text": "Not this user's agent."})
                 raw = _read_line(conn, CALL_MAX, deadline=time.monotonic() + 5.0)
             finally:
                 self._readers.release()
@@ -1330,6 +1340,10 @@ class CallListener:
                 return reply({"ok": False, "text": "That was not a call Agent Voice "
                                                    "understands, so nothing was done."})
             conn.settimeout(None)
+            if not peer_alive():
+                return reply({"ok": False, "text": CALLER_GONE})
+            if pidfd is not None:
+                call["_peer_alive"] = peer_alive
             self.accept(call, reply)
         except Exception as e:          # noqa: BLE001 -- never the listener's end
             reply({"ok": False, "text": f"Agent Voice could not read the call "
@@ -1356,6 +1370,18 @@ def descends(pid: int, ancestor: int) -> bool:
     except (OSError, ValueError, IndexError):
         return False
     return pid == ancestor
+
+
+def _pinned_marks(peer_alive):
+    from adapters.claude_code import INIT_MARKS
+
+    def launch_for(pid):
+        if not peer_alive():
+            return None
+        launch = INIT_MARKS.launch_for(pid)
+        return launch if peer_alive() else None
+
+    return SimpleNamespace(launch_for=launch_for)
 
 
 def pid_of(agent) -> int:
@@ -1532,9 +1558,9 @@ class Running:
     def __init__(self, call, still) -> None:
         self.launch, self._call, self._still = call.launch, call, still
 
-    def __call__(self) -> bool:
+    def __call__(self, *, checked=False) -> bool:
         try:
-            return self._call.live() is True and self._still() is True
+            return (checked or self._call.live() is True) and self._still() is True
         except Exception:               # noqa: BLE001
             return False
 
@@ -1966,6 +1992,26 @@ class Runtime:
         for task in self.board.due(now, busy):
             self.start(task)
 
+    def _waiting_ahead(self, task: Task) -> bool:
+        """Older eligible work for the target. Called with the reservation lock.
+        A question waits for older questions only: its asker is held up and it
+        has 120 seconds, which a queued task can outlast many times over."""
+        ahead = ("ask",) if task.kind == "ask" else ("ask", "pass", "delegate")
+        now = time.time()
+        for older in self.board.open():
+            if older is task:
+                break
+            if (older.to != task.to or older.state != "pending"
+                    or older.kind not in ahead or older.not_before > now):
+                continue
+            if older.wait_for:
+                source = self.persona(older.wait_for)
+                if source is not None and (source.busy or older.wait_for in self.side
+                                           or getattr(source, "next_request", None) is not None):
+                    continue
+            return True
+        return False
+
     def start(self, task: Task) -> bool:
         """Start `task`'s turn, after checking again that it may run.
 
@@ -2046,8 +2092,10 @@ class Runtime:
         if why:
             self._refuse(task, why, source)
             return False
-        if not self.board.move(task.id, "active"):
-            return False
+        with self._lock:
+            if (task.to in self.side or self.board.active_for(task.to) or self._waiting_ahead(task)
+                    or not self.board.move(task.id, "active")):
+                return False
         heard = f"(passed from {task.frm_label})" if task.entry != "voice" \
             else (task.request or f"(passed from {task.frm_label})")
         prompt = task.request or "Please carry on from here."
@@ -3221,12 +3269,18 @@ class Runtime:
                 try:
                     import apptools
                     _HERE.runtime = self
-                    ok, text = apptools.answer(call["tool"], call["args"], call["pid"])
+                    peer_alive = call.get("_peer_alive")
+                    marks = _pinned_marks(peer_alive) if peer_alive else None
+                    ok, text = apptools.answer(call["tool"], call["args"], call["pid"], marks)
                     print(f"  app tool {call['tool']}: {'done' if ok else 'refused'}",
                           flush=True)
-                    reply({"ok": ok, "text": text})
+                except BaseException as e:
+                    ok, text = False, f"Agent Voice could not do that ({type(e).__name__})."
                 finally:
-                    self._app_calls.release()
+                    try:
+                        reply({"ok": ok, "text": text})
+                    finally:
+                        self._app_calls.release()
             try:
                 threading.Thread(target=run, name=f"app-{call['tool']}", daemon=True).start()
             except Exception:           # noqa: BLE001 -- no thread: no call
@@ -3347,11 +3401,13 @@ class Runtime:
         root = pid_of(p.agent)
         if not root or not descends(call["pid"], root):
             return None, f"That call did not come from {label}'s running turn, so it was refused."
+        peer_alive = call.get("_peer_alive")
+        if peer_alive is not None and not peer_alive():
+            return None, CALLER_GONE
         return p, ""
 
     def _run_call(self, call: dict, p, turn: int, reply) -> None:
-        tool, args = call["tool"], call["args"]
-        done = threading.Event()
+        tool, done = "", None
 
         def keep_alive():
             # The caller's stream is silent while it waits for this answer;
@@ -3363,8 +3419,10 @@ class Runtime:
                         dog.poke()
                     except Exception:
                         pass
-        threading.Thread(target=keep_alive, daemon=True).start()
         try:
+            tool, args = call["tool"], call["args"]
+            done = threading.Event()
+            threading.Thread(target=keep_alive, daemon=True).start()
             if tool in CHAT_TOOLS:
                 # Master plan M20: the caller is settled (_caller); which
                 # chats it may see is chat_search's to decide, from the
@@ -3372,7 +3430,6 @@ class Runtime:
                 # dressed as collaboration.
                 import chat_search
                 ok, text = chat_search.answer(self, call, p, turn)
-                reply({"ok": ok, "text": text})
                 return
             crew = self._crew()
             me = external(p.id)
@@ -3390,13 +3447,16 @@ class Runtime:
                 ok, text = self._task_call(tool, args, p)
             else:
                 ok, text = self._act(tool, args, p, turn)
-        except Exception as e:          # noqa: BLE001 -- answered, never raised
-            print(f"  call {tool} failed: {type(e).__name__}", flush=True)
+        except BaseException as e:      # answered, never raised
             ok, text = False, (f"Agent Voice could not do that ({type(e).__name__}). Check "
                                f"task_status before trying again.")
+            print(f"  call {tool} failed: {type(e).__name__}", flush=True)
         finally:
-            done.set()
-        reply({"ok": ok, "text": text})
+            try:
+                if done is not None:
+                    done.set()
+            finally:
+                reply({"ok": ok, "text": text})
 
     @staticmethod
     def _arg(args: dict, key: str, limit: int, required: bool = True) -> str:
@@ -4048,6 +4108,12 @@ class Runtime:
                 self._audit(task)
             self.publish()
             return False, said
+
+        def timed_out():
+            return give_up("failed", f"{T} took too long.", "timeout",
+                           f"{T} didn't answer within {QUESTION_TIMEOUT_S:.0f} seconds.")
+
+        locked_why = "The screen was locked, so the question was not asked."
         while True:
             if task.state != "pending" or not self._asker_live(task, p, turn):
                 if self.board.move(task.id, "cancelled", "stopped"):
@@ -4056,109 +4122,115 @@ class Runtime:
                 if task.code in crew_links.CODES or task.code == "changed":
                     return False, task.reason or "The question was stopped."
                 return False, "The question was stopped."
+            if not getattr(d, "may_speak", True):
+                return give_up("refused", locked_why, "locked", locked_why)
             stuck = self._stuck_line(task.to)
             if stuck:
                 return give_up("refused", stuck, "stuck", stuck)
             with self._lock:
-                free = not (target is None or (target.busy and not app)
-                            or self.board.active_for(task.to) or task.to in self.side)
+                expired = time.monotonic() >= deadline
+                free = not (expired or target is None or (target.busy and not app)
+                            or self.board.active_for(task.to) or task.to in self.side
+                            or self._waiting_ahead(task))
                 if free:
                     self.side[task.to] = (task, None)       # reserved
             if free:
                 break
-            if time.monotonic() >= deadline:
+            if expired:
                 return give_up("refused", f"{T} is busy and didn't get to it in time.", "busy",
                                f"{T} is busy and didn't get to your question within "
                                f"{QUESTION_TIMEOUT_S:.0f} seconds.")
             time.sleep(0.25)
 
-        def release():
-            with self._lock:
-                if not self._owner_done(task):
-                    return              # its process may still run (`_retry_stuck`)
-                if self.side.get(task.to, (None,))[0] is task:
-                    del self.side[task.to]
-        # Checked once more at the moment it would start: a lock, a settings
-        # change or a new endpoint in the wait stops it here.
-        # Phase M8, the third check: the link, the quarantine and the level as
-        # they are at the moment the side turn would start. Worked out once.
-        crew, why, code = self._judged(task)
-        if not getattr(d, "may_speak", True):
-            why, code = "The screen was locked, so the question was not asked.", "locked"
-        elif why:
-            self._crew_said(crew)
-        elif host_key(self.host(task.to)) != host_key(task.host):
-            why, code = f"{T}'s endpoint changed, so the question was not sent.", "changed"
-        elif self._stale(task.to):
-            why, code = (f"{T}'s settings changed and haven't been applied yet; ask again in "
-                         f"a moment."), "changed"
-        if why:
-            release()
-            return give_up("refused", why, code, why)
-        maker = getattr(d, "side_adapter", None)
         side = None
         try:
+            # Checked once more at the moment it would start: a lock, a settings
+            # change or a new endpoint in the wait stops it here.
+            # Phase M8, the third check: the link, the quarantine and the level as
+            # they are at the moment the side turn would start. Worked out once.
+            crew, why, code = self._judged(task)
+            if not getattr(d, "may_speak", True):
+                why, code = locked_why, "locked"
+            elif why:
+                self._crew_said(crew)
+            elif host_key(self.host(task.to)) != host_key(task.host):
+                why, code = f"{T}'s endpoint changed, so the question was not sent.", "changed"
+            elif self._stale(task.to):
+                why, code = (f"{T}'s settings changed and haven't been applied yet; ask again in "
+                             f"a moment."), "changed"
+            if why:
+                self._free_side(task)
+                return give_up("refused", why, code, why)
+            maker = getattr(d, "side_adapter", None)
             side = self._side_for(maker, target, task, app)
-        except Exception:
-            side = None
-        if side is not None and app and not (self._side_is_for(side, task)
-                                             and self._chat_ready(task, side)):
-            # Started under any other caller word or approval than this
-            # question's: never asked (G1 items 9, 10, 15).
-            try:
-                side.cancel()
-            except Exception:           # noqa: BLE001
-                pass
-            side = None
-        if side is None or not self.board.move(task.id, "active"):
-            # XFIX fix round 1: a throwaway built for a question stopped
-            # while it was built is let go, its folder with it, as on every
-            # other way out (a cancel that raises keeps the turn taken).
+            if side is not None and app and not (self._side_is_for(side, task)
+                                                 and self._chat_ready(task, side)):
+                # Started under any other caller word or approval than this
+                # question's: never asked (G1 items 9, 10, 15).
+                try:
+                    side.cancel()
+                except Exception:           # noqa: BLE001
+                    pass
+                side = None
+            if side is None or not self.board.move(task.id, "active"):
+                # XFIX fix round 1: a throwaway built for a question stopped
+                # while it was built is let go, its folder with it, as on every
+                # other way out (a cancel that raises keeps the turn taken).
+                if side is not None and not self._drop_side(side):
+                    self._hold_stuck(task, side)
+                self._free_side(task)
+                return give_up("failed", f"{T} could not start.", "failed",
+                               f"{T} couldn't start to answer.")
+            if task.ask is not None:
+                # Whose turn the files it opens count against (the rules box).
+                side.asker_launch = getattr(task.ask.running, "launch", None)
+            with self._lock:
+                self.side[task.to] = (task, side)
+            # Once more now the adapter is where a stop can find it: a sweep
+            # that cancelled the question between going active and here found
+            # nothing to cancel (Codex review of M8). From here on a cancel
+            # reaches the adapter itself.
+            late_why, late_code = ((task.reason or "The question was stopped.", task.code)
+                                   if task.state != "active"
+                                   else self._judged(task)[1:])
+            if late_why:
+                try:
+                    side.cancel()
+                except Exception:           # noqa: BLE001
+                    pass
+                self._free_side(task)
+                if task.state == "active":
+                    task.code = late_code
+                    if self.board.move(task.id, "cancelled", late_why):
+                        self._audit(task)
+                self.publish()
+                return False, late_why
+            labels = {a: self.label(a) for a in task.chain}
+            with self._lock:
+                write_origin(task.to, task, labels, self.root)
+            self.publish()
+            notices, parts, error = [], [], ""
+            t0 = time.monotonic()
+            late = threading.Event()
+            done = threading.Event()
+            #: The screen locked while it answered (E4b2b): its process is cut
+            #: then, not left to run to its end or its deadline behind the lock,
+            #: since only silence() decides what is kept through one.
+            locked = threading.Event()
+            #: A stop from the signal handler, seen by this thread (fix round 2).
+            stopped = threading.Event()
+            answer_deadline = deadline
+            begun, placed, behind, gone = False, False, False, ("", "")
+
+        except BaseException:
             if side is not None and not self._drop_side(side):
                 self._hold_stuck(task, side)
-            release()
+            try:
+                self._clear_origin_of(task)
+            finally:
+                self._free_side(task)
             return give_up("failed", f"{T} could not start.", "failed",
                            f"{T} couldn't start to answer.")
-        if task.ask is not None:
-            # Whose turn the files it opens count against (the rules box).
-            side.asker_launch = getattr(task.ask.running, "launch", None)
-        with self._lock:
-            self.side[task.to] = (task, side)
-        # Once more now the adapter is where a stop can find it: a sweep
-        # that cancelled the question between going active and here found
-        # nothing to cancel (Codex review of M8). From here on a cancel
-        # reaches the adapter itself.
-        late_why, late_code = ((task.reason or "The question was stopped.", task.code)
-                               if task.state != "active"
-                               else self._judged(task)[1:])
-        if late_why:
-            try:
-                side.cancel()
-            except Exception:           # noqa: BLE001
-                pass
-            release()
-            if task.state == "active":
-                task.code = late_code
-                if self.board.move(task.id, "cancelled", late_why):
-                    self._audit(task)
-            self.publish()
-            return False, late_why
-        labels = {a: self.label(a) for a in task.chain}
-        with self._lock:
-            write_origin(task.to, task, labels, self.root)
-        self.publish()
-        parts, error = [], ""
-        t0 = time.monotonic()
-        late = threading.Event()
-        done = threading.Event()
-        #: The screen locked while it answered (E4b2b): its process is cut
-        #: then, not left to run to its end or its deadline behind the lock,
-        #: since only silence() decides what is kept through one.
-        locked = threading.Event()
-        #: A stop from the signal handler, seen by this thread (fix round 2).
-        stopped = threading.Event()
-        limit = max(1.0, deadline - t0)
-        begun, placed, behind, gone = False, False, False, ("", "")
 
         def cut_now() -> bool:
             # What the watcher looks for, read by this thread (fix round 2,
@@ -4170,6 +4242,19 @@ class Runtime:
                 stopped.set()
             return locked.is_set() or stopped.is_set()
 
+        def check_clock(chunk=None):
+            nonlocal answer_deadline, placed
+            with self._lock:
+                if done.is_set():
+                    return
+                now = time.monotonic()
+                if now >= answer_deadline:
+                    late.set()
+                elif task.let_at and not placed and self._has_place(side, chunk):
+                    # The adapter can take its place before startup yields a chunk.
+                    placed = True
+                    answer_deadline = now + QUESTION_TIMEOUT_S
+
         def watch():
             # In place of a one-shot timer. A stop can land after the checks
             # above and before send() has a process to kill (a generator's
@@ -4179,8 +4264,7 @@ class Runtime:
             # question, or one past its deadline, is cancelled again every
             # tick until the turn's finally says it is over.
             while not done.wait(ASK_WATCH_TICK_S):
-                if time.monotonic() - t0 >= limit:
-                    late.set()
+                check_clock()
                 if getattr(d, "locked", False):
                     locked.set()
                 if task.ask is not None and task.state == "active" \
@@ -4191,10 +4275,11 @@ class Runtime:
                         side.cancel()
                     except Exception:   # noqa: BLE001
                         pass
-        watcher = threading.Thread(target=watch, name=f"ask-watch-{task.id}", daemon=True)
-        watcher.start()
+        watcher = None
         refused = ""
         try:
+            watcher = threading.Thread(target=watch, name=f"ask-watch-{task.id}", daemon=True)
+            watcher.start()
             # A stop that landed while the origin was written and the cards
             # redrawn (M4a made that publish longer) sends nothing: an
             # adapter's send starts by clearing its own stop, so a cancel
@@ -4202,7 +4287,9 @@ class Runtime:
             # Under the lock the stop and cancel paths take, with a lock and
             # a signal stop read here too (fix round 2, item 4).
             with self._lock:
-                go = task.state == "active" and not cut_now()
+                if time.monotonic() >= deadline:
+                    late.set()
+                go = task.state == "active" and not cut_now() and not late.is_set()
                 asking = (appturns.watched(side, side.send(question_prompt(
                               task.frm_label, T, question, context,
                               self._behind(task)), None), d.cfg)
@@ -4210,20 +4297,18 @@ class Runtime:
             size = 0
             finished = False
             for chunk in asking:
+                check_clock(chunk)
                 if (task.state != "active" or late.is_set() or cut_now()):
                     break
-                if task.let_at and not placed and self._has_place(side, chunk):
-                    # Its place came free: until now it only waited, behind
-                    # whoever was there. The time to answer counts from here.
-                    placed = True
-                    limit = time.monotonic() - t0 + QUESTION_TIMEOUT_S
                 if task.let_at and not begun and self._has_begun(chunk):
                     begun = True            # judged again, as it starts
                     gone = self._judged(task)[1:]
                     if gone[0]:
                         break
                 text = getattr(chunk, "text", "")
-                if text and size < TURN_TEXT_MAX:
+                if isinstance(text, SaveNotice):
+                    notices.append(text.strip() + "\n\n")
+                elif text and size < TURN_TEXT_MAX:
                     text = str(text)[:TURN_TEXT_MAX - size]
                     parts.append(text)
                     size += len(text)
@@ -4245,17 +4330,21 @@ class Runtime:
         except Exception as e:          # noqa: BLE001
             error = type(e).__name__
         finally:
-            done.set()
-            watcher.join(2.0)               # no watcher outlives its side turn
+            with self._lock:
+                if time.monotonic() >= answer_deadline:
+                    late.set()
+                done.set()
+            if watcher is not None and watcher.ident is not None:
+                watcher.join(2.0)           # no watcher outlives its side turn
             # Thrown away: no process left behind; a cancel that raised keeps
             # the turn taken (fix round 2, item 6). Then its own origin only,
             # and the one turn at a time freed last (fix round 2, item 5).
             if not self._drop_side(side):
                 self._hold_stuck(task, side)
             self._clear_origin_of(task)
-            release()
+            self._free_side(task)
         took = time.monotonic() - t0
-        answer = "".join(parts).strip()
+        answer = "".join(notices + parts).strip()
         print(f"  ask {task.id}: {T} answered {task.frm_label} in {took:.1f}s "
               f"({len(answer)} chars{', ' + error if error else ''}"
               f"{', too late' if late.is_set() else ''})", flush=True)
@@ -4278,8 +4367,7 @@ class Runtime:
                            f"question.")
         if late.is_set():
             # A half-written answer after the time ran out is not an answer.
-            return give_up("failed", f"{T} took too long.", "timeout",
-                           f"{T} didn't answer within {QUESTION_TIMEOUT_S:.0f} seconds.")
+            return timed_out()
         if refused:
             # XFIX: Agent Voice stopped its turn (its launch check, its init
             # check). Whatever it wrote first is not an answer, and the
@@ -4402,7 +4490,7 @@ class Runtime:
                                            and t.state == "active"
                                            for t in self.board.open()):
                 return False            # its one turn at a time: it waits
-            if not self.board.move(task.id, "active"):
+            if self._waiting_ahead(task) or not self.board.move(task.id, "active"):
                 return False
             self.side[task.to] = (task, None)       # reserved
         try:
@@ -4766,7 +4854,7 @@ class Runtime:
                         self._drop_side(side)
             watcher = threading.Thread(target=watch, name=f"task-watch-{task.id}", daemon=True)
             watcher.start()
-            parts, error, waited, refused = [], "", "done", ""
+            notices, parts, error, waited, refused = [], [], "", "done", ""
             begun, placed, behind, gone = False, False, False, ("", "")
             try:
                 prompt = fresh_task_prompt(task.frm_label or task.frm, T, task.request, task.brief,
@@ -4802,7 +4890,9 @@ class Runtime:
                             self._drop_side(side)
                             break
                     text = getattr(chunk, "text", "")
-                    if text and size < TURN_TEXT_MAX:
+                    if isinstance(text, SaveNotice):
+                        notices.append(text.strip() + "\n\n")
+                    elif text and size < TURN_TEXT_MAX:
                         text = str(text)[:TURN_TEXT_MAX - size]
                         parts.append(text)
                         size += len(text)
@@ -4852,7 +4942,7 @@ class Runtime:
                         f"stopped.", "failed")
             # What its CLI said about its background work is read with the
             # last check, in the finish (`_finish_fresh`).
-            return "".join(parts).strip(), "completed", "", ""
+            return "".join(notices + parts).strip(), "completed", "", ""
         finally:
             # Thrown away on every way out: no process left behind. A cancel
             # that raised keeps the one turn at a time taken, and is tried

@@ -126,15 +126,50 @@ class TestDesk:
         assert desk.answer(s["id"], "allow", s["nonce"], s["digest"],
                            verified=True) == (False, f"no question {s['id']} is waiting")
 
-    def test_a_stop_takes_the_card_down(self):
-        desk = _desk()
-        t0 = time.monotonic()
-        assert desk.post({"tool": "Bash"}, 10, stop=lambda: True) is None
-        assert time.monotonic() - t0 < 1 and desk.pending() == []
+    @pytest.mark.parametrize("raises", [False, True])
+    def test_stopped_before_posting_puts_up_nothing(self, raises):
+        summoned, lines = [], []
+        desk = cards.Desk(summon=summoned.append, log=lines.append)
 
-    def test_a_stop_that_raises_is_a_stop(self):
+        def stop():
+            if raises:
+                raise RuntimeError
+            return True
+
+        assert desk.post({"tool": "Bash"}, 10, stop=stop) is None
+        assert desk.pending() == summoned == lines == []
+
+    @pytest.mark.parametrize("raises", [False, True])
+    def test_stopped_after_registering_summons_nothing(self, raises):
+        summoned, up = [], []
+        desk = cards.Desk(summon=summoned.append)
+        desk.on_up = lambda: up.extend(desk.pending())
+
+        def stop():
+            if raises and up:
+                raise RuntimeError
+            return bool(up)
+
+        assert desk.post({"tool": "Bash"}, 10, stop=stop) is None
+        assert len(up) == 1 and desk.pending() == summoned == []
+
+    def test_stopped_while_up_takes_the_card_down(self):
         desk = _desk()
-        assert desk.post({"tool": "Bash"}, 10, stop=lambda: 1 / 0) is None
+        up, stop = threading.Event(), threading.Event()
+        answer = []
+        t = threading.Thread(target=lambda: answer.append(desk.post(
+            {"tool": "Bash"}, 5, on_posted=up.set, stop=stop.is_set)), daemon=True)
+        t.start()
+        try:
+            assert up.wait(2)
+            cid = desk.pending()[0]["id"]
+            shown = _shown(desk, cid)
+        finally:
+            stop.set()
+            t.join(2)
+        assert answer == [None] and desk.pending() == []
+        assert desk.answer(cid, "allow", shown["nonce"], shown["digest"],
+                           verified=True) == (False, f"no question {cid} is waiting")
 
     def test_locked_when_asked_is_a_no_at_once_and_nothing_is_shown(self):
         shown = []
@@ -529,6 +564,40 @@ class TestWhoMayAsk:
 
 
 class TestTheSocket:
+    def test_a_show_is_logged_only_when_the_panel_check_changes(self, monkeypatch):
+        import struct
+        from types import SimpleNamespace
+
+        lines = []
+        desk = _desk(log=lines.append)
+        listener = cards.Listener(desk, cards.Verifier())
+        monkeypatch.setattr(cards, "peer_pidfd", lambda conn: None)
+        checks = [(True, ""), (True, ""), (False, "unchecked"), (False, "unchecked"),
+                  (False, "different reason"), (True, "")]
+        monkeypatch.setattr(listener.verifier, "panel", lambda *args: checks.pop(0))
+        t, card = cardhelp.post_async(desk, {"tool": "Bash", "summary": "private words"})
+        cid = card["id"]
+        try:
+            replies = []
+            for _ in range(len(checks)):
+                conn = SimpleNamespace(
+                    settimeout=lambda _: None, close=lambda: None,
+                    getsockopt=lambda *args: struct.pack("3i", os.getpid(), os.getuid(), os.getgid()),
+                    recv=lambda _: json.dumps({"op": "show", "id": cid}).encode() + b"\n",
+                    sendall=lambda data: replies.append(json.loads(data)))
+                assert listener._readers.acquire(blocking=False)
+                listener._one(conn)
+            assert [r["verified"] for r in replies] == [True, True, False, False, False, True]
+            assert [line for line in lines if " shown" in line] == [
+                f"card {cid} shown to the panel",
+                f"card {cid} shown, unchecked: unchecked",
+                f"card {cid} shown, unchecked: different reason",
+                f"card {cid} shown to the panel",
+            ]
+        finally:
+            desk.answer(cid, "deny")
+            t.join(5)
+
     def test_it_is_private(self, tmp_path):
         with cardhelp.live_desk(tmp_path):
             sock = tmp_path / "agentvoice" / "cards" / cards.SOCKET_NAME
@@ -894,7 +963,8 @@ def test_the_journal_says_why_a_card_came_down():
     locked = {"now": False}
     desk = cards.Desk(summon=lambda cid: None, is_locked=lambda: locked["now"], log=lines.append)
     assert desk.post({"tool": "Bash"}, 0.2) is None
-    assert desk.post({"tool": "Bash"}, 10, stop=lambda: True) is None
+    stop = threading.Event()
+    assert desk.post({"tool": "Bash"}, 10, on_posted=stop.set, stop=stop.is_set) is None
     t, card = cardhelp.post_async(desk, {"tool": "Bash"})
     locked["now"] = True
     t.join(5)

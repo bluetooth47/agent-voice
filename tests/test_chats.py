@@ -297,6 +297,28 @@ class TestDaemon:
         assert d.chats.load(chat["id"])["session_id"] == "new-session"
         assert chat["agent_id"] == "" and chat["agent_label"] == "Theo"
 
+    @pytest.mark.parametrize("silent", [False, True])
+    def test_a_failed_turn_saves_its_entire_partial_reply(self, d, monkeypatch, silent):
+        from adapters.base import Chunk
+        from runtime import REPLY_MAX
+
+        marker = "The final detail was retained."
+
+        def send(*args):
+            yield Chunk(text="A short response sentence. " * 330 + marker,
+                        session_id="new-session")
+            yield Chunk(error="Connection reset by peer")
+
+        monkeypatch.setattr(d.agent, "send", send)
+        monkeypatch.setattr(d.collab, "works_quietly", lambda persona: silent)
+        last = {"transcript": "Give me the details"}
+        d.answer(last["transcript"], last)
+        reply = d.chats.load(d._main.chat_id)["exchanges"][-1]["reply"]
+        assert marker in reply and len(reply) > REPLY_MAX
+        explanation = reply.rsplit(marker, 1)[1].strip()
+        assert explanation and last["reply"].endswith(explanation)
+        assert len(last["reply"]) <= REPLY_MAX
+
     def test_a_new_session_is_a_new_chat(self, d):
         turn(d, "One")
         d.session_id = None

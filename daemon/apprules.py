@@ -129,6 +129,49 @@ def sets_for(cfg, spec, caller) -> tuple[list[dict], str]:
         return [], f"its rules could not be read ({type(e).__name__})"
 
 
+def exclusion_specs(cfg, spec, caller) -> tuple[list[dict], str]:
+    """(each application agent whose excluded paths this one is held to, why
+    that cannot be told): itself when it has them, and the application agent
+    that asked it when that one has. `caller` is its caller word, "" for none."""
+    try:
+        import callerword
+        specs = [spec]
+        if caller:
+            who = callerword.parse(caller)
+            if who is None:
+                return [], "who it is working for can't be told, so its excluded paths can't be"
+            if who[1]:
+                asker = cfg.agent_by_id(who[0])
+                if not isinstance(asker, dict) or asker.get("kind") != "app":
+                    return [], "whoever asked it can't be checked now, nor its excluded paths"
+                specs.append(asker)
+        out = []
+        for one in specs:
+            on = one.get("excludedPaths")
+            if on is False:
+                continue
+            if on is not True:
+                return [], "whether this application agent has excluded paths cannot be read"
+            ignore = one.get("ignoreFile")
+            if not isinstance(ignore, str) or "\0" in ignore or (
+                    ignore and not ignore.startswith("/")):
+                return [], "this application agent's ignore file is not a plain absolute path"
+            out.append(one)
+        return out, ""
+    except Exception as e:  # noqa: BLE001 -- unsure: refused
+        return [], f"its excluded paths could not be read ({type(e).__name__})"
+
+
+def ignore_of(spec):
+    """The ignore file of a spec from exclusion_specs, as the matcher takes it:
+    None for none. Format 2 approves the file's bytes, so no others are taken."""
+    import exclusions
+    ignore = spec.get("ignoreFile") or None
+    if ignore and spec.get("ignoreSha"):
+        return exclusions.Approved(ignore, spec["ignoreSha"])
+    return ignore
+
+
 def shell_refusal(cfg, spec) -> str:
     """Why an application agent of format 2 may not run at all: it has a
     shell, which no list can hold, and the shared list has an entry."""
@@ -242,7 +285,7 @@ class _Place:
         # composes accents first opens it: past a link those are two places.
         for one in dict.fromkeys((tidy, full, unicodedata.normalize("NFC", tidy))):
             try:
-                spelled, end = exclusions._spellings(one, cwd, cache, until)
+                spelled, found = exclusions._spellings(one, cwd, cache, until)
             except exclusions._Unusable:
                 raise Unseen("the place it names can't be followed") from None
             except exclusions._Late:
@@ -251,7 +294,8 @@ class _Place:
                 if _HANDLES.search(s):
                     raise Unseen("it names a place by a handle, which can't be checked")
                 forms[os.path.normpath("/" + s.lstrip("/"))] = None
-            ends[os.path.normpath("/" + end.lstrip("/"))] = None
+            for end in found:
+                ends[os.path.normpath("/" + end.lstrip("/"))] = None
         there = [(e, st) for e in ends for st in [_stat(e)] if st is not None]
         if len(there) > 1 and not entry:
             raise Unseen("the place it names can be read as two different ones")
@@ -279,8 +323,8 @@ class Judge:
         self.mounts: "list | None" = None
         self.until = time.monotonic() + budget_s
         self.never = [self._entry(p) for r in self.sets for p in r.get("paths.never", ())]
-        self.only = [[self._entry(p) for p in (*r["paths.only"], *self._saves(r))]
-                     for r in self.sets if "paths.only" in r]
+        self.only = [[self._entry(p) for p in (*r["paths.only"], *(() if i else self._saves(r)))]
+                     for i, r in enumerate(self.sets) if "paths.only" in r]
         self.write = [self._entry(r["paths.write"]) for r in self.sets if "paths.write" in r]
         self.own = [self._entry(p) for p in _own_folders(ctx.spec, self.cwd)] if self.only else []
 
@@ -288,7 +332,8 @@ class Judge:
         """The save folder of an agent in Antigravity's closed box, by its own
         rules: there it is a place of its own beside "Look in", or an empty list
         would leave it nowhere to write. Only the box says it is one
-        (agy_sandbox._Ctx); for any other agent `paths.only` is all there is."""
+        (agy_sandbox._Ctx); for any other agent `paths.only` is all there is.
+        Only its own set, the first: an asker with the same rules gets nothing."""
         if getattr(self.ctx, "boxed", False) is not True or "paths.write" not in rules:
             return []
         return [rules["paths.write"]] if rules == self.ctx.spec["settings"]["rules"] else []
@@ -399,9 +444,12 @@ class Judge:
                 raise Refused("it may write only in the folder you picked")
         if self.write:
             import permission_hook
-            why = permission_hook.declared_edit(self.ctx.spec, place.forms[0])
-            if why:
-                raise Refused(why)
+            # And where it leads: past a link and `..` the written path can be
+            # an ordinary name while the file is one that runs something.
+            for target in dict.fromkeys((place.forms[0], place.end)):
+                why = permission_hook.declared_edit(self.ctx.spec, target)
+                if why:
+                    raise Refused(why)
 
     def _keeps(self, place: _Place) -> bool:
         """Whether this is a file its approved changes name in full: one it
@@ -410,9 +458,14 @@ class Judge:
             return False
         named = [p for c in self.ctx.spec.get("changes") or () if c.get("tool") == "edit"
                  for p in c.get("paths") or () if "*" not in p]
+        home = os.path.expanduser("~")
         for p in named:
             e = self._entry(p)
-            if e.end == place.end and not os.path.islink(e.forms[0]):
+            # Nor through a linked folder above it, one above home aside.
+            written = e.forms[0]
+            if _under(written, home):
+                written = os.path.normpath(os.path.realpath(home) + written[len(home):])
+            if e.end == place.end == written:
                 return True
         return False
 

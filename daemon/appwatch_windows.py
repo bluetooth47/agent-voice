@@ -39,6 +39,7 @@ def windows(engine):
         if p:
             yield dict(pid=r["pid"], start=p[0], boot=boot(), instance=instance(),
                        title=plain_label(r["title"] or r["class"]),
+                       full_title=r["title"],
                        **{k: r[k] for k in ("class", "address", "stableId")})
 
 
@@ -107,8 +108,11 @@ def window(engine, item, m, pictures):
         for key in ("words", "hash", "changed"):
             m.pop(key, None)
     m["seen"] = sorted(seen)
-    for key in KEYS:
-        if any(word.startswith(key) for word in seen - old):
+    for key in sorted(KEYS, key=lambda key: not item["values"][key]):
+        fresh = sorted(word for word in seen - old if word.startswith(key))
+        if fresh:
+            if key == "answer":
+                m["answerWords"] = fresh
             return key, "the window now shows words you asked about"
     if pictures:
         return stuck(engine.world, item, m, m["hash"], "the picture has not changed")
