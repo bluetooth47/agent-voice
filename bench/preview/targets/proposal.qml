@@ -188,6 +188,7 @@ ShellRoot {
           overlay.check(overlay.named("proposalYes") === null, "and that button is gone")
           overlay.press("proposalSure")
         }
+        if (st === 10 && overlay.deed === "failed" && overlay.card.loosens) overlay.press("proposalSure")
         if (st === 9 && overlay.deed === "no") overlay.press("proposalNo")
         if (st === 9 && overlay.deed === "close") overlay.close()
         if (st === 12 && ["", "other", "first"].indexOf(overlay.deed) < 0) sent.running = true
@@ -198,10 +199,11 @@ ShellRoot {
       command: ["sh", "-c", 'grep permit "$1"; true', "sh", overlay.writes]
       stdout: StdioCollector {
         onStreamFinished: {
-          var want = ({ yes: "allow", failed: "allow", sure: "allow-loosen", no: "deny", close: "deny", keys: "deny" })[overlay.deed]
+          var want = ({ yes: "allow", failed: "allow", sure: "allow-loosen", loosefail: "allow-loosen", no: "deny", close: "deny", keys: "deny" })[overlay.deed]
+          if (overlay.deed === "failed" && overlay.card.loosens) want = "allow-loosen"
           overlay.check(String(text).trim() === "agentvoice permit a1b2c3d4e5f6 " + want, "sent: " + String(text).trim())
           if (overlay.place === "page" && overlay.deed !== "close") {
-            var saved = overlay.named("appSaved"), trouble = overlay.named("appTrouble")
+            var saved = overlay.named("appSaved"), trouble = overlay.named("appProposalTrouble")
             overlay.check(overlay.named("appProposal") === null && overlay.mode === "settings", "the card is gone and the page is not")
             if (overlay.deed === "yes" || overlay.deed === "sure") overlay.check(saved !== null && saved.words === "Changed 2 settings." && saved.action === "Undo", "saved, with Undo")
             else if (overlay.deed === "failed") overlay.check(trouble !== null && trouble.words.indexOf("Nothing was changed. Its settings changed") === 0 && saved === null, "why not, and no Undo")
