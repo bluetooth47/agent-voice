@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -422,6 +423,32 @@ def test_a_no_a_forged_yes_and_silence_write_nothing(talk, monkeypatch):
         assert ok is False and "Nobody answered" in text
         assert t.answer(card)[0][0] is False
     assert file_of(d) == before
+
+
+@pytest.mark.parametrize("old_is_live", [False, True])
+def test_a_late_launch_cannot_reset_the_current_turns_budget(monkeypatch, old_is_live):
+    monkeypatch.setattr(appproposals, "_turns", {})
+    monkeypatch.setattr(appproposals, "_up", set())
+    held = []
+
+    def live():
+        assert not appproposals._lock.locked()
+        return True
+
+    def over():
+        held.append(appproposals._lock.locked())
+        return False
+
+    old = SimpleNamespace(agent=FILE, launch=object(), turn=1, live=lambda: old_is_live and live())
+    current = SimpleNamespace(agent=FILE, launch=object(), turn=1, live=live)
+    running = collab.Running(current, lambda: True)
+    ended = collab.Running(old, over)
+    assert appproposals._take(current, running) is True
+    assert appproposals._take(old, ended) is False
+    appproposals._down(current, True)
+    assert appproposals._take(old, ended) is False
+    assert appproposals._take(current, running) is False
+    assert held == ([True, True] if old_is_live else [])
 
 
 def test_a_no_is_the_turns_last_and_three_are_the_most(talk):

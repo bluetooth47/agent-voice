@@ -50,18 +50,22 @@ def due(spec: dict, word: str) -> bool:
     return word == callerword.PERSON and spec["page"] is not None
 
 
-def _take(call) -> bool | None:
+def _take(call, running) -> bool | None:
     """Use up one of this turn's cards and mark one as up. False when there is
-    none left, None when one is up already."""
+    none left or the turn is over, None when one is up already."""
+    if not call.live():
+        return False
     with _lock:
+        if not running(checked=True):
+            return False
+        if call.agent in _up:
+            return None
         got = _turns.get(call.agent)
         same = got is not None and got[0] is call.launch
         if same and got[1] > call.turn:
             return False                # a later turn has its own by now
         if not same or got[1] != call.turn:
             got = _turns[call.agent] = [call.launch, call.turn, A_TURN]
-        if call.agent in _up:
-            return None
         if got[2] <= 0:
             return False
         got[2] -= 1
@@ -110,10 +114,12 @@ def handle(call, args: dict) -> tuple[bool, str]:
                               args.get("item"))
     if not got["ok"]:
         return False, f"Not proposed: {got['why']}"
-    mine = _take(call)
+    mine = _take(call, running)
     if mine is None:
         return False, "Not proposed: the person has not answered your last one yet."
     if not mine:
+        if not running():
+            return False, "Not proposed: the turn that asked is over."
         return False, ("Not proposed: you have asked enough in this turn. Tell the person they "
                        "can change it on your settings page.")
 

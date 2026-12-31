@@ -284,7 +284,7 @@ _CHANGE_FAILED = "It could not be saved, or may not have been. Look at its page.
 
 class _Card:
     __slots__ = ("id", "public", "digest", "nonce", "deadline", "done", "answer", "stop",
-                 "change", "taken")
+                 "change", "taken", "show_check")
 
     def __init__(self, public: dict, deadline: float, stop=None, change=None) -> None:
         self.change = change
@@ -299,6 +299,7 @@ class _Card:
         self.done = threading.Event()
         self.answer: dict | None = None
         self.stop = stop
+        self.show_check = None
 
 
 def summon_overlay(card_id: str) -> None:
@@ -399,6 +400,15 @@ class Desk:
         # The deadline is fixed before the summon, which can take seconds:
         # the hook's whole wait has to fit inside Claude Code's 60 s.
         card = _Card(public, self.clock() + timeout, stop, change)
+
+        def stopped():
+            try:
+                return stop is not None and bool(stop())
+            except Exception:           # noqa: BLE001
+                return True
+
+        if stopped():
+            return None
         with self._lock:
             if len(self._cards) >= MAX_PENDING:
                 return {"allow": False, "reason": TOO_MANY}
@@ -411,7 +421,11 @@ class Desk:
                 self.on_up()
             except Exception:           # noqa: BLE001 -- cannot change the card
                 pass
+        why = "nobody answered"
         try:
+            if stopped():
+                why = "the asker stopped waiting"
+                return None
             try:
                 self.summon(card.id)
             except Exception:           # noqa: BLE001 -- times out into a no
@@ -421,7 +435,6 @@ class Desk:
                     on_posted()
                 except Exception:       # noqa: BLE001 -- cannot change the answer
                     pass
-            why = "nobody answered"
             while True:
                 left = card.deadline - self.clock()
                 if left <= 0:
@@ -432,18 +445,14 @@ class Desk:
                     if self._finish(card, {"allow": False, "reason": LOCKED_SINCE}):
                         self.log(f"card {card.id}: the screen locked; denied")
                     continue
-                if stop is not None:
-                    try:
-                        gone = bool(stop())
-                    except Exception:   # noqa: BLE001
-                        gone = True
-                    if gone:
-                        why = "the asker stopped waiting"
-                        break
+                if stopped():
+                    why = "the asker stopped waiting"
+                    break
         finally:
             settled = self._finish(card, None)
+            if settled:
+                self.log(f"card {card.id} down: {why}")
         if settled:
-            self.log(f"card {card.id} down: {why}")
             return None
         if card.taken and not card.done.wait(APPLY_WAIT_S):
             return {"allow": False, "reason": _CHANGE_FAILED}
@@ -465,8 +474,14 @@ class Desk:
             else:
                 card = max(self._cards.values(),
                            key=lambda c: c.public["asked_at"], default=None)
-        if card is None:
-            return {}
+            if card is None:
+                return {}
+            check = (verified, "" if verified else why)
+            changed = card.show_check != check
+            card.show_check = check
+        if changed:
+            self.log(f"card {card.id} shown"
+                     + (" to the panel" if verified else f", unchecked: {why}"))
         if card.change is not None and not verified:
             # That a card is up and for whom, and nothing it says: any agent
             # with a shell can ask.
@@ -992,14 +1007,7 @@ class Listener:
                 if cid is not None and not (isinstance(cid, str) and CARD_ID.fullmatch(cid)):
                     return self._send(conn, {})
                 ok, why = self.verifier.panel(pid, 1, pidfd)
-                card = self.desk.show(cid, ok, why)
-                # Structural, never the card's words: whether the overlay's
-                # own lookup passed the check is what explains an Allow
-                # greyed out or refused, read from the journal.
-                if card:
-                    self.desk.log(f"card {card['id']} shown"
-                                  + (" to the panel" if ok else f", unchecked: {why}"))
-                return self._send(conn, card)
+                return self._send(conn, self.desk.show(cid, ok, why))
             if op == "answer":
                 cid, verdict = msg.get("id"), msg.get("verdict")
                 if not (isinstance(cid, str) and CARD_ID.fullmatch(cid)):
