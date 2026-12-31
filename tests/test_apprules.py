@@ -389,6 +389,8 @@ def test_its_save_folder_is_a_place_of_its_own_beside_look_in(tmp_path, monkeypa
     assert not judge([own], "read", save / "a.txt") and not judge([own], "write", save / "b.txt")
     assert judge([own], "read", docs / "a.txt") and judge([{"paths.only": []}], "read", save / "a.txt")
     assert judge([own, {"paths.only": [str(docs)]}], "read", save / "a.txt")
+    assert judge([own, dict(own)], "read", save / "a.txt"), "an asker with the same rules gets nothing"
+    assert judge([own, dict(own)], "write", save / "b.txt")
     assert judge([own, {"paths.never": [str(save)]}], "read", save / "a.txt")
     assert judge([own, {"paths.only": [], "paths.write": str(tmp_path / "Pictures")}], "read", save / "a.txt")
     for kind, tool, name in (("read", "Read", "a.txt"), ("write", "Write", "b.txt")):
