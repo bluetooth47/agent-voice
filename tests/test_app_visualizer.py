@@ -783,3 +783,23 @@ def test_visualizer_can_name_a_persons_installed_design_skill(world):
     got = runtime.app_launch_check(DRAW, fingerprint, "=person", Antigravity)
     assert got.why == ""
     assert [skill.name for skill in w2.agent_now(world, DRAW).skills] == ["my-design"]
+
+
+def test_m9_nothing_your_rules_shut_is_opened(world, viewer):
+    file = world.picked / "chart.svg"
+    file.write_bytes(SVG)
+    assert finish(file) == ["Opened it"]
+    viewer.calls.clear()
+    appservices.start(viewer)
+    w2.write(world, neverTouch=[str(file)])
+    (said,) = finish(file)
+    assert said.startswith("Saved, not opened: ") and "Never touch" in said
+    assert not viewer.calls
+
+
+def test_m9_another_agents_turn_opens_nothing(world, viewer):
+    file = world.picked / "chart.svg"
+    file.write_bytes(SVG)
+    appservices.turn_over(DRAW, time.time(), "done", [str(file)], "Made a drawing", [], "theo")
+    appservices.stop()
+    assert not viewer.calls

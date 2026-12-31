@@ -239,6 +239,30 @@ def _newest(wrote, folder, real, began):
     return newest
 
 
+def _shut(spec, path) -> str:
+    """Why the person's rules keep `path` from being opened now ("" when they
+    don't): "Never touch", "Look in" (the folder it saves in counts beside it)
+    and its excluded paths. What can't be judged is not opened."""
+    import apprules
+    import exclusions
+
+    class Saved(apprules.Ctx):
+        boxed = True            # its save folder is a place of its own
+
+    cfg = runtime.Config()
+    sets, why = apprules.sets_for(cfg, spec, "=person")
+    if why:
+        return why
+    why = apprules.judge(sets, "list", [path], Saved(spec, "/", "Read"))
+    if why:
+        return str(why)
+    held, why = apprules.exclusion_specs(cfg, spec, "")
+    if why or any(not exclusions.judge_path(path, apprules.ignore_of(one)).allowed
+                  for one in held):
+        return why or "it is one of its excluded paths"
+    return ""
+
+
 def _focus(screen):
     if not isinstance(screen, str) or screen == "main" or not appsettings._MONITOR.fullmatch(screen):
         return
@@ -274,11 +298,11 @@ class Open:
             return None
 
         try:
-            return self._open(page, settings, began, wrote)
+            return self._open(spec, page, settings, began, wrote)
         except Exception:  # noqa: BLE001 -- opening is optional
             return "Saved, not opened: could not open the file"
 
-    def _open(self, page, settings, began, wrote):
+    def _open(self, spec, page, settings, began, wrote):
         if getattr(self.daemon, "locked", True) is not False:
             return "Saved, not opened: screen lock"
         chosen = settings["rules"]["paths.write"]
@@ -310,6 +334,9 @@ class Open:
                 return "Saved, not opened: the file or folder changed"
             if getattr(self.daemon, "locked", True) is not False:
                 return "Saved, not opened: screen lock"
+            why = _shut(spec, path)
+            if why:
+                return f"Saved, not opened: {why}"
             prefix = ["uwsm-app", "--"] if which("uwsm-app") else []
             Popen([*prefix, "xdg-open", path], stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL,
                   start_new_session=True)

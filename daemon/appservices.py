@@ -187,7 +187,9 @@ def turn_over(agent_id, began, how, wrote, title, facts, who) -> None:
     def finish():
         recorded = appactivity.record(agent_id, title, facts, who, how)
         for service in _all():
-            fact = _call(service, "turn_ended", agent_id, began, how, wrote)
+            # Another agent's turn opens nothing on the person's screen.
+            fact = _call(service, "turn_ended", agent_id, began, how,
+                         wrote if who == "you" else [])
             if recorded and isinstance(fact, str) and fact:
                 appactivity.add_fact(agent_id, fact)
 
