@@ -511,6 +511,7 @@ class Antigravity(Adapter):
             if self._cancelled:
                 return
             self._box = box
+            box.cancelled = lambda: self._cancelled
             if box.chat is not None:
                 session_id = box.chat_id or None    # this asker's own, never one handed in
             done = None
@@ -537,8 +538,10 @@ class Antigravity(Adapter):
                 except agy_sandbox.Refused as e:
                     yield Chunk(error=f"nothing it wrote was saved: {e}")
                     return
-                yield from _saved(box, asked=self.caller != PERSON)
-                yield done
+                if not self._cancelled:
+                    yield from _saved(box, asked=self.caller != PERSON)
+                if not self._cancelled:
+                    yield done
         finally:
             self._did = None
             self._box = None
@@ -1009,11 +1012,18 @@ def _saved(box, asked: bool = False) -> Iterator[Chunk]:
     them, and may open one), and say what was not saved: to the person which
     and why, to an agent (`asked`) only that."""
     saved, not_saved, made = box.collect()
+    renamed = getattr(box, "renamed", ())
+    made = [path for path in made if path not in renamed]
     for path in saved:
         call = f"saved:{path}"
         yield Chunk(activity={"name": "Write", "input": {"file_path": path}, "id": call,
                               "helper": False})
         yield Chunk(tool_done=call)
+    if renamed and asked:
+        yield Chunk(text="\n\nAgent Voice saved a file under a different name.")
+    elif renamed:
+        for path in renamed:
+            yield Chunk(text=f"\n\nAgent Voice kept the existing file and saved the new one as {path}.")
     if made:
         yield Chunk(text="\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
                          else "the pictures as ") + ", ".join(made) + ".")

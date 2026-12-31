@@ -138,6 +138,9 @@ class World:
             def _rule_sets(me):
                 return [self.rules, {"paths.never": self.shared}]
 
+            def _asked_by(me):
+                return {}       # these askers have no private paths of their own
+
             def spec_now(me):
                 self.spec["settings"] = {"rules": self.rules}
         self.Boxed = Boxed
@@ -634,9 +637,11 @@ def test_an_asker_changes_its_own_file_and_no_other(w):
     got, rest = w.asked("theo", [("a", f"cat {s}/chart.svg; echo two >> {s}/chart.svg")])
     assert got["a"][1] == "one\n" and (s / "chart.svg").read_text() == "one\ntwo\n"
     got, rest = w.asked("sora", [("a", f"cat {s}/chart.svg; echo mine > {s}/chart.svg")])
-    assert "one" not in got["a"][1] and "did not save" in rest
+    assert "one" not in got["a"][1] and "under a different name" in rest and "chart" not in rest
+    assert (s / "chart.svg").read_text() == "one\ntwo\n" and (s / "chart-2.svg").read_text() == "mine\n"
     got, rest = w.asked("theo", [("a", f"echo mine > {s}/plain.txt")])
-    assert "did not save" in rest and (s / "plain.txt").read_text() == "teapot"
+    assert "under a different name" in rest and (s / "plain.txt").read_text() == "teapot"
+    assert (s / "plain-2.txt").read_text() == "mine\n"
     # In the person's chat it is seen and changed. What is in it now is theirs,
     # so theo is not shown it any more.
     got, rest = w.turn([("a", f"cat {s}/chart.svg; printf \"the person's words\" > {s}/chart.svg")])

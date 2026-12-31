@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -302,6 +303,12 @@ def saver(home, tmp_path, monkeypatch, sets=()):
     return box._Saver(judge(sets), box._Made(tmp_path)), upper, str(home / "Pictures/save")
 
 
+def save_folder(s, upper, save):
+    with s.staged:
+        s.folder(upper, save)
+        s.finish()
+
+
 def test_what_it_wrote_is_saved_and_judged_file_by_file(home, tmp_path, monkeypatch):
     """Mutation: drop the judge from _Saver.one."""
     s, upper, save = saver(home, tmp_path, monkeypatch, [{"paths.never": ["~/Pictures/save/listed"]}])
@@ -311,7 +318,8 @@ def test_what_it_wrote_is_saved_and_judged_file_by_file(home, tmp_path, monkeypa
         (upper / f).write_text(f)
     os.chmod(upper / "a.svg", 0o777)
     Path(save, "a.svg").write_text("before")
-    s.folder(upper, save)
+    s.before[f"{save}/a.svg"] = box._stamp(Path(save, "a.svg").stat())
+    save_folder(s, upper, save)
     assert sorted(s.saved) == [f"{save}/a.svg", f"{save}/new/b.svg"]
     assert len(s.not_saved) == 3
     assert Path(save, "a.svg").read_text() == "a.svg"
@@ -338,7 +346,7 @@ def test_no_link_is_saved_or_followed(home, tmp_path, monkeypatch):
     (upper / "target").write_text("overwrite")
     (upper / "dir").mkdir()
     (upper / "dir/o.txt").write_text("overwrite")
-    s.folder(upper, save)
+    save_folder(s, upper, save)
     assert s.saved == [] and len(s.not_saved) == 7, s.not_saved
     assert (outside / "o.txt").read_text() == "private" and secret.read_text() == "private"
     assert os.listdir(outside) == ["o.txt"]
@@ -351,7 +359,7 @@ def test_what_it_made_unreadable_costs_only_itself(home, tmp_path, monkeypatch):
     (upper / "b.svg").write_text("x")
     os.chmod(upper / "b.svg", 0)
     os.chmod(upper / "shut", 0)
-    s.folder(upper, save)
+    save_folder(s, upper, save)
     os.chmod(upper / "shut", 0o700)
     assert s.saved == [f"{save}/a.svg"] and len(s.not_saved) == 2
 
@@ -360,8 +368,9 @@ def test_a_link_put_there_after_it_was_judged_is_not_followed(home, tmp_path):
     """Mutation: open the folders on the way without O_NOFOLLOW."""
     save = home / "Pictures/save"
     (save / "sub").symlink_to(home / "Documents")
-    with open(__file__, "rb") as f, pytest.raises(OSError):
-        box._Saver._put(f, str(save), "sub/x")
+    s = box._Saver(judge(), box._Made(tmp_path))
+    with s.staged, pytest.raises(OSError):
+        s._parent(str(save), "sub/x", create=True)
     assert not (home / "Documents/x").exists()
 
 
@@ -369,7 +378,7 @@ def test_deleting_in_the_box_deletes_nothing(home, tmp_path, monkeypatch):
     s, upper, save = saver(home, tmp_path, monkeypatch)
     Path(save, "kept.txt").write_text("x")
     box.mask(upper, ["kept.txt"])
-    s.folder(upper, save)
+    save_folder(s, upper, save)
     assert Path(save, "kept.txt").exists() and s.saved == s.not_saved == []
 
 
@@ -378,7 +387,7 @@ def test_too_much_is_not_saved(home, tmp_path, monkeypatch):
     monkeypatch.setattr(box, "SAVE_FILES", 2)
     for i in range(4):
         (upper / f"{i}.svg").write_text("x")
-    s.folder(upper, save)
+    save_folder(s, upper, save)
     assert len(s.saved) == 2 and "too much" in s.not_saved[0]
 
 
@@ -398,10 +407,124 @@ def test_a_picture_it_made_is_saved_from_agys_own_folder(home, tmp_path, monkeyp
         (brain / f"chat/{i}.txt").write_text("notes of its own")
     (brain / "chat/notes.jpg").write_text("not a picture at all")
     (brain / "chat/link.jpg").symlink_to(brain / "chat/old.jpg")
-    s.pictures(brain, save, began)
+    with s.staged:
+        s.pictures(brain, save, began)
+        s.finish()
     day = time.strftime("%Y-%m-%d")
     assert [os.path.basename(p) for p in s.saved] == [f"{day}-red-square_1.jpg"]
     assert Path(s.saved[0]).stat().st_mtime_ns == mtime
+
+
+@pytest.fixture
+def save_turn(home, tmp_path, monkeypatch):
+    auth = home / ".gemini/antigravity-cli" / box.SIGN_IN[0]
+    auth.parent.mkdir(parents=True)
+    auth.write_text("made-up")
+    monkeypatch.setattr(paths, "APP_AGENTS_DIR", tmp_path / "app-agents")
+    monkeypatch.setattr(box, "check", lambda: "/usr/bin/agy")
+    monkeypatch.setattr(box, "_sweep", lambda *a: None)
+    monkeypatch.setattr(box, "mask", lambda *a: None)
+
+    @contextmanager
+    def prepare(word="", sets=()):
+        place = box.Place("drawer", word)
+        assert place.take()
+        try:
+            b = box.prepare(spec(settings={"rules": {"paths.write": "~/Pictures/save"}}),
+                            SimpleNamespace(skills={}), list(sets), place, "g")
+            try:
+                folder, upper = b.saves[0]
+                yield b, Path(folder), upper
+            finally:
+                b.close()
+        finally:
+            place.release()
+    return prepare
+
+
+@pytest.mark.parametrize("word", ["", "theo"])
+@pytest.mark.parametrize("already_there", [False, True])
+def test_a_changed_or_new_destination_is_kept(save_turn, word, already_there):
+    if already_there:
+        with save_turn(word) as (b, folder, upper):
+            (upper / "chart.svg").write_text("same")
+            assert b.collect()[0] == [str(folder / "chart.svg")]
+    with save_turn(word) as (b, folder, upper):
+        chart = folder / "chart.svg"
+        (upper / chart.name).write_text("new drawing")
+        original = chart.stat() if already_there else None
+        chart.write_text("mine")
+        if original is not None:
+            os.utime(chart, ns=(original.st_atime_ns, original.st_mtime_ns))
+        (folder / "chart-2.svg").write_text("also mine")
+        chunks = list(ag._saved(b, asked=bool(word)))
+        said = "".join(c.text for c in chunks)
+        saved = folder / "chart-3.svg"
+        assert chart.read_text() == "mine" and (folder / "chart-2.svg").read_text() == "also mine"
+        assert saved.read_text() == "new drawing"
+        if word:
+            assert "saved a file under a different name" in said
+            assert "chart" not in said and "existing" not in said
+            assert b.made.is_of(str(saved), word) and not b.made.is_of(str(chart), word)
+        else:
+            assert said.strip() == f"Agent Voice kept the existing file and saved the new one as {saved}."
+
+
+def test_a_conflict_name_is_judged_and_cannot_take_a_name_that_just_appeared(save_turn, monkeypatch):
+    with save_turn(sets=[{"paths.never": ["~/Pictures/save/chart-2.svg"]}]) as (b, folder, upper):
+        (upper / "chart.svg").write_text("drawing")
+        (folder / "chart.svg").write_text("mine")
+        rename = box._rename_new
+
+        def arrive(at, before, after):
+            if after == "chart-3.svg":
+                (folder / after).write_text("just arrived")
+            rename(at, before, after)
+
+        monkeypatch.setattr(box, "_rename_new", arrive)
+        assert b.collect() == ([str(folder / "chart-4.svg")], [], [])
+        assert (folder / "chart-3.svg").read_text() == "just arrived"
+        assert not (folder / "chart-2.svg").exists()
+
+
+@pytest.mark.parametrize("failure", ["copy", "replace", "interrupted", "published"])
+def test_an_askers_drawing_is_remembered_across_a_failed_save(save_turn, monkeypatch, failure):
+    class Interrupted(BaseException):
+        pass
+
+    with save_turn("theo") as (b, folder, upper):
+        chart = folder / "chart.svg"
+        (upper / chart.name).write_text("first")
+        assert b.collect() == ([str(chart)], [], [])
+    with save_turn("theo") as (b, _, upper):
+        (upper / chart.name).write_text("second")
+        rename = os.rename
+
+        def fail(*args, **kwargs):
+            if failure == "published":
+                rename(*args, **kwargs)
+            if failure in ("interrupted", "published"):
+                raise Interrupted()
+            raise OSError(28, "no space")
+
+        with monkeypatch.context() as m:
+            if failure == "copy":
+                m.setattr(os, "utime", fail)
+            else:
+                m.setattr(os, "rename", fail)
+            if failure in ("interrupted", "published"):
+                with pytest.raises(Interrupted):
+                    b.collect()
+            else:
+                saved, refused, _ = b.collect()
+                assert not saved and "no space" in refused[0]
+        assert chart.read_text() == ("second" if failure == "published" else "first")
+        assert b.made.is_of(str(chart), "theo")
+    with save_turn("theo") as (b, _, upper):
+        assert (b.stage / "low0" / chart.name).read_text() == chart.read_text()
+        (upper / chart.name).write_text("third")
+        assert b.collect() == ([str(chart)], [], [])
+        assert chart.read_text() == "third"
 
 
 # --- the guard ----------------------------------------------------------------------------------------
@@ -633,6 +756,54 @@ def test_stop_ends_the_box_and_saves_nothing(world, monkeypatch):  # noqa: F811
         assert a._box.log == ["stop"]
     out, b = turn(world, monkeypatch, during=stop)
     assert "collect" not in b.log and not any(c.done for c in out)
+
+
+@pytest.mark.parametrize("when", ["copying", "publishing"])
+def test_stop_while_saving_ends_the_turn(world, monkeypatch, save_turn, when):  # noqa: F811
+    """Stop and screen lock both call cancel(), even once ACP has exited."""
+    chart = world.home / "Pictures/save/chart.svg"
+    chart.write_text("first")
+    with save_turn() as (b, folder, upper):
+        (upper / chart.name).write_text("second")
+        (upper / "extra.svg").write_text("extra")
+        utime, rename, copied = os.utime, os.rename, []
+        adapter = None
+
+        def collect(fake):
+            b.cancelled = getattr(fake, "cancelled", lambda: False)
+            return b.collect()
+
+        def stop_during_copy(fd, **kw):
+            utime(fd, **kw)
+            if not isinstance(fd, int):
+                return
+            copied.append(fd)
+            if when == "copying" and len(copied) == 2:
+                assert adapter._proc is None
+                adapter.cancel()
+
+        def stop_after_publish(src, dst, **kw):
+            rename(src, dst, **kw)
+            if dst == chart.name:
+                adapter.cancel()
+
+        def remember(a):
+            nonlocal adapter
+            adapter = a
+
+        monkeypatch.setattr(FakeBox, "collect", collect)
+        monkeypatch.setattr(os, "utime", stop_during_copy)
+        if when == "publishing":
+            monkeypatch.setattr(os, "rename", stop_after_publish)
+        monkeypatch.setattr(runtime, "kernel_refusal", lambda: "")
+        out, _ = turn(world, monkeypatch, during=remember)
+        assert len(copied) == 2 and adapter._cancelled
+        assert not any(c.done for c in out)
+        # What was already replaced is still listed as written; nothing else is.
+        wrote = [c.activity["input"]["file_path"] for c in out if c.activity]
+        assert wrote == ([] if when == "copying" else [str(chart)])
+        assert chart.read_text() == ("first" if when == "copying" else "second")
+        assert sorted(folder.iterdir()) == [chart, folder / "deep"]
 
 
 def test_an_askers_turn_goes_on_with_its_own_chat_whatever_it_is_handed(world, monkeypatch):  # noqa: F811
@@ -1028,7 +1199,9 @@ def linked(world, monkeypatch, tmp_path):  # noqa: F811
     def save(word, name, folder="Pictures/out"):
         (tmp_path / "src").write_text("for " + word)
         s = box._Saver(box._Judge(spec(), []), made, word=word)
-        s.one(str(tmp_path / "src"), str(home / folder), name)
+        with s.staged:
+            s.one(str(tmp_path / "src"), str(home / folder), name)
+            s.finish()
         assert s.saved, s.not_saved
 
     def seen(word, look, never=(), write="~/Pictures/out"):
@@ -1091,3 +1264,18 @@ def test_the_box_holds_the_askers_private_paths_too(tmp_path):
     again = box.Box.__new__(box.Box)
     again.judge_again(spec(), [], [asker])
     assert again.judge.read(there) == "it is a private file"
+
+
+def test_two_pictures_of_one_name_and_a_disk_without_no_replace(save_turn, monkeypatch):
+    import ctypes
+    import errno
+
+    class Without:
+        renameat2 = staticmethod(lambda *a: -1)
+    with save_turn() as (b, folder, upper):
+        (upper / "chart.svg").write_text("drawing")
+        monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: Without)
+        monkeypatch.setattr(ctypes, "get_errno", lambda: errno.EINVAL)
+        assert b.collect() == ([str(folder / "chart.svg")], [], [])
+        assert (folder / "chart.svg").read_text() == "drawing"
+        assert not list(folder.glob(".agentvoice-*")) and os.stat(folder / "chart.svg").st_nlink == 1

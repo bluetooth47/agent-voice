@@ -16,7 +16,8 @@ not there even if it is made or replaced later.
 **Nothing it writes reaches the disk while it runs.** A folder it may write is
 an overlay: its writes land in a layer of our own, and `Box.collect` copies
 what may be saved, judged again file by file, no link followed, once the box
-has ended. A turn that was stopped saves nothing.
+has ended. A stop while copying discards the batch. Once publication starts,
+a stop leaves the files already saved and stops before the next one.
 
 **Nothing of one asker reaches another.** Each caller word (`asker`) has a chat
 of its own with the agent, kept in `calls/<word>/` and mounted in that asker's
@@ -64,6 +65,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 #: The one address agy needs (recorded on 1.6.2: sign-in, answers, web search
@@ -470,7 +472,11 @@ def inside(path: str, folder: str) -> list[str]:
         if p != f and _under(p, f)))
 
 
-def survey(folder: str, refused, clock) -> list[str]:
+def _stamp(st) -> tuple:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def survey(folder: str, refused, clock, before=None) -> list[str]:
     """What must not be seen in `folder`, as paths under it: each file and
     folder `refused(path, is_folder)` says no to. Links are judged and never
     followed. Refused when it cannot all be looked at."""
@@ -497,6 +503,11 @@ def survey(folder: str, refused, clock) -> list[str]:
                 hidden.append(rel)
             elif is_folder:
                 todo.append(rel)
+            elif before is not None and e.is_file(follow_symlinks=False):
+                try:
+                    before[os.path.join(folder, rel)] = _stamp(e.stat(follow_symlinks=False))
+                except OSError:
+                    pass            # without a starting stamp, never replace it
     return hidden
 
 
@@ -558,7 +569,7 @@ class Box:
     """One turn's box: `argv` for Popen, `stop()`, `collect()`, `close()`."""
 
     def __init__(self, unit, argv, room, stage, saves, judge, brain, made, held, chat, chat_id,
-                 grant, place):
+                 grant, place, before=None):
         self.unit, self.argv = unit, argv
         self.room, self.stage = room, stage
         self.saves, self.judge, self.brain, self.made = saves, judge, brain, made
@@ -571,6 +582,8 @@ class Box:
         self._using = threading.Lock()
         self.began = time.time()
         self._over = False          # seen to have ended
+        self.before, self.renamed = before, []
+        self.cancelled = lambda: False
 
     def began_chat(self, chat_id: str) -> None:
         """agy said which chat this turn is in."""
@@ -617,13 +630,15 @@ class Box:
         Only for a turn that finished, once `ended()`. No link is followed on
         either side."""
         with self._using:
+            if self.cancelled():
+                return [], [], []
             if self._closed:
                 return [], ["what it made: the answer was taken up too late"], []
             return self._collect()
 
     def _collect(self) -> tuple[list[str], list[str], list[str]]:
         word = self.chat.word if self.chat is not None else ""
-        out = _Saver(self.judge, self.made, word)
+        out = _Saver(self.judge, self.made, word, self.before, self.cancelled)
         held = None
         if word and self.saves:
             try:
@@ -631,15 +646,19 @@ class Box:
             except OSError:
                 return [], ["what it made: it was busy saving for others"], []
         try:
-            for written, upper in self.saves:
-                out.folder(upper, written)
-            written = len(out.saved)
-            if self.saves:
-                out.pictures(self.brain, self.saves[0][0], self.began)
-            return out.saved, out.not_saved, out.saved[written:]
+            with out.staged:
+                for written, upper in self.saves:
+                    out.folder(upper, written)
+                if self.saves:
+                    out.pictures(self.brain, self.saves[0][0], self.began)
+                out.finish()
+        except _Stopped:
+            pass
         finally:
             if held is not None:
                 os.close(held)
+        self.renamed = out.renamed
+        return out.saved, out.not_saved, out.made_pictures
 
     def launched(self) -> None:
         """From here on the box is closed however its turn goes: also when
@@ -681,15 +700,27 @@ class Box:
 _PICTURES = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp"}
 
 
+class _Stopped(Exception):
+    pass
+
+
 class _Saver:
-    def __init__(self, judge, made, word=""):
+    def __init__(self, judge, made, word="", before=None, cancelled=lambda: False):
         self.judge, self.saved, self.not_saved = judge, [], []
         self.made, self.word = made, word       # "" is the person
+        self.before, self.cancelled = before or {}, cancelled
+        self.staged, self.pending = ExitStack(), []
+        self.renamed, self.made_pictures = [], []
         self.bytes = 0
+
+    def _check(self) -> None:
+        if self.cancelled():
+            raise _Stopped()
 
     def folder(self, upper: Path, written: str) -> None:
         todo = [""]
         while todo:
+            self._check()
             here = todo.pop()
             try:
                 with os.scandir(upper / here) as it:
@@ -698,6 +729,7 @@ class _Saver:
                 self._no(os.path.join(written, here), "it could not be read")
                 continue
             for e in entries:
+                self._check()
                 rel = os.path.join(here, e.name)
                 st = e.stat(follow_symlinks=False)
                 if stat.S_ISCHR(st.st_mode):
@@ -719,6 +751,7 @@ class _Saver:
             if top.count("/") - str(brain).count("/") >= 4:
                 dirs.clear()
             for n in names:
+                self._check()
                 at = os.path.join(top, n)
                 try:
                     with _open_plain(at) as f:
@@ -734,9 +767,10 @@ class _Saver:
             stem = f"{time.strftime('%Y-%m-%d')}-{stem.strip('-') or 'picture'}"
             name = next((x for x in (stem + (f"-{n}" if n > 1 else "") + ext
                                      for n in range(1, 100))
-                         if not os.path.lexists(os.path.join(folder, x))), "")
+                         if not os.path.lexists(os.path.join(folder, x))
+                         and x not in [p[2] for p in self.pending if p[0] == folder]), "")
             if name:
-                self.one(at, folder, name)
+                self.one(at, folder, name, picture=True)
             else:
                 self._no(os.path.join(folder, stem + ext), "too many have that name")
 
@@ -744,80 +778,181 @@ class _Saver:
         shown = "".join(c if c.isprintable() else "?" for c in path[-300:])
         self.not_saved.append(f"“{shown}”: {why}")
 
-    def one(self, source: str, folder: str, rel: str) -> None:
-        """Copy `source` to `rel` in `folder`, if it may be there. Judged as it
-        is written and where it really goes, which `_put` then goes to."""
+    def _why(self, folder: str, real: str, rel: str) -> str:
+        to = os.path.join(folder, rel)
+        return self.judge.write(to) or (
+            self.judge.read(os.path.join(real, rel)) if real != folder else "")
+
+    def one(self, source: str, folder: str, rel: str, picture=False) -> None:
+        """Stage a copy beside its destination. Publish only after all copies."""
+        self._check()
         to = os.path.join(folder, rel)
         try:
             real = os.path.realpath(folder)
             if os.path.realpath(os.path.dirname(to)) != \
                     os.path.normpath(os.path.join(real, os.path.dirname(rel))):
                 return self._no(to, "there is a link on the way to it")
-            why = self.judge.write(to)
-            if not why and real != folder:
-                why = self.judge.read(os.path.join(real, rel))
+            why = self._why(folder, real, rel)
             if why:
                 return self._no(to, why)
-            with _open_plain(source) as f:
+            with ExitStack() as staged, _open_plain(source) as f:
                 size = os.fstat(f.fileno()).st_size
-                if len(self.saved) >= SAVE_FILES or self.bytes + size > SAVE_BYTES:
+                if len(self.pending) >= SAVE_FILES or self.bytes + size > SAVE_BYTES:
                     return self._no(to, "it wrote too much in one answer")
-                if not self._mine(to):
-                    return self._no(to, "a file with that name is there already")
                 self.bytes += size
-                if self.word:
-                    # And under where it really is, for whoever is shown that.
-                    self.made.put({to, os.path.join(real, rel)}, self.word, _digest(f))
-                    f.seek(0)
-                self._put(f, real, rel)
-            self.saved.append(to)
+                at = self._parent(real, rel, create=True)
+                staged.callback(os.close, at)
+                tmp = f".agentvoice-{secrets.token_hex(8)}"
+                fd = os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                             | os.O_CLOEXEC, 0o644, dir_fd=at)
+                staged.callback(self._discard, at, tmp)
+                with os.fdopen(fd, "w+b") as o:
+                    self._copy(f, o)
+                    o.flush()
+                    os.utime(fd, ns=(os.fstat(fd).st_atime_ns, os.fstat(f.fileno()).st_mtime_ns))
+                    o.seek(0)
+                    digest = _digest(o) if self.word else ""
+                self.pending.append((folder, real, rel, at, tmp, digest, picture))
+                self.staged.callback(staged.pop_all().close)
         except OSError as e:
             self._no(to, e.strerror or "it could not be written")
 
-    def _mine(self, to: str) -> bool:
-        """Whether nothing is lost by writing `to`: an asker was shown neither
-        the person's files nor another asker's, so can't mean to change one."""
-        return not self.word or not os.path.lexists(to) or self.made.is_of(to, self.word)
+    def _copy(self, f, o) -> None:
+        while True:
+            self._check()
+            data = f.read(256 * 1024)
+            if not data:
+                return
+            o.write(data)
 
     @staticmethod
-    def _put(f, real: str, rel: str) -> None:
-        """Beside its place first, then renamed over it. From the root down,
-        every folder is opened from the one above and none may be a link: `real`
-        has none, and one below it leads out of the folder the person picked,
-        whenever it was put there."""
+    def _discard(at, tmp) -> None:
+        try:
+            os.unlink(tmp, dir_fd=at)
+        except FileNotFoundError:
+            pass
+
+    def _parent(self, real: str, rel: str, create=False) -> int:
+        """Open each folder from the one above, following no link."""
         at = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             for name in [p for p in (real + "/" + os.path.dirname(rel)).split("/") if p]:
-                try:
-                    os.mkdir(name, 0o755, dir_fd=at)
-                except OSError as e:
-                    if e.errno not in (errno.EEXIST, errno.EACCES, errno.EROFS, errno.EPERM):
-                        raise
+                made = False
+                if create:
+                    try:
+                        os.mkdir(name, 0o755, dir_fd=at)
+                    except OSError as e:
+                        if e.errno not in (errno.EEXIST, errno.EACCES, errno.EROFS, errno.EPERM):
+                            raise
+                    else:
+                        made = True
                 deeper = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
                                  | os.O_CLOEXEC, dir_fd=at)
+                if made:
+                    self.staged.callback(self._empty_folder, os.dup(at), name, os.fstat(deeper))
                 os.close(at)
                 at = deeper
-            name = os.path.basename(rel)
-            try:
-                st = os.stat(name, dir_fd=at, follow_symlinks=False)
-                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                    raise OSError(errno.EEXIST, "something else has that name")
-            except FileNotFoundError:
-                pass
-            tmp = f".agentvoice-{secrets.token_hex(8)}"
-            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                          | os.O_CLOEXEC, 0o644, dir_fd=at)
-            try:
-                with os.fdopen(out, "wb") as o:
-                    shutil.copyfileobj(f, o)
-                    o.flush()
-                    os.utime(out, ns=(os.fstat(out).st_atime_ns, os.fstat(f.fileno()).st_mtime_ns))
-                os.rename(tmp, name, src_dir_fd=at, dst_dir_fd=at)
-            except BaseException:
-                os.unlink(tmp, dir_fd=at)
-                raise
-        finally:
+            return at
+        except BaseException:
             os.close(at)
+            raise
+
+    @staticmethod
+    def _empty_folder(parent, name, made) -> None:
+        try:
+            if os.path.samestat(made, os.stat(name, dir_fd=parent, follow_symlinks=False)):
+                os.rmdir(name, dir_fd=parent)
+        except OSError:
+            pass
+        finally:
+            os.close(parent)
+
+    @staticmethod
+    def _destination(at, name):
+        try:
+            st = os.stat(name, dir_fd=at, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise OSError(errno.EEXIST, "something else has that name")
+        return _stamp(st)
+
+    def finish(self) -> None:
+        for folder, real, rel, at, tmp, digest, picture in self.pending:
+            self._check()
+            to = os.path.join(folder, rel)
+            try:
+                name = self._commit(folder, real, rel, at, tmp, digest, picture)
+                if name is not None:
+                    self.saved.append(name)
+                    if picture:
+                        self.made_pictures.append(name)
+                    if name != to:
+                        self.renamed.append(name)
+            except OSError as e:
+                self._no(to, e.strerror or "it could not be written")
+
+    def _commit(self, folder, real, rel, at, tmp, digest, picture):
+        to = os.path.join(folder, rel)
+        name = os.path.basename(rel)
+        old = self._destination(at, name)
+        if old is None or (not picture and old == self.before.get(to)):
+            if self._publish(folder, real, rel, at, tmp, digest, old):
+                return to
+            self._destination(at, name)     # still never replace a link or special file
+        stem, ext = os.path.splitext(name)
+        for n in range(2, 100):
+            self._check()
+            other = os.path.join(os.path.dirname(rel), f"{stem}-{n}{ext}")
+            if os.path.lexists(os.path.join(real, other)):
+                continue
+            if self._why(folder, real, other):
+                continue
+            if self._publish(folder, real, other, at, tmp, digest, None):
+                return os.path.join(folder, other)
+        self._no(to, "no free name it could save beside it")
+
+    def _publish(self, folder, real, rel, at, tmp, digest, old) -> bool:
+        self._check()
+        if self.word:
+            new = _stamp(os.stat(tmp, dir_fd=at, follow_symlinks=False))[:-1]
+            self.made.put({os.path.join(p, rel) for p in (folder, real)},
+                          self.word, digest, new, old)
+        if real != os.path.realpath(folder):
+            raise OSError(errno.ESTALE, "its folder moved")
+        here = self._parent(real, rel)
+        try:
+            if not os.path.samestat(os.fstat(at), os.fstat(here)):
+                raise OSError(errno.ESTALE, "its folder moved")
+        finally:
+            os.close(here)
+        name = os.path.basename(rel)
+        if old is not None and self._destination(at, name) != old:
+            return False
+        self._check()
+        if old is not None:
+            os.rename(tmp, name, src_dir_fd=at, dst_dir_fd=at)
+        else:
+            try:
+                _rename_new(at, tmp, name)
+            except FileExistsError:
+                return False
+        return True
+
+
+def _rename_new(at: int, before: str, after: str) -> None:
+    """Linux renameat2 with RENAME_NOREPLACE."""
+    import ctypes
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise OSError(errno.ENOSYS, "a free name could not be reserved")
+    if rename(at, os.fsencode(before), at, os.fsencode(after), 1) != 0:
+        error = ctypes.get_errno()
+        if error not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP):
+            raise OSError(error, os.strerror(error))
+        # A folder on a disk without it: a second name also never replaces.
+        os.link(before, after, src_dir_fd=at, dst_dir_fd=at, follow_symlinks=False)
+        os.unlink(before, dir_fd=at)
 
 
 def _guard_files(room: Path, spec: dict, skills) -> None:
@@ -976,8 +1111,9 @@ class _Made:
     once that chat is gone, sha256 as saved]}. Kept from every other asker: what
     is in one could say what was asked. One changed since, by the person or in
     their chat, is no longer shown to the asker either: the change is not its
-    to see. A list that cannot be read refuses the start. Changed only under
-    `lock`."""
+    to see. New entries also carry the identity of the staged file and, until
+    publication, the previous file's digest and stamp. A list that cannot be
+    read refuses the start. Changed only under `lock`."""
     MAX = 5000
     WAIT_S = 20.0
 
@@ -994,11 +1130,25 @@ class _Made:
             return {}
         with os.fdopen(fd, encoding="utf-8") as f:
             got = json.load(f)
-        if not isinstance(got, dict) or not all(
-                isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v)
-                for v in got.values()):
+        if not isinstance(got, dict) or not all(self._entry(v) for v in got.values()):
             raise ValueError("not a list of files")
         return got
+
+    @staticmethod
+    def _entry(v) -> bool:
+        def stamp(value, size):
+            return isinstance(value, list) and len(value) == size and all(
+                type(n) is int for n in value)
+        return (isinstance(v, list) and len(v) in (2, 5)
+                and all(isinstance(x, str) for x in v[:2])
+                and (len(v) == 2 or (stamp(v[2], 4) and isinstance(v[3], str)
+                     and (stamp(v[4], 5) if v[3] else v[4] is None))))
+
+    @staticmethod
+    def _expected(entry, st) -> str:
+        if len(entry) == 2 or list(st[:-1]) == entry[2]:
+            return entry[1]
+        return entry[3] if list(st) == entry[4] else ""
 
     def _write(self, now: dict) -> None:
         if len(now) > self.MAX:
@@ -1007,16 +1157,28 @@ class _Made:
         _write(tmp, json.dumps(now), 0o600)
         os.replace(tmp, self.at)
 
-    def put(self, names, word: str, digest: str) -> None:
-        """Before the file is there, never after. Under the lock."""
-        self._write({p: v for p, v in self.read().items() if os.path.lexists(p)}
-                    | {path: [word, digest] for path in names})
+    def put(self, names, word: str, digest: str, new, old) -> None:
+        """Record the intent before publishing. Both outcomes can be read
+        after a failure or interruption, by matching the file on disk."""
+        now = self.read()
+        previous = ""
+        if old is not None:
+            for path in names:
+                entry = now.get(path)
+                if entry and entry[0] == word:
+                    previous = self._expected(entry, old)
+                    if previous:
+                        break
+            if not previous:
+                raise OSError(errno.ESTALE, "its previous saved file could not be checked")
+        self._write({p: v for p, v in now.items() if os.path.lexists(p)}
+                    | {p: [word, digest, new, previous, old] for p in names})
 
     def nobodys(self, word: str) -> None:
         """The chat with `word` is gone: a new one is shown none of its files."""
         now = self.read()
         if any(v[0] == word for v in now.values()):
-            self._write({p: ["" if v[0] == word else v[0], v[1]] for p, v in now.items()})
+            self._write({p: ["" if v[0] == word else v[0], *v[1:]] for p, v in now.items()})
 
     def is_of(self, path: str, word: str) -> bool:
         """Whether what is at `path` now is what was saved there for `word`."""
@@ -1024,12 +1186,13 @@ class _Made:
         if got is None or got[0] != word:
             return False
         with _open_plain(path) as f:
-            return _digest(f) == got[1]
+            expected = self._expected(got, _stamp(os.fstat(f.fileno())))
+            return bool(expected) and _digest(f) == expected
 
-    def copies(self, word: str, folder: str, into: Path, judge, clock) -> None:
+    def copies(self, word: str, folder: str, into: Path, judge, clock, before) -> None:
         """The files saved for `word` in `folder`, copied into `into`."""
-        for path, (whose, digest) in self.read().items():
-            if whose != word or not _under(path, folder) or path == folder:
+        for path, entry in self.read().items():
+            if entry[0] != word or not _under(path, folder) or path == folder:
                 continue
             clock.one_more(folder)
             if judge.write(path):
@@ -1039,14 +1202,21 @@ class _Made:
             except OSError:
                 continue
             with f:
+                start = _stamp(os.fstat(f.fileno()))
+                digest = self._expected(entry, start)
+                if not digest:
+                    continue
                 to = into / os.path.relpath(path, folder)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 with open(to, "xb") as o:
                     shutil.copyfileobj(f, o)
+                stable = start == _stamp(os.fstat(f.fileno()))
             with open(to, "rb") as o:
                 same = _digest(o) == digest     # of the copy: nothing changes it now
             if not same:
                 to.unlink()
+            elif stable:
+                before[path] = start
 
 
 class _Chat:
@@ -1230,7 +1400,7 @@ def _prepare(spec, agent, sets, place, grant="", asked_by=()) -> Box:
         for name in ("ours", "skills", "net"):
             b += ["--ro-bind", str(_private(room / name)), f"{INSIDE}/{name}"]
 
-        clock, saves = _Clock(), []
+        clock, saves, before = _Clock(), [], {}
         for i, folder in enumerate(reads + writes):
             write = i >= len(reads)
             if judge.read(folder, True):
@@ -1243,11 +1413,11 @@ def _prepare(spec, agent, sets, place, grant="", asked_by=()) -> Box:
             def refused(path, is_folder, write=write):
                 return judge.read(path, is_folder) or (
                     write and not is_folder and judge.change(path))
-            hidden = survey(folder, refused, clock) \
+            hidden = survey(folder, refused, clock, before if write else None) \
                 if os.path.isdir(real) and not (write and asker) else []
             empty = not os.path.isdir(real) or (write and asker)
             if write and asker:
-                made.copies(asker, folder, low, judge, clock)
+                made.copies(asker, folder, low, judge, clock, before)
             named = [rel for rel in named_in(sets, folder)
                      if judge.read(os.path.join(folder, rel))]
             if not write:       # its own view of where it writes holds only copies
@@ -1277,7 +1447,7 @@ def _prepare(spec, agent, sets, place, grant="", asked_by=()) -> Box:
         argv = _unit_argv(unit, ASKED_MAX_S if asker else RUNTIME_MAX_S) + [
             "/usr/bin/python3", "-I", os.path.realpath(__file__), "run", str(room / "job.json")]
         return Box(unit, argv, room, stage, saves, judge, state / "brain",
-                   made, held, chat, chat_id, grant, place)
+                   made, held, chat, chat_id, grant, place, before)
     except BaseException:
         if held is not None:
             os.close(held)
