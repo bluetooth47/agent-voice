@@ -14,6 +14,9 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
+from announce import FINISH_PROMPT
 from test_agents_page import function_source, needs_node, run_js
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -245,6 +248,127 @@ def test_the_composer_names_its_chat(daemon, monkeypatch, tmp_path):
     assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello", "")
 
 
+@pytest.mark.parametrize("args, header", [
+    (["--literal"], "main literal"),
+    (["watcher", "--literal", "--line"], "watcher literal"),
+    (["watcher", "--line", "--literal"], "watcher literal"),
+    (["watcher", "--id", "0123456789abcdef"], "watcher id=0123456789abcdef"),
+    (["watcher", "--id", "0123456789AbCdEf", "--literal", "--chat", "fedcba9876543210"],
+     "watcher fedcba9876543210 literal id=0123456789AbCdEf"),
+])
+def test_the_cli_queues_literal_and_message_id_in_the_header(tmp_path, args, header):
+    out = _cli(tmp_path, *args, stdin="Sage build in the terminal\n")
+    assert out.returncode == 0, out.stderr
+    (msg,) = (tmp_path / "agentvoice/typed").glob("*.msg")
+    assert msg.read_text().splitlines() == [header, "Sage build in the terminal"]
+
+
+@pytest.mark.parametrize("args", [
+    ["--id"], ["--id", "../x"], ["--id", "a" * 15], ["--id", "a" * 17],
+    ["--id", "0123456789abcdef\nmain"], ["--literal=yes"],
+])
+def test_the_cli_rejects_invalid_typed_options(tmp_path, args):
+    out = _cli(tmp_path, "watcher", *args, stdin="hello\n")
+    assert out.returncode == 2 and "usage:" in out.stderr
+    assert not (tmp_path / "agentvoice/typed").exists()
+
+
+@pytest.mark.parametrize("header", [
+    "main literal literal", "main literal unknown", "main id=",
+    "main id=0123456789abcdef id=0123456789abcdef", "main 0123456789abcdeg literal",
+])
+def test_a_message_with_a_malformed_header_is_dropped(daemon, monkeypatch, tmp_path, header):
+    folder = tmp_path / "agentvoice/typed"
+    folder.mkdir(parents=True)
+    (folder / "1.msg").write_text(header + "\nfull stop")
+    (folder / "2.msg").write_text("main\nhello")
+    assert _take(daemon, monkeypatch, tmp_path) == ("main", "hello", "")
+    assert list(folder.iterdir()) == []
+
+
+def _watcher(daemon, monkeypatch):
+    from crew import Persona
+
+    watcher = Persona("watcher", {"id": "watcher", "label": "Watcher", "kind": "app"})
+    sage = Persona("sage", {"id": "sage", "name": "sage", "label": "Sage", "listen": True})
+    watcher.agent, sage.agent = _Talker(), _Talker()
+    daemon.crew = {"watcher": watcher, "sage": sage}
+    monkeypatch.setattr(daemon, "app_typing_refusal", lambda target="": "")
+    return watcher, sage
+
+
+@pytest.mark.parametrize("crew", [False, True])
+@pytest.mark.parametrize("line", ["Sage build in the terminal", "Sage", "stop", "full stop",
+                                  "end the tour", "stop listening", "new chat",
+                                  pytest.param(FINISH_PROMPT, id="finish-prompt")])
+def test_literal_words_reach_only_the_named_agent(daemon, monkeypatch, tmp_path, crew, line):
+    watcher, sage = _watcher(daemon, monkeypatch)
+    monkeypatch.setattr(daemon, "guide_persona", lambda: sage)
+    monkeypatch.setattr(daemon, "end_guide", lambda why: pytest.fail(why))
+    out = _cli(tmp_path, "watcher", "--literal", "--line", stdin=line + "\n")
+    assert out.returncode == 0, out.stderr
+    agent_id, text, chat_id = _take(daemon, monkeypatch, tmp_path)
+    daemon.handle_typed(agent_id, text, crew, chat_id)
+    if crew:
+        assert watcher.thread is not None
+        watcher.thread.join(timeout=5)
+    assert watcher.agent.sent == [line]
+    assert sage.agent.sent == []
+    assert watcher.unasked == 0
+
+
+def test_a_literal_chat_command_stays_literal_in_the_queue(daemon, monkeypatch, tmp_path):
+    watcher, _ = _watcher(daemon, monkeypatch)
+    monkeypatch.setattr(daemon, "_waits_behind", lambda p: True)
+    out = _cli(tmp_path, "watcher", "--literal", stdin="new chat")
+    assert out.returncode == 0, out.stderr
+    agent_id, text, chat_id = _take(daemon, monkeypatch, tmp_path)
+    daemon.handle_typed(agent_id, text, crew=True, chat_id=chat_id)
+    assert watcher.agent.sent == [] and watcher.next_request is not None
+    monkeypatch.setattr(daemon, "_waits_behind", lambda p: False)
+    daemon.drain_waiting()
+    watcher.thread.join(timeout=5)
+    assert watcher.agent.sent == ["new chat"]
+
+
+def test_a_literal_line_still_checks_the_saved_chat(daemon, monkeypatch, tmp_path):
+    watcher, _ = _watcher(daemon, monkeypatch)
+    attempts = []
+    monkeypatch.setattr(daemon, "typed_into_chat", lambda p, cid: attempts.append((p.id, cid)) or False)
+    chat_id = "fedcba9876543210"
+    out = _cli(tmp_path, "watcher", "--literal", "--chat", chat_id, stdin="new chat")
+    assert out.returncode == 0, out.stderr
+    agent_id, text, chat = _take(daemon, monkeypatch, tmp_path)
+    daemon.handle_typed(agent_id, text, crew=False, chat_id=chat)
+    assert attempts == [("watcher", chat_id)]
+    assert watcher.agent.sent == []
+
+
+@pytest.mark.parametrize("target, line, literal", [
+    ("watcher", "full stop", True), ("watcher", "hello", False), ("main", "Watcher, hello", False),
+])
+def test_a_typing_refusal_carries_the_message_id(daemon, monkeypatch, tmp_path, target, line, literal):
+    watcher, _ = _watcher(daemon, monkeypatch)
+    watcher.spec = {**watcher.spec, "name": "watcher", "listen": True}
+    monkeypatch.setattr(daemon, "app_typing_refusal", lambda target="": "the guard says why")
+    message_id = "0123456789abcdef"
+    args = ["--literal"] if literal else []
+    out = _cli(tmp_path, target, "--id", message_id, *args, stdin=line)
+    assert out.returncode == 0, out.stderr
+    agent_id, text, chat_id = _take(daemon, monkeypatch, tmp_path)
+    seen = _record(daemon, monkeypatch)
+    daemon.handle_typed(agent_id, text, crew=True, chat_id=chat_id)
+    assert seen[-1]["typed_refused"]["id"] == message_id
+    assert watcher.agent.sent == []
+
+    daemon.handle_typed("watcher", "hello", crew=True)
+    assert "id" not in seen[-1]["typed_refused"]
+    stops = []
+    monkeypatch.setattr(daemon, "full_stop", lambda: stops.append(True))
+    daemon.handle_typed("main", "full stop", crew=True)
+    assert stops == [True]
+
+
 def test_a_named_app_refusal_is_printed_before_the_cli_queues(tmp_path):
     import json
     state = tmp_path / "agentvoice" / "state"
@@ -291,19 +415,50 @@ def test_a_routed_typing_refusal_is_published_while_muted_then_clears(daemon, mo
 
 
 @needs_node
-def test_the_composer_restores_the_draft_only_for_a_new_refusal():
+def test_the_composer_restores_the_draft_only_for_its_own_refusal():
     got = run_js("""
 var view = {
-  sendState: "sent", pendingAt: 100, pendingText: "Files, please check",
+  sendState: "sent", sendNote: "Sent", pendingId: "0123456789abcdef",
+  pendingText: "Files, please check",
   s: {typedRefused: null}, sendFailed: function(why) { this.sendState = "failed"; this.sendNote = why }
 }
-var composerField = {text: "", draft: function() { return this.text }, setDraft: function(t) { this.text = t }}
+var composerField = {text: "new draft", draft: function() { return this.text }, setDraft: function(t) { this.text = t }}
 """ + function_source(ROOT / "Chats.qml", "typingRefused") + """
-view.s.typedRefused = {at: 99, text: "Old refusal"}
+function state() { return [view.sendState, view.sendNote, composerField.text] }
+view.s.typedRefused = {at: 101, text: "Unidentified refusal"}
 typingRefused()
-var before = view.sendState
-view.s.typedRefused = {at: 101, text: "File agent: not sent — blocked"}
+var unidentified = state()
+view.s.typedRefused = {at: 102, id: "fedcba9876543210", text: "Another line's refusal"}
 typingRefused()
-console.log(JSON.stringify([before, view.sendState, view.sendNote, composerField.text]))
+var unrelated = state()
+view.s.typedRefused = {at: 103, id: view.pendingId, text: "File agent: not sent — blocked"}
+typingRefused()
+console.log(JSON.stringify([unidentified, unrelated, state()]))
 """)
-    assert got == ["sent", "failed", "File agent: not sent — blocked", "Files, please check"]
+    assert got == [["sent", "Sent", "new draft"], ["sent", "Sent", "new draft"],
+                   ["failed", "File agent: not sent — blocked", "Files, please check\nnew draft"]]
+
+
+@needs_node
+def test_the_composer_queues_its_pending_id_on_every_send():
+    got = run_js("""
+var view = {to: "watcher", sendBlocked: "", chat: {id: "fedcba9876543210"}, currentOf: function() { return "" }}
+var composerField = {draft: function() { return "hello" }}
+var queued = []
+var sender = {running: false, queue: function(steps) { queued.push([view.pendingId, steps]) }}
+""" + function_source(ROOT / "Chats.qml", "send") + """
+Math.random = function() { return (i + 1) / 16 }
+for (var i = 0; i < 3; i++) {
+  view.newOpen = i === 1
+  view.savedChatOpen = i === 2
+  send()
+}
+console.log(JSON.stringify(queued))
+""")
+    assert got == [
+        ["1" * 16, [["agentvoice", "type", "watcher", "--line", "--id", "1" * 16]]],
+        ["2" * 16, [["agentvoice", "chats", "new", "watcher"],
+                    ["agentvoice", "type", "watcher", "--line", "--id", "2" * 16]]],
+        ["3" * 16, [["agentvoice", "type", "watcher", "--line", "--id", "3" * 16,
+                     "--chat", "fedcba9876543210"]]],
+    ]

@@ -201,7 +201,7 @@ var page = {{
   job: {json.dumps(job)}, writeNote: "",
   approvals: {json.dumps(list(approvals))},
   rows: {json.dumps(list(rows))},
-  changing: null, finishing: null, settling: null, edits: [], agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
+  changing: null, finishing: null, settling: null, edits: [], settingsWaiting: null, agreed: {{}}, editLimitMs: 20000, oddSince: null, change: function(id, request, approval) {{ changes.push({{ id: id, request: request, approval: approval }}); }},
   s: {{ serviceActive: {json.dumps(service)}, folders: {{ appWarning: "" }}, store: {{ pending: {{}}, reload: function() {{}} }}, put: function(k, v) {{ puts.push([k, v]); }},
         putApproval: function(v, id) {{ puts.push(["appAgentApprovals", v]); approvedIds.push(id); }} }}
 }};
@@ -1021,6 +1021,9 @@ var page = {{ changing: null, finishing: null, asking: null, done: null, trouble
 {fns(*CHANGE_FNS)}
 {json.dumps(list(CHANGE_FNS))}.forEach(function(n) {{ page[n] = eval(n); }});
 Object.assign(page, {json.dumps(page)});
+Object.defineProperty(page, "shownDone", {{get: function() {{
+  return page.proposalResult ? (page.proposalResult.ok ? page.proposalResult : null) : page.done;
+}} }});
 function reply(text, code) {{ changeReplied(text, code, page.changing); }}
 {body}
 console.log(JSON.stringify({{ runs: runs, asking: page.asking, done: page.done, trouble: page.trouble, settled: page.settled,
@@ -1075,7 +1078,7 @@ def test_an_answer_comes_back_with_the_setting_it_is_of():
     assert asked["asking"]["about"] == about
     got = change_js(send + _reply("set-loosens") + "confirmAsked();" + _reply("set"))
     assert got["done"]["about"] == about and got["asking"] is None
-    got = change_js(send + _reply("set") + "undoDone();")
+    got = change_js(send + _reply("set") + "undoDone();", chosen="file-agent")
     assert got["changing"]["about"] == about
     # One of no setting (Start again, Approve) carries none.
     assert change_js(_send("reset") + _reply("reset"))["asking"]["about"] is None
@@ -1198,8 +1201,9 @@ def test_no_answer_is_never_said_as_saved_and_one_request_runs_at_a_time():
         got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
                                                        "state": "approved", "approval": None}) + "; confirmAsked();", **held)
         assert got["runs"] == [], held
-        got = change_js("page.done = " + json.dumps({"id": "file-agent", "undo": CHANGE["set"]["out"]["undo"]}) + "; undoDone();", **held)
-        assert got["runs"] == [], held
+        got = change_js("page.done = " + json.dumps({"id": "file-agent", "undo": CHANGE["set"]["out"]["undo"]}) + "; undoDone();",
+                        chosen="file-agent", **held)
+        assert got["runs"] == [] and got["trouble"] is not None, held
     # Under an approval that has gone, or for files that changed since.
     for now in ({"state": "unapproved"}, {"fingerprint": "e" * 32}):
         got = change_js("page.asking = " + json.dumps({"id": "file-agent", "request": CHANGE["set"]["in"], "confirm": "c" * 32,
@@ -1248,7 +1252,174 @@ def test_the_second_question_is_answered_only_on_its_own_card():
     assert emits == ["onClicked"]
 
 
+@needs_node
+def test_proposal_results_and_undo_survive_replacing_the_settings_page():
+    settings = ROOT / "Settings.qml"
+    names = ["permitReplied", "rememberProposal"]
+    methods = "\n".join(function_source(settings, n) for n in names)
+    got = run_js(f"""
+var appProposalResults = {{}}, pageItem = null, answerFor = "a", answerVerdict = "allow",
+    answerNote = "", answerFailed = false, noteRequest = false, opened = true, mode = "settings";
+var proposal = {{kind: "change", who: "file-agent"}}, request = proposal;
+function nextCard() {{}} function hideCard() {{}} function showWaiting() {{}}
+{methods}
+var undo = {{op: "set", rev: 3, values: {{answers: 5}}}};
+permitReplied("a", JSON.stringify({{ok: true, said: "Saved first.", undo: undo}}), proposal);
+answerFor = "b"; mode = "permission"; request = {{kind: "change", who: "watcher"}};
+permitReplied("b", JSON.stringify({{ok: true, said: "Saved second.", undo: undo}}), request);
+answerFor = "c"; request = {{kind: "change", who: "web-agent"}};
+permitReplied("c", JSON.stringify({{ok: false, text: "The choices changed."}}), request);
+answerFor = "d"; mode = "settings"; proposal = {{kind: "change", who: "notes-helper"}}; request = proposal;
+permitReplied("d", "", proposal);
+// Another card took the screen before this yes was answered.
+answerFor = ""; request = {{}};
+permitReplied("e", JSON.stringify({{ok: true, said: "Saved late.", undo: undo}}), {{kind: "change", who: "late-one"}});
+console.log(JSON.stringify(appProposalResults));
+""")
+    assert got[":file-agent"]["said"] == "Saved first."
+    assert got[":watcher"]["said"] == "Saved second."
+    assert got[":watcher"]["undo"] == got[":file-agent"]["undo"] == {"op": "set", "rev": 3, "values": {"answers": 5}}
+    assert "The choices changed." in got[":web-agent"]["why"]
+    assert got[":notes-helper"]["why"].startswith("No answer came back")
+    assert got[":late-one"]["said"] == "Saved late."
+    restored = {**got[":file-agent"], "undo": CHANGE["set"]["out"]["undo"], "about": None}
+    assert change_js("undoDone();", chosen="file-agent", proposalResult=restored)["changing"]["request"] == restored["undo"]
+
+
+@needs_node
+def test_dismissing_a_failed_proposal_looks_up_the_older_pending_card():
+    methods = "\n".join(function_source(ROOT / "Settings.qml", n) for n in ("dismiss", "nextCard", "probeReplied"))
+    got = run_js(f"""
+var mode = "permission", answered = true, request = {{id: "b", kind: "change"}},
+    answerFor = "b", answerFailed = true, cardExpired = false, cardWaits = false,
+    vState = "listening", opened = true, probeSeq = 4, root = {{}};
+var calls = [];
+function hideCard() {{ calls.push("hide"); opened = false; }}
+function open(payload) {{ calls.push(JSON.parse(payload)); }}
+var probeProc = {{createObject: function(parent, args) {{ calls.push(args.command); return args; }}}};
+{methods}
+dismiss();
+if (probeSeq > 4) probeReplied(probeSeq, JSON.stringify({{id: "a"}}), "b", false);
+request = {{id: "t", kind: "tool"}}; answerFor = "t"; answerFailed = true; mode = "permission"; opened = true;
+var seqBefore = probeSeq;
+dismiss();
+if (probeSeq > seqBefore) probeReplied(probeSeq, JSON.stringify({{id: "a"}}), "t", false);
+console.log(JSON.stringify(calls));
+""")
+    assert got == ["hide", ["agentvoice", "pending"], {"mode": "permission", "id": "a"},
+                   "hide", ["agentvoice", "pending"], {"mode": "permission", "id": "a"}]
+
+
+@needs_node
+def test_a_card_the_daemon_took_down_leaves_without_an_answer():
+    methods = "\n".join(function_source(ROOT / "Settings.qml", n) for n in ("goneReplied", "expireCard"))
+    got = run_js(f"""
+var cardUp = true, answered = false, cardExpired = false, cardWithdrawn = false, answerFor = "",
+    secondsLeft = 60, appProposalResults = {{}}, withdrawnWords = "Withdrawn.", sent = 0;
+var request = {{id: "a", kind: "change", who: "watcher", timeout: 120}}, proposal = request;
+function answer() {{ sent++; }}
+{methods}
+var seen = [];
+["", "not json", "[]", JSON.stringify({{id: "a"}})].forEach(function(t) {{ goneReplied("a", t); seen.push(proposal !== null); }});
+goneReplied("b", "{{}}"); seen.push(proposal !== null);
+secondsLeft = 1; goneReplied("a", "{{}}"); seen.push(proposal !== null);
+secondsLeft = 60; answered = false; cardUp = false; goneReplied("a", "{{}}"); seen.push(proposal !== null);
+cardUp = true; goneReplied("a", "{{}}");
+var page = [proposal, appProposalResults[":watcher"].why];
+request = {{id: "t", kind: "tool", timeout: 120}}; goneReplied("t", "{{}}");
+console.log(JSON.stringify([seen, page, cardExpired, cardWithdrawn, answered, sent]));
+""")
+    assert got == [[True] * 7, [None, "Withdrawn."], True, True, True, 0]
+
+
+@needs_node
+def test_a_failed_second_confirmation_shows_the_daemon_error():
+    proposal = scan(ROOT / "ui" / "AppProposal.qml")
+    start = proposal.src.rindex("AppText {", 0, proposal.src.index('objectName: "proposalWhy"'))
+    reason = proposal.src[start:proposal.closes[start + len("AppText ")]].split("text:", 1)[1].strip()
+    got = run_js(f"""
+var card = {{shown: true, sure: true, who: "Watcher", reader: "", request: {{}},
+             s: {{mayAllow: false, answered: true, answerFailed: true, answerNote: "The choices changed."}}}};
+console.log(JSON.stringify({reason}));
+""")
+    assert got == "The choices changed."
+
+
+def test_a_long_proposal_scrolls_its_details_with_the_actions_outside():
+    proposal = scan(ROOT / "ui" / "AppProposal.qml")
+    start = proposal.clean.index("{", proposal.clean.index("Flickable {"))
+    detail = proposal.src[start:proposal.closes[start]]
+    for name in ("proposalSaid", "proposalTitle", "proposalLoosens", "proposalWhy"):
+        assert f'objectName: "{name}"' in detail
+    assert 'objectName: "proposalSure"' not in detail
+    assert 'objectName: "proposalNo"' not in detail
+    assert "activeFocusOnTab: interactive" in detail and "Accessible.name:" in detail
+    assert "actions.height" in detail and "clock.height" in detail
+    assert "onSureChanged: if (sure) scroll.showReason()" in proposal.src
+    assert detail.index('objectName: "proposalWhy"') > detail.index("model: card.rows")
+
+
+def test_unreadable_watches_expose_the_existing_confirmed_reset():
+    recovery = SRC.split('objectName: "appChoices"', 1)[1].split("StayPut {", 1)[0]
+    assert 'lostWatches: agentBox.approved && sections.jobs.state === "unreadable"' in recovery
+    assert "resetNeeded: lost || lostWaiting || lostWatches" in recovery
+    assert 'action: resetNeeded ? "Start again"' in recovery
+    assert 'choicesNotice.resetNeeded ? "reset" : "start"' in recovery
+    assert "replaces all its saved choices and rules" in recovery
+    adder = UI["JobListPart.qml"].split("Adder {", 1)[1]
+    assert 'visible: part.jobs.state === "ok"' in adder
+
+
+@needs_node
+def test_a_watch_request_is_refused_before_queueing_when_the_mic_is_lent():
+    got = run_js(f"""
+var queued = [], notices = [];
+var page = {{s: {{vState: "yielded", serviceActive: true}}}};
+var teller = {{running: false, start: function(id, argv, line, notice) {{ queued.push([id, argv, line, notice]); }}}};
+function refuseChange(id, why) {{ notices.push([id, why]); }}
+{fns("validId", "tellRefusal", "tell")}
+tell("watcher", "a sample download");
+var whileLent = queued.length;
+page.s.vState = "listening";
+tell("watcher", "a sample download");
+console.log(JSON.stringify({{whileLent: whileLent, queued: queued, notices: notices}}));
+""")
+    assert got["whileLent"] == 0
+    assert "microphone" in got["notices"][0][1]
+    assert got["queued"] == [["watcher", ["agentvoice", "type", "watcher", "--line", "--literal"],
+                              "a sample download\n", "Watch request queued."]]
+    # Validate before Adder.send() closes the field and emits the request.
+    assert "if (part.board.tellWhy !== \"\") return { why: part.board.tellWhy }" in UI["JobListPart.qml"]
+
+
 # --- what the page says about it -------------------------------------------------------------------
+
+@needs_node
+def test_talk_notice_stops_after_capture_and_shows_a_matching_drop():
+    got = run_js(f"""
+var idle = {{state: "listening", who: "", dropped: null}};
+var page = {{s: {{talkStatus: idle}}, heard: null}};
+var talkNoticeLimit = {{restart: function() {{}}, stop: function() {{}}}};
+{fns("plain", "told", "updateTalkNotice")}
+var job = {{id: "watcher", launched: true, talk: true, at: 5, ok: "Listening. Say what to change."}};
+told(job, 0, "", "");
+var waiting = page.heard.said;
+updateTalkNotice({{state: "capture", who: "file-agent"}});
+var otherCapture = page.heard.said;
+updateTalkNotice({{state: "capture", who: "watcher"}});
+var listening = page.heard.said;
+updateTalkNotice(idle);
+var finished = page.heard;
+told(job, 0, "", "");
+updateTalkNotice({{state: "listening", who: "", dropped: {{id: "watcher", at: 4, text: "Old drop."}}}});
+var oldDrop = page.heard.said;
+updateTalkNotice({{state: "yielded", who: "", dropped: {{id: "watcher", at: 6, text: "The microphone was lent out."}}}});
+console.log(JSON.stringify([waiting, otherCapture, listening, finished, oldDrop, page.heard.said]));
+""")
+    assert got == ["Waiting for the microphone…", "Waiting for the microphone…",
+                   "Listening. Say what to change.", None, "Waiting for the microphone…",
+                   "The microphone was lent out."]
+
 
 STATE_FNS = ("fmtExcluded", "isList", "list", "plain", "validId", "focusedOnly", "heldOf", "readyOf", "alsoLoadsOf", "choiceState",
              "itemList", "cardState", "valueWords", "personOnly", "heldLine", "holdState")
@@ -1313,9 +1484,17 @@ def test_a_card_says_when_it_waits_or_cannot_start():
                      state_js("[cardState(a).word, cardState(a).problem !== '']", rows)))
     assert words == {"file-agentapprovedok": ["ready", False], "notes-helperapprovedunreadable": ["can't start", True],
                      "old-agentapprovednone": ["ready", False], "visualizerapprovedok": ["can't start", True],
-                     "watcherapprovedok": ["2 running", False], "web-agentunapprovedmissing": ["waits for you", True],
+                     "watcherapprovedok": ["2 watches", False], "web-agentunapprovedmissing": ["waits for you", True],
                      "web-agentrefusednone": ["refused", True], "file-agentchangedold": ["changed, waits for you", True],
                      "file-agentapprovedmisfit": ["can't start", True], "file-agentapprovedmissing": ["can't start", True]}
+
+
+@needs_node
+def test_a_saved_watch_is_counted_without_claiming_it_is_running():
+    watcher = _v2("watcher")
+    item = {"id": "sample", "state": "not being watched now", "tone": "active"}
+    done = {"id": "done", "state": "finished 2 min ago", "tone": "active"}
+    assert state_js("cardState(a).word", [{**watcher, "items": {"watch": {"list": [item, done]}}}]) == ["1 watch"]
 
 
 @needs_node
@@ -1501,6 +1680,51 @@ def test_a_program_or_a_switch_nobody_confirmed_is_not_carried_on():
     del row["hold"]
     row["granted"]["level"] = "edits"
     assert approve_js("setListen('file-agent', false);", [e], [row])["puts"][0][1][0]["level"] == "edits"
+
+
+@needs_node
+def test_a_refused_save_names_every_queued_choice_that_is_discarded():
+    board = ROOT / "ui/parts/SettingsSections.qml"
+    got = run_js(f"""
+var agentId = "web-agent", reports = [], note = null;
+var out = {{ set: true, item: "", key: "sites" }};
+var queue = [{{label: "Show its sources"}}, {{label: "Check several sources"}}], picks = {{}};
+var trouble = "The site is invalid.", question = null, unsure = false;
+var patience = {{ stop: function() {{}} }};
+function lost(id, labels, why) {{ reports.push({{id: id, labels: labels, why: why}}); }}
+{function_source(board, "drop")}
+{function_source(board, "settle")}
+settle();
+console.log(JSON.stringify({{reports: reports, note: note, queue: queue}}));
+""")
+    assert got["reports"] == [{"id": "web-agent", "labels": ["Show its sources", "Check several sources"],
+                               "why": "The previous change did not finish."}]
+    assert got["note"]["why"] == "The site is invalid."
+    assert got["queue"] == []
+
+
+@needs_node
+def test_leaving_names_unsent_settings_and_warns_about_an_unanswered_save():
+    got = approve_js("""
+page.settingsWaiting = {id: "web-agent", labels: ["Check several sources", "Look here first"]};
+page.changing = {id: "web-agent"};
+leave();
+""", report_rows=[_agent()])
+    assert "Not saved for Web agent: Check several sources, Look here first." in got["warning"]
+    assert "A save for Web agent was still in progress" in got["warning"]
+    assert got["changes"] == []
+    assert "onQueueChanged: page.settingsWaiting = sections.queue.length === 0 ? null" in SRC
+
+
+@needs_node
+def test_leaving_keeps_the_latest_saved_model_and_listening_choice():
+    e, row = _waiting()
+    e.update(model="sonnet", listen=False)
+    row["granted"].update(model="haiku", listen=True)
+    queued = [{"id": e["id"], "key": "effort", "value": "high", "fingerprint": e["fingerprint"], "at": 0}]
+    got = approve_js(f"page.savedNow = function() {{ return page.approvals; }}; page.edits = {json.dumps(queued)}; leave();", [e], [row])
+    assert got["puts"][0][1][0] == {**e, "level": "ask", "effort": "high"}
+    assert got["warning"] == ""
 
 
 @needs_node

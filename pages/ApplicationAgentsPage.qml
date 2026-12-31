@@ -310,11 +310,12 @@ Column {
     var h = page.report ? page.report.hold : null
     return h && ["first", "lost"].indexOf(h.state) >= 0 ? entryOf(id) : page.counted(id)
   }
-  // `e` read from the file just now, with what doesn't count taken from it.
+  // Model, effort and listening are free choices (hold.FREE). Keep their
+  // latest saved values even when the listing still shows the previous ones.
   function holdOver(e, c) {
     if (c === null) return e
-    var out = Object.assign({}, e, { level: c.level, program: c.program, model: c.model, effort: c.effort, listen: c.listen })
-    ;["level", "program", "model", "effort", "listen"].forEach(function(k) { if (out[k] === undefined) delete out[k] })
+    var out = Object.assign({}, e, { level: c.level, program: c.program })
+    ;["level", "program"].forEach(function(k) { if (out[k] === undefined) delete out[k] })
     if (c.askAnyway === undefined) delete out.askAnyway
     return out
   }
@@ -485,6 +486,8 @@ Column {
   // A choice made while the last one is still being saved waits its turn, and
   // the page shows it meanwhile (shownEntry).
   property var edits: []           // [{ id, key, value, fingerprint, at }]
+  // Keep the labels while the board is alive, for leave() during teardown.
+  property var settingsWaiting: null
   readonly property int editLimitMs: 20000
   function shownEntry(id) {
     var e = entryOf(id)
@@ -547,6 +550,11 @@ Column {
   }
   function leave() {
     var out = []
+    var waiting = page.settingsWaiting
+    if (waiting !== null)
+      out.push("Not saved for " + page.nameOf(waiting.id) + ": " + waiting.labels.join(", ") + ".")
+    if (page.changing !== null)
+      out.push("A save for " + page.nameOf(page.changing.id) + " was still in progress when you left. Check the saved choices when you return.")
     if (page.edits.length > 0) {
       // Written and not read back yet, or listed late: the file itself says what
       // is approved now, a revoke made elsewhere included.
@@ -762,6 +770,7 @@ Column {
     // What was asked about it, or could be undone, was under this approval.
     if (page.asking !== null && page.asking.id === id) page.asking = null
     if (page.done !== null && page.done.id === id) page.done = null
+    if (page.s.appProposalResults) page.s.forgetProposal(id)
     revoker.said = ""
     revoker.errText = ""
     revoker.launched = false
@@ -1034,9 +1043,10 @@ Column {
     var r = readyOf(a)
     if (holdState(a) === "held") return { word: "held", tone: "idle", problem: r.why || "Waiting for you to confirm a change" }
     if (!r.ok) return { word: "can't start", tone: "idle", problem: r.why || "It can't start" }
-    // One that has ended stays on the list until it is stopped.
+    // One that has ended stays on the list until it is stopped. One that is
+    // paused or not being looked at is still a watch, so none is called running.
     var n = itemList(a).filter(function(i) { return !/^(stopped|finished)/i.test(plain(i.state)) }).length
-    return n > 0 ? { word: n + " running", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
+    return n > 0 ? { word: n === 1 ? "1 watch" : n + " watches", tone: "busy", problem: "" } : { word: "ready", tone: "active", problem: "" }
   }
   function names(ids) {
     return ids.length < 2 ? ids.join("") : ids.slice(0, -1).join(", ") + " and " + ids[ids.length - 1]
@@ -1103,6 +1113,8 @@ Column {
   property var asking: null        // { id, request, approval, confirm, why, rows }: a second question
   property var done: null          // { id, said, undo }
   property var trouble: null       // { id, why, code }
+  readonly property var proposalResult: page.s.appProposalResults[":" + page.chosen] || null
+  readonly property var shownDone: page.proposalResult === null ? page.done : page.proposalResult.ok ? page.proposalResult : null
   property var heard: null         // { id, said }: what it was told, or that it listens
   readonly property int changeLimitMs: 20000
   // "" when a change may be sent now: also one that was asked about, or
@@ -1135,6 +1147,7 @@ Column {
     if (no !== "") { refuseChange(id, no, "off"); return }
     page.asking = null
     page.done = null
+    if (page.s.appProposalResults) page.s.forgetProposal(id)
     // Another agent's refusal stays until it is seen there.
     if (page.trouble !== null && page.trouble.id === id) page.trouble = null
     page.heard = null
@@ -1225,7 +1238,10 @@ Column {
       refuseChange(q.id, "It changed since this was asked, so nothing was done. Look again.", "stale")
     } else page.change(q.id, Object.assign({}, q.request, { confirm: q.confirm }), q.approval, q.about)
   }
-  function undoDone() { if (page.done !== null && page.done.undo !== null) page.change(page.done.id, page.done.undo, null, page.done.about) }
+  function undoDone() {
+    var saved = page.shownDone
+    if (saved && saved.id === page.chosen && saved.undo !== null) page.change(saved.id, saved.undo, null, saved.about)
+  }
   Timer {
     id: changeLimit
     interval: page.changeLimitMs
@@ -1274,23 +1290,60 @@ Column {
   }
   function talk(a) {
     if (!validId(a.id) || talkRefusal(a) !== "" || teller.running) return
-    teller.start(a.id, ["agentvoice", "talk-to", a.id], "talk\n", "Listening. Say what to change.")
+    teller.start(a.id, ["agentvoice", "talk-to", a.id], "talk\n", "")
   }
   // The person's own words to the agent, as if typed in the popup: on stdin,
   // never in argv.
+  function tellRefusal() {
+    if (teller.running) return "Still passing on the last one. Try again in a moment."
+    if (!page.s.serviceActive) return "Agent Voice is off. Turn it on first."
+    if (page.s.vState === "yielded") return "Another app is using the microphone. Try again once it stops."
+    return ""
+  }
   function tell(id, words) {
     var line = String(words).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()
     if (!validId(id) || line === "") return
-    if (teller.running) { refuseChange(id, "Still passing on the last one, so this was not sent. Try again in a moment.", "busy"); return }
-    if (!page.s.serviceActive) { refuseChange(id, "Agent Voice is off, so nothing was sent. Turn it on first.", "off"); return }
-    teller.start(id, ["agentvoice", "type", id, "--line"], line + "\n", "Asked it. It joins the list once it has found what you mean.")
+    var why = tellRefusal()
+    if (why !== "") { refuseChange(id, why, "refused"); return }
+    teller.start(id, ["agentvoice", "type", id, "--line", "--literal"], line + "\n", "Watch request queued.")
   }
   function told(j, code, out, err) {
-    if (j.launched && code === 0) { page.heard = { id: j.id, said: j.ok }; return }
+    if (j.launched && code === 0) {
+      if (j.talk) {
+        page.heard = { id: j.id, at: j.at, talk: true, capturing: false, said: "Waiting for the microphone…" }
+        talkNoticeLimit.restart()
+        updateTalkNotice(page.s.talkStatus)
+      } else page.heard = { id: j.id, said: j.ok }
+      return
+    }
     var d = null
     try { d = JSON.parse(String(out).trim().split("\n")[0]) } catch (e) { d = null }
     refuseChange(j.id, (d && plain(d.text)) || String(err).trim().split("\n").pop().replace(/^agentvoice: /, "")
                        || "The agentvoice command could not be run.", "failed")
+  }
+  function updateTalkNotice(status) {
+    var h = page.heard
+    if (!h || !h.talk) return
+    var d = status.dropped
+    if (d && d.id === h.id && typeof d.at === "number" && d.at >= h.at && plain(d.text) !== "") {
+      talkNoticeLimit.stop()
+      page.heard = { id: h.id, said: d.text }
+    } else if (status.state === "capture" && status.who === h.id) {
+      talkNoticeLimit.stop()
+      if (!h.capturing) page.heard = Object.assign({}, h, { capturing: true, said: "Listening. Say what to change." })
+    } else if (h.capturing || ["off", "locked", "yielded"].indexOf(status.state) >= 0) {
+      talkNoticeLimit.stop()
+      page.heard = null
+    }
+  }
+  Connections {
+    target: page.s
+    function onTalkStatusChanged() { page.updateTalkNotice(page.s.talkStatus) }
+  }
+  Timer {
+    id: talkNoticeLimit
+    interval: 21000  // daemon's TALK_WAIT_S, plus time for the state to arrive
+    onTriggered: if (page.heard && page.heard.talk) page.heard = null
   }
   Process {
     id: teller
@@ -1300,7 +1353,7 @@ Column {
     property string err: ""
     property int code: -1
     function start(id, argv, text, ok) {
-      teller.now = { id: id, ok: ok, launched: false }
+      teller.now = { id: id, ok: ok, launched: false, talk: argv[1] === "talk-to", at: Date.now() / 1000 }
       teller.line = text
       teller.out = ""
       teller.err = ""
@@ -1569,8 +1622,9 @@ Column {
       s: page.s
       // Said beside the setting it is about, where there is one: a line that
       // comes and goes up here would move everything under it.
-      words: page.done !== null && page.done.id === agentBox.a.id && !sections.saysDone ? page.done.said : ""
-      action: page.done !== null && page.done.undo !== null ? "Undo" : ""
+      words: page.shownDone !== null && page.shownDone.id === agentBox.a.id && !sections.saysDone ? page.shownDone.said : ""
+      action: page.shownDone !== null && page.shownDone.undo !== null ? "Undo" : ""
+      actionReason: page.changeRefusal() || (sections.out !== null ? "Waiting for the saved choices to refresh…" : "")
       onActed: page.undoDone()
     }
     AppNotice {
@@ -1584,6 +1638,11 @@ Column {
       tone: "alert"
       // Said beside the setting it is about, where there is one.
       words: page.trouble !== null && page.trouble.id === agentBox.a.id && !sections.saysTrouble ? page.trouble.why : ""
+    }
+    AppNotice {
+      s: page.s
+      tone: "alert"
+      words: page.proposalResult !== null && !page.proposalResult.ok ? page.proposalResult.why : ""
     }
     AppNotice { objectName: "revokeSaid"; s: page.s; words: page.notes[agentBox.a.id] || "" }
     AppConfirm {
@@ -1613,15 +1672,18 @@ Column {
       readonly property bool lostWaiting: agentBox.a.state !== "refused" && !agentBox.approved
           && (agentBox.choiceWord === "unreadable" || (page.trouble !== null && page.trouble.id === agentBox.a.id
                                                        && ["missing", "unreadable"].indexOf(page.trouble.code) >= 0))
-      words: lostWaiting ? "Its earlier choices can't be used. Start them again, then approve it."
+      readonly property bool lostWatches: agentBox.approved && sections.jobs.state === "unreadable"
+      readonly property bool resetNeeded: lost || lostWaiting || lostWatches
+      words: lostWatches ? "Its watch list can't be read. Start again replaces all its saved choices and rules and clears the unreadable list."
+             : lostWaiting ? "Its earlier choices can't be used. Start them again, then approve it."
              : !agentBox.approved ? ""
              : lost ? "It can't start: " + page.plain(agentBox.a.choices.why).slice(0, 300) + ". Its rules were in there too, so it stays stopped until you start its choices again."
              : agentBox.choiceWord === "old" ? "It can't start: " + page.plain(agentBox.a.choices.why).slice(0, 300) + "."
              : agentBox.choiceWord === "misfit" ? "It can't start until you choose again: " + page.misfitWords(agentBox.a) + "."
              : page.readyOf(agentBox.a).ok || !page.agentStops(agentBox.a) ? "" : "It can't start: " + page.readyOf(agentBox.a).why.slice(0, 300) + "."
-      action: lost || lostWaiting ? "Start again" : agentBox.approved && agentBox.choiceWord === "old" ? "Use its new settings page" : ""
+      action: resetNeeded ? "Start again" : agentBox.approved && agentBox.choiceWord === "old" ? "Use its new settings page" : ""
       actionReason: page.changing !== null ? "Saving…" : !page.reportOk ? "The list could not be read just now." : page.s.serviceActive ? "" : page.offWords
-      onActed: page.change(agentBox.a.id, { op: choicesNotice.lost || choicesNotice.lostWaiting ? "reset" : "start", fingerprint: agentBox.a.fingerprint }, null)
+      onActed: page.change(agentBox.a.id, { op: choicesNotice.resetNeeded ? "reset" : "start", fingerprint: agentBox.a.fingerprint }, null)
     }
 
     StayPut {
@@ -1674,20 +1736,22 @@ Column {
       s: page.s
       agent: agentBox.a
       shared: page.report !== null && page.report.shared ? page.report.shared : ({ neverTouch: [], state: "ok", why: "" })
+      onQueueChanged: page.settingsWaiting = sections.queue.length === 0 ? null
+          : { id: sections.agentId, labels: sections.queue.map(function(q) { return q.label }) }
       canChange: agentBox.approved && ["ok", "misfit"].indexOf(agentBox.choiceWord) >= 0 && page.reportOk
                  && page.changing === null && page.finishing === null && page.s.serviceActive
       item: page.item
       settled: page.settled
       trouble: page.trouble !== null && page.trouble.id === agentBox.a.id ? page.trouble.why : ""
       unsure: page.trouble !== null && page.trouble.id === agentBox.a.id && page.unclear(page.trouble.code)
-      telling: teller.running
-      doneAbout: page.done !== null && page.done.id === agentBox.a.id ? page.done.about || null : null
-      canUndo: page.done !== null && page.done.id === agentBox.a.id && page.done.undo !== null
+      tellWhy: page.tellRefusal()
+      doneAbout: page.shownDone !== null && page.shownDone.id === agentBox.a.id ? page.shownDone.about || null : null
+      canUndo: page.shownDone !== null && page.shownDone.id === agentBox.a.id && page.shownDone.undo !== null
       onUndoWanted: page.undoDone()
       question: agentBox.question
       onQuestionConfirmed: page.confirmAsked()
       onQuestionCancelled: page.asking = null
-      done: page.done !== null && page.done.id === agentBox.a.id ? page.done.said : ""
+      done: page.shownDone !== null && page.shownDone.id === agentBox.a.id ? page.shownDone.said : ""
       onChanged: function(values, item, rev) {
         var r = { op: "set", fingerprint: agentBox.a.fingerprint, rev: rev, values: values }
         if (item !== "") r.item = item
@@ -1701,8 +1765,8 @@ Column {
       onStopped: function(item, rev) { page.change(agentBox.a.id, { op: "stop", fingerprint: agentBox.a.fingerprint, item: item, rev: rev }, null, sections.about()) }
       onAdded: function(words) { page.tell(agentBox.a.id, words) }
       onItemPicked: function(item) { page.itemPicked = item }
-      onLost: function(id, labels) {
-        page.keepWords("Not saved for " + page.nameOf(id) + ": " + labels.join(", ") + ". You went to another agent before Agent Voice took it.")
+      onLost: function(id, labels, why) {
+        page.keepWords("Not saved for " + page.nameOf(id) + ": " + labels.join(", ") + ". " + why)
       }
     }
 
