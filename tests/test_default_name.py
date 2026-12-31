@@ -190,3 +190,11 @@ def test_the_overview_card_starts_only_on_a_click():
     assert 'onClicked: page.s.dismissTour()' in row
     assert row.count("startTour(") == 2 and row.count("onClicked:") == 2
     assert "Not now" in row
+
+
+def test_overview_service_labels_do_not_take_the_width_they_measure():
+    src = OVERVIEW.read_text()
+    for label in ("serviceName", "serviceState"):
+        block = src.split(f"id: {label}\n", 1)[1].split("\n        }", 1)[0]
+        assert "width: parent.width" not in block
+        assert "x: head.side ? serviceWords.width - width : 0" in block

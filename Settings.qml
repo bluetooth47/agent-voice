@@ -85,6 +85,7 @@ Item {
   // Its page's, between two showings of it: an approval written and not yet
   // seen in a listing.
   property var appSettling: null
+  property var appProposalResults: ({})
   property string detailsAgent: "main"
   property string detailsTab: "setup"
   property string detailsLastTab: "setup"
@@ -121,6 +122,8 @@ Item {
   property string answerVerdict: ""
   property bool cardExpired: false
   readonly property string expiredWords: "Time ran out. Nothing was changed. Asking again brings the approval card back."
+  readonly property string withdrawnWords: "Withdrawn: the turn that asked is over."
+  property bool cardWithdrawn: false
   property bool noteExpanded: true
   readonly property bool noteRequest: request.tool === "mcp__agentvoice-crew__notes_write"
                                      || request.tool === "mcp__agentvoice-crew__notes_append"
@@ -412,6 +415,7 @@ Item {
   readonly property real gateInForce: setting("adaptiveGate", false) === true && !isNaN(gateDb)
                                       ? gateDb : setting("micThresholdDb", -38)
   property var typedRefused: null
+  property var talkStatus: ({ state: "off", who: "", dropped: null })
   property string vState: "off"
   property string lastTranscript: ""
   property string lastReply: ""
@@ -1220,6 +1224,7 @@ Item {
       secondsLeft = 0
       answered = false
       cardExpired = false
+      cardWithdrawn = false
       answerFor = ""
       answerVerdict = ""
       answerNote = ""
@@ -2366,6 +2371,7 @@ Item {
     answerNote = verdict === "deny" ? "" : "Sending your answer…"
     var proc = permitProc.createObject(root, {
       cardId: cid,
+      change: request.kind === "change" && verdict !== "deny" ? request : null,
       command: ["agentvoice", "permit", cid, verdict],
       pending: JSON.stringify({ nonce: String(request.nonce || ""),
                                 digest: String(request.digest || "") }) + "\n"
@@ -2453,13 +2459,25 @@ Item {
     }
   }
   // What came of a yes to it: said on the page, with its Undo.
-  function proposalReplied(d) {
-    var who = String(proposal.who)
-    proposal = null
-    if (!pageItem || typeof pageItem.showSaved !== "function") return
-    if (d.ok === true) pageItem.showSaved(who, d.said, d.undo)
-    else pageItem.refuseChange(who, d.ok === false ? "Nothing was changed. " + String(d.text || "") : answerNote, "failed")
-    pageItem.refresh()
+  // Kept here by agent, whatever card or page is up when the reply arrives.
+  function rememberProposal(card, d) {
+    var id = String(card.who || "")
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) return
+    var results = Object.assign({}, appProposalResults)
+    results[":" + id] = d.ok === true
+        ? { id: id, ok: true, said: String(d.said || "Saved."), undo: d.undo || null, about: null }
+        : { id: id, ok: false,
+            why: (d.ok === false ? "Nothing was changed. " + String(d.text || "")
+                  : "No answer came back from Agent Voice, so whether it was changed is not known.").slice(0, 400) }
+    appProposalResults = results
+    if (pageItem && typeof pageItem.showSaved === "function") pageItem.refresh()
+  }
+  function forgetProposal(id) {
+    var key = ":" + id
+    if (!appProposalResults[key]) return
+    var results = Object.assign({}, appProposalResults)
+    delete results[key]
+    appProposalResults = results
   }
   Binding { target: root.pageItem; when: root.page === "appagents" && root.pageItem !== null && "proposal" in root.pageItem; property: "proposal"; value: root.proposal }
   Connections {
@@ -2468,10 +2486,13 @@ Item {
     function onProposalAnswered(verdict) { if (root.proposal !== null) root.answer(verdict) }
   }
 
-  function permitReplied(cid, text) {
-    if (cid !== answerFor) return
+  // `change` is the proposed-change card a yes was sent for, or null.
+  function permitReplied(cid, text, change) {
     var d = {}
     try { d = JSON.parse(String(text).trim() || "{}") || {} } catch (e) { d = {} }
+    // Before the check below: another card may have taken the screen since.
+    if (change) rememberProposal(change, d)
+    if (cid !== answerFor) return
     if (answerVerdict === "deny") {
       // Already gone from the screen; any other question still waiting comes next.
       nextCard(cid)
@@ -2483,8 +2504,8 @@ Item {
       return
     }
     if (proposal !== null) {
-      answerNote = d.ok === undefined || d.ok === null ? "No answer came back from Agent Voice, so whether it was changed is not known." : ""
-      proposalReplied(d)
+      answerNote = ""
+      proposal = null
       nextCard(cid)
       return
     }
@@ -2516,6 +2537,8 @@ Item {
     Process {
       id: proc
       property string cardId: ""
+      // The card, when this is a yes to a proposed change.
+      property var change: null
       property string pending: ""
       property bool launched: false
       stdinEnabled: true
@@ -2527,7 +2550,7 @@ Item {
         proc.destroy(2000)
       }
       stdout: StdioCollector {
-        onStreamFinished: root.permitReplied(proc.cardId, String(text))
+        onStreamFinished: root.permitReplied(proc.cardId, String(text), proc.change)
       }
     }
   }
@@ -2570,6 +2593,7 @@ Item {
   }
   function takeCard(d) {
     cardExpired = false
+    cardWithdrawn = false
     noteExpanded = true
     cmdScroll.contentY = 0
     request = d
@@ -2595,6 +2619,53 @@ Item {
         onStreamFinished: root.probeReplied(probe.seq, String(text), probe.after, probe.held)
       }
     }
+  }
+
+  // The daemon takes a card down when the turn that asked is stopped, and
+  // tells nobody: asked about once a second, one at a time. Nothing is sent
+  // back. Only a reply that reads and has no id takes it down, and not in the
+  // last seconds, which are the countdown's.
+  readonly property bool cardUp: opened && (mode === "permission" || proposal !== null)
+                                 && !answered && !!request.id
+  property var goneProbe: null
+  function probeGone() {
+    if (goneProbe !== null || !cardUp) return
+    var id = String(request.id)
+    goneProbe = goneProc.createObject(root, { cardId: id, command: ["agentvoice", "pending", id] })
+    if (goneProbe) goneProbe.running = true
+  }
+  function goneReplied(id, text) {
+    var d = null
+    try { d = JSON.parse(String(text).trim()) } catch (e) { return }
+    if (d === null || typeof d !== "object" || Array.isArray(d) || d.id !== undefined) return
+    if (!cardUp || String(request.id) !== id || (Number(request.timeout) > 0 && secondsLeft <= 2)) return
+    if (proposal !== null) {
+      var who = String(proposal.who || "")
+      proposal = null
+      var results = Object.assign({}, appProposalResults)
+      results[":" + who] = { id: who, ok: false, why: withdrawnWords }
+      appProposalResults = results
+      return
+    }
+    cardWithdrawn = true
+    expireCard()
+  }
+  Component {
+    id: goneProc
+    Process {
+      id: gone
+      property string cardId: ""
+      onRunningChanged: if (!running) { root.goneProbe = null; gone.destroy(2000) }
+      stdout: StdioCollector {
+        onStreamFinished: root.goneReplied(gone.cardId, String(text))
+      }
+    }
+  }
+  Timer {
+    interval: 1000
+    running: root.cardUp
+    repeat: true
+    onTriggered: root.probeGone()
   }
 
   // Silence is a denial, so the countdown is the honest thing to show.
@@ -2638,6 +2709,12 @@ Item {
     }
     if (mode === "permission" && cardExpired) {
       closeExpired()
+      return
+    }
+    if (mode === "permission" && answerFailed) {
+      var cid = answerFor
+      hideCard()
+      nextCard(cid)
       return
     }
     // Esc during the tour ends the tour, not the overlay: the page it was
@@ -3136,7 +3213,11 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: stateFile.reload()
-    onLoadFailed: { root.vState = "off"; root.typedRefused = null }
+    onLoadFailed: {
+      root.vState = "off"
+      root.typedRefused = null
+      root.talkStatus = { state: "off", who: "", dropped: null }
+    }
     onLoaded: {
       try {
         var d = JSON.parse(text())
@@ -3155,6 +3236,8 @@ Item {
         root.vPreview = d.preview === true
         if (d.latency_ms !== undefined) root.lastLatencyMs = Math.round(d.latency_ms)
         root.lastWho = d.who !== undefined ? String(d.who) : ""
+        root.talkStatus = { state: root.vState, who: root.lastWho,
+                            dropped: root.vState !== "locked" ? d.talk_dropped || null : null }
         if (d.agent !== undefined) root.vAgent = String(d.agent)
         if (d.level !== undefined) root.permissionLevel = String(d.level)
         if (d.posture !== undefined) root.vPosture = String(d.posture)
@@ -3430,7 +3513,7 @@ Item {
               // Once answered the countdown is over: say what became of it
               // rather than leave a frozen number (M7).
               text: root.mode !== "permission" || !(Number(root.request.timeout) > 0) ? "esc to close"
-                    : root.cardExpired ? "expired · esc to close"
+                    : root.cardExpired ? (root.cardWithdrawn ? "withdrawn · esc to close" : "expired · esc to close")
                     : !root.answered ? "denied in " + root.secondsLeft + "s"
                     : root.answerFailed ? "denied · esc to close"
                     : "sending…"
@@ -3449,7 +3532,7 @@ Item {
           s: root
           visible: root.mode === "permission" && root.cardExpired
           tone: "alert"
-          words: root.expiredWords
+          words: root.cardWithdrawn ? root.withdrawnWords : root.expiredWords
           action: "Close"
           onActed: root.closeExpired()
         }
@@ -3459,7 +3542,8 @@ Item {
           framed: false
           agent: ({ id: root.request.who })
           request: root.mode === "permission" && !root.cardExpired && root.request.kind === "change" ? root.request : null
-          rowsMax: Math.max(Style.space(90), (card.parent ? card.parent.height : 0) - Style.gapsOut * 2 - Style.space(330))
+          maxHeight: Math.max(0, card.roomHeight - 2 * Style.spacing.panelPadding
+                                - promptHeading.height - promptDivider.height - 2 * body.spacing)
           onAnswered: function(verdict) { root.answer(verdict) }
         }
         Column {

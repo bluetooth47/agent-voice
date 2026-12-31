@@ -243,4 +243,4 @@ def test_expiration_stays_visible_and_says_asking_again_brings_the_card_back():
     message = re.search(r'property string expiredWords: "([^"]+)"', SETTINGS).group(1)
     assert "Time ran out" in message and "Nothing was changed" in message and "Asking again" in message
     card = SETTINGS[SETTINGS.index('objectName: "expiredPermission"'):]
-    assert 'words: root.expiredWords' in card[:card.index("\n        }")]
+    assert 'words: root.cardWithdrawn ? root.withdrawnWords : root.expiredWords' in card[:card.index("\n        }")]

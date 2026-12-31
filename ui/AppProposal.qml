@@ -24,9 +24,8 @@ Rectangle {
   required property var agent
   // The card as `agentvoice pending` gives it, or null for none.
   property var request: null
-  // The most the settings may take before they scroll, 0 for no limit: a page
-  // scrolls by itself, a prompt has the screen's height and no more.
-  property real rowsMax: 0
+  // The room in a standalone prompt. The settings page scrolls on its own.
+  property real maxHeight: -1
   // A box of its own, on a page; the prompt is one already.
   property bool framed: true
   // "allow", "allow-loosen" (after its second confirm) or "deny".
@@ -42,7 +41,11 @@ Rectangle {
   readonly property bool readable: rows.length > 0
   property bool sure: false
   readonly property string mouseOnly: "Saying yes takes the mouse, so that no stray key can do it."
-  onRequestChanged: sure = false
+  onRequestChanged: {
+    sure = false
+    if (scroll) scroll.contentY = 0
+  }
+  onSureChanged: if (sure) scroll.showReason()
 
   // Who else will read the notes it makes, when that is what changes.
   readonly property string reader: {
@@ -85,36 +88,73 @@ Rectangle {
     width: parent.width - x * 2
     spacing: Style.space(10)
 
-    AppText {
-      objectName: "proposalSaid"
-      s: card.s
-      tone: "dim"
-      text: card.shown && card.request.said ? "You said: " + card.request.said : ""
-    }
-    AppText { objectName: "proposalTitle"; s: card.s; font.pixelSize: Style.font.body; font.bold: true; text: card.title }
-    AppText {
-      // The words in the text colour, which every theme keeps readable; the
-      // theme's red is too faint on the tint for something this small.
-      objectName: "proposalLoosens"
-      s: card.s
-      font.bold: true
-      text: card.loosens ? "⚠ This lets " + card.who + " do more than it can now. You are asked twice." : ""
-    }
-
     Flickable {
       id: scroll
       width: parent.width
-      height: card.rowsMax > 0 ? Math.min(card.rowsMax, contentHeight) : contentHeight
+      // What the prompt leaves once the buttons and the clock have theirs.
+      readonly property real room: card.maxHeight < 0 ? -1
+          : Math.max(0, card.maxHeight - actions.height - inside.spacing
+                        - (clock.visible ? clock.height + inside.spacing : 0))
+      readonly property bool cut: room >= 0 && contentHeight > room
+      height: cut ? Math.max(0, room - more.height - inside.spacing) : contentHeight
       contentWidth: width
       contentHeight: list.implicitHeight
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       interactive: contentHeight > height
+      function showReason() {
+        Qt.callLater(function() { scroll.contentY = Math.min(why.y, Math.max(0, scroll.contentHeight - scroll.height)) })
+      }
+      activeFocusOnTab: interactive
+      Accessible.name: "Proposed changes"
+      Accessible.description: "Use Up, Down, Page Up, Page Down, Home or End to scroll."
+      Keys.onPressed: function(event) {
+        var end = Math.max(0, contentHeight - height)
+        var y = contentY
+        switch (event.key) {
+        case Qt.Key_Up: y -= Style.space(24); break
+        case Qt.Key_Down: y += Style.space(24); break
+        case Qt.Key_PageUp: y -= height; break
+        case Qt.Key_PageDown: y += height; break
+        case Qt.Key_Home: y = 0; break
+        case Qt.Key_End: y = end; break
+        default: return
+        }
+        contentY = Math.max(0, Math.min(y, end))
+        event.accepted = true
+      }
       QQC.ScrollBar.vertical: QQC.ScrollBar { policy: scroll.interactive ? QQC.ScrollBar.AlwaysOn : QQC.ScrollBar.AsNeeded }
+      // Where the keyboard is, when it is on the details.
+      Rectangle {
+        parent: scroll
+        anchors.fill: parent
+        visible: scroll.activeFocus
+        color: "transparent"
+        radius: Style.cornerRadius
+        border.width: 1
+        border.color: card.s.foreground
+      }
 
       Column {
         id: list
-        width: scroll.width - (scroll.interactive ? Style.space(12) : 0)
+        width: scroll.width - (card.maxHeight >= 0 ? Style.space(12) : 0)
+        spacing: Style.space(4)
+        AppText {
+          objectName: "proposalSaid"
+          s: card.s
+          tone: "dim"
+          text: card.shown && card.request.said ? "You said: " + card.request.said : ""
+        }
+        AppText { objectName: "proposalTitle"; s: card.s; font.pixelSize: Style.font.body; font.bold: true; text: card.title }
+        AppText {
+          // The words in the text colour, which every theme keeps readable; the
+          // theme's red is too faint on the tint for something this small.
+          objectName: "proposalLoosens"
+          s: card.s
+          font.bold: true
+          text: card.loosens ? "⚠ This lets " + card.who + " do more than it can now. You are asked twice." : ""
+        }
+
         Repeater {
           model: card.rows
           delegate: Column {
@@ -193,21 +233,22 @@ Rectangle {
             }
           }
         }
+        AppText {
+          id: why
+          objectName: "proposalWhy"
+          s: card.s
+          font.bold: true
+          text: !card.shown ? ""
+                : card.s.answerFailed ? card.s.answerNote
+                : card.sure ? "⚠ Really let " + card.who + " do more than it can now?" + (card.reader !== "" ? " " + card.reader + " will be able to read every new note it makes." : "")
+                : !card.s.mayAllow && !card.s.answered ? "It can't be changed from here: " + String(card.request.why || "this card was not handed to the Agent Voice panel") + "." : ""
+        }
       }
     }
-    AppText { s: card.s; tone: "dim"; text: scroll.interactive ? "Scroll to see all of it." : "" }
-
-    AppText {
-      objectName: "proposalWhy"
-      s: card.s
-      font.bold: true
-      text: !card.shown ? ""
-            : card.sure ? "⚠ Really let " + card.who + " do more than it can now?" + (card.reader !== "" ? " " + card.reader + " will be able to read every new note it makes." : "")
-            : !card.s.mayAllow && !card.s.answered ? "It can't be changed from here: " + String(card.request.why || "this card was not handed to the Agent Voice panel") + "."
-            : card.s.answerFailed ? card.s.answerNote : ""
-    }
+    AppText { id: more; s: card.s; tone: "dim"; visible: scroll.cut; text: "Scroll to see all of it." }
 
     Flow {
+      id: actions
       width: parent.width
       spacing: Style.space(8)
       Button {
@@ -250,11 +291,18 @@ Rectangle {
       }
     }
     AppText {
+      id: clock
       objectName: "proposalClock"
       s: card.s
       tone: "dim"
       text: !card.shown ? "" : card.s.answered ? (card.s.answerFailed ? "" : "Saving…")
             : (card.readable ? card.mouseOnly + " " : "") + "Doing nothing changes nothing." + (card.framed ? " This goes away in " + card.s.secondsLeft + " seconds." : "")
+    }
+  }
+  Connections {
+    target: card.s
+    function onAnswerFailedChanged() {
+      if (card.shown && card.s.answerFailed) scroll.showReason()
     }
   }
 }

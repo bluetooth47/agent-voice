@@ -112,6 +112,22 @@ def test_a_typed_time_and_number():
 
 
 @needs_node
+def test_slider_maximum_is_the_last_step_the_daemon_accepts():
+    control = (PARTS / "SliderPart.qml").read_text()
+    maximum = re.search(r"^    maximum: (.*)$", control, re.M).group(1)
+    from_pos = function_source(ROOT / "ui" / "VoiceSlider.qml", "snap")
+    got = run_js(f"""
+var part = {{def: {{min: 0, max: 10}}, step: 4}};
+var minimum = part.def.min, stepSize = part.step, maximum = {maximum};
+{from_pos}
+console.log(JSON.stringify([maximum, snap(10), snap(4), snap(0)]));
+""")
+    assert got == [8, 8, 4, 0]
+    assert all(appsettings.misfit({"part": "slider", "min": 0, "max": 10, "step": 4}, value) == "" for value in got)
+    assert "tidyNumber(text, slider.minimum, slider.maximum)" in control
+
+
+@needs_node
 def test_up_to_date_never_stands_while_it_is_not():
     now = [{"label": "Still building", "busy": True, "problem": ""}, {"label": "", "busy": True, "problem": ""},
            {"label": "", "busy": False, "problem": "It stopped."}, {"label": "", "busy": False, "problem": ""}]
@@ -196,7 +212,7 @@ def test_a_save_and_its_undo_are_said_beside_the_setting_all_the_way_so_nothing_
       console.log(JSON.stringify(a));
     """) == [False, True, True, True, 1, True, 2, 2, True, "limit", False, False]
     page = (BOARD.parents[2] / "pages/ApplicationAgentsPage.qml").read_text()
-    assert "&& !sections.saysDone ? page.done.said" in page
+    assert "&& !sections.saysDone ? page.shownDone.said" in page
     # And in the head it takes no room: it is laid over it, not in its column.
     head = (BOARD.parent / "PartHead.qml").read_text()
     column = head[head.index("Column {"):head.index("Row {\n    id: mark")]
@@ -220,6 +236,18 @@ def test_a_second_question_stands_under_the_setting_it_is_about_and_its_answer_i
       done = ""; question = { words: "All of it?", about: null }; settle(); a.push(saysQuestion);
       console.log(JSON.stringify(a));
     """) == [{"item": "", "key": "limit"}, True, 5, None, 1, ["no"], None, 2, ["yes"], "limit", "limit", None, False]
+
+
+def test_undo_waits_for_the_save_to_settle_before_enabling():
+    head = (PARTS / "PartHead.qml").read_text().split("id: undo", 1)[1]
+    assert "enabled: head.slot.board.canAct" in head
+    assert '"Undo (waiting…)"' in head
+    link = (ROOT / "ui" / "TextLink.qml").read_text()
+    assert "Keys.enabled: visible && enabled" in link
+    assert "Accessible.onPressAction: if (link.visible && link.enabled) link.activated()" in link
+    page = (BOARD.parents[2] / "pages/ApplicationAgentsPage.qml").read_text()
+    notice = page.split('objectName: "appSaved"', 1)[1].split("onActed:", 1)[0]
+    assert "actionReason: page.changeRefusal() || (sections.out !== null" in notice
 
 
 @needs_node
@@ -381,7 +409,7 @@ def test_a_choice_that_comes_after_another_agent_was_picked_is_said_and_not_sent
     """) == [[["web-agent", ["How far it goes"]]], [], {}]
     src = BOARD.read_text()
     handler = src[src.index("onAgentIdChanged: {"):]
-    assert handler.index("queue.map(") < handler.index("drop()") < handler.index("lost(before, waiting)")
+    assert handler.index("queue.map(") < handler.index("drop()") < handler.index("lost(before, waiting,")
 
 
 # --- what the files may do --------------------------------------------------------------------------

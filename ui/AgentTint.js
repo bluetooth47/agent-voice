@@ -39,6 +39,14 @@ function contrast(a, b) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
 }
 
+function readableInk(fill, preferred) {
+  var ground = luminance(fill.r, fill.g, fill.b)
+  if (contrast(ground, luminance(preferred.r, preferred.g, preferred.b)) >= MIN_CONTRAST)
+    return preferred
+  var ink = contrast(ground, 1) >= contrast(ground, 0) ? 1 : 0
+  return Qt.rgba(ink, ink, ink, 1)
+}
+
 function _hue(p, q, t) {
   if (t < 0) t += 1
   if (t > 1) t -= 1

@@ -214,8 +214,7 @@ Column {
         spacing: Style.space(1)
         Text {
           id: serviceName
-          width: parent.width
-          horizontalAlignment: head.side ? Text.AlignRight : Text.AlignLeft
+          x: head.side ? serviceWords.width - width : 0
           text: "Voice service"
           color: page.s.foreground
           font.family: page.s.fontFamily
@@ -228,8 +227,7 @@ Column {
           objectName: "serviceState"
           // Off is said once, beside the switch.
           visible: page.s.serviceActive
-          width: parent.width
-          horizontalAlignment: head.side ? Text.AlignRight : Text.AlignLeft
+          x: head.side ? serviceWords.width - width : 0
           text: page.s.stateLabel
           textFormat: Text.PlainText
           color: page.s.stateTone === "alert" ? page.s.urgent : page.s.dim

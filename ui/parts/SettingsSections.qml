@@ -47,8 +47,8 @@ Column {
   property var question: null
   readonly property var asked: question !== null && question.about ? question.about : null
   readonly property bool saysQuestion: question !== null && asked !== null && stands(asked.item, asked.key)
-  // The frame is still handing over the last thing it was told to watch.
-  property bool telling: false
+  // Why the frame cannot send a watch request just now.
+  property string tellWhy: ""
   // The refusal is said beside its setting, and that is on the page now, so
   // the frame need not.
   readonly property bool saysTrouble: note !== null && note.bad && note.why === trouble && stands(note.item, note.key)
@@ -63,8 +63,8 @@ Column {
   signal stopped(string item, int rev)
   signal added(string words)
   signal itemPicked(string item)
-  // Chosen for an agent that is not shown any more, and never sent.
-  signal lost(string id, var labels)
+  // Queued choices that were never sent.
+  signal lost(string id, var labels, string why)
   signal undoWanted()
   signal questionConfirmed()
   signal questionCancelled()
@@ -202,7 +202,10 @@ Column {
   // from it never lands on another.
   function choose(forAgent, id, def, value, began) {
     // A key pressed on a slider just before another agent was picked.
-    if (forAgent !== agentId) { lost(forAgent, [Values.plain(def.label) || def.key]); return }
+    if (forAgent !== agentId) {
+      lost(forAgent, [Values.plain(def.label) || def.key], "You went to another agent before Agent Voice took it.")
+      return
+    }
     if (!live || Values.same(value, shown(id, def))) return
     note = null
     var p = Object.assign({}, picks)
@@ -273,8 +276,11 @@ Column {
     var ok = trouble === "" && question === null && (!o.set || (done !== "" && Values.same(savedValue(o.item, o.key), o.value) && revOf(o.item) > o.rev))
     if (ok && o.set) steps[o.item + "\n" + o.rev] = o.rev + 1
     if (!ok) {
+      var waiting = queue.map(function(q) { return q.label })
       drop()
       if (trouble !== "") note = { item: o.item, key: o.key, bad: true, unsure: unsure, why: trouble }
+      if (waiting.length > 0)
+        lost(agentId, waiting, question !== null ? "The previous change still needs confirmation." : "The previous change did not finish.")
       return
     }
     if (o.set && !queue.some(function(q) { return q.item === o.item && q.key === o.key })) dropPick(o.item, o.key)
@@ -290,7 +296,7 @@ Column {
     drop()
     note = null
     steps = ({})
-    if (before !== "" && waiting.length > 0) lost(before, waiting)
+    if (before !== "" && waiting.length > 0) lost(before, waiting, "You went to another agent before Agent Voice took it.")
   }
 
   // --- drawn ---------------------------------------------------------------------------------

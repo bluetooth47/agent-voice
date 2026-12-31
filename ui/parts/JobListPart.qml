@@ -153,11 +153,12 @@ Column {
   Adder {
     id: adder
     slot: part.slot
+    visible: part.jobs.state === "ok"
     label: Values.plain(part.slot.def.add) || "Watch something"
     hint: "What to watch, such as the download in Firefox"
     okText: "Start watching"
     check: function(t) {
-      if (part.board.telling) return { why: "Still passing on the last one. Try again in a moment." }
+      if (part.board.tellWhy !== "") return { why: part.board.tellWhy }
       var got = Values.oneLine(t, 500); return got.value === "" ? { why: "Say what to watch first." } : got
     }
     onSent: function(v) { last = ""; part.board.added(v) }
