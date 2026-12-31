@@ -299,3 +299,33 @@ def test_a_folder_named_past_a_link_in_a_shell_command_is_the_private_one(w):
     # The shell follows `out` first, so this is the store itself.
     assert hook._store_command(f"cat {w.work}/out/../app-agents/x.json") == "app-agents"
     assert hook._store_command(f"cd {w.work}/out/.. && cat app-agents/x.json") == "app-agents"
+
+
+# --- "Never touch" against a shell command ------------------------------------
+
+def never_touched(w, cmd):
+    return hook._listed_command(cmd, str(w.work), [str(w.home / "taxes")])
+
+
+@pytest.fixture
+def taxes(w):
+    (w.home / "taxes" / "sub").mkdir(parents=True)
+    (w.home / "taxes" / "sum.txt").write_text("made up\n")
+    (w.work / "sum.txt").write_text("plain\n")
+    (w.work / "taxlink").symlink_to(w.home / "taxes" / "sub")
+    return w
+
+
+@pytest.mark.parametrize("path", ["{home}/taxes/sum.txt", "{work}/taxlink/../sum.txt",
+                                  "taxlink/../sum.txt", "/proc/self/root{home}/taxes/sum.txt",
+                                  "/dev/fd/../root/x"])
+def test_never_touch_holds_a_command_by_any_way_to_the_place(taxes, path):
+    assert never_touched(taxes, "cat " + path.format(home=taxes.home, work=taxes.work))
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat sum.txt", "cat sum.txt > /dev/null 2>/dev/stderr", "cat /dev/stdin",
+    "diff /dev/fd/3 sum.txt", "cat /proc/cpuinfo", "git log --oneline main..HEAD",
+    "sed s/a/b/ sum.txt", "git commit -m '" + "a/" + "b" * 300 + "'", "ls ~nobody"])
+def test_never_touch_leaves_ordinary_commands_alone(taxes, cmd):
+    assert never_touched(taxes, cmd) == ""

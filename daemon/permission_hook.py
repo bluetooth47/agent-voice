@@ -3472,6 +3472,20 @@ _RUNS_CODE = re.compile(r"(?:ba|da|z|k|fi|a)?sh|eval|source|xargs|ssh|su|awk|(?:
                         r"lua|php)[\d.]*")
 
 
+_STANDARD_STREAM = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/\d+)")
+
+
+def _roundabout(word: str, at: str) -> bool:
+    """Whether a word of a command that the rules couldn't judge may be a way
+    round them: a path through a link and `..`, or through a process's own
+    handles. Not one of the standard streams, not a word with no folder in it,
+    and not one with a name too long for any file to have."""
+    import apprules
+    return ("/" in word or bool(apprules._HANDLES.search(at))) \
+        and not _STANDARD_STREAM.fullmatch(at) \
+        and all(len(name.encode("utf-8", "replace")) <= 255 for name in at.split("/"))
+
+
 def _listed_command(cmd: str, cwd, never: list[str]) -> str:
     """Why this shell command names a listed place, "" when none is seen to: a
     reading of its words, as every check of a command here is. One that hides
@@ -3537,7 +3551,7 @@ def _listed_command(cmd: str, cwd, never: list[str]) -> str:
                     continue
                 for at in places:
                     why = judge("list", [at])
-                    if why in (apprules.LISTED, apprules.SLOW):
+                    if why and (why in (apprules.LISTED, apprules.SLOW) or _roundabout(alt, at)):
                         return f"{why} ({one[:120]})"
     return ""
 
