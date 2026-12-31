@@ -1542,6 +1542,11 @@ def accept(agent_id, proposal: dict, loosen: bool) -> dict:
                 return no("loosens", "Letting it do more needs a second yes.")
             got = _set(ctx, req)
             if got.get("code") == "loosens" and loosen is True:
+                marked = {r["key"] for r in now["rows"] if r["loosens"]}
+                if not {r["key"] for r in got["loosens"]} <= marked:
+                    # Never a yes to something the card didn't show as more.
+                    return no("stale", "Saving this would also confirm a change the card doesn't "
+                                       "show. Look at its settings page first.")
                 got = _set(ctx, {**req, "confirm": got["confirm"]})
     except _Busy:
         return no("busy")
@@ -1636,12 +1641,17 @@ def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
 
 def _change_row(ctx: _Ctx, part: dict, was, now) -> dict:
     """One setting on a change card, before and after in words."""
+    import hold
     row = {"key": part["key"], "label": part["label"], "was": _place_words(ctx, part, was),
            "now": _place_words(ctx, part, now),
            # A switch that lets it ask others or change files counts too, as it
            # does in `start`: here an agent asks for it, not the person.
-           "loosens": "rule" in part and looser(part["rule"], was, now)
-           or part.get("does") in _GATE_SAID and now is True}
+           # A rule is compared as the record compares it (by name too, not
+           # only by where a link leads now). Files opening by itself and a
+           # phone message that says what happened are the person's to turn on.
+           "loosens": "rule" in part and hold._looser(part["rule"], was, now)
+           or part.get("does") in (*_GATE_SAID, "files.open") and now is True
+           or part["key"] == "phoneText" and now == "what"}
     if part.get("does") == "notes.place" and now != "communal":
         # Another agent will read what this one writes: named in the second question.
         row["loosens"], row["reader"] = True, _reader(ctx, now)
