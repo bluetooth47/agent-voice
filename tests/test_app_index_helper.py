@@ -248,6 +248,12 @@ def test_the_real_launcher_is_the_sandboxed_one(tmp_path):
     assert appindex.Index().launcher is appindex.sandbox_launcher
 
 
+def test_the_main_helper_has_a_stop_timeout_and_no_runtime_limit(tmp_path):
+    argv = appindex.sandbox_launcher(tmp_path, tmp_path / "where")
+    assert "TimeoutStopSec=3s" in argv
+    assert not any(arg.startswith("RuntimeMaxSec=") for arg in argv)
+
+
 # --- never outliving the daemon -----------------------------------------------
 
 def gone(pid, seconds=10):

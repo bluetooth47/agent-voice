@@ -1694,6 +1694,124 @@ class TestTransport:
         for pid in (True, 1, 0, "12"):
             assert collab.parse_call(json.dumps(self.GOOD).encode(), pid) is None
 
+    @pytest.mark.parametrize("peer_exits", [False, True])
+    def test_the_call_socket_checks_the_pinned_peer_after_reading(self, monkeypatch, peer_exits):
+        import socket
+        import struct
+
+        import cards
+
+        peer, closed, accepted = [], [], []
+        monkeypatch.setattr(cards, "_peer", lambda conn: (1234, os.getuid(), 91))
+        monkeypatch.setattr(cards, "_still", lambda pid, fd: not (peer and peer_exits))
+        monkeypatch.setattr(cards, "_close_pidfd", closed.append)
+
+        class Connection:
+            def settimeout(self, timeout):
+                pass
+
+            def getsockopt(self, level, option, size):
+                assert (level, option) == (socket.SOL_SOCKET, socket.SO_PEERCRED)
+                return struct.pack("3i", 1234, os.getuid(), os.getgid())
+
+            def recv(self, size):
+                peer.append(1234)
+                return json.dumps(TestTransport.GOOD).encode() + b"\n"
+
+            def sendall(self, data):
+                self.result = json.loads(data)
+
+            def close(self):
+                pass
+
+        def accept(call, reply):
+            assert not closed
+            accepted.append(call)
+            reply({"ok": True, "text": "accepted"})
+
+        conn = Connection()
+        listener = collab.CallListener(accept)
+        assert listener._readers.acquire(blocking=False)
+        listener._one(conn)
+        assert conn.result["ok"] is not peer_exits
+        assert bool(accepted) is not peer_exits
+        assert closed == [91]
+
+    def test_an_application_lookup_rechecks_the_pinned_peer(self, monkeypatch):
+        from adapters.claude_code import INIT_MARKS
+
+        alive = True
+
+        def launch_for(pid):
+            nonlocal alive
+            alive = False
+            return object()
+
+        monkeypatch.setattr(INIT_MARKS, "launch_for", launch_for)
+        assert collab._pinned_marks(lambda: alive).launch_for(1234) is None
+        assert not alive
+
+    @pytest.mark.parametrize("where", ["app tool", "chat tool", "watchdog"])
+    def test_a_call_worker_that_raises_replies_and_closes_once(self, crew, monkeypatch, where):
+        import apptools
+        import cards
+        import chat_search
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("worker failed")
+
+        tool = {"app tool": "index_search", "chat tool": "chats_search",
+                "watchdog": "list_agents"}[where]
+        if where == "app tool":
+            monkeypatch.setattr(apptools, "answer", fail)
+        elif where == "chat tool":
+            def interrupted(*args):
+                raise SystemExit
+            monkeypatch.setattr(chat_search, "answer", interrupted)
+        else:
+            start = threading.Thread.start
+
+            def start_thread(thread):
+                if thread.name.endswith("(keep_alive)"):
+                    fail()
+                start(thread)
+
+            monkeypatch.setattr(threading.Thread, "start", start_thread)
+        closed, replies, workers, connections = [], [], [], []
+        done = threading.Event()
+        monkeypatch.setattr(cards, "_peer", lambda conn: (1234, os.getuid(), 91))
+        monkeypatch.setattr(cards, "_still", lambda pid, fd: True)
+        monkeypatch.setattr(cards, "_close_pidfd", closed.append)
+        monkeypatch.setattr(crew.collab, "_caller", lambda call: (crew.collab.persona("main"), ""))
+
+        class Connection:
+            def settimeout(self, timeout):
+                pass
+
+            def recv(self, size):
+                return json.dumps({**TestTransport.GOOD, "tool": tool}).encode() + b"\n"
+
+            def sendall(self, data):
+                replies.append(json.loads(data))
+
+            def close(self):
+                connections.append(self)
+                done.set()
+
+        def accept(call, reply):
+            def once(result):
+                workers.append(threading.current_thread())
+                reply(result)
+            crew.collab.accept_call(call, once)
+
+        listener = collab.CallListener(accept)
+        assert listener._readers.acquire(blocking=False)
+        listener._one(Connection())
+        assert done.wait(2)
+        workers[0].join(2)
+        assert len(workers) == len(replies) == 1 and not replies[0]["ok"]
+        assert closed == [91] and len(connections) == 1
+
     @pytest.fixture(autouse=True)
     def _short_root(self, short_tmp):
         self.short = short_tmp
@@ -2827,6 +2945,48 @@ def test_the_target_runs_at_its_own_level_and_its_prompts_name_the_chain(
 
 
 # --- questions (ask_agent) -----------------------------------------------------------
+
+@pytest.mark.parametrize("where", ["stream end", "cleanup", "delivery checks"])
+def test_a_questions_deadline_is_judged_at_stream_end(crew, monkeypatch, where):
+    d = crew
+    d.fresh_config = lambda: d.cfg
+    d.adapter_stale = lambda p, cfg: False
+    level(d, "main", "allow")
+    now = time.monotonic()
+    monkeypatch.setattr(collab.time, "monotonic", lambda: now)
+    monkeypatch.setattr(collab, "QUESTION_TIMEOUT_S", 10)
+
+    def expire():
+        nonlocal now
+        now += 11
+
+    class Side(SideAgent):
+        def send(self, text, session_id=None):
+            yield from super().send(text, session_id)
+            if where == "stream end":
+                expire()
+
+        def cancel(self):
+            if where == "cleanup":
+                expire()
+            return super().cancel()
+
+    d.side_adapter = lambda p: Side(["The answer."])
+    reply_cap = d.collab._reply_cap
+
+    def cap(*args):
+        if where == "delivery checks":
+            expire()
+        return reply_cap(*args)
+
+    monkeypatch.setattr(d.collab, "_reply_cap", cap)
+    with in_turn(d, "main") as p:
+        ok, text = d.collab._act("ask_agent", {"to": "sora", "question": "x"}, p, p.turn_id)
+    if where == "stream end":
+        assert not ok and "didn't answer within" in text
+    else:
+        assert ok and "The answer." in text
+
 
 class TestAsk:
     @pytest.fixture(autouse=True)
