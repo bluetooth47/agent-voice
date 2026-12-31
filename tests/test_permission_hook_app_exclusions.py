@@ -430,7 +430,10 @@ def test_the_check_comes_straight_after_the_gate():
         "return _hidden_denial() if hides else _trash_denial(trash_why)",
         # the trash's and the stores' again, for a search: denials in other words
         "return _looked_denial(tool_name, tool_input)", "return _looked_denial(tool_name, tool_input)",
-        "return _not_given_denial(why)"]
+        "return _not_given_denial(why)",
+        # the rules' refusals that don't depend on the file, given before it is
+        # looked for (a denial too)
+        "return _ruled_denial(why)"]
 
 
 # --- fails closed --------------------------------------------------------------------
