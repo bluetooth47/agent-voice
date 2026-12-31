@@ -1890,11 +1890,12 @@ def _start(ctx: _Ctx, req: dict) -> dict:
     return _kept(ctx, values) or _yes(data["rev"] + 1, None, "")
 
 
-def choice_defaults(agent, choices) -> list[dict]:
-    """Saved choices the approval card will replace with the new defaults."""
+def choice_preview(agent, choices) -> tuple[dict | None, list[dict]]:
+    """Preview the settings after approval, and the choices replaced by defaults."""
     if agent.page is None or choices.data is None:
-        return []
-    return _settled(agent, choices, choices.data)[2]
+        return None, []
+    _, values, replaced = _settled(agent, choices, choices.data)
+    return {key: values[key] for key in settable(agent.page)}, replaced
 
 
 def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:

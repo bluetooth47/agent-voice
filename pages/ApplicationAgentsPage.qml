@@ -1474,7 +1474,7 @@ Column {
       for (var i = 0; i < ids.length && first.length < room; i++) if (first.indexOf(ids[i]) < 0) first.push(ids[i])
       return ids.filter(function(id) { return first.indexOf(id) >= 0 })
     }
-    height: narrow ? cards.implicitHeight + gap + makeTile.implicitHeight : Math.max(cards.implicitHeight, makeTile.implicitHeight)
+    height: narrow ? makeTile.y + makeTile.height : Math.max(cards.implicitHeight, makeTile.height)
 
     Grid {
       id: cards
@@ -1545,21 +1545,13 @@ Column {
         }
       }
     }
-    AppText {
-      s: page.s
-      tone: "dim"
-      width: roster.cardsWidth
-      visible: roster.count === 0
-      text: page.report === null ? "Reading the application agents…" : page.reportOk ? "None yet." : ""
-    }
-
     ActionButton {
       id: makeTile
       objectName: "makeOne"
       width: roster.narrow ? roster.width : Math.max(Style.space(76), implicitWidth)
       height: roster.narrow ? implicitHeight : cards.count > 0 ? cards.tallest(-1) : Style.space(54)
       x: roster.narrow ? 0 : roster.width - width
-      y: roster.narrow ? cards.implicitHeight + roster.gap : 0
+      y: roster.narrow && roster.count > 0 ? cards.implicitHeight + roster.gap : 0
       text: "+ Make one"
       bordered: false
       selected: page.makeShown
@@ -1576,6 +1568,7 @@ Column {
     readonly property int needy: page.rows.filter(function(r) { return roster.shown.indexOf(r.id) < 0 && page.cardState(r).problem !== "" }).length
     text: roster.all ? "Show fewer" : "Show all " + roster.count + (needy > 0 ? " (" + needy + " more to look at)" : "")
     accessibleName: text + " application agents"
+    color: page.s.accent
     foreground: page.s.foreground
     accent: page.s.accent
     onActivated: roster.all = !roster.all
@@ -1640,6 +1633,7 @@ Column {
       words: page.trouble !== null && page.trouble.id === agentBox.a.id && !sections.saysTrouble ? page.trouble.why : ""
     }
     AppNotice {
+      objectName: "appProposalTrouble"
       s: page.s
       tone: "alert"
       words: page.proposalResult !== null && !page.proposalResult.ok ? page.proposalResult.why : ""
@@ -2033,7 +2027,10 @@ Column {
   function fmtLevel(v) { return typeof v === "string" ? (page.levelWords[v] || v) : "" }
   function fmtList(v) { return isList(v) ? (v.length ? list(v).map(String).join(", ") : "none") : "" }
   readonly property var optionalRows: ["May ask", "Watches", "Pictures of windows", "Rules it is held to"]
-  function fmtWatches(m) { return m && m.watches && typeof m.watches === "object" ? fmtList(list(m.watches.kinds)) : "none" }
+  function fmtWatches(m) {
+    return m && m.watches && typeof m.watches === "object"
+           ? fmtList(list(m.watches.kinds).map(function(kind) { return kind === "session" ? "chat" : kind })) : "none"
+  }
   function fmtPictures(m) { return m && m.watches && m.watches.pictures === true ? "yes, it may look at pictures of the windows it watches" : "none" }
   // Each on a line, its label being the agent's words, with what kind it is in
   // Agent Voice's.
@@ -2055,7 +2052,8 @@ Column {
     if (!v.length) return "none"
     return list(v).map(function(c) {
       if (!c || typeof c !== "object") return String(c)
-      return String(c.tool) + " " + (isList(c.paths) ? list(c.paths).join(", ") : "") + (c.what ? ": " + c.what : "")
+      var paths = list(c.paths).join(", ")
+      return String(c.tool) + (paths !== "" ? " " + paths : "") + (c.what ? ": " + c.what : "")
     }).join("\n")
   }
   function fmtExcluded(v) {
@@ -2069,13 +2067,15 @@ Column {
   }
   function fmtModel(v) {
     if (!v || typeof v !== "object") return "none suggested"
-    return [v.program, v.model, v.effort].filter(function(x) { return x }).join(" ") || "none suggested"
+    return [page.s.programLabel(v.program), v.model, v.effort].filter(function(x) { return x }).join(" ") || "none suggested"
   }
   // The rows of what it asks for, each with what was approved where that
   // differs. The approved copy is the manifest, which may leave out what it
   // does not ask for; `a.asks` never does.
   function askRows(a) {
     var k = a.asks || {}, w = a.approved && typeof a.approved === "object" ? a.approved : null
+    var rules = page.list(a.settings ? a.settings.rules : []).filter(Boolean)
+    var oldRules = page.list(a.approvedRules).filter(Boolean)
     var defs = [
       ["Level", page.fmtLevel(k.level), w ? page.fmtLevel(w.level) : null],
       ["Tools", page.fmtList(k.tools), w ? page.fmtList(w.tools || []) : null],
@@ -2084,7 +2084,7 @@ Column {
       ["May ask", page.fmtList(page.list(a.mayAsk)), w ? page.fmtList(page.list(w.asks)) : null],
       ["Watches", page.fmtWatches(a.manifest), w ? page.fmtWatches(w) : null],
       ["Pictures of windows", page.fmtPictures(a.manifest), w ? page.fmtPictures(w) : null],
-      ["Rules it is held to", page.fmtRules(a.settings ? a.settings.rules : []), w ? page.fmtRules(a.approvedRules) : null],
+      ["Rules it is held to", page.fmtRules(rules), w ? page.fmtRules(oldRules) : null],
       ["Secrets", page.fmtExcluded(a.manifest && a.manifest.excludedPaths ? a.manifest.excludedPaths : k.excludedPaths), w ? page.fmtExcluded(w.excludedPaths) : null],
       ["Notes", plain(k.notes), w ? plain(w.notes) || "none" : null],
       ["Replies", page.fmtReply(k.reply), w ? page.fmtReply(w.reply) : null],
@@ -2095,8 +2095,23 @@ Column {
       var was = defs[i][2]
       // Only what it has, or had: most agents ask nobody and watch nothing.
       if (page.optionalRows.indexOf(defs[i][0]) >= 0 && defs[i][1] === "none" && (was === null || was === "none")) continue
-      out.push({ label: defs[i][0], asks: defs[i][1], was: was === null ? "" : was,
-                 differs: a.state === "changed" && was !== null && was !== defs[i][1] })
+      var row = { label: defs[i][0], asks: defs[i][1], was: was === null ? "" : was,
+                  differs: a.state === "changed" && was !== null && was !== defs[i][1] }
+      if (row.label === "Level" && page.focusedOnly(a)) {
+        row.asks = k.level === "ask" ? "On Antigravity it gets Ask first"
+                  : "Asks for " + page.levelLabel(k.level) + "; on Antigravity it gets Ask first"
+      }
+      if (row.label === "Rules it is held to" && a.state === "changed" && w) {
+        function sameRule(x, y) { return x.key === y.key && x.rule === y.rule && x.label === y.label }
+        row.lines = rules.map(function(r) {
+          return { words: page.fmtRules([r]), added: !oldRules.some(function(old) { return sameRule(r, old) }) }
+        })
+        if (!row.lines.length) row.lines.push({ words: "none", added: false })
+        var removed = oldRules.filter(function(old) { return !rules.some(function(r) { return sameRule(r, old) }) })
+        row.differs = removed.length > 0
+        row.was = page.fmtRules(removed)
+      }
+      out.push(row)
     }
     // What the manifest says about itself, only when it changed.
     if (a.state === "changed" && w) {

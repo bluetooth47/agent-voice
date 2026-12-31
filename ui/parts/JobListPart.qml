@@ -26,6 +26,7 @@ Column {
   width: parent ? parent.width : 0
   spacing: Style.space(6)
 
+  // Kept with no label too: "Stopped" and its Undo stand on it.
   PartHead { slot: part.slot; help: part.jobs.list.length > 0 ? part.slot.help : "" }
   AppText {
     objectName: "jobsWhy"

@@ -312,7 +312,9 @@ class Reporter:
             "hold": held_report.row(agent, saved, choices, judged, self.page),
             "items": None, "limits": _limits(m, two, state, backend), "status": {}, "sources": {}, "last": [], "held": held, "ready": ready}
         if self.page and state in ("changed", "unapproved"):
-            defaults = appsettings.choice_defaults(agent, choices)
+            preview, defaults = appsettings.choice_preview(agent, choices)
+            if state == "changed" and preview is not None:
+                out["choicePreview"] = preview
             if defaults:
                 out["choiceDefaults"] = defaults
         if self.page and page is not None:

@@ -8,7 +8,7 @@ EntryList {
   add: Values.plain(slot.def.add) || "Add one"
   hint: Values.plain(slot.def.hint)
   most: 32
-  none: "Nothing yet."
+  none: slot.board.defaultsOnly ? "" : "Nothing yet."
   check: function(t) {
     var got = Values.oneLine(t, 80)
     return got.value === "" ? { why: "Type something first." } : got

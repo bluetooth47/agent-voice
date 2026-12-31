@@ -1146,7 +1146,7 @@ def test_the_card_says_what_approving_switches_on_and_whose_it_is():
     for that one by default: both, and the id, are on the card."""
     assert "Once approved, saying “" in APPROVAL and "card.a.wakePhrase" in APPROVAL and "card.page.wakesThen(card.a)" in APPROVAL
     assert function_source(PAGE, "wakesThen").count("approvalEntry(a, counted(a.id)") == 1
-    assert '{ label: "Id", asks: aid' in APPROVAL
+    assert '{ label: "ID", asks: aid' in APPROVAL
     # Folded away only once it is approved.
     assert "readonly property bool whole: !approved || recordOpen" in APPROVAL and "visible: card.whole" in APPROVAL
 
@@ -1467,11 +1467,11 @@ def test_a_link_counts_for_nothing_on_a_focused_program_unless_the_report_says_t
         "", "Held to its folders only", ""]
 
 
-def test_what_a_program_cannot_be_held_to_is_whole_beside_approve_and_at_the_top():
+def test_the_whole_warning_is_beside_approve_and_the_top_link_starts_folded():
     assert "AppHeldLine { id: heldWhole; visible: card.canApprove; s: card.s; agent: card.a; full: true;" in APPROVAL
     # And drawn here where that line draws nothing.
     assert "heldWhole.implicitHeight === 0 && card.a.held ? card.page.plain(card.a.held.disclosure)" in APPROVAL
-    assert "agent: hero.a; full: true;" in UI["AppHero.qml"]
+    assert "full:" not in UI["AppHero.qml"].split("AppHeldLine {", 1)[1].split("}", 1)[0]
     assert "full" not in SRC[SRC.index("AppHeldLine {"):].split("}")[0]
     # Approving never carries the switch over from the entry before it.
     assert "askAnyway" not in function_source(PAGE, "approvalEntry")

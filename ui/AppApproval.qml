@@ -14,6 +14,7 @@ Card {
   readonly property string aid: a.id
   readonly property bool approved: a.state === "approved"
   readonly property bool canApprove: a.state === "unapproved" || a.state === "changed"
+  readonly property var changedFiles: a.state === "changed" ? page.list(a.changed) : []
   readonly property bool hasEntry: page.entryOf(aid) !== null
   readonly property var backend: a.backend && typeof a.backend === "object" ? a.backend : null
   readonly property bool focusedOnly: page.focusedOnly(a)
@@ -31,7 +32,7 @@ Card {
   readonly property var asked: {
     var all = a.asks ? page.askRows(a) : []
     function none(r) { return r.asks === "none" && !r.differs }
-    var called = a.asks ? [{ label: "Id", asks: aid, was: "", differs: false }] : []
+    var called = a.asks ? [{ label: "ID", asks: aid, was: "", differs: false }] : []
     return { rows: called.concat(all.filter(function(r) { return !none(r) })), none: all.filter(none).map(function(r) { return r.label.toLowerCase() }) }
   }
   // An armed question is about the agent it was asked of.
@@ -48,8 +49,15 @@ Card {
   // Why it is refused or not approved (Agent Voice's own sentence).
   AppText {
     s: card.s
-    tone: "alert"
-    text: card.a.state !== "unapproved" && card.page.plain(card.a.why) !== "" ? "⚠  " + String(card.a.why).slice(0, 400) : ""
+    tone: card.a.state === "changed" ? "" : "alert"
+    text: card.a.state === "changed" && card.changedFiles.length > 0 ? "Changed: " + card.changedFiles.join(", ")
+          : card.a.state !== "unapproved" && card.page.plain(card.a.why) !== "" ? "⚠  " + String(card.a.why).slice(0, 400) : ""
+  }
+  AppText {
+    s: card.s
+    wrapMode: Text.WrapAnywhere
+    text: card.changedFiles.indexOf("instructions") >= 0 && card.a.manifest && card.page.plain(card.a.manifest.instructions) !== ""
+          ? "Read it first: " + (card.page.folder || "~/.config/agentvoice/app-agents") + "/" + card.aid + "/" + card.a.manifest.instructions : ""
   }
 
   // Two columns where there is room: what it asks for, and beside it what the
@@ -61,6 +69,7 @@ Card {
     font.pixelSize: Style.font.bodySmall
     text: card.recordOpen ? "▾ Hide what it asks for" : "▸ Show what it asks for, and what else is read"
     accessibleName: (card.recordOpen ? "Hide" : "Show") + " what you approved for " + card.aid
+    color: card.s.accent
     foreground: card.s.foreground
     accent: card.s.accent
     onActivated: card.recordOpen = !card.recordOpen
@@ -96,11 +105,17 @@ Card {
             width: parent.width
             spacing: Style.space(8)
             AppText { s: card.s; tone: "dim"; width: arow.labelW; text: arow.modelData.label }
-            AppText {
-              s: card.s
+            Column {
               width: parent.width - arow.labelW - parent.spacing
-              tone: arow.modelData.differs ? "alert" : ""
-              text: arow.modelData.asks
+              Repeater {
+                model: arow.modelData.lines || [{ words: arow.modelData.asks, added: arow.modelData.differs }]
+                delegate: AppText {
+                  required property var modelData
+                  s: card.s
+                  tone: modelData.added ? "alert" : ""
+                  text: modelData.words
+                }
+              }
             }
           }
           AppText {
@@ -136,10 +151,10 @@ Card {
           s: card.s
           tone: card.backend !== null && card.backend.ok ? "dim" : "alert"
           text: card.backend === null ? "" : card.backend.ok && card.focusedOnly
-                ? "Runs on " + card.s.programLabel(card.backend.program) + (card.page.personOnly(card.a) ? ", for you only and always at Ask. No other agent can use it there." : ", always at Ask.")
+                ? "Runs on " + card.s.programLabel(card.backend.program) + (card.page.personOnly(card.a) ? ", for you only. No other agent can use it there." : ".")
                 : card.backend.ok
                 ? "Runs on " + card.s.programLabel(card.backend.program) + ", which can enforce everything it asks for."
-                : "⚠  Cannot run on " + (card.backend.program || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
+                : "⚠  Cannot run on " + (card.s.programLabel(card.backend.program) || "its program") + " yet: " + String(card.backend.why || "").slice(0, 300)
         }
         TextLink {
           font.pixelSize: Style.font.bodySmall
@@ -147,6 +162,7 @@ Card {
           wrapMode: Text.Wrap
           text: card.tableOpen ? "Hide what each program enforces" : "Show what each program enforces"
           accessibleName: (card.tableOpen ? "Hide" : "Show") + " the backend table for " + card.aid
+          color: card.s.accent
           foreground: card.s.foreground
           accent: card.s.accent
           onActivated: card.tableOpen = !card.tableOpen

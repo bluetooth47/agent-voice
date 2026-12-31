@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "AgentTint.js" as AgentTint
 
 // The change an application agent proposes when it is talked to: what the
 // person was heard to say, each setting before and after, yes and no. Drawn on
@@ -252,16 +253,22 @@ Rectangle {
       width: parent.width
       spacing: Style.space(8)
       Button {
+        id: proposalYes
         objectName: "proposalYes"
         visible: card.readable && !card.sure
         text: card.one ? "Change it" : "Change them"
         fontFamily: card.s.fontFamily
-        bordered: true
-        selected: true
-        foreground: card.s.foreground
+        bordered: false
+        foreground: AgentTint.readableInk(card.s.accent, Commons.Color.background)
         accent: card.s.accent
         enabled: card.s.mayAllow
         opacity: enabled ? 1 : 0.45
+        Rectangle {
+          z: -1
+          anchors.fill: parent
+          radius: Style.cornerRadius
+          color: proposalYes.accent
+        }
         onClicked: if (card.loosens) card.sure = true; else card.answered("allow")
       }
       ActionButton {

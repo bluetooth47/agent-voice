@@ -77,11 +77,23 @@ Column {
   readonly property string choiceState: agent && agent.choices ? Values.plain(agent.choices.state) : ""
   // Nothing is saved for it yet: what it would start with is shown, off.
   readonly property bool starting: !approved && ["ok", "misfit"].indexOf(choiceState) < 0
+  readonly property bool changedPage: !!agent && agent.state === "changed"
+  readonly property var preview: changedPage && agent.choicePreview ? agent.choicePreview : null
+  // Changed, with nothing saved to show: an empty list here says nothing.
+  readonly property bool defaultsOnly: changedPage && preview === null && starting
   // As text, so a report that says the same rebuilds nothing: the keyboard's
   // place and half typed words stay.
   readonly property string pageText: JSON.stringify({ id: agentId, sections: agent && agent.settings && agent.settings.page ? Values.list(agent.settings.page.sections) : [] })
   readonly property var drawn: JSON.parse(pageText).sections
-  readonly property var own: boxesFor(drawn.filter(function(x) { return x["for"] === undefined }), "")
+  // Notes at the end of a watch page belong below the chosen watch.
+  readonly property var afterItems: {
+    var last = -1
+    for (var i = 0; i < drawn.length; i++) if (drawn[i]["for"] !== undefined) last = i
+    return last < 0 ? [] : drawn.slice(last + 1).filter(function(box) {
+      return box["for"] === undefined && box.parts.every(function(p) { return p.part === "info" && !p.needs })
+    })
+  }
+  readonly property var own: boxesFor(drawn.filter(function(x) { return x["for"] === undefined && afterItems.indexOf(x) < 0 }), "")
   readonly property var perItem: drawn.filter(function(x) { return x["for"] !== undefined })
   // Each box says whose it is. A Repeater keeps its rows when a new list equals
   // the old one, so without that two watches would share one set of controls,
@@ -178,6 +190,10 @@ Column {
   function shown(id, def) {
     var p = pickOf(id, def.key)
     if (p !== null) return p.value
+    if (preview !== null) {
+      if (id !== "" && itemRow(id) !== null) return savedValue(id, def.key)
+      if (id === "" && Object.prototype.hasOwnProperty.call(preview, def.key)) return preview[def.key]
+    }
     return starting ? def["default"] : savedValue(id, def.key)
   }
   // What the person is looking at as they begin.
@@ -302,10 +318,12 @@ Column {
   // --- drawn ---------------------------------------------------------------------------------
   AppText {
     s: sections.s
-    tone: "dim"
-    text: !sections.starting || sections.drawn.length === 0 ? ""
-          : sections.agent.state === "changed" ? "Its new settings page, as it starts out. What you chose before is kept where it still fits. You can change these once you approve it."
-          : "How it starts out. You can change these once you approve it."
+    tone: sections.changedPage ? "" : "dim"
+    text: sections.drawn.length === 0 ? ""
+          : sections.preview !== null ? "Preview for approval. Your choices appear where they still fit. The other settings show its defaults."
+          : sections.changedPage ? (sections.starting ? "These are its defaults. Your choices come back when you approve, wherever they still fit."
+                                    : "Your saved choices are shown for approval. They come back when you approve.")
+          : sections.starting ? "How it starts out. You can change these once you approve it." : ""
   }
 
   SectionBoxes { board: sections; boxes: sections.own; width: parent.width }
@@ -337,4 +355,5 @@ Column {
     width: parent.width
     boxes: sections.itemText !== "" ? JSON.parse(sections.itemText) : []
   }
+  SectionBoxes { board: sections; boxes: sections.boxesFor(sections.afterItems, ""); width: parent.width }
 }

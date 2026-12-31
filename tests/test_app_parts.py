@@ -153,7 +153,7 @@ def board_js(body: str, agent: str = "file-agent"):
     return run_js(f"""
 var Values = (function() {{ {VALUES}
   return {{ same: same, plain: plain }} }})();
-var agent = {json.dumps(row)}, agentId = agent.id, starting = false, canChange = true, live = true, canAct = true;
+var agent = {json.dumps(row)}, agentId = agent.id, starting = false, preview = null, canChange = true, live = true, canAct = true;
 var jobs = {{ list: agent.items ? agent.items.watches.list : [] }};
 var picks = {{}}, queue = [], out = null, note = null, steps = {{}}, item = "", own = agent.settings.page.sections.filter(function(s) {{ return !s["for"] }}), perItem = agent.settings.page.sections.filter(function(s) {{ return s["for"] }}), trouble = "", unsure = false, done = "", question = null, doneAbout = null, sent = [];
 function derive(name, get) {{ Object.defineProperty(globalThis, name, {{ get: get }}) }}
@@ -414,13 +414,28 @@ def test_a_choice_that_comes_after_another_agent_was_picked_is_said_and_not_sent
 
 # --- what the files may do --------------------------------------------------------------------------
 
+@needs_node
+def test_a_watch_pages_closing_notes_stand_below_the_chosen_watch():
+    src = (PARTS / "SettingsSections.qml").read_text()
+    body = src.split("readonly property var afterItems: {", 1)[1].split("\n  }\n", 1)[0]
+    page = json.loads((ROOT / "docs/app-agents/examples/watcher/settings.json").read_text())["sections"]
+    got = run_js(f"""
+var drawn = {json.dumps(page)};
+function after() {{{body}}}
+var first = after().map(function(b) {{ return b.title }});
+drawn = drawn.filter(function(b) {{ return b["for"] === undefined }});
+console.log(JSON.stringify([first, after().length]));
+""")
+    assert got == [["Privacy"], 0]
+
+
 def test_enforced_is_said_in_one_place_and_only_when_the_report_says_so():
     said = {p.name: re.findall(r'"(?:enforced|not held)"', scan(p).nocomment) for p in PARTS.glob("*.qml")}
     assert {k for k, v in said.items() if v} == {"PartSlot.qml", "PathListPart.qml"}
     slot = (PARTS / "PartSlot.qml").read_text()
-    assert 'readonly property bool held: row.rule !== null && row.rule.held === "enforced"' in slot
+    assert 'readonly property bool held: !resting && row.rule !== null && row.rule.held === "enforced"' in slot
     assert 'row.rule === null ? "" : held ? "enforced"' in slot
-    assert slot.count('"enforced"') == 3        # those two, and the line saying it is not held
+    assert slot.count('"enforced"') == 4        # those two, the stopped one and the not-held one
     assert 'agent.held.shared === "enforced" ? "every agent" : "every agent, only told"' in (PARTS / "PathListPart.qml").read_text()
 
 

@@ -394,13 +394,19 @@ def test_on_a_new_page_a_rule_keeps_its_value_and_the_rest_only_when_the_same(wo
 def test_updated_approval_replaces_only_misfits(world, was, minimum, maximum, default, looser):
     ready(world, "file-agent")
     assert ask(world, "file-agent", "set", rev=1, confirm=True,
-               values={"limit": was, "answers": 9, "folderMap": False})["ok"]
+               values={"limit": was, "answers": 9, "folderMap": False, "neverTouch": ["~/taxes"]})["ok"]
     put(world, "file-agent", page=_page(lambda p, s: (
         p["limit"].update(min=minimum, max=maximum, default=default),
         p["answers"].update(part="number", max=5))))
-    report = runtime.Config().app_report(page=True)["agents"][0]
+    cfg = runtime.Config()
+    report = cfg.app_report(page=True)["agents"][0]
     assert {r["key"]: r["now"] for r in report["choiceDefaults"]} == {
         "limit": default, "answers": 3}
+    assert report["choicePreview"] == {
+        "neverTouch": ["~/taxes"], "lookIn": ["~"], "depth": "inside",
+        "limit": default, "answers": 3, "folderMap": False}
+    assert report["choices"]["values"] == {} and not report["ready"]["ok"]
+    assert "choicePreview" not in cfg.app_report()["agents"][0]
     got = ask(world, "file-agent", "start")
     if looser:
         assert got["code"] == "loosens" and got["loosens"][0]["now"] == default
