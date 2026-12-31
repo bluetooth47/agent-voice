@@ -1993,13 +1993,16 @@ class Runtime:
             self.start(task)
 
     def _waiting_ahead(self, task: Task) -> bool:
-        """Older eligible work for the target. Called with the reservation lock."""
+        """Older eligible work for the target. Called with the reservation lock.
+        A question waits for older questions only: its asker is held up and it
+        has 120 seconds, which a queued task can outlast many times over."""
+        ahead = ("ask",) if task.kind == "ask" else ("ask", "pass", "delegate")
         now = time.time()
         for older in self.board.open():
             if older is task:
                 break
             if (older.to != task.to or older.state != "pending"
-                    or older.kind not in ("ask", "pass", "delegate") or older.not_before > now):
+                    or older.kind not in ahead or older.not_before > now):
                 continue
             if older.wait_for:
                 source = self.persona(older.wait_for)

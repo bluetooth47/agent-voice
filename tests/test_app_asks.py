@@ -969,7 +969,7 @@ def test_taking_the_place_after_a_long_queue_starts_the_answer_clock(in_process_
 
 
 @pytest.mark.parametrize("older_kind", ["ask", "delegate"])
-def test_a_question_waits_for_older_work_for_the_same_agent(in_process_told, monkeypatch, older_kind):
+def test_a_question_waits_for_an_older_question_but_not_for_a_queued_task(in_process_told, monkeypatch, older_kind):
     d = in_process_told
     older = collab.Task(id=collab.new_id(), kind=older_kind, frm="sora", to=TARGET)
     d.collab.board.add(older)
@@ -988,7 +988,8 @@ def test_a_question_waits_for_older_work_for_the_same_agent(in_process_told, mon
     with Asking(d) as a:
         ok, text = a()
     assert ok, text
-    assert waiting == [0.25]
+    # A task that waits can run for far longer than a question may.
+    assert waiting == ([0.25] if older_kind == "ask" else [])
 
 
 @pytest.mark.parametrize("when", ["queue", "before send", "after answer"])
