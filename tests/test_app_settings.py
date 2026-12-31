@@ -1184,3 +1184,20 @@ def test_save_folder_warning_depends_on_manifest_program(world, program):
     warnings = appsettings.places_worth_saying(a.page, a.manifest["tools"])
     assert any("cover.png" in w and "could not write" in w for w in warnings)
     assert any("agent-visuals" in w and "could not write" in w for w in warnings) == (program != "agy")
+
+
+def test_a_saved_value_is_not_carried_to_another_kind_of_part(world):
+    text = {"part": "text", "key": "theme", "label": "Theme", "default": ""}
+    choice = {"part": "choice", "key": "theme", "label": "Theme", "default": "a",
+              "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
+    ready(world, "file-agent", page=lambda s: s["sections"][0]["parts"].append(dict(text)))
+    assert ask(world, "file-agent", "set", rev=1, values={"theme": "b"})["ok"]
+    def swap(s):
+        parts = s["sections"][0]["parts"]
+        parts[:] = [p for p in parts if p.get("key") != "theme"] + [dict(choice)]
+    put(world, "file-agent", page=swap)
+    got = ask(world, "file-agent", "start")
+    if got.get("code") == "loosens":
+        got = ask(world, "file-agent", "start", confirm=True)
+    assert got["ok"], got
+    assert choices(world, "file-agent").values["theme"] == "a"

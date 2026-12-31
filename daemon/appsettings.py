@@ -1920,7 +1920,11 @@ def _settled(agent, choices, data: dict) -> tuple[dict, dict, list]:
             was = old_rules[rule]
         elif not rule and key in data["values"]:
             before = data["keys"][key]
-            if before["rule"] or before["does"] != keys[key]["does"]:
+            kinds = {before["part"], keys[key]["part"]}
+            # A value saved for one kind of part says nothing about another: a
+            # text "theme" is not the choice of that name.
+            if before["rule"] or before["does"] != keys[key]["does"] \
+                    or len(kinds) > 1 and kinds != {"slider", "number"}:
                 continue
             was = data["values"][key]
         else:
