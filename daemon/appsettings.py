@@ -1553,6 +1553,11 @@ def accept(agent_id, proposal: dict, loosen: bool) -> dict:
                     return no("stale", "Saving this would also confirm a change the card doesn't "
                                        "show. Look at its settings page first.")
                 got = _set(ctx, {**req, "confirm": got["confirm"]})
+            if not got["ok"] and str(got.get("why", "")).startswith(SAVED_BUT):
+                # The change took effect: the card and the agent are told so,
+                # never "nothing was changed".
+                _changed(agent_id)
+                return _yes(req["rev"] + 1, None, got["why"])
     except _Busy:
         return no("busy")
     except _TooBig:
@@ -1593,7 +1598,10 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
     if not values:
         return no("bad-value", "They are set that way already.")
     rows = [_change_row(ctx, parts[k], had.get(k), v) for k, v in values.items()]
+    labels = [p["label"] for p in parts.values()]
     for row in rows:
+        if labels.count(row["label"]) > 1:
+            row["label"] = _which_setting(ctx.page, parts, row["key"])
         gate = parts[row["key"]].get("needs")
         if gate and {**had, **values}.get(gate) is not True:
             row["off"] = parts[gate]["label"]       # saved, and counts for nothing until then
@@ -1623,6 +1631,14 @@ def _proposal(ctx: _Ctx, req: dict) -> dict:
         return no("failed", "The key its choices are sealed with can't be read.")
     return {"ok": True, "request": request, "rows": rows, "bound": bound, "name": ctx.name,
             "loosens": any(r["loosens"] for r in rows), "itemLabel": label}
+
+
+def _which_setting(page: Page, parts: dict, key: str) -> str:
+    """A label two settings share, with its section before it, and the key
+    after it where even that does not tell them apart."""
+    said = {k: f"{next((s.get('title', '') for s in page['sections'] if parts[k] in s['parts']), '')}: "
+               f"{p['label']}" for k, p in parts.items()}
+    return f"{said[key]} ({key})" if list(said.values()).count(said[key]) > 1 else said[key]
 
 
 def _keys_there_are(page: Page, parts: dict, per_item: bool) -> str:
@@ -2046,13 +2062,17 @@ def _past_the_record(ctx: _Ctx, values: dict, loosens: list) -> list:
     return [r for r in loosens if r["key"] not in keys] + more
 
 
+#: How the answer begins when the change is saved and only what goes with it failed.
+SAVED_BUT = "It was saved, but "
+
+
 def _kept(ctx: _Ctx, values: dict) -> dict | None:
     """What was just written is what the person confirmed (hold.saved): after
     the file, so that a stop in between leaves it held. The answer when that
     could not be written down, else None."""
     import hold
     why = hold.saved(ctx.id, hold.powers_of(ctx.page, values))
-    return no("failed", f"It was saved, but {why}. Confirm it on this page.") if why else None
+    return no("failed", f"{SAVED_BUT}{why}. Confirm it on this page.") if why else None
 
 
 def put_back(agent, powers: dict) -> str:

@@ -959,3 +959,23 @@ def test_m7_a_folder_swapped_for_a_link_is_marked_and_never_written_along(talk, 
     got = appsettings.propose(FILE, fp, {"neverTouch": ["~/Documents/alias"], "limit": 6})
     assert appsettings.accept(FILE, got, True)["code"] == "stale"
     assert saved(talk).values["neverTouch"] == ["~/Documents/secret"]
+
+
+def test_two_settings_of_one_name_are_told_apart_by_their_section(talk):
+    def two(s):
+        for section, key in ((0, "startTime"), (1, "finishTime")):
+            s["sections"][section]["parts"].append(
+                {"part": "switch", "key": key, "label": "Show time", "default": False})
+    w2.ready(talk.world, FILE, page=two)
+    fp = w2.fp(talk.world, FILE)
+    said = [appsettings.propose(FILE, fp, {k: True})["rows"][0]["label"]
+            for k in ("startTime", "finishTime")]
+    assert said[0] != said[1] and all(x.endswith("Show time") for x in said), said
+
+
+def test_saved_but_not_recorded_is_never_said_to_have_changed_nothing(talk, monkeypatch):
+    got = appsettings.propose(FILE, w2.fp(talk.world, FILE), {"limit": 3})
+    monkeypatch.setattr(hold, "saved", lambda *a: "the disk is full")
+    done = appsettings.accept(FILE, got, False)
+    assert done["ok"] and done["said"].startswith("It was saved, but the disk is full"), done
+    assert saved(talk).values["limit"] == 3
