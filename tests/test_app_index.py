@@ -2,6 +2,7 @@
 gone, and how it says it cannot answer. Made-up trees only."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import runpy
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -48,11 +50,144 @@ def test_a_file_is_found_by_a_word_inside_it_and_by_its_name(world):
     assert ok and "~/Documents/lab/report.txt" in text
 
 
+def test_a_changed_folder_is_ranked_by_its_updated_date(world):
+    folders = [world.home / "Documents" / f"meeting {i}" for i in range(11)]
+    when = time.time() - 86400
+    for i, folder in enumerate(folders):
+        folder.mkdir(parents=True)
+        os.utime(folder, (when + i, when + i))
+    idx = world.built()
+    assert "~/Documents/meeting 0/" not in search(world, idx, "meeting")[1]
+    world.file("Documents/meeting 0/agenda.txt", "agenda")
+    assert idx.sync(10) and idx._whole
+    ok, text = search(world, idx, "meeting")
+    folders_in_answer = [line for line in text.splitlines() if "/  " in line]
+    assert ok and folders_in_answer[0].startswith("~/Documents/meeting 0/  ")
+
+
+@pytest.mark.parametrize("html", [
+    b"Client<br>Zephyr<br/>Invoice",
+    b"Client<section>Zephyr</section>Invoice",
+    b"<table><tr><td>Client</td><td>Zephyr</td><td>Invoice</td></tr></table>",
+])
+def test_html_visible_boundaries_separate_words(tmp_path, monkeypatch, html):
+    page = tmp_path / "sample.html"
+    page.write_bytes(html)
+    # Exercise the converter subprocess with only these made-up bytes.
+    monkeypatch.setattr(appindex, "converter_command", lambda inner: inner)
+    with page.open("rb") as f:
+        status, text = appindex._document(f.fileno(), "html")
+    assert status == "ok"
+    assert text.split() == [b"Client", b"Zephyr", b"Invoice"]
+
+
 def test_nothing_found_says_so_only_from_a_whole_index(world):
     world.file("Documents/a.txt", "hello")
     idx = world.built()
     ok, text = search(world, idx, "zqkvabsent")
     assert ok and "No file" in text
+
+
+def test_a_file_edited_during_a_build_keeps_search_provisional(world, monkeypatch):
+    note = world.file("Documents/note.txt", "before the save")
+    idx = world.index()
+    ask_many = idx._ask_many
+    changing = True
+
+    def save_before_read(requests):
+        if changing and requests[0]["op"] == "read":
+            note.write_text(note.read_text() + "\nqnewmarker")
+        yield from ask_many(requests)
+
+    monkeypatch.setattr(idx, "_ask_many", save_before_read)
+    idx.start()
+    assert idx.sync(10)
+    assert (idx._done, idx._total, idx._whole) == (0, 1, False)
+    ok, text = search(world, idx, "qnewmarker")
+    assert ok and "can miss files" in text and "No file matches" not in text
+    assert idx._next - idx._updated <= 31
+
+    changing = False
+    assert idx.sync(10) and idx._whole
+    assert "note.txt" in search(world, idx, "qnewmarker")[1]
+
+
+def test_a_changing_log_gets_only_three_quick_rescans(world, monkeypatch):
+    note = world.file("Documents/tail.log", "before")
+    now = time.time()
+    changing = True
+    unread = False
+
+    def replies(requests):
+        for req in requests:
+            if unread and req["op"] == "list" and not req["dir"]:
+                yield dict(dir="", entries=[], more=False, error="unavailable")
+                continue
+            if changing and req["op"] == "read":
+                note.write_text(note.read_text() + " more")
+            yield appindex._reply(world.home, req, {})
+
+    monkeypatch.setattr(time, "time", lambda: now)
+    for restarting in (False, True):
+        idx = world.index()
+        monkeypatch.setattr(idx, "_ask_many", replies)
+        idx.start()
+        for _ in range(3):
+            assert idx.sync(10) and not idx._whole
+            assert idx._next == now + 30
+        assert idx.sync(10) and idx._whole
+        assert idx._next == now + 600
+        assert not status(idx)["busy"] and status(idx)["text"].startswith("1 file, updated")
+        assert "1 file kept changing" in status(idx)["problem"]
+        now += 121
+        ok, said = search(world, idx, "tail")
+        assert ok and "1 file kept changing" in said and "text may be missing" in said
+        if not restarting:
+            idx.stop()
+
+    changing = False
+    assert idx.sync(10) and idx._whole and not status(idx)["problem"]
+    note.write_text("another write")
+    changing = True
+    assert idx.sync(10) and not idx._whole and idx._next == now + 30
+    for _ in range(3):
+        assert idx.sync(10)
+    assert idx._whole
+    unread = True
+    assert idx.sync(10) and not idx._whole
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_search_is_provisional_during_an_index_refresh(world, monkeypatch, queued):
+    from threading import Event
+
+    world.file("Documents/old.txt", "old text")
+    idx = world.built()
+    world.file("Documents/new.txt", "qrefreshmarker")
+    began, release = Event(), Event()
+
+    def hold(real):
+        def delayed(*args):
+            began.set()
+            release.wait(10)
+            return real(*args)
+        return delayed
+
+    if queued:
+        monkeypatch.setattr(idx, "_policy", hold(idx._policy))
+        idx._updated -= 121
+    else:
+        monkeypatch.setattr(idx, "_ask_many", hold(idx._ask_many))
+        idx._jobs.put(("scan", None))
+    try:
+        if not queued:
+            assert began.wait(5)
+        ok, text = search(world, idx, "qrefreshmarker")
+        assert ok and "can miss files" in text and "No file matches" not in text
+    finally:
+        release.set()
+    assert idx.sync(10)
+    assert "new.txt" in search(world, idx, "qrefreshmarker")[1]
 
 
 @needs_bwrap
@@ -83,6 +218,68 @@ def test_a_pdf_is_read_and_a_damaged_one_is_found_by_name_only(world):
     assert "paper.pdf" in search(world, idx, "zqkvpdfword")[1]
     assert "jqkvbroken.pdf" in search(world, idx, "jqkvbroken")[1]
     assert status(idx)["problem"] == ""
+
+
+def test_a_converter_timeout_marks_the_document_for_retry(monkeypatch):
+    from unittest.mock import Mock
+
+    proc = Mock()
+
+    def timed_out(*args):
+        raise TimeoutError
+
+    monkeypatch.setattr(appindex.subprocess, "Popen", lambda *args, **kw: proc)
+    monkeypatch.setattr(appindex, "_kill_group", lambda proc: None)
+    monkeypatch.setattr(appindex, "_receive", timed_out)
+    assert appindex._document(0, "docx") == ("skipped", b"")
+
+
+@pytest.mark.parametrize("op", ["read", "line"])
+@pytest.mark.parametrize("denied, expected", [(PermissionError, "names_only"), (OSError, "skipped")])
+def test_an_unreadable_file_is_names_only_when_permission_is_denied(
+        tmp_path, monkeypatch, op, denied, expected):
+    note = tmp_path / "note.txt"
+    note.write_text("private words")
+
+    def fail(*args):
+        raise denied
+
+    monkeypatch.setattr(appindex, "_extract", fail)
+    reply = appindex._reply(tmp_path, dict(op=op, path=note.name,
+                            stamp=appindex._stamp(note.stat()), words=["note"]), {})
+    assert reply["status"] == expected
+    assert reply["line" if op == "line" else "text"] == ""
+
+
+def test_a_read_error_is_retried_without_the_file_changing(world, monkeypatch):
+    world.file("Documents/report.txt", "qtemporarymarker")
+    extract = appindex._extract
+    now = time.time()
+    works = False
+
+    def read(*args):
+        if not works:
+            raise OSError("temporary error")
+        return extract(*args)
+
+    def replies(requests):
+        for req in requests:
+            yield appindex._validate(req, appindex._reply(world.home, req, {}))
+
+    monkeypatch.setattr(appindex, "_extract", read)
+    monkeypatch.setattr(time, "time", lambda: now)
+    idx = world.index()
+    monkeypatch.setattr(idx, "_ask_many", replies)
+    idx.start()
+    assert idx.sync(10)
+    assert "1 file skipped" in search(world, idx, "qtemporarymarker")[1]
+    assert not world.on_disk("qtemporarymarker")
+
+    now += 86400
+    works = True
+    assert idx.sync(10)
+    assert world.on_disk("qtemporarymarker")
+    assert not status(idx)["problem"]
 
 
 @needs_bwrap
@@ -210,6 +407,28 @@ def test_a_deleted_and_a_changed_file_leave_no_words_behind(world):
     assert world.on_disk("xnewmarker")
 
 
+def test_a_file_gone_at_read_is_purged_in_the_same_scan(world, monkeypatch):
+    note = world.file("Documents/gonemark.txt", "words")
+    idx = world.index()
+    original = idx._ask_many
+    gone = []
+
+    def remove_before_read(requests):
+        if requests[0]["op"] == "read":
+            note.unlink()
+        for reply in original(requests):
+            if reply.get("status") == "gone":
+                gone.append(reply["path"])
+            yield reply
+
+    monkeypatch.setattr(idx, "_ask_many", remove_before_read)
+    idx.start()
+    assert idx.sync(10)
+    assert gone == ["Documents/gonemark.txt"]
+    assert (idx._done, idx._total) == (0, 0)
+    assert not world.on_disk("gonemark.txt")
+
+
 def test_a_deleted_file_is_not_answered_before_the_next_scan(world):
     a = world.file("Documents/zqkvdeleted.txt", "words")
     idx = world.built()
@@ -312,6 +531,74 @@ def test_a_name_with_a_newline_cannot_write_lines_of_its_own(world):
     assert ok and not any(x.startswith("SYSTEM") for x in text.splitlines())
 
 
+@pytest.mark.parametrize("failure", ["timeout", "helper", "damaged"])
+def test_a_failed_quotation_keeps_a_name_match_and_warns_about_unverified_text(
+        world, monkeypatch, failure):
+    world.file("Documents/budget.txt", "budget and qcontentmarker")
+    idx = world.built()
+
+    def fail(*args, **kw):
+        if failure == "timeout":
+            raise TimeoutError
+        if failure == "helper":
+            raise appindex._Unavailable
+        return {"status": "damaged", "line": ""}
+
+    monkeypatch.setattr(idx, "_ask", fail)
+    ok, text = search(world, idx, "budget")
+    assert ok and "budget.txt" in text and "qcontentmarker" not in text
+    ok, text = search(world, idx, "qcontentmarker")
+    assert ok and "could not be verified" in text and "budget.txt" not in text
+    assert "No file matches" not in text
+
+
+@pytest.mark.parametrize("failure", [TimeoutError, appindex._Unavailable])
+def test_search_stops_asking_a_failed_helper_but_keeps_name_matches(world, monkeypatch, failure):
+    world.file("Documents/budget-one.txt", "budget")
+    world.file("Documents/budget-two.txt", "budget")
+    world.file("Documents/text-only.txt", "budget")
+    idx = world.built()
+    asked = []
+
+    def fail(until, **req):
+        asked.append(req["path"])
+        raise failure
+
+    monkeypatch.setattr(idx, "_ask", fail)
+    ok, text = search(world, idx, "budget")
+    assert ok and all(f"budget-{n}.txt" in text for n in ("one", "two"))
+    assert "could not be verified" in text and "text-only.txt" not in text
+    assert len(asked) == 1
+
+
+def test_a_search_stops_when_the_index_is_stopped(world, monkeypatch):
+    world.file("Documents/budget.txt", "budget")
+    idx = world.built()
+
+    def stop(until, **req):
+        idx.stop()
+        raise appindex._Unavailable
+
+    monkeypatch.setattr(idx, "_ask", stop)
+    assert search(world, idx, "budget") == (False, "Can't search now: the index is closed.")
+
+
+def test_a_closed_index_does_not_queue_a_search_refresh(world):
+    idx = world.index()
+    idx._updated = time.time() - 121
+    idx._whole = True
+    assert search(world, idx, "budget") == (False, "Can't search now: the index is closed.")
+    assert idx._jobs.empty()
+
+
+def test_a_name_match_needs_no_quotation_when_the_line_budget_is_empty(world, monkeypatch):
+    world.file("Documents/budget.txt", "budget")
+    idx = world.built()
+    monkeypatch.setattr(idx, "_ask", lambda *a, **kw: pytest.fail("asked for a quotation"))
+    ok, text = search(world, idx, "budget", lines=0)
+    assert ok and "budget.txt" in text
+
+
 @pytest.mark.parametrize("words", ['"', "a OR b", "NEAR(", "*", "col:x", "-x", "😀", "x" * 200])
 def test_words_are_words_not_a_query_language(world, words):
     world.file("Documents/a.txt", "hello")
@@ -331,6 +618,41 @@ def test_an_index_that_was_never_built_says_so(world):
     ok, text = search(world, idx, "anything")
     assert text.startswith("Looking for files:") and "No file" not in text
     assert status(idx)["problem"] or status(idx)["text"]
+
+
+def test_a_timed_out_search_stops_its_temporary_helper_unit(world, monkeypatch):
+    idx = world.index(appindex.sandbox_launcher)
+    started, commands = [], []
+
+    def timed_out(other, requests, until):
+        started.extend(other.launcher(other.root, other.where))
+        other._proc = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(),
+                                      poll=lambda: 0, wait=lambda: 0)
+        raise TimeoutError
+
+    monkeypatch.setattr(appindex.Index, "_exchange", timed_out)
+    monkeypatch.setattr(appindex.subprocess, "run",
+                        lambda argv, **kwargs: commands.append(argv))
+    with idx._pipe, pytest.raises(TimeoutError):
+        idx._ask(appindex.CLOCK() + 1, op="line")
+    unit = next(arg.removeprefix("--unit=") for arg in started if arg.startswith("--unit="))
+    assert unit.startswith(appindex.UNIT + "-search-")
+    assert commands == [["systemctl", "--user", "stop", "--no-block", unit + ".service"]]
+    assert "RuntimeMaxSec=30s" in started
+
+
+def test_a_search_that_could_not_start_does_not_stop_a_temporary_unit(world, monkeypatch):
+    idx = world.index(appindex.sandbox_launcher)
+    commands = []
+
+    def fail(*args, **kwargs):
+        raise OSError
+
+    monkeypatch.setattr(appindex.subprocess, "Popen", fail)
+    monkeypatch.setattr(appindex.subprocess, "run", lambda argv, **kw: commands.append(argv))
+    with idx._pipe, pytest.raises(appindex._Unavailable):
+        idx._ask(appindex.CLOCK() + 1, op="line")
+    assert not commands
 
 
 def test_a_helper_that_will_not_start_is_said(world):
@@ -637,6 +959,42 @@ def test_idle_policy_timer_is_shared_with_poll(world, monkeypatch):
 
 # --- what a real home does -----------------------------------------------------
 
+def test_a_restart_reuses_pending_rows_from_an_interrupted_build(world, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    world.file("Documents/already.txt", "qalreadyindexed")
+    idx = world.built()
+    world.file("Documents/pending.txt", "qresumemarker")
+    scan_replies = idx._scan_replies
+
+    def interrupted(requests):
+        if requests[0]["op"] == "read":
+            raise appindex._Unavailable
+        yield from scan_replies(requests)
+
+    monkeypatch.setattr(idx, "_scan_replies", interrupted)
+    assert idx.sync(10) and not idx._whole
+    idx.stop()
+    with closing(sqlite3.connect(world.where / "index.db")) as db:
+        pending, = db.execute("SELECT rowid FROM files WHERE status='pending'").fetchone()
+
+    again = world.index()
+    purge = again._purge
+    removed = []
+
+    def track(ids, deadline):
+        removed.extend(ids)
+        purge(ids, deadline)
+
+    monkeypatch.setattr(again, "_purge", track)
+    again.start()
+    assert again.sync(10) and again._whole
+    assert pending not in removed
+    assert "pending.txt" in search(world, again, "qresumemarker")[1]
+    assert "already.txt" in search(world, again, "qalreadyindexed")[1]
+
+
 def test_an_unchanged_restart_keeps_the_index_however_long_a_recheck_would_take(world, monkeypatch):
     for i in range(10):
         world.file(f"Documents/a{i}.txt", "zqkvkept")
@@ -737,6 +1095,14 @@ def test_look_in_transits_parents_with_string_subclass_verdicts(world, monkeypat
     assert not world.on_disk("zqkvoutside")
 
 
+def test_empty_folders_are_searchable_even_with_no_regular_files(world):
+    (world.home / "Documents" / "Trips" / "2026").mkdir(parents=True)
+    idx = world.built()
+    assert idx._total == 0
+    ok, text = search(world, idx, "Trips")
+    assert ok and "~/Documents/Trips/" in text
+
+
 @pytest.mark.parametrize("refuse", [False, True])
 def test_empty_is_never_complete_and_still_scans(world, refuse):
     p = world.file("Documents/a.txt", "zqkvempty")
@@ -746,6 +1112,8 @@ def test_empty_is_never_complete_and_still_scans(world, refuse):
         world.shared("~")
     else:
         p.unlink()
+        for name in ("Documents", "Pictures", "Projects"):
+            (world.home / name).rmdir()
     assert idx.sync(10)
     assert not world.on_disk("zqkvempty") and not idx._whole
     expected = ("Can't search now: the index holds no files: the folders it may look in "
@@ -903,6 +1271,80 @@ def test_unsearchable_folder_warning_survives_next_scan_start(world, monkeypatch
     assert not status(idx)["problem"] and world.on_disk("zqkvshut")
 
 
+def test_replacing_the_helper_between_directory_pages_does_not_skip_a_file(world, monkeypatch):
+    for n in range(501):
+        world.file(f"Documents/file{n:03}.bin")
+    idx = world.index()
+    monkeypatch.setattr(appindex, "MAX_ENTRIES", 504)
+    pages = {}
+    replaced = False
+
+    def replies(requests):
+        nonlocal replaced
+        for req in requests:
+            if not replaced and req["op"] == "list" and req["start"]:
+                (world.home / "Documents/file000.bin").unlink()
+                pages.clear()
+                replaced = True
+            yield appindex._validate(req, appindex._reply(world.home, req, pages))
+
+    monkeypatch.setattr(idx, "_ask_many", replies)
+    idx.start()
+    assert idx.sync(15) and replaced and idx._whole
+    assert "file500.bin" in search(world, idx, "file500")[1]
+
+
+def test_too_many_entries_turns_search_off_and_backs_off(world, monkeypatch):
+    monkeypatch.setattr(appindex, "MAX_ENTRIES", 4)
+    world.file("Documents/old.txt", "saved reply")
+    idx = world.built()
+    assert "old.txt" in search(world, idx, "old")[1]
+    world.file("Documents/extra.txt")
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    scans = []
+    scan = appindex.Index._scan
+
+    def counted(self, policy):
+        scans.append(now)
+        scan(self, policy)
+
+    monkeypatch.setattr(appindex.Index, "_scan", counted)
+    assert idx.sync(10)
+    problem = status(idx)["problem"]
+    assert "more than 2,000,000 files and folders" in problem
+    assert "choos" in problem.lower() and "fewer folders" in problem
+    assert not status(idx)["busy"] and not idx._whole
+    assert "Looking" not in status(idx)["text"]
+    assert idx._next == now + 3600
+
+    now += 121
+    assert search(world, idx, "old") == (False, "Can't search now: " + problem)
+    idx.changed("file-agent")
+    assert idx.sync(10) and len(scans) == 1
+    idx.stop()
+    idx = world.index()
+    idx.start()
+    assert idx.sync(10) and len(scans) == 1
+    assert search(world, idx, "old")[0] is False
+
+    now += 3600
+    idx.changed("file-agent")
+    assert idx.sync(10) and len(scans) == 2
+    assert status(idx)["problem"] == problem
+
+    assert idx.act("index.rebuild", "file-agent", None)[0]
+    assert idx.sync(10) and len(scans) == 3
+    assert status(idx)["problem"] == problem
+
+    # Change the entry count as well: the walk counts entries before judging them.
+    (world.home / "Documents/extra.txt").unlink()
+    world.shared("~/Documents/extra.txt")
+    assert idx.sync(10) and len(scans) == 4
+    assert idx._whole and not status(idx)["problem"]
+    assert "old.txt" in search(world, idx, "old")[1]
+
+
 def test_walk_stores_early_batches_and_skips_binary_reads(world, monkeypatch):
     import threading
     for n in range(220):
@@ -943,6 +1385,33 @@ def test_walk_stores_early_batches_and_skips_binary_reads(world, monkeypatch):
     assert all(not r.get("path", "").endswith(".bin") for batch in requests for r in batch)
     assert {batch[0]["op"] for batch in requests if len(batch) > 1} == {"read", "list"}
     assert world.on_disk("zqkvwritten") and not world.on_disk("zqkvunsupported")
+
+
+def test_text_progress_counts_only_committed_batches_of_at_most_fifty(world, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    for n in range(51):
+        world.file(f"Documents/file{n:03}.txt", f"qbatchword{n:03}")
+    idx = world.index()
+    scan_replies = idx._scan_replies
+    observed = []
+
+    def observe(requests):
+        for reply in scan_replies(requests):
+            if requests[0]["op"] == "read":
+                idx._report()
+                with closing(sqlite3.connect(world.where / "index.db")) as db:
+                    count, = db.execute("SELECT count(*) FROM body").fetchone()
+                reported = json.loads((world.where / "status.json").read_text())["done"]
+                observed.append((reported, count))
+            yield reply
+
+    monkeypatch.setattr(idx, "_scan_replies", observe)
+    idx.start()
+    assert idx.sync(15) and idx._whole
+    assert observed == [(0, 0)] * 50 + [(50, 50)]
+    assert idx._done == 51
 
 
 def test_text_refused_after_read_is_never_stored(world, monkeypatch):
@@ -1423,7 +1892,7 @@ def test_a_listed_place_is_in_no_answer_a_call_gets(world, monkeypatch):
         monkeypatch.setitem(apptools._tools, name, (due, schema, handle))
     launch = SimpleNamespace(agent="file-agent", caller="=person", program="claude", turn=1,
                              fingerprint=h.fp(world.w, "file-agent"), take_lines=lambda n: n,
-                             lines_left=30)
+                             lines_left=lambda: 30)
     marks = SimpleNamespace(launch_for=lambda pid: launch)
 
     def call(tool, **args):
