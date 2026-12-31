@@ -10,6 +10,8 @@ import sqlite3
 import subprocess
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
@@ -17,7 +19,7 @@ import appactivity
 import appsettings
 import apptools
 import appwatch
-from app2help import approve, put, write
+from app2help import approve, ask, put, write
 from appwatchhelp import (SID, THREAD, add, api_error, assistant, cannot, claude, cleanup,
                           codex, codex_lock, end, engine, event, items, look, record, registry, rollout,
                           here, setup, sleeper, start_of, status, transcript, turn_over, user,
@@ -328,6 +330,77 @@ def test_how_a_codex_turn_ended(w, kind, more, phrase):
     assert told(w) == [f"Fix the login page: {phrase}"]
 
 
+@pytest.mark.parametrize("watched,kind,turn,result", [
+    ("t1", "task_complete", None, appwatch.sessions.DONE),
+    ("", "task_started", "t2", appwatch.sessions.LOST),
+    ("", "task_started", None, appwatch.sessions.LOST),
+    (None, "task_complete", None, None),
+    (None, "task_started", "t2", "busy"),
+])
+def test_codex_progress_with_a_missing_turn_id(w, watched, kind, turn, result):
+    codex(w)
+    path = rollout()
+    path.write_bytes(b"")
+    cursor = [*appwatch.local.signature(path)[:2], 0, watched]
+    event(kind, **({"turn_id": turn} if turn else {}))
+    got, _ = appwatch.sessions.codex_progress(path, appwatch.local.signature(path), cursor)
+    assert got == result
+
+
+@pytest.mark.parametrize("extra", [0, 400])
+def test_codex_progress_skips_large_records_after_the_newline(w, monkeypatch, extra):
+    codex(w)
+    sessions, path = appwatch.sessions, rollout()
+    monkeypatch.setattr(sessions, "TAIL_MAX", 256)
+    path.write_bytes(b"x" * (255 + extra))
+    mark = appwatch.local.signature(path)
+    cursor = [*mark[:2], 0, "t1"]
+    assert sessions.codex_progress(path, mark, cursor) == ("busy", cursor)
+    with path.open("ab") as out:
+        out.write(b"\n")
+    event("task_complete", turn_id="t1")
+    mark = appwatch.local.signature(path)
+    assert sessions.codex_progress(path, mark, cursor) == (sessions.DONE, [*mark[:3], None])
+
+
+def test_codex_tail_cannot_start_in_an_unfinished_large_record(w, monkeypatch):
+    codex(w)
+    sessions, path = appwatch.sessions, rollout()
+    monkeypatch.setattr(sessions, "TAIL_MAX", 65536)
+    path.write_bytes(b"x" * 65537)
+    with pytest.raises(ValueError):
+        sessions.tail(path, tuple(appwatch.local.signature(path)), True, progress=True)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_codex_watch_reports_its_turn_before_a_later_turn(w, restart):
+    codex(w)
+    item = add(w, "session", THREAD)
+    what(w, item)
+    event("task_complete", turn_id="t1", error={"codex_error_info": "usage_limit_exceeded"})
+    event("task_started", turn_id="t2")
+    event("task_complete", turn_id="t2")
+    if restart:
+        w.engine = engine(w)
+    look(w)
+    assert told(w) == ["Fix the login page: stopped: usage limit"]
+
+
+def test_a_codex_watch_follows_the_next_turn_after_a_disabled_ending(w):
+    codex(w)
+    item = add(w, "session", THREAD)
+    what(w, item)
+    values(w, item, error=False)
+    event("task_complete", turn_id="t1", error={"codex_error_info": "usage_limit_exceeded"})
+    event("task_started", turn_id="t2")
+    look(w)
+    assert status(item)["state"] == "stopped: usage limit"
+    assert told(w) == []
+    event("task_complete", turn_id="t2")
+    look(w)
+    assert told(w) == ["Fix the login page: finished its turn"]
+
+
 def test_a_codex_turn_nobody_holds_the_lock_of_ended_without_finishing(w):
     codex(w)
     held = codex_lock()
@@ -459,6 +532,21 @@ def test_a_placeholder_beside_a_part_file_is_not_a_finished_download(w):
     assert told(w) == []
 
 
+def test_removing_the_partial_download_does_not_finish_a_file_still_being_written(w):
+    dest, part = w.home / "out.zip", w.home / "out.zip.part"
+    part.write_bytes(b"download")
+    with dest.open("wb") as writer:
+        item = add(w, "file", str(dest))
+        what(w, item)
+        writer.write(b"still copying")
+        writer.flush()
+        part.unlink()
+        look(w), look(w, 90)
+        assert told(w) == [] and item in items()
+    look(w)
+    assert told(w) == ["out.zip: stopped changing"]
+
+
 def test_a_file_that_stops_changing_is_never_called_complete(w):
     f = w.home / "out.log"
     with f.open("w") as writer:
@@ -504,6 +592,88 @@ def test_a_file_on_the_shared_list_is_not_watched(w):
     write(w, neverTouch=["~/private"])
     ok, why = w.engine.add("watcher", {"kind": "file", "which": str(f)}, "you")
     assert not ok and why
+
+
+@pytest.mark.parametrize("suffix", [".part", ".crdownload", ".partial"])
+def test_file_watch_only_stats_allowed_download_names(w, monkeypatch, suffix):
+    path = w.home / "download"
+    item = add(w, "file", str(path))
+    names = []
+    real = appwatch.local.signature
+
+    def signature(name):
+        names.append(name)
+        return real(name)
+
+    monkeypatch.setattr(appwatch.local, "signature", signature)
+    write(w, neverTouch=["~/download" + suffix])
+    look(w)
+    assert status(item)["state"] == "watching"
+    allowed = set(appwatch.local.download_paths(str(path))) - {str(path) + suffix}
+    assert set(names) == allowed
+    names.clear()
+    add(w, "file", str(path))
+    assert set(names) == allowed
+    names.clear()
+    write(w, neverTouch=[])
+    look(w)
+    assert str(path) + suffix in names
+
+
+def test_a_refused_download_link_does_not_pause_the_watch(w):
+    put(w, "watcher", excludedPaths={"ignoreFile": "private-paths"})
+    (w.root / "watcher/private-paths").write_text("private/\n")
+    approve(w, "watcher")
+    path = w.home / "download"
+    item = add(w, "file", str(path))
+    private = w.home / "private"
+    private.mkdir()
+    (private / "download").touch()
+    path.with_suffix(".part").symlink_to(private / "download")
+    look(w)
+    assert status(item)["state"] == "watching"
+
+
+def test_a_download_name_that_cannot_be_checked_pauses_the_watch(w, monkeypatch):
+    import exclusions
+
+    put(w, "watcher", excludedPaths={"ignoreFile": "private-paths"})
+    (w.root / "watcher/private-paths").write_text("private/\n")
+    approve(w, "watcher")
+    path = w.home / "download"
+    item = add(w, "file", str(path))
+    real = exclusions.judge_path
+
+    def judge(name, *args):
+        if name == str(path) + ".part":
+            return exclusions.Verdict(False, rule="too-slow")
+        return real(name, *args)
+
+    monkeypatch.setattr(exclusions, "judge_path", judge)
+    look(w)
+    assert status(item)["state"].startswith("paused")
+
+
+def test_a_file_watch_rejects_a_path_with_trailing_space(w):
+    path = w.home / "download"
+    path.write_text("a file")
+    ok, _ = w.engine.add("watcher", {"kind": "file", "which": str(path) + " "}, "you")
+    assert not ok and not items()
+
+
+def test_a_file_watch_checks_the_approved_ignore_bytes(w):
+    import runtime
+
+    put(w, "watcher", excludedPaths={"ignoreFile": "private-paths"})
+    ignore = w.root / "watcher/private-paths"
+    ignore.write_text("private/\n")
+    approve(w, "watcher")
+    cfg = runtime.Config()
+    spec = cfg.agent_by_id("watcher")
+    assert spec["ignoreSha"]
+    ignore.write_text("elsewhere/\n")
+    with pytest.raises(appwatch.Pause, match="excluded"):
+        appwatch.local.path_allowed(cfg, spec, str(w.home / "download"), "you")
 
 
 def test_a_file_listed_afterwards_pauses_and_says_why(w):
@@ -564,6 +734,39 @@ def test_a_window_cannot_say_it_finished_on_its_own(w):
     assert {"finished", "answer", "error"} <= cannot(item)
 
 
+def test_an_unchanged_long_window_title_does_not_finish_a_watch(w):
+    title = "Editor " + "z" * 85
+    w.run.clients = [window(title + " Done")]
+    item = add(w, "window", "Editor", says_finished=["Done"])
+    look(w)
+    assert item in items() and not told(w)
+    w.run.clients = [window(title)]
+    look(w)
+    w.run.clients = [window(title + " Done")]
+    look(w)
+    assert item not in items() and len(told(w)) == 1
+
+
+def test_a_disabled_window_error_does_not_hide_an_enabled_question(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_error=["Failed"], says_answer=["Continue?"])
+    values(w, item, error=False)
+    w.run.clients = [window("build Failed. Continue?")]
+    look(w), look(w)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["answer"]]
+    assert item in items()
+
+
+def test_different_window_questions_are_reported_on_consecutive_looks(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build", says_answer=["confirm", "continue"])
+    w.run.clients = [window("build confirm")]
+    look(w)
+    w.run.clients = [window("build continue")]
+    look(w), look(w)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["answer"]] * 2
+
+
 def test_no_picture_is_ever_taken_without_the_permission(w):
     put(w, "watcher", watches={"kinds": ["window"], "pictures": False})
     approve(w, "watcher")
@@ -602,6 +805,168 @@ def test_a_window_that_has_not_changed_is_stuck(w):
     what(w, item)
     look(w), look(w, 700), look(w, 700)
     assert len(told(w)) == 1 and "has not changed for" in told(w)[0]
+
+
+def test_undo_stop_keeps_a_window_question_already_reported(w):
+    w.run.clients = [window("build"), window("other", address="0xdef", stable="1800000b")]
+    item = add(w, "window", "build", says_answer=["continue?"])
+    add(w, "window", "other")
+    w.run.clients[0]["title"] = "build continue?"
+    look(w)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["answer"]]
+    stopped = ask(w, "watcher", "stop", item=item, rev=items()[item]["rev"])
+    assert stopped["ok"], stopped
+    look(w)
+    w.engine = engine(w)
+    restored = appsettings.change("watcher", json.dumps(stopped["undo"]).encode(), "page")
+    assert restored["ok"], restored
+    look(w)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["answer"]]
+
+
+def test_undo_an_ending_looks_at_the_window_afresh(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_finished=["done"], says_error=["failed"])
+    w.run.clients = [window("build done")]
+    look(w)
+    assert item not in items()
+    assert w.run.sent("notify-send") == [appwatch.FIXED["finished"]]
+    stopped, = appsettings.items("watcher").stopped
+    restored = ask(w, "watcher", "restore", item=item, rev=stopped["item"]["rev"])
+    assert restored["ok"], restored
+    w.run.clients = [window("build failed")]
+    look(w)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["finished"], appwatch.FIXED["error"]]
+
+
+@pytest.mark.parametrize("key", ["answer", "stuck"])
+def test_a_nonterminal_notice_records_activity_once_despite_a_retry(w, key):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_answer=["continue?"])
+    look(w)
+    w.run.failing.add("notify-phone")
+    if key == "answer":
+        w.run.clients[0]["title"] = "build continue?"
+    look(w, 700)
+    assert w.run.sent("notify-send") == [appwatch.FIXED[key]]
+    activity = appactivity.read("watcher")
+    assert len(activity) == 1 and activity[0]["title"].startswith("build: ")
+    assert items()[item]
+    w.run.failing.remove("notify-phone")
+    look(w)
+    assert appactivity.read("watcher") == activity
+    assert len(told(w)) == 2
+
+
+@pytest.mark.parametrize("key", ["answer", "stuck"])
+def test_editing_a_watch_during_send_keeps_its_activity(w, monkeypatch, key):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_answer=["continue?"])
+    look(w)
+    if key == "answer":
+        w.run.clients = [window("build continue?")]
+    real = appwatch.send
+
+    def send(*args):
+        values(w, item, phone=False)
+        return real(*args)
+
+    monkeypatch.setattr(appwatch, "send", send)
+    look(w, 700)
+    assert w.run.sent("notify-send") == [appwatch.FIXED[key]]
+    assert len(appactivity.read("watcher")) == 1
+
+
+def test_writing_a_chats_new_places_does_not_recreate_a_removed_agent(w, monkeypatch):
+    claude(w)
+    item = add(w, "session", SID)
+    real = appwatch.sessions.where
+
+    def where(target, seen, evidence):
+        real(target, seen, evidence)
+        seen.folders.add(str(w.home / "new-place"))
+        assert appsettings.trash("watcher") == ""
+
+    monkeypatch.setattr(appwatch.sessions, "where", where)
+    look(w)
+    assert w.engine.memory["watcher"]["items"][item]["state"] == appwatch.UNKNOWN
+    assert not (w.saved / "watcher").exists()
+
+
+def test_poll_does_not_recreate_the_saved_folder_of_a_removed_agent(w, monkeypatch):
+    w.run.clients = [window("build")]
+    add(w, "window", "build")
+
+    def remove_during_observation(*args):
+        assert appsettings.trash("watcher") == ""
+
+    monkeypatch.setattr(w.engine, "observe", remove_during_observation)
+    look(w)
+    assert not (w.saved / "watcher").exists()
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_recording_a_watch_notice_does_not_recreate_a_removed_agent(w, monkeypatch, terminal):
+    if terminal:
+        path = w.home / "download"
+        path.with_suffix(".part").write_text("downloading")
+        add(w, "file", str(path))
+    else:
+        w.run.clients = [window("build")]
+        add(w, "window", "build", says_answer=["continue?"])
+    look(w)
+    record = appactivity.record
+    recorded = []
+
+    def remove_before_record(*args, **kw):
+        assert appsettings.trash("watcher") == ""
+        recorded.append(record(*args, **kw))
+        return recorded[-1]
+
+    monkeypatch.setattr(appactivity, "record", remove_before_record)
+    if terminal:
+        path.with_suffix(".part").rename(path)
+    else:
+        w.run.clients[0]["title"] = "build continue?"
+    look(w)
+    assert recorded == [False]
+    assert not (w.saved / "watcher").exists()
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_quiet_window_question_stays_pending_only_while_visible(w, answered):
+    w.run.clients = [window("build already visible")]
+    item = add(w, "window", "build", says_answer=["continue?", "already visible"])
+    look(w)
+    # Only the new words can keep the notice pending.
+    start = time.strftime("%H:%M", time.localtime(w.clock.t - 600))
+    end_time = time.strftime("%H:%M", time.localtime(w.clock.t + 1800))
+    values(w, item, quietOn=True, quiet=[start, end_time], stuck=False)
+    w.run.clients = [window("build already visible continue?")]
+    look(w)
+    assert "will tell you" in status(item)["state"]
+    if answered:
+        w.run.clients = [window("build already visible")]
+        w.run.picture = b"after answering"
+    look(w, 3600)
+    assert w.run.sent("notify-send") == ([] if answered else [appwatch.FIXED["answer"]])
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_disabled_window_event_leaves_a_visible_question_waiting(w, legacy):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_answer=["continue?"], says_error=["failed"])
+    start = time.strftime("%H:%M", time.localtime(w.clock.t - 600))
+    end_time = time.strftime("%H:%M", time.localtime(w.clock.t + 1800))
+    values(w, item, quietOn=True, quiet=[start, end_time], error=False)
+    w.run.clients = [window("build continue?")]
+    look(w)
+    pending = w.engine.memory["watcher"]["items"][item]["pending"]
+    if legacy:
+        del pending["words"]
+    w.run.clients = [window("build continue? failed")]
+    look(w, 3600)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["answer"]]
 
 
 # --- the lock ------------------------------------------------------------------------------------
@@ -707,6 +1072,27 @@ def test_a_stopped_watch_reports_nothing(w):
     end(p)
     look(w), look(w)
     assert told(w) == []
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_a_watch_stopped_during_verification_sends_no_notice(w, monkeypatch, pause):
+    p = claude(w)
+    item = add(w, "session", SID)
+
+    def stop(*args, **kwargs):
+        assert w.engine.stop("watcher", item, None)[0]
+        if pause:
+            raise appwatch.Pause("can't check that target now")
+
+    if pause:
+        monkeypatch.setattr(appwatch, "judge", stop)
+        look(w)
+    else:
+        monkeypatch.setattr(appwatch.sessions, "verify", stop)
+        finish(w, p)
+        look(w), look(w)
+    assert item not in items()
+    assert not w.run.of("notify-send") and not w.run.of("notify-phone")
 
 
 def test_an_agent_stops_only_what_it_asked_for(w):
@@ -874,6 +1260,28 @@ def test_an_old_pending_answer_cannot_report_a_silenced_end(w):
     look(w), look(w)
     assert len(told(w)) == 1 and item in items()
     assert "finished" in status(item)["state"]
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_an_early_delivery_checks_whether_the_session_still_needs_an_answer(w, retry):
+    p = claude(w)
+    item = add(w, "session", SID)
+    w.clock.t -= w.clock.t % 60
+    if retry:
+        values(w, item, every="5m")
+        w.run.failing.add("notify-phone")
+    else:
+        start = time.strftime("%H:%M", time.localtime(w.clock.t - 600))
+        end_time = time.strftime("%H:%M", time.localtime(w.clock.t + 60))
+        values(w, item, every="5m", quietOn=True, quiet=[start, end_time])
+    registry(w, p, "waiting", "permission prompt")
+    look(w, 1)
+    before = w.run.of("notify-phone")
+    registry(w, p, "busy")
+    w.run.failing.clear()
+    look(w, 59)
+    assert w.run.of("notify-phone") == before
+    assert status(item)["state"] == "watching"
 
 
 def test_a_non_due_watch_does_no_work(w, monkeypatch):
@@ -1248,6 +1656,67 @@ def test_a_switched_off_ending_does_not_end_what_else_was_asked(w):
     registry(w, p, "waiting", "permission prompt")
     look(w), look(w)
     assert told(w) == ["Fix the build: needs your permission"]
+
+
+def test_a_slow_phone_notice_does_not_block_adding_a_watch(w):
+    w.run.clients = [window("build")]
+    add(w, "window", "build", says_finished=["done"])
+    w.run.clients = [window("build done")]
+    sending, release = Event(), Event()
+    p = sleeper(w)
+
+    def run(argv, **kw):
+        if argv[0] == "notify-phone":
+            sending.set()
+            release.wait(10)
+        return w.run(argv, **kw)
+
+    w.engine.world.run = run
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        poll = pool.submit(look, w)
+        try:
+            assert sending.wait(5)
+            added = pool.submit(w.engine.add, "watcher",
+                                {"kind": "program", "which": str(p.pid)}, "you")
+            ok, reply = added.result(timeout=3)
+            assert ok, reply
+        finally:
+            release.set()
+        poll.result()
+    item = next(i["id"] for i in items().values() if i["kind"] == "program")
+    assert item in w.engine.handles.live
+
+
+def test_a_watch_that_takes_too_long_to_resolve_is_never_saved(w, monkeypatch):
+    resolve = appwatch.resolve
+
+    def slow(*args):
+        target = resolve(*args)
+        w.clock.t += 41
+        return target
+
+    monkeypatch.setattr(appwatch, "resolve", slow)
+    ok, reply = w.engine.add("watcher", {"kind": "file", "which": "~/out"}, "you")
+    assert not ok and "too long" in reply
+    assert not items()
+
+
+def test_switching_off_a_queued_ending_allows_the_next_error(w):
+    w.run.clients = [window("build")]
+    item = add(w, "window", "build", says_finished=["done"], says_error=["failed"])
+    start = time.strftime("%H:%M", time.localtime(w.clock.t - 600))
+    end_time = time.strftime("%H:%M", time.localtime(w.clock.t + 1800))
+    values(w, item, quietOn=True, quiet=[start, end_time])
+    w.run.clients = [window("build done")]
+    look(w)
+    assert "will tell you" in status(item)["state"]
+
+    values(w, item, finished=False)
+    look(w)
+    w.run.clients = [window("build failed")]
+    look(w, 3600)
+    assert w.run.sent("notify-send") == [appwatch.FIXED["error"]]
+    assert item not in items()
 
 
 def test_a_program_not_yet_collected_is_not_reported_without_its_status(w):
@@ -1879,12 +2348,14 @@ UNREAD = {
     "a last line half written": lambda w: torn(w, '{"type": "user", "cw'),
     "a line in the middle half written": lambda w: torn(w, '{"type": "user", "cw\n' + json.dumps(turn_over()) + "\n"),
     "a folder said twice in a line": lambda w: torn(w, '{"type":"user","cwd":"%s","cwd":"%s"}\n' % (w.shut, here())),
+    "a type said twice in a line": lambda w: torn(w, '{"type":"user","type":"system"}\n'),
     "a key written another way": lambda w: torn(w, '{"type":"user","\\u0063wd":"%s"}\n' % w.shut),
     "a folder that is a list": lambda w: torn(w, '{"type":"user","cwd":["%s"]}\n' % w.shut),
     "a message that says no folder": lambda w: torn(w, '{"type":"user","message":{"content":"x"}}\n'),
     "a record that is a pipe": lambda w: (other().parent.mkdir(exist_ok=True), os.mkfifo(other()), ends(w)),
     "a helper's record": lambda w: (helper(w, SHUT_LINE % w.shut + "\n"), ends(w)),
     "a helper's record half written": lambda w: (helper(w, '{"type": "us'), ends(w)),
+    "an empty helper's record": lambda w: (helper(w, ""), ends(w)),
     "a registry file half written": lambda w: (ends(w), registered("77", '{"pid": 77, "sess')),
     "a registry file that can't be opened": lambda w: (ends(w), registered("77", "{}").chmod(0)),
     "a Desktop record half written": lambda w: (ends(w), desk("local_x", '{"sessionId": "local_x", "cliSess')),
@@ -1896,6 +2367,28 @@ UNREAD = {
         {"sessionId": "local_x", "cliSessionId": SID, "priorCliSessionIds": [THREAD], "cwd": here()}))),
     "a Desktop id with no Desktop record": lambda w: (ends(w), registry(w, w.chat, "idle", hostSessionId="local_gone")),
 }
+
+
+def test_a_half_written_record_keeps_its_previously_read_folders(tmp_path):
+    file = tmp_path / "record.jsonl"
+    folder = str(tmp_path / "work")
+    file.write_text(json.dumps({"type": "user", "cwd": folder}) + "\n")
+    sessions = appwatch.sessions
+    assert sessions.places_in(file, sessions.Seen({"id": SID}))
+    with file.open("a") as f:
+        f.write('{"type":')
+    seen = sessions.Seen({"id": SID})
+    with pytest.raises(sessions.Unknown):
+        sessions.places_in(file, seen)
+    assert seen.folders == {folder}
+
+
+def test_a_dangling_codex_wal_prevents_reading_thread_state(w):
+    codex(w)
+    wal = appwatch.sessions.codex_home() / "state_5.sqlite-wal"
+    wal.symlink_to(wal.parent / "missing")
+    with pytest.raises(OSError):
+        list(appwatch.sessions.threads(THREAD))
 
 
 def helper(w, text):

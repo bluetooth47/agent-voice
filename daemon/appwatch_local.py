@@ -213,8 +213,6 @@ class Handles:
 
     def program(self, world, item, memory, cycle):
         t, key = item["target"], item["id"]
-        if "unit" in t:
-            return service(world, t)
         if boot() != t["boot"]:
             return "stopped", "stopped: the computer restarted"
         pid = t["pid"]
@@ -303,7 +301,7 @@ def caller_word(cfg, by):
     return f"{by}+{callerword.PERSON}" if asker.get("kind") == "app" else by
 
 
-def path_allowed(cfg, spec, path, by):
+def path_allowed(cfg, spec, path, by, *, optional=False):
     import apprules
     import exclusions
     import permission_hook
@@ -312,20 +310,35 @@ def path_allowed(cfg, spec, path, by):
     sets, why = apprules.sets_for(cfg, spec, caller_word(cfg, by))
     if why:
         raise Pause(why)
+    ignore = (spec["ignoreFile"] or None) if spec["excludedPaths"] else None
+    if ignore and spec.get("ignoreSha"):
+        ignore = exclusions.Approved(ignore, spec["ignoreSha"])
     denied = [Path(f) for p in (paths.DATA_DIR, paths.CONFIG_DIR) for f in appsettings.forms(str(p))]
     permission_hook._start_clock()
     for p in dict.fromkeys(spellings(path)):
         inp = {"file_path": p}
-        if any(permission_hook.private_store_check("Read", inp)) or any(
+        store, _ = permission_hook.private_store_check("Read", inp)
+        if optional and store == "?":
+            raise Pause("can't check the file rules")
+        if store or any(
                 Path(f).is_relative_to(base) for f in appsettings.forms(p) for base in denied):
+            if optional:
+                return False
             raise Pause("this file is private")
-        if spec["excludedPaths"] and not exclusions.judge_path(p, spec["ignoreFile"] or None).allowed:
-            raise Pause("this file is excluded")
+        if spec["excludedPaths"]:
+            verdict = exclusions.judge_path(p, ignore)
+            if not verdict.allowed:
+                if optional and verdict.path:
+                    return False
+                raise Pause("this file is excluded")
     if any(map(apprules.restricts, sets)):
         ctx = apprules.Ctx(spec, os.getcwd(), "Read", {"file_path": path})
         why = apprules.judge(sets, "watch", [path], ctx)
         if why:
+            if optional and why in (apprules.LISTED, apprules.OUTSIDE, apprules.NOT_TEXT):
+                return False
             raise Pause(f"the file rules do not allow this watch: {why}")
+    return True
 
 
 def signature(path):
@@ -338,9 +351,12 @@ def signature(path):
     return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns]
 
 
-def file_info(path):
-    return [signature(path), *(signature(path + ext)
-                              for ext in (".part", ".crdownload", ".partial"))]
+def download_paths(path):
+    return (path, path + ".part", path + ".crdownload", path + ".partial")
+
+
+def file_info(paths):
+    return [signature(p) if p is not None else None for p in paths]
 
 
 def open_files():
@@ -387,16 +403,14 @@ def writing(files, main):
     return False
 
 
-def file(world, item, memory, cycle):
+def file(world, item, memory, cycle, paths):
     t = item["target"]
-    current = file_info(t["path"])
+    current = file_info(paths)
     main, *parts = current
     before = memory.get("file", t.get("initial", [None]))
     memory["file"] = current
     if current != before:
         memory["moved"] = True
-    if any(parts):
-        memory["download"] = True
     if not any(current):
         memory.pop("changed", None)
         if memory.get("missing"):
@@ -405,13 +419,12 @@ def file(world, item, memory, cycle):
         return None
     memory["missing"] = False
     if main and main[2] and not any(parts):
-        if (memory.get("download") or any(before[1:])) and before[0] != main:
+        if before[0] != main and any(part and part[:2] == main[:2] for part in before[1:]):
             return "finished", "arrived"
-        memory.pop("download", None)
         if elapsed(world, memory, current) >= 60:
             if "open" not in cycle:
                 cycle["open"] = open_files()
-            if not writing(cycle["open"], main) and file_info(t["path"]) == current:
+            if not writing(cycle["open"], main) and file_info(paths) == current:
                 return "finished", ("stopped changing" if memory.get("moved")
                                     else "was already there and is not changing")
     return stuck(world, item, memory, current, "has not changed")
