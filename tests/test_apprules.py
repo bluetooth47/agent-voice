@@ -408,3 +408,10 @@ def test_the_save_folders_rules_are_asked_of_where_a_path_leads(home):
     kw = {"tool": "Write", "changes": changes, "cwd": home}
     assert judge(home, sets, "write", save / "pre-commit.txt", **kw) == ""
     assert judge(home, sets, "write", f"{save}/glink/../pre-commit", **kw)
+
+
+def test_a_file_reached_through_a_linked_folder_is_not_one_it_keeps(home):
+    (home / "work" / "sub").rename(home / "other" / "sub")
+    (home / "work" / "sub").symlink_to(home / "other" / "sub")
+    changes = [{"tool": "edit", "paths": ["~/work/sub/b.txt"]}]
+    assert judge(home, [{"files.contents": "names"}], "read", "sub/b.txt", changes=changes)

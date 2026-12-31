@@ -458,9 +458,14 @@ class Judge:
             return False
         named = [p for c in self.ctx.spec.get("changes") or () if c.get("tool") == "edit"
                  for p in c.get("paths") or () if "*" not in p]
+        home = os.path.expanduser("~")
         for p in named:
             e = self._entry(p)
-            if e.end == place.end and not os.path.islink(e.forms[0]):
+            # Nor through a linked folder above it, one above home aside.
+            written = e.forms[0]
+            if _under(written, home):
+                written = os.path.normpath(os.path.realpath(home) + written[len(home):])
+            if e.end == place.end == written:
                 return True
         return False
 
