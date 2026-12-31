@@ -116,13 +116,14 @@ def make_speakable(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip()
 
 
-# Screen text loses asterisk emphasis only, and only where it plainly is that:
-# an underscore is a filename (__init__.py), and an asterisk next to a slash, a
-# dot or a space is a glob (*.py, ~/Pictures/**, src/**/*.py).
-_SCREEN_BOLD = re.compile(r"(?<![\w*/\\])\*\*(?=[^\s*/.])((?:(?!\*\*|\n\n)[\s\S])+?)"
-                          r"(?<=[^\s*/])\*\*(?![\w*/])")
-_SCREEN_ITALIC = re.compile(r"(?<![\w*/\\])\*(?=[^\s*./])([^*\n]+?)(?<=[^\s*/])\*(?![\w*/])")
-_SCREEN_LINK = re.compile(r"!?\[([^\]\n]*)\]\(([^)\n]*)\)")
+# An asterisk beside a path separator, a filename extension or a shell
+# quote can be part of a glob. A final sentence period still allows emphasis.
+_SCREEN_EMPHASIS_START = r"""(?<![\w*/\\'"])"""
+_SCREEN_EMPHASIS_END = r"""(?![\w*/\\'"]|\.\w)"""
+_SCREEN_BOLD = re.compile(_SCREEN_EMPHASIS_START + r"\*\*(?=[^\s*/.])((?:(?!\*\*|\n\n)[\s\S])+?)"
+                          r"(?<=[^\s*/])\*\*" + _SCREEN_EMPHASIS_END)
+_SCREEN_ITALIC = re.compile(_SCREEN_EMPHASIS_START + r"\*(?=[^\s*./])([^*\n]+?)(?<=[^\s*/])\*" + _SCREEN_EMPHASIS_END)
+_SCREEN_LINK = re.compile(r"(?<![\w./\\\]\)!])!?\[([^\]\n]*)\]\(([^)\n]*)\)")
 _SCREEN_CODE = re.compile(_CODE_BLOCK.pattern + "|" + _INLINE_CODE.pattern, re.DOTALL)
 
 

@@ -314,3 +314,21 @@ def test_screen_markdown_keeps_code_paths_globs_and_layout():
         "    print('**this stays**')\n    # and this\n"
         "One sentence. Another sentence.\n"
         "Keep __init__.py, *.py and *.md, and the chart (~/Pictures/a.png).")
+
+
+def test_screen_markdown_preserves_literal_command_tokens():
+    from speech_text import make_displayable
+
+    text = ("find . -name '*report*'\n"
+            'find . -name "*report*"\n'
+            "ls *draft*.txt\n"
+            "Use **draft**.txt\n"
+            "Copy foo[0](x) and fn(a)[0](y)\n"
+            "**Keep this sentence**. See [the report](https://example.invalid).")
+    assert make_displayable(text) == (
+        "find . -name '*report*'\n"
+        'find . -name "*report*"\n'
+        "ls *draft*.txt\n"
+        "Use **draft**.txt\n"
+        "Copy foo[0](x) and fn(a)[0](y)\n"
+        "Keep this sentence. See the report (https://example.invalid).")

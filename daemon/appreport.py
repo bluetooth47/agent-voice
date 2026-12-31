@@ -207,14 +207,23 @@ def claude_version() -> str:
 
 
 def _asked_version(exe: str) -> str:
+    from adapters.base import stop_tree
+
     try:
-        said = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=VERSION_WAIT_S, check=True, env={
+        with subprocess.Popen([exe, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True, env={
                                   **os.environ, "DISABLE_AUTOUPDATER": "1",
-                                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+                                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}) as probe:
+            try:
+                stdout, _ = probe.communicate(timeout=VERSION_WAIT_S)
+            except subprocess.TimeoutExpired:
+                stop_tree(probe)
+                return ""
+            if probe.returncode != 0:
+                return ""
     except (OSError, subprocess.SubprocessError):
         return ""
-    m = re.match(r"(\d+\.\d+\.\d+)\b", said.stdout.decode("utf-8", "replace"))
+    m = re.match(r"(\d+\.\d+\.\d+)\b", stdout.decode("utf-8", "replace"))
     return m.group(1) if m else ""
 
 
