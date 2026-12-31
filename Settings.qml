@@ -2713,16 +2713,17 @@ Item {
       closeExpired()
       return
     }
-    if (mode === "permission" && answerFailed) {
-      var cid = answerFor
-      hideCard()
-      nextCard(cid)
-      return
-    }
     // Esc during the tour ends the tour, not the overlay: the page it was
     // on stays open.
     if (mode === "settings" && tourActive) {
       tourEnd()
+      return
+    }
+    // A card whose answer failed: closed, and one it displaced comes next.
+    if (mode === "permission" && answerFailed) {
+      var cid = answerFor
+      hideCard()
+      nextCard(cid)
       return
     }
     hideCard()
