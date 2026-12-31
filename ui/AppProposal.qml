@@ -94,10 +94,11 @@ Rectangle {
       width: parent.width
       // What the prompt leaves once the buttons and the clock have theirs.
       readonly property real room: card.maxHeight < 0 ? -1
-          : Math.max(0, card.maxHeight - actions.height - inside.spacing
+          : Math.max(0, card.maxHeight - inside.y * 2 - actions.height - inside.spacing
                         - (clock.visible ? clock.height + inside.spacing : 0))
       readonly property bool cut: room >= 0 && contentHeight > room
-      height: cut ? Math.max(0, room - more.height - inside.spacing) : contentHeight
+      readonly property bool showMore: cut && room > more.implicitHeight + inside.spacing
+      height: cut ? Math.max(0, room - (showMore ? more.implicitHeight + inside.spacing : 0)) : contentHeight
       contentWidth: width
       contentHeight: list.implicitHeight
       clip: true
@@ -246,7 +247,7 @@ Rectangle {
         }
       }
     }
-    AppText { id: more; s: card.s; tone: "dim"; visible: scroll.cut; text: "Scroll to see all of it." }
+    AppText { id: more; s: card.s; tone: "dim"; visible: scroll.showMore; text: "Scroll to see all of it." }
 
     Flow {
       id: actions
