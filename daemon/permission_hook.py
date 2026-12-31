@@ -3102,8 +3102,8 @@ EXCLUDED = "excluded"
 
 def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
     """Why this call by an application agent with excluded paths is refused
-    (G1 item 5); "" when its manifest has none or exclusions.judge allows
-    the call. `gate` is the passed gate (its spec is the approved manifest
+    (G1 item 5); "" when neither it nor the application agent that asked it
+    has any, or exclusions.judge allows the call under each of theirs. `gate` is the passed gate (its spec is the approved manifest
     as read for the fingerprint, so `excludedPaths` and `ignoreFile` are the
     approved ones); `cwd` is the folder the tool runs in as Claude Code
     reports it in the hook's input. A relative path or search root is
@@ -3121,16 +3121,11 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
         if not isinstance(spec, dict):
             return ("who this application agent is cannot be read, so its excluded paths "
                     "cannot be applied")
-        on = spec.get("excludedPaths")
-        if on is False:
-            return ""
-        if on is not True:
-            return "whether this application agent has excluded paths cannot be read"
-        ignore = spec.get("ignoreFile")
-        if not isinstance(ignore, str) or "\0" in ignore or (
-                ignore and not ignore.startswith("/")):
-            return "this application agent's ignore file is not a plain absolute path"
         _as_the_module()
+        import apprules
+        held, why = apprules.exclusion_specs(gate.cfg, spec, gate.caller)
+        if why or not held:
+            return why
         import exclusions
         if not isinstance(tool_name, str) or tool_name not in exclusions.JUDGED_TOOLS:
             shown = str(tool_name)[:80]
@@ -3142,18 +3137,15 @@ def exclusion_refusal(tool_name, tool_input, gate: AppGate, cwd=None) -> str:
             if not isinstance(cwd, str) or not cwd.startswith("/") or "\0" in cwd:
                 return "the folder this tool runs in is not a plain absolute path"
             here.append(cwd)
-        if ignore and spec.get("ignoreSha"):
-            # Format 2 approves the ignore file's bytes, so the matcher takes
-            # no others.
-            ignore = exclusions.Approved(ignore, spec["ignoreSha"])
         asks = [(folder, None) for folder in dict.fromkeys(here)]
         if tool_name in exclusions.APP_TOOLS:
             # Agent Voice's own tools: each place one names, judged as a path.
             asks += [(folder, p) for folder in dict.fromkeys(here)
                      for p in _places(tool_name, tool_input)]
-        for folder, place in asks:
-            v = exclusions.judge(tool_name, tool_input, ignore or None, folder) \
-                if place is None else exclusions.judge_path(place, ignore or None, folder)
+        for ignore, folder, place in [(apprules.ignore_of(one), *ask)
+                                      for one in held for ask in asks]:
+            v = exclusions.judge(tool_name, tool_input, ignore, folder) \
+                if place is None else exclusions.judge_path(place, ignore, folder)
             if not isinstance(v, exclusions.Verdict):
                 return "the excluded-paths check gave no answer, so nothing was read"
             if v.allowed is True:

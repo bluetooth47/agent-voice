@@ -433,6 +433,20 @@ class Antigravity(Adapter):
         shared, rules = _shared_list(), self._focus.spec["settings"]["rules"]
         return ([rules] if rules else []) + ([{"paths.never": shared}] if shared else [])
 
+    def _asked_by(self) -> dict:
+        """What the box is told of the application agent asking, when that one
+        has private paths of its own: nothing otherwise."""
+        import agy_sandbox
+        import apprules
+        from runtime import Config
+        if self.caller == PERSON:
+            return {}
+        held, why = apprules.exclusion_specs(Config(), self._focus.spec, self.caller)
+        if why:
+            raise agy_sandbox.Refused(why)
+        others = [one for one in held if one["id"] != self._focus.spec["id"]]
+        return {"asked_by": others} if others else {}
+
     def _asker(self) -> dict:
         """Whose chat this turn is in, for agy_sandbox.prepare."""
         if self.caller == PERSON:
@@ -482,7 +496,8 @@ class Antigravity(Adapter):
                     why = why and f"nothing was started: {why}"
                 if not why and not self._cancelled:
                     box = agy_sandbox.prepare(self._focus.spec, self._focus.agent,
-                                              self._rule_sets(), place, asked["grant"])
+                                              self._rule_sets(), place, asked["grant"],
+                                              **self._asked_by())
             except agy_sandbox.Refused as e:
                 why = f"nothing was started: {e}"
             except OSError as e:
@@ -518,7 +533,7 @@ class Antigravity(Adapter):
                     yield Chunk(error=self._refused(why, "nothing it wrote was saved: "))
                     return
                 try:
-                    box.judge_again(self._focus.spec, self._rule_sets())
+                    box.judge_again(self._focus.spec, self._rule_sets(), **self._asked_by())
                 except agy_sandbox.Refused as e:
                     yield Chunk(error=f"nothing it wrote was saved: {e}")
                     return

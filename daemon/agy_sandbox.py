@@ -333,14 +333,19 @@ class _Judge:
     the box has a way out to Google), the rules (`apprules`), the declared
     changes (`permission_hook`). What cannot be judged may not."""
 
-    def __init__(self, spec: dict, rule_sets: list, cwd: str = WORK):
+    def __init__(self, spec: dict, rule_sets: list, cwd: str = WORK, asked_by=()):
         import exclusions
         self.spec, self.sets, self.cwd, self.ex = spec, rule_sets, cwd, exclusions
         self.judges: dict = {}
-        self.matcher = exclusions._matcher_or_refusal(spec.get("ignoreFile") or None,
-                                                      time.monotonic() + exclusions.PATH_BUDGET_S)
-        if isinstance(self.matcher, exclusions.Verdict):
-            raise Refused(self.matcher.reason.removeprefix("Refused: "))
+        import apprules
+        # Its own private paths, and those of the application agent asking.
+        self.matchers = []
+        for one in (spec, *asked_by):
+            matcher = exclusions._matcher_or_refusal(
+                apprules.ignore_of(one), time.monotonic() + exclusions.PATH_BUDGET_S)
+            if isinstance(matcher, exclusions.Verdict):
+                raise Refused(matcher.reason.removeprefix("Refused: "))
+            self.matchers.append(matcher)
 
     def rules(self, kind: str, path: str) -> str:
         if not self.sets:
@@ -359,11 +364,12 @@ class _Judge:
         return got if isinstance(got, str) else "its rules could not be checked"
 
     def read(self, path: str, folder: bool = False) -> str:
-        self.matcher.deadline = time.monotonic() + self.ex.PATH_BUDGET_S
-        got = self.ex._guarded(lambda: self.ex._judge_one(self.matcher, path, self.cwd,
-                                                          named=False))
-        return self.rules("list" if folder else "read", path) if got.allowed \
-            else "it is a private file"
+        for matcher in self.matchers:
+            matcher.deadline = time.monotonic() + self.ex.PATH_BUDGET_S
+            if not self.ex._guarded(lambda: self.ex._judge_one(matcher, path, self.cwd,
+                                                               named=False)).allowed:
+                return "it is a private file"
+        return self.rules("list" if folder else "read", path)
 
     def write(self, path: str) -> str:
         return self.read(path) or self.change(path)
@@ -601,9 +607,9 @@ class Box:
             time.sleep(0.05)
         return True
 
-    def judge_again(self, spec: dict, rule_sets: list) -> None:
+    def judge_again(self, spec: dict, rule_sets: list, asked_by=()) -> None:
         """What it wrote is judged by what holds now, not when it began."""
-        self.judge = _Judge(spec, rule_sets)
+        self.judge = _Judge(spec, rule_sets, asked_by=asked_by)
 
     def collect(self) -> tuple[list[str], list[str], list[str]]:
         """(the files saved, why each other one was not, which of the saved
@@ -1152,7 +1158,8 @@ def _unit_of(agent_id: str, asker: str) -> str:
     return f"{_unit_prefix(agent_id)}.{who}"
 
 
-def prepare(spec: dict, agent, rule_sets: list, place: Place, grant: str = "") -> Box:
+def prepare(spec: dict, agent, rule_sets: list, place: Place, grant: str = "",
+            asked_by=()) -> Box:
     """Everything one turn's box needs, made and judged now; or Refused, and
     then nothing may run. `agent`: the appagents.AppAgent this launch's check
     read, with its skills' bytes. `rule_sets`: every set of rules it is held to.
@@ -1161,14 +1168,14 @@ def prepare(spec: dict, agent, rule_sets: list, place: Place, grant: str = "") -
     allows it now (the approval, the switch, the link), whose change ends the
     chat it has had."""
     try:
-        return _prepare(spec, agent, rule_sets, place, grant)
+        return _prepare(spec, agent, rule_sets, place, grant, asked_by)
     except Refused:
         raise
     except Exception as e:          # noqa: BLE001 -- no box, no agent
         raise Refused(f"its closed box could not be made ({type(e).__name__})") from None
 
 
-def _prepare(spec, agent, sets, place, grant="") -> Box:
+def _prepare(spec, agent, sets, place, grant="", asked_by=()) -> Box:
     import paths
     if place.fd is None or place.agent_id != spec["id"]:
         raise Refused("another of its boxes may be up")
@@ -1179,7 +1186,7 @@ def _prepare(spec, agent, sets, place, grant="") -> Box:
     if not os.path.isfile(f"{source}/{SIGN_IN[0]}") or not os.path.getsize(f"{source}/{SIGN_IN[0]}"):
         raise Refused("Antigravity is not signed in; run agy once in a terminal")
     rules = dict(spec["settings"]["rules"])
-    judge = _Judge(spec, sets)
+    judge = _Judge(spec, sets, asked_by=asked_by)
     writes = writes_to(spec, rules)
     reads = reads_from(spec, rules, writes)
 

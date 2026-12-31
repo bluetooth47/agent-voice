@@ -1079,3 +1079,15 @@ def test_a3_folders_with_no_link_are_as_they_were(linked):
     linked.save("sora", "s.txt", folder="Pictures/plain")
     got = linked.seen("theo", ["~/Pictures/sub"], write="~/Pictures/plain")
     assert got == {"~/Pictures/sub": []}
+
+
+def test_the_box_holds_the_askers_private_paths_too(tmp_path):
+    kept = tmp_path / "kept"
+    kept.write_text("secret-plans/\n")
+    asker = spec(id="asker", excludedPaths=True, ignoreFile=str(kept))
+    there = str(Path.home() / "Pictures" / "secret-plans" / "a.txt")
+    assert box._Judge(spec(), []).read(there) == ""
+    assert box._Judge(spec(), [], asked_by=[asker]).read(there) == "it is a private file"
+    again = box.Box.__new__(box.Box)
+    again.judge_again(spec(), [], [asker])
+    assert again.judge.read(there) == "it is a private file"

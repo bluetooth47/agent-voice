@@ -1002,3 +1002,40 @@ def test_a_folder_that_says_it_is_not_there_but_is_refuses(world, monkeypatch, a
 
     monkeypatch.setattr(os, "scandir", lying)
     refused(hook.decide("Read", {"file_path": str(folder / "report.txt")}, SID))
+
+
+# --- an asked agent is held to its asker's excluded paths too ----------------------
+
+def asked_by_one_with_paths(world, monkeypatch, **target):
+    """The file agent (excluded paths, the ignore file) asks `drawer`, which
+    has none of its own. This process is the drawer's guard."""
+    put(world)
+    approve(world)
+    put(world, "drawer", level="trusted", **target)
+    manifest = world.root / "drawer" / "manifest.json"
+    m = json.loads(manifest.read_text())
+    m.pop("excludedPaths", None)
+    m.update(id="drawer", name="Drawer", wakePhrase="hey drawer", job="Draws pictures.")
+    manifest.write_text(json.dumps(m))
+    fp = approve(world, "drawer")
+    argv(monkeypatch, "claude", "drawer", "file-agent+=person", fp)
+    monkeypatch.setattr(runtime.Config, "caller_refusal", lambda *a, **k: "")
+    return hook._app_gate()
+
+
+@pytest.mark.parametrize("path", ["private/diary.txt", "plain/a.txt"])
+def test_an_asked_agent_may_not_open_what_its_asker_may_not(world, monkeypatch, path):
+    gate = asked_by_one_with_paths(world, monkeypatch)
+    assert gate.refusal == "" and gate.spec["excludedPaths"] is False
+    why = hook.exclusion_refusal("Read", {"file_path": str(world.docs / path)}, gate)
+    if path.startswith("private"):
+        assert "~/Documents/private/" in why
+    else:
+        assert why == ""
+    assert "cannot be checked" in hook.exclusion_refusal("Bash", {"command": "ls"}, gate)
+
+
+def test_an_asker_that_cannot_be_checked_refuses(world, monkeypatch):
+    gate = asked_by_one_with_paths(world, monkeypatch)
+    gate.caller = "nobody+=person"
+    assert "can't be checked" in hook.exclusion_refusal("Read", {"file_path": "/etc/hosts"}, gate)

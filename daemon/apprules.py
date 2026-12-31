@@ -129,6 +129,49 @@ def sets_for(cfg, spec, caller) -> tuple[list[dict], str]:
         return [], f"its rules could not be read ({type(e).__name__})"
 
 
+def exclusion_specs(cfg, spec, caller) -> tuple[list[dict], str]:
+    """(each application agent whose excluded paths this one is held to, why
+    that cannot be told): itself when it has them, and the application agent
+    that asked it when that one has. `caller` is its caller word, "" for none."""
+    try:
+        import callerword
+        specs = [spec]
+        if caller:
+            who = callerword.parse(caller)
+            if who is None:
+                return [], "who it is working for can't be told, so its excluded paths can't be"
+            if who[1]:
+                asker = cfg.agent_by_id(who[0])
+                if not isinstance(asker, dict) or asker.get("kind") != "app":
+                    return [], "whoever asked it can't be checked now, nor its excluded paths"
+                specs.append(asker)
+        out = []
+        for one in specs:
+            on = one.get("excludedPaths")
+            if on is False:
+                continue
+            if on is not True:
+                return [], "whether this application agent has excluded paths cannot be read"
+            ignore = one.get("ignoreFile")
+            if not isinstance(ignore, str) or "\0" in ignore or (
+                    ignore and not ignore.startswith("/")):
+                return [], "this application agent's ignore file is not a plain absolute path"
+            out.append(one)
+        return out, ""
+    except Exception as e:  # noqa: BLE001 -- unsure: refused
+        return [], f"its excluded paths could not be read ({type(e).__name__})"
+
+
+def ignore_of(spec):
+    """The ignore file of a spec from exclusion_specs, as the matcher takes it:
+    None for none. Format 2 approves the file's bytes, so no others are taken."""
+    import exclusions
+    ignore = spec.get("ignoreFile") or None
+    if ignore and spec.get("ignoreSha"):
+        return exclusions.Approved(ignore, spec["ignoreSha"])
+    return ignore
+
+
 def shell_refusal(cfg, spec) -> str:
     """Why an application agent of format 2 may not run at all: it has a
     shell, which no list can hold, and the shared list has an entry."""
