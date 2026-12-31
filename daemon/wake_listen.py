@@ -5875,7 +5875,7 @@ class Daemon:
         persona.replay = ""
         reply_parts: list[str] = []
         app = is_app(persona)
-        failure_reply = None
+        failure_display = None
 
         def reply_text():
             if not app:
@@ -6083,6 +6083,7 @@ class Daemon:
             out.publish("listening", **_empty_turn())
             return
 
+        reply = reply_text()
         if self._interrupt.is_set():
             # Killing the agent mid-stream usually surfaces as an error. It is
             # not one, and announcing it would talk over the user who just
@@ -6126,9 +6127,10 @@ class Daemon:
                                        label=(persona.label or persona.id) if app else None,
                                        app=app, audited=app and program == "claude")
             # Keep the explanation visible even after a long partial reply.
-            partial = reply_text()[:REPLY_MAX - len(explained) - 1].rstrip()
-            failure_reply = f"{partial} {explained}" if partial else explained
-            last["reply"] = failure_reply
+            partial = reply[:REPLY_MAX - len(explained) - 1].rstrip()
+            failure_display = f"{partial} {explained}" if partial else explained
+            reply = f"{reply} {explained}" if reply else explained
+            last["reply"] = failure_display
             out.publish(out.current, **last)
             # Inside a try of its own: this is the apology for a turn that
             # already went wrong, and the speaker is one of the things that
@@ -6148,8 +6150,7 @@ class Daemon:
             # is over and the floor is yours.
             self.chime("done", f"a {time.time() - t0:.0f}s turn ended")
 
-        reply = failure_reply if failure_reply is not None else reply_text()
-        last["reply"] = reply[:REPLY_MAX]
+        last["reply"] = (failure_display if failure_display is not None else reply)[:REPLY_MAX]
         if unsaid and not self._interrupt.is_set():
             # collab: a task finished behind a lock; what it did not get to
             # say waits, and only that. Multi-agent M9: and any turn whose
@@ -6245,7 +6246,7 @@ class Daemon:
             "agent": who,
             "agent_id": agent_id,
             "transcript": heard,
-            "reply": reply[:REPLY_MAX],
+            "reply": last.get("reply", reply)[:REPLY_MAX],
             "error": kind,
             "stopped": bool(stopped),
             "new": bool(new),
