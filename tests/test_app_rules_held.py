@@ -1065,3 +1065,15 @@ def test_a_private_file_and_a_missing_one_get_one_answer_from_edit(world, monkey
     assert there == edit(world.docs / "taxes" / "missing.txt")
     assert hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "sum.txt")}) \
         == hook._no_longer("Edit", {"file_path": str(world.docs / "taxes" / "missing.txt")})
+
+
+def test_an_asked_agent_of_the_first_format_keeps_to_its_askers_ticks(monkeypatch):
+    def one(**over):
+        return {"kind": "app", "page": None, "settings": {"why": "", "rules": {}, "values": {}},
+                **over}
+    specs = {"old": one(format=1), "asker": one(format=2)}
+    monkeypatch.setattr(runtime, "Config", lambda: types.SimpleNamespace(
+        agent_by_id=specs.get, never_touch=lambda: ([], ""), app_claimed=lambda i: False))
+    monkeypatch.setattr(apprules, "_own", lambda s: {"notes.write": []} if s is specs["asker"] else {})
+    assert notes._ticks("old", "asker+=person") == (frozenset(), ["old"])
+    assert notes._ticks("old", "=person") == (None, [])
