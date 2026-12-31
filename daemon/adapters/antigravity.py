@@ -85,6 +85,7 @@ MODELS = ListedModels("agy", ["agy", "models"], parse_agy)
 
 #: runtime.PERSON_CALLER, held equal by a test.
 PERSON = "=person"
+_UNUSABLE_SESSION = object()
 
 
 class Antigravity(Adapter):
@@ -510,6 +511,9 @@ class Antigravity(Adapter):
                 return
             if self._cancelled:
                 return
+            spec = self._focus.spec
+            self.instructions = spec.get("instructions") or ""
+            self.model = spec.get("model") or None
             self._box = box
             box.cancelled = lambda: self._cancelled
             if box.chat is not None:
@@ -733,8 +737,7 @@ class Antigravity(Adapter):
                 self._proc = None
 
     def _acp_turn(self, rpc, proc, dog, text, session_id, turn) -> Iterator[Chunk]:
-        call = lambda method, params, quiet=False: self._call(  # noqa: E731
-            rpc, proc, dog, method, params, turn, quiet)
+        call = lambda method, params: self._call(rpc, proc, dog, method, params, turn)  # noqa: E731
         # fs and terminal off: agy reads and runs things itself, and asks.
         if (yield from call("initialize", {"protocolVersion": 1,
                                            "clientCapabilities": {}})) is None:
@@ -744,8 +747,10 @@ class Antigravity(Adapter):
             # A chat agy no longer has (cleaned up, another account) starts
             # a new one rather than failing every turn after it.
             loaded = yield from call("session/load", {
-                "sessionId": session_id, "cwd": self._folder(), "mcpServers": []}, quiet=True)
-            if loaded is not None:
+                "sessionId": session_id, "cwd": self._folder(), "mcpServers": []})
+            if loaded is None:
+                return
+            if loaded is not _UNUSABLE_SESSION:
                 sid = session_id
             elif self._cancelled or proc.poll() is not None:
                 return
@@ -784,11 +789,11 @@ class Antigravity(Adapter):
                              "so I stopped.")
         yield Chunk(done=True)
 
-    def _call(self, rpc, proc, dog, method, params, turn, quiet=False) -> Iterator[Chunk]:
+    def _call(self, rpc, proc, dog, method, params, turn) -> Iterator[Chunk]:
         """Send one request and read until its answer: the result (a dict,
         {} when empty), or None once the turn cannot go on, having said why
-        unless `quiet` or stopped. Every notification and request agy sends
-        meanwhile is handled on the way."""
+        unless stopped. A chat that can't be loaded for good is replaced.
+        Every notification and request agy sends meanwhile is handled on the way."""
         rid = rpc.request(method, params)
         while True:
             line = proc.stdout.readline()
@@ -809,8 +814,23 @@ class Antigravity(Adapter):
             dog.poke()
             if msg.get("id") == rid and "method" not in msg:
                 if "error" in msg:
-                    if not quiet and not self._cancelled:
-                        yield Chunk(error=_error_text(msg["error"], method))
+                    if self._cancelled:
+                        return None
+                    error = _error_text(msg["error"], method)
+                    if method in ("session/load", "session/prompt") and not dog.fired:
+                        import failure
+                        kind = failure.classify(error)
+                        gone = failure.forgets_conversation(kind)
+                        box = self._box
+                        if gone and box is not None and box.chat_id == params["sessionId"]:
+                            box.began_chat("")
+                        # agy's words for a chat it no longer has are not
+                        # recorded, so one nothing here knows is replaced too:
+                        # only an error known to pass keeps the chat.
+                        if method == "session/load" and proc.poll() is None \
+                                and (gone or kind == "unknown"):
+                            return _UNUSABLE_SESSION
+                    yield Chunk(error=error)
                     return None
                 result = msg.get("result")
                 return result if isinstance(result, dict) else {}
@@ -1007,6 +1027,10 @@ def _shared_list() -> list:
 NOT_ALL_SAVED = "Agent Voice did not save everything it made."
 
 
+class SaveNotice(str):
+    """Agent Voice's saving result, which goes before model text in capped replies."""
+
+
 def _saved(box, asked: bool = False) -> Iterator[Chunk]:
     """Save what the turn wrote, tell the daemon each file (its page counts
     them, and may open one), and say what was not saved: to the person which
@@ -1019,17 +1043,18 @@ def _saved(box, asked: bool = False) -> Iterator[Chunk]:
         yield Chunk(activity={"name": "Write", "input": {"file_path": path}, "id": call,
                               "helper": False})
         yield Chunk(tool_done=call)
+    if not_saved and asked:
+        yield Chunk(text=SaveNotice(f"\n\n{NOT_ALL_SAVED}"))
     if renamed and asked:
-        yield Chunk(text="\n\nAgent Voice saved a file under a different name.")
+        yield Chunk(text=SaveNotice("\n\nAgent Voice saved a file under a different name."))
     elif renamed:
         for path in renamed:
             yield Chunk(text=f"\n\nAgent Voice kept the existing file and saved the new one as {path}.")
     if made:
-        yield Chunk(text="\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
-                         else "the pictures as ") + ", ".join(made) + ".")
-    if not_saved and asked:
-        yield Chunk(text=f"\n\n{NOT_ALL_SAVED}")
-    elif not_saved:
+        said = "\n\nAgent Voice saved " + ("the picture as " if len(made) == 1
+                                           else "the pictures as ") + ", ".join(made) + "."
+        yield Chunk(text=SaveNotice(said) if asked else said)
+    if not_saved and not asked:
         more = len(not_saved) - 1
         yield Chunk(text=f"\n\nAgent Voice did not save {not_saved[0]}"
                          + (f", and {more} more" if more else "") + ".")

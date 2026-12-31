@@ -177,6 +177,7 @@ import callerword  # noqa: E402
 import crew_links  # noqa: E402
 import mentions  # noqa: E402
 import paths  # noqa: E402
+from adapters.antigravity import SaveNotice  # noqa: E402
 
 KINDS = ("pass", "delegate", "ask", "message")
 OPEN = ("pending", "active")
@@ -4147,7 +4148,7 @@ class Runtime:
         with self._lock:
             write_origin(task.to, task, labels, self.root)
         self.publish()
-        parts, error = [], ""
+        notices, parts, error = [], [], ""
         t0 = time.monotonic()
         late = threading.Event()
         done = threading.Event()
@@ -4223,7 +4224,9 @@ class Runtime:
                     if gone[0]:
                         break
                 text = getattr(chunk, "text", "")
-                if text and size < TURN_TEXT_MAX:
+                if isinstance(text, SaveNotice):
+                    notices.append(text.strip() + "\n\n")
+                elif text and size < TURN_TEXT_MAX:
                     text = str(text)[:TURN_TEXT_MAX - size]
                     parts.append(text)
                     size += len(text)
@@ -4255,7 +4258,7 @@ class Runtime:
             self._clear_origin_of(task)
             release()
         took = time.monotonic() - t0
-        answer = "".join(parts).strip()
+        answer = "".join(notices + parts).strip()
         print(f"  ask {task.id}: {T} answered {task.frm_label} in {took:.1f}s "
               f"({len(answer)} chars{', ' + error if error else ''}"
               f"{', too late' if late.is_set() else ''})", flush=True)
@@ -4766,7 +4769,7 @@ class Runtime:
                         self._drop_side(side)
             watcher = threading.Thread(target=watch, name=f"task-watch-{task.id}", daemon=True)
             watcher.start()
-            parts, error, waited, refused = [], "", "done", ""
+            notices, parts, error, waited, refused = [], [], "", "done", ""
             begun, placed, behind, gone = False, False, False, ("", "")
             try:
                 prompt = fresh_task_prompt(task.frm_label or task.frm, T, task.request, task.brief,
@@ -4802,7 +4805,9 @@ class Runtime:
                             self._drop_side(side)
                             break
                     text = getattr(chunk, "text", "")
-                    if text and size < TURN_TEXT_MAX:
+                    if isinstance(text, SaveNotice):
+                        notices.append(text.strip() + "\n\n")
+                    elif text and size < TURN_TEXT_MAX:
                         text = str(text)[:TURN_TEXT_MAX - size]
                         parts.append(text)
                         size += len(text)
@@ -4852,7 +4857,7 @@ class Runtime:
                         f"stopped.", "failed")
             # What its CLI said about its background work is read with the
             # last check, in the finish (`_finish_fresh`).
-            return "".join(parts).strip(), "completed", "", ""
+            return "".join(notices + parts).strip(), "completed", "", ""
         finally:
             # Thrown away on every way out: no process left behind. A cancel
             # that raised keeps the one turn at a time taken, and is tried
