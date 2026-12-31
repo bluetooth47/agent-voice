@@ -2232,6 +2232,19 @@ class TestGuards:
                  if t["state"] == "refused"]
         assert codes == ["queue-full", "queue-full"]
 
+    def test_a_task_waits_for_an_older_question(self, agents):
+        d = agents
+        level(d, "main", "allow")
+        older = collab.Task(id=collab.new_id(), kind="ask", frm="hazel", to="sora")
+        d.collab.board.add(older)
+        assert act(d, "main", "sora", "delegate", task="tidy the notes")["ok"]
+        task = next(t for t in d.collab.board.open() if t.kind == "delegate")
+        _release(d)
+        assert task.state == "pending"
+        d.collab.board.move(older.id, "cancelled")
+        _release(d)
+        assert task.state != "pending"
+
     def test_a_pass_waits_in_the_same_queue(self, agents):
         """A pass queues on its target too, so three waiting tasks refuse it."""
         d = more_agents(agents, "juno")

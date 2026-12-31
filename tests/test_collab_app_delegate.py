@@ -262,6 +262,20 @@ class TestOneAtATime:
         _release(d)
         settled(d, second, "completed")
 
+    def test_a_task_waits_for_an_older_question(self, dg):
+        """Mutation: drop `_waiting_ahead` where the throwaway's place is taken."""
+        d = dg
+        built = maker(d)
+        older = collab.Task(id=collab.new_id(), kind="ask", frm="sora", to=APP)
+        d.collab.board.add(older)
+        t = give(d)
+        _release(d)
+        time.sleep(0.2)
+        assert t.state == "pending" and not built
+        d.collab.board.move(older.id, "cancelled")
+        _release(d)
+        settled(d, t, "completed")
+
     def test_the_persons_own_turn_holds_nothing_back(self, dg):
         """Amendment 2b: separate processes. Mutation: `p.busy` for the
         application agent in tick's `busy` and the task waits."""
